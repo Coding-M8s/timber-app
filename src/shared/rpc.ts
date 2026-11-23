@@ -190,6 +190,7 @@ export type AppRPC = {
 			dropSavedSession: { params: { tag: RestoreTag }; response: Answer<"dropSavedSession"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
 			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
+			resumeAgent: { params: { id: string }; response: Answer<"resumeAgent"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };
 			renameTerminal: { params: { id: string; name: string }; response: Answer<"renameTerminal"> };
 			closeTerminal: { params: { id: string }; response: Answer<"closeTerminal"> };

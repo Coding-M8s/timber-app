@@ -561,6 +561,7 @@ const terminals = createTerminalSessions({
 	// An agent goes back to its own conversation only when that is still in the agent's own folder. Nothing there is written.
 	conversations: {
 		exists: (store, id, folder) => conversationExists[store](id, folder),
+		find: (store, search) => conversationFinders[store]?.(search) ?? null,
 		newId: () => crypto.randomUUID(),
 	},
 	// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
@@ -838,6 +839,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			resolveRebaseConflicts: request => resolveRebaseConflicts(request),
 			readTerminal: ({ id }) => terminals.read(id),
 			renameTerminal: ({ id, name }) => terminals.rename(id, name),
+			// Ends the shell an agent left behind and starts the agent again in its conversation, only when the main process found it there (see ./terminals.ts).
+			resumeAgent: ({ id }) => terminals.resume(id),
 			closeTerminal: ({ id }) => terminals.close(id),
 			confirmQuit: async () => {
 				await quitGuard.confirm();

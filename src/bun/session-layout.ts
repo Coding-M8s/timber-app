@@ -139,6 +139,21 @@ function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** What `resolveConversations` reads: the agent's own files, the sessions that ended, and the clock. */
+export interface ConversationDependencies {
+	/** Whether the agent wrote the conversation with this id in this folder. */
+	exists: (store: ConversationStore, id: string, folder: string) => boolean;
+	/** The search for an agent whose id is not known when it starts. Null when none was found. */
+	find: (store: ConversationStore, options: ConversationSearch & { budget: number }) => string | null;
+	/** When the last session of each agent ended or closed in each worktree (`endedKey`). */
+	endedAgents: ReadonlyMap<string, number>;
+	now: () => number;
+	/** The time all the checks may take in all, in milliseconds. */
+	budget?: number;
+	/** A session id: only that session is checked and searched. The others still count for the ids taken and for who is alone in a worktree. */
+	only?: string;
+}
+
 /**
  * The sessions of agents whose conversations are found at quit that are
  * alone in their group, in order.
@@ -169,6 +184,69 @@ export function searchSince(session: RunningSession, ended: ReadonlyMap<string, 
 	const rival = ended.get(endedKey(session.program, session.worktree));
 	if (rival !== undefined && rival >= since) return null;
 	return since;
+}
+
+/** Mark in `found`, as null, each id the app gave that the agent never wrote, until the deadline. */
+function checkGiven(live: RunningSession[], dependencies: ConversationDependencies, deadline: number, found: Map<string, string | null>): void {
+	const { exists, now, only } = dependencies;
+	// First the ids the app gave (Claude Code, Grok Build), which are quick to check: such an id is only a conversation once the agent wrote it.
+	for (const session of live) {
+		if (only !== undefined && session.id !== only) continue;
+		const recipe = session.resumable === null ? null : agentById(session.resumable).resume;
+		if (recipe === null || recipe.fresh === null || session.conversation === null || session.conversationFolder === null) continue;
+		if (deadline - now() <= 0) break;
+		let written = true;
+		try {
+			written = exists(recipe.conversations.store, session.conversation, session.conversationFolder);
+		} catch {
+			// Then it keeps what it has.
+		}
+		if (!written) found.set(session.id, null);
+	}
+}
+
+/** The conversation found for a session, or null when none, or one another session has. */
+function findOne(session: RunningSession, since: number, budget: number, taken: Set<string>, find: ConversationDependencies["find"]): string | null {
+	const own = new Set(taken);
+	if (session.conversation !== null) own.delete(session.conversation);
+	let id: string | null = null;
+	try {
+		id = find(agentById(session.program!).resume!.conversations.store, { folder: session.conversationFolder!, cwd: session.path, since, taken: own, budget });
+	} catch {
+		// Then it keeps what it has.
+	}
+	return id === null || own.has(id) ? null : id;
+}
+
+/** Put in `found` the conversation of each session that can be told apart at quit, read from its agent's files, until the deadline. */
+function findAtQuit(live: RunningSession[], dependencies: ConversationDependencies, deadline: number, taken: Set<string>, found: Map<string, string | null>): void {
+	const { now, find, endedAgents, only } = dependencies;
+	for (const session of loneSessions(live)) {
+		if (only !== undefined && session.id !== only) continue;
+		const since = searchSince(session, endedAgents);
+		if (since === null) continue;
+		const budget = deadline - now();
+		if (budget <= 0) break;
+		const id = findOne(session, since, budget, taken, find);
+		if (id === null) continue;
+		found.set(session.id, id);
+		taken.add(id);
+	}
+}
+
+/**
+ * Every session with the conversation it is in, read again from the agent's
+ * own files where that is exact. Used when an agent ends, to tell whether it
+ * can be offered its conversation back; the save at quit does the same and
+ * adds the agents typed into Terminal chips.
+ */
+export function resolveConversations(live: RunningSession[], dependencies: ConversationDependencies): RunningSession[] {
+	const taken = new Set(live.flatMap(session => session.conversation === null ? [] : [session.conversation]));
+	const deadline = dependencies.now() + (dependencies.budget ?? CONVERSATION_SEARCH_MILLISECONDS);
+	const found = new Map<string, string | null>();
+	checkGiven(live, dependencies, deadline, found);
+	findAtQuit(live, dependencies, deadline, taken, found);
+	return live.map(session => found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session);
 }
 
 export function createSessionLayout(dependencies: SessionLayoutDependencies): SessionLayout {
@@ -300,8 +378,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const taken = new Set(live.flatMap(session => session.conversation === null || typed.has(session.id) ? [] : [session.conversation]));
 		const deadline = now() + CONVERSATION_SEARCH_MILLISECONDS;
 		const found = new Map<string, string | null>();
-		checkGiven(live, deadline, found);
-		findAtQuit(live, deadline, taken, found);
+		const read = { exists, find, endedAgents: endedAgents(), now };
+		checkGiven(live, read, deadline, found);
+		findAtQuit(live, read, deadline, taken, found);
 		const typedIds = typedConversations(live, typed, deadline, taken);
 		return live.map(session => {
 			const agent = typed.get(session.id);
@@ -357,52 +436,6 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		}
 		// One found for two typed sessions is kept for neither (by the caller).
 		return id !== null && (context.taken.has(id) || !exists(store, id, agent.folder)) ? null : id;
-	}
-
-	/** Mark in `found`, as null, each id the app gave that the agent never wrote, until the deadline. */
-	function checkGiven(live: RunningSession[], deadline: number, found: Map<string, string | null>): void {
-		// First the ids the app gave (Claude Code, Grok Build), which are quick to check: such an id is only a conversation once the agent wrote it.
-		for (const session of live) {
-			const recipe = session.resumable === null ? null : agentById(session.resumable).resume;
-			if (recipe === null || recipe.fresh === null || session.conversation === null || session.conversationFolder === null) continue;
-			if (deadline - now() <= 0) break;
-			let written = true;
-			try {
-				written = exists(recipe.conversations.store, session.conversation, session.conversationFolder);
-			} catch {
-				// Then it keeps what it has.
-			}
-			if (!written) found.set(session.id, null);
-		}
-	}
-
-	/** Put in `found` the conversation of each session that can be told apart at quit, read from its agent's files, until the deadline. */
-	function findAtQuit(live: RunningSession[], deadline: number, taken: Set<string>, found: Map<string, string | null>): void {
-		const alone = loneSessions(live);
-		const ended = endedAgents();
-		for (const session of alone) {
-			const since = searchSince(session, ended);
-			if (since === null) continue;
-			const budget = deadline - now();
-			if (budget <= 0) break;
-			const id = findOne(session, since, budget, taken);
-			if (id === null) continue;
-			found.set(session.id, id);
-			taken.add(id);
-		}
-	}
-
-	/** The conversation found for a session, or null when none, or one another session has. */
-	function findOne(session: RunningSession, since: number, budget: number, taken: Set<string>): string | null {
-		const own = new Set(taken);
-		if (session.conversation !== null) own.delete(session.conversation);
-		let id: string | null = null;
-		try {
-			id = find(agentById(session.program!).resume!.conversations.store, { folder: session.conversationFolder!, cwd: session.path, since, taken: own, budget });
-		} catch {
-			// Then it keeps what it has.
-		}
-		return id === null || own.has(id) ? null : id;
 	}
 
 	/** The file's text, or null when it is too large to be one the app wrote. */

@@ -215,6 +215,7 @@ export function createDesktopEngine(): Engine {
 		openTerminal: request => rpc.request.openTerminal(request, { maxRequestTime: 60_000 }),
 		// The conflicted files are read with Git before the agent starts, as openTerminal starts it.
 		resolveRebaseConflicts: request => rpc.request.resolveRebaseConflicts(request, { maxRequestTime: 60_000 }),
+		resumeAgent: id => rpc.request.resumeAgent({ id }, { maxRequestTime: 60_000 }),
 		readTerminal: id => rpc.request.readTerminal({ id }),
 		renameTerminal: (id, name) => rpc.request.renameTerminal({ id, name }),
 		drawnTerminal: (id, seq) => rpc.send.terminalDrawn({ id, seq }),
