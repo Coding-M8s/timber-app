@@ -7,18 +7,19 @@ import { browserSessionStorage } from "./mock-session-storage";
  * `__electrobunWebviewId` into its webviews before any script runs; a plain
  * browser tab has no such value and gets sample data instead.
  */
+/** In a browser, ?timber=not-found or ?timber=too-old shows the notice for that state, and ?timber=newer-release the banner. */
+function browserTimberStatus(state: string | null) {
+	if (state === "newer-release") return { ...sampleTimberStatuses.ready, newerRelease: "9.9.9" };
+	if (state !== null && Object.hasOwn(sampleTimberStatuses, state)) return sampleTimberStatuses[state as keyof typeof sampleTimberStatuses];
+	return sampleTimberStatuses.ready;
+}
+
 export async function createEngine(): Promise<Engine> {
 	if ("__electrobunWebviewId" in window) {
 		const { createDesktopEngine } = await import("./desktop");
 		return createDesktopEngine();
 	}
-	// In a browser, ?timber=not-found or ?timber=too-old shows the notice for that state, and ?timber=newer-release the banner.
-	const state = new URLSearchParams(location.search).get("timber");
-	const timber = state === "newer-release"
-		? { ...sampleTimberStatuses.ready, newerRelease: "9.9.9" }
-		: state !== null && Object.hasOwn(sampleTimberStatuses, state)
-			? sampleTimberStatuses[state as keyof typeof sampleTimberStatuses]
-			: sampleTimberStatuses.ready;
+	const timber = browserTimberStatus(new URLSearchParams(location.search).get("timber"));
 	// Acted commands take a moment here, so a dialog's running state can be seen.
 	// The open sessions are kept in localStorage, so a reload acts out quitting and opening the app again.
 	// The sidebar starts with worktrees of every tag, the timber header colored, and a colored group, Clients.
@@ -42,6 +43,7 @@ export async function createEngine(): Promise<Engine> {
 	// For Uninstall in About: timberMock.endUninstalls("fails"), ("keeps-settings"), or ("unavailable").
 	// For Restart now after saving a setting read at start: timberMock.endRestarts("fails") or ("unavailable"), and
 	// timberMock.restartCount() counts the restarts acted out. Nothing quits.
+	// For an agent writing files: timberMock.announceChangesEvery("/work/timber", 1000, true) reports a change every second and adds a file each time (null stops it).
 	// For the Changes view: timberMock.failFileChanges("Git is busy"), or timberMock.setFileChanges(path, files).
 	// For the file viewer: timberMock.setWorktreeFile(worktree, "notes.md", "text"), { kind: "bytes", bytes: [0] }, or null for a missing file.
 	// Changing the open file acts out an agent writing it: the File tab shows it within a few seconds, or, while it holds

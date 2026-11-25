@@ -85,6 +85,16 @@ type ListedView = ChangesView & { files: readonly FileChange[] };
 type FileGroup = ReturnType<typeof groupFileChanges>[number];
 
 /** What the list keeps from render to render, and what it worked out this render. */
+/** Whether a key comes with Alt, Ctrl, or Meta held. */
+function withModifier(event: KeyboardEvent): boolean {
+	return event.altKey || event.ctrlKey || event.metaKey;
+}
+
+/** The focus to move after a write, once the list was read again after the write ended and the Discard dialog has closed; else null. */
+function followDue<T extends { settled: number }>(follow: T | null, settledWrites: number, dialogOpen: boolean): T | null {
+	return follow === null || settledWrites === follow.settled || dialogOpen ? null : follow;
+}
+
 interface FileListState {
 	store: AppStore;
 	state: AppState;
@@ -125,7 +135,7 @@ function fileListActions({ store, state, view, buttons, following, order, tabSto
 
 	const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
 		// Alt+Up and Alt+Down open the previous and next file (see ./DiffTab.tsx), so they do not move the keyboard here too.
-		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		if (withModifier(event)) return;
 		const next = fileAfterKey(order, tabStop, event.key);
 		if (next === null) return;
 		event.preventDefault();
@@ -309,9 +319,8 @@ function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
 	const writable = view.compared === "uncommitted";
 
 	useEffect(() => {
-		const follow = following.current;
-		// Only once the list was read again after the write ended, and the Discard dialog has closed.
-		if (follow === null || view.settledWrites === follow.settled || state.dialog !== null) return;
+		const follow = followDue(following.current, view.settledWrites, state.dialog !== null);
+		if (follow === null) return;
 		following.current = null;
 		// The file in its new group, else whatever took its place.
 		const next = movedEntry(view.files, follow.path) ?? order[Math.min(follow.index, order.length - 1)];
@@ -413,6 +422,18 @@ function commitArea({ store, repository, worktree, commit, look }: ChangesParts)
 
 function filterBox({ store, worktree, ids, list, look }: ChangesParts) {
 	const { files, filter } = look;
+	const clearFilter = (event: KeyboardEvent<HTMLInputElement>) => {
+		event.preventDefault();
+		event.stopPropagation();
+		store.setChangesFilter(worktree.id, "");
+	};
+	// Down goes into the list, to the file that takes its tab stop.
+	const enterList = (event: KeyboardEvent<HTMLInputElement>) => {
+		const target = list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]');
+		if (!target) return;
+		event.preventDefault();
+		target.focus();
+	};
 	return files !== null && files.length > 0 && (
 		<div className="changes-filter">
 			<label htmlFor={ids.filterId} className="visually-hidden">Filter changed files</label>
@@ -430,18 +451,8 @@ function filterBox({ store, worktree, ids, list, look }: ChangesParts) {
 				autoComplete="off"
 				onChange={event => store.setChangesFilter(worktree.id, event.target.value)}
 				onKeyDown={event => {
-					if (event.key === "Escape" && filter !== "") {
-						event.preventDefault();
-						event.stopPropagation();
-						store.setChangesFilter(worktree.id, "");
-					} else if (event.key === "ArrowDown") {
-						// Down goes into the list, to the file that takes its tab stop.
-						const target = list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]');
-						if (target) {
-							event.preventDefault();
-							target.focus();
-						}
-					}
+					if (event.key === "Escape" && filter !== "") clearFilter(event);
+					else if (event.key === "ArrowDown") enterList(event);
 				}}
 			/>
 			{/* Always there, so a screen reader hears how many files match as the filter changes. */}
@@ -593,7 +604,9 @@ export function ChangesList() {
 /**
  * Reads the selected worktree's changes while the Changes view or its diff
  * tab shows, and again whenever its status on screen is read again, which
- * is when the repository reloads. It draws nothing.
+ * is when the repository reloads. It draws nothing. The store decides
+ * whether that read shows a spinner (`follows`): not when the file watch
+ * caused the reload.
  */
 export function ChangesReader() {
 	const store = useStore();
@@ -604,7 +617,7 @@ export function ChangesReader() {
 	// `worktree` is a new object after every reload of its repository, so this follows the rest of the status.
 	const worktree = selected?.worktree ?? null;
 	useEffect(() => {
-		if (wanted && repository !== null && worktree !== null && worktree.pathExists) void store.readChanges(repository, worktree.id);
+		if (wanted && repository !== null && worktree !== null && worktree.pathExists) void store.readChanges(repository, worktree.id, { follows: true });
 	}, [store, wanted, repository, worktree]);
 	return null;
 }

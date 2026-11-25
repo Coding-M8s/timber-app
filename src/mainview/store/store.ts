@@ -82,7 +82,7 @@ import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { fileFrom, fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "./open-file";
-import { changesAfterRead, emptyChanges, retargetedDiffs, unlistedDropped } from "./changes-read";
+import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
@@ -100,7 +100,7 @@ import { type DiscardResult, discardCommand, discardPaths, fileDiscardable } fro
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
@@ -438,7 +438,7 @@ export interface AppStore {
 	 * Another worktree starts the view afresh. The latest read wins. Never
 	 * throws.
 	 */
-	readChanges(repository: string, worktreeId: string): Promise<void>;
+	readChanges(repository: string, worktreeId: string, options?: ReadChangesOptions): Promise<void>;
 	/**
 	 * Stage or unstage files of the Uncommitted list, as `Engine.stageFiles`
 	 * and `Engine.unstageFiles` do, with the command `indexCommand` gives,
@@ -1560,6 +1560,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const repositories = pendingOrder ? applyOrder(read, pendingOrder) : read;
 			listTicket = ticket;
 			const shownBefore = state.repositories;
+			// A refresh of everything is the person's: the reads of the changes that follow show it.
+			for (const repository of repositories) loudFollow.add(repository.path);
 			update({
 				repositories,
 				// With the repositories, so one is never shown without its default agent.
@@ -1802,7 +1804,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	const reloadOne = mergeOverlapping<string>(path => track({ kind: "reload-repository", repository: path }, async () => {
+	/**
+	 * Repositories reloaded because the person asked (their own reload, or Refresh), whose next read of the
+	 * changes is part of that refresh and shows it. A reload the file watch started leaves no mark.
+	 */
+	const loudFollow = new Set<string>();
+
+	/** One reload of a repository, untracked: `reloadOne` shows it as an operation, the file watch does not. Overlapping calls merge, so reloads stay in order. */
+	const reloadMerged = mergeOverlapping<string>(async path => {
 		const ticket = ++lastTicket;
 		// A full list asked for after this reload has already answered: it is the newer picture.
 		const stale = () => ticket < listTicket;
@@ -1814,6 +1823,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!state.repositories.some(current => current.path === path)) return;
 			repositoryTickets.set(path, ticket);
 			const shownBefore = state.repositories;
+			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) loudFollow.add(path);
 			const repositories = state.repositories.map(current => current.path === path ? withPendingWorktrees(keepLastGood(current, repository)) : current);
 			update({
 				repositories,
@@ -1836,7 +1846,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (stale()) return;
 			update({ error: { repository: path, message: messageOf(error) } });
 		}
-	}));
+	});
+	const reloadOne = (path: string): Promise<void> => track({ kind: "reload-repository", repository: path }, () => reloadMerged(path));
 
 	/*
 	 * The layout as the engine holds it, null until it answered. A change made
@@ -2081,6 +2092,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (judged !== null && view.compared !== null) markNotes(view.worktree, view.compared, file, judged);
 		const now = state.changes;
 		if (ticket !== diffTicket || now?.worktree !== view.worktree || now.selected === null || !sameFileChange(now.selected, file)) return;
+		// The same diff again leaves the view as it is, so the diff pane is not drawn again.
+		if (sameJson(now.diff, answer) && sameJson(now.unchanged, unchanged)) return;
 		update({ changes: { ...now, diff: answer, unchanged } });
 	}
 
@@ -2478,14 +2491,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let movedByWrite: { worktree: string; paths: string[]; after: number } | null = null;
 	let settledWrites = 0;
 
-	async function readChanges(repositoryPath: string, worktreeId: string): Promise<void> {
+	async function readChanges(repositoryPath: string, worktreeId: string, options: ReadChangesOptions = {}): Promise<void> {
 		const worktree = worktreeOf(repositoryPath, worktreeId);
 		if (!worktree) return;
 		const ticket = ++changesTicket;
+		// Whether the person asked for what this read follows (see `loudFollow`); read before the view is touched.
+		const asked = loudFollow.delete(repositoryPath);
+		const quiet = options.follows === true && readsQuietly(state.changes, worktreeId, asked);
 		if (state.changes?.worktree !== worktreeId || state.changes.repository !== repositoryPath) {
 			update({ changes: emptyChanges(repositoryPath, worktreeId) });
 		}
-		const answer = await readChangedFiles(repositoryPath, worktreeId, worktree.path);
+		// A read the file watch started draws nothing: it is not an operation, so no spinner, dim, or announcement.
+		const answer = await readChangedFiles(repositoryPath, worktreeId, worktree.path, quiet);
 		const view = state.changes;
 		if (ticket !== changesTicket || view?.worktree !== worktreeId) return;
 		if (answer.outcome !== "read") {
@@ -2495,27 +2512,34 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// Only the diff tab's diff is read: nothing is read for a file no tab shows.
 		const open = state.diffs[worktreeId];
 		const move = takeMoveFor(worktreeId, ticket);
-		const { next, selected, kept } = changesAfterRead(view, answer, open, move?.paths ?? [], move ? ++settledWrites : view.settledWrites);
+		const after = changesAfterRead(view, answer, open, move?.paths ?? [], move ? ++settledWrites : view.settledWrites);
+		const { selected, kept } = after;
+		const next = keptList(view, after.next);
 		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
 		const viewed = keptViewed(worktreeId, answer.compared, answer.files);
 		if (viewed !== state.viewed) update({ viewed });
 		// A diff tab whose file is no longer changed has nothing to show: it closes, back to where it was opened from.
 		const retargeted = retargetedDiffs(state.diffs, worktreeId, open, selected);
-		update(open && !kept ? { ...closedDiff(worktreeId), changes: next } : { ...retargeted, changes: next });
+		const closes = open !== undefined && !kept;
+		// The same answer leaves the view as it was, so an open dialog and the rows are not drawn again.
+		if (closes) update({ ...closedDiff(worktreeId), changes: next });
+		else if (retargeted.diffs !== undefined || !readChangedNothing(view, next)) update({ ...retargeted, changes: next });
 		if (selected) await readDiff(next, selected, worktree.path);
 	}
 
 	/** Ask the engine for the changed files of a worktree, in the comparison chosen for it. */
-	async function readChangedFiles(repositoryPath: string, worktreeId: string, worktreePath: string): Promise<FileChangesResult> {
+	async function readChangedFiles(repositoryPath: string, worktreeId: string, worktreePath: string, quiet: boolean): Promise<FileChangesResult> {
 		const compare = chosenComparison(state.layout, worktreeId);
 		let answer!: FileChangesResult;
-		await track({ kind: "read-changes", worktree: worktreeId }, async () => {
+		const ask = async () => {
 			try {
 				answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktreePath, compare });
 			} catch (error) {
 				answer = { outcome: "failed", message: unheard("the changed files", error) };
 			}
-		});
+		};
+		if (quiet) await ask();
+		else await track({ kind: "read-changes", worktree: worktreeId }, ask);
 		return answer;
 	}
 
@@ -4679,7 +4703,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	function repositoryChanged(path: string): void {
 		// Only a repository on screen can be refreshed. Reload everything to pick up a new one.
-		if (state.repositories.some(repository => repository.path === path)) void reloadOne(path);
+		if (state.repositories.some(repository => repository.path === path)) void reloadMerged(path);
 		// What Git ignores may have changed with it, in folders the watch does not see.
 		if (watchedTree !== null && state.fileTree.trees[watchedTree]?.repository === path) readShownFolders(watchedTree);
 	}

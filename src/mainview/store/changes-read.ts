@@ -34,6 +34,24 @@ export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesR
 	return { next, selected, kept };
 }
 
+/** Whether two plain values hold the same data. */
+export function sameJson(a: unknown, b: unknown): boolean {
+	return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** `next`, keeping the list on screen when it holds the same files: its rows, and so the keyboard and scroll, are not drawn again. */
+export function keptList(view: ChangesView, next: ChangesView): ChangesView {
+	return view.files !== null && next.files !== view.files && sameJson(view.files, next.files) ? { ...next, files: view.files } : next;
+}
+
+/** Whether a read came to the view already shown, so nothing needs to change on screen. */
+export function readChangedNothing(view: ChangesView, next: ChangesView): boolean {
+	const sameSelection = next.selected === null ? view.selected === null : view.selected !== null && sameFileChange(view.selected, next.selected);
+	return next.files === view.files && view.problem === null && next.settledWrites === view.settledWrites && sameSelection
+		&& next.more === view.more && next.compared === view.compared && next.hasCommit === view.hasCommit && next.detached === view.detached
+		&& sameJson(next.operation, view.operation) && sameJson(next.base, view.base) && next.diff === view.diff && next.unchanged === view.unchanged;
+}
+
 /** The diff tabs with a worktree's tab moved to the entry its file has now, or nothing to change. */
 export function retargetedDiffs(diffs: Readonly<Record<string, DiffTab>>, worktreeId: string, open: DiffTab | undefined, selected: FileChangeTarget | null): { diffs?: Readonly<Record<string, DiffTab>> } {
 	return open && selected !== null && !sameFileChange(open.file, selected) ? { diffs: { ...diffs, [worktreeId]: { ...open, file: selected } } } : {};
