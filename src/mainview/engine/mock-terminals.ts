@@ -154,6 +154,8 @@ interface Acted {
 	conversation: string | null;
 	/** Whether the person gave the session its name. */
 	renamed: boolean;
+	/** What a terminal of its worktree is called before it is numbered. */
+	terminalBase: string;
 	/** The saved session it opened again, when it did. */
 	restored: RestoreTag | null;
 	/** Every prompt sent, with Enter after it, in order, as given. */
@@ -490,14 +492,14 @@ export function greetingOf(session: TerminalSession, parts: Pick<MockSessionPart
 /** The acted state of a new session, as it starts. */
 export function actedOf(
 	session: TerminalSession, request: OpenTerminalRequest, parts: Pick<MockSessionParts, "chop" | "launch" | "attempt" | "agent" | "savedName">,
-	started: { resumable: ResumableAgent | null; conversation: string | null }, restored: RestoreTag | null,
+	started: { resumable: ResumableAgent | null; conversation: string | null }, restored: RestoreTag | null, terminalBase: string,
 ): Acted {
 	const { chop, launch, attempt } = parts;
 	return {
 		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : "", resumable: started.resumable, conversation: started.conversation,
-		renamed: parts.savedName !== null, restored,
+		renamed: parts.savedName !== null, terminalBase, restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 	};
 }
@@ -602,7 +604,10 @@ export function createMockTerminals(
 			const { program: _agentProgram, ...shellSession } = acted.session;
 			// Only an agent leaves its mark on the shell; an editor that quit leaves a plain shell.
 			const mark = acted.session.kind === "agent" ? { endedAgent } : {};
-			acted.session = { ...shellSession, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped };
+			// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
+			const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
+			const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
+			acted.session = { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped };
 			announce({ id: acted.session.id, session: acted.session });
 			print(acted, prompt(acted));
 			return;
@@ -698,7 +703,7 @@ export function createMockTerminals(
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, setup, savedName, shell, args };
 		const session = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
-		const acted = actedOf(session, request, parts, started, restored);
+		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false));
 		sessions.set(session.id, acted);
 		announce({ id: session.id, session: acted.session });
 		greet(acted, request, parts, resumeNoteOf(agent, resume, started.conversation));

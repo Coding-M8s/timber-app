@@ -3,7 +3,7 @@ import { type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, s
 import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
 import { estimateTerminalCells } from "../../shared/terminal-appearance";
-import { agentBrand, childBadge, hasStatusMark, shownStatus } from "../../shared/session-status";
+import { childBadge, hasStatusMark, shownStatus } from "../../shared/session-status";
 import { ChildBadge, ChildTasks } from "./ChildTasks";
 import { AgentIcon } from "./AgentIcon";
 import { isSeen } from "../seen-status";
@@ -24,7 +24,7 @@ import { BEING_REMOVED_REASON } from "../done-format";
 import { isMac } from "../platform";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
-	chipAfterClose, chipAfterKey, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit,
+	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit,
 } from "../terminal-format";
 
 /** The drawn terminals load with xterm.js, the first time one shows, and stay loaded. */
@@ -350,14 +350,15 @@ function chipMark(session: TerminalSession, seen: boolean) {
 
 /** What kind of session a chip is: its agent's icon, or a mark for an agent or a shell. */
 function chipKind(session: TerminalSession) {
-	return agentBrand(session) !== null
-		? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={agentBrand(session)!} /></span>
+	const brand = chipBrand(session);
+	return brand !== null
+		? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={brand} /></span>
 		: <span className="session-kind" aria-hidden="true">{session.kind === "agent" ? "\u2726" : ">_"}</span>;
 }
 
 /** What a chip's tab shows, and its description for assistive technology. */
 function chipTabContent({ session, seen, unseen, descriptionId, description }: { session: TerminalSession; seen: boolean; unseen: boolean; descriptionId: string; description: string }) {
-	const exit = shortExit(session.state, session.endedAgent);
+	const exit = shortExit(session.state);
 	const badge = childBadge(session);
 	return (
 		<>
