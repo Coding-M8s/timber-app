@@ -336,7 +336,7 @@ describe("actedOf", () => {
 	const none = { resumable: null, conversation: null };
 
 	test("an agent's acted state", () => {
-		const acted = actedOf(session, asked({ cols: 100, rows: 30 }), parts({ launch: launch(), agent: claude, savedName: "Mine", chop: promptChop }), { resumable: "claude", conversation: CONVERSATION }, { worktree: "w", index: 1 });
+		const acted = actedOf(session, asked({ cols: 100, rows: 30 }), parts({ launch: launch(), agent: claude, savedName: "Mine", chop: promptChop }), { resumable: "claude", conversation: CONVERSATION }, { worktree: "w", index: 1 }, "Terminal");
 		expect(acted).toMatchObject({
 			size: { cols: 100, rows: 30 }, agent: "Claude", launchName: "Claude", resumable: "claude", conversation: CONVERSATION, renamed: true,
 			restored: { worktree: "w", index: 1 }, waiting: { text: "hi", review: false },
@@ -344,7 +344,7 @@ describe("actedOf", () => {
 	});
 
 	test("an attempt, and a plain shell", () => {
-		expect(actedOf(session, base, parts({ attempt: { label: "a1", argv: [] } }), none, null)).toMatchObject({ agent: null, launchName: "a1", renamed: false, waiting: null });
-		expect(actedOf(session, base, parts({ chop: command }), none, null)).toMatchObject({ launchName: "", waiting: null });
+		expect(actedOf(session, base, parts({ attempt: { label: "a1", argv: [] } }), none, null, "Terminal")).toMatchObject({ agent: null, launchName: "a1", renamed: false, waiting: null });
+		expect(actedOf(session, base, parts({ chop: command }), none, null, "Terminal")).toMatchObject({ launchName: "", waiting: null });
 	});
 });
