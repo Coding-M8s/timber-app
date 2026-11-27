@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PROMPT_BUSY_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage } from "../src/shared/agent-prompt";
+import { PROMPT_BUSY_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../src/shared/agent-prompt";
 import type { ProgramStatus } from "../src/shared/program-status";
 import { type TerminalSession, bracketedPaste, promptBytes } from "../src/shared/terminal";
 import { promptTarget } from "../src/mainview/agent-sessions";
@@ -15,6 +15,31 @@ describe("when a new agent is ready for its prompt", () => {
 		expect(isReadyForPrompt({ ...probed, status: status("working") })).toBe(false);
 		expect(isReadyForPrompt({ ...probed, status: status("done") })).toBe(false);
 		expect(isReadyForPrompt({ ...probed, status: status("idle") })).toBe(true);
+	});
+
+	test("an agent that probes but stays silent until its first input, as Amp does, gets it by the paste and quiet rule until it reports, then by its status", () => {
+		const silent = { probed: true, silentUntilInput: true, pasteOnMilliseconds: 0 };
+		expect(isReadyForPrompt({ ...silent, status: null, pasteOn: false, quietMilliseconds: 10_000 })).toBe(false);
+		expect(isReadyForPrompt({ ...silent, status: null, pasteOn: true, quietMilliseconds: PROMPT_QUIET_MILLISECONDS - 1 })).toBe(false);
+		expect(isReadyForPrompt({ ...silent, status: null, pasteOn: true, quietMilliseconds: PROMPT_QUIET_MILLISECONDS })).toBe(true);
+		expect(isReadyForPrompt({ ...silent, status: null, pasteOn: true, quietMilliseconds: 10, pasteOnMilliseconds: PROMPT_BUSY_MILLISECONDS })).toBe(true);
+		// Once it reported, its status rules: working or blocked waits however quiet, idle is ready.
+		const ready = { ...silent, pasteOn: true, quietMilliseconds: 10_000, pasteOnMilliseconds: 60_000 };
+		expect(isReadyForPrompt({ ...ready, status: status("working") })).toBe(false);
+		expect(isReadyForPrompt({ ...ready, status: status("blocked") })).toBe(false);
+		expect(isReadyForPrompt({ ...ready, status: status("idle") })).toBe(true);
+		// An agent that probes and is not silent still waits for idle when it has reported nothing.
+		expect(isReadyForPrompt({ ...ready, silentUntilInput: false, status: null })).toBe(false);
+		expect(isReadyForPrompt({ probed: true, status: null, pasteOn: true, quietMilliseconds: 10_000, pasteOnMilliseconds: 60_000 })).toBe(false);
+	});
+
+	test("only a probed agent that is not silent, or a silent one that has reported, waits for its report, which is also when its timer stops looking at the quiet", () => {
+		expect(waitsForReport({ probed: false, status: null })).toBe(false);
+		expect(waitsForReport({ probed: false, silentUntilInput: true, status: status("idle") })).toBe(false);
+		expect(waitsForReport({ probed: true, status: null })).toBe(true);
+		expect(waitsForReport({ probed: true, silentUntilInput: false, status: null })).toBe(true);
+		expect(waitsForReport({ probed: true, silentUntilInput: true, status: null })).toBe(false);
+		expect(waitsForReport({ probed: true, silentUntilInput: true, status: status("working") })).toBe(true);
 	});
 
 	test("OpenCode's done, read from its idle after a turn, is ready too", () => {

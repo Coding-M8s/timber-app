@@ -45,7 +45,7 @@ describe("the mock arenas' create", () => {
 		expect(newArenaRefusal(empty, "Bad Name", "Bad Name", [tool("codex")], sampleArenaTools)).toContain("Invalid arena name: Bad Name.");
 		expect(newArenaRefusal(empty, "a", "a", [tool("nope")], sampleArenaTools)).toStartWith("No matching agent tool. Choices: codex, claude");
 		expect(newArenaRefusal(empty, "a", "a", [tool("gemini", 1, "high")], sampleArenaTools)).toEndWith("effort is not supported in arena; use its native default.");
-		expect(newArenaRefusal(empty, "a", "a", [tool("pi", 1, "high")], sampleArenaTools)).toBe("pi effort is not supported in arena; use its native default.");
+		expect(newArenaRefusal(empty, "a", "a", [tool("pi", 1, "high")], sampleArenaTools)).toBe("Pi effort is not supported in arena; use its native default.");
 		expect(newArenaRefusal({ state: "listed", arenas: [readArena([])] }, "a", "a", [tool("codex")], sampleArenaTools)).toBe("Arena already exists; inspect its retained state or choose another name.");
 		expect(newArenaRefusal(empty, "a", "a", [tool("codex", 1, "high"), tool("manual")], sampleArenaTools)).toBeNull();
 	});
