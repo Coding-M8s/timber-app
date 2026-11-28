@@ -1708,6 +1708,35 @@ logins. The app never reads a tracker login and never signs in.
   dangerous one, and Cancel has the focus. The saved repository list stays
   unless a box is ticked. Repositories and worktrees are never touched.
 
+## Phone
+
+The phone page (issue 449, see [docs/phone.md](phone.md)) has three
+screens, in Timber Dark through the desktop's theme variables: `bgApp`
+behind screens and rows, `bgRaised` for fields, 1px `line` dividers. Geist
+for text and Geist Mono for branches, paths, and commands, and the Timber
+logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
+the status bar and home indicator with the safe-area insets. Tap targets are
+at least 44px, except the 36px Disconnect button the design asks for.
+
+- **Pair**, while no token is saved: the 40px logo, "Pair with Timber" and
+  "Same Wi-Fi as your desktop", the hint naming the command, a field "Or
+  paste the pairing link" with a 48px Connect button, and "Not connected" at
+  the foot. A bad link, a refused token, and a desktop that cannot be
+  reached each say why under the field.
+- **Workspace**: the 28px logo, "Workspace", and the connection on the
+  right. Each repository's name as a small uppercase label, then a 56px row
+  per worktree: its folder name, its branch in mono (or "detached"), `↑n`
+  in the ahead color and `↓n` in the behind color while it tracks an
+  upstream, and a chevron. "Loading your workspace…", "No repositories", and
+  a repository's failure in its place. Pull down to read the list again.
+  The footer is one row: "Pull down to refresh" and Disconnect.
+- **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
+  in mono; the Sessions, Changes, and Actions tabs, the last two not yet
+  tappable; a 60px row per session with an agent or shell icon, its name,
+  and "Agent" or "Shell"; and "Opening a session is not available yet."
+
+When the socket closes, every screen says "Not connected".
+
 ## Look
 
 Dark, neutral surfaces with hairline dividers instead of boxed cards. One

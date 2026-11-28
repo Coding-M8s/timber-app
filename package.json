@@ -12,7 +12,8 @@
   "trustedDependencies": [],
   "scripts": {
     "dev:web": "vite --port 5173 --strictPort",
-    "build:web": "vite build",
+    "build:web": "vite build && bun run build:phone",
+    "build:phone": "vite build --config vite.phone.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test --parallel=4 --timeout=30000 --timings tests/timings.json",
     "test:serial": "bun test --timeout=30000",
@@ -20,13 +21,13 @@
     "check:attribution": "bun --no-env-file scripts/check-commit-attribution.ts",
     "prepare:devkit": "electrobun prepare",
     "hmr": "electrobun prepare && vite --port 5173 --strictPort",
-    "start": "electrobun prepare && vite build && electrobun dev",
-    "dev": "electrobun prepare && vite build && electrobun dev --watch",
+    "start": "electrobun prepare && vite build && bun run build:phone && electrobun dev",
+    "dev": "electrobun prepare && vite build && bun run build:phone && electrobun dev --watch",
     "dev:hmr": "concurrently --kill-others --success first \"bun run hmr\" \"bun run start\"",
     "typecheck:desktop": "electrobun prepare && tsc --noEmit -p tsconfig.desktop.json",
     "fetch:timber": "bun scripts/fetch-timber.ts",
-    "build": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && electrobun build --env=stable",
-    "build:canary": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && electrobun build --env=canary"
+    "build": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && electrobun build --env=stable",
+    "build:canary": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && electrobun build --env=canary"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -47,7 +48,8 @@
     "node-pty": "1.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "style-mod": "4.1.5"
+    "style-mod": "4.1.5",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
