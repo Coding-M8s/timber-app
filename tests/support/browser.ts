@@ -118,71 +118,7 @@ export async function openSidebarPage(page = "sidebar-page.tsx"): Promise<Browse
 	if (!address || typeof address === "string") throw new Error("The page server did not start.");
 	const url = `http://127.0.0.1:${address.port}/timber-test.html`;
 
-	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
-	const browser = spawn(browserPath, [
-		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
-		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-extensions", "--no-sandbox", "about:blank",
-	], { stdio: ["ignore", "ignore", "pipe"] });
-	const debugUrl = await new Promise<string>((found, failed) => {
-		let seen = "";
-		const timer = setTimeout(() => failed(new Error(`The browser did not start: ${seen.slice(0, 300)}`)), 20_000);
-		browser.stderr.on("data", (chunk: Buffer) => {
-			seen += chunk.toString();
-			const match = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
-			if (!match) return;
-			clearTimeout(timer);
-			found(match[1]!);
-		});
-		browser.once("exit", () => failed(new Error(`The browser ended early: ${seen.slice(0, 300)}`)));
-	});
-	const port = new URL(debugUrl).port;
-	const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json() as { webSocketDebuggerUrl: string };
-	const socket = new WebSocket(target.webSocketDebuggerUrl);
-	await new Promise<void>((opened, failed) => {
-		socket.addEventListener("open", () => opened(), { once: true });
-		socket.addEventListener("error", () => failed(new Error("Could not reach the browser.")), { once: true });
-	});
-
-	let lastId = 0;
-	const waiting = new Map<number, { done: (value: unknown) => void; failed: (error: Error) => void }>();
-	socket.addEventListener("message", event => {
-		const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
-		if (message.id === undefined) return;
-		const entry = waiting.get(message.id);
-		if (!entry) return;
-		waiting.delete(message.id);
-		if (message.error) entry.failed(new Error(message.error.message));
-		else entry.done(message.result);
-	});
-	const send = <Result = unknown>(method: string, params: Record<string, unknown> = {}) => new Promise<Result>((done, failed) => {
-		lastId += 1;
-		waiting.set(lastId, { done: done as (value: unknown) => void, failed });
-		socket.send(JSON.stringify({ id: lastId, method, params }));
-	});
-
-	async function evaluate<Value>(expression: string): Promise<Value> {
-		const answer = await send<{ result: { value: Value }; exceptionDetails?: { text: string; exception?: { description?: string } } }>(
-			"Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true },
-		);
-		if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text);
-		return answer.result.value;
-	}
-
-	async function accessibleName(selector: string): Promise<string> {
-		const { result } = await send<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
-		if (result.objectId === undefined) throw new Error(`Nothing matches ${selector}`);
-		const { nodes } = await send<{ nodes: { name?: { value: string } }[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
-		return nodes[0]?.name?.value ?? "";
-	}
-
-	async function until(expression: string, what: string): Promise<void> {
-		for (let round = 0; round < 200; round += 1) {
-			if (await evaluate<boolean>(`Boolean(${expression})`)) return;
-			await Bun.sleep(25);
-		}
-		throw new Error(`Never happened: ${what}`);
-	}
+	const { send, evaluate, accessibleName, until, close: closeBrowser } = await startBrowser();
 
 	async function load(): Promise<void> {
 		await send("Page.navigate", { url });
@@ -276,10 +212,183 @@ export async function openSidebarPage(page = "sidebar-page.tsx"): Promise<Browse
 			await send("Input.insertText", { text });
 		},
 		async close() {
+			await closeBrowser();
+			await server.close();
+		},
+	};
+}
+
+type Send = <Result = unknown>(method: string, params?: Record<string, unknown>) => Promise<Result>;
+
+/** A headless browser with one blank tab, over its debugging protocol. */
+async function startBrowser(): Promise<{
+	send: Send;
+	evaluate<Value>(expression: string): Promise<Value>;
+	accessibleName(selector: string): Promise<string>;
+	until(expression: string, what: string): Promise<void>;
+	close(): Promise<void>;
+}> {
+	if (browserPath === null) throw new Error("No browser is installed.");
+	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
+	const browser = spawn(browserPath, [
+		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
+		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
+		"--disable-sync", "--disable-extensions", "--no-sandbox", "about:blank",
+	], { stdio: ["ignore", "ignore", "pipe"] });
+	const debugUrl = await new Promise<string>((found, failed) => {
+		let seen = "";
+		const timer = setTimeout(() => failed(new Error(`The browser did not start: ${seen.slice(0, 300)}`)), 20_000);
+		browser.stderr.on("data", (chunk: Buffer) => {
+			seen += chunk.toString();
+			const match = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
+			if (!match) return;
+			clearTimeout(timer);
+			found(match[1]!);
+		});
+		browser.once("exit", () => failed(new Error(`The browser ended early: ${seen.slice(0, 300)}`)));
+	});
+	const port = new URL(debugUrl).port;
+	const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json() as { webSocketDebuggerUrl: string };
+	const socket = new WebSocket(target.webSocketDebuggerUrl);
+	await new Promise<void>((opened, failed) => {
+		socket.addEventListener("open", () => opened(), { once: true });
+		socket.addEventListener("error", () => failed(new Error("Could not reach the browser.")), { once: true });
+	});
+
+	let lastId = 0;
+	const waiting = new Map<number, { done: (value: unknown) => void; failed: (error: Error) => void }>();
+	socket.addEventListener("message", event => {
+		const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
+		if (message.id === undefined) return;
+		const entry = waiting.get(message.id);
+		if (!entry) return;
+		waiting.delete(message.id);
+		if (message.error) entry.failed(new Error(message.error.message));
+		else entry.done(message.result);
+	});
+	const send = <Result = unknown>(method: string, params: Record<string, unknown> = {}) => new Promise<Result>((done, failed) => {
+		lastId += 1;
+		waiting.set(lastId, { done: done as (value: unknown) => void, failed });
+		socket.send(JSON.stringify({ id: lastId, method, params }));
+	});
+
+	async function evaluate<Value>(expression: string): Promise<Value> {
+		const answer = await send<{ result: { value: Value }; exceptionDetails?: { text: string; exception?: { description?: string } } }>(
+			"Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true },
+		);
+		if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text);
+		return answer.result.value;
+	}
+
+	async function accessibleName(selector: string): Promise<string> {
+		const { result } = await send<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+		if (result.objectId === undefined) throw new Error(`Nothing matches ${selector}`);
+		const { nodes } = await send<{ nodes: { name?: { value: string } }[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+		return nodes[0]?.name?.value ?? "";
+	}
+
+	async function until(expression: string, what: string): Promise<void> {
+		for (let round = 0; round < 200; round += 1) {
+			if (await evaluate<boolean>(`Boolean(${expression})`)) return;
+			await Bun.sleep(25);
+		}
+		throw new Error(`Never happened: ${what}`);
+	}
+
+	return {
+		send,
+		evaluate,
+		accessibleName,
+		until,
+		async close() {
 			socket.close();
 			browser.kill();
-			await server.close();
 			await rm(profile, { recursive: true, force: true }).catch(() => {});
 		},
+	};
+}
+
+/** A phone's browser, as the phone page's tests see it. */
+export interface PhonePage {
+	/** Run an expression in the page and answer its value. A promise is waited for. */
+	evaluate<Value>(expression: string): Promise<Value>;
+	/** Wait until an expression is true in the page. Throws with `what` when it never is. */
+	until(expression: string, what: string): Promise<void>;
+	/** Open another address in the same tab. */
+	open(url: string): Promise<void>;
+	/** A real tap with a finger on the middle of the first element that matches. */
+	tap(selector: string): Promise<void>;
+	/** A finger put down on the first element that matches and drawn down by `distance` pixels, then lifted. */
+	pullDown(selector: string, distance: number): Promise<void>;
+	/** Type text into whatever has the keyboard. */
+	type(text: string): Promise<void>;
+	/** What the page looks like now, as PNG bytes. */
+	screenshot(): Promise<Uint8Array>;
+	close(): Promise<void>;
+}
+
+/** A phone's user agent: Safari on an iPhone. */
+export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+/**
+ * Open `url` as a phone would: 390 by 844, mobile, touch, a phone's user
+ * agent, and with `crypto.subtle` and `crypto.randomUUID` taken off
+ * Crypto.prototype before any script of the page runs, as on a phone's plain
+ * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
+ */
+export async function openPhonePage(url: string): Promise<PhonePage> {
+	const { send, evaluate, until, close } = await startBrowser();
+	await send("Page.enable");
+	await send("Runtime.enable");
+	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+	await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+	await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
+	await send("Page.addScriptToEvaluateOnNewDocument", {
+		source: "delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;",
+	});
+
+	async function open(address: string): Promise<void> {
+		await send("Page.navigate", { url: address });
+		await until(`document.readyState === "complete"`, `${address} loaded`);
+	}
+
+	async function middle(selector: string): Promise<{ x: number; y: number }> {
+		const box = await evaluate<{ x: number; y: number } | null>(`(() => {
+			const element = document.querySelector(${JSON.stringify(selector)});
+			if (!element) return null;
+			element.scrollIntoView({ block: "nearest" });
+			const box = element.getBoundingClientRect();
+			return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+		})()`);
+		if (!box) throw new Error(`Nothing matches ${selector}`);
+		return box;
+	}
+
+	const touch = (type: string, points: { x: number; y: number }[]) => send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+	await open(url);
+	return {
+		evaluate,
+		until,
+		open,
+		async tap(selector) {
+			const at = await middle(selector);
+			await touch("touchStart", [at]);
+			await touch("touchEnd", []);
+		},
+		async pullDown(selector, distance) {
+			const from = await middle(selector);
+			await touch("touchStart", [from]);
+			for (let step = 1; step <= 8; step += 1) await touch("touchMove", [{ x: from.x, y: from.y + distance * step / 8 }]);
+			await touch("touchEnd", []);
+		},
+		async type(text) {
+			await send("Input.insertText", { text });
+		},
+		async screenshot() {
+			const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
+			return Uint8Array.from(atob(data), character => character.charCodeAt(0));
+		},
+		close,
 	};
 }

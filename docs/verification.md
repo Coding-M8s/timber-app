@@ -5948,3 +5948,105 @@ Run for opening terminals, agents, and the editor without waiting for a full
   that extends `tsconfig.desktop.json` and includes only it reported no
   errors.
 - Not run: the desktop app, by hand, on any system; macOS.
+
+Run for the phone bridge and the phone page (issue 449), on 2026-11-28,
+Linux x64 (Fedora, kernel 7.3.3-200.fc44) with Bun 1.4.2, Git 2.56.1,
+Timber 0.2.0 at `~/.local/bin/timber`, and Google Chrome 157.0.8103.78 at
+`/usr/bin/google-chrome`:
+
+- `bun add uqr@0.1.3 --exact`: installed; `package.json` pins `0.1.3`.
+- `bun test tests/phone-protocol.test.ts` before `src/shared/phone/`
+  existed: failed to load; after: 8 passed. `tests/phone-bridge.test.ts`:
+  24 passed, `tests/phone-socket-engine.test.ts`: 6 passed,
+  `tests/phone-format.test.ts`: 5 passed.
+- `bun test tests/phone-page-browser.test.ts`: 6 passed, none skipped. It
+  builds the page with `vite.phone.config.ts` into a temporary folder, starts
+  the bridge on 127.0.0.1 over the real repository list (the installed Timber
+  on a real temporary repository with a bare remote) and terminal sessions
+  (a stand-in pseudo terminal), and opens the printed link in headless Chrome
+  at 390 by 844, mobile, touch, an iPhone user agent, with `crypto.subtle`
+  and `crypto.randomUUID` removed from `Crypto.prototype`. It landed on
+  Workspace with the token gone from the address bar; showed the repository,
+  its three worktrees in `listRepositories` order with `main`, `feat/x`
+  `↑2 ↓1`, and `detached`; tapped `feat-x` and showed exactly its agent and
+  shell sessions from `listTerminals`; left the repository's files and refs
+  unchanged; showed a worktree made since after a real touch pull-down; and
+  Disconnect forgot the token. Pair showed a cut-short link, a refused token,
+  a pasted non-link, and an unreachable desktop each with its message; "No
+  repositories" and two failed repositories showed theirs; a page of another
+  build reloaded once (navigation type `reload`) and then said it is old; and
+  after the bridge stopped the page said "Not connected" and, with the
+  bridge started again and a `visibilitychange`, connected and read again.
+- `bun run test tests/worktree-order-browser.test.ts
+  tests/sidebar-icons-browser.test.ts tests/phone-protocol.test.ts
+  tests/phone-bridge.test.ts tests/phone-socket-engine.test.ts
+  tests/phone-format.test.ts tests/phone-page-browser.test.ts
+  tests/release-workflow.test.ts tests/bundled-timber-build.test.ts`: 76
+  passed, 0 failed. The two existing browser tests use `openSidebarPage`,
+  whose browser start moved into `startBrowser` in `tests/support/browser.ts`.
+- `bun test --parallel=4 --timeout=30000 --timings tests/timings.json
+  --update-timings` (the whole suite, refreshing `tests/timings.json`): 5154
+  passed, 19 skipped, 0 failed, 308 files, in 166 seconds.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run build:web`: built `dist/` and then `dist-phone/` (`index.html`,
+  `phone-build.json`, and `assets/`). A SHA-256 of every file of `dist/`
+  was the same before and after another `bun run build:phone`.
+- The bridge by hand: a script started `startPhoneBridge` on 127.0.0.1 with
+  stand-in handlers and the built `dist-phone/`. It printed the link
+  `http://127.0.0.1:<port>/#<token>` and the QR code once, and the three
+  screens rendered in headless Chrome at phone size and were looked at by
+  eye.
+- After review, fixed and tested: `TIMBER_PHONE_HOST` is taken only when it
+  is one of this computer's addresses (`0`, `00.0.0.0`, `0x0`, `::0`,
+  `0:0:0:0:0:0:0:0`, `[::]`, and an address not here are refused); more
+  virtual interfaces are skipped, by lower-case name, `vEthernet (WSL)`
+  included; a method of the allowlist with no handler stops the bridge; an
+  IPv6 host is bracketed in the link; every static response has
+  `X-Content-Type-Options: nosniff`; a hello with no answer in time is
+  "unreachable", not a refused token, and closes the socket; a desktop with
+  too many waiting sockets is "busy", with its own message; a pasted link to
+  another desktop is checked and that desktop's page opened, nothing saved
+  here; and back at the front while connected, one read with a 3 second
+  limit rereads the list or, with no answer, connects again. The three new
+  browser tests failed with their part of `src/phone/App.tsx` taken out, and
+  passed with it.
+- `bun run test tests/phone-protocol.test.ts tests/phone-bridge.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-format.test.ts
+  tests/phone-page-browser.test.ts tests/worktree-order-browser.test.ts
+  tests/sidebar-icons-browser.test.ts`: 64 passed, 0 failed.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+  `bun run build:web`: exited 0, both pages built.
+- `TIMBER_PHONE_BRIDGE=1 bun run start`, with `XDG_CONFIG_HOME`,
+  `XDG_STATE_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` pointed at an empty
+  scratch folder so another running development build kept its settings:
+  it built both pages and the app, and the main process printed "Settings
+  at" the scratch folder, then the link `http://192.168.5.12:7420/#<token>`
+  and the QR code once (one "Phone bridge on" line in the log), and found
+  Timber 0.2.0. The machine also has `docker0` and ten `br-*` interfaces;
+  `ss -ltnp` showed one listener on 7420, at `192.168.5.12:7420` only, owned
+  by the app's `bun`. `curl http://192.168.5.12:7420/` answered 200,
+  `text/html`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+  with the phone page; its script under `assets/` answered 200,
+  `text/javascript`, 242358 bytes; `http://127.0.0.1:7420/` did not connect.
+  The app was then stopped by killing the process group it was started in.
+- The same command with `TIMBER_PHONE_BRIDGE` unset: the main process
+  started and found Timber, printed nothing about the phone bridge, and
+  `ss -ltnp` showed nothing on port 7420. Stopped the same way. The window
+  was not looked at in either run.
+- On a real iPhone, before merge, on Linux (Fedora, Wi-Fi at 192.168.5.12,
+  with Docker bridges present): `TIMBER_PHONE_BRIDGE=1 bun run start` from
+  this branch, and the printed QR code scanned with the iPhone's camera,
+  opened in Chrome on the iPhone. Workspace showed the repositories and
+  worktrees with the right ahead and behind counts; each worktree's sessions
+  matched the tabs of that desktop window by name after a pull to refresh
+  (sessions opened after the page loaded show only after a refresh, since
+  live updates are #452); pull to refresh worked; after the phone was locked
+  and unlocked the page connected again on its own. Sessions held by another
+  Timber running at the same time are not shown, since each app lists only
+  its own.
+- `tests/phone-page-browser.test.ts` on the Windows runner, which has neither
+  Timber nor a Chrome it finds: the check that Chrome is found now runs only
+  where Timber is installed, and the browser tests skip without a browser, as
+  the other browser tests do.
+- Not run: an Android phone (Chrome), which is for a person after merge;
+  Safari on the iPhone; Windows; macOS.

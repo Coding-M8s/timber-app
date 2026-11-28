@@ -13,6 +13,7 @@ src/shared     Engine contract, data model, typed bridge, pure parsers
       |
 src/bun        Bun main process: the window, Git queries, terminal sessions,
                watching for changes, fetching
+src/phone      the phone page, a second Vite build served by the phone bridge
 ```
 
 - **Interface (`src/mainview`).** React with plain CSS. It never touches Git,
@@ -23,6 +24,10 @@ src/bun        Bun main process: the window, Git queries, terminal sessions,
   sample data for browser work and tests.
 - **Main process (`src/bun`).** Runs on Bun inside Electrobun. It owns the
   window and everything that touches the machine.
+- **Phone page (`src/phone`).** A small React page for a phone, served by
+  the main process's phone bridge only when `TIMBER_PHONE_BRIDGE=1`. It asks a
+  `PhoneEngine`, a part of the same contract, over a WebSocket (see
+  [phone bridge](#phone-bridge) and [docs/phone.md](phone.md)).
 
 `bun run dev:web` runs the interface alone in a browser against the mock
 engine. That loop needs no desktop toolchain and is the default for UI work.
@@ -6722,6 +6727,63 @@ Off for every agent until the person turns it on.
   registry (Grok Build may run Cursor's hooks), or reported through its own
   stream since it started or since the last new prompt or full reset.
   Records from a hook end as those from the stream do.
+
+## Phone bridge
+
+A phone on the same Wi-Fi can see the workspace through a web page the
+desktop serves (issue 449). The decisions, the plain-token caveat, and why it
+only reads are in [docs/phone.md](phone.md).
+
+- **`src/bun/phone-bridge.ts`.** `startPhoneBridge` starts one `Bun.serve`
+  on one address (`phoneHost`: `TIMBER_PHONE_HOST` when it is exactly one
+  of this computer's addresses, or the first IPv4 address of an interface
+  that is neither internal nor virtual, so never every address) and port
+  7420. It serves the files of the built page, from a
+  map made at start, so nothing outside the page folder is ever served, every
+  response with `X-Content-Type-Options: nosniff`, and `index.html` with
+  `Cache-Control: no-store`. The WebSocket is at `/ws`
+  beside it. It takes its handlers as a table and imports nothing of
+  Electrobun, so the tests run it on a real socket on their own. It prints
+  the link and its QR code (uqr 0.1.3) once through the `log` it is given.
+- **The handshake.** The first message must be `hello` with the token and
+  the page's build, within 5 seconds. Both tokens are hashed with SHA-256 and
+  compared with `timingSafeEqual`, so every comparison takes the same time.
+  A missing or wrong token, or anything else first, gets an error and close
+  code 4401; no hello in time, 4408. A right token from a page of another
+  build gets `{ build, stale: true }` and close code 4426, and the page
+  reloads once. At most four sockets wait for hello; another is closed with 4429, which
+  the page shows as busy. A new phone's hello lets
+  the previous phone go (4409). Messages over 64 KiB close the socket; one
+  that is not a request closes it with 4400.
+- **The method table.** `src/shared/phone/methods.ts` lists every method a
+  phone may call and whether it writes. The bridge refuses to start with a
+  handler that is not on the list or that writes, or with a method of the
+  list that has no handler, and answers any other
+  method with an error, leaving the socket open. Reads asked again while the
+  same read runs share it.
+- **Messages.** `src/shared/phone/protocol.ts`: a request is
+  `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
+  event is `{ event, data }`. The parsers are pure and shared by both ends.
+- **Wiring.** `src/bun/index.ts` starts the bridge only when
+  `TIMBER_PHONE_BRIDGE=1` (`bridgeWanted`); otherwise nothing listens and
+  nothing of it runs. Its handlers are `listMarkedRepositories`, the one
+  function the window's `listRepositories` calls too, and `terminals.list()`.
+  It stops in the branch of `guardQuit` where quitting goes ahead. A bridge
+  that cannot start (no LAN address, port taken, page not built) says why
+  and the app runs on.
+- **The page (`src/phone`).** Built by `vite.phone.config.ts` (`bun run
+  build:phone`) into `dist-phone/`, never `dist/`, which the desktop build
+  empties. `bun run build`, `build:canary`, `build:web`, `start`, and `dev`
+  build it too, and `electrobun.config.ts` copies it into the app as
+  `views/phone`. Each build has an id, the version and the build time, which
+  the bundle carries as `__PHONE_BUILD__` and `phone-build.json` holds beside
+  it for the bridge. `src/phone/socket-engine.ts` is the `PhoneEngine` over
+  the WebSocket, with request ids from a counter, since a phone's plain http
+  page has neither `crypto.subtle` nor `crypto.randomUUID`. Only an error
+  answer to hello or close code 4401 counts as a refused token, which the
+  page forgets; no answer in time counts as a desktop not there. A pasted
+  link to another desktop is only checked, then that desktop's own page is
+  opened; nothing is saved under this page's address.
 
 ## First-run setup
 

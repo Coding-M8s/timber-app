@@ -1,7 +1,7 @@
 // First, before Electrobun loads: chooses how WebKitGTK draws (see webkit-rendering.ts).
 import { renderingAtStart } from "./webkit-rendering-setup";
 import { existsSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
@@ -82,6 +82,7 @@ import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
 import { createSidebarTags } from "./sidebar-tags";
+import { type PhoneBridge, bridgeWanted, phoneHost, startPhoneBridge } from "./phone-bridge";
 import { messageOf } from "../shared/error-message";
 
 const DEV_SERVER_URL = "http://localhost:5173";
@@ -263,6 +264,17 @@ function marked(repository: Repository, marks: ForcePushMarks[string] | undefine
 	if (stale.length > 0) fetcher.forget(repository.path, stale);
 	return shown;
 }
+
+/** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
+async function listMarkedRepositories(): Promise<Repository[]> {
+	const marks = fetcher.allMarks();
+	const tagMark = sidebarTags.mark();
+	const listed = await repositories.list();
+	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
+	await sidebarTags.forgetRemoved(listed, tagMark);
+	return listed.map(repository => marked(repository, marks[repository.path]));
+}
+
 /**
  * Watch exactly the repositories in the list. Called on start, after adding or removing one, and when the window
  * returns. One runs at a time, so an older answer never replaces a newer one.
@@ -558,14 +570,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			appInfo: () => ({ version: APP_VERSION, rendering: renderingAtStart }),
 			timberStatus: () => timber.current(),
 			recheckTimber: () => timber.refresh(),
-			listRepositories: async () => {
-				const marks = fetcher.allMarks();
-				const tagMark = sidebarTags.mark();
-				const listed = await repositories.list();
-				// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
-				await sidebarTags.forgetRemoved(listed, tagMark);
-				return listed.map(repository => marked(repository, marks[repository.path]));
-			},
+			listRepositories: () => listMarkedRepositories(),
 			addRepository: async () => {
 				const result = await repositories.add();
 				if (result.outcome === "added") await watchRepositories();
@@ -802,6 +807,7 @@ function guardQuit(event: unknown): void {
 		fetcher.stop();
 		// A resize from just before quitting is still waiting to be saved.
 		void windowMemory.flush();
+		phoneBridge?.stop();
 		return;
 	}
 	(event as Veto).response = { allow: false };
@@ -828,6 +834,29 @@ setTimeout(() => void appUpdates.check(), APP_UPDATE_FIRST_LOOK_MS);
 setInterval(() => void appUpdates.check(), APP_UPDATE_INTERVAL_MS);
 
 Electrobun.events.on("before-quit", guardQuit);
+
+/*
+ * The phone bridge (see docs/phone.md), only when TIMBER_PHONE_BRIDGE=1. Otherwise nothing listens. It serves the
+ * phone page the build copied beside the main process, and calls the same handlers as the window. One that cannot
+ * start says why, and the app runs on without it.
+ */
+let phoneBridge: PhoneBridge | null = null;
+if (bridgeWanted(process.env)) {
+	const host = phoneHost(process.env, networkInterfaces());
+	if (!host.ok) console.warn(`The phone bridge is off: ${host.reason}`);
+	else {
+		try {
+			phoneBridge = startPhoneBridge({
+				host: host.host,
+				pageFolder: join(import.meta.dir, "..", "views", "phone"),
+				handlers: { listRepositories: () => listMarkedRepositories(), listTerminals: async () => terminals.list() },
+				log: text => console.log(text),
+			});
+		} catch (error) {
+			console.warn(`The phone bridge is off: ${messageOf(error)}`);
+		}
+	}
+}
 
 /** The usable area of each display, the primary one first. Empty when the displays cannot be read. */
 function displayAreas(): WindowFrame[] {

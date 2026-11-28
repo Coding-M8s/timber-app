@@ -1,0 +1,39 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * The phone page (src/phone, see docs/phone.md), a second build beside the
+ * desktop interface's. The desktop build empties dist/, so this one writes to
+ * dist-phone/, which electrobun.config.ts copies into the app as views/phone,
+ * where the phone bridge serves it.
+ *
+ * Each build gets its own id: the version from package.json and the time of
+ * the build. The page carries it as __PHONE_BUILD__ and says it in hello; the
+ * bridge reads it from phone-build.json beside the page, so a phone left open
+ * across a desktop update learns that its page is old and reloads.
+ */
+const projectRoot = import.meta.dirname;
+const { version } = JSON.parse(readFileSync(resolve(projectRoot, "package.json"), "utf8")) as { version: string };
+const build = `${version}+${Date.now().toString(36)}`;
+
+function phoneBuild(): Plugin {
+	return {
+		name: "timber-phone-build",
+		generateBundle() {
+			this.emitFile({ type: "asset", fileName: "phone-build.json", source: `${JSON.stringify({ build })}\n` });
+		},
+	};
+}
+
+export default defineConfig({
+	plugins: [react(), phoneBuild()],
+	root: resolve(projectRoot, "src/phone"),
+	base: "./",
+	define: { __PHONE_BUILD__: JSON.stringify(build) },
+	build: {
+		outDir: resolve(projectRoot, "dist-phone"),
+		emptyOutDir: true,
+	},
+});
