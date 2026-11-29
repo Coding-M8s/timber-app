@@ -1430,6 +1430,48 @@ the remote's configured refspecs and may also fetch tags and write
   were read, and with background fetching off nothing reaches the network
   until Fetch now. While the window is hidden, background fetches wait, and
   what came due runs once it shows again (the `attend` message says so).
+- **Sooner, after a push or an agent's turn (issue 495).** The window
+  (`src/mainview/store/store.ts`) also fetches a repository, through
+  `fetchNow`, when something it hears suggests a new pull request that no
+  local ref shows. A push: a read of the repository, in the list or alone,
+  shows a branch published, or level with its upstream after being ahead
+  with the same commit, or moved to a new commit and level from a state that
+  was not behind (`pushSeen` in `src/shared/push-seen.ts`, which compares
+  what was on screen with what is now, by worktree identity). A push from a
+  terminal counts; so do the app's own Push and Create pull request. A pull
+  of a branch a read showed behind does not, and a read that recovers from
+  an unknown sync is no push. Counts alone cannot tell every case: a pull
+  or a reset to the upstream that no read saw behind counts as a push, and
+  a new commit force-pushed over a diverged branch in one read does not
+  (the turn's end still fetches). An agent's turn: an agent session's own status
+  (its root record, not a task under it) goes to Done or Needs you
+  (`agentTurnEnded` in `src/shared/session-status.ts`), which catches `gh pr
+  create`, `gh pr merge`, and edits made on the host. A shell session, and a
+  change to Working, never fetch. These fetches of one repository are at
+  least 30 seconds apart (`FETCH_TRIGGER_SPACING_MS`): the first runs at
+  once, and the triggers that come meanwhile make one more when the 30
+  seconds are up, as reads of backups and arenas are spaced. They run only
+  while background fetching is on, as the saved preferences say, and never
+  before the preferences were read or after they failed to load, so with
+  background fetching off nothing reaches the network until Fetch now. A
+  repository that is unavailable or has nothing to fetch is skipped. They
+  show in the header as any fetch, with no toast. They also run while the
+  window is hidden, since agents mostly finish while the person looks
+  elsewhere (a push is only heard while it shows, as the watcher reports).
+  While a Fetch now of the repository runs, none is added, since that
+  fetch's end reads the pull requests; a running background fetch is joined
+  as Fetch now joins it, so its end, after the trigger, reads them. A
+  triggered fetch that fails counts toward the backoff like any other, and
+  while the latest fetch of a repository failed none is triggered, so an
+  offline remote is not tried at every turn; the background fetch, with
+  its backoff, finds when it answers again. An agent that pushes and then
+  runs `gh pr create` fetches at the push, before the pull request exists,
+  and again when its turn ends, up to 30 seconds later, which is when the
+  pull request shows. Nothing is triggered once the store stopped. In
+  the browser build (`bun run dev:web`), `gh pr create` typed into a mock
+  agent session acts out such a turn: it works, a pull request opens on the
+  pretend host for its worktree (pick one with no sample pull request, such
+  as `spike/new-idea`), and it is done, so the fetch that follows shows it.
 - **One at a time.** A repository is fetched once at a time: Fetch now while
   a fetch runs waits for that one. At most two repositories are fetched at
   the same time.
@@ -2977,9 +3019,11 @@ its Bitbucket pull requests.
 - **When.** The interface (`src/mainview/store/store.ts`) reads a
   repository's pull requests when it is first listed, and again each time a
   fetch of it ends, worked or failed. So they follow the background fetch
-  interval, wait while the window is hidden as fetches do, and are read
-  again after Fetch now. With background fetching off, only Fetch now reads
-  them again. A repository with nothing to fetch has no fetch that ends, so
+  interval, wait while the window is hidden as background fetches do, and
+  are read again after Fetch now and after the fetch that follows a push or
+  an agent's turn (see [fetching](#fetching)), at most every 30 seconds per
+  repository. With background fetching off, only Fetch now reads them
+  again. A repository with nothing to fetch has no fetch that ends, so
   after it is first listed only a sync action reads them again, and the
   states of its linked issues, which are read when a fetch ends too, are
   not read again on the interval either. That is chosen: with no branch

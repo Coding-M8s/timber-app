@@ -123,6 +123,12 @@ export interface MockTerminalOptions {
 	terminalMilliseconds?: number;
 	/** How many files the window last said it holds unsaved edits of. Quitting asks while there are any, as in the main process. */
 	unsavedFiles?: () => number;
+	/**
+	 * `gh pr create` typed into an agent session: open a pull request for its
+	 * worktree on the pretend host, as an agent's own `gh` would, changing no
+	 * local ref. Answers the pull request's link, or null when none opened.
+	 */
+	openPullRequest?: (repository: string, worktree: string) => string | null;
 }
 
 interface Acted {
@@ -303,11 +309,30 @@ export function createMockTerminals(
 		announce({ id: acted.session.id, session: acted.session });
 	}
 
+	/**
+	 * An agent's turn that opens a pull request with `gh pr create`: it works,
+	 * the pull request opens on the pretend host, and then it is done. Nothing
+	 * local changes, so only the turn's end tells the window to look (issue 495).
+	 */
+	function actOutTurn(acted: Acted): void {
+		print(acted, `\r\n${osc7501(`state=working:msg=${base64("Opening a pull request")}`)}`);
+		later(() => {
+			if (acted.session.state.kind !== "running") return;
+			const link = options.openPullRequest?.(acted.session.repository, acted.session.path) ?? null;
+			print(acted, `${link ?? "mock gh: no pull request was opened"}\r\n${osc7501("state=done")}`);
+			print(acted, prompt(acted));
+		});
+	}
+
 	function run(acted: Acted, command: string): void {
 		const [name] = command.trim().split(/\s+/);
 		if (name === "exit") {
 			print(acted, "\r\n");
 			end(acted, 0);
+			return;
+		}
+		if (acted.session.kind === "agent" && command.trim().split(/\s+/).slice(0, 3).join(" ") === "gh pr create") {
+			actOutTurn(acted);
 			return;
 		}
 		if (name === "subagents" && command.trim().split(/\s+/)[1] === "clear") print(acted, `\r\n${SUBAGENT_CLEAR}cleared the tasks\r\n`);

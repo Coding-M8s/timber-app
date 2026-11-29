@@ -59,7 +59,7 @@ import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-i
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
-import { type PullRequestControls, createMockPullRequests } from "./mock-pull-requests";
+import { type PullRequestControls, agentPullRequest, createMockPullRequests } from "./mock-pull-requests";
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
 import { type BotControls, createMockBots } from "./mock-bots";
@@ -827,6 +827,8 @@ export function createMockEngine(
 	const currentTimber = (): TimberStatus => timber === undefined ? mockTimberFor(preferences.timber) : typeof timber === "function" ? timber() : timber;
 	let fetchEnding: FetchEnding = "fetches";
 	let fetchDelay = 0;
+	// How many pull requests mock agents opened with `gh pr create`, to number the next.
+	let agentPullRequests = 0;
 	const running = new Map<string, Promise<FetchResult>>();
 	const seen: ForcePushSeen[] = [];
 	const fetchOf = (path: string): RepositoryFetch => fetches.get(path) ?? { repository: path, fetching: false, lastFetched: null, failure: null };
@@ -1191,6 +1193,15 @@ export function createMockEngine(
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
 		unsavedFiles: () => unsaved,
+		openPullRequest: (path, worktreePath) => {
+			const repository = current.find(candidate => candidate.path === path && candidate.available);
+			const branch = repository?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null;
+			if (!repository || branch === null) return null;
+			agentPullRequests += 1;
+			const pull = agentPullRequest(repository.name, branch, 900 + agentPullRequests);
+			pullRequests.openedPullRequest(repository.path, worktreePath, pull);
+			return pull.url;
+		},
 	});
 	// As the main process does, every change is weighed for a desktop notification and a sound, which are only kept here.
 	const alertSettings = (): AlertSettings => ({ notify: preferences.statusNotifications, notifyStates: preferences.notifyStates, sounds: preferences.sounds });

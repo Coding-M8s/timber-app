@@ -354,7 +354,9 @@ export interface Engine {
 	 * and it never asks for credentials. What changed is reported through
 	 * `onRepositoryChanged`. When no local branch tracks a remote it can
 	 * fetch, nothing runs and the answer is `nothing-to-fetch`, never
-	 * `fetched` (see `Repository.nothingToFetch`). Safe to call again.
+	 * `fetched` (see `Repository.nothingToFetch`). Safe to call again. The
+	 * interface also calls it after a push or an agent's turn, only while
+	 * background fetching is on (see `FETCH_TRIGGER_SPACING_MS`).
 	 */
 	fetchNow(repository: string): Promise<FetchResult>;
 	/** Hear where fetching stands for a repository whenever it changes. Returns a function that stops listening. */

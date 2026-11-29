@@ -344,3 +344,16 @@ export function describeSessionStatus(session: Pick<TerminalSession, "name" | "s
 	const children = describeNotableChildren(session);
 	return [`${session.name}: ${words}`, message, children].filter(Boolean).join(". ");
 }
+
+/**
+ * Whether an agent session's turn just ended: its program's own status (the
+ * root record, not a task under it) went to Done or Needs you from something
+ * else. The window then fetches its repository, since a turn may have opened
+ * or merged a pull request, which leaves no trace in the local refs (issue
+ * 495). A shell, and a session that goes to Working, never count.
+ */
+export function agentTurnEnded(before: Pick<TerminalSession, "kind" | "state" | "status">, after: Pick<TerminalSession, "kind" | "state" | "status">): boolean {
+	if (after.kind !== "agent") return false;
+	const now = shownStatus(after).kind;
+	return (now === "done" || now === "needs-you") && shownStatus(before).kind !== now;
+}
