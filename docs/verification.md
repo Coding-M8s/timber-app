@@ -6199,3 +6199,50 @@ and headless Chrome:
   check from the take made two of those tests fail.
 - `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
 - Not run: the desktop app, a real tracker or GitHub, Windows, and macOS.
+
+## Bots view in the side panel
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun test tests/bots-panel.test.tsx`: 22 passed, 0 failed. It covers the
+  row states and their order (invalid with Timber's error, cannot run,
+  off, needs approval, on), the summary words, the list's messages, which
+  paths are read and opened (only right in `.timber/bots/` of the primary
+  checkout, `/` or `\`), the New bot command, the log limit of 50, the
+  skip list and Retry, one item per bot and issue, a read of the list
+  keeping the log, skip list, and items, and, over the mock engine drawn
+  without a window: the view on the switch, in the palette, and in a saved
+  layout; one row per sample bot; turning a bot on through the approval
+  dialog with the file's text, saving nothing before Approve; an approved
+  bot turning on and off without asking; a changed digest after a reload
+  of the repository showing needs approval with Approve; a file outside
+  `.timber/bots/` that cannot be approved; New bot's seven templates, the
+  file written and opened in the primary checkout's File tab; Edit on an
+  invalid bot; the log drawn with at most 50 lines, newest first; Retry;
+  Needs you with Start agent only for staged and Open issue on each, the
+  switch's count, Start agent starting the default agent in the staged
+  worktree, and a named agent not in Settings starting nothing.
+- `bun test tests/bots-browser.test.ts tests/chops-panel-browser.test.ts
+  tests/files-panel-browser.test.ts`: 35 passed, 0 failed, in headless
+  Chrome. The Bots tests cover the switch keeping the keyboard, Close
+  giving it back to the Files button, the approval with Cancel focused
+  (Enter on it approves nothing) and "Approve and turn on", New bot from
+  the Planner template opening `.timber/bots/scout.md` in the primary
+  checkout's File tab, Retry, and the count on the switch going with
+  Dismiss. The other two now Tab through the Bots switch button.
+- `bun run test` (all files): 5296 passed, 19 skipped, 1 failed:
+  `tests/files-panel.test.tsx` expected the switch to offer Files and
+  Changes with chops off. Updated to Files, Changes, and Bots, then
+  `bun test tests/files-panel.test.tsx`: 24 passed, 0 failed.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- After review fixes (a read superseded by a later one, Start agent keeping
+  its item until a session starts, an approval of a file that changed
+  while its dialog was open, the switch of a bot left on when it turned
+  invalid, and the list read on reload only while the view shows):
+  `bun test tests/bots-panel.test.tsx tests/chops-panel.test.tsx
+  tests/changes-panel.test.tsx tests/palette.test.ts
+  tests/files-panel.test.tsx tests/bots-browser.test.ts
+  tests/chops-panel-browser.test.ts tests/files-panel-browser.test.ts`:
+  179 passed, 0 failed. `bun run typecheck` and `bun run
+  typecheck:desktop`: both exited 0.
+- Not run: the desktop app, a real Timber with bots, Windows, and macOS.

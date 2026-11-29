@@ -11,6 +11,9 @@ import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
+import type { BotList, BotNewResult, BotSettingResult, ListedBot } from "../../shared/bots";
+import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
+import { botFileInCheckout, describeBotFileUnread, describeCannotApprove } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
@@ -86,7 +89,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, listedOnly, openFileMode, outsideResult, pathInWorktree, sameFileResult, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -97,6 +100,9 @@ export interface RunChopOptions {
 	/** Text the person edited for this run, typed or sent in place of the chop's once. */
 	text?: string;
 }
+
+/** What approving a bot from its dialog came to. `changed`: saved, but the file or its workflow settings changed meanwhile, so the bot needs approval again. */
+export type BotApproveResult = { ok: true; changed: boolean } | { ok: false; message: string };
 
 /**
  * The single holder of what the interface shows: Timber's status, the
@@ -476,6 +482,45 @@ export interface AppStore {
 	 * starts afresh. Never throws.
 	 */
 	readChops(repository: string): Promise<void>;
+	/**
+	 * Read the bots of a repository, named by the path of its primary
+	 * checkout, into `bots`. The latest read of each repository wins; its
+	 * log, skip list, and items stay. Never throws.
+	 */
+	readBots(repository: string): Promise<void>;
+	/**
+	 * Turn a bot on. An approved bot turns on at once. Otherwise its file is
+	 * read and shown first, in the approval dialog, for the pair of digests
+	 * the list gave while it was read. Never throws.
+	 */
+	turnBotOn(repository: string, name: string): Promise<void>;
+	/** Show a bot's file in the approval dialog again, for a bot that is on but changed since it was approved. Never throws. */
+	askBotApproval(repository: string, name: string): Promise<void>;
+	/** Approve the pair of digests the dialog was shown for and turn the bot on, then read the bots again. Never throws. */
+	approveAndTurnOnBot(repository: string, bot: ListedBot): Promise<BotApproveResult>;
+	/** Turn a bot off, keeping its approval. Never throws. */
+	turnBotOff(repository: string, name: string): Promise<void>;
+	/** Write a new bot file from a template with Timber, read the bots again, and open the file in the primary checkout's File tab. Never throws. */
+	createBot(repository: string, template: string, name: string): Promise<BotNewResult>;
+	/** Open a bot's file in the primary checkout's File tab, to edit it there. */
+	openBotFile(repository: string, name: string): void;
+	/** Take an issue key off a bot's skip list, so its next check may take it again. */
+	retryBotKey(repository: string, bot: string, key: string): void;
+	/** Put away a bot's item that needs the person. */
+	dismissBotItem(repository: string, bot: string, key: string): void;
+	/**
+	 * Start the bot's agent in the worktree a staged item names, and put the
+	 * item away. The agent is the one the bot names, or the default agent;
+	 * a named agent that is not in Settings is an error, never another agent.
+	 * Never throws.
+	 */
+	startBotItem(repository: string, item: BotItem, size: { cols: number; rows: number }): Promise<void>;
+	/** For the bot runner: add a line to a bot's log, keeping its latest 50. */
+	noteBotLog(repository: string, bot: string, text: string): void;
+	/** For the bot runner: put an issue key on a bot's skip list. */
+	skipBotKey(repository: string, bot: string, key: string): void;
+	/** For the bot runner: add an item that needs the person, in place of the bot's earlier one for the same issue. */
+	addBotItem(repository: string, item: BotItem): void;
 	/**
 	 * Run a chop in a worktree, named by its repository and identity, as
 	 * `Engine.runChop` does, and show its session. A command runs in a new
@@ -1632,6 +1677,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			requestArenas(path);
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
 			if (state.chops?.repository === path) void readChops(path);
+			// A pull or a save may have changed a bot file: a list read before is read again, so a changed bot shows needs approval.
+			if (state.bots[path]?.list != null && botsPanelShown(state)) void readBots(path);
 		} catch (error) {
 			if (stale()) return;
 			update({ error: { repository: path, message: messageOf(error) } });
@@ -2397,6 +2444,104 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		if (ticket !== chopsTicket || state.chops?.repository !== repositoryPath) return;
 		update({ chops: { repository: repositoryPath, list: answer } });
+	}
+
+	const botsTickets = new Map<string, number>();
+	/** The latest read of each repository's bots, which an earlier one waits for once it is superseded. */
+	const botsReads = new Map<string, Promise<BotList>>();
+	/** Read a repository's bots into `bots`. A read superseded by a later one answers what the latest read gave. */
+	function readBots(repositoryPath: string): Promise<BotList> {
+		const ticket = (botsTickets.get(repositoryPath) ?? 0) + 1;
+		botsTickets.set(repositoryPath, ticket);
+		const read = (async (): Promise<BotList> => {
+			let answer: BotList;
+			try {
+				answer = await engine.listBots(repositoryPath);
+			} catch (error) {
+				answer = { state: "failed", message: unheard("the bots", error) };
+			}
+			if (botsTickets.get(repositoryPath) !== ticket) return botsReads.get(repositoryPath)!;
+			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
+			return answer;
+		})();
+		botsReads.set(repositoryPath, read);
+		return read;
+	}
+
+	function changeBots(repositoryPath: string, change: (view: BotsView | undefined) => BotsView): void {
+		update({ bots: { ...state.bots, [repositoryPath]: change(state.bots[repositoryPath]) } });
+	}
+
+	const listedBot = (list: BotList | null | undefined, name: string): ListedBot | null => list?.state === "listed" ? list.bots.find(bot => bot.name === name) ?? null : null;
+
+	/**
+	 * Read a bot's file for the approval dialog, between two reads of the
+	 * list that give the same pair of digests, so the text shown was on disk
+	 * while that pair held. Tries a few times while the file keeps changing.
+	 */
+	async function showBotApproval(repositoryPath: string, name: string): Promise<void> {
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const before = listedBot(await readBots(repositoryPath), name);
+			if (before === null) {
+				showToast(`No bot called ${name} is listed for this repository now.`, true);
+				return;
+			}
+			if (before.settings === null) {
+				showToast(`${name} is not a valid bot, so it cannot be approved: ${before.error}`, true);
+				return;
+			}
+			if (before.approval === "cannot-approve") {
+				showToast(describeCannotApprove(before.settings), true);
+				return;
+			}
+			const relative = botFileInCheckout(repositoryPath, before.path);
+			let text: string | null = null;
+			let problem: string | null = null;
+			if (relative === null) problem = describeBotFileUnread(before.path, "it is not a file in .timber/bots of the primary checkout.");
+			else {
+				let read: Awaited<ReturnType<Engine["readWorktreeFile"]>>;
+				try {
+					read = await engine.readWorktreeFile({ repository: repositoryPath, worktree: repositoryPath, path: relative });
+				} catch (error) {
+					read = { outcome: "failed", message: unheard(`the file of ${name}`, error) };
+				}
+				if (read.outcome !== "read") problem = describeBotFileUnread(relative, read.message);
+				else if (read.content.kind !== "text") problem = describeBotFileUnread(relative, read.content.kind === "binary" ? "it is not text." : "it is too large to show.");
+				else text = read.content.text;
+			}
+			const after = listedBot(await readBots(repositoryPath), name);
+			if (after === null || after.digest !== before.digest || after.workflowDigest !== before.workflowDigest) continue;
+			if (state.dialog !== null && state.dialog.kind !== "palette") {
+				showToast(`${name} needs your approval. Turn it on again once this dialog is closed.`, true);
+				return;
+			}
+			update({ dialog: { kind: "approve-bot", repository: repositoryPath, bot: after, text, problem } });
+			return;
+		}
+		showToast(`${name} kept changing while it was read. Turn it on again.`, true);
+	}
+
+	/** Open a bot file, by the absolute path Timber gave, in the File tab of the repository's primary checkout. */
+	function openBotPath(repositoryPath: string, path: string): void {
+		const relative = botFileInCheckout(repositoryPath, path);
+		const primary = state.repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(worktree => worktree.primary);
+		if (relative === null || primary === undefined) {
+			showToast(`${path} is not a file in .timber/bots of the primary checkout, so it was not opened.`, true);
+			return;
+		}
+		openFile(primary.id, relative);
+	}
+
+	async function saveBotEnabled(repositoryPath: string, name: string, on: boolean): Promise<BotSettingResult> {
+		let result: BotSettingResult;
+		try {
+			result = await engine.setBotEnabled(repositoryPath, name, on);
+		} catch (error) {
+			result = { ok: false, message: notHeard(`back about turning ${name} ${on ? "on" : "off"}`, error) };
+		}
+		if (!result.ok) showToast(result.message, true);
+		await readBots(repositoryPath);
+		return result;
 	}
 
 	/** Put a prompt chop's text, as listed or as edited for this run, on the clipboard. */
@@ -4501,6 +4646,82 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		answerUnsavedFile,
 		readChanges,
 		readChops,
+		async readBots(repository) {
+			await readBots(repository);
+		},
+		async turnBotOn(repository, name) {
+			const bot = listedBot(state.bots[repository]?.list ?? null, name);
+			if (bot?.approval === "approved") await saveBotEnabled(repository, name, true);
+			else await showBotApproval(repository, name);
+		},
+		askBotApproval: (repository, name) => showBotApproval(repository, name),
+		async approveAndTurnOnBot(repository, bot) {
+			let result: BotSettingResult;
+			try {
+				result = await engine.approveBot(repository, bot.name, bot.digest, bot.workflowDigest);
+				if (result.ok) result = await engine.setBotEnabled(repository, bot.name, true);
+			} catch (error) {
+				result = { ok: false, message: notHeard(`back about approving ${bot.name}`, error, ". Read the bots again to see how it stands.") };
+			}
+			if (result.ok && state.dialog?.kind === "approve-bot") update({ dialog: null });
+			const now = listedBot(await readBots(repository), bot.name);
+			if (!result.ok) return result;
+			// The file or its workflow settings changed while the dialog was open: what was approved is not what is there now.
+			return { ok: true, changed: now === null || now.digest !== bot.digest || now.workflowDigest !== bot.workflowDigest };
+		},
+		async turnBotOff(repository, name) {
+			await saveBotEnabled(repository, name, false);
+		},
+		async createBot(repository, template, name) {
+			let result: BotNewResult;
+			try {
+				result = await engine.newBot(repository, template, name);
+			} catch (error) {
+				result = { ok: false, message: notHeard(`back about the new bot ${name}`, error, ". Read the bots again to see whether it was written.") };
+			}
+			if (!result.ok) return result;
+			if (state.dialog?.kind === "new-bot") update({ dialog: null });
+			await readBots(repository);
+			openBotPath(repository, result.path);
+			return result;
+		},
+		openBotFile(repository, name) {
+			const bot = listedBot(state.bots[repository]?.list ?? null, name);
+			if (bot === null) showToast(`No bot called ${name} is listed for this repository now.`, true);
+			else openBotPath(repository, bot.path);
+		},
+		retryBotKey: (repository, bot, key) => changeBots(repository, view => withoutSkippedKey(view, bot, key)),
+		dismissBotItem: (repository, bot, key) => changeBots(repository, view => withoutBotItem(view, bot, key)),
+		async startBotItem(repository, item, size) {
+			const listed = state.repositories.find(candidate => candidate.path === repository);
+			const worktree = item.worktree === null ? undefined : listed?.worktrees.find(candidate => candidate.path === item.worktree);
+			if (!listed || !worktree) {
+				showToast(`The worktree of ${item.key} is not listed now, so no agent started.`, true);
+				return;
+			}
+			const bot = listedBot(state.bots[repository]?.list ?? null, item.bot);
+			if (bot?.settings == null) {
+				showToast(`${item.bot} is not a valid bot listed for this repository now, so no agent started.`, true);
+				return;
+			}
+			const named = bot.settings.agent;
+			const agent = named === null
+				? defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repository))
+				: state.preferences.agents.find(candidate => candidate.name === named) ?? null;
+			if (agent === null) {
+				showToast(named === null ? `No default agent is found, so no agent started for ${item.key}. Add one in Settings, Agents.` : `${item.bot} names the agent ${named}, which is not in Settings, Agents. No agent started.`, true);
+				return;
+			}
+			const selection = selectionFor(state.repositories, worktree.id);
+			if (selection) update({ selection, board: null, tab: "workspace" });
+			const before = new Set(state.terminals.map(session => session.id));
+			await openTerminal({ repository, worktree: worktree.path, ...size, agent: agent.name });
+			// Put away only once an agent started: a refusal or a failure shows in the pane, and the item stays to try again.
+			if (state.terminals.some(session => session.worktree === worktree.id && !before.has(session.id))) changeBots(repository, view => withoutBotItem(view, item.bot, item.key));
+		},
+		noteBotLog: (repository, bot, text) => changeBots(repository, view => withBotLog(view, bot, { at: Date.now(), text })),
+		skipBotKey: (repository, bot, key) => changeBots(repository, view => withSkippedKey(view, bot, key)),
+		addBotItem: (repository, item) => changeBots(repository, view => withBotItem(view, item)),
 		runChop,
 		insertChop,
 		readPorts,

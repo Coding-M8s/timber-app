@@ -1,0 +1,348 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/mainview/App";
+import {
+	BOT_TEMPLATE_WORDS, BOTS_EMPTY, botFileInCheckout, botRow, botRowState, botsPanelModel, describeBotInterval, describeBotItem, describeBotTrigger,
+	describeBotsViewCount, newBotBlockedReason, newBotCommand,
+} from "../src/mainview/bots-format";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { sampleBots } from "../src/mainview/engine/mock-bots";
+import { paletteEntries } from "../src/mainview/palette";
+import { BOT_LOG_LIMIT, type BotItem, emptyBotsView, withBotItem, withBotList, withBotLog, withSkippedKey, withoutBotItem, withoutSkippedKey } from "../src/mainview/store/bots-state";
+import { botsPanelShown, offeredSidePanelViews } from "../src/mainview/store/state";
+import { createAppStore } from "../src/mainview/store/store";
+import { BOT_TEMPLATES, type BotEntry, type ListedBot, UNSUPPORTED_BOTS_MESSAGE } from "../src/shared/bots";
+import { SIDE_PANEL_VIEWS, readLayout } from "../src/shared/layout";
+
+/**
+ * The side panel's Bots view over the mock engine, drawn without a window:
+ * its rows and their states, turning a bot on through its approval, a
+ * changed file, New bot, the log, the skip list, the items that need the
+ * person, and the count on the switch. The same in a real browser is in
+ * bots-browser.test.ts.
+ */
+
+const settle = async () => {
+	for (let round = 0; round < 8; round += 1) await Bun.sleep(0);
+};
+const TIMBER = "/work/timber";
+const PRIMARY = sampleRepositories[0]!.worktrees[0]!;
+const FEATURE = sampleRepositories[0]!.worktrees[1]!;
+
+async function startedStore() {
+	const engine = createMockEngine();
+	const store = createAppStore(engine, () => () => {});
+	store.start();
+	await settle();
+	store.select(FEATURE.id);
+	return { engine, store };
+}
+
+/** The store with the Bots view shown and the bots of /work/timber read. */
+async function botsShown() {
+	const started = await startedStore();
+	started.store.toggleSidePanel("bots");
+	await started.store.readBots(TIMBER);
+	return started;
+}
+
+const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
+const rowStates = (markup: string) => [...markup.matchAll(/data-bot="([^"]+)" data-bot-state="([a-z-]+)"/g)].map(match => `${match[1]}:${match[2]}`);
+const listedOf = (store: ReturnType<typeof createAppStore>) => {
+	const list = store.getState().bots[TIMBER]?.list;
+	return list?.state === "listed" ? list.bots : [];
+};
+const botNamed = (store: ReturnType<typeof createAppStore>, name: string) => listedOf(store).find(bot => bot.name === name)!;
+
+const entry = (name: string, change: Partial<ListedBot> = {}): ListedBot => {
+	const sample = sampleBots(TIMBER);
+	const base = (sample.state === "listed" ? sample.bots : []).find(bot => bot.name === "bug-fixer")!;
+	return { ...base, name, approval: "needs-approval", on: false, ...change } as ListedBot;
+};
+
+describe("the Bots view's words", () => {
+	test("a row says invalid, cannot run, off, needs approval, or on, in that order", () => {
+		expect(botRowState(entry("a", { settings: null, error: "Bad key." } as Partial<ListedBot>))).toBe("invalid");
+		expect(botRowState(entry("a", { approval: "cannot-approve", on: true }))).toBe("cannot-approve");
+		expect(botRowState(entry("a", { approval: "needs-approval", on: false }))).toBe("off");
+		expect(botRowState(entry("a", { approval: "approved", on: false }))).toBe("off");
+		expect(botRowState(entry("a", { approval: "needs-approval", on: true }))).toBe("needs-approval");
+		expect(botRowState(entry("a", { approval: "approved", on: true }))).toBe("on");
+	});
+
+	test("an invalid row shows Timber's error and no switch; a workflow .timber.toml lacks says so", () => {
+		const invalid = botRow(entry("a", { settings: null, error: "Unknown key \"colum\"." } as Partial<ListedBot>));
+		expect(invalid).toMatchObject({ stateWords: "Invalid", problem: "Unknown key \"colum\".", summary: null, canSwitch: false });
+		const settings = entry("a").settings!;
+		const missing = botRow(entry("a", { approval: "cannot-approve", settings: { ...settings, workflow: "review" } }));
+		expect(missing.problem).toBe("Its workflow review is not in .timber.toml, so there is nothing to approve. Add the workflow or change the bot.");
+		expect(missing.canSwitch).toBe(false);
+	});
+
+	test("the summary gives the level, the trigger, the cap, and the interval", () => {
+		expect(botRow(entry("a")).summary).toBe("Start · label bot:bug · cap 2 · every 5m");
+		expect(describeBotTrigger({ label: "bot:x", status: "In Review", personField: { name: "Initial Reviewer" } })).toBe("label bot:x and status In Review, Initial Reviewer: me");
+		expect([describeBotInterval(60_000), describeBotInterval(7_200_000), describeBotInterval(90_000)]).toEqual(["every 1m", "every 2h", "every 90s"]);
+	});
+
+	test("the list, or why there is none", () => {
+		expect(botsPanelModel({ state: "unsupported" }, undefined)).toEqual({ kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, problem: false });
+		expect(botsPanelModel({ state: "failed", message: "Timber is not ready." }, undefined)).toEqual({ kind: "message", text: "Timber is not ready.", problem: true });
+		expect(botsPanelModel({ state: "listed", bots: [] }, undefined)).toEqual({ kind: "message", text: BOTS_EMPTY, problem: false });
+		expect(newBotBlockedReason({ state: "unsupported" })).toBe(UNSUPPORTED_BOTS_MESSAGE);
+		expect(newBotBlockedReason({ state: "listed", bots: [] })).toBeNull();
+	});
+
+	test("a bot file is read and opened only right in .timber/bots of the primary checkout", () => {
+		expect(botFileInCheckout(TIMBER, `${TIMBER}/.timber/bots/scout.md`)).toBe(".timber/bots/scout.md");
+		expect(botFileInCheckout("C:\\work\\timber", "C:\\work\\timber\\.timber\\bots\\scout.md")).toBe(".timber/bots/scout.md");
+		expect(botFileInCheckout(TIMBER, `${TIMBER}/.timber/bots/deep/scout.md`)).toBeNull();
+		expect(botFileInCheckout(TIMBER, "/elsewhere/.timber/bots/scout.md")).toBeNull();
+		expect(botFileInCheckout(TIMBER, `${TIMBER}-other/.timber/bots/scout.md`)).toBeNull();
+		expect(botFileInCheckout(TIMBER, `${TIMBER}/.timber/bots/..`)).toBeNull();
+	});
+
+	test("New bot shows the Timber command it runs, with every operand after --", () => {
+		expect(newBotCommand("planner", "scout")).toBe("timber __app-bot new -- planner scout");
+		expect(newBotCommand("planner", "")).toBe("timber __app-bot new -- planner <name>");
+	});
+
+	test("an item says what it is, and only a staged one offers Start agent", () => {
+		expect(describeBotItem({ bot: "scout", key: "88", kind: "staged" })).toEqual({ title: "scout staged #88", startAgent: true });
+		expect(describeBotItem({ bot: "sentry", key: "ABU-9", kind: "notify" })).toEqual({ title: "ABU-9 matches sentry", startAgent: false });
+		expect(describeBotsViewCount(2)).toBe(", 2 bot items need you");
+		expect(describeBotsViewCount(0)).toBe("");
+	});
+});
+
+describe("what the window keeps about bots", () => {
+	const item = (key: string, kind: BotItem["kind"] = "staged"): BotItem => ({ bot: "scout", key, kind, detail: "", worktree: null, url: `https://example.com/${key}` });
+
+	test("a log keeps its latest 50 entries", () => {
+		let view = emptyBotsView();
+		for (let index = 0; index < 60; index += 1) view = withBotLog(view, "scout", { at: index, text: `checked ${index}` });
+		expect(view.log.scout).toHaveLength(BOT_LOG_LIMIT);
+		expect(view.log.scout![0]!.text).toBe("checked 10");
+		expect(view.log.scout!.at(-1)!.text).toBe("checked 59");
+	});
+
+	test("a key goes on a skip list once, and Retry takes it off", () => {
+		let view = withSkippedKey(withSkippedKey(withSkippedKey(undefined, "scout", "88"), "scout", "88"), "scout", "90");
+		expect(view.skip.scout).toEqual(["88", "90"]);
+		view = withoutSkippedKey(view, "scout", "88");
+		expect(view.skip.scout).toEqual(["90"]);
+		expect(withoutSkippedKey(view, "scout", "90").skip).toEqual({});
+	});
+
+	test("one item per bot and issue, and reading the list again keeps the log, skip list, and items", () => {
+		let view = withBotItem(withBotItem(undefined, item("88", "take-failed")), item("90"));
+		view = withBotItem(view, item("88", "staged"));
+		expect(view.needsYou.map(each => `${each.key}:${each.kind}`)).toEqual(["90:staged", "88:staged"]);
+		view = withBotLog(withSkippedKey(view, "scout", "91"), "scout", { at: 1, text: "took #88" });
+		const read = withBotList(view, { state: "listed", bots: [] });
+		expect(read).toMatchObject({ list: { state: "listed" }, skip: view.skip, log: view.log, needsYou: view.needsYou });
+		expect(withoutBotItem(read, "scout", "90").needsYou.map(each => each.key)).toEqual(["88"]);
+	});
+});
+
+describe("the Bots view as drawn", () => {
+	test("is offered on the switch and in the palette, and a saved layout keeps it", async () => {
+		const { store } = await startedStore();
+		expect(offeredSidePanelViews(store.getState())).toContain("bots");
+		expect(SIDE_PANEL_VIEWS).toContain("bots");
+		expect(readLayout({ sidePanel: "bots" }).sidePanel).toBe("bots");
+		expect(paletteEntries(store.getState()).find(each => each.id === "action:bots")).toMatchObject({ label: "Show bots", action: { kind: "side-panel", view: "bots" } });
+		store.toggleSidePanel("bots");
+		expect(botsPanelShown(store.getState())).toBe(true);
+		expect(paletteEntries(store.getState()).find(each => each.id === "action:bots")!.label).toBe("Hide bots");
+		expect(render(store)).toContain('aria-label="Hide the bots panel"');
+	});
+
+	test("draws one row per bot: invalid with Timber's error, and off", async () => {
+		const { store } = await botsShown();
+		const markup = render(store);
+		expect(rowStates(markup)).toEqual(["broken:invalid", "bug-fixer:off", "review-watcher:off"]);
+		expect(markup).toContain("Unknown key &quot;colum&quot; in the settings.");
+		expect(markup).toContain("Start · label bot:bug · cap 2 · every 5m");
+		// An invalid bot has no switch; the others do, off.
+		expect([...markup.matchAll(/role="switch" class="bots-switch" aria-checked="(true|false)"/g)].map(match => match[1])).toEqual(["false", "false"]);
+	});
+
+	test("turning a bot on shows its file first, and approving it turns it on with the pair the file was read under", async () => {
+		const { engine, store } = await botsShown();
+		await store.turnBotOn(TIMBER, "bug-fixer");
+		const dialog = store.getState().dialog;
+		expect(dialog?.kind).toBe("approve-bot");
+		if (dialog?.kind !== "approve-bot") throw new Error("no approval");
+		expect(dialog.text).toContain("level: start");
+		expect(dialog.text).toContain("You fix small bugs.");
+		expect(dialog.problem).toBeNull();
+		const markup = render(store);
+		expect(markup).toContain("Approve bug-fixer?");
+		expect(markup).toContain(`${TIMBER}/.timber/bots/bug-fixer.md`);
+		// Nothing is saved until Approve.
+		expect(engine.botApprovals()[TIMBER] ?? []).toEqual([]);
+		const result = await store.approveAndTurnOnBot(TIMBER, dialog.bot);
+		expect(result).toEqual({ ok: true, changed: false });
+		expect(store.getState().dialog).toBeNull();
+		expect(engine.botApprovals()[TIMBER]).toEqual([{ bot: "bug-fixer", on: true, approved: { digest: dialog.bot.digest, workflowDigest: dialog.bot.workflowDigest } }]);
+		expect(rowStates(render(store))).toContain("bug-fixer:on");
+	});
+
+	test("an approved bot that is off turns on and off without asking again", async () => {
+		const { engine, store } = await botsShown();
+		const bot = botNamed(store, "bug-fixer");
+		await engine.approveBot(TIMBER, bot.name, bot.digest, bot.workflowDigest);
+		await store.readBots(TIMBER);
+		await store.turnBotOn(TIMBER, "bug-fixer");
+		expect(store.getState().dialog).toBeNull();
+		expect(botNamed(store, "bug-fixer").on).toBe(true);
+		await store.turnBotOff(TIMBER, "bug-fixer");
+		expect(botNamed(store, "bug-fixer")).toMatchObject({ on: false, approval: "approved" });
+	});
+
+	test("a changed digest shows needs approval after the repository is read again, with Approve", async () => {
+		const { engine, store } = await botsShown();
+		const bot = botNamed(store, "bug-fixer");
+		await engine.approveBot(TIMBER, bot.name, bot.digest, bot.workflowDigest);
+		await engine.setBotEnabled(TIMBER, bot.name, true);
+		await store.readBots(TIMBER);
+		expect(rowStates(render(store))).toContain("bug-fixer:on");
+		// A teammate's commit changed the file, and a pull brought it here.
+		const { approval: _approval, on: _on, ...changed } = { ...bot, digest: "e".repeat(64) };
+		engine.setBots(TIMBER, { state: "listed", bots: [changed as BotEntry] });
+		await store.reloadRepository(TIMBER);
+		await settle();
+		const markup = render(store);
+		expect(rowStates(markup)).toEqual(["bug-fixer:needs-approval"]);
+		expect(markup).toContain(">Needs approval<");
+		expect(markup).toContain(">Approve</button>");
+		await store.askBotApproval(TIMBER, "bug-fixer");
+		const dialog = store.getState().dialog;
+		expect(dialog?.kind === "approve-bot" && dialog.bot.digest).toBe("e".repeat(64));
+	});
+
+	test("a file that changed while the dialog was open is approved as shown, and says it needs approval again", async () => {
+		const { engine, store } = await botsShown();
+		await store.turnBotOn(TIMBER, "bug-fixer");
+		const dialog = store.getState().dialog;
+		if (dialog?.kind !== "approve-bot") throw new Error("no approval");
+		const { approval: _approval, on: _on, ...changed } = { ...dialog.bot, digest: "e".repeat(64) };
+		engine.setBots(TIMBER, { state: "listed", bots: [changed as BotEntry] });
+		expect(await store.approveAndTurnOnBot(TIMBER, dialog.bot)).toEqual({ ok: true, changed: true });
+		expect(rowStates(render(store))).toEqual(["bug-fixer:needs-approval"]);
+	});
+
+	test("a bot left on after its file turned invalid can still be turned off", async () => {
+		const row = botRow(entry("a", { settings: null, error: "Bad key.", on: true } as Partial<ListedBot>));
+		expect(row).toMatchObject({ state: "invalid", canSwitch: true });
+		expect(botRow(entry("a", { approval: "cannot-approve", on: true })).canSwitch).toBe(true);
+		expect(botRow(entry("a", { approval: "cannot-approve", on: false })).canSwitch).toBe(false);
+	});
+
+	test("Start agent for a worktree that is not listed starts nothing and keeps the item", async () => {
+		const { store } = await botsShown();
+		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "", worktree: "/work/gone", url: "https://github.com/example/timber/issues/88" };
+		store.addBotItem(TIMBER, staged);
+		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });
+		expect(store.getState().bots[TIMBER]!.needsYou).toHaveLength(1);
+		expect(store.getState().toasts.at(-1)?.text).toBe("The worktree of 88 is not listed now, so no agent started.");
+	});
+
+	test("a bot file that cannot be read cannot be approved", async () => {
+		const { engine, store } = await botsShown();
+		const bot = botNamed(store, "bug-fixer");
+		const { approval: _approval, on: _on, ...outside } = { ...bot, path: "/elsewhere/bug-fixer.md" };
+		engine.setBots(TIMBER, { state: "listed", bots: [outside as BotEntry] });
+		await store.turnBotOn(TIMBER, "bug-fixer");
+		const dialog = store.getState().dialog;
+		expect(dialog).toMatchObject({ kind: "approve-bot", text: null, problem: "/elsewhere/bug-fixer.md could not be shown, so it cannot be approved: it is not a file in .timber/bots of the primary checkout." });
+		expect(render(store)).toMatch(/type="submit"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*type="submit"|disabled=""[^>]*>Approve and turn on/);
+	});
+
+	test("New bot lists the seven templates, writes the file, and opens it in the primary checkout's File tab", async () => {
+		const { store } = await botsShown();
+		store.openDialog({ kind: "new-bot", repository: TIMBER });
+		const markup = render(store);
+		const offered = [...markup.matchAll(/name="bot-template"(?: checked="")? value="([a-z-]+)"/g)].map(match => match[1]);
+		expect(offered).toEqual([...BOT_TEMPLATES]);
+		for (const template of BOT_TEMPLATES) expect(markup).toContain(BOT_TEMPLATE_WORDS[template].label);
+		expect(markup).toContain("timber __app-bot new -- bug-fixer &lt;name&gt;");
+		const result = await store.createBot(TIMBER, "planner", "scout");
+		expect(result).toEqual({ ok: true, path: `${TIMBER}/.timber/bots/scout.md` });
+		await settle();
+		const state = store.getState();
+		expect(state.dialog).toBeNull();
+		expect(listedOf(store).map(bot => bot.name)).toContain("scout");
+		expect(state.selection?.worktree).toBe(PRIMARY.id);
+		expect(state.tab).toBe("file");
+		expect(state.files[PRIMARY.id]?.path).toBe(".timber/bots/scout.md");
+	});
+
+	test("Edit opens a bot's file, an invalid one too, in the primary checkout's File tab", async () => {
+		const { store } = await botsShown();
+		store.openBotFile(TIMBER, "broken");
+		await settle();
+		expect(store.getState().files[PRIMARY.id]?.path).toBe(".timber/bots/broken.md");
+		expect(store.getState().selection?.worktree).toBe(PRIMARY.id);
+	});
+
+	test("the log shows at most 50 entries, newest first, and the last one on the row", async () => {
+		const { store } = await botsShown();
+		for (let index = 1; index <= 60; index += 1) store.noteBotLog(TIMBER, "bug-fixer", `checked ${index}`);
+		const markup = render(store);
+		const log = /data-bot-log="bug-fixer">(.*?)<\/ol>/.exec(markup)![1]!;
+		expect([...log.matchAll(/<li>/g)]).toHaveLength(50);
+		expect(log.indexOf("checked 60")).toBeLessThan(log.indexOf("checked 11"));
+		expect(log).not.toContain("checked 10<");
+		expect(markup).toContain("Last: checked 60");
+	});
+
+	test("Retry takes a key off the skip list", async () => {
+		const { store } = await botsShown();
+		store.skipBotKey(TIMBER, "bug-fixer", "88");
+		store.skipBotKey(TIMBER, "bug-fixer", "ABU-9");
+		expect(render(store)).toContain('aria-label="Retry #88 for bug-fixer"');
+		store.retryBotKey(TIMBER, "bug-fixer", "88");
+		expect(store.getState().bots[TIMBER]!.skip["bug-fixer"]).toEqual(["ABU-9"]);
+		expect(render(store)).not.toContain("Retry #88");
+	});
+
+	test("Needs you lists the items, with Start agent for staged and Open issue, and the switch counts them", async () => {
+		const { engine, store } = await botsShown();
+		expect(render(store)).not.toContain(">Needs you<");
+		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "Fix crash on resize", worktree: FEATURE.path, url: "https://github.com/example/timber/issues/88" };
+		const notify: BotItem = { bot: "review-watcher", key: "91", kind: "notify", detail: "Review the docs", worktree: null, url: "https://github.com/example/timber/issues/91" };
+		store.addBotItem(TIMBER, staged);
+		store.addBotItem(TIMBER, notify);
+		const markup = render(store);
+		expect(markup).toContain(">Needs you<");
+		const items = [...markup.matchAll(/data-bot-item="([^"]+)">(.*?)<\/li>/g)].map(match => ({ id: match[1], startAgent: match[2]!.includes(">Start agent<"), openIssue: match[2]!.includes(">Open issue<") }));
+		expect(items).toEqual([{ id: "bug-fixer:88", startAgent: true, openIssue: true }, { id: "review-watcher:91", startAgent: false, openIssue: true }]);
+		expect(markup).toMatch(/id="side-panel-view-bots"[^>]*>Bots<span class="tab-count" aria-hidden="true">2<\/span><span class="visually-hidden">, 2 bot items need you<\/span>/);
+		await store.openLink(notify.url);
+		expect(engine.openedLinks()).toEqual([notify.url]);
+		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });
+		await settle();
+		expect(store.getState().bots[TIMBER]!.needsYou.map(each => each.key)).toEqual(["91"]);
+		expect(store.getState().terminals.some(session => session.worktree === FEATURE.id && session.name === "Claude Code")).toBe(true);
+		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<span class="tab-count" aria-hidden="true">1<\/span>/);
+		store.dismissBotItem(TIMBER, "review-watcher", "91");
+		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<\/button>/);
+	});
+
+	test("Start agent for a bot that names an agent not in Settings starts nothing", async () => {
+		const { engine, store } = await botsShown();
+		const bot = botNamed(store, "bug-fixer");
+		const { approval: _approval, on: _on, ...named } = { ...bot, settings: { ...bot.settings!, agent: "Nobody" } };
+		engine.setBots(TIMBER, { state: "listed", bots: [named as BotEntry] });
+		await store.readBots(TIMBER);
+		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "", worktree: FEATURE.path, url: "https://github.com/example/timber/issues/88" };
+		store.addBotItem(TIMBER, staged);
+		const before = store.getState().terminals.length;
+		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });
+		expect(store.getState().terminals.length).toBe(before);
+		expect(store.getState().bots[TIMBER]!.needsYou).toHaveLength(1);
+		expect(store.getState().toasts.at(-1)?.text).toBe("bug-fixer names the agent Nobody, which is not in Settings, Agents. No agent started.");
+	});
+});

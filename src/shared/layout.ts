@@ -38,7 +38,7 @@ export interface Layout {
 	chopsOpen: boolean;
 	/** Width of the side panel in pixels, always within the limits below, kept while the panel is hidden. */
 	chopsWidth: number;
-	/** What the side panel shows: the chops, or the selected worktree's files or changes. */
+	/** What the side panel shows: the chops, the selected worktree's files or changes, or its repository's bots. */
 	sidePanel: SidePanelView;
 	/** How the diff tab lays out a diff's lines, for every worktree: one column, or old and new side by side. */
 	diffLayout: DiffLayout;
@@ -48,8 +48,8 @@ export interface Layout {
 export type DiffLayout = "unified" | "split";
 export const DIFF_LAYOUTS: readonly DiffLayout[] = ["unified", "split"];
 
-export type SidePanelView = "chops" | "files" | "changes";
-export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes"];
+export type SidePanelView = "chops" | "files" | "changes" | "bots";
+export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes", "bots"];
 
 export const DEFAULT_SIDEBAR_WIDTH = 272;
 export const MIN_SIDEBAR_WIDTH = 200;

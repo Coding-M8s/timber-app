@@ -3683,8 +3683,9 @@ of them. It uses Timber's bot and issue update records for apps ("Bots for
 app consumers" and "Issue updates for app consumers" in Timber's
 `docs/ide-contract.md`), read in `src/shared/bots.ts`, which is pure, and run
 from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
-`verifyBot`, `updateIssue`, `newBot`, `approveBot`, and `setBotEnabled`;
-the Bots tab and the runner that uses them come later (#374 to #376).
+`verifyBot`, `updateIssue`, `newBot`, `approveBot`, and `setBotEnabled`.
+The side panel's Bots view (#374) shows and controls them; the runner that
+checks and takes on a timer comes later (#375, #376).
 
 - **Commands.** Each runs Timber once in the primary checkout, as an
   executable plus an argument array, with standard input closed. Options
@@ -3756,7 +3757,45 @@ the Bots tab and the runner that uses them come later (#374 to #376).
   whether their setup was skipped, verify and update answers, and log every
   call. A take of an approved bot that is on adds the worktree to the
   pretend disk, and later checks count that issue as claimed. A take for a
-  notify bot fails, as Timber's does.
+  notify bot fails, as Timber's does. Each listed bot's file, and each New
+  bot writes, is on the primary checkout's pretend disk, so the approval
+  and the File tab can read it.
+- **The Bots view.** `src/mainview/components/BotsPanel.tsx` draws the bots
+  of the selected worktree's repository; its words and row model are pure,
+  in `src/mainview/bots-format.ts`. The store keeps `bots`, by primary
+  checkout: `{ list, log, skip, needsYou }`
+  (`src/mainview/store/bots-state.ts`), where `list` is null until the
+  first read. A read of the list replaces only `list`, with a ticket per
+  repository so the latest read wins; a read that a later one superseded
+  answers what the later one gave. The list is read when the view shows
+  another repository, after every reload of that repository while the view
+  shows (so a pull or a save that changed a bot file shows needs
+  approval), and after New bot, an approval, or a switch. There is no
+  engine event for a bot file changing. A row's state is, in this order,
+  invalid, cannot run, off, needs approval (on but not approved), and on.
+  Turning a bot on that is not approved reads the list, reads the file from
+  the primary checkout (`readWorktreeFile`), and reads the list again; the
+  approval dialog opens only when both reads gave the same pair of
+  digests, and approves that pair, so the text shown was on disk while the
+  pair held (three tries, then it says the file kept changing). Timber's
+  take refuses a stale pair anyway. When the file changed while the dialog
+  was open, the pair shown is still saved, and the app says the bot needs
+  approval again rather than that it is on. A file whose path is not right in
+  `.timber/bots/` of the primary checkout, or that is not text, is never
+  approved. New bot and Edit open the file in the primary checkout's File
+  tab, since the approval is of that working tree. The log (at most 50 per
+  bot), the skip list, and the items are window state only for now, filled
+  by the runner (#375) through `noteBotLog`, `skipBotKey`, and
+  `addBotItem`; a skip list lost at a restart would let a failing issue be
+  taken again, so the runner decides what outlives one. Retry is
+  `retryBotKey`, Dismiss `dismissBotItem`. Start agent (`startBotItem`)
+  starts the bot's agent (its `agent`, or the default agent) without the
+  bot's prompt or its workflow's agent; both are the runner's (#375). The
+  item goes only once a session started, so a refusal leaves it to try
+  again. The `BotItem` kinds are `staged`, `notify`,
+  `no-commits`, `mismatch`, `pr-closed`, and `take-failed`. The spec's
+  "Open worktree" on a notify item, and the next check time and running
+  count on a row, wait for the runner.
 
 ## Opening a worktree in an editor
 

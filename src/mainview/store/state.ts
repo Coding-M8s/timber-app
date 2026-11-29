@@ -9,6 +9,8 @@ import type { AppUpdateState } from "../../shared/app-update";
 import type { InstallStep } from "../app-update-format";
 import type { PullRequestCreationFailure, PullRequestFields, ReportedPullRequestView, ReviewerFailuresView } from "../pull-request-create-format";
 import type { ChopList, ListedChop } from "../../shared/chops";
+import type { ListedBot } from "../../shared/bots";
+import type { BotsView } from "./bots-state";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
@@ -418,6 +420,15 @@ export type DialogRequest =
 	 * new agent. `worktree` is `Worktree.id`; `chop` is the chop's name.
 	 */
 	| { kind: "send-prompt"; repository: string; worktree: string; chop: string; /** The text the person edited for this run, sent in place of the chop's. */ text?: string }
+	/** Write a new bot file from one of Timber's templates, in the repository named by the path of its primary checkout. */
+	| { kind: "new-bot"; repository: string }
+	/**
+	 * Show a bot's file before it is approved and turned on. `bot` is as the
+	 * list gave it, with the pair of digests the file was read under, and
+	 * `text` the file as read while that pair held (or why it could not be
+	 * read, in `problem`). Approve approves that pair.
+	 */
+	| { kind: "approve-bot"; repository: string; bot: ListedBot; text: string | null; problem: string | null }
 	/** Search the chops of the selected worktree's repository and run one, from the keyboard. */
 	| { kind: "run-chop" }
 	/**
@@ -672,6 +683,15 @@ export interface AppState {
 	chosenNote: { worktree: string; id: string } | null;
 	/** The chops of the selected worktree's repository as last read. Null before the first read. */
 	chops: ChopsView | null;
+	/**
+	 * The bots of each repository read so far, by the path of its primary
+	 * checkout (./bots-state.ts): the list as last read, and each bot's log,
+	 * skip list, and the items that need the person. The list is read when
+	 * the Bots view shows another repository, after every reload of a
+	 * repository read before, and after New bot, an approval, or a switch.
+	 * Kept for the run.
+	 */
+	bots: Readonly<Record<string, BotsView>>;
 	/** The file explorer's folders, as last read, and which are open, for each worktree it showed. */
 	fileTree: FileTreeState;
 	/**
@@ -830,6 +850,7 @@ export const initialState: AppState = {
 	noteInView: null,
 	chosenNote: null,
 	chops: null,
+	bots: {},
 	fileTree: emptyFileTree(),
 	ports: {},
 	portClashes: [],
@@ -876,7 +897,7 @@ export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferenc
 
 /** The views the side panel offers, in the order of its switch: the chops only while they are in use. */
 export function offeredSidePanelViews(state: AppState): readonly SidePanelView[] {
-	return chopsEnabled(state) ? ["chops", "files", "changes"] : ["files", "changes"];
+	return chopsEnabled(state) ? ["chops", "files", "changes", "bots"] : ["files", "changes", "bots"];
 }
 
 /**
@@ -911,6 +932,11 @@ export function filesPanelShown(state: AppState): boolean {
 /** Whether the Changes view is drawn beside the workspace. */
 export function changesPanelShown(state: AppState): boolean {
 	return sidePanelShown(state) && sidePanelView(state) === "changes";
+}
+
+/** Whether the Bots view is drawn beside the workspace. */
+export function botsPanelShown(state: AppState): boolean {
+	return sidePanelShown(state) && sidePanelView(state) === "bots";
 }
 
 /** The diff tab of the selected worktree, when it has one. */

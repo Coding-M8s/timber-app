@@ -1274,6 +1274,8 @@ export function createMockEngine(
 			});
 		},
 		delay: () => options.commandMilliseconds ?? 0,
+		// The primary checkout's registered path is the repository's path.
+		putFile: (repositoryPath, path, text) => worktreeFiles.set(repositoryPath, path, text),
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());

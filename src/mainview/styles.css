@@ -572,6 +572,150 @@ pre:focus-visible {
 	cursor: default;
 }
 
+/* The Bots view of the side panel: items that need the person, then one row per bot. */
+.bots-needs-you {
+	margin-bottom: 14px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--line);
+}
+
+.bots-heading {
+	margin: 0 0 6px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-3);
+}
+
+.bots-row-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.bots-row-name,
+.bots-item-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.bots-state {
+	flex: none;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.bots-state-on {
+	color: var(--ahead);
+}
+
+.bots-state-needs-approval {
+	color: var(--modified);
+}
+
+.bots-state-invalid,
+.bots-state-cannot-approve {
+	color: var(--error);
+}
+
+.bots-row-summary,
+.bots-row-last,
+.bots-item-detail,
+.bots-row-problem {
+	margin-top: 2px;
+	font-size: 12px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.bots-row-problem {
+	color: var(--error);
+}
+
+.bots-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+/* An on switch: a track with a knob, filled while on. */
+.bots-switch {
+	flex: none;
+	position: relative;
+	width: 28px;
+	height: 16px;
+	padding: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--fill-field);
+	cursor: pointer;
+}
+
+.bots-switch-knob {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--text-3);
+	transition: left 120ms ease;
+}
+
+.bots-switch[aria-checked="true"] {
+	background: var(--fill-selected);
+	border-color: var(--focus);
+}
+
+.bots-switch[aria-checked="true"] .bots-switch-knob {
+	left: 14px;
+	background: var(--text);
+}
+
+.bots-switch:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.bots-log {
+	margin-top: 6px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.bots-log summary {
+	cursor: pointer;
+	color: var(--text-3);
+}
+
+.bots-log-list,
+.bots-skip-list {
+	margin: 4px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.bots-log-list time {
+	font-family: var(--font-mono);
+	color: var(--text-3);
+}
+
+.bots-log-empty {
+	margin: 4px 0 0;
+}
+
+.bots-skip-list li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
 .files-panel-body {
 	padding: 6px 0;
 }

@@ -48,7 +48,7 @@ describe("the side panel's views", () => {
 		expect(sidePanelView(restarted.getState())).toBe("files");
 	});
 
-	test("with chops off, the files still show, with a switch of Files and Changes, and a panel left on the chops stays hidden", async () => {
+	test("with chops off, the files still show, with a switch of Files, Changes, and Bots, and a panel left on the chops stays hidden", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("chops");
 		await store.savePreferences({ useChops: false });
@@ -62,7 +62,7 @@ describe("the side panel's views", () => {
 		expect(markup).not.toContain('id="titlebar-chops"');
 		expect(markup).toContain('data-view="files"');
 		const views = [...markup.matchAll(/class="side-panel-view" aria-pressed="(?:true|false)">([A-Za-z]+)/g)].map(match => match[1]);
-		expect(views).toEqual(["Files", "Changes"]);
+		expect(views).toEqual(["Files", "Changes", "Bots"]);
 		expect(markup).toContain('<h2 id="');
 	});
 
