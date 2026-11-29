@@ -2754,10 +2754,52 @@ the private login stores stay Timber's.
   Issue tracking for Timber's messages about them, and lists them on its
   last step. After a save, the Issues board shown, when the save could
   change it, reads its trackers and lists again (`refreshBoard`), so a
-  sprint just set up shows; another board reads them when it opens. Named workflows and arena presets are not edited: they are
-  left out of the draft and Timber carries them over from the file as it is
-  at save time, so a change made to them outside the app is a conflict, not
-  a refused field.
+  sprint just set up shows; another board reads them when it opens. Arena
+  presets are not edited, and named workflows only by the Workflows group
+  below: every other save leaves them out of the draft (`PRESERVED_KEYS`
+  and `keysLeftOut` in `src/shared/timber-config.ts`) and Timber carries
+  them over from the file as it is at save time, so a change made to them
+  outside the app is a conflict, not a refused field, and a Timber that
+  cannot save workflows still saves every other group.
+- **Workflows.** A group of Settings only, not of the setup wizard
+  (`SETTINGS_GROUPS` in `src/mainview/timber-settings-format.ts`, beside the
+  wizard's `TIMBER_GROUPS`), in both scopes. It lists the scope's own
+  workflows in Timber's order, with what each does, and in a repository the
+  machine's it does not set, marked as from the machine, taken from the
+  machine read (from `effective` when that read failed). New workflow opens
+  a form: Name, checked as it is typed with Timber's rule (`isWorkflowName`)
+  and against the scope's other names, so a name Timber would refuse never
+  leaves the form; Description; Setup commands (`post_create`, always
+  written, as Timber reads a workflow without it as an empty list); and
+  Editor and Agent, each inherit (the ordinary setting), off (`false`), or
+  set, with the presets and no "by itself", as a workflow's launcher has no
+  `enabled`. Edit and Remove are offered for each workflow the scope sets,
+  and in a repository Hide (`<name> = false`) for a machine workflow and
+  Show again for a hidden one; a repository's own workflow of a machine
+  workflow's name takes its place, which the form says. A repository whose
+  `workflows = false` hides them all says so, with a button that replaces it
+  with an empty table. The group's draft is the `workflows` value itself
+  (`src/mainview/workflow-settings-format.ts`), changed in place so an edit
+  keeps its position and keys the form does not draw stay as read (inside
+  the editor or agent, such as another `integration`, while it stays set);
+  after a conflict and Read again, the person's changes are put back by
+  name onto the newer read (`rebasedWorkflows`), so a workflow changed
+  outside the app is not undone by the next save; a workflow in a shape the app does not
+  know is listed, not editable, and goes back as it was. Save is held while
+  the form is open. The save replaces only `workflows` in the values as last
+  read and sets `saveWorkflows` on the request, so `settingsInput` keeps the
+  key, and Timber replaces the scope's workflows whole with it.
+  `checkSaveRequest` refuses `saveWorkflows` without a `workflows` key,
+  which Timber would read as "keep the saved ones". Timber's messages about
+  a workflow (`workflows.<name>.agent.command is invalid`) mark its row and
+  show at the field once it is open; the rest, such as `workflows.<name> is
+  invalid`, show for the group, and "workflows cannot be changed here", from
+  a Timber 0.2.0, as a note that a newer Timber is needed. A workflow's
+  arguments can hold tokens: they travel only in the private input file and
+  are never logged. New worktree and Open read the workflows each time they
+  open (see [named workflows](#named-workflows)), so a saved workflow is
+  offered without a restart; neither the store nor `src/shared/rpc.ts`
+  needed a change, since the request type flows through both.
 - **The command first.** Every group shows the exact save command, and every
   "Test connection" its check command, before they run, with
   `<settings draft>` and `<temporary file>` for the private files.
@@ -2800,8 +2842,12 @@ the private login stores stay Timber's.
   changed, and Read again tries again. Fix such a file in an editor.
 
 In `bun run dev:web` the machine sets an agent that starts by itself and the
-editor off; timber has a tracked `.timber.toml` with scripts, a workflow,
-and a Jira site; api-server has none. `timberMock.setTimberConfig(file,
+editor off; timber has a tracked `.timber.toml` with scripts, three
+workflows, and a Jira site; api-server has none. The mock's `listWorkflows`
+reads its own settings' effective workflows (`effectiveWorkflows` in
+`src/mainview/engine/mock-timber-config.ts`, merged by name as Timber does),
+so a workflow saved in Settings is offered at once; `setWorkflows` still
+chooses a list outright. `timberMock.setTimberConfig(file,
 values)` acts out a change made outside the app, `timberMock.breakTimberConfig(file,
 diagnostic)` a file Timber cannot read, and `timberMock.setConnection(ok)`
 how a login check ends (`null` for the sample answers).
@@ -7476,6 +7522,15 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   section never shows (see [recovery backups](#recovery-backups)). When a
   Timber release has them, check for its version instead of reading the
   "unknown command" text.
+- **The Timber that the Workflows group needs.** Saving named workflows
+  through `__app-config apply` (Timber's issue 251, PR 252, commit 41e543c)
+  is on Timber's main branch only, which still calls itself 0.2.0. The
+  released 0.2.0, which `timber-pin.json` bundles and CI installs, refuses a
+  draft that sets `workflows` ("workflows cannot be changed here"), and the
+  group says a newer Timber is needed; every other group saves as before.
+  The tests that save workflows through a real Timber skip with it. When a
+  Timber release has it, raise `REQUIRED_TIMBER_VERSION` and
+  `timber-pin.json` to it together, as for `listWorkflows` above.
 - **Backups made by a rebase.** Timber makes backups only with `timber
   backup create`. An assisted rebase that makes one first is planned in
   Timber's issue 59. The section is called "Backups" until then.

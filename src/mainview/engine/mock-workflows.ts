@@ -1,7 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import type { TimberStatus } from "../../shared/model";
 import { REPOSITORY_CONFIG_FILE } from "../../shared/timber-config";
-import { APP_CONFIG_READ_COMMAND, type Workflow, type WorkflowList } from "../../shared/workflows";
+import { APP_CONFIG_READ_COMMAND, type Workflow, type WorkflowList, readEffectiveWorkflows } from "../../shared/workflows";
 
 /** The part of the engine about named workflows. */
 export type WorkflowCapabilities = Pick<Engine, "listWorkflows">;
@@ -27,21 +27,39 @@ export const sampleWorkflows: Workflow[] = [
 	{ name: "explore", description: null, agent: { kind: "not-set" } },
 ];
 
-/** Sample answers by primary checkout. A listed repository not here has no workflows. */
+/**
+ * Sample answers by primary checkout, for `createMockWorkflows` called
+ * without settings, as some tests do. The mock engine reads its own settings
+ * instead, which hold the same workflows. A listed repository not here has
+ * no workflows.
+ */
 export const sampleWorkflowLists: Readonly<Record<string, WorkflowList>> = {
 	"/work/timber": { ok: true, workflows: sampleWorkflows },
 	// As its sample `.timber.toml` is malformed (see ./mock-timber-config.ts).
 	"/work/billing": { ok: false, message: `${APP_CONFIG_READ_COMMAND} exited with code 1: Invalid TOML in /work/billing/${REPOSITORY_CONFIG_FILE}` },
 };
 
+/** A repository's `effective.workflows` as the mock's settings resolve them (see ./mock-timber-config.ts), or why they cannot be read. */
+export type EffectiveWorkflows = (repository: string) => { ok: true; workflows: unknown } | { ok: false; diagnostic: string };
+
 /**
- * Named workflows acted out from sample data, for the browser build and
- * tests. As the main process does, a repository must be in the list and
- * Timber must be ready, with the main process's words for when it is not.
+ * Named workflows acted out, for the browser build and tests. As the main
+ * process does, a repository must be in the list and Timber must be ready,
+ * with the main process's words for when it is not. With `settings`, the
+ * list is read from the mock's Timber settings, so a workflow saved in
+ * Settings is offered at once; without, it is the sample. A list chosen with
+ * `setWorkflows` wins over both.
  */
-export function createMockWorkflows(isListed: (path: string) => boolean, timber: () => TimberStatus): WorkflowCapabilities & WorkflowControls & WorkflowNames {
+export function createMockWorkflows(isListed: (path: string) => boolean, timber: () => TimberStatus, settings?: EffectiveWorkflows): WorkflowCapabilities & WorkflowControls & WorkflowNames {
 	const chosen = new Map<string, WorkflowList>();
-	const answer = (repository: string): WorkflowList => chosen.get(repository) ?? sampleWorkflowLists[repository] ?? { ok: true, workflows: [] };
+	const fromSettings = (repository: string): WorkflowList => {
+		const read = settings!(repository);
+		if (!read.ok) return { ok: false, message: `${APP_CONFIG_READ_COMMAND} exited with code 1: ${read.diagnostic}` };
+		const workflows = readEffectiveWorkflows(read.workflows);
+		return typeof workflows === "string" ? { ok: false, message: `${APP_CONFIG_READ_COMMAND} did not answer with a record this app can read: ${workflows}.` } : { ok: true, workflows };
+	};
+	const answer = (repository: string): WorkflowList => chosen.get(repository)
+		?? (settings ? fromSettings(repository) : sampleWorkflowLists[repository] ?? { ok: true, workflows: [] });
 	return {
 		async listWorkflows(repository) {
 			if (!isListed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };

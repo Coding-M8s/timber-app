@@ -6,12 +6,16 @@ import {
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
 import {
-	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type TimberGroup,
-	type TrackingDraft, AGENT_PRESETS, DRAWN_PATHS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, TIMBER_GROUPS, TIMBER_GROUP_TITLES, TRACKER_CHOICES,
+	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
+	type TrackingDraft, AGENT_PRESETS, DRAWN_PATHS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
 	credentialsToCheck, credentialsToSave, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
 	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
 	type SprintSource,
 } from "../../timber-settings-format";
+import {
+	type WorkflowFields, type WorkflowsDraft, machineWorkflows, newWorkflowFields, rebasedWorkflows, settledWorkflows, undrawnWorkflowMessages, valuesWithWorkflows, withHidden,
+	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
+} from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./SettingsSection";
 
@@ -189,7 +193,7 @@ function ListField({ label, items, onChange, at, path, multiline, addLabel, empt
 }
 
 /** Inherit, off, or set here. */
-function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited }: {
+function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheritText }: {
 	legend: string;
 	mode: Mode;
 	onChange: (mode: Mode) => void;
@@ -197,10 +201,13 @@ function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited }: {
 	setLabel: string;
 	/** What inheriting gives, when known. */
 	inherited: string | null;
+	/** The inherit choice's own words, in place of the scope's. */
+	inheritText?: string;
 }) {
 	const name = useId();
+	const inheritWords = inheritText ?? inheritLabel(scope);
 	const options: { value: Mode; label: string }[] = [
-		{ value: "inherit", label: inherited !== null ? `${inheritLabel(scope)}: ${inherited}` : inheritLabel(scope) },
+		{ value: "inherit", label: inherited !== null ? `${inheritWords}: ${inherited}` : inheritWords },
 		{ value: "off", label: "Off" },
 		{ value: "set", label: setLabel },
 	];
@@ -236,10 +243,22 @@ export interface GroupViewProps<Draft> {
 	messages: readonly string[];
 }
 
-/** The editor or the coding assistant: a command Timber may start, with its arguments. */
-export function LauncherFields({ kind, draft, onChange, scope, machine, messages }: GroupViewProps<LauncherDraft> & { kind: "editor" | "agent" }) {
+/** What a workflow's editor or agent changes: the path Timber names its fields under, and what inheriting it is called. */
+export interface WorkflowLauncher {
+	/** Such as "workflows.review.agent". */
+	path: string;
+	inheritText: string;
+}
+
+/**
+ * The editor or the coding assistant: a command Timber may start, with its
+ * arguments. For a workflow's (`workflow`), inheriting uses the ordinary
+ * setting, and there is no "by itself", which a workflow does not have.
+ */
+export function LauncherFields({ kind, draft, onChange, scope, machine, messages, workflow }: GroupViewProps<LauncherDraft> & { kind: "editor" | "agent"; workflow?: WorkflowLauncher }) {
 	const { at } = groupMessages(messages, []);
 	const set = (change: Partial<LauncherDraft>) => onChange({ ...draft, ...change });
+	const path = workflow?.path ?? kind;
 	return (
 		<>
 			<ModeChoice
@@ -248,7 +267,8 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 				onChange={mode => set({ mode })}
 				scope={scope}
 				setLabel={kind === "editor" ? "This editor" : "This assistant"}
-				inherited={machine === null ? null : machineDefault(kind, machine)}
+				inherited={machine === null || workflow ? null : machineDefault(kind, machine)}
+				{...(workflow ? { inheritText: workflow.inheritText } : {})}
 			/>
 			{draft.mode === "set" && (
 				<>
@@ -257,24 +277,26 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 						label="Program"
 						value={draft.command}
 						onChange={command => set({ command })}
-						messages={at(`${kind}.command`)}
+						messages={at(`${path}.command`)}
 						hint="A program name found on the PATH, or a full path."
 					/>
-					<ListField label="Argument" items={draft.args} onChange={args => set({ args })} at={at} path={`${kind}.args`} multiline={false} addLabel="Add argument" empty="No arguments." />
-					<label className="check">
-						<input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />
-						<span className="check-text">
-							{kind === "editor" ? "Open it by itself when opening a workspace" : "Start it by itself when opening a workspace"}
-							<FieldMessages messages={at(`${kind}.enabled`)} />
-						</span>
-					</label>
+					<ListField label="Argument" items={draft.args} onChange={args => set({ args })} at={at} path={`${path}.args`} multiline={false} addLabel="Add argument" empty="No arguments." />
+					{!workflow && (
+						<label className="check">
+							<input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />
+							<span className="check-text">
+								{kind === "editor" ? "Open it by itself when opening a workspace" : "Start it by itself when opening a workspace"}
+								<FieldMessages messages={at(`${kind}.enabled`)} />
+							</span>
+						</label>
+					)}
 					{kind === "editor" ? (
 						<label className="check">
 							<input type="checkbox" checked={draft.orca} onChange={event => set({ orca: event.target.checked })} />
 							<span className="check-text">
 								Orca terminals
 								<span className="check-hint">Setup scripts and the assistant run in the Orca window.</span>
-								<FieldMessages messages={at("editor.integration")} />
+								<FieldMessages messages={at(`${path}.integration`)} />
 							</span>
 						</label>
 					) : (
@@ -283,7 +305,7 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 							<span className="check-text">
 								Wait for setup scripts first
 								<span className="check-hint">Used with Orca terminals.</span>
-								<FieldMessages messages={at("agent.wait_for_setup")} />
+								<FieldMessages messages={at(`${path}.wait_for_setup`)} />
 							</span>
 						</label>
 					)}
@@ -474,8 +496,150 @@ export function TrackingFields({ draft, onChange, scope, machine, messages, valu
 }
 
 
+/** The workflow form as open: the name of the workflow it edits, null for a new one, and its fields as typed. */
+export interface WorkflowForm {
+	original: string | null;
+	fields: WorkflowFields;
+}
+
+export interface WorkflowsFieldsProps {
+	scope: TimberConfigScope;
+	/** The scope's `workflows` as drafted. */
+	draft: WorkflowsDraft;
+	onChange: (draft: WorkflowsDraft) => void;
+	/** The workflows a repository takes from the machine, by name. Empty for the machine. */
+	inherited: Record<string, unknown>;
+	form: WorkflowForm | null;
+	onForm: (form: WorkflowForm | null) => void;
+	/** Timber's messages from the last save of this group. */
+	messages: readonly string[];
+}
+
+/** One workflow's fields: its name, checked as it is typed, a description, setup commands, and its editor and agent. */
+function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }: Pick<WorkflowsFieldsProps, "scope" | "draft" | "inherited" | "messages"> & { form: WorkflowForm; onForm: (form: WorkflowForm | null) => void }) {
+	const { fields, original } = form;
+	const set = (change: Partial<WorkflowFields>) => onForm({ original, fields: { ...fields, ...change } });
+	// Timber names a workflow by the name it was saved under, so messages stay at its fields while it is renamed.
+	const prefix = workflowPath(original ?? fields.name);
+	const { at } = groupMessages(messages, []);
+	const problem = workflowNameProblem(fields.name, original, draft);
+	const note = problem === null ? workflowNameNote(fields.name, original, scope, inherited) : null;
+	const undrawn = original === null ? [] : undrawnWorkflowMessages(messages, original);
+	return (
+		<>
+			<FieldMessages messages={undrawn} />
+			<TextField
+				label="Name"
+				value={fields.name}
+				onChange={name => set({ name })}
+				messages={at(prefix).filter(message => invalidFieldPath(message) === prefix)}
+				problem={problem}
+				hint={note ?? "Lowercase letters, digits, - and _, starting with a letter. New worktree offers it by this name."}
+			/>
+			<TextField label="Description" value={fields.description} onChange={description => set({ description })} messages={at(`${prefix}.description`)} mono={false} placeholder="Not set" />
+			<p className="field-hint">Setup commands are trusted shell commands, run with your permissions in place of the setup scripts when a worktree is made with this workflow.</p>
+			<ListField label="Setup command" items={fields.setup} onChange={setup => set({ setup })} at={at} path={`${prefix}.post_create`} multiline addLabel="Add setup command" empty="No setup commands." />
+			<LauncherFields
+				kind="editor"
+				draft={fields.editor}
+				onChange={editor => set({ editor })}
+				scope={scope}
+				machine={null}
+				messages={at(`${prefix}.editor`)}
+				workflow={{ path: `${prefix}.editor`, inheritText: "Use the Editor setting" }}
+			/>
+			<LauncherFields
+				kind="agent"
+				draft={fields.agent}
+				onChange={agent => set({ agent })}
+				scope={scope}
+				machine={null}
+				messages={at(`${prefix}.agent`)}
+				workflow={{ path: `${prefix}.agent`, inheritText: "Use the Coding assistant setting" }}
+			/>
+		</>
+	);
+}
+
+/**
+ * The named workflows of one scope: the list, with what each does, and the
+ * form for a new one or one being edited. Every change goes into the group's
+ * draft, saved with the group's Save. In a repository, a machine workflow is
+ * listed as inherited and can be hidden here.
+ */
+export function WorkflowsFields({ scope, draft, onChange, inherited, form, onForm, messages }: WorkflowsFieldsProps) {
+	const { rows, allHidden } = workflowRows(scope, draft, inherited);
+	const { of } = workflowMessages(messages, rows.map(row => row.name));
+	const open = form !== null;
+	const problem = form === null ? null : workflowNameProblem(form.fields.name, form.original, draft);
+	const done = () => {
+		if (form === null || problem !== null) return;
+		onChange(withWorkflow(draft, form.original, form.fields));
+		onForm(null);
+	};
+	return (
+		<>
+			{allHidden && (
+				<div className="sidebar-error info" role="status">
+					<p className="sidebar-error-text">This repository hides every machine workflow (workflows = false), and sets none of its own.</p>
+					<div><button type="button" className="button quiet" disabled={open} onClick={() => onChange({})}>Show the machine's workflows again</button></div>
+				</div>
+			)}
+			{rows.length === 0 && !allHidden && <p className="dialog-note">No named workflows{scope === "repository" ? " here or on this machine" : ""}. New worktree offers each one in its Workflow field.</p>}
+			{rows.length > 0 && (
+				<ul className="workflow-list" aria-label="Named workflows">
+					{rows.map(row => {
+						const refused = of(row.name).length > 0;
+						return (
+							<li key={row.name} className={refused ? "workflow-row refused" : "workflow-row"}>
+								<div className="workflow-row-text">
+									<span className="workflow-name mono">{row.name}</span>
+									{row.kind === "inherited" && <span className="workflow-tag">From the machine</span>}
+									{row.kind === "hidden" && <span className="workflow-tag">Hidden here</span>}
+									{row.kind === "off" && <span className="workflow-tag">Off</span>}
+									{row.kind === "own" && !row.editable && <span className="workflow-tag">Not editable here</span>}
+									{(row.kind === "own" || row.kind === "inherited") && row.description !== null && <span className="workflow-description">{row.description}</span>}
+									{(row.kind === "own" || row.kind === "inherited") && <span className="workflow-details">{row.details.join(" · ")}</span>}
+									{refused && <span className="field-error" role="alert">Timber refused a field of this workflow. Edit it to see which.</span>}
+								</div>
+								<div className="workflow-row-actions">
+									{row.kind === "own" && row.editable && (
+										<button type="button" className="button quiet" aria-label={`Edit ${row.name}`} disabled={open} onClick={() => onForm({ original: row.name, fields: workflowFieldsOf(row.name, (draft as Record<string, unknown>)[row.name]) })}>Edit</button>
+									)}
+									{(row.kind === "own" || row.kind === "off") && (
+										<button type="button" className="button quiet" aria-label={`Remove ${row.name}`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Remove</button>
+									)}
+									{row.kind === "inherited" && (
+										<button type="button" className="button quiet" aria-label={`Hide ${row.name}`} disabled={open} onClick={() => onChange(withHidden(draft, row.name))}>Hide</button>
+									)}
+									{row.kind === "hidden" && (
+										<button type="button" className="button quiet" aria-label={`Show ${row.name} again`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Show again</button>
+									)}
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			{form === null ? (
+				<div><button type="button" className="button quiet" disabled={allHidden} onClick={() => onForm({ original: null, fields: newWorkflowFields() })}>New workflow</button></div>
+			) : (
+				<fieldset className="workflow-form">
+					<legend className="field-label">{form.original === null ? "New workflow" : `Edit ${form.original}`}</legend>
+					<WorkflowFormFields scope={scope} draft={draft} inherited={inherited} form={form} onForm={onForm} messages={form.original === null ? [] : of(form.original)} />
+					<div className="workflow-form-actions">
+						<button type="button" className="button quiet" onClick={() => onForm(null)}>Cancel</button>
+						<button type="button" className="button" aria-disabled={problem !== null} onClick={done}>{form.original === null ? "Add workflow" : "Keep changes"}</button>
+					</div>
+					<p className="field-hint">The workflow is saved with the group's Save below.</p>
+				</fieldset>
+			)}
+		</>
+	);
+}
+
 export interface TimberGroupFormProps {
-	group: TimberGroup;
+	group: SettingsGroup;
 	scope: TimberConfigScope;
 	outcome: GroupOutcome;
 	canSave: boolean;
@@ -486,6 +650,10 @@ export interface TimberGroupFormProps {
 	onReadAgain: () => void;
 	/** Receives the group's title, which can take the focus. */
 	titleRef?: (element: HTMLHeadingElement | null) => void;
+	/** Timber's messages no field shows, for a group that works them out itself. By default, those about paths the group does not draw. */
+	rest?: readonly string[];
+	/** Where the fields Timber named are marked, when no message is left over. */
+	marked?: string;
 	children: ReactNode;
 }
 
@@ -524,7 +692,7 @@ export function SaveOutcomeNotes({ outcome, rest, onReadAgain, marked = "The fie
 }
 
 /** One group of Timber's settings: its fields, what came of the last save, the exact command, and its own Save. */
-export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, children }: TimberGroupFormProps) {
+export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest: givenRest, marked, children }: TimberGroupFormProps) {
 	const titleId = useId();
 	const blockedId = useId();
 	const saving = outcome.state === "saving";
@@ -532,16 +700,16 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 		event.preventDefault();
 		if (!saving && canSave && blocked === null) onSave();
 	};
-	const rest = outcome.state === "invalid" ? groupMessages(outcome.fields, DRAWN_PATHS[group]).rest : [];
+	const rest = outcome.state !== "invalid" ? [] : givenRest ?? (group === "workflows" ? outcome.fields : groupMessages(outcome.fields, DRAWN_PATHS[group]).rest);
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
 		<form className="timber-group" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit} noValidate>
-			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{TIMBER_GROUP_TITLES[group]}</h4>
+			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{SETTINGS_GROUP_TITLES[group]}</h4>
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
-			<SaveOutcomeNotes outcome={outcome} rest={rest} onReadAgain={onReadAgain} />
+			<SaveOutcomeNotes outcome={outcome} rest={rest} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
 			<div className="field">
 				<span className="field-label">Save runs</span>
-				<pre className="dialog-command" aria-label={`${TIMBER_GROUP_TITLES[group]} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
+				<pre className="dialog-command" aria-label={`${SETTINGS_GROUP_TITLES[group]} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
 			</div>
 			{blocked !== null && <p id={blockedId} className="dialog-note">{blocked}</p>}
 			<div className="settings-section-foot">
@@ -578,13 +746,17 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	const [read, readAgain] = useTimberRead({ scope, repository }, key);
 	const [machineRead] = useTimberRead(scope === "repository" ? { scope: "machine", repository: null } : null, key);
 	const { edited, setEdited, checks, change, check } = useTimberDrafts();
-	const [outcomes, setOutcomes] = useState<Partial<Record<TimberGroup, GroupOutcome>>>({});
+	// The named workflows as edited, kept until saved as the other groups' fields are, and the workflow form, which is not.
+	// `base` is the read the edits started from, so they can be put back onto a newer read by name.
+	const [editedWorkflows, setEditedWorkflows] = useState<{ value: WorkflowsDraft; base: WorkflowsDraft } | null>(null);
+	const [workflowForm, setWorkflowForm] = useState<WorkflowForm | null>(null);
+	const [outcomes, setOutcomes] = useState<Partial<Record<SettingsGroup, GroupOutcome>>>({});
 	const [editTracked, setEditTracked] = useState(false);
 	const trackedId = useId();
 	// A ref, not the state: a second Enter can arrive before the next render.
 	const running = useRef(false);
 	const focused = useRef(false);
-	const groupTitles = useRef<Partial<Record<TimberGroup, HTMLHeadingElement | null>>>({});
+	const groupTitles = useRef<Partial<Record<SettingsGroup, HTMLHeadingElement | null>>>({});
 	const readOk = read.result?.outcome === "read";
 	// Once, when the settings first show: the group asked for scrolls into view and takes the focus on its title.
 	useEffect(() => {
@@ -613,7 +785,43 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	const anySaving = Object.values(outcomes).some(outcome => outcome?.state === "saving");
 	const needsTracked = settings.tracked && !editTracked;
 
-	const setOutcome = (group: TimberGroup, outcome: GroupOutcome) => setOutcomes(previous => ({ ...previous, [group]: outcome }));
+	const readWorkflows = settings.values.workflows as WorkflowsDraft;
+	const workflowsDraft = editedWorkflows === null ? readWorkflows : settledWorkflows(rebasedWorkflows(editedWorkflows.base, editedWorkflows.value, readWorkflows), readWorkflows);
+	const inheritedWorkflows = scope === "repository" ? machineWorkflows(machineRead.result?.outcome === "read" ? machineRead.result.settings.values : null, settings.effective, workflowsDraft) : {};
+
+	const setOutcome = (group: SettingsGroup, outcome: GroupOutcome) => setOutcomes(previous => ({ ...previous, [group]: outcome }));
+
+	const changeWorkflows = (value: WorkflowsDraft) => {
+		setEditedWorkflows({ value: settledWorkflows(value, readWorkflows), base: structuredClone(readWorkflows) });
+		const outcome = outcomes.workflows;
+		if (outcome && typingPutsAway(outcome)) setOutcome("workflows", IDLE);
+	};
+
+	const saveWorkflows = async () => {
+		if (running.current) return;
+		running.current = true;
+		reportSaving(true);
+		setOutcome("workflows", { state: "saving" });
+		try {
+			const answer = await store.saveTimberSettings({
+				scope,
+				repository,
+				revision: settings.revision,
+				values: valuesWithWorkflows(workflowsDraft, settings.values),
+				editTracked: settings.tracked && editTracked,
+				saveWorkflows: true,
+			});
+			if (answer.outcome === "saved") {
+				setEditTracked(false);
+				await readAgain();
+				setEditedWorkflows(null);
+			}
+			setOutcome("workflows", outcomeOfSave(answer));
+		} finally {
+			running.current = false;
+			reportSaving(false);
+		}
+	};
 
 	const save = async (group: TimberGroup) => {
 		if (running.current) return;
@@ -652,7 +860,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 		}
 	};
 
-	const readAgainFor = (group: TimberGroup) => {
+	const readAgainFor = (group: SettingsGroup) => {
 		void readAgain().then(() => setOutcome(group, IDLE));
 	};
 
@@ -685,8 +893,44 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 					</label>
 				</div>
 			)}
-			{TIMBER_GROUPS.map(group => {
+			{SETTINGS_GROUPS.map(group => {
 				const outcome = outcomes[group] ?? IDLE;
+				if (group === "workflows") {
+					const changed = !sameValue(workflowsDraft, readWorkflows);
+					const blocked = workflowForm !== null ? "Add or cancel the workflow above to save."
+						: !changed ? null
+						: needsTracked ? "Tick \"Change the tracked file\" above to save." : anySaving && outcome.state !== "saving" ? "Another group is saving." : null;
+					const messages = outcome.state === "invalid" ? outcome.fields : [];
+					const names = workflowRows(scope, workflowsDraft, inheritedWorkflows).rows.map(row => row.name);
+					return (
+						<TimberGroupForm
+							key={group}
+							group={group}
+							scope={scope}
+							outcome={outcome}
+							canSave={changed || workflowForm !== null}
+							blocked={blocked}
+							editTracked={settings.tracked && editTracked}
+							onSave={() => void saveWorkflows()}
+							onReadAgain={() => readAgainFor(group)}
+							rest={workflowMessages(messages, names).rest}
+							marked="The workflows it named are marked in the list."
+							titleRef={element => {
+								groupTitles.current[group] = element;
+							}}
+						>
+							<WorkflowsFields
+								scope={scope}
+								draft={workflowsDraft}
+								onChange={changeWorkflows}
+								inherited={inheritedWorkflows}
+								form={workflowForm}
+								onForm={setWorkflowForm}
+								messages={messages}
+							/>
+						</TimberGroupForm>
+					);
+				}
 				const changed = groupChanged(group, drafts[group], settings.values);
 				const blocked = !changed ? null
 					: group === "tracking" && jiraTokenProblem(drafts.tracking, machine) !== null ? "Correct the Jira API token above to save."
@@ -716,7 +960,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 					</TimberGroupForm>
 				);
 			})}
-			<p className="dialog-note">Named workflows and arena presets are not edited here. Saving keeps them as they are.</p>
+			<p className="dialog-note">Arena presets are not edited here. Saving keeps them as they are.</p>
 		</>
 	);
 }

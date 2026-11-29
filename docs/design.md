@@ -1664,6 +1664,21 @@ logins. The app never reads a tracker login and never signs in.
   GitHub project or milestone, a Linear team. The Issues board's "not set
   up", no tracker, and sign-in needed lines offer "Open Issue tracking
   settings", which opens that group for the board's repository.
+  A Workflows group, in both sections and not in the setup wizard, lists
+  the named workflows the scope sets, one row each with its description and
+  what it does (setup commands, editor, agent), and in a repository the
+  machine's too, tagged "From the machine". New workflow opens a form below
+  the list: Name, told as it is typed when Timber would refuse it or the
+  scope has one by that name, with "Add workflow" held until it is
+  corrected; Description; Setup commands; and Editor and Agent, each "Use the
+  Editor setting" (or the Coding assistant setting), Off, or set, with the
+  presets. Its own workflows have Edit and Remove; in a repository a
+  machine workflow has Hide, which tags it "Hidden here" with Show again.
+  Changes collect in the group and go with its Save, held while the form is
+  open. A row Timber refused a field of is outlined, and the field shows
+  Timber's words once the row is opened. Arena presets are the one part of
+  Timber's settings not edited here, said below the groups. New worktree
+  offers a saved workflow the next time it opens.
 - **Chops:** a Settings section for saved commands and prompts to run in a
   worktree. A "Use chops" switch at its top, on by default, saved with the
   section's Save (on its own while the rows are as saved), removes the

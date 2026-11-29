@@ -113,11 +113,20 @@ export interface BrowserPage {
 }
 
 /**
+ * Calls a test page can make to the test itself, by name, answered in the
+ * test's process: `fetch("/timber-test-api/<name>", { method: "POST", body:
+ * JSON })` answers the JSON the route gives. Same origin as the page, so a
+ * page can reach the main process's own code, such as Timber's settings, in
+ * a test of the app against a real repository.
+ */
+export type TestPageRoutes = Record<string, (body: unknown) => Promise<unknown>>;
+
+/**
  * Start the page server and the browser, and open the test page: by default
  * the app over the mock engine's usual sample (./sidebar-page.tsx), or
- * another page in this folder.
+ * another page in this folder, with `routes` for it to call.
  */
-export async function openSidebarPage(page = "sidebar-page.tsx"): Promise<BrowserPage> {
+export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPageRoutes = {}): Promise<BrowserPage> {
 	if (browserPath === null) throw new Error("No browser is installed.");
 	const root = resolve(import.meta.dirname, "../..");
 	const entry = `/@fs/${resolve(import.meta.dirname, page).replaceAll("\\", "/").replace(/^\//, "")}`;
@@ -130,6 +139,28 @@ export async function openSidebarPage(page = "sidebar-page.tsx"): Promise<Browse
 		plugins: [{
 			name: "timber-test-page",
 			configureServer(dev) {
+				dev.middlewares.use("/timber-test-api", (request, response) => {
+					const route = routes[(request.url ?? "").replace(/^\//, "")];
+					if (!route) {
+						response.statusCode = 404;
+						response.end();
+						return;
+					}
+					let body = "";
+					request.on("data", (chunk: Buffer) => body += chunk.toString());
+					request.on("end", () => {
+						void (async () => {
+							try {
+								const answer = await route(body === "" ? null : JSON.parse(body));
+								response.setHeader("content-type", "application/json");
+								response.end(JSON.stringify(answer ?? null));
+							} catch (error) {
+								response.statusCode = 500;
+								response.end(String(error));
+							}
+						})();
+					});
+				});
 				dev.middlewares.use("/timber-test.html", (request, response) => {
 					void dev.transformIndexHtml(request.url ?? "/", html).then(page => {
 						response.setHeader("content-type", "text/html");

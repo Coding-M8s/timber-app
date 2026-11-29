@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	GitFields, LauncherFields, ScriptsFields, TimberGroupForm, TrackingFields,
+	GitFields, LauncherFields, ScriptsFields, TimberGroupForm, TrackingFields, WorkflowsFields,
 } from "../src/mainview/components/settings/TimberSections";
+import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
+import { newWorkflowFields, valuesWithWorkflows, withHidden, withWorkflow, workflowFieldsOf } from "../src/mainview/workflow-settings-format";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { MOCK_MACHINE_CONFIG, sampleMachineValues } from "../src/mainview/engine/mock-timber-config";
 import { createAppStore } from "../src/mainview/store/store";
@@ -463,5 +465,114 @@ describe("Timber's settings through the store and the mock engine", () => {
 			outcome: "failed",
 			failure: { diagnostic: expect.stringContaining("whether the settings were saved is unknown") },
 		});
+	});
+});
+
+describe("the Workflows group", () => {
+	const OWN = {
+		review: { description: "Review a pull request", post_create: ["gh pr checkout"], agent: { command: "claude", args: ["--permission-mode", "plan"] } },
+		shared: false,
+	};
+	const INHERITED = { shared: { post_create: [] }, ship: { description: "From the machine", post_create: [] } };
+
+	test("the list says what each workflow does and where it comes from, with Edit and Remove for its own, Hide for the machine's, and Show again for a hidden one", () => {
+		const markup = renderToStaticMarkup(<WorkflowsFields scope="repository" draft={OWN} onChange={noop} inherited={INHERITED} form={null} onForm={noop} messages={[]} />);
+		expect(markup).toContain(">review</span>");
+		expect(markup).toContain("Review a pull request");
+		expect(markup).toContain("1 setup command · Agent: claude --permission-mode plan");
+		for (const label of ["Edit review", "Remove review", "Show shared again", "Hide ship"]) expect(markup).toContain(`aria-label="${label}"`);
+		expect(markup).not.toContain('aria-label="Edit ship"');
+		expect(markup).toContain(">Hidden here<");
+		expect(markup).toContain(">From the machine<");
+		expect(markup).toContain(">New workflow</button>");
+	});
+
+	test("the form checks the name as it is typed, and a workflow's agent inherits the ordinary setting and has no start-by-itself", () => {
+		const form = { original: null, fields: { ...newWorkflowFields(), name: "Bad Name", agent: { ...newWorkflowFields().agent, mode: "set" as const, command: "codex" } } };
+		const markup = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={undefined} onChange={noop} inherited={{}} form={form} onForm={noop} messages={[]} />);
+		expect(markup).toContain("Start with a lowercase letter, then use only lowercase letters, digits, - and _.");
+		expect(markup).toMatch(/aria-disabled="true"[^>]*>Add workflow</);
+		expect(markup).toContain("Use the Coding assistant setting");
+		expect(markup).toContain("Use the Editor setting");
+		expect(markup).not.toContain("Start it by itself");
+		expect(markup).not.toContain("machine default");
+	});
+
+	test("Timber's message about a workflow's field marks its row, and shows at the field once the workflow is open", () => {
+		const messages = ["workflows.review.agent.command is invalid"];
+		const list = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={OWN} onChange={noop} inherited={{}} form={null} onForm={noop} messages={messages} />);
+		expect(list).toContain("Timber refused a field of this workflow. Edit it to see which.");
+		const form = { original: "review", fields: workflowFieldsOf("review", OWN.review) };
+		const open = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={OWN} onChange={noop} inherited={{}} form={form} onForm={noop} messages={messages} />);
+		expect(open).toMatch(/value="claude"[^>]*\/><span[^>]*class="field-hint">[^<]*<\/span><span[^>]*class="field-error" role="alert">Timber does not accept this value.<\/span>/);
+	});
+
+	test("a repository that hides every machine workflow says so and offers to show them again", () => {
+		const markup = renderToStaticMarkup(<WorkflowsFields scope="repository" draft={false} onChange={noop} inherited={INHERITED} form={null} onForm={noop} messages={[]} />);
+		expect(markup).toContain("hides every machine workflow");
+		expect(markup).toContain(">Show the machine&#x27;s workflows again</button>");
+		expect(markup).toMatch(/disabled=""[^>]*>New workflow</);
+	});
+
+});
+
+describe("named workflows through the store and the mock engine", () => {
+	const save = async (store: ReturnType<typeof createAppStore>, scope: "machine" | "repository", repository: string | null, change: (draft: never) => unknown) => {
+		const read = await store.readTimberSettings({ scope, repository });
+		if (read.outcome !== "read") throw new Error("not read");
+		return store.saveTimberSettings({ scope, repository, revision: read.settings.revision, values: valuesWithWorkflows(change(read.settings.values.workflows as never) as never, read.settings.values), editTracked: true, saveWorkflows: true });
+	};
+	const names = async (store: ReturnType<typeof createAppStore>, repository: string) => {
+		const list = await store.listWorkflows(repository);
+		return list.ok ? list.workflows.map(workflow => workflow.name) : list.message;
+	};
+	const fields = (name: string) => ({ ...newWorkflowFields(), name });
+
+	test("the sample repository's workflows are read from its settings, and are the sample list", async () => {
+		const { store } = await startedStore();
+		expect(await store.listWorkflows(TIMBER)).toEqual({ ok: true, workflows: sampleWorkflows });
+	});
+
+	test("a workflow made on the machine and one made in a repository are both offered at once", async () => {
+		const { store } = await startedStore();
+		expect(await save(store, "machine", null, draft => withWorkflow(draft, null, fields("everywhere")))).toMatchObject({ outcome: "saved" });
+		expect(await save(store, "repository", API, draft => withWorkflow(draft, null, fields("local")))).toMatchObject({ outcome: "saved" });
+		expect(await names(store, API)).toEqual(["everywhere", "local"]);
+		expect(await names(store, TIMBER)).toEqual(["everywhere", "review", "triage", "explore"]);
+	});
+
+	test("hiding the machine's workflow leaves it out of that repository only", async () => {
+		const { store } = await startedStore();
+		await save(store, "machine", null, draft => withWorkflow(draft, null, fields("everywhere")));
+		expect(await save(store, "repository", API, draft => withHidden(draft, "everywhere"))).toMatchObject({ outcome: "saved" });
+		expect(await names(store, API)).toEqual([]);
+		expect(await names(store, TIMBER)).toContain("everywhere");
+	});
+
+	test("saving workflows keeps every other key, and saving another group keeps the workflows", async () => {
+		const { store } = await startedStore();
+		const before = await store.readTimberSettings({ scope: "repository", repository: TIMBER });
+		if (before.outcome !== "read") throw new Error("not read");
+		await save(store, "repository", TIMBER, draft => withWorkflow(draft, null, fields("ship")));
+		const after = await store.readTimberSettings({ scope: "repository", repository: TIMBER });
+		if (after.outcome !== "read") throw new Error("not read");
+		const { workflows: _before, ...restBefore } = before.settings.values;
+		const { workflows, ...restAfter } = after.settings.values;
+		expect(restAfter).toEqual(restBefore);
+		expect(Object.keys(workflows as object)).toEqual(["review", "triage", "explore", "ship"]);
+		const values = valuesWith("git", { ...draftsOf(after.settings.values).git, remote: "upstream" }, after.settings.values);
+		expect(await store.saveTimberSettings({ scope: "repository", repository: TIMBER, revision: after.settings.revision, values: { ...values, workflows: {} }, editTracked: true })).toMatchObject({ outcome: "saved" });
+		const again = await store.readTimberSettings({ scope: "repository", repository: TIMBER });
+		expect(again).toMatchObject({ outcome: "read", settings: { values: { remote: "upstream", workflows } } });
+	});
+
+	test("a name and a field Timber refuses are named, and nothing is saved", async () => {
+		const { store } = await startedStore();
+		expect(await save(store, "machine", null, () => ({ "Bad Name": { post_create: [] } }))).toMatchObject({ outcome: "invalid", invalidFields: ["workflows.<name> is invalid"] });
+		expect(await save(store, "machine", null, () => ({ ship: { post_create: [" "], agent: { command: "claude", args: [], enabled: true } } }))).toMatchObject({
+			outcome: "invalid",
+			invalidFields: ["workflows.ship.post_create.0 is invalid", "workflows.ship.agent.enabled is invalid"],
+		});
+		expect(await names(store, API)).toEqual([]);
 	});
 });
