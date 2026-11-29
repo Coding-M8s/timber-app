@@ -78,6 +78,21 @@ the Electrobun browser SDK (`types/electrobun-web.d.ts`).
 - It turns `exactOptionalPropertyTypes` off, because the SDK ships as
   TypeScript source and its own files do not pass that setting.
 
+`bun run typecheck:desktop` is also the only check that sees the main
+process's bridge table, because `bun run typecheck` leaves out
+`src/bun/index.ts`. Electrobun types the handler maps of `defineRPC` as
+optional, so a request or message declared in `src/shared/rpc.ts` with no
+handler would compile and fail only when the window sent it. The table in
+`src/bun/index.ts` therefore ends with `satisfies BunHandlers`, a type in
+`src/shared/rpc.ts` that needs one handler for every request and message of
+`AppRPC["bun"]`, with the declared params and response. A missing handler
+fails with TS2741 and one for a name that is not declared fails with TS2353.
+Electrobun's own type already rejected an undeclared name; it now fails
+against our type too. `BunHandlers` leaves out Electrobun's `_` and `"*"`
+fallbacks, since a fallback would hide a missing handler. This is types
+only: nothing changes at run time, and the time limits stay in
+`src/mainview/engine/desktop.ts`.
+
 ### Tests on Windows
 
 `bun run test` runs on Windows too, and the `test-windows` CI job fails the run
