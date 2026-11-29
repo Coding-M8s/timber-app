@@ -4,6 +4,7 @@ import type { PullRequest, PullRequestEntry, PullRequestHost } from "../../share
 import type { TerminalSession } from "../../shared/terminal";
 import type { IssueEntry, RemovalStatus } from "../store/state";
 import { describeRowTitle } from "../base-format";
+import { describeBotBadge } from "../bots-format";
 import { describeIssue, issueTitlePart } from "../issue-format";
 import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, describeWorktreeKind, worktreeLabel } from "../format";
 import type { SeenStatuses } from "../seen-status";
@@ -130,6 +131,12 @@ function SessionMark({ mark }: { mark: RowSessionMark }) {
 	);
 }
 
+/** The name of the bot that took the worktree, on its second line. Its sentence is in the row's description. */
+function BotBadge({ bot }: { bot: string | null }) {
+	if (bot === null) return null;
+	return <span className="row-flag row-bot" title={describeBotBadge(bot) ?? undefined} aria-hidden="true">bot {bot}</span>;
+}
+
 interface WorktreeRowProps {
 	worktree: Worktree;
 	selected: boolean;
@@ -162,6 +169,8 @@ interface WorktreeRowProps {
 	movable?: boolean;
 	/** The sentence of a port this worktree shares with another, or null. Only then does the row show a warning. */
 	portClash?: string | null;
+	/** The name of the bot that took an issue into this worktree on this machine, or null. The row shows it as a badge. */
+	bot?: string | null;
 	/**
 	 * Controls for the worktree beside the row, such as "Open in editor". The
 	 * row is itself a button, so they sit next to it, not inside it.
@@ -215,7 +224,7 @@ function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: Syn
 }
 
 /** One worktree in the sidebar. What it is marked with comes from `describeRowMarkers`; this only draws it. */
-export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest = null, pullRequestHost, onOpenPullRequest, issue, removal = null, sessions = [], seen = {}, tag = DEFAULT_TAGS[0]!, tags, portClash = null, movable = false, actions, onMenuChoice, onSyncAction, syncOptions = ASKING_SYNC }: WorktreeRowProps) {
+export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest = null, pullRequestHost, onOpenPullRequest, issue, removal = null, sessions = [], seen = {}, tag = DEFAULT_TAGS[0]!, tags, portClash = null, bot = null, movable = false, actions, onMenuChoice, onSyncAction, syncOptions = ASKING_SYNC }: WorktreeRowProps) {
 	const descriptionId = useId();
 	const button = useRef<HTMLButtonElement>(null);
 	// Where the open menu was asked to be, or null while it is closed.
@@ -247,7 +256,7 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 	const running = describeRowSessions(sessions, seen);
 	// The tag is said in words too, so it is never told by color alone.
 	// After the row's state, which matters more.
-	const description = [describeRow(markers), portClash, running.sentence, `${describeTag(tag)}.`].filter(Boolean).join(" ");
+	const description = [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, `${describeTag(tag)}.`].filter(Boolean).join(" ");
 	// No sync action starts on a worktree that Timber is removing.
 	const removing = removal?.kind === "running" || removal?.kind === "waiting";
 	const syncControls = onSyncAction && !removing ? describeSyncControls(worktree, syncOptions) : [];
@@ -300,10 +309,11 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 		<div className="row-line row-meta" title={title} onClick={onSelect}>
 			{progress !== null && <ProgressMark progress={progress} />}
 			<span className="row-sub">{kind}</span>
-			{(flags.length > 0 || portClash !== null) && (
+			{(flags.length > 0 || portClash !== null || bot !== null) && (
 				<span className="row-flags">
 					{flags}
 					{portClash !== null && <span className="row-flag failing" title={portClash} aria-hidden="true">port clash</span>}
+					<BotBadge bot={bot} />
 				</span>
 			)}
 			{(running.marks.length > 0 || running.others > 0) && (

@@ -14,6 +14,7 @@ import type { SoundChoice } from "../shared/sound-setting";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalSession } from "../shared/terminal";
 import type { FindRepository } from "./listed-worktree";
 import type { ChopInput } from "./terminals";
+import { readAgentChoice } from "./saved-agents";
 
 export interface ChopsDependencies {
 	findRepository: FindRepository;
@@ -218,16 +219,10 @@ export function createChops({
 			// The agent a new session starts is found before asking for approval, so a prompt that cannot go asks nothing.
 			let agent: AgentSetting | null = null;
 			if (chop.kind === "prompt" && request.session === undefined) {
-				let saved: readonly AgentSetting[];
-				let pick: string | null;
-				try {
-					pick = await repositoryAgent(checkout);
-					saved = await agents();
-				} catch (error) {
-					return { outcome: "failed", message: `Could not read the agents in Settings: ${messageOf(error)}. Nothing was started.` };
-				}
+				const choice = await readAgentChoice(agents, repositoryAgent, locate, checkout);
+				if (!choice.ok) return { outcome: "failed", message: choice.message };
+				const { saved, locations, pick } = choice;
 				// A chop that names an agent gets that one, found or not, or none, never another. One that names none gets the default agent: the repository's, or the first saved one found.
-				const locations = saved.map(each => ({ name: each.name, command: each.command, lookup: locate(each) }));
 				agent = chop.agent === null ? defaultAgent(saved, locations, pick) : findAgent(saved, chop.agent);
 				if (agent === null) return { outcome: "not-configured", message: noPromptAgent(chop, whyNoDefaultAgent(saved, locations, pick)) };
 			}

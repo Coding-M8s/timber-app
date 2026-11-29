@@ -124,8 +124,12 @@ change them here first when they change.
   change, a pull request closed without merging, or a take that failed.
   Each has Open issue and Dismiss, and a staged one Start agent, which
   starts the bot's agent (the one it names, or the default agent) in the
-  staged worktree and selects it; a named agent that is not in Settings,
-  Agents starts nothing and says so. Below is one row per bot: its name,
+  staged worktree with the bot's prompt and selects it; a named agent that
+  is not in Settings, Agents starts nothing and says so. Each new item also
+  raises a desktop notification while Settings, Notifications has them on,
+  such as "planner staged #12" or "review-watcher found ABU-7"; a check
+  that finds more than three at once raises three and then one saying how
+  many more need you. A click brings the window forward. Below is one row per bot: its name,
   its state, and its on switch, then its level, trigger, cap, and
   interval ("Start · label bot:bug · cap 2 · every 5m"), and its last log
   line. The state is Invalid, with Timber's error, for a file Timber
@@ -154,6 +158,27 @@ change them here first when they change.
   wrote the file it opens in the primary checkout's File tab. A new bot is
   off. With a Timber that has no bots for apps the view says so, and New
   bot is dimmed with the reason.
+- **Running bots.** While the app is open, also with its window hidden,
+  each bot that is on and approved on this machine checks its tracker at
+  once and then every `every`, never twice at once, and takes the issues
+  it finds up to its cap, less its worktrees still running. Nothing it does
+  selects a worktree or takes the keyboard. Its worktree shows in the
+  sidebar like any other, with a "bot <name>" badge on its second line
+  ("Taken by the bot <name> on this machine." in its tooltip and
+  description), so taking over is selecting it. At `start` and `pr` its
+  agent starts there with the bot's instructions, the issue's key, title,
+  and link, and at `pr` "Commit your work when you are finished."; at
+  `stage` the worktree waits under Needs you with Start agent. When Timber
+  skipped the setup hooks, the setup session starts first, as for New
+  worktree. A notify bot raises an item for each issue that matches, and
+  again only after the issue stopped matching. A take that fails puts the
+  issue on the bot's skip list until Retry, with an item that says why. A
+  bot whose agent cannot start (a named agent not in Settings) stages its
+  worktree with the reason. The log says each check and take with its
+  Timber command, what it took, and why something failed. A bot whose file
+  changed pauses as Needs approval; a bot turned off stops. A restart keeps
+  the badges, the skip lists, what counts against each cap, and a staged
+  worktree's item.
 - The chops panel is the side panel's other view.
   The title bar's Chops button, or Ctrl+Shift+K (Cmd+Shift+K on macOS,
   or the key set in Settings, Shortcuts; the button's tooltip names the key

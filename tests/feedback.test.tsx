@@ -70,11 +70,13 @@ describe("toasts", () => {
 
 	test("a dismissed toast goes at once, and its timer is called off", async () => {
 		const { store, clock } = await startedStore();
+		// Other timers, such as the bot runner's, wait too; only the toasts' are counted.
+		const others = clock.waiting();
 		store.showToast("Worktree created");
 		store.showToast("Removed feature/login");
 		store.dismissToast(store.getState().toasts[0]!.id);
 		expect(texts(store)).toEqual(["Removed feature/login"]);
-		expect(clock.waiting()).toBe(1);
+		expect(clock.waiting() - others).toBe(1);
 		store.dismissToast(999);
 		expect(texts(store)).toEqual(["Removed feature/login"]);
 	});

@@ -11,8 +11,11 @@ import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
-import type { BotList, BotNewResult, BotSettingResult, ListedBot } from "../../shared/bots";
-import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
+import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, ListedBot } from "../../shared/bots";
+import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
+import { shownStatus } from "../../shared/session-status";
+import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
+import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import { botFileInCheckout, describeBotFileUnread, describeCannotApprove } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
@@ -89,7 +92,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, listedOnly, openFileMode, outsideResult, pathInWorktree, sameFileResult, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -504,22 +507,23 @@ export interface AppStore {
 	createBot(repository: string, template: string, name: string): Promise<BotNewResult>;
 	/** Open a bot's file in the primary checkout's File tab, to edit it there. */
 	openBotFile(repository: string, name: string): void;
-	/** Take an issue key off a bot's skip list, so its next check may take it again. */
+	/** Take an issue key off a bot's skip list, here and in the engine's records, so its next check may take it again. */
 	retryBotKey(repository: string, bot: string, key: string): void;
 	/** Put away a bot's item that needs the person. */
 	dismissBotItem(repository: string, bot: string, key: string): void;
 	/**
-	 * Start the bot's agent in the worktree a staged item names, and put the
-	 * item away. The agent is the one the bot names, or the default agent;
-	 * a named agent that is not in Settings is an error, never another agent.
-	 * Never throws.
+	 * Start the bot's agent in the worktree a staged item names, with the
+	 * bot's prompt (`Engine.startBotAgent`), and put the item away once it
+	 * started. The agent is the one the bot names, or the default agent; a
+	 * named agent that is not in Settings is an error, never another agent.
+	 * The session gets its real size once its pane shows. Never throws.
 	 */
 	startBotItem(repository: string, item: BotItem, size: { cols: number; rows: number }): Promise<void>;
-	/** For the bot runner: add a line to a bot's log, keeping its latest 50. */
+	/** Add a line to a bot's log, keeping its latest 50. The runner writes its own; this is for tests and later work. */
 	noteBotLog(repository: string, bot: string, text: string): void;
-	/** For the bot runner: put an issue key on a bot's skip list. */
+	/** Put an issue key on a bot's skip list in the window. The engine keeps the one a failed take adds. */
 	skipBotKey(repository: string, bot: string, key: string): void;
-	/** For the bot runner: add an item that needs the person, in place of the bot's earlier one for the same issue. */
+	/** Add an item that needs the person, in place of the bot's earlier one for the same issue. Raises no notification. */
 	addBotItem(repository: string, item: BotItem): void;
 	/**
 	 * Run a chop in a worktree, named by its repository and identity, as
@@ -1150,10 +1154,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	// The editor's undo history, caret, and scroll per worktree (see `fileEditMemory`).
 	const editMemories = new Map<string, FileEditMemory>();
 
+	/** The bot runner while the store runs (see ./bot-runner.ts). */
+	let botRunner: BotRunner | null = null;
+	/** A repository added, or Timber found: the bot runner reads the bots of what it has not read yet. */
+	function botsHear(change: Partial<AppState>): void {
+		if (change.repositories !== undefined || change.timber !== undefined) botRunner?.look(change.timber !== undefined);
+	}
+
 	function update(change: Partial<AppState>): void {
 		const shownBefore = sessionOnScreen(state)?.id ?? null;
 		const terminalsBefore = state.terminals;
 		state = { ...state, ...change };
+		botsHear(change);
 		// The File and diff tabs never show empty, and open files and diffs leave with their worktree.
 		if (change.tab !== undefined || change.selection !== undefined || change.files !== undefined || change.diffs !== undefined || change.repositories !== undefined) {
 			const settled = settleTabs(state);
@@ -2462,10 +2474,142 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			if (botsTickets.get(repositoryPath) !== ticket) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
+			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current.
+			await readBotRecords(repositoryPath);
+			botRunner?.listed(repositoryPath, answer);
 			return answer;
 		})();
 		botsReads.set(repositoryPath, read);
 		return read;
+	}
+
+	/** Repositories whose staged items were brought back from the records, once for the window's life. */
+	const stagedRestored = new Set<string>();
+
+	/**
+	 * Read the worktrees bots took and their skip lists into `bots`. The first
+	 * read of a repository with its worktrees listed brings back a staged item
+	 * for each worktree whose agent never started, such as after a restart; a
+	 * worktree left by a failed take, whose key is skipped, is not one. Never
+	 * throws.
+	 */
+	async function readBotRecords(repositoryPath: string): Promise<void> {
+		let records: BotRecords;
+		try {
+			records = await engine.botRecords(repositoryPath);
+		} catch {
+			return;
+		}
+		const restore = !stagedRestored.has(repositoryPath) && state.repositories.some(candidate => candidate.path === repositoryPath && candidate.worktrees.length > 0);
+		if (restore) stagedRestored.add(repositoryPath);
+		changeBots(repositoryPath, view => {
+			let next = withBotRecords(view, records);
+			if (!restore) return next;
+			for (const link of listedBotWorktrees(repositoryPath, records.worktrees)) {
+				if (link.started || (records.skip[link.bot] ?? []).includes(link.key) || next.needsYou.some(item => item.bot === link.bot && item.key === link.key)) continue;
+				next = withBotItem(next, { bot: link.bot, key: link.key, kind: "staged", detail: link.title, worktree: link.worktree, url: link.url });
+			}
+			return next;
+		});
+	}
+
+	const listedBotWorktrees = (repositoryPath: string, links?: readonly BotWorktree[]) => listedBotWorktreesOf(state, repositoryPath, links);
+
+	/** Bot worktrees whose agent is finished, which count against no cap from then on, even if the person talks to it again. */
+	const finishedBotWorktrees = new Set<string>();
+	/** The agent session each bot worktree's agent started in, while the window knows it. */
+	const botAgentSessions = new Map<string, string>();
+
+	/**
+	 * Whether a bot worktree's agent is finished: its status turned done, or
+	 * the agent ended or was closed, whichever came first. A worktree whose
+	 * agent never started, or whose session was not seen since a restart,
+	 * counts until it is removed.
+	 */
+	function botWorktreeFinished(repositoryPath: string, link: BotWorktree): boolean {
+		if (finishedBotWorktrees.has(link.worktree)) return true;
+		const id = state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(worktree => worktree.path === link.worktree)?.id;
+		const sessions = state.terminals.filter(session => session.worktree === id);
+		const tracked = botAgentSessions.get(link.worktree);
+		const gone = tracked !== undefined && !sessions.some(session => session.id === tracked);
+		const ended = sessions.some(session => (session.kind === "agent" || session.endedAgent !== undefined) && (session.state.kind === "exited" || session.endedAgent !== undefined || shownStatus(session).kind === "done"));
+		if (gone || ended) finishedBotWorktrees.add(link.worktree);
+		return gone || ended;
+	}
+
+	/** How many of a bot's worktrees count against its cap: listed, their agent not finished, and not left by a failed take (whose claim Timber released). */
+	function botRunning(repositoryPath: string, bot: string): number {
+		const skipped = state.bots[repositoryPath]?.skip[bot] ?? [];
+		return listedBotWorktrees(repositoryPath).filter(link => link.bot === bot && !skipped.includes(link.key) && !botWorktreeFinished(repositoryPath, link)).length;
+	}
+
+	/** Keep items that need the person and tell about them on the desktop: the first few one by one, then one notice for the rest. */
+	function addBotItems(repositoryPath: string, items: readonly SharedBotItem[]): void {
+		if (items.length === 0) return;
+		changeBots(repositoryPath, view => items.reduce((next, item) => withBotItem(next, item), view ?? withBotList(undefined, null)));
+		const notices = items.slice(0, BOT_NOTICE_LIMIT).map(item => describeBotNotice(repositoryPath, item));
+		if (items.length > BOT_NOTICE_LIMIT) notices.push(describeBotNoticeRest(repositoryPath, items[0]!.bot, items.length - BOT_NOTICE_LIMIT));
+		for (const notice of notices) {
+			engine.notifyBot(notice).catch(() => {
+				// The item is in the Bots view either way.
+			});
+		}
+	}
+
+	/** Add a line to a bot's log. A check that found nothing to do replaces the check line before it, so idle checks do not push out what happened. */
+	const noteBot = (repositoryPath: string, bot: string, text: string) => changeBots(repositoryPath, view => {
+		const last = view?.log[bot]?.at(-1);
+		const idle = last !== undefined && text.startsWith(BOT_CHECKING) && last.text.startsWith(BOT_CHECKING);
+		const kept = idle ? { ...view!, log: { ...view!.log, [bot]: view!.log[bot]!.slice(0, -1) } } : view;
+		return withBotLog(kept, bot, { at: Date.now(), text });
+	});
+
+	/**
+	 * Start the agent of the bot that took a worktree, with its prompt, as
+	 * `openTerminal` starts a session: after any request already being
+	 * answered there. Answers the session that started, or why none did.
+	 */
+	async function startBotAgentIn(repositoryPath: string, worktreePath: string, agent: string | null): Promise<{ ok: true; session: string } | { ok: false; message: string }> {
+		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(agent === null ? {} : { agent }) };
+		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
+		let answer: OpenTerminalResult | null = null;
+		await openTerminal(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24 }));
+		const result = answer as OpenTerminalResult | null;
+		if (result?.outcome === "opened") {
+			botAgentSessions.set(worktreePath, result.session.id);
+			return { ok: true, session: result.session.id };
+		}
+		return { ok: false, message: result === null ? "Another session was starting there, so no agent started." : result.message };
+	}
+
+	/** A bot took an issue: the repository is read again, setup runs when Timber skipped it, and the agent starts, or the worktree is staged. */
+	async function botTaken(repositoryPath: string, bot: BotSettings, take: Extract<BotTake, { outcome: "taken" }>, issue: BotIssue): Promise<void> {
+		const path = take.worktree.path;
+		// A worktree at this path before, such as one removed and taken again, was another run: its agent is not this one's.
+		finishedBotWorktrees.delete(path);
+		botAgentSessions.delete(path);
+		await reloadOne(repositoryPath);
+		await readBotRecords(repositoryPath);
+		const listed = state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.some(worktree => worktree.path === path) ?? false;
+		const staged = (detail: string): SharedBotItem => ({ bot: bot.name, key: take.key, kind: "staged", detail, worktree: path, url: issue.url });
+		if (!listed) {
+			noteBot(repositoryPath, bot.name, `${take.worktree.branch} is not listed after the take, so nothing started in it.`);
+			return;
+		}
+		// Setup runs first, in a session the person can see, as New worktree runs it; the agent is asked for once it is there.
+		if (take.setupSkipped) await openTerminalInTurn({ repository: repositoryPath, worktree: path, cols: 80, rows: 24, timberWorktreeSetup: bot.workflow === null ? {} : { workflow: bot.workflow } });
+		if (bot.level === "stage") {
+			addBotItems(repositoryPath, [staged(issue.title)]);
+			return;
+		}
+		const started = await startBotAgentIn(repositoryPath, path, bot.agent);
+		if (started.ok) {
+			noteBot(repositoryPath, bot.name, `Started the agent for ${take.key}.`);
+			changeBots(repositoryPath, view => withoutBotItem(view, bot.name, take.key));
+			return;
+		}
+		noteBot(repositoryPath, bot.name, `No agent started for ${take.key}: ${started.message}`);
+		addBotItems(repositoryPath, [staged(started.message)]);
 	}
 
 	function changeBots(repositoryPath: string, change: (view: BotsView | undefined) => BotsView): void {
@@ -3790,7 +3934,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** The request for a session being answered in each worktree, by `terminalKey`. */
 	const askingTerminal = new Map<string, Promise<void>>();
 
-	async function openTerminal(request: OpenTerminalRequest): Promise<void> {
+	/** Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt. */
+	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request)): Promise<void> {
 		// Nothing new starts in a folder that is being deleted.
 		if (isBeingRemoved(state, request.repository, request.worktree)) return;
 		const key = terminalKey(request);
@@ -3802,7 +3947,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			let message: string;
 			let command: string | null = null;
 			try {
-				const result = await engine.openTerminal(request);
+				const result = await start();
 				if (result.outcome === "opened") {
 					const { session } = result;
 					update({
@@ -4424,8 +4569,31 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			engine.listTerminals().then(settle, () => settle(state.terminals));
 			attending = true;
 			attend();
+			// Bots run while the app is open, also hidden; each list read, by the runner or the Bots view, starts or stops them.
+			botRunner = startBotRunner({
+				schedule,
+				now: Date.now,
+				repositories: () => state.repositories.filter(repository => repository.available).map(repository => repository.path),
+				timberReady: () => timberReady(state),
+				readBots,
+				checkBot: (repository, name, skip) => engine.checkBot(repository, name, skip),
+				takeBot: (repository, name, key) => engine.takeBot(repository, name, key),
+				skip: (repository, bot) => [...(state.bots[repository]?.skip[bot] ?? [])],
+				running: botRunning,
+				log: noteBot,
+				items: addBotItems,
+				taken: botTaken,
+				failed(repository, bot, issue, take) {
+					changeBots(repository, view => withSkippedKey(view, bot, issue.key));
+					addBotItems(repository, [{ bot, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url }]);
+					// The engine kept the skip list, and the worktree a failed take left: read them again.
+					void readBotRecords(repository);
+				},
+			});
 			return () => {
 				attending = false;
+				botRunner?.stop();
+				botRunner = null;
 				for (const stop of stops) stop();
 				cancelFileCheck?.();
 				cancelFileCheck = null;
@@ -4690,9 +4858,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (bot === null) showToast(`No bot called ${name} is listed for this repository now.`, true);
 			else openBotPath(repository, bot.path);
 		},
-		retryBotKey: (repository, bot, key) => changeBots(repository, view => withoutSkippedKey(view, bot, key)),
+		retryBotKey(repository, bot, key) {
+			changeBots(repository, view => withoutSkippedKey(view, bot, key));
+			// The engine keeps the skip list, so a restart does not bring the key back.
+			void engine.retryBotKey(repository, bot, key).then(result => {
+				if (!result.ok) showToast(result.message, true);
+			}, error => showToast(notHeard(`back about retrying ${key}`, error, "."), true));
+		},
 		dismissBotItem: (repository, bot, key) => changeBots(repository, view => withoutBotItem(view, bot, key)),
-		async startBotItem(repository, item, size) {
+		async startBotItem(repository, item, _size) {
 			const listed = state.repositories.find(candidate => candidate.path === repository);
 			const worktree = item.worktree === null ? undefined : listed?.worktrees.find(candidate => candidate.path === item.worktree);
 			if (!listed || !worktree) {
@@ -4704,20 +4878,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				showToast(`${item.bot} is not a valid bot listed for this repository now, so no agent started.`, true);
 				return;
 			}
-			const named = bot.settings.agent;
-			const agent = named === null
-				? defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repository))
-				: state.preferences.agents.find(candidate => candidate.name === named) ?? null;
-			if (agent === null) {
-				showToast(named === null ? `No default agent is found, so no agent started for ${item.key}. Add one in Settings, Agents.` : `${item.bot} names the agent ${named}, which is not in Settings, Agents. No agent started.`, true);
-				return;
-			}
+			// The person asked for it: the worktree shows. The agent and its prompt are the main process's to find.
 			const selection = selectionFor(state.repositories, worktree.id);
 			if (selection) update({ selection, board: null, tab: "workspace" });
-			const before = new Set(state.terminals.map(session => session.id));
-			await openTerminal({ repository, worktree: worktree.path, ...size, agent: agent.name });
-			// Put away only once an agent started: a refusal or a failure shows in the pane, and the item stays to try again.
-			if (state.terminals.some(session => session.worktree === worktree.id && !before.has(session.id))) changeBots(repository, view => withoutBotItem(view, item.bot, item.key));
+			const started = await startBotAgentIn(repository, worktree.path, bot.settings.agent);
+			if (!started.ok) {
+				showToast(started.message, true);
+				return;
+			}
+			// Put away only once an agent started: a refusal leaves the item to try again.
+			changeBots(repository, view => withoutBotItem(view, item.bot, item.key));
+			noteBot(repository, item.bot, `Started the agent for ${item.key}.`);
+			void readBotRecords(repository);
 		},
 		noteBotLog: (repository, bot, text) => changeBots(repository, view => withBotLog(view, bot, { at: Date.now(), text })),
 		skipBotKey: (repository, bot, key) => changeBots(repository, view => withSkippedKey(view, bot, key)),

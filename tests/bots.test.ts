@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { createBotCommands } from "../src/bun/bots";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import {
-	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, botApproval, fillPlaceholders, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
-	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled,
+	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
+	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeStarted, withoutBotSkip,
 } from "../src/shared/bots";
 import { parseSettings, serializeSettings } from "../src/shared/settings";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -427,6 +427,103 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		expect(await commands.list(folder)).toEqual({ state: "unsupported" });
 		expect(await commands.create(folder, "planner", "x")).toEqual({ ok: false, message: expect.stringContaining("no bots for apps") });
 		expect(await commands.take(folder, "bug-fixer", "12")).toMatchObject({ outcome: "failed", reason: "unsupported" });
+	});
+
+	/** The settings file's bot records, in memory. */
+	function savedRecords() {
+		let links: BotWorktrees = {};
+		let skips: BotSkips = {};
+		return {
+			records: {
+				load: async (repository: string) => botRecordsOf(links, skips, repository),
+				link: async (repository: string, link: BotWorktree) => void (links = withBotWorktree(links, repository, link)),
+				started: async (repository: string, worktree: string) => void (links = withBotWorktreeStarted(links, repository, worktree)),
+				skip: async (repository: string, skip: { bot: string; key: string }, skipped: boolean) => void (skips = skipped ? withBotSkip(skips, repository, skip) : withoutBotSkip(skips, repository, skip)),
+			},
+			links: () => links[folder] ?? [],
+			skips: () => skips[folder] ?? [],
+		};
+	}
+
+	test("a take keeps its worktree linked to the bot, with the issue as the check read it", async () => {
+		const timber = standIn({ check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const { commands } = commandsWith(timber.path, approvedHere(), { records: saved.records });
+		await commands.check(folder, "bug-fixer", []);
+		await commands.take(folder, "bug-fixer", "12");
+		expect(saved.links()).toEqual([{ worktree: "/work/repo-worktrees/12-wrong-total", branch: "12-wrong-total", bot: "bug-fixer", key: "12", title: "Wrong total", url: "https://github.com/example/repo/issues/12", started: false }]);
+		expect(await commands.records(folder)).toEqual({ worktrees: [...saved.links()], skip: {} });
+		expect(await commands.records(join(root, "elsewhere"))).toEqual({ worktrees: [], skip: {} });
+	});
+
+	test("a failed take puts the issue on the saved skip list, which later checks pass, until Retry", async () => {
+		const timber = standIn({ check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-failed-released.json"), exitCode: 1 } });
+		const saved = savedRecords();
+		const { commands } = commandsWith(timber.path, approvedHere(), { records: saved.records });
+		expect(await commands.take(folder, "bug-fixer", "12")).toMatchObject({ outcome: "failed" });
+		expect(saved.skips()).toEqual([{ bot: "bug-fixer", key: "12" }]);
+		expect(saved.links()).toEqual([]);
+		await commands.check(folder, "bug-fixer", ["11"]);
+		expect(timber.runs().at(-1)!.arguments).toEqual(["__app-bot", "check", "--skip=11", "--skip=12", "--", "bug-fixer"]);
+		expect(await commands.retry(folder, "bug-fixer", "12")).toEqual({ ok: true });
+		expect(saved.skips()).toEqual([]);
+	});
+
+	test("an approved bot's agent starts in its worktree with the prompt read here, and the start is kept", async () => {
+		const timber = standIn({ list: { stdout: fixture("list.json") }, check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const opened: { request: unknown; text: string }[] = [];
+		const agents = [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }];
+		const { commands } = commandsWith(timber.path, approvedHere(), {
+			records: saved.records,
+			agents: async () => agents,
+			locate: () => ({ state: "found", path: "/usr/bin/agent" }),
+			openTerminal: async (request, chop) => {
+				opened.push({ request, text: chop.text });
+				return { outcome: "opened", session: { id: "s1" } } as never;
+			},
+		});
+		await commands.check(folder, "bug-fixer", []);
+		await commands.take(folder, "bug-fixer", "12");
+		const worktree = "/work/repo-worktrees/12-wrong-total";
+		expect(await commands.startAgent({ repository: folder, worktree, cols: 100, rows: 30 })).toMatchObject({ outcome: "opened" });
+		expect(opened).toEqual([{
+			request: { repository: folder, worktree, cols: 100, rows: 30, agent: "Claude Code" },
+			text: "You fix small bugs. Reproduce with a failing test first.\n\n12: Wrong total\nhttps://github.com/example/repo/issues/12",
+		}]);
+		expect(saved.links()[0]!.started).toBe(true);
+		// Only into a worktree a bot took here.
+		expect(await commands.startAgent({ repository: folder, worktree: "/work/repo", cols: 80, rows: 24 })).toMatchObject({ outcome: "failed", message: expect.stringContaining("not a worktree a bot took") });
+		expect(opened).toHaveLength(1);
+	});
+
+	test("a bot's agent does not start when its file changed since it was approved, or when the agent it names is not saved", async () => {
+		const timber = standIn({ list: { stdout: fixture("list.json") }, check: { stdout: fixture("check-found.json") }, take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const opened: unknown[] = [];
+		const worktree = "/work/repo-worktrees/12-wrong-total";
+		const deps = {
+			records: saved.records,
+			agents: async () => [{ name: "Claude Code", command: "claude" }],
+			locate: () => ({ state: "found", path: "/usr/bin/agent" }) as const,
+			openTerminal: async (request: unknown) => (opened.push(request), { outcome: "opened", session: { id: "s1" } } as never),
+		};
+		const { commands } = commandsWith(timber.path, approvedHere(), deps);
+		await commands.check(folder, "bug-fixer", []);
+		await commands.take(folder, "bug-fixer", "12");
+		const stale = commandsWith(timber.path, withBotApproval(approvedHere(), folder, "bug-fixer", { digest: "1".repeat(64), workflowDigest: WORKFLOW }), deps).commands;
+		expect(await stale.startAgent({ repository: folder, worktree, cols: 80, rows: 24 })).toMatchObject({ outcome: "failed", message: expect.stringContaining("changed since it was approved") });
+		const listed = JSON.parse(fixture("list.json"));
+		for (const bot of listed.bots) if (bot.name === "bug-fixer") bot.settings.agent = "Nobody";
+		const named = standIn({ list: { stdout: JSON.stringify(listed) } });
+		const missing = commandsWith(named.path, approvedHere(), deps).commands;
+		// Instructions a terminal cannot take are never typed.
+		const odd = JSON.parse(fixture("list.json"));
+		for (const bot of odd.bots) if (bot.name === "bug-fixer") bot.settings.instructions = "Run this\r\nnow";
+		const carriage = commandsWith(standIn({ list: { stdout: JSON.stringify(odd) } }).path, approvedHere(), deps).commands;
+		expect(await carriage.startAgent({ repository: folder, worktree, cols: 80, rows: 24 })).toMatchObject({ outcome: "failed", message: expect.stringContaining("cannot be sent to an agent") });
+		expect(await missing.startAgent({ repository: folder, worktree, cols: 80, rows: 24 })).toEqual({ outcome: "not-configured", message: "bug-fixer names the agent Nobody, which is not in Settings, Agents. No agent started." });
+		expect(opened).toEqual([]);
 	});
 
 	test("approve and turning on refuse a repository not in the list, and save nothing", async () => {

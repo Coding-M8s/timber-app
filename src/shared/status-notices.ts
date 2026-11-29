@@ -9,6 +9,8 @@ import type { Attention } from "./attention";
 import type { ChildStatus } from "./program-status";
 import { type ShownStatus, alertStatus, childName, describeShownStatus, hasStatusMark, shortMessage, shownChildStatus } from "./session-status";
 import type { SoundChoice, StateSounds } from "./sound-setting";
+import type { BotItem } from "./bots";
+import { displayText } from "./timber-record";
 import type { TerminalChange, TerminalSession } from "./terminal";
 
 /**
@@ -320,4 +322,73 @@ export function createAlertRunner(dependencies: AlertRunnerDependencies): AlertR
 			timer = null;
 		},
 	};
+}
+
+/**
+ * A desktop notification for a bot item that needs the person and has no
+ * session to show it (see `BotItem` in ./bots.ts): a staged worktree, a
+ * notify match, a take that failed, and, from the `pr` level on, a pull
+ * request with no commits, a merge that does not hold what it should, or
+ * one closed without merging. `key` is the issue's key, or "" for a summary
+ * of several.
+ */
+export interface BotNotice {
+	repository: string;
+	bot: string;
+	key: string;
+	title: string;
+	body: string;
+}
+
+/** The most notifications one check of a bot raises one by one. Past it, one more says how many others there are. */
+export const BOT_NOTICE_LIMIT = 3;
+
+const BOT_NOTICE_PREFIX = "bot:";
+
+/** The id a bot notice is kept under, apart from every session's: one per repository, bot, and issue. */
+export function botNoticeId(notice: Pick<BotNotice, "repository" | "bot" | "key">): string {
+	return `${BOT_NOTICE_PREFIX}${JSON.stringify([notice.repository, notice.bot, notice.key])}`;
+}
+
+/** Whether a notification's id is a bot notice's rather than a session's. */
+export function isBotNoticeId(id: string): boolean {
+	return id.startsWith(BOT_NOTICE_PREFIX);
+}
+
+const BOT_NOTICE_HEADLINES: Record<BotItem["kind"], string> = {
+	"staged": "staged",
+	"notify": "found",
+	"no-commits": "has no commits for",
+	"mismatch": "found a merge that does not hold",
+	"pr-closed": "saw the pull request closed for",
+	"take-failed": "could not take",
+};
+
+/**
+ * The words of a bot item's notification, such as "planner staged #12" over
+ * the issue's title. Text from Timber or the tracker is made safe to show and
+ * cut short (`displayText`), so the main process never refuses the notice.
+ */
+export function describeBotNotice(repository: string, item: BotItem): BotNotice {
+	const key = /^\d+$/.test(item.key) ? `#${item.key}` : item.key;
+	const detail = displayText(item.detail, 300).trim();
+	const body = item.kind === "staged" ? `${detail} Start its agent in the Bots view.`.trim() : detail;
+	return { repository, bot: item.bot, key: item.key, title: displayText(`${item.bot} ${BOT_NOTICE_HEADLINES[item.kind]} ${key}`, 200), body: body === "" ? "See the Bots view." : body };
+}
+
+/** The one notification for the items of a check past `BOT_NOTICE_LIMIT`. */
+export function describeBotNoticeRest(repository: string, bot: string, count: number): BotNotice {
+	return { repository, bot, key: "", title: `${bot}: ${count} more need you`, body: "See the Bots view." };
+}
+
+/** The longest title or body a bot notice may have, in characters. */
+const BOT_NOTICE_TEXT_LIMIT = 500;
+
+/** Whether a value from the window is a bot notice the main process may show: short text, with no control character. */
+export function isBotNotice(value: unknown): value is BotNotice {
+	if (typeof value !== "object" || value === null) return false;
+	const notice = value as Record<string, unknown>;
+	const text = (field: unknown, filled: boolean) => typeof field === "string" && field.length <= BOT_NOTICE_TEXT_LIMIT && (!filled || field.trim() !== "")
+		&& !/[\u0000-\u001f\u007f]/u.test(field);
+	return text(notice.repository, true) && text(notice.bot, true) && text(notice.key, false) && text(notice.title, true) && text(notice.body, true);
 }

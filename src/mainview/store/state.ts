@@ -10,6 +10,7 @@ import type { InstallStep } from "../app-update-format";
 import type { PullRequestCreationFailure, PullRequestFields, ReportedPullRequestView, ReviewerFailuresView } from "../pull-request-create-format";
 import type { ChopList, ListedChop } from "../../shared/chops";
 import type { ListedBot } from "../../shared/bots";
+import type { BotWorktree } from "../../shared/bots";
 import type { BotsView } from "./bots-state";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
@@ -935,6 +936,17 @@ export function changesPanelShown(state: AppState): boolean {
 }
 
 /** Whether the Bots view is drawn beside the workspace. */
+/** The worktrees bots took in a repository that are listed now, by path and branch, so a new worktree at an old path is not taken for the bot's. */
+export function listedBotWorktreesOf(state: Pick<AppState, "repositories" | "bots">, repository: string, links: readonly BotWorktree[] = state.bots[repository]?.worktrees ?? []): BotWorktree[] {
+	const worktrees = state.repositories.find(candidate => candidate.path === repository)?.worktrees ?? [];
+	return links.filter(link => worktrees.some(worktree => worktree.path === link.worktree && worktree.branch === link.branch));
+}
+
+/** The name of the bot that took a listed worktree, for its badge, or null. */
+export function botOfWorktree(state: Pick<AppState, "repositories" | "bots">, repository: string, worktree: string): string | null {
+	return listedBotWorktreesOf(state, repository).find(link => link.worktree === worktree)?.bot ?? null;
+}
+
 export function botsPanelShown(state: AppState): boolean {
 	return sidePanelShown(state) && sidePanelView(state) === "bots";
 }

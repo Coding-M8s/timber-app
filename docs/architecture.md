@@ -3729,9 +3729,11 @@ of them. It uses Timber's bot and issue update records for apps ("Bots for
 app consumers" and "Issue updates for app consumers" in Timber's
 `docs/ide-contract.md`), read in `src/shared/bots.ts`, which is pure, and run
 from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
-`verifyBot`, `updateIssue`, `newBot`, `approveBot`, and `setBotEnabled`.
-The side panel's Bots view (#374) shows and controls them; the runner that
-checks and takes on a timer comes later (#375, #376).
+`verifyBot`, `updateIssue`, `newBot`, `approveBot`, `setBotEnabled`,
+`botRecords`, `retryBotKey`, `startBotAgent`, and `notifyBot`.
+The side panel's Bots view (#374) shows and controls them, and the runner
+(#375) checks and takes on a timer; the `pr` level's pull request and
+done (#376) come later.
 
 - **Commands.** Each runs Timber once in the primary checkout, as an
   executable plus an argument array, with standard input closed. Options
@@ -3760,8 +3762,8 @@ checks and takes on a timer comes later (#375, #376).
   `not-found`, `forbidden`, `failed`), or the app's: `timber-not-ready`,
   `unsupported`, `not-listed`, `refused` (an incomplete request),
   `unreadable`, and `stopped`, when the app stopped Timber at its limit. A
-  stopped take may have left its claim, so its issue goes on the skip list;
-  a stopped update may have written part of it.
+  stopped take may have left its claim, so its issue goes on the skip list
+  like any failed take; a stopped update may have written part of it.
 - **A Timber without bots.** Released 0.2.0 has neither `__app-bot` nor
   `__app-issue-update`. As for arenas, the answer is `unsupported` only when
   Timber exited with 1, printed nothing, and its standard error says
@@ -3793,7 +3795,7 @@ checks and takes on a timer comes later (#375, #376).
   one pass with Timber's pattern, an unset or unknown placeholder becoming
   empty; Timber fills the `claimed` event itself during a take, with
   `{machine}` as the host name. The engine does not give the window the
-  host name yet; the runner that sends `pr` and `done` (#376) needs it. The command
+  host name yet; sending `pr` and `done` (#376) needs it. The command
   shown before an update runs (`issueUpdateCommand`) leaves out comment and
   field values. Records, instructions, comments, and field values are never
   logged.
@@ -3830,18 +3832,93 @@ checks and takes on a timer comes later (#375, #376).
   `.timber/bots/` of the primary checkout, or that is not text, is never
   approved. New bot and Edit open the file in the primary checkout's File
   tab, since the approval is of that working tree. The log (at most 50 per
-  bot), the skip list, and the items are window state only for now, filled
-  by the runner (#375) through `noteBotLog`, `skipBotKey`, and
-  `addBotItem`; a skip list lost at a restart would let a failing issue be
-  taken again, so the runner decides what outlives one. Retry is
-  `retryBotKey`, Dismiss `dismissBotItem`. Start agent (`startBotItem`)
-  starts the bot's agent (its `agent`, or the default agent) without the
-  bot's prompt or its workflow's agent; both are the runner's (#375). The
+  bot) and the items are window state; the skip list and the worktrees
+  bots took are the engine's (`botRecords`, below), read with every list
+  into `skip` and `worktrees`. Retry is `retryBotKey`, in the window and
+  the engine, Dismiss `dismissBotItem`. Start agent (`startBotItem`)
+  starts the bot's agent with its prompt through `startBotAgent`. The
   item goes only once a session started, so a refusal leaves it to try
-  again. The `BotItem` kinds are `staged`, `notify`,
-  `no-commits`, `mismatch`, `pr-closed`, and `take-failed`. The spec's
-  "Open worktree" on a notify item, and the next check time and running
-  count on a row, wait for the runner.
+  again. The `BotItem` kinds (in `src/shared/bots.ts`) are `staged`,
+  `notify`, `no-commits`, `mismatch`, `pr-closed`, and `take-failed`. The
+  spec's "Open worktree" on a notify item, and the next check time and
+  running count on a row, are not drawn yet.
+- **Bot records.** The main process keeps, in the settings file beside
+  `botApprovals`, `botWorktrees` (by primary checkout, one entry per
+  worktree: path, branch, bot, issue key, title, link, and whether the
+  agent started) and `botSkips` (by primary checkout, bot and key), each
+  at most 200 per repository, the oldest dropped first
+  (`src/bun/bot-worktrees.ts`). `take` writes both inside the repository's
+  turn, from its own answers, never from the window: a worktree it made
+  (taken, or failed with the worktree kept) is linked with the issue as
+  the bot's last check in this process read it, and a failed take (also
+  one the app stopped) puts its key on the skip list. `check` passes the
+  saved skip list as well as the one it is given. `botRecords` reads them
+  without Timber, so a badge shows even when Timber is missing. A link
+  counts only while its worktree is listed with the same path and branch,
+  so a new worktree at an old path is not taken for the bot's.
+- **Starting a bot's agent.** The window cannot send a prompt with Enter
+  (its `openTerminal` never carries a chop), so `startBotAgent` takes only
+  the repository, the worktree, and a size. The main process finds the
+  worktree's link, lists the bots with Timber, and requires the bot to be
+  approved as it is now, so the instructions typed are the ones approved.
+  The prompt (`botPrompt`) is the instructions, a blank line, `<key>:
+  <title>` and the link, and at `pr` a blank line and "Commit your work
+  when you are finished."; it must pass `pasteProblem`. The agent is the
+  bot's `agent`, found in Settings or none, never another, or the default
+  agent (`defaultAgent`), read as a prompt chop's is (`readAgentChoice` in
+  `src/bun/saved-agents.ts`), and it starts as a prompt chop does
+  (`terminals.open` with a prompt). A workflow's own agent cannot take a
+  prompt (a prompt goes to an agent from Settings only), so a bot with a
+  `workflow` and no `agent` gets the default agent; its workflow still
+  names the setup hooks. Once the agent started, the link says so.
+- **Notices.** `notifyBot` shows a desktop notification for a bot item
+  while Settings, Notifications has them on (`statusNotifications`; the
+  per-status choices are about sessions). Its id comes from `botNoticeId`
+  (`src/shared/status-notices.ts`), apart from every session's, so a
+  notice for the same bot and issue replaces the one before, and a click
+  only brings the window forward. The main process shows only a notice
+  `isBotNotice` accepts: short text without control characters. The words
+  are `describeBotNotice`'s. One check raises at most `BOT_NOTICE_LIMIT`
+  (3) one by one, then one for the rest.
+- **The runner.** `src/mainview/store/bot-runner.ts`, started by the
+  store's `start()` and stopped with it, runs in the window, which has the
+  repositories, whether Timber is ready, the sessions, and the Bots state.
+  Every wait goes through the store's `Schedule`, so tests move the clock
+  by hand. It reads each listed repository's bots once, and again on a
+  sweep every minute for a read that failed, or when the repositories or
+  Timber change, through the store's `readBots`, which hands every answer
+  to it, also the Bots view's. A bot runs while it is listed valid, on,
+  and approved; any other answer stops its timer, and `unsupported` stops
+  the repository's. Each bot has one timer: it checks at once, then every
+  `everyMs` from the start of the last check, and the next is set only
+  once a check and its takes ended, so two never overlap. A failed check
+  waits its interval, then twice as long for each failure after, at most
+  an hour. While Timber is not ready a tick checks nothing, and the log
+  says so once. Each check and take is logged with its command
+  (`botCommand`) before it runs. A check that says the bot is off or not
+  approved stops it and reads the list again, so the row shows needs
+  approval; new digests that are approved read the list for the new
+  settings. A notify bot remembers its matches in memory and raises an
+  item for each new one; a truncated check keeps the keys it remembered.
+  Other levels take the candidates, newest first, up to the cap less the
+  bot's running worktrees; `stale-digest` or `not-approved` stops the
+  rest and reads the list again. After `taken` the store reloads the
+  repository and the records, runs setup in a visible session first when
+  Timber skipped it (`timberWorktreeSetup` with the bot's workflow, one
+  request at a time per worktree, as New worktree does: the agent is asked
+  for once the setup session is there), then at `stage` adds a `staged`
+  item, and at `start` and `pr` starts the agent through `startBotAgent`;
+  when that fails, the worktree is staged with the reason. A failed take
+  adds a `take-failed` item. A bot worktree counts against the cap while
+  it is listed and its agent is not finished: done status, the agent
+  ended, or its session gone, whichever comes first, remembered for the
+  window's life. After a restart no agent is known, so a bot worktree
+  counts until it is removed (#376 adds "or its pull request is open"),
+  and each listed worktree whose agent never started gets its staged item
+  back, also one dismissed before. The notify memory and the log start
+  empty, so each match alerts once more after a restart. The runner never
+  selects a worktree or takes the keyboard. It runs while the window is
+  hidden, by due times, which a throttled hidden page only delays.
 
 ## Opening a worktree in an editor
 

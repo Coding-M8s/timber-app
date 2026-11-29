@@ -46,6 +46,20 @@ async function botsShown() {
 	return started;
 }
 
+/** Have the mock take issue 88 for bug-fixer, approved and on, as the runner would, and list its worktree: the staged item's worktree. */
+async function takenWorktree(engine: ReturnType<typeof createMockEngine>, store: ReturnType<typeof createAppStore>): Promise<string> {
+	const bot = botNamed(store, "bug-fixer");
+	await engine.approveBot(TIMBER, bot.name, bot.digest, bot.workflowDigest);
+	await engine.setBotEnabled(TIMBER, bot.name, true);
+	engine.setBotIssues(TIMBER, "bug-fixer", [{ key: "88", title: "Fix crash on resize", url: "https://github.com/example/timber/issues/88" }]);
+	await engine.checkBot(TIMBER, "bug-fixer", []);
+	const take = await engine.takeBot(TIMBER, "bug-fixer", "88");
+	if (take.outcome !== "taken") throw new Error(`The take ended ${take.outcome}.`);
+	await store.reloadRepository(TIMBER);
+	await store.readBots(TIMBER);
+	return take.worktree.path;
+}
+
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
 const rowStates = (markup: string) => [...markup.matchAll(/data-bot="([^"]+)" data-bot-state="([a-z-]+)"/g)].map(match => `${match[1]}:${match[2]}`);
 const listedOf = (store: ReturnType<typeof createAppStore>) => {
@@ -311,7 +325,8 @@ describe("the Bots view as drawn", () => {
 	test("Needs you lists the items, with Start agent for staged and Open issue, and the switch counts them", async () => {
 		const { engine, store } = await botsShown();
 		expect(render(store)).not.toContain(">Needs you<");
-		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "Fix crash on resize", worktree: FEATURE.path, url: "https://github.com/example/timber/issues/88" };
+		const worktree = await takenWorktree(engine, store);
+		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "Fix crash on resize", worktree, url: "https://github.com/example/timber/issues/88" };
 		const notify: BotItem = { bot: "review-watcher", key: "91", kind: "notify", detail: "Review the docs", worktree: null, url: "https://github.com/example/timber/issues/91" };
 		store.addBotItem(TIMBER, staged);
 		store.addBotItem(TIMBER, notify);
@@ -325,7 +340,8 @@ describe("the Bots view as drawn", () => {
 		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });
 		await settle();
 		expect(store.getState().bots[TIMBER]!.needsYou.map(each => each.key)).toEqual(["91"]);
-		expect(store.getState().terminals.some(session => session.worktree === FEATURE.id && session.name === "Claude Code")).toBe(true);
+		const id = store.getState().repositories[0]!.worktrees.find(each => each.path === worktree)!.id;
+		expect(store.getState().terminals.some(session => session.worktree === id && session.name === "Claude Code")).toBe(true);
 		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<span class="tab-count" aria-hidden="true">1<\/span>/);
 		store.dismissBotItem(TIMBER, "review-watcher", "91");
 		expect(render(store)).toMatch(/id="side-panel-view-bots"[^>]*>Bots<\/button>/);
@@ -337,7 +353,8 @@ describe("the Bots view as drawn", () => {
 		const { approval: _approval, on: _on, ...named } = { ...bot, settings: { ...bot.settings!, agent: "Nobody" } };
 		engine.setBots(TIMBER, { state: "listed", bots: [named as BotEntry] });
 		await store.readBots(TIMBER);
-		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "", worktree: FEATURE.path, url: "https://github.com/example/timber/issues/88" };
+		const worktree = await takenWorktree(engine, store);
+		const staged: BotItem = { bot: "bug-fixer", key: "88", kind: "staged", detail: "", worktree, url: "https://github.com/example/timber/issues/88" };
 		store.addBotItem(TIMBER, staged);
 		const before = store.getState().terminals.length;
 		await store.startBotItem(TIMBER, staged, { cols: 80, rows: 24 });

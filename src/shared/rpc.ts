@@ -1,7 +1,8 @@
 import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
-import type { IssueUpdate } from "./bots";
+import type { IssueUpdate, StartBotAgentRequest } from "./bots";
+import type { BotNotice } from "./status-notices";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
@@ -147,6 +148,10 @@ export type AppRPC = {
 			newBot: { params: { repository: string; template: string; name: string }; response: Answer<"newBot"> };
 			approveBot: { params: { repository: string; name: string; digest: string; workflowDigest: string }; response: Answer<"approveBot"> };
 			setBotEnabled: { params: { repository: string; name: string; on: boolean }; response: Answer<"setBotEnabled"> };
+			botRecords: { params: { repository: string }; response: Answer<"botRecords"> };
+			retryBotKey: { params: { repository: string; name: string; key: string }; response: Answer<"retryBotKey"> };
+			startBotAgent: { params: StartBotAgentRequest; response: Answer<"startBotAgent"> };
+			notifyBot: { params: BotNotice; response: Answer<"notifyBot"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };

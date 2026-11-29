@@ -132,6 +132,9 @@ async function startedStore(engine: Engine = createMockEngine()) {
 	const store = createAppStore(engine);
 	store.start();
 	await settle();
+	// The bot runner reads each repository's bots once at start; wait for it, so later changes are the test's own.
+	for (let round = 0; round < 200 && !store.getState().repositories.every(repository => store.getState().bots[repository.path]?.list != null); round += 1) await Bun.sleep(1);
+	await Bun.sleep(5);
 	return store;
 }
 

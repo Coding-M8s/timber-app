@@ -247,3 +247,8 @@ export function describeBotChangedWhileApproving(name: string): string {
 export function describeBotFileUnread(path: string, why: string): string {
 	return `${path} could not be shown, so it cannot be approved: ${why}`;
 }
+
+/** What a worktree row's bot badge says, in its tooltip and its description, or null for a worktree no bot took. */
+export function describeBotBadge(bot: string | null): string | null {
+	return bot === null ? null : `Taken by the bot ${bot} on this machine.`;
+}
