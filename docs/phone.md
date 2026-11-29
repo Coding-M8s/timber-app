@@ -251,11 +251,14 @@ traffic metadata named above.
 ## Phone methods stay read only
 
 Phone methods are still read only until the issue that needs writes (#450).
-The allowlist holds only `hello`, `listRepositories`, and `listTerminals`,
-and the bridge still refuses to start with a handler that writes. Nothing a
+The allowlist holds only `hello`, `listRepositories`, `listTerminals`, and,
+since issue 452, `listSidebarTags`, `listTags`, and `loadRepository`, and
+the bridge still refuses to start with a handler that writes. Nothing a
 phone can call changes anything on the desktop beyond the housekeeping the
 window's own list does: forgetting the tags and saved worktree order of
-worktrees that are no longer listed, and the force-push marks it shows.
+worktrees that are no longer listed, and the force-push marks it shows. The
+live events of issue 452 go inside the same encrypted session as every
+answer.
 
 ## What a phone's calls run
 
@@ -266,6 +269,26 @@ worktrees that are no longer listed, and the force-push marks it shows.
   phone read runs, the same read asked again shares it.
 - `listTerminals` answers the sessions as the window gets them, nothing
   removed.
+- `loadRepository` runs what the window's does, through one function in
+  `src/bun/index.ts`, with the same tidying and marks, but only for a
+  repository in the app's list. For any other path it answers null and reads
+  nothing.
+- `listSidebarTags` answers which tag each worktree has, and `listTags` the
+  saved tags with their names and colors, from the app's settings. The
+  phone does not get the whole preferences, which hold commands.
+
+## Live updates (issue 452)
+
+The desktop passes on its own `terminalChanged` and `repositoryChanged` to
+every connected phone, inside its encrypted session, and the page reads a
+changed repository again. A connected phone counts as someone watching:
+with the desktop window hidden, the
+desktop still passes changes on, checks the selected worktree, and fetches
+in the background, as if the window showed. It costs a second listing per
+change, the phone's beside the window's. Desktop notifications still go by
+the window alone. The Workspace screen says "Live", shows a banner for the
+session that has needed you longest, and each worktree's status and tag; see
+[design](design.md#phone). Push notifications are not part of it.
 
 ## Losing the desktop
 
@@ -282,7 +305,7 @@ forgets the desktop, as described under Revoke and Re-pairing.
 
 ## Not yet
 
-Watching and typing in terminals (450), live updates (452), changes and
+Watching and typing in terminals (450), changes and
 diffs (453), committing (454), new worktrees and actions (455), demo mode
 (456), Timber Light (457), and Done and discard (458). Scanning the QR code
 with a real iPhone and Android phone is for a person after merge, and is

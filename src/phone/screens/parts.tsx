@@ -2,12 +2,12 @@ import logo from "../../mainview/assets/logo.png";
 
 export { logo };
 
-/** The connection, as an 8px dot and a word. Every screen shows it. */
+/** The connection, as an 8px dot and a word: Live while changes come in as they happen (issue 452). Every screen shows it. */
 export function ConnectionStatus({ connected }: { connected: boolean }) {
 	return (
 		<span className="status" data-connection={connected ? "connected" : "not-connected"}>
 			<span className={connected ? "dot on" : "dot"} aria-hidden="true" />
-			{connected ? "Encrypted" : "Not connected"}
+			{connected ? "Live" : "Not connected"}
 		</span>
 	);
 }

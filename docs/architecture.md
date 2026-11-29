@@ -7571,9 +7571,41 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.
   They carry the close codes (`PHONE_CLOSE`) and the port and socket path.
+  Each method of the table has a `params` reader: `loadRepository` takes a
+  path, the others nothing, and a request with anything else gets an error
+  without its handler being called.
+- **Live events (issue 452).** `bridge.send(event, data)` passes an event on,
+  sealed, to every paired phone, never to a socket still pairing. The
+  events are the window's own, `terminalChanged` and `repositoryChanged`
+  (`PhoneEvents` in `src/shared/phone/methods.ts`), sent beside the window's
+  `tell`, each in its own `try`, so a failure on one side never keeps the
+  other from it. The page hears them through the Engine's own
+  `onTerminalChanged` and `onRepositoryChanged`, so `PhoneEngine` stays a
+  part of the Engine.
+- **A paired phone counts as watching.** On the bridge's `onChange` (a
+  phone paired, connected, went, or was removed) and when the bridge stops,
+  `src/bun/index.ts` tells `createWatching` in `src/bun/watching.ts` whether
+  any phone is connected (`connectedIds()`). It hears both the window's
+  reports and that, and attends the refresh policy and sets the fetcher's
+  visibility with `watchedAttention` (in `src/shared/attention.ts`): the
+  window's attention, shown while the window shows or a phone is connected.
+  So with the window hidden and a phone connected, changes the watcher hears
+  are passed on, the ones missed while nobody watched are passed on when a
+  phone connects, the selected worktree is still checked every few seconds,
+  and background fetches run. Each change then costs a reload for the window
+  and one for the phones, still paced by `./listing-pace.ts`. Desktop
+  notifications, ports, and the session save at quit keep the window's own
+  attention, so a phone never counts as someone looking at the desktop.
 - **Wiring.** `src/bun/index.ts` starts the bridge only when phone.json says
-  phones may connect. Its handlers are `listMarkedRepositories`, the one
-  function the window's `listRepositories` calls too, and `terminals.list()`.
+  phones may connect. Its handlers come from `phoneHandlers` in
+  `src/bun/phone-handlers.ts`: `listMarkedRepositories` and
+  `loadMarkedRepository`, the functions the window's `listRepositories` and
+  `loadRepository` call too, `terminals.list()`, `sidebarTags.list()`, and
+  the saved tags (`listTags`, `Preferences.tags`). A phone's
+  `loadRepository` answers null for a path that is not a repository in the
+  app's list, without reading it, so a phone never makes Timber or Git read
+  any other folder. `phoneBridge` is declared before the terminal sessions,
+  whose changes it passes on.
   The Engine calls for the phone section are `phoneBridgeStatus`,
   `setPhoneBridge`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
   the `phonesChanged` rpc message sent on pair, connect, disconnect, and
@@ -7604,6 +7636,27 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   a scanned code before anything is sent. A pasted link to another desktop
   is only checked, then that desktop's own page is opened; nothing is saved
   under this page's address.
+- **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`).**
+  A `terminalChanged` replaces,
+  adds, or removes that session at once (`withTerminalChange`). A
+  `repositoryChanged` reads that repository again with `loadRepository`,
+  the tags with `listSidebarTags` and `listTags`, and replaces it in place;
+  one the page does not have, or that answers null, reads the whole list.
+  While a whole list is being read, a change is noted and read again once
+  the list has answered, so an older list never hides it, and only the
+  newest read of a repository counts. The sessions of a whole read count as
+  soon as they answer, since a change after them arrives after them. The
+  waiting order (`withWaitingOrder` from `src/mainview/waiting.ts`) lives
+  beside the workspace and outlives a refresh and a reconnect; it goes with
+  the saved desktop. A tag change alone sends no event, so it shows with the next
+  change or refresh. After the phone was locked or the page was in the
+  background, coming back to the front reads everything again.
+- **Status on the page (`src/phone/phone-format.ts`).** A session's status
+  is `alertStatus`'s for a session with a status mark (`hasStatusMark`),
+  else none, as on the desktop. A worktree shows the most urgent of its
+  sessions' by `urgencyRank`. The banner is the first of the waiting order
+  whose worktree is listed, so Open always has a worktree, with the count
+  of the others. Colors are the desktop's `status-<kind>` classes.
 
 ## First-run setup
 

@@ -1,0 +1,32 @@
+/*
+ * The colors of the states, from the theme's meaning colors: blue while working
+ * or running, as for running agents; amber when it needs the person; green when
+ * done; red for an error or a crash; grey when idle or stopped. Every state also
+ * has its own shape (see StatusGlyph.tsx), so none is told by color alone.
+ *
+ * The desktop (src/mainview/stylesheets.ts) loads this file before
+ * styles.css, and the phone page (src/phone/main.tsx) after its own styles,
+ * so both show a state in the same color.
+ */
+.status-working,
+.status-unknown {
+	color: var(--ahead);
+}
+
+.status-needs-you {
+	color: var(--behind);
+}
+
+.status-done {
+	color: var(--untracked);
+}
+
+.status-error,
+.status-crashed {
+	color: var(--error);
+}
+
+.status-idle,
+.status-stopped {
+	color: var(--text-3);
+}

@@ -1440,6 +1440,7 @@ export function createMockEngine(
 		...sidebarIcons,
 		...sidebarTagEngine,
 		...portAddresses,
+		listTags: async () => structuredClone(preferences.tags),
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,

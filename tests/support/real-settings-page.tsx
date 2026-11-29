@@ -4,7 +4,7 @@ import { App } from "../../src/mainview/App";
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import { createAppStore } from "../../src/mainview/store/store";
 import type { Repository } from "../../src/shared/model";
-import "../../src/mainview/styles.css";
+import "../../src/mainview/stylesheets";
 
 /**
  * The app over one real repository, for the tests that drive a real browser

@@ -1988,16 +1988,37 @@ at least 44px, except the 36px Disconnect button the design asks for.
   in Settings, Phone and that this phone is on the same Wi-Fi." when the
   desktop does not answer. A bare close never shows the first two.
 - **Workspace**: the 28px logo, "Workspace", and the connection on the
-  right: "Encrypted" when connected, "Not connected" otherwise. Each repository's name as a small uppercase label, then a 56px row
-  per worktree: its folder name, its branch in mono (or "detached"), `↑n`
+  right, "Live" with a green dot while connected, since changes come in as
+  they happen (issue 452; it read "Encrypted" after secure pairing, #451,
+  and Confirm still says the connection is encrypted). While a session needs you, a banner sits above
+  the repositories: a 1px `behind` outline with 12px corners, a 10px amber
+  dot, "**name** in worktree needs you", "+n more" when others wait too, and
+  "Open" on the right in 13px `behind`. It names the session that has waited
+  longest (sessions already waiting when the page connects or reloads are
+  taken in the order they started, as on the desktop after a reload),
+  tapping it opens that session's worktree, and it goes away once
+  nothing needs you. Each repository's name as a small uppercase label, then
+  a 60px row per worktree: a 3px stripe at its left edge in its tag's color
+  (`--tag-1` to `--tag-5`), its folder name, under it the tag's name in
+  Geist and the branch in mono (or "detached"), then on the right an 8px
+  dot and the worktree's status, the most urgent of its sessions', and `↑n`
   in the ahead color and `↓n` in the behind color while it tracks an
-  upstream, and a chevron. "Loading your workspace…", "No repositories", and
-  a repository's failure in its place. Pull down to read the list again.
-  The footer is one row: "Pull down to refresh" and Disconnect.
+  upstream. No session with a status means no status. "Loading your
+  workspace…", "No repositories", and a repository's failure in its place.
+  Pull down to read the list again. The footer is one row: "Updates as you
+  work" and Disconnect.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
   in mono; the Sessions, Changes, and Actions tabs, the last two not yet
   tappable; a 60px row per session with an agent or shell icon, its name,
-  and "Agent" or "Shell"; and "Opening a session is not available yet."
+  and under it its status in the desktop's words and color, such as
+  "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell;
+  and "Opening a session is not available yet."
+
+Statuses take the desktop's words and colors: Working and Running in
+`ahead`, Needs you in `behind`, Done in `untracked`, Error and Crashed in
+`error`, Idle and Stopped in `text3`, from the one stylesheet both pages
+import (`src/mainview/status-colors.css`). A row says the status alone, without
+its progress, reason, or exit code, so it keeps its width.
 
 When the socket closes, every screen says "Not connected".
 

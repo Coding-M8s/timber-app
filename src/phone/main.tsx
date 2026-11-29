@@ -4,6 +4,7 @@ import { THEME_STYLE_ID, themeStyleSheet } from "../shared/theme";
 import { App } from "./App";
 import { browserPlatform } from "./platform";
 import "./styles.css";
+import "../mainview/status-colors.css";
 
 // Timber Dark, through the desktop's own theme variables, so a later issue can add Timber Light the same way.
 const style = document.createElement("style");

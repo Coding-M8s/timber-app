@@ -414,6 +414,90 @@ button {
 	color: var(--text-3);
 }
 
+/*
+ * Live status (issue 452) takes the desktop's own status colors, from
+ * src/mainview/status-colors.css, which main.tsx imports after this file so
+ * they win over a row's own text color.
+ */
+
+/* A worktree's row: its tag's 3px stripe at the left edge, its tag and branch, and its status before ahead and behind. */
+.worktree-row {
+	min-height: 60px;
+	padding: 0 20px 0 0;
+}
+
+.stripe {
+	flex: none;
+	width: 3px;
+	align-self: stretch;
+}
+
+.worktree-row .row-text {
+	padding: 8px 0 8px 14px;
+}
+
+.tag-name {
+	font-family: "Geist", system-ui, sans-serif;
+}
+
+.row-status {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+}
+
+.status-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 4px;
+	background: currentColor;
+}
+
+/* The banner over the repositories while a session needs you. */
+.needs-you {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: calc(100% - 32px);
+	min-height: 44px;
+	margin: 8px 16px 4px;
+	padding: 12px 14px;
+	border: 1px solid var(--behind);
+	border-radius: 12px;
+	background: transparent;
+	text-align: left;
+	font-size: 14px;
+}
+
+.needs-you-dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 5px;
+	background: var(--behind);
+}
+
+.needs-you-text {
+	flex-grow: 1;
+	min-width: 0;
+}
+
+.needs-you-text strong {
+	font-weight: 600;
+}
+
+.needs-you-more {
+	color: var(--text-2);
+}
+
+.needs-you-open {
+	flex: none;
+	font-size: 13px;
+	color: var(--behind);
+}
+
 .footer {
 	display: flex;
 	align-items: center;

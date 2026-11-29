@@ -1,12 +1,14 @@
 import type nacl from "tweetnacl";
-import type { PhoneEngine, PhoneEngineMethod } from "../shared/phone/methods";
+import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents } from "../shared/phone/methods";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
  * The phone page's Engine: the desktop's own handlers, called over the
  * bridge's WebSocket inside the encrypted channel (see docs/phone.md).
- * Screens take a `PhoneEngine` and never see the socket. Request ids are a
+ * The events the desktop passes on are heard through the Engine's own
+ * `onTerminalChanged` and `onRepositoryChanged`. Screens take a
+ * `PhoneEngine` and never see the socket. Request ids are a
  * counter, so nothing here needs crypto.randomUUID or crypto.subtle, which a
  * phone's plain http page lacks.
  *
@@ -77,6 +79,22 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
+	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = { terminalChanged: new Set(), repositoryChanged: new Set() };
+	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
+		(heard[event] as Set<typeof listener>).add(listener);
+		return () => void (heard[event] as Set<typeof listener>).delete(listener);
+	}
+	/** An event from the desktop, passed on only while connected. Malformed data is dropped. */
+	function hear(event: string, data: unknown): void {
+		if (connection.state !== "connected") return;
+		if (event === "terminalChanged") {
+			const change = readTerminalChange(data);
+			if (change !== null) for (const listener of heard.terminalChanged) listener(change);
+		} else if (event === "repositoryChanged") {
+			const path = (data as { path?: unknown } | null)?.path;
+			if (typeof path === "string") for (const listener of heard.repositoryChanged) listener({ path });
+		}
+	}
 
 	function change(next: Connection): void {
 		connection = next;
@@ -187,10 +205,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 						break;
 				}
 			};
-			/** The desktop's answer to a request. */
+			/** The desktop's answer to a request, or an event it passed on. */
 			const onAnswer = (payload: unknown) => {
 				const message = parseServerMessage(JSON.stringify(payload));
-				if (message === null || !("id" in message)) return;
+				if (message === null) return;
+				if (!("id" in message)) return hear(message.event, message.data);
 				const entry = waiting.get(message.id);
 				if (!entry) return;
 				waiting.delete(message.id);
@@ -250,5 +269,18 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		},
 		listRepositories: () => call("listRepositories") as ReturnType<PhoneEngine["listRepositories"]>,
 		listTerminals: () => call("listTerminals") as ReturnType<PhoneEngine["listTerminals"]>,
+		listSidebarTags: () => call("listSidebarTags") as ReturnType<PhoneEngine["listSidebarTags"]>,
+		listTags: () => call("listTags") as ReturnType<PhoneEngine["listTags"]>,
+		loadRepository: path => call("loadRepository", path) as ReturnType<PhoneEngine["loadRepository"]>,
+		onTerminalChanged: listener => listen("terminalChanged", listener),
+		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
 	};
+}
+
+/** A terminal change as the desktop sends it: an id, and the session or null. Anything else is null. */
+function readTerminalChange(data: unknown): PhoneEvents["terminalChanged"] | null {
+	const change = data as Partial<PhoneEvents["terminalChanged"]> | null;
+	if (typeof change?.id !== "string") return null;
+	if (change.session !== null && typeof change.session !== "object") return null;
+	return change as PhoneEvents["terminalChanged"];
 }

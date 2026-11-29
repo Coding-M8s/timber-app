@@ -8,7 +8,7 @@ import { createAppStore } from "./store/store";
 import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
 import { followWindowState } from "./window-state";
-import "./styles.css";
+import "./stylesheets";
 
 const root = createRoot(document.getElementById("root")!);
 

@@ -91,6 +91,9 @@ import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath } from "./phone-pairing";
 import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
+import type { PhoneEventName, PhoneEvents } from "../shared/phone/methods";
+import { phoneHandlers } from "./phone-handlers";
+import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
 
 const DEV_SERVER_URL = "http://localhost:5173";
@@ -288,6 +291,8 @@ const syncActions = createSyncActions({
 	whileNotFetching: (repository, task) => fetcher.whileNotFetching(repository, task),
 	timber: () => timber.current(),
 });
+// The background refresh and fetching run while the window shows or a phone is paired (issue 452, see ./watching.ts).
+const watching = createWatching({ attend: next => refreshPolicy.attend(next), setVisible: visible => fetcher.setVisible(visible) });
 // Nothing is fetched in the background until the preferences say whether to.
 void preferences.load().then(
 	saved => fetcher.configure(saved.fetch),
@@ -313,6 +318,15 @@ async function listMarkedRepositories(): Promise<Repository[]> {
 	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
 	await sidebarTags.forgetRemoved(listed, tagMark);
 	return listed.map(repository => marked(repository, marks[repository.path]));
+}
+
+/** One repository read again with its force-push marks: what the window's `loadRepository` answers, and a phone's too. */
+async function loadMarkedRepository(path: string): Promise<Repository | null> {
+	const marks = fetcher.marks(path);
+	const tagMark = sidebarTags.mark();
+	const repository = await repositories.reload(path);
+	if (repository) await sidebarTags.forgetRemoved([repository], tagMark);
+	return repository && marked(repository, marks);
 }
 
 /**
@@ -412,6 +426,20 @@ function tell(what: string, send: () => void): void {
  * brings the window forward and shows it. A notification that no longer holds is withdrawn.
  */
 let attention: Attention = assumedAttention;
+/**
+ * The phone bridge (see docs/phone.md and the end of this file), only while Let phones connect is on. Declared here,
+ * before the terminal sessions that pass events on to it.
+ */
+let phoneBridge: PhoneBridge | null = null;
+/** Pass an event on to the paired phones. Apart from `tell`, so a failure on either side never keeps the other from it. */
+function tellPhone<Name extends PhoneEventName>(event: Name, data: PhoneEvents[Name]): void {
+	if (phoneBridge === null) return;
+	try {
+		phoneBridge.send(event, data);
+	} catch (error) {
+		console.warn(`Could not pass ${event} on to the phones: ${messageOf(error)}`);
+	}
+}
 /** Where notifications and sounds look for programs. On Windows the variable may be named `Path`, as Electrobun starts the app. */
 const searchPath = process.env.PATH ?? process.env.Path ?? "";
 /** Windows: start the toast script with Windows PowerShell, for the app's identifier and the icon the build ships. */
@@ -529,6 +557,7 @@ const terminals = createTerminalSessions({
 	onOutput: output => tell("terminal output", () => rpc.send.terminalOutput(output)),
 	onChange: change => {
 		tell("a terminal change", () => rpc.send.terminalChanged(change));
+		tellPhone("terminalChanged", change);
 		alerts.changed(change);
 	},
 });
@@ -655,13 +684,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Port address templates only change the settings file too, never Timber's config.
 			listPortAddresses: () => portAddresses.listPortAddresses(),
 			setPortAddress: ({ repository, template }) => portAddresses.setPortAddress(repository, template),
-			loadRepository: async ({ path }) => {
-				const marks = fetcher.marks(path);
-				const tagMark = sidebarTags.mark();
-				const repository = await repositories.reload(path);
-				if (repository) await sidebarTags.forgetRemoved([repository], tagMark);
-				return repository && marked(repository, marks);
-			},
+			listTags: async () => (await preferences.load()).tags,
+			loadRepository: ({ path }) => loadMarkedRepository(path),
 			// Read-only, and still only for a repository the app lists.
 			listBranches: async ({ repository }) => await repositories.includes(repository) ? readBranches(repository) : null,
 			// What these answer holds what the command printed, which is private: never log it.
@@ -850,8 +874,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				// The selected worktree and its shown chip, for the save at quit.
 				sessionLayout.attend(next);
 				alerts.review();
-				refreshPolicy.attend(next);
-				fetcher.setVisible(next.visible);
+				watching.window(next);
 			},
 			windowReady: () => windowReveal.ready(),
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
@@ -932,7 +955,6 @@ Electrobun.events.on("before-quit", guardQuit);
  * the window. One that cannot start says why in the status, and the app runs on without it. It writes only
  * "Phone bridge on at host:port."; the pairing link, tokens, and keys are never logged.
  */
-let phoneBridge: PhoneBridge | null = null;
 /** Why the bridge is off although phones may connect, for the status. */
 let phoneProblem: string | null = null;
 
@@ -945,9 +967,13 @@ const tellPhones = () => tell("the paired phones", () => rpc.send.phonesChanged(
 
 const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem);
 
+/** A paired phone watches the workspace: while one is connected, changes reach it with the window hidden. */
+const watchPhones = () => watching.phone((phoneBridge?.connectedIds().size ?? 0) > 0);
+
 function stopPhoneBridgeNow(): void {
 	phoneBridge?.stop();
 	phoneBridge = null;
+	watchPhones();
 }
 
 function startPhoneBridgeNow(): void {
@@ -956,10 +982,20 @@ function startPhoneBridgeNow(): void {
 	const started = startedBridge(phoneHost(process.env, networkInterfaces()), host => startPhoneBridge({
 		host,
 		pageFolder: join(import.meta.dir, "..", "views", "phone"),
-		handlers: { listRepositories: () => listMarkedRepositories(), listTerminals: async () => terminals.list() },
+		handlers: phoneHandlers({
+			listRepositories: () => listMarkedRepositories(),
+			listTerminals: () => terminals.list(),
+			listSidebarTags: () => sidebarTags.list(),
+			listTags: async () => (await preferences.load()).tags,
+			includes: path => repositories.includes(path),
+			loadRepository: path => loadMarkedRepository(path),
+		}),
 		log: text => console.log(text),
 		pairing: phonePairing,
-		onChange: tellPhones,
+		onChange: () => {
+			tellPhones();
+			watchPhones();
+		},
 	}), text => console.warn(text));
 	if ("bridge" in started) phoneBridge = started.bridge;
 	else phoneProblem = started.problem;
@@ -976,6 +1012,8 @@ function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
 	}
 	return phoneStatus();
 }
+
+repositoryChanges.subscribe(path => tellPhone("repositoryChanged", { path }));
 
 if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
 else if (phonePairing.enabled()) startPhoneBridgeNow();

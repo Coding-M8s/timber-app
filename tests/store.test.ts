@@ -97,6 +97,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		...(({ forgetPortAddress: _f, ...addresses }) => addresses)(createMockPortAddresses(() => true)),
 		// Tags as the mock acts them out, with the default tags. Their own tests are in worktree-tags-ui.test.tsx.
 		...(({ forgetWorktree: _w, forgetTarget: _t, keepOnly: _k, ...tags }) => tags)(createMockSidebarTags({ knows: () => true, savedTags: () => DEFAULT_TAGS })),
+		listTags: async () => [...DEFAULT_TAGS],
 		// Status hooks as the mock acts them out, with no agents. Their own tests are in status-hooks-ui.test.tsx.
 		...createMockStatusHooks(() => []),
 		// Sign-in states as the mock acts them out, with no agents. Their own tests are in agent-sign-in.test.tsx.

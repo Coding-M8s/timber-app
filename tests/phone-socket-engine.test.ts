@@ -93,7 +93,7 @@ function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fak
 					socket.close(PHONE_CLOSE.badMessage);
 					return;
 				}
-				const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : null;
+				const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : request.method === "loadRepository" ? { asked: request.params } : null;
 				socket.send(state.channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result }));
 			},
 		},
@@ -258,5 +258,56 @@ describe("the page's Engine over the secure socket", () => {
 		} finally {
 			busy.stop(true);
 		}
+	});
+});
+
+describe("live events (issue 452)", () => {
+	/** A connected engine and the desktop's sealed channel to it. */
+	async function connected() {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		const socket = fake.sockets[0]!;
+		const tell = (payload: unknown) => socket.send(socket.data.channel!.seal(payload));
+		return { engine, tell };
+	}
+
+	test("are heard through the Engine's own listeners, and a listener stopped hears nothing more", async () => {
+		const { engine, tell } = await connected();
+		const changes: unknown[] = [];
+		const paths: string[] = [];
+		const stop = engine.onTerminalChanged(change => changes.push(change));
+		engine.onRepositoryChanged(path => paths.push(path));
+		tell({ event: "terminalChanged", data: { id: "s1", session: null } });
+		tell({ event: "repositoryChanged", data: { path: "/work/sample" } });
+		await until(() => paths.length === 1);
+		expect(changes).toEqual([{ id: "s1", session: null }]);
+		expect(paths).toEqual(["/work/sample"]);
+		stop();
+		tell({ event: "terminalChanged", data: { id: "s2", session: null } });
+		tell({ event: "repositoryChanged", data: { path: "/work/other" } });
+		await until(() => paths.length === 2);
+		expect(changes).toHaveLength(1);
+		engine.close();
+	});
+
+	test("malformed or unknown events are dropped, and answers still arrive", async () => {
+		const { engine, tell } = await connected();
+		const heard: unknown[] = [];
+		engine.onTerminalChanged(change => heard.push(change));
+		engine.onRepositoryChanged(path => heard.push(path));
+		tell({ event: "terminalChanged", data: { id: 1, session: null } });
+		tell({ event: "terminalChanged", data: { id: "s1", session: "running" } });
+		tell({ event: "repositoryChanged", data: { path: 7 } });
+		tell({ event: "somethingElse", data: {} });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(heard).toEqual([]);
+		engine.close();
+	});
+
+	test("loadRepository sends its path", async () => {
+		const { engine } = await connected();
+		expect(await engine.loadRepository("/work/sample")).toEqual({ asked: "/work/sample" } as never);
+		engine.close();
 	});
 });

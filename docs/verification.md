@@ -7408,3 +7408,148 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   against a CRLF copy of the stylesheet. The focused files: 261 passed, 0
   failed; `bun run typecheck`, `bun run typecheck:desktop`, and `bun run
   check:fallow` passed.
+
+Run for live workspace status on the phone (issue 452), on 2026-11-28,
+Linux x64 (Fedora, kernel 7.3.3-200.fc44) with Bun 1.4.2, Git 2.56.1,
+Timber 0.2.0 on PATH, and Google Chrome 157.0.8103.78:
+
+- `bun test` on each file: `tests/phone-protocol.test.ts` 8 passed,
+  `tests/phone-bridge.test.ts` 31 passed (events only to the paired phone,
+  `onConnected` on pairing, going, replacing, and stopping, and a
+  `loadRepository` with anything but a path refused without calling its
+  handler), `tests/phone-handlers.test.ts` 2 passed (an unlisted path
+  answers null and is never read), `tests/phone-socket-engine.test.ts` 9
+  passed, `tests/phone-format.test.ts` 13 passed (every status's words and
+  color class, the worktree's most urgent status, the banner's oldest, count,
+  and unlisted worktrees, tags), `tests/watched-attention.test.ts` 4 passed,
+  `tests/phone-page-browser.test.ts` 10 passed, and
+  `tests/phone-live-browser.test.ts` 2 passed, none skipped.
+- `tests/phone-live-browser.test.ts` builds the page, starts the bridge on
+  127.0.0.1 over the real repository list (the installed Timber on a real
+  temporary repository with a bare remote), the real repository watcher and
+  refresh policy attended through `createWatching` with the window hidden,
+  and terminal sessions on a stand-in pseudo terminal whose output carries
+  OSC 7501 reports, and opens the link in headless Chrome at 390 by 844 with
+  touch. With nothing refreshed by hand it showed Live, "Updates as you
+  work", feat-x on Review with a 3px stripe in `--tag-2`, two agents
+  starting as Running in `--ahead`, the banner naming the session that
+  blocked first though it started second, then "+1 more", then the other,
+  then gone; Needs you, Done, Error, and Idle in `--behind`, `--untracked`,
+  `--error`, and `--text-3`; the banner's Open went to that worktree, whose
+  session line said Needs you in `--behind`; a commit in feat-x turned `↑1`
+  into `↑2`; a worktree made and then removed with Git appeared and went;
+  the fetcher was told hidden, then shown when the phone paired, then hidden
+  again when it went; and reading everything again changed no file or ref.
+  With the bridge's `onConnected` taken out, the commit never reached the
+  phone and the test failed.
+- `tests/phone-page-browser.test.ts` gained a change heard while a pull to
+  refresh's list was held: once the older list answered, the page read the
+  repository again and showed the new worktree. With the page's deferral
+  taken out, that test failed.
+- `bun run test tests/phone-*.test.ts tests/watched-attention.test.ts
+  tests/store.test.ts tests/worktree-tags-ui.test.tsx
+  tests/refresh-policy.test.ts tests/worktree-order-mock.test.ts`: 206
+  passed, 0 failed, 12 files.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run build:web`: exited 0 and built `dist-phone/` (`index.html`,
+  `phone-build.json`, `assets/`).
+- Not run: the app by hand with a real phone. `tests/timings.json` was not
+  refreshed.
+
+Run again after rebasing issue 452 onto main at 08a2ca4, on 2026-11-29,
+with the same machine and tools. Main had split `src/phone/App.tsx` into
+hooks, so the live reads went into a hook of their own
+(`useWorkspaceReads`); `WorkspaceScreen`, the socket engine's `hear`, and
+the read of one repository were split so `fallow audit` finds no new
+complex function; and the status colors moved from `src/mainview/styles.css`
+into `src/mainview/status-colors.css`, which the desktop's `main.tsx` and the
+browser test pages import before `styles.css` and the phone's `main.tsx`
+after its own, so the phone no longer copies them. No other rule in
+`styles.css` sets the color of an element that carries a status class with
+one class, so the earlier place changes no color.
+
+- `bun run test`: 6155 tests across 399 files, 6067 passed, 58 failed.
+  That run had the colors in through an `@import` at the top of
+  `styles.css`, which `tests/app-identity.test.tsx` refuses and which the
+  browser test pages did not load. With the imports above in its place, the
+  7 files that failed, again
+  (`tests/app-identity.test.tsx`, `tests/bots-browser.test.ts`,
+  `tests/diff-colors-browser.test.ts`, `tests/done.test.ts`,
+  `tests/saved-sessions-parse.test.ts`,
+  `tests/settings-buttons-browser.test.ts`,
+  `tests/text-editor-browser.test.ts`): 121 passed, 1 failed. The one,
+  "types quickly in a colored file of 10,000 lines", took 80 ms where it
+  allows 50 and fails the same way on main at 08a2ca4 on this machine
+  (67 ms), so it is this machine's speed.
+- `bun test tests/phone-*.test.ts tests/watched-attention.test.ts
+  tests/app-identity.test.tsx tests/agent-status.test.tsx
+  tests/changes-tab.test.tsx tests/worktree-tags-ui.test.tsx
+  tests/sidebar-look.test.ts`: 214 passed, 0 failed.
+  `tests/sidebar-row-width-browser.test.ts` and the worktree tags browser
+  tests: 19 passed, 0 failed.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run build:web`,
+  `bun run check:fallow`, and `bunx fallow audit --base origin/main`: all
+  exited 0.
+- Rebased again onto main at 873ff25, which pins Timber 0.3.0: with
+  `bun run fetch:timber` and its 0.3.0 first on PATH, as CI runs it,
+  `bun test tests/phone-*.test.ts tests/watched-attention.test.ts
+  tests/store.test.ts tests/worktree-tags-ui.test.tsx
+  tests/refresh-policy.test.ts tests/app-identity.test.tsx
+  tests/sidebar-row-width-browser.test.ts`: 240 passed, 0 failed.
+- Rebased again onto main at eba8e54 (port address templates, the rebase
+  agent): the main process's handlers and the mock engine kept both sides.
+  With the pinned 0.3.0 first on PATH: `bun run test`, 6210 tests across
+  404 files, 6185 passed, 19 skipped, 6 failed, each a timeout or a timing
+  limit under the parallel run. Those 4 files alone
+  (`tests/done.test.ts`, `tests/diff-colors-browser.test.ts`,
+  `tests/open-file-disk.test.tsx`, `tests/text-editor-browser.test.ts`): 63
+  passed, 0 failed. `bun run typecheck`, `bun run typecheck:desktop`,
+  `bun run build:web`, `bun run check:fallow`, and
+  `bunx fallow audit --base origin/main`: all exited 0.
+- CI's `fallow audit` then failed: it scores with the suite's coverage, in
+  which the phone page's React code counts as untested, since it runs only
+  in Chrome, and the stylesheet import repeated in the browser test pages
+  made a new clone. The reads moved out of React into
+  `src/phone/workspace-reads.ts`, with `tests/phone-workspace-reads.test.ts`
+  (the whole list, a failed read, a replaced engine, one repository put in
+  place, an unknown or gone one reading the list, only the newest read
+  counting, and a change held while a list is read); the banner's and the
+  pull's checks moved into `phone-format.ts` (`waitingBanner` over no list,
+  `pullStart`); a Worktree session row is its own component; and
+  `src/mainview/stylesheets.ts` loads both desktop stylesheets, so each page
+  imports one file as before. `bun test --coverage` on the whole suite with
+  0.3.0 on PATH: 6219 tests, 6198 passed, 19 skipped, 2 failed, both in
+  `tests/text-editor-browser.test.ts`, which alone then gave 22 passed, 0
+  failed. `bunx fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`, as CI runs it: exited 0. `bun run
+  typecheck`, `bun run typecheck:desktop`, `bun run build:web`, and `bun run
+  check:fallow`: all exited 0.
+
+Rebased again for issue 452 onto main at 0f3c8d6, which brought secure
+pairing (issue 451), on 2026-11-30, Linux x64 with Bun 1.4.2 and the pinned
+Timber 0.3.0 first on PATH. The bridge, the socket engine, the page, and
+their tests were main's, with issue 452 put back on top: `PhoneBridge.send`
+seals each event to every connected phone, never to a socket still pairing;
+the bridge's `onConnected` is gone, and `src/bun/index.ts` tells the
+watching gate on main's `onChange`, and when the bridge stops, whether any
+phone is connected (`connectedIds`); the socket engine hears events inside
+the encrypted session; and hello, now its own sealed frame, is always
+refused as a request. The Workspace badge reads Live, as issue 452 asks,
+where issue 451 had Encrypted; Confirm still says the link is encrypted.
+
+- `bun test tests/phone-*.test.ts tests/watched-attention.test.ts
+  tests/store.test.ts`: 276 tests, 275 passed, 1 failed ("a link that was
+  used already", whose fresh browser did not start under the parallel run).
+  `tests/phone-page-browser.test.ts` and `tests/phone-live-browser.test.ts`
+  alone: 17 passed, 0 failed. The live test now pairs through Confirm with a
+  new offer, and the bridge tests send events to two connected phones and
+  none to one still pairing.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run build:web`, and
+  `bun run check:fallow`: all exited 0.
+- Only the targeted tests were run here; the whole suite is CI's.
+- Rebased once more onto main at a8a0c88 (the tag colors and merged rows),
+  where only this file conflicted, each side adding its entry. Then
+  `bun test` on the phone, watching, store, mock, identity, tag, and sidebar
+  look tests: 475 passed, 0 failed, 35 files; the Fallow audit with their
+  coverage, `bun run typecheck`, `bun run typecheck:desktop`, `bun run
+  build:web`, and `bun run check:fallow`: all exited 0.

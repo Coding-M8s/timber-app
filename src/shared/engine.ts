@@ -25,7 +25,7 @@ import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agent
 import type { RepositoryGroups } from "./repository-groups";
 import type { PortAddressResult, PortAddresses } from "./port-addresses";
 import type { IconChoice, IconTarget, RemoteIconSource, SidebarIconResult, SidebarIcons } from "./sidebar-icons";
-import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, TagColor } from "./worktree-tags";
+import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, Tag, TagColor } from "./worktree-tags";
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
@@ -199,6 +199,13 @@ export interface Engine {
 	 * about tags is ever kept in a repository or in Timber's metadata.
 	 */
 	listSidebarTags(): Promise<SidebarTags>;
+	/**
+	 * The tags a worktree can have, Work first, with their names and colors,
+	 * as saved in Settings (`Preferences.tags`). Read from the app's settings
+	 * only. The phone reads this instead of the whole preferences, which hold
+	 * commands it has no need to see.
+	 */
+	listTags(): Promise<Tag[]>;
 	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that

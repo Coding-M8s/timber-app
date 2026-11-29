@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 import nacl from "tweetnacl";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
-import { PHONE_METHODS, type PhoneEngineMethod, isPhoneMethod } from "../shared/phone/methods";
+import { PHONE_METHODS, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, isPhoneMethod } from "../shared/phone/methods";
 import { offerLink } from "../shared/phone/offer";
 import {
 	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
@@ -61,6 +61,8 @@ export interface PhoneBridge {
 	newOffer(): PhoneOffer;
 	/** Ids of the phones connected now. */
 	connectedIds(): Set<string>;
+	/** Pass an event on to every paired phone. A socket still pairing never gets one. */
+	send<Name extends PhoneEventName>(event: Name, data: PhoneEvents[Name]): void;
 	/** Remove a phone: tell it, close its socket, and forget its token. False when it is not a device. */
 	revoke(id: string): boolean;
 	/** Stop listening and let every phone go. */
@@ -331,8 +333,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			reply({ id: request.id, error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` });
 			return;
 		}
+		const params = PHONE_METHODS[method].params(request.params);
+		if (!params.ok) {
+			reply({ id: request.id, error: `${method} was asked with what it does not take.` });
+			return;
+		}
 		try {
-			reply({ id: request.id, result: await call(method, request.params) });
+			reply({ id: request.id, result: await call(method, params.value) });
 		} catch (error) {
 			reply({ id: request.id, error: messageOf(error) });
 		}
@@ -405,6 +412,9 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			return { link: offerLink(host, boundPort, made), expiresAt: made.expiresAt };
 		},
 		connectedIds: () => new Set(connected.keys()),
+		send(event, data) {
+			for (const socket of connected.values()) sendSealed(socket, { event, data });
+		},
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;

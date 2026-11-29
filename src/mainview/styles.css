@@ -1546,34 +1546,7 @@ pre:focus-visible {
 	line-height: 1;
 }
 
-/*
- * The colors of the states, from the theme's meaning colors: blue while working
- * or running, as for running agents; amber when it needs the person; green when
- * done; red for an error or a crash; grey when idle or stopped. Every state also
- * has its own shape (see StatusGlyph.tsx), so none is told by color alone.
- */
-.status-working,
-.status-unknown {
-	color: var(--ahead);
-}
-
-.status-needs-you {
-	color: var(--behind);
-}
-
-.status-done {
-	color: var(--untracked);
-}
-
-.status-error,
-.status-crashed {
-	color: var(--error);
-}
-
-.status-idle,
-.status-stopped {
-	color: var(--text-3);
-}
+/* The colors of the states are in status-colors.css, which stylesheets.ts loads before this file and the phone page shares. */
 
 /*
  * A Done, Error, or crash the person has seen turns quiet: the same shape in
