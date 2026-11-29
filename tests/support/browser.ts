@@ -428,7 +428,7 @@ export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Ma
  * Crypto.prototype before any script of the page runs, as on a phone's plain
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
-export async function openPhonePage(url: string): Promise<PhonePage> {
+export async function openPhonePage(url: string, options: { before?: string } = {}): Promise<PhonePage> {
 	const { send, evaluate, until, navigate, close } = await startBrowser();
 	await send("Page.enable");
 	await send("Runtime.enable");
@@ -442,6 +442,8 @@ export async function openPhonePage(url: string): Promise<PhonePage> {
 			const realSend = WebSocket.prototype.send;
 			WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };`,
 	});
+	// Script that runs before the page's own, when a test needs to watch what the page does (a WebSocket, say).
+	if (options.before !== undefined) await send("Page.addScriptToEvaluateOnNewDocument", { source: options.before });
 
 	async function open(address: string): Promise<void> {
 		await navigate(address, `document.readyState === "complete"`, `${address} loaded`);

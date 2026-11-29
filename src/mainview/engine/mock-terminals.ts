@@ -164,6 +164,16 @@ interface Acted {
 	waiting: { text: string; review: boolean } | null;
 }
 
+/** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
+function conversationId(): string {
+	if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+	bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+	const hex = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** What a pretend setup script prints when it fails. */
 export const MOCK_SETUP_FAILURE = "bun install v1.4.2\r\nerror: lockfile had changes, but lockfile is frozen\r\nerror: Setup post_create step 1 failed (exit code 1).\r\n";
 
@@ -408,7 +418,7 @@ export function agentStartOf(
 	if (resumable === null) return { resumable, conversation: null, args };
 	if (resume !== null && !gone.includes(resume)) return { resumable, conversation: resume, args: agentStartArguments(resumable, args, { resume }) };
 	// A fresh Codex or Cursor CLI has no id of the app's choosing; this one stands in for what the main process reads from its files at quit.
-	const conversation = crypto.randomUUID();
+	const conversation = conversationId();
 	return { resumable, conversation, args: agentStartArguments(resumable, args, { fresh: conversation }) };
 }
 

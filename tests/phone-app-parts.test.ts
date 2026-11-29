@@ -62,8 +62,8 @@ describe("the workspace after a failure", () => {
 });
 
 describe("a connection that worked", () => {
-	test("moves Pair on to the Workspace, and leaves another screen", () => {
-		expect(connectedScreen({ name: "pair", reason: null }, false)).toEqual({ name: "workspace" });
+	test("moves Welcome on to the Workspace, and leaves another screen", () => {
+		expect(connectedScreen({ name: "welcome", reason: null }, false)).toEqual({ name: "workspace" });
 		const worktree = { name: "worktree", id: "w" };
 		expect(connectedScreen(worktree, false)).toBe(worktree);
 	});

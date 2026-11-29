@@ -8,14 +8,14 @@ import { sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList,
 import { useRead } from "../use-read";
 import { ChangesPanel } from "./ChangesPanel";
 import { DiffScreen } from "./DiffScreen";
-import { AgentIcon, Chevron, ConnectionStatus, Marks, ShellIcon } from "./parts";
+import { AgentIcon, Chevron, ConnectionStatus, Marks, ShellIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
 	repository: Repository;
 	worktree: Worktree;
 	sessions: readonly TerminalSession[];
-	connected: boolean;
+	status: Status;
 	/** Goes up whenever the app reads the workspace again. The Changes list is read again with it. */
 	reloadTick: number;
 	onBack: () => void;
@@ -24,7 +24,7 @@ export interface WorktreeScreenProps {
 type Tab = "sessions" | "changes";
 
 /** One worktree: its sessions, and its changes with a read-only diff of each file. Actions comes in a later issue; sessions open in #450. */
-export function WorktreeScreen({ engine, repository, worktree, sessions, connected, reloadTick, onBack }: WorktreeScreenProps) {
+export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, onBack }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
 	const listTop = useRef(0);
 	const [opened, setOpened] = useState<FileChangeTarget | null>(null);
@@ -48,12 +48,12 @@ export function WorktreeScreen({ engine, repository, worktree, sessions, connect
 	}, [load]);
 
 	if (onChanges && opened !== null) {
-		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={goneFromDiff} connected={connected} reloadTick={reloadTick} />;
+		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={goneFromDiff} status={status} reloadTick={reloadTick} />;
 	}
 
 	return (
 		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
-			<WorktreeHeader repository={repository} worktree={worktree} connected={connected} onBack={onBack} />
+			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
 			<div className="tabs" role="tablist">
 				<button type="button" role="tab" className="tab" aria-selected={!onChanges} onClick={() => setTab("sessions")}>Sessions</button>
 				<button type="button" role="tab" className="tab" aria-selected={onChanges} onClick={() => setTab("changes")}>Changes</button>
@@ -66,7 +66,7 @@ export function WorktreeScreen({ engine, repository, worktree, sessions, connect
 	);
 }
 
-function WorktreeHeader({ repository, worktree, connected, onBack }: { repository: Repository; worktree: Worktree; connected: boolean; onBack: () => void }) {
+function WorktreeHeader({ repository, worktree, status, onBack }: { repository: Repository; worktree: Worktree; status: Status; onBack: () => void }) {
 	return (
 		<header className="header worktree-header">
 			<button type="button" className="back" aria-label="Back to Workspace" onClick={onBack}>
@@ -76,7 +76,7 @@ function WorktreeHeader({ repository, worktree, connected, onBack }: { repositor
 				<h1>{worktreeName(worktree)}</h1>
 				<span className="row-detail">{repository.name}<Marks marks={syncMarkList(worktree)} /></span>
 			</div>
-			<ConnectionStatus connected={connected} />
+			<ConnectionStatus status={status} />
 		</header>
 	);
 }

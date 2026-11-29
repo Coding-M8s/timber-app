@@ -4,7 +4,14 @@ import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
 import { branchLabel, repositoryProblem, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../phone-format";
 import { usePull } from "../use-pull";
-import { ConnectionStatus, PullStrip, logo } from "./parts";
+import { ConnectionStatus, PullStrip, type Status, logo } from "./parts";
+
+/** The footer's note: the demo says its rows are samples. */
+const FOOTER_TEXT: Record<Status, string> = {
+	connected: "Updates as you work",
+	"not-connected": "Updates as you work",
+	demo: "Sample data · nothing leaves the phone",
+};
 
 export interface WorkspaceScreenProps {
 	/** Null until the first answer. */
@@ -16,7 +23,7 @@ export interface WorkspaceScreenProps {
 	waitingOrder: readonly string[];
 	/** Why the last read failed, or null. */
 	problem: string | null;
-	connected: boolean;
+	status: Status;
 	refreshing: boolean;
 	onRefresh: () => void;
 	onOpen: (worktreeId: string) => void;
@@ -24,7 +31,7 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, connected, refreshing, onRefresh, onOpen, onDisconnect } = props;
+	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, refreshing, onRefresh, onOpen, onDisconnect } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
@@ -35,7 +42,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			<header className="header">
 				<img src={logo} alt="Timber" />
 				<h1>Workspace</h1>
-				<ConnectionStatus connected={connected} />
+				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller" {...touch}>
 				<PullStrip refreshing={refreshing} pull={pull} />
@@ -44,7 +51,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<Repositories repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} onOpen={onOpen} />
 			</div>
 			<footer className="footer">
-				<span className="footer-text">Updates as you work</span>
+				<span className="footer-text">{FOOTER_TEXT[status]}</span>
 				<button type="button" className="button-small" onClick={onDisconnect}>Disconnect</button>
 			</footer>
 		</main>

@@ -4,7 +4,7 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import { changedWords } from "../../mainview/diff-words";
 import { type DiffView, diffView } from "../phone-format";
 import { useRead } from "../use-read";
-import { Chevron, ConnectionStatus, Marks } from "./parts";
+import { Chevron, ConnectionStatus, Marks, type Status } from "./parts";
 
 /** How long "No longer changed" shows before the screen goes back to the list. */
 export const NO_LONGER_CHANGED_MS = 1500;
@@ -16,13 +16,13 @@ export interface DiffScreenProps {
 	onBack: () => void;
 	/** The file is no longer changed: the list is read again. */
 	onGone: () => void;
-	connected: boolean;
+	status: Status;
 	/** Goes up whenever the app reads the workspace again, as after a reconnect. The diff is read again with it. */
 	reloadTick: number;
 }
 
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, onBack, onGone, connected, reloadTick }: DiffScreenProps) {
+export function DiffScreen({ engine, request, target, onBack, onGone, status, reloadTick }: DiffScreenProps) {
 	const run = useCallback(() => engine.readFileDiff({ ...request, file: target }), [engine, request, target]);
 	const [read, load] = useRead(run);
 	useEffect(load, [load, reloadTick]);
@@ -45,7 +45,7 @@ export function DiffScreen({ engine, request, target, onBack, onGone, connected,
 					<h1 className="diff-path">{target.path}</h1>
 					<span className="row-detail">Read-only<Marks marks={view.counts} /></span>
 				</div>
-				<ConnectionStatus connected={connected} />
+				<ConnectionStatus status={status} />
 			</header>
 			{view.kept !== null && <p className="repository-problem" role="alert">{view.kept}</p>}
 			{view.showing ? <DiffPane sections={view.sections} /> : <DiffNotice view={view} />}

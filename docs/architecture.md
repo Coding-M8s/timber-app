@@ -7895,6 +7895,19 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   sessions' by `urgencyRank`. The banner is the first of the waiting order
   whose worktree is listed, so Open always has a worktree, with the count
   of the others. Colors are the desktop's `status-<kind>` classes.
+- **The demo (`src/phone/demo-engine.ts`).** Issue 456. `createDemoEngine`
+  imports the mock engine when the demo starts (a dynamic import, so the
+  page's first chunk does not carry it), makes `createMockEngine` over
+  `sampleRepositories` with no saved sessions, opens a sample Claude Code
+  agent and a zsh shell in a linked worktree of timber, and returns the mock
+  engine itself typed as `PhoneEngine`, so a call added to the allowlist
+  later is answered by the mock without a change here. `App.tsx` keeps it in
+  a ref beside the socket engine, and the workspace reads go to whichever
+  is there; no socket is created while it runs, a link
+  or Pair on Confirm leaves it, and Disconnect there clears it and leaves the
+  saved desktop alone. The dev server (`bun run dev:phone`, port 5174) starts
+  in the demo through `__PHONE_DEMO__`, set by `vite.phone.config.ts` only
+  for `serve`.
 
 ## First-run setup
 

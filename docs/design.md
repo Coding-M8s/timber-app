@@ -1993,7 +1993,7 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 451, and 453, see [docs/phone.md](phone.md))
+The phone page (issues 449, 451, 453, and 456, see [docs/phone.md](phone.md))
 has five screens, in Timber Dark through the desktop's theme variables:
 `bgApp`
 behind screens and rows, `bgRaised` for fields, 1px `line` dividers. Geist
@@ -2002,12 +2002,20 @@ logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button the design asks for.
 
-- **Pair**, while no phone is paired on this page: the 40px logo, "Pair
-  with Timber" and "Same Wi-Fi as your desktop", the hint "Scan the code in
-  Settings, Phone on the desktop with your phone's camera.", a field "Or
-  paste the pairing link" with a 48px Connect button, and "Not connected" at
-  the foot. A pasted link that is not one Timber made says why under the
-  field.
+- **Welcome**, while no desktop is saved on this page (as the "8 · Demo
+  mode" mock): 24px side padding, 44px below the safe area at the top, 20px
+  between items. The 64px logo with radius 16; "Your worktrees and agents,
+  on your phone" in 26px semibold, line height 1.2; "Pair with Timber on your
+  desktop to watch sessions, answer agents, and ship from anywhere in the
+  house." in 15px `text2`. Then, pushed to the foot: "To pair, open
+  Settings, Phone on the desktop and scan its code with your phone's
+  camera." in 13px `text2`; the field "Or paste the pairing link" with a 48px
+  Connect button; the 48px second button "Try the demo" (the same size and
+  label size as Connect, in regular weight, transparent, with a 1px `line`
+  border and its label in `text`); and "The demo runs on sample
+  repositories. Nothing leaves the phone." in 12px `text3`, centered. It has
+  no connection label. A pasted link that is not one Timber made says why
+  under the field.
 - **Confirm**, for a scanned or pasted code, before anything goes over the
   network: the 56px logo, "Pair with this desktop?" in 22px semibold, and a
   card of three rows divided by the line color: Desktop (the desktop's
@@ -2015,15 +2023,16 @@ at least 44px, except the 36px Disconnect button the design asks for.
   mono). Under the card, an 18px lock in the untracked color and "Everything
   between this phone and the desktop is encrypted with the key from the QR
   code. Check the key matches Settings, Phone on the desktop." Pair is the
-  filled button and Cancel the outlined one; Cancel goes back to Pair and
+  filled button and Cancel the outlined one; Cancel goes back to Welcome and
   saves nothing. A refused pairing says why above the buttons.
 - Pairing messages, in plain words under the field or the Confirm card:
   "This code was used or is too old. Press New code in Settings, Phone on
   the desktop and scan again." for a refused code, "This phone was removed
-  on the desktop." for a removed one, which also sends the page back to Pair,
-  and "Could not reach Timber at <host>. Check that Let phones connect is on
-  in Settings, Phone and that this phone is on the same Wi-Fi." when the
-  desktop does not answer. A bare close never shows the first two.
+  on the desktop." for a removed one, which also sends the page back to
+  Welcome, and "Could not reach Timber at <host>. Check that Let phones
+  connect is on in Settings, Phone and that this phone is on the same
+  Wi-Fi." when the desktop does not answer. A bare close never shows the
+  first two.
 - **Workspace**: the 28px logo, "Workspace", and the connection on the
   right, "Live" with a green dot while connected, since changes come in as
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
@@ -2043,7 +2052,9 @@ at least 44px, except the 36px Disconnect button the design asks for.
   upstream. No session with a status means no status. "Loading your
   workspace…", "No repositories", and a repository's failure in its place.
   Pull down to read the list again. The footer is one row: "Updates as you
-  work" and Disconnect.
+  work" and Disconnect. In the demo the connection is an amber `behind` dot
+  with "Demo" (here, on Worktree, and on the diff), and the footer says
+  "Sample data · nothing leaves the phone".
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
   in mono; the Sessions, Changes, and Actions tabs, Actions not yet
   tappable; the selected tab has a 2px `text` underline. Sessions has a 60px
@@ -2086,7 +2097,7 @@ Statuses take the desktop's words and colors: Working and Running in
 import (`src/mainview/status-colors.css`). A row says the status alone, without
 its progress, reason, or exit code, so it keeps its width.
 
-When the socket closes, every screen says "Not connected".
+When the socket closes, Workspace and Worktree say "Not connected".
 
 ## Look
 

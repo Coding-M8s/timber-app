@@ -12,4 +12,4 @@ style.id = THEME_STYLE_ID;
 style.textContent = themeStyleSheet({ mode: "fixed", theme: DEFAULT_DARK_THEME.id });
 document.head.append(style);
 
-createRoot(document.getElementById("root")!).render(<App platform={browserPlatform()} build={__PHONE_BUILD__} />);
+createRoot(document.getElementById("root")!).render(<App platform={browserPlatform()} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} />);

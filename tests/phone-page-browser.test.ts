@@ -222,9 +222,9 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(pairing.list()).toEqual([]);
 		expect(await savedDesktop()).toBeNull();
 
-		// Cancel goes back to Pair, saves nothing, and the offer is still good.
+		// Cancel goes back to Welcome, saves nothing, and the offer is still good.
 		await phone.tap(".button-second");
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 		expect(pairing.list()).toEqual([]);
 		await phone.open(offer);
@@ -305,12 +305,11 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(await connectionShown()).toBe("Live");
 		expect(pairing.list()).toHaveLength(1);
 
-		// Disconnect forgets the desktop and goes back to Pair.
+		// Disconnect forgets the desktop and goes back to Welcome, which shows no connection.
 		await phone.tap(`.footer button`);
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
-		expect(await connectionShown()).toBe("Not connected");
-		expect(await phone.evaluate(`document.querySelector(".status").textContent`)).toBe("Not connected");
+		expect(await phone.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
 	});
 
 	test("a phone removed on the desktop is told at once and forgets the desktop", async () => {
@@ -321,7 +320,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		const [id] = [...bridge.connectedIds()];
 		expect(id).toBeDefined();
 		expect(bridge.revoke(id!)).toBe(true);
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await reasonShown()).toBe(REMOVED_REASON);
 		expect(REMOVED_REASON).toBe("This phone was removed on the desktop.");
 		expect(await savedDesktop()).toBeNull();
@@ -342,7 +341,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			phone = second;
 			await onScreen("confirm");
 			await second.tap(".button-main");
-			await second.until(`document.querySelector("[data-screen=pair]")`, "the Pair screen showed");
+			await second.until(`document.querySelector("[data-screen=welcome]")`, "the Welcome screen showed");
 			expect(await reasonShown()).toBe(USED_REASON);
 			expect(await second.evaluate(`localStorage.getItem("timber-phone-desktop")`)).toBeNull();
 			expect(bridge.connectedIds().size).toBe(1);
@@ -352,18 +351,17 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		}
 	});
 
-	test("with no saved desktop it shows Pair, and a bad link, an unreachable desktop, and a refusal each say why", async () => {
+	test("with no saved desktop it shows Welcome, and a bad link, an unreachable desktop, and a refusal each say why", async () => {
 		const { origin, link } = startBridge({ handlers: EMPTY });
 		phone = await openPhonePage(`${origin}/`);
-		await onScreen("pair");
-		expect(await phone.evaluate(`[document.querySelector("h1").textContent, document.querySelector(".pair-title p").textContent, document.querySelector("input").placeholder]`))
-			.toEqual(["Pair with Timber", "Same Wi-Fi as your desktop", "http://…:7420/#…"]);
-		expect(await phone.evaluate(`document.querySelector(".pair-hint").textContent`)).toBe("Scan the code in Settings, Phone on the desktop with your phone's camera.");
-		expect(await connectionShown()).toBe("Not connected");
+		await onScreen("welcome");
+		expect(await phone.evaluate(`[document.querySelector("h1").textContent, document.querySelector("input").placeholder]`))
+			.toEqual(["Your worktrees and agents, on your phone", "http://…:7420/#…"]);
+		expect(await phone.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
 
 		// A link cut short.
 		await phone.open(`${origin}/#short`);
-		await onScreen("pair");
+		await onScreen("welcome");
 		await phone.until(`document.querySelector("#pairing-reason")`, "the reason showed");
 		expect(await reasonShown()).not.toBeNull();
 		expect(await phone.evaluate(`location.hash`)).toBe("");
@@ -385,7 +383,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 
 		// A pasted good link goes to Confirm, and pairs.
 		await phone.tap(".button-second");
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 		await phone.tap("input");
 		await phone.type(link());
@@ -428,7 +426,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone!.open(link());
 		await onScreen("confirm");
 		await phone!.tap(".button-second");
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await savedDesktop()).toBe(saved);
 
 		await phone!.open(`${origin}/`);
@@ -473,7 +471,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		writeFileSync(file, JSON.stringify({ ...stored, devices: [], revoked: [] }));
 		startBridge({ handlers: EMPTY, port: first.port, pairing: createPhonePairing({ file, desktopName: "Test desktop" }) });
 		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await reasonShown()).toBe(UNKNOWN_REASON);
 		expect(await savedDesktop()).toBeNull();
 	});
@@ -572,7 +570,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		const here = startBridge({ handlers: EMPTY });
 		const there = startBridge({ handlers: EMPTY });
 		phone = await openPhonePage(`${here.origin}/`);
-		await onScreen("pair");
+		await onScreen("welcome");
 		await phone.tap("input");
 		await phone.type(there.link());
 		await phone.tap("button[type=submit]");
@@ -582,7 +580,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await onScreen("workspace");
 		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the other desktop paired");
 		await phone.open(`${here.origin}/`);
-		await onScreen("pair");
+		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 	});
 
@@ -598,6 +596,144 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		} finally {
 			for (const socket of waiting) socket.close();
 		}
+	});
+
+	test("Welcome looks as the mock does, and the demo shows every screen on sample data without opening a socket or saving a desktop", async () => {
+		const { origin, link } = startBridge({ handlers: EMPTY });
+		const watchSockets = `window.__sockets = [];
+			window.WebSocket = new Proxy(window.WebSocket, { construct(target, args) { window.__sockets.push(String(args[0])); return Reflect.construct(target, args); } });`;
+		phone = await openPhonePage(`${origin}/`, { before: watchSockets });
+		await onScreen("welcome");
+
+		// The texts, in order, and the sizes the issue gives.
+		expect(await phone.evaluate(`[...document.querySelectorAll("[data-screen=welcome] h1, [data-screen=welcome] p, [data-screen=welcome] label, [data-screen=welcome] button")].map(element => element.textContent)`)).toEqual([
+			"Your worktrees and agents, on your phone",
+			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere in the house.",
+			"To pair, open Settings, Phone on the desktop and scan its code with your phone's camera.",
+			"Or paste the pairing link",
+			"Connect",
+			"Try the demo",
+			"The demo runs on sample repositories. Nothing leaves the phone.",
+		]);
+		expect(await phone.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
+		const style = (selector: string) => phone!.evaluate<Record<string, string>>(`(() => {
+			const computed = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+			return { width: computed.width, height: computed.height, radius: computed.borderTopLeftRadius, size: computed.fontSize, weight: computed.fontWeight, line: computed.lineHeight, color: computed.color, align: computed.textAlign };
+		})()`);
+		expect(await style(".welcome-logo")).toMatchObject({ width: "64px", height: "64px", radius: "16px" });
+		expect(await style(".welcome-title")).toMatchObject({ size: "26px", weight: "600", line: "31.2px" });
+		expect(await style(".welcome-lead")).toMatchObject({ size: "15px" });
+		expect(await style(".welcome-note")).toMatchObject({ size: "12px", align: "center" });
+		const colors = await phone.evaluate<string[]>(`(() => {
+			const probe = document.createElement("span");
+			document.body.append(probe);
+			const read = name => { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; };
+			const answer = [read("--text-2"), read("--text-3")];
+			probe.remove();
+			return answer;
+		})()`);
+		expect((await style(".welcome-lead")).color).toBe(colors[0]!);
+		expect((await style(".welcome-note")).color).toBe(colors[1]!);
+
+		// Try the demo: Workspace on the sample repositories, an amber Demo badge, the sample footer.
+		const { sampleRepositories } = await import("../src/mainview/engine/mock");
+		await phone.tap(".button-second");
+		await onScreen("workspace");
+		await phone.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+		expect(await phone.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(sampleRepositories.map(repository => repository.name));
+		expect((await shownRows()).map(row => row.id)).toEqual(sampleRepositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		const rows = Object.fromEntries((await shownRows()).map(row => [row.branch, row]));
+		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "↑2", behind: "" });
+		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "↑3", behind: "↓3" });
+		expect(await phone.evaluate(`[document.querySelector("[data-connection]").dataset.connection, document.querySelector("[data-connection]").textContent]`)).toEqual(["demo", "Demo"]);
+		const behind = await phone.evaluate<string>(`(() => {
+			const probe = document.createElement("span");
+			document.body.append(probe);
+			probe.style.color = "var(--behind)";
+			return getComputedStyle(probe).color;
+		})()`);
+		expect(await phone.evaluate(`getComputedStyle(document.querySelector("[data-connection] .dot")).backgroundColor`)).toBe(behind);
+		expect(await phone.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Sample data · nothing leaves the phone");
+
+		// A worktree with sessions, with the same badge, and back.
+		const timber = sampleRepositories[0]!;
+		const linkedWorktree = timber.worktrees.find(worktree => !worktree.primary)!;
+		await phone.tap(`button[data-path="${linkedWorktree.path}"]`);
+		await onScreen("worktree");
+		expect(await phone.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Demo");
+		// The agent's row shows its status (issue 452) where a session with none shows its kind, as the shell does.
+		expect(await phone.evaluate(`[...document.querySelectorAll("[data-session] .row-name")].map(name => name.textContent)`)).toEqual(["Claude Code", "zsh"]);
+		expect(await phone.evaluate(`document.querySelectorAll("[data-session]")[1].querySelector(".row-detail").textContent`)).toBe("Shell");
+		await phone.tap(`button[aria-label="Back to Workspace"]`);
+		await onScreen("workspace");
+
+		// Pull to refresh reads the sample list again.
+		await phone.pullDown(".scroller", 300);
+		await phone.until(`document.querySelectorAll("button[data-worktree]").length === ${sampleRepositories.reduce((sum, repository) => sum + repository.worktrees.length, 0)} && !document.querySelector(".pull").textContent`, "the list was read again");
+
+		// Disconnect leaves the demo for Welcome, with nothing saved and no socket.
+		await phone.tap(".footer button");
+		await onScreen("welcome");
+		expect(await savedDesktop()).toBeNull();
+		expect(await phone.evaluate(`document.querySelector("#pairing-reason")`)).toBeNull();
+		expect(await phone.evaluate(`window.__sockets.length`)).toBe(0);
+
+		// Positive control: the same page, given a real link and Pair on Confirm, does open one socket, and then it is not the demo.
+		await phone.tap("input");
+		await phone.type(link());
+		await phone.tap("button[type=submit]");
+		await onScreen("confirm");
+		expect(await phone.evaluate(`window.__sockets.length`)).toBe(0);
+		await phone.tap(".button-main");
+		await onScreen("workspace");
+		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the paired workspace showed");
+		expect(await phone.evaluate(`window.__sockets.length`)).toBe(1);
+		expect(await phone.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");
+		expect(await phone.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
+	});
+
+	test("a link that arrives during the demo leaves it: Confirm, then no sample rows remain, and the desktop's list shows", async () => {
+		const { link } = startBridge({ handlers: EMPTY });
+		const offer = link();
+		phone = await openPhonePage(`${new URL(offer).origin}/`);
+		await onScreen("welcome");
+		await phone.tap(".button-second");
+		await phone.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+		await phone.evaluate(`location.hash = ${JSON.stringify(new URL(offer).hash)}`);
+		await onScreen("confirm");
+		await phone.tap(".button-main");
+		await phone.until(`document.querySelector("[data-connection]")?.textContent === "Live" && document.querySelector(".empty")?.textContent === "No repositories"`, "the link left the demo");
+		expect(await phone.evaluate(`document.querySelectorAll("button[data-worktree]").length`)).toBe(0);
+		expect(await phone.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
+		expect(await savedDesktop()).not.toBeNull();
+	});
+
+	test("a bad link that arrives while the demo loads does not end in the demo", async () => {
+		const { origin } = startBridge({ handlers: EMPTY });
+		phone = await openPhonePage(`${origin}/`);
+		await onScreen("welcome");
+		// The tap and the link in one task: the demo's chunk is still loading when the link arrives.
+		await phone.evaluate(`(() => { document.querySelector(".button-second").click(); location.hash = "#short"; })()`);
+		await phone.until(`document.querySelector("#pairing-reason")`, "the reason showed");
+		const reason = await reasonShown();
+		// Give a late demo start time to open over it; it must not.
+		await new Promise(done => setTimeout(done, 800));
+		expect(await reasonShown()).toBe(reason);
+		expect(await phone.evaluate(`document.querySelector("[data-screen=workspace]")`)).toBeNull();
+		expect(await phone.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
+		expect(await savedDesktop()).toBeNull();
+	});
+
+	test("Disconnect in the demo keeps a saved desktop", async () => {
+		const { origin } = startBridge({ handlers: EMPTY });
+		phone = await openPhonePage(`${origin}/`);
+		await onScreen("welcome");
+		await phone.tap(".button-second");
+		await phone.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+		await phone.evaluate(`localStorage.setItem("timber-phone-desktop", "saved-desktop-for-the-test")`);
+		await phone.tap(".footer button");
+		await onScreen("welcome");
+		expect(await savedDesktop()).toBe("saved-desktop-for-the-test");
 	});
 });
 

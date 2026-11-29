@@ -5,12 +5,20 @@ import { PULL_TO_REFRESH } from "../use-pull";
 
 export { logo };
 
-/** The connection, as an 8px dot and a word: Live while changes come in as they happen (issue 452). Every screen shows it. */
-export function ConnectionStatus({ connected }: { connected: boolean }) {
+/** What the connection is: to the desktop, to none, or the sample data of the demo. */
+export type Status = "connected" | "not-connected" | "demo";
+
+const STATUS_WORDS: Record<Status, string> = { connected: "Live", "not-connected": "Not connected", demo: "Demo" };
+
+/**
+ * The connection, as an 8px dot and a word: Live while changes come in as they happen (issue 452), Demo on the
+ * sample data. Workspace, Worktree, and the diff show it; Welcome has none.
+ */
+export function ConnectionStatus({ status }: { status: Status }) {
 	return (
-		<span className="status" data-connection={connected ? "connected" : "not-connected"}>
-			<span className={connected ? "dot on" : "dot"} aria-hidden="true" />
-			{connected ? "Live" : "Not connected"}
+		<span className="status" data-connection={status}>
+			<span className={status === "connected" ? "dot on" : status === "demo" ? "dot demo" : "dot"} aria-hidden="true" />
+			{STATUS_WORDS[status]}
 		</span>
 	);
 }

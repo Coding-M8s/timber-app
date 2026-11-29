@@ -59,13 +59,13 @@ export function keptProblem<T extends { repositories: unknown[] | null; problem:
 }
 
 /**
- * The screen once connected: the Workspace in place of Pair, and in place of
+ * The screen once connected: the Workspace in place of Welcome, and in place of
  * Confirm only when the connection came from Confirm (`fromConfirm`). A
  * connection that is not from Confirm never takes Confirm away: it may hold
  * an offer not yet scanned in. Any other screen stays.
  */
 export function connectedScreen<T extends { name: string }>(before: T, fromConfirm: boolean): T | { name: "workspace" } {
-	return before.name === "pair" || (before.name === "confirm" && fromConfirm) ? { name: "workspace" } : before;
+	return before.name === "welcome" || (before.name === "confirm" && fromConfirm) ? { name: "workspace" } : before;
 }
 
 /**
@@ -110,7 +110,7 @@ export function workspaceProblem(problem: string | null, connection: Connection)
 /**
  * What a link asks of the page at `origin`: to open another desktop's own page
  * (`elsewhere`, the address to go to, which keeps the link's `#` part), to say
- * why it cannot be read on Pair (`reason`), or to show Confirm for its offer.
+ * why it cannot be read on Welcome (`reason`), or to show Confirm for its offer.
  */
 export function linkStep(text: string, origin: string): { elsewhere: string } | { reason: string } | { origin: string; offer: OfferData & { endpoint: string } } {
 	const read = readOffer(text);
