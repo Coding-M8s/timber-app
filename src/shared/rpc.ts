@@ -230,3 +230,26 @@ export type AppRPC = {
 		};
 	}>;
 };
+
+type BunRequests = AppRPC["bun"]["requests"];
+type BunMessages = AppRPC["bun"]["messages"];
+
+/**
+ * Every handler the main process must give the bridge, one per request and
+ * one per message of `AppRPC["bun"]`. Electrobun types its handler maps as
+ * optional, so a request with no handler would compile and fail only when the
+ * window called it. `src/bun/index.ts` checks its table with `satisfies`, so
+ * a missing handler, or one for a name that is not here, fails
+ * `bun run typecheck:desktop`. Electrobun's `_` and `"*"` fallbacks are left
+ * out on purpose: a fallback would hide a missing handler.
+ */
+export type BunHandlers = {
+	requests: {
+		[M in keyof BunRequests]-?: (
+			params: BunRequests[M]["params"],
+		) => BunRequests[M]["response"] | Promise<BunRequests[M]["response"]>;
+	};
+	messages: {
+		[N in keyof BunMessages]-?: (payload: BunMessages[N]) => void;
+	};
+};

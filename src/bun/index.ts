@@ -11,7 +11,7 @@ import type { Repository } from "../shared/model";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
 import { readSoundChoice } from "../shared/sound-setting";
-import type { AppRPC } from "../shared/rpc";
+import type { AppRPC, BunHandlers } from "../shared/rpc";
 import { availableThemes, themeStyleSheet } from "../shared/theme";
 import { DEFAULT_WINDOW_FRAME, type WindowFrame, fitWindowFrame } from "../shared/window-frame";
 import { repositoryChanges } from "./changes";
@@ -771,7 +771,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
 		},
-	},
+	} satisfies BunHandlers,
 });
 
 // Pass every reported change on to the interface, which reloads that repository.

@@ -6050,3 +6050,26 @@ Timber 0.2.0 at `~/.local/bin/timber`, and Google Chrome 157.0.8103.78 at
   the other browser tests do.
 - Not run: an Android phone (Chrome), which is for a person after merge;
   Safari on the iPhone; Windows; macOS.
+
+Run for failing the desktop typecheck when a bridge request has no handler
+(issue 472), on 2026-11-29, Linux x64 (kernel 7.2.15) with Bun 1.4.5 and
+TypeScript 7.0.2:
+
+- `bun run typecheck:desktop` and `bun run typecheck`: no errors with the
+  change.
+- Each of these edits to `src/bun/index.ts` was made alone, checked with
+  `bun run typecheck:desktop`, and undone:
+  - The `timberStatus` request handler removed: exit 1,
+    `src/bun/index.ts(569,3): error TS2741: Property 'timberStatus' is missing
+    in type '{ ... }' but required in type ...` (against `BunHandlers`).
+  - The `writeTerminal` message handler removed: exit 1,
+    `src/bun/index.ts(753,3): error TS2741: Property 'writeTerminal' is
+    missing in type '{ ... }'`.
+  - A `notARequest: () => 1` request handler added: exit 1, TS2353
+    `'notARequest' does not exist in type` both from Electrobun's
+    `RPCRequestHandler` and from `BunHandlers`.
+  - A `notAMessage: () => {}` message handler added: exit 1, the same TS2353
+    from `BunHandlers` and from Electrobun's message map.
+  - Without `satisfies BunHandlers` and its import, and with `timberStatus`
+    removed: exit 0, the problem the issue describes.
+- Not run: the app itself, since nothing changes at run time.
