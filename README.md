@@ -102,6 +102,7 @@ Without a usable Timber the app shows install guidance instead; see
 | `bun run typecheck` | Type check without the Electrobun toolchain |
 | `bun run typecheck:desktop` | Type check against the real Electrobun SDK |
 | `bun run check:fallow` | Unused files, exports, and dependencies, and import cycles ([Fallow](CONTRIBUTING.md#set-up)) |
+| `bun run coverage` | Every test with coverage, written to `coverage/` for Fallow's risk scores ([how](docs/architecture.md#test-coverage-for-fallow)) |
 | `bun run build:web` | Build the interface only |
 | `bun run build` | Build the desktop app |
 | `bun run icons` | Remake the [app icons](docs/architecture.md#app-identity) from the logo (needs ImageMagick) |

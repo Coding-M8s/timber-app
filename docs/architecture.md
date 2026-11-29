@@ -133,6 +133,63 @@ needs a POSIX shell or pseudo terminal, uses permission bits that Windows
 does not have, or makes symbolic links, which Windows allows only in
 Developer Mode or for an administrator.
 
+### Test coverage for Fallow
+
+Fallow scores each function's risk (CRAP) from its complexity and how much of
+it the tests run. Without coverage it estimates the second from which tests
+import the function, so a short function could score as if untested. It reads
+an Istanbul coverage map (`coverage-final.json`) or V8 coverage. Bun runs on
+JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
+
+- **The converter.** `scripts/lcov-to-istanbul.ts` reads one or more lcov
+  files, sums each line's hits across them, and writes
+  `coverage/coverage-final.json` with paths relative to the repository root.
+  Bun's lcov counts hits per line only and names no functions or branches,
+  and Fallow matches a function in the map to its own by name. So the
+  converter asks Fallow for its list of functions (`fallow health` with a
+  CRAP limit of 1, which every function meets) and writes an entry for each
+  function in a covered file, with Fallow's name and lines. Fallow takes a
+  function's coverage from the lines inside it.
+- **Locally.** `bun run coverage` runs every test with lcov coverage into
+  `coverage/` (git-ignored) and converts it. Fallow finds
+  `coverage/coverage-final.json` by itself, so `fallow health`,
+  `fallow audit`, and `bun run check:fallow` use it, without saying so, for
+  as long as it is there. Its hits are by line number, so after an edit
+  that moves lines the scores are wrong, not just old: delete the file, or
+  run `bun run coverage` again.
+- **In CI.** Each of the three `test` shards runs with
+  `--coverage --coverage-reporter=lcov` and uploads its `lcov.info` as the
+  artifact `lcov-<shard>`, failing when there is none. The `fallow` job waits
+  for the shards (`needs: test`), downloads the three, merges them, and
+  passes `--coverage coverage/coverage-final.json` to both the audit and the
+  full check. The merge names each shard's file, so a missing one fails the
+  job instead of leaving the scores estimated. The paths are already
+  relative, so no `--coverage-root` is needed. Fallow now starts only after
+  every shard passed, so `check` finishes later than the shards by the
+  fallow job's run, and a failed shard skips Fallow until the tests pass.
+  `bun run check:fallow` skips health for now, so the coverage it is given
+  takes effect when health is checked (issue 491).
+
+What the scores leave out, so measured coverage there reads low or falls
+back to the estimate:
+
+- **Windows.** The `test-windows` job collects no coverage.
+- **Page code in headless Chrome.** The browser tests run the interface in
+  Chrome, and only the Bun side of those tests is measured.
+- **Code in another process.** A script or Timber stand-in that a test
+  starts with `Bun.spawn` runs outside the measured process, so its lines
+  count as not run, as for `scripts/check-commit-attribution.ts`.
+- **Test files.** Bun leaves the test files themselves out of its lcov, so
+  their functions keep the estimate, as does any file no test loads.
+- **Some names.** A few functions that Fallow names after a call with a
+  quoted argument, such as `input.addEventListener("change")`, do not match
+  and keep the estimate.
+
+Measured coverage can score a function worse than the estimate did: a
+function in a file the tests load but that no test runs counts as untested,
+so its CRAP score is its cyclomatic complexity squared plus itself, and a
+function of complexity 5 reaches the limit of 30. Test it, or split it.
+
 ## Boundary with Timber
 
 Timber's safety logic must exist once. The app follows two rules:

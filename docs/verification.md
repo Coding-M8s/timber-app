@@ -6521,3 +6521,215 @@ Run on Linux x64 with Bun 1.4.5:
   process's and the mock's event sending.
 - Not run: the desktop app, `bun run dev:web` by hand, a real tracker or
   GitHub, Windows, and macOS.
+
+## Test coverage for Fallow's CRAP scores (issue 486)
+
+Run on Linux x64 with Bun 1.4.5 and Fallow 3.51.0.
+
+- Bun's lcov (`bun test --coverage --coverage-reporter=lcov`) has only
+  `SF`, `DA`, `FNF`/`FNH`, and `LF`/`LH`: no function names and no
+  branches. An Istanbul map with line statements and no functions gave
+  `coverage_model: istanbul` but `istanbul_matched: 0`, every finding still
+  estimated. A function entry with the wrong name stayed estimated, with the
+  right name it matched, and its tier followed the statements in it (hits 6
+  on the function and 0 on its lines gave `none`). So the converter takes
+  the names from `fallow health --max-crap 1`, which listed every
+  function it analyzed. Relative paths matched with and without `--coverage-root`. A
+  column over the unsigned 32-bit range made Fallow exit 2.
+- `bun test --timeout=30000 tests/lcov-to-istanbul.test.ts
+  tests/release-workflow.test.ts`: 23 passed, 0 failed. The converter's
+  tests cover two shards that cover the same file, paths relative to the
+  root however the lcov spelled them, Fallow's names and lines, the failure
+  cases (no input, a missing file, an empty shard, nothing inside the root,
+  a malformed `DA` line, a Fallow report of another shape), the command's
+  exit 1 for a missing shard, and real Fallow scoring a converted function as `istanbul`.
+- `bun run coverage`: 5443 passed, 30 skipped, 0 failed across 320 files
+  in 148.20 s, and "Wrote coverage/coverage-final.json: 443 files."
+- Local time of the whole suite, four workers: `bun run test` 156.33 s,
+  the same with `--coverage --coverage-reporter=lcov` 156.26 s. Both runs
+  had two different headless Chrome tests fail under the load (the bot
+  runner and Ctrl shortcuts without coverage; chop moving and repository
+  groups with it); the run above had none.
+- CI shard times before, on main (run 46306359624): 1:53, 2:20, 1:35.
+  After, with coverage, on this branch (run 46310387597): 2:01, 2:07, 1:49,
+  so each shard is within 14 seconds of before. The fallow job then
+  downloaded lcov-1, lcov-2, and lcov-3, wrote "coverage/coverage-final.json:
+  443 files.", and the audit with it found "No issues in 12 changed files".
+- The first CI run of this branch (46309521337) failed one headless Chrome
+  test in shard 3, `tests/text-editor-browser.test.ts` ("Never happened:
+  the click gave the editor the keyboard"), which this change does not
+  touch. The same file with `--coverage --coverage-reporter=lcov`, three
+  times in a row: 22 passed, 0 failed each time.
+- `bunx fallow health --coverage coverage/coverage-final.json --format
+  json`: `coverage_model` `istanbul`, 8196 of 21443 functions matched in
+  443 of 443 files, 304 functions over a limit. 154 of them are at or over
+  the CRAP limit of 30, 111 over CRAP alone: 147 measured (104 with no
+  coverage, 13 partial, 30 high) and 7 still estimated. With no coverage
+  file, the same run gave 264 at or over CRAP, 161 over CRAP alone. The 154
+  are listed below for issue 491.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: "No issues in 9 changed files", exit 0.
+  `bun run check:fallow --coverage coverage/coverage-final.json`: "No
+  issues found", exit 0.
+- `bun run typecheck`: exited 0.
+- Not run: the CI jobs before this pull request, Windows, and macOS.
+
+CRAP findings with measured coverage (tier is the measured one; "estimated"
+marks the 7 Fallow could not match):
+
+| Function | Name | Cyclomatic | CRAP | Coverage | Over |
+| --- | --- | --- | --- | --- | --- |
+| `scripts/check-commit-attribution.ts:20` | `branchRange` | 10 | 110 | none | CRAP |
+| `scripts/check-commit-attribution.ts:35` | `check` | 33 | 1122 | none | all |
+| `src/bun/dbus.ts:246` | `marshal` | 40 | 40 | high | all |
+| `src/bun/status-hook-files.ts:211` | `change` | 34 | 35.5 | high | all |
+| `src/bun/terminals.ts:833` | `startOf` | 30 | 34.2 | high | all |
+| `src/bun/terminals.ts:1046` | `open` | 123 | 123.9 | high | all |
+| `src/bun/terminals.ts:1290` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/bun/window-icon.ts:62` | `applyWindowIcon` | 5 | 30 | none | CRAP |
+| `src/mainview/App.tsx:154` | `onKey` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ArenaCompareDialog.tsx:134` | `ArenaCompareDialog` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ArenaCompareDialog.tsx:176` | `pick` | 6 | 42 | none | CRAP |
+| `src/mainview/components/BackupDialogs.tsx:44` | `stillListed` | 6 | 42 | none | CRAP |
+| `src/mainview/components/BackupDialogs.tsx:125` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/BackupDialogs.tsx:220` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/BranchField.tsx:59` | `onKeyDown` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChangesList.tsx:114` | `<arrow>` | 6 | 30.1 | partial | CRAP |
+| `src/mainview/components/ChangesList.tsx:146` | `onKey` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChangesList.tsx:220` | `<arrow>` | 11 | 132 | none | CRAP |
+| `src/mainview/components/ChangesList.tsx:285` | `WorktreeChanges` | 47 | 47 | high | all |
+| `src/mainview/components/ChangesList.tsx:375` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:104` | `isEditedRow` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:127` | `ChopsPanel` | 47 | 47.5 | high | all |
+| `src/mainview/components/ChopsPanel.tsx:163` | `<arrow>` | 21 | 411.2 | partial | all |
+| `src/mainview/components/ChopsPanel.tsx:209` | `choose` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:221` | `start` | 8 | 72 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:231` | `busyElsewhere` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:243` | `openChop` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:259` | `cancel` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:269` | `persist` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:287` | `save` | 9 | 90 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:313` | `remove` | 6 | 42 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:332` | `arrange` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:379` | `onHandlePointerMove` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:399` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:419` | `scrollWhileDragging` | 7 | 56 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:463` | `chooseSoundFile` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:472` | `<arrow>` | 6 | 42 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:482` | `saveFileChopSound` | 8 | 72 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:496` | `editor` | 16 | 272 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:596` | `rowClass` | 10 | 39.6 | partial | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:612` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ChopsPanel.tsx:619` | `<arrow>` | 8 | 72 | none | CRAP |
+| `src/mainview/components/CommandPalette.tsx:109` | `onKeyDown` | 9 | 90 | none | CRAP |
+| `src/mainview/components/Dialogs.tsx:33` | `Dialogs` | 43 | 71.9 | high | all |
+| `src/mainview/components/DiffTab.tsx:18` | `describeOpened` | 5 | 30 | none | CRAP |
+| `src/mainview/components/DiffView.tsx:165` | `stepLineTarget` | 6 | 42 | none | CRAP |
+| `src/mainview/components/DiffView.tsx:191` | `<arrow>` | 6 | 42 | none | CRAP |
+| `src/mainview/components/DiffView.tsx:357` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/DiffView.tsx:516` | `DiffView` | 33 | 52.2 | high | all |
+| `src/mainview/components/DiffView.tsx:599` | `measureDrag` | 8 | 72 | none | CRAP |
+| `src/mainview/components/DiffView.tsx:635` | `<arrow>` | 13 | 131.7 | partial | CRAP |
+| `src/mainview/components/FeedbackDemo.tsx:29` | `actOut` | 5 | 30 | none (estimated) | CRAP |
+| `src/mainview/components/FileViewer.tsx:36` | `FileViewer` | 55 | 55 | high | all |
+| `src/mainview/components/FilesPanel.tsx:85` | `<arrow>` | 7 | 39.8 | partial | CRAP |
+| `src/mainview/components/FilesPanel.tsx:107` | `onKeyDown` | 8 | 72 | none | CRAP |
+| `src/mainview/components/GeneratePullRequestDialog.tsx:24` | `GeneratePullRequestDialog` | 21 | 462 | none | all |
+| `src/mainview/components/GeneratePullRequestDialog.tsx:46` | `<arrow>` | 7 | 56 | none | CRAP |
+| `src/mainview/components/GeneratePullRequestDialog.tsx:74` | `<arrow>` | 9 | 90 | none | CRAP |
+| `src/mainview/components/IssuesBoard.tsx:181` | `IssuesBoard` | 55 | 56.6 | high | all |
+| `src/mainview/components/OperationDialog.tsx:161` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/PullRequestPanel.tsx:28` | `PullRequestPanel` | 34 | 34 | high | all |
+| `src/mainview/components/RepositorySection.tsx:72` | `RepositorySection` | 47 | 47 | high | all |
+| `src/mainview/components/ReviewNotes.tsx:23` | `noteKeys` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ReviewNotes.tsx:331` | `SendReviewDialog` | 33 | 33.3 | high | all |
+| `src/mainview/components/ReviewNotes.tsx:370` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/ReviewNotes.tsx:399` | `send` | 9 | 90 | none | CRAP |
+| `src/mainview/components/ReviewersField.tsx:45` | `onKeyDown` | 9 | 90 | none | CRAP |
+| `src/mainview/components/RunChopDialog.tsx:72` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/RunChopDialog.tsx:88` | `run` | 5 | 30 | none | CRAP |
+| `src/mainview/components/RunChopDialog.tsx:101` | `onListKey` | 11 | 132 | none | CRAP |
+| `src/mainview/components/RunChopDialog.tsx:126` | `onEditKey` | 5 | 30 | none | CRAP |
+| `src/mainview/components/RunChopDialog.tsx:194` | `<arrow>` | 9 | 77.9 | partial | CRAP |
+| `src/mainview/components/SendPromptDialog.tsx:50` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/SetupWizardDialog.tsx:30` | `SetupWizardDialog` | 41 | 168.3 | partial | all |
+| `src/mainview/components/SetupWizardDialog.tsx:94` | `save` | 8 | 72 | none | CRAP |
+| `src/mainview/components/SetupWizardDialog.tsx:119` | `submit` | 5 | 30 | none | CRAP |
+| `src/mainview/components/SidePanel.tsx:95` | `showSidePanel` | 7 | 56 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:133` | `<arrow>` | 9 | 90 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:140` | `submitName` | 9 | 90 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:161` | `onHeaderPointerMove` | 9 | 90 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:209` | `onGroupPointerMove` | 11 | 132 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:222` | `onGroupPointerUp` | 5 | 30 | none | CRAP |
+| `src/mainview/components/Sidebar.tsx:369` | `groupSection` | 47 | 48.3 | high | all |
+| `src/mainview/components/Sidebar.tsx:468` | `<arrow>` | 9 | 90 | none | CRAP |
+| `src/mainview/components/SidebarIconDialog.tsx:139` | `<arrow>` | 5 | 30 | none | CRAP |
+| `src/mainview/components/SoundPicker.tsx:28` | `choose` | 5 | 30 | none | CRAP |
+| `src/mainview/components/SyncActionDialog.tsx:98` | `SyncActionDialog` | 14 | 210 | none | cognitive_crap |
+| `src/mainview/components/SyncActionDialog.tsx:128` | `run` | 7 | 56 | none | CRAP |
+| `src/mainview/components/SyncActionDialog.tsx:142` | `<arrow>` | 6 | 42 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:97` | `<arrow>` | 7 | 56 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:216` | `finish` | 6 | 42 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:300` | `onKeyDown` | 5 | 30 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:476` | `choose` | 7 | 56 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:494` | `onMenuKey` | 7 | 56 | none | CRAP |
+| `src/mainview/components/TerminalPanel.tsx:603` | `<arrow>` | 7 | 35.4 | partial | CRAP |
+| `src/mainview/components/TextEditor.tsx:51` | `countMatches` | 6 | 42 | none | CRAP |
+| `src/mainview/components/TextEditor.tsx:156` | `<arrow>` | 11 | 126.5 | partial | CRAP |
+| `src/mainview/components/TextEditor.tsx:164` | `commit` | 6 | 42 | none | CRAP |
+| `src/mainview/components/TextEditor.tsx:222` | `<arrow>` | 13 | 182 | none | cognitive_crap |
+| `src/mainview/components/TextEditor.tsx:293` | `<arrow>` | 6 | 32.2 | partial | CRAP |
+| `src/mainview/components/TextEditor.tsx:359` | `<arrow>` | 15 | 240 | none | CRAP |
+| `src/mainview/components/Workspace.tsx:28` | `Workspace` | 30 | 30 | high | all |
+| `src/mainview/components/WorktreeMenu.tsx:131` | `WorktreeMenu` | 9 | 90 | none | cognitive_crap |
+| `src/mainview/components/WorktreeMenu.tsx:152` | `<arrow>` | 8 | 72 | none | CRAP |
+| `src/mainview/components/WorktreeMenu.tsx:184` | `scrolled` | 5 | 30 | none | CRAP |
+| `src/mainview/components/WorktreeMenu.tsx:209` | `openAt` | 5 | 30 | none | CRAP |
+| `src/mainview/components/WorktreeMenu.tsx:214` | `onKeyDown` | 12 | 156 | none | CRAP |
+| `src/mainview/components/WorktreeMenu.tsx:236` | `onInnerKeyDown` | 12 | 156 | none | CRAP |
+| `src/mainview/components/WorktreeRow.tsx:266` | `WorktreeRow` | 40 | 41 | high | all |
+| `src/mainview/components/WorktreeRows.tsx:53` | `onPointerDown` | 5 | 30 | none | CRAP |
+| `src/mainview/components/WorktreeRows.tsx:63` | `onPointerMove` | 10 | 110 | none | CRAP |
+| `src/mainview/components/settings/AgentsSection.tsx:93` | `confirmHook` | 8 | 72 | none | CRAP |
+| `src/mainview/components/settings/AgentsSection.tsx:347` | `onSave` | 8 | 72 | none | CRAP |
+| `src/mainview/components/settings/ChopsSection.tsx:260` | `onSave` | 9 | 90 | none | CRAP |
+| `src/mainview/components/settings/ShortcutsSection.tsx:90` | `<arrow>` | 7 | 56 | none | CRAP |
+| `src/mainview/components/settings/StatusHookParts.tsx:43` | `StatusHookDialog` | 8 | 72 | none | cognitive_crap |
+| `src/mainview/components/settings/ThemeSection.tsx:175` | `onSave` | 5 | 30 | none | CRAP |
+| `src/mainview/components/settings/ThemeSection.tsx:263` | `<arrow>` | 6 | 42 | none | CRAP |
+| `src/mainview/components/settings/TimberSections.tsx:737` | `TimberScopeSettings` | 18 | 124.3 | partial | cognitive_crap |
+| `src/mainview/components/settings/TimberSections.tsx:826` | `save` | 7 | 56 | none | CRAP |
+| `src/mainview/components/settings/TimberSections.tsx:896` | `<arrow>` | 23 | 552 | none | all |
+| `src/mainview/components/worktree-modes/name-field.tsx:60` | `onKeyDown` | 5 | 30 | none | CRAP |
+| `src/mainview/engine/index.ts:10` | `createEngine` | 5 | 30 | none (estimated) | CRAP |
+| `src/mainview/engine/mock-arenas.ts:140` | `inspectArena` | 5 | 30 | none | CRAP |
+| `src/mainview/engine/mock-arenas.ts:147` | `attempts` | 5 | 30 | none | CRAP |
+| `src/mainview/engine/mock-commands.ts:123` | `actOutNew` | 33 | 33 | high | all |
+| `src/mainview/engine/mock-commands.ts:182` | `actOutOpen` | 30 | 30.9 | high | all |
+| `src/mainview/engine/mock-terminals.ts:368` | `open` | 146 | 146.4 | high | all |
+| `src/mainview/engine/mock-timber-config.ts:74` | `invalidFields` | 59 | 59.4 | high | all |
+| `src/mainview/engine/mock-timber-config.ts:210` | `saveTimberSettings` | 43 | 43 | high | all |
+| `src/mainview/palette.ts:199` | `actionEntries` | 49 | 49 | high | all |
+| `src/mainview/store/store.ts:1167` | `update` | 41 | 45.3 | high | all |
+| `src/mainview/store/store.ts:2053` | `readOpenFile` | 33 | 33.9 | high | all |
+| `src/mainview/store/store.ts:2208` | `openFile` | 33 | 33 | high | all |
+| `src/mainview/store/store.ts:2417` | `readChanges` | 34 | 34 | high | all |
+| `src/mainview/theme-apply.ts:56` | `apply` | 6 | 42 | none | CRAP |
+| `src/mainview/timber-settings-format.ts:429` | `machineDefault` | 10 | 55.5 | partial | CRAP |
+| `src/phone/App.tsx:45` | `App` | 9 | 90 | none | cognitive_crap |
+| `src/phone/App.tsx:65` | `settle` | 9 | 90 | none | CRAP |
+| `src/phone/App.tsx:153` | `pairElsewhere` | 5 | 30 | none | CRAP |
+| `src/phone/App.tsx:169` | `visible` | 8 | 72 | none | CRAP |
+| `src/phone/screens/WorkspaceScreen.tsx:21` | `WorkspaceScreen` | 9 | 90 | none | CRAP |
+| `src/phone/screens/WorkspaceScreen.tsx:28` | `touchStart` | 6 | 42 | none | CRAP |
+| `src/phone/screens/WorktreeScreen.tsx:15` | `WorktreeScreen` | 5 | 30 | none | CRAP |
+| `src/phone/socket-engine.ts:136` | `opening.addEventListener("close")` | 11 | 37.1 | partial (estimated) | CRAP |
+| `src/shared/bots.ts:1001` | `readBotTake` | 30 | 30.2 | high | all |
+| `src/shared/issue-lists.ts:139` | `readIssueListRecord` | 35 | 35 | high | all |
+| `src/shared/status-hooks.ts:344` | `planCursorHooks` | 34 | 34 | high | all |
+| `src/shared/status-hooks.ts:439` | `planGeminiSettings` | 38 | 38 | high | all |
+| `tests/arenas.test.ts:248` | `test("create, then list, launch, and inspect,...")` | 10 | 31.6 | partial (estimated) | CRAP |
+| `tests/dbus.test.ts:225` | `answer` | 13 | 49.5 | partial (estimated) | cognitive_crap |
+| `tests/file-changes.test.ts:116` | `statusEntries` | 16 | 71.3 | partial (estimated) | cognitive_crap |
+| `tests/shortcuts.test.ts:106` | `test("the table holds the terminal's, the edit...")` | 10 | 31.6 | partial (estimated) | CRAP |
+| `tests/support/timber.ts:440` | `privateFolder` | 7 | 30.1 | partial | CRAP |
