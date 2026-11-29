@@ -47,3 +47,14 @@ export function sameAttention(left: Attention, right: Attention): boolean {
 		&& left.selected?.id === right.selected?.id
 		&& left.session === right.session;
 }
+
+/**
+ * What the background refresh and fetching go by: the window's own attention,
+ * shown while the window shows or a phone is paired (issue 452), since a
+ * paired phone watches the workspace too. Focus and selection stay the
+ * window's. Desktop notifications and the save at quit keep the window's own
+ * attention, so a phone never counts as someone looking at the desktop.
+ */
+export function watchedAttention(window: Attention, phoneConnected: boolean): Attention {
+	return phoneConnected && !window.visible ? { ...window, visible: true } : window;
+}

@@ -73,6 +73,7 @@ export type AppRPC = {
 			/** Answers only when the file picker closes or the fetch ends, so the caller must not time it out. */
 			setSidebarIcon: { params: { target: IconTarget; choice: IconChoice | null }; response: Answer<"setSidebarIcon"> };
 			listSidebarTags: { params: {}; response: Answer<"listSidebarTags"> };
+			listTags: { params: {}; response: Answer<"listTags"> };
 			setWorktreeTag: { params: SetWorktreeTagRequest; response: Answer<"setWorktreeTag"> };
 			setHeaderColor: { params: { target: HeaderTarget; color: TagColor | null }; response: Answer<"setHeaderColor"> };
 			listPortAddresses: { params: {}; response: Answer<"listPortAddresses"> };

@@ -7,6 +7,7 @@ import nacl from "tweetnacl";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { readOffer } from "../src/shared/phone/offer";
+import { otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
@@ -39,6 +40,7 @@ beforeEach(() => {
 const handlers: PhoneHandlers = {
 	listRepositories: async () => [],
 	listTerminals: async () => [],
+	...otherReads,
 };
 
 const bridges: PhoneBridge[] = [];
@@ -615,5 +617,71 @@ describe("the bridge's status and start", () => {
 		}, text => warned.push(text));
 		expect(failed).toEqual({ problem: "port taken" });
 		expect(warned).toEqual(["The phone bridge is off: port taken"]);
+	});
+});
+
+describe("live events (issue 452)", () => {
+	const change = { id: "s1", session: null };
+
+	/** The messages a phone was sent after `count` of them, waiting a moment for them to arrive. */
+	async function heard(client: Awaited<ReturnType<typeof connect>>, count: number) {
+		for (let round = 0; round < 100 && client.frames.length < count; round += 1) await Bun.sleep(5);
+		const got: unknown[] = [];
+		while (client.frames.length > 0) got.push(await client.read());
+		return got;
+	}
+
+	test("go sealed to every paired phone, never to a socket still pairing, and never in clear", async () => {
+		const started = start();
+		const one = await connect(started.socketUrl, scan(started));
+		const two = await connect(started.socketUrl, scan(started));
+		const pairing = await connect(started.socketUrl, scan(started), { ready: false });
+		started.bridge.send("terminalChanged", change);
+		started.bridge.send("repositoryChanged", { path: "/work/sample" });
+		const events = [{ event: "terminalChanged", data: change }, { event: "repositoryChanged", data: { path: "/work/sample" } }];
+		expect(one.frames.join("")).not.toContain("/work/sample");
+		expect(await heard(one, 2)).toEqual(events);
+		expect(await heard(two, 2)).toEqual(events);
+		await Bun.sleep(20);
+		expect(pairing.frames).toEqual([]);
+	});
+
+	test("with no phone paired, sending does nothing", () => {
+		const { bridge } = start();
+		expect(() => bridge.send("repositoryChanged", { path: "/work/sample" })).not.toThrow();
+	});
+
+	test("a phone pairing and going are each a change, which is how the app counts phones watching", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		const afterPairing = started.changes.length;
+		expect(afterPairing).toBeGreaterThan(0);
+		expect(started.bridge.connectedIds().size).toBe(1);
+		client.socket.close();
+		await client.ended;
+		for (let round = 0; round < 100 && started.changes.length === afterPairing; round += 1) await Bun.sleep(5);
+		expect(started.changes.length).toBeGreaterThan(afterPairing);
+		expect(started.bridge.connectedIds().size).toBe(0);
+	});
+});
+
+describe("what a request carries", () => {
+	test("loadRepository takes a path, and anything else is refused without calling its handler", async () => {
+		const asked: unknown[] = [];
+		const started = start({ handlers: { ...handlers, loadRepository: async path => (asked.push(path), null) } });
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("loadRepository", "/work/sample")).toEqual({ id: 1, result: null });
+		for (const [index, wrong] of [{ path: "/work/sample" }, 1, "", null, ["/work/sample"]].entries()) {
+			expect(await client.ask("loadRepository", wrong)).toEqual({ id: 2 + index, error: "loadRepository was asked with what it does not take." });
+		}
+		expect(asked).toEqual(["/work/sample"]);
+		expect(client.closed()).toBeNull();
+	});
+
+	test("the tags answer what their handlers answer", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("listSidebarTags")).toEqual({ id: 1, result: { worktrees: {}, repositories: {}, groups: {} } });
+		expect(await client.ask("listTags")).toEqual({ id: 2, result: [{ id: "work", name: "Work", color: 1 }, { id: "review", name: "Review", color: 2 }] });
 	});
 });

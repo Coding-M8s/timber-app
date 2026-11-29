@@ -1,0 +1,44 @@
+import { describe, expect, test } from "bun:test";
+import { createWatching } from "../src/bun/watching";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { type Attention, watchedAttention } from "../src/shared/attention";
+
+describe("what the background refresh goes by (issue 452)", () => {
+	const selected = { repository: "/work/sample", worktree: "/work/sample", id: "id:/work/sample" };
+	const hidden: Attention = { visible: false, focused: false, selected, session: "s1" };
+
+	test("a paired phone counts as watching while the window is hidden, and focus and selection stay the window's", () => {
+		expect(watchedAttention(hidden, true)).toEqual({ ...hidden, visible: true });
+		expect(watchedAttention(hidden, false)).toBe(hidden);
+	});
+
+	test("a window that shows is shown whether or not a phone is paired", () => {
+		const shown: Attention = { ...hidden, visible: true, focused: true };
+		expect(watchedAttention(shown, true)).toBe(shown);
+		expect(watchedAttention(shown, false)).toBe(shown);
+	});
+});
+
+describe("who watches, as the main process wires it (src/bun/watching.ts)", () => {
+	test("the window hidden, a phone pairing makes the refresh and fetching run, and its going stops them", () => {
+		const attended: boolean[] = [];
+		const visible: boolean[] = [];
+		const watching = createWatching({ attend: next => attended.push(next.visible), setVisible: shown => visible.push(shown) });
+		const hidden: Attention = { visible: false, focused: false, selected: null, session: null };
+		watching.window(hidden);
+		watching.phone(true);
+		watching.window({ ...hidden, focused: false });
+		watching.phone(false);
+		watching.window({ ...hidden, visible: true, focused: true });
+		expect(attended).toEqual([false, true, true, false, true]);
+		expect(visible).toEqual(attended);
+	});
+});
+
+describe("the mock's saved tags", () => {
+	test("are the preferences' tags, Work first", async () => {
+		const engine = createMockEngine();
+		expect(await engine.listTags()).toEqual((await engine.loadPreferences()).tags);
+		expect((await engine.listTags())[0]!.id).toBe("work");
+	});
+});

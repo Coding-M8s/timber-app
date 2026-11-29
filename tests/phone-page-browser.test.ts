@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
+import { otherReads } from "./support/phone";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { createRecentListings } from "../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
@@ -117,7 +118,7 @@ afterEach(async () => {
 	for (const bridge of bridges.splice(0)) bridge.stop();
 });
 
-const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [] };
+const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
 
 /** The bridge as the main process starts it, on 127.0.0.1 as TIMBER_PHONE_HOST=127.0.0.1 makes it, over a real pairing store of its own. */
 function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing } = {}) {
@@ -128,7 +129,7 @@ function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?:
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
-		handlers: options.handlers ?? { listRepositories: () => repositories.list(), listTerminals: async () => terminals.list() },
+		handlers: options.handlers ?? { listRepositories: () => repositories.list(), listTerminals: async () => terminals.list(), ...otherReads },
 		log: text => logged.push(text),
 		pairing,
 		...(options.build === undefined ? {} : { build: options.build }),
@@ -142,12 +143,13 @@ function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?:
 	return { bridge, pairing, origin, port: bridge.port, link };
 }
 
-interface ShownRow { id: string; name: string; branch: string; ahead: string; behind: string }
+interface ShownRow { id: string; name: string; tag: string; branch: string; ahead: string; behind: string }
 
 const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorAll("[data-screen=workspace] button[data-worktree]")].map(row => ({
 	id: row.dataset.worktree,
 	name: row.querySelector(".row-name").textContent,
-	branch: row.querySelector(".row-detail").textContent,
+	tag: row.querySelector(".tag-name").textContent,
+	branch: row.querySelector(".branch").textContent,
 	ahead: row.querySelector(".ahead")?.textContent ?? "",
 	behind: row.querySelector(".behind")?.textContent ?? "",
 }))`);
@@ -207,11 +209,11 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone.open(offer);
 		await onScreen("confirm");
 
-		// Pair goes to Workspace, saved, with the badge Encrypted.
+		// Pair goes to Workspace, saved, with the badge Live.
 		await phone.tap(".button-main");
 		await onScreen("workspace");
 		await phone.until(`document.querySelector("button[data-worktree]")`, "the worktrees showed");
-		expect(await connectionShown()).toBe("Encrypted");
+		expect(await connectionShown()).toBe("Live");
 		const record = JSON.parse((await savedDesktop())!) as { origin: string; deviceToken: string; desktopName: string };
 		expect(record).toMatchObject({ origin, desktopName: "Test desktop" });
 		expect(pairing.list()).toHaveLength(1);
@@ -238,7 +240,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(rows.map(row => row.id)).toEqual(listed[0]!.worktrees.map(worktree => worktree.id));
 		const byName = Object.fromEntries(rows.map(row => [row.name, row]));
 		expect(Object.keys(byName).sort()).toEqual(["feat-x", "look", "sample"]);
-		expect(byName.sample).toMatchObject({ branch: "main", ahead: "", behind: "" });
+		expect(byName.sample).toMatchObject({ tag: "Work", branch: "main", ahead: "", behind: "" });
 		expect(byName["feat-x"]).toMatchObject({ branch: "feat/x", ahead: "↑2", behind: "↓1" });
 		expect(byName.look).toMatchObject({ branch: "detached", ahead: "", behind: "" });
 
@@ -252,9 +254,10 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			id: row.dataset.session, name: row.querySelector(".row-name").textContent, kind: row.querySelector(".row-detail").textContent,
 		}))`);
 		expect(shownSessions).toEqual(sessions.filter(session => session.worktree === featX.id).map(session => ({
-			id: session.id, name: session.name, kind: session.kind === "agent" ? "Agent" : "Shell",
+			// An agent that reported nothing is Running, as on the desktop; a plain shell has no status and says Shell.
+			id: session.id, name: session.name, kind: session.kind === "agent" ? "Running" : "Shell",
 		})));
-		expect(shownSessions.map(session => session.kind).sort()).toEqual(["Agent", "Shell"]);
+		expect(shownSessions.map(session => session.kind).sort()).toEqual(["Running", "Shell"]);
 		expect(await phone.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", true], ["Actions", true]]);
 		expect(await phone.evaluate(`document.querySelector(".note").textContent`)).toBe("Opening a session is not available yet.");
 
@@ -278,7 +281,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		// Reloading the page connects again from the saved desktop, with no link.
 		await phone.open(`${origin}/`);
 		await phone.until(`document.querySelector("[data-screen=workspace] button[data-worktree]")`, "the worktrees showed after a reload");
-		expect(await connectionShown()).toBe("Encrypted");
+		expect(await connectionShown()).toBe("Live");
 		expect(pairing.list()).toHaveLength(1);
 
 		// Disconnect forgets the desktop and goes back to Pair.
@@ -375,7 +378,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 	test("a repository that failed to list shows its reason in its place", async () => {
 		const failed: Repository = { path: "/work/broken", name: "broken", available: true, failure: "timber ls failed: not a Timber repository", setup: "unknown", fallbackBase: null, worktrees: [] };
 		const missing: Repository = { ...failed, path: "/work/missing", name: "missing", available: false, failure: null };
-		const { link } = startBridge({ handlers: { listRepositories: async () => [failed, missing], listTerminals: async () => [] } });
+		const { link } = startBridge({ handlers: { listRepositories: async () => [failed, missing], listTerminals: async () => [], ...otherReads } });
 		await pairWith(link());
 		await phone!.until(`document.querySelectorAll("section[data-repository] .repository-problem").length === 2`, "both problems showed");
 		expect(await phone!.evaluate(`[...document.querySelectorAll("section[data-repository] .repository-problem")].map(problem => problem.textContent)`))
@@ -409,7 +412,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 
 		await phone!.open(`${origin}/`);
 		await onScreen("workspace");
-		await phone!.until(`document.querySelector("[data-connection]").textContent === "Encrypted"`, "the first desktop connected again");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "the first desktop connected again");
 		expect(bridge.connectedIds().size).toBe(1);
 	});
 
@@ -456,11 +459,11 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 
 	test("when the desktop goes, every screen says Not connected, and the page connects again when it comes back to the front", async () => {
 		let reads = 0;
-		const handlers: PhoneHandlers = { listRepositories: async () => (reads += 1, []), listTerminals: async () => [] };
+		const handlers: PhoneHandlers = { listRepositories: async () => (reads += 1, []), listTerminals: async () => [], ...otherReads };
 		const first = startBridge({ handlers });
 		await pairWith(first.link());
 		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
-		expect(await connectionShown()).toBe("Encrypted");
+		expect(await connectionShown()).toBe("Live");
 
 		// The socket closes, as when the phone locks.
 		first.bridge.stop();
@@ -472,7 +475,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		startBridge({ handlers, port: first.port, pairing: first.pairing });
 		const readsBefore = reads;
 		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-		await phone!.until(`document.querySelector("[data-connection]").textContent === "Encrypted"`, "the page connected again");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Live"`, "the page connected again");
 		for (let round = 0; round < 100 && reads === readsBefore; round += 1) await Bun.sleep(20);
 		expect(reads).toBeGreaterThan(readsBefore);
 	});
@@ -484,6 +487,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			listRepositories: async () => (reads += 1, []),
 			// A socket that is dead without having closed, as after a phone was locked: nothing ever answers.
 			listTerminals: () => hang ? new Promise(() => {}) : Promise.resolve([]),
+			...otherReads,
 		};
 		const { link } = startBridge({ handlers });
 		await pairWith(link());
@@ -507,6 +511,40 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone!.until(`window.socketsOpened === 1`, "the page connected again after the quick read got no answer");
 		for (let round = 0; round < 100 && reads === stuck; round += 1) await Bun.sleep(20);
 		expect(reads).toBeGreaterThan(stuck);
+	});
+
+	test("a repository change heard while the whole list is read is read again after it, so the older list never hides it", async () => {
+		const worktreeAt = (path: string) => ({
+			id: `id:${path}`, path, canonicalPath: path, branch: "main", head: "abc", primary: true, detached: false, locked: false, prunable: false, pathExists: true,
+			changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+		}) as Repository["worktrees"][number];
+		const older: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [worktreeAt("/work/sample")] };
+		const newer: Repository = { ...older, worktrees: [...older.worktrees, { ...worktreeAt("/work/sample-worktrees/fresh"), primary: false }] };
+		let hold: Promise<void> | null = null;
+		let release = () => {};
+		const handlers: PhoneHandlers = {
+			...otherReads,
+			listRepositories: async () => {
+				const held = hold;
+				if (held) await held;
+				return [older];
+			},
+			listTerminals: async () => [],
+			loadRepository: async path => path === older.path ? newer : null,
+		};
+		const { link, bridge } = startBridge({ handlers });
+		await pairWith(link());
+		await phone!.until(`document.querySelector("button[data-path='/work/sample']")`, "the workspace showed");
+
+		// A pull to refresh whose list takes its time, and the desktop says the repository changed meanwhile.
+		hold = new Promise(resolve => release = resolve);
+		await phone!.pullDown(".scroller", 300);
+		await phone!.until(`document.querySelector(".pull").textContent === "Refreshing…"`, "the refresh started");
+		bridge.send("repositoryChanged", { path: older.path });
+		await Bun.sleep(200);
+		hold = null;
+		release();
+		await phone!.until(`document.querySelector("button[data-path='/work/sample-worktrees/fresh']")`, "the change heard during the read showed");
 	});
 
 	test("a pasted link to another desktop opens that desktop's page, and saves nothing here", async () => {

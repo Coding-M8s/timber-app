@@ -9,7 +9,8 @@
  * parsers here read the decrypted JSON text.
  *
  * A request is `{ id, method, params }` and is answered `{ id, result }` or
- * `{ id, error }`. An event, which nothing sends yet, is `{ event, data }`.
+ * `{ id, error }`. An event, which the desktop sends to the paired phone
+ * only (see `PhoneEvents` in ./methods.ts), is `{ event, data }`.
  */
 
 /** The port the bridge listens on. */

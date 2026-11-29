@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Repository } from "../shared/model";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { OfferData } from "../shared/phone/offer";
-import type { TerminalSession } from "../shared/terminal";
-import { messageOf } from "../shared/error-message";
+import { withWaitingOrder } from "../mainview/waiting";
 import type { PhonePlatform } from "./platform";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
 import { TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem } from "./app-parts";
+import { EMPTY, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { PairScreen } from "./screens/PairScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
@@ -20,6 +19,10 @@ import { WorktreeScreen } from "./screens/WorktreeScreen";
  * with the desktop's offer after #, which goes to Confirm without any network
  * and is cleared from the address bar. Pair on Confirm saves the desktop, then
  * connects.
+ *
+ * The workspace stays live (issue 452): the desktop passes on every terminal
+ * change, which the page applies at once, and every repository change, which
+ * the page reads again with `loadRepository` (src/phone/workspace-reads.ts).
  */
 
 export const USED_REASON = "This code was used or is too old. Press New code in Settings, Phone on the desktop and scan again.";
@@ -51,15 +54,6 @@ type Screen =
 	| { name: "workspace" }
 	| { name: "worktree"; id: string };
 
-interface Workspace {
-	repositories: Repository[] | null;
-	sessions: TerminalSession[];
-	problem: string | null;
-	refreshing: boolean;
-}
-
-const EMPTY: Workspace = { repositories: null, sessions: [], problem: null, refreshing: false };
-
 export interface AppProps {
 	platform: PhonePlatform;
 	build: string;
@@ -74,16 +68,19 @@ export function App({ platform, build }: AppProps) {
 	return screenOf({ phone, platform, load, connect, openLink });
 }
 
-/** The page's state: the screen, the connection, the workspace, whether it waits, and the engine. */
+/** The page's state: the screen, the connection, the workspace, whether it waits, the waiting order, and the engine. */
 function usePhoneState() {
 	const [screen, setScreen] = useState<Screen>({ name: "pair", reason: null });
 	const [connection, setConnection] = useState<Connection>({ state: "lost", replaced: false });
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
 	const [busy, setBusy] = useState(false);
+	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
+	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
 	const engine = useRef<SocketEngine | null>(null);
 	const screenName = useRef(screen.name);
 	screenName.current = screen.name;
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, engine, screenName };
+	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, engine, screenName };
 }
 
 type PhoneState = ReturnType<typeof usePhoneState>;
@@ -93,21 +90,18 @@ type Connect = (saved: SavedDesktop, pairing: Offered | null) => Promise<void>;
 /** The saved desktop, or null. */
 const savedDesktop = (platform: PhonePlatform): SavedDesktop | null => parseSavedDesktop(platform.secret.get());
 
+/** The workspace's reads (src/phone/workspace-reads.ts), made once, over this page's engine and state. */
+function useWorkspaceReads({ setWorkspace, workspace, engine }: PhoneState) {
+	const shown = useRef(workspace.repositories);
+	shown.current = workspace.repositories;
+	const [reads] = useState(() => createWorkspaceReads({ engine: () => engine.current, update: setWorkspace, shown: () => shown.current }));
+	return reads;
+}
+
 /** Reading the workspace, and connecting to the saved desktop. */
 function useConnection(phone: PhoneState, platform: PhonePlatform, build: string) {
 	const { setScreen, setBusy, engine } = phone;
-
-	const load = useCallback(async () => {
-		const current = engine.current;
-		if (current === null) return;
-		phone.setWorkspace(before => ({ ...before, refreshing: before.repositories !== null }));
-		try {
-			const [repositories, sessions] = await Promise.all([current.listRepositories(), current.listTerminals()]);
-			phone.setWorkspace({ repositories, sessions, problem: null, refreshing: false });
-		} catch (error) {
-			phone.setWorkspace(before => ({ ...before, problem: messageOf(error), refreshing: false }));
-		}
-	}, []);
+	const { load, reload } = useWorkspaceReads(phone);
 
 	/** What to do with how a connection went. Answers whether it is connected. */
 	const settle = useCallback((result: Connection, saved: SavedDesktop, pairing: Offered | null): boolean => {
@@ -130,6 +124,12 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		});
 		engine.current = next;
 		watchConnection(phone, platform, next);
+		next.onTerminalChanged(change => {
+			if (engine.current === next) phone.setWorkspace(before => ({ ...before, sessions: withTerminalChange(before.sessions, change) }));
+		});
+		next.onRepositoryChanged(path => {
+			if (engine.current === next) void reload(next, path);
+		});
 		setBusy(true);
 		const result = await next.connect();
 		setBusy(false);
@@ -152,11 +152,12 @@ function watchConnection(phone: PhoneState, platform: PhonePlatform, next: Socke
 }
 
 /** Closes the engine and empties the page's view of the desktop. */
-function dropEngine({ engine, setConnection, setWorkspace }: PhoneState) {
+function dropEngine({ engine, setConnection, setWorkspace, setWaitingOrder }: PhoneState) {
 	engine.current?.close();
 	engine.current = null;
 	setConnection({ state: "lost", replaced: false });
 	setWorkspace(EMPTY);
+	setWaitingOrder([]);
 }
 
 /** Forget the saved desktop and go to Pair, saying why. */
@@ -316,6 +317,10 @@ function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 	return (
 		<WorkspaceScreen
 			repositories={workspace.repositories}
+			sessions={workspace.sessions}
+			tags={workspace.tags}
+			sidebarTags={workspace.sidebarTags}
+			waitingOrder={phone.waitingOrder}
 			problem={workspaceProblem(workspace.problem, connection)}
 			connected={connected}
 			refreshing={workspace.refreshing}

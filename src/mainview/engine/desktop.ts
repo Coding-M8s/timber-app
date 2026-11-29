@@ -87,6 +87,7 @@ export function createDesktopEngine(): Engine {
 		// The file picker stays open for as long as the person likes.
 		setSidebarIcon: (target, choice) => rpc.request.setSidebarIcon({ target, choice }, { maxRequestTime: Infinity }),
 		listSidebarTags: () => rpc.request.listSidebarTags({}),
+		listTags: () => rpc.request.listTags({}),
 		setWorktreeTag: request => rpc.request.setWorktreeTag(request),
 		setHeaderColor: (target, color) => rpc.request.setHeaderColor({ target, color }),
 		listPortAddresses: () => rpc.request.listPortAddresses({}),
