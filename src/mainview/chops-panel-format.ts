@@ -1,6 +1,6 @@
 import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRANGEMENT, arrangeChops, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
 import { defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, describeChord, matchesChord, shortcutLetter } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type ChopKind, type ChopList, type ChopSource, type ListedChop, listedChops } from "../shared/chops";
 import { promptTarget } from "./agent-sessions";
 import { type ChopAction, chopAction, chopButtonLabel, describeChopSource } from "./chop-format";
@@ -52,20 +52,18 @@ export const CHOPS_PANEL_SHORTCUT = "Ctrl+Shift+K";
 export const CHOPS_PANEL_SHORTCUT_MAC = "Cmd+Shift+K";
 
 /** The panel's shortcut for this platform: the key set in Settings, Shortcuts, or Ctrl+Shift+K (Cmd+Shift+K on macOS). */
-export function chopsPanelShortcut(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["chops-panel"]): string {
-	return describeChord(letter, mac);
+export function chopsPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): string {
+	return describeChord(chord, mac);
 }
 
 /** The Chops button's tooltip: what a click does now, and the shortcut as set, for this platform. */
-export function chopsButtonHint(open: boolean, mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["chops-panel"]): string {
-	return `${open ? "Hide" : "Show"} chops (${chopsPanelShortcut(mac, letter)})`;
+export function chopsButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): string {
+	return `${open ? "Hide" : "Show"} chops (${chopsPanelShortcut(mac, chord)})`;
 }
 
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
-
-/** Ctrl+Shift and the letter set, Ctrl+Shift+K until another is, or Cmd+Shift on macOS. Either modifier counts, as for the palette's shortcut. */
-export function isChopsPanelShortcut(event: Keys, letter: ShortcutLetter = DEFAULT_SHORTCUTS["chops-panel"]): boolean {
-	return matchesChord(event, letter);
+/** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+K until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
+export function isChopsPanelShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["chops-panel"]): boolean {
+	return matchesChord(event, chord, mac);
 }
 
 /**
@@ -75,8 +73,8 @@ export function isChopsPanelShortcut(event: Keys, letter: ShortcutLetter = DEFAU
  * Timber not ready, the key goes on to the page and the program as if the
  * app had none.
  */
-export function takesChopsPanelKey(event: Keys, state: AppState): boolean {
-	return isChopsPanelShortcut(event, shortcutLetter(state.preferences.shortcuts, "chops-panel")) && canToggleChopsPanel(state);
+export function takesChopsPanelKey(event: ChordKeys, state: AppState, mac: boolean): boolean {
+	return isChopsPanelShortcut(event, mac, shortcutChord(state.preferences.shortcuts, "chops-panel")) && canToggleChopsPanel(state);
 }
 
 /**

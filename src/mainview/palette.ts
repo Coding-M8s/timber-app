@@ -9,7 +9,7 @@ import { worktreeLabel } from "./format";
 import { tagOf, worktreeTagId } from "../shared/worktree-tags";
 import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { RUN_CHOP_LABEL, runChopShortcut } from "./run-chop-format";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
 import { type AppState, type DialogRequest, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
@@ -140,20 +140,18 @@ export const PALETTE_SHORTCUT = "Ctrl+Shift+P";
 export const PALETTE_SHORTCUT_MAC = "Cmd+Shift+P";
 
 /** The title bar button's tooltip, which names the key as set, for this platform. */
-export function paletteHint(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS.palette): string {
-	return `${PALETTE_LABEL} (${describeChord(letter, mac)})`;
+export function paletteHint(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS.palette): string {
+	return `${PALETTE_LABEL} (${describeChord(chord, mac)})`;
 }
 
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
-
-/** Ctrl+Shift and the letter set, Ctrl+Shift+P until another is, or Cmd+Shift on macOS. Either modifier counts, so the key needs no platform test. */
-export function isPaletteShortcut(event: Keys, letter: ShortcutLetter = DEFAULT_SHORTCUTS.palette): boolean {
-	return matchesChord(event, letter);
+/** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+P until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
+export function isPaletteShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS.palette): boolean {
+	return matchesChord(event, chord, mac);
 }
 
 /** Whether a key press is the palette's shortcut as set in Settings. */
-export function takesPaletteKey(event: Keys, state: Pick<AppState, "preferences">): boolean {
-	return isShortcut(event, state.preferences.shortcuts, "palette");
+export function takesPaletteKey(event: ChordKeys, state: Pick<AppState, "preferences">, mac: boolean): boolean {
+	return isShortcut(event, state.preferences.shortcuts, "palette", mac);
 }
 
 /**

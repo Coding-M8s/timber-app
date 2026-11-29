@@ -98,7 +98,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chop 
 		await page.evaluate(`${FIELD}.querySelector("input").focus()`);
 		expect(await page.evaluate<string>(`${FIELD}.querySelector("input").value`)).toBe("Ctrl+Shift+T");
 		await page.press("C", "ctrlShift");
-		await page.until(`${FIELD}.querySelector('[role="alert"]')?.textContent === "Ctrl+Shift+C copies in a terminal on Linux and Windows, so it cannot be the key that searches and runs a chop."`, "the terminal's copy was refused");
+		await page.until(`${FIELD}.querySelector('[role="alert"]')?.textContent === "Ctrl+Shift+C copies in a terminal, so it cannot be the key that searches and runs a chop."`, "the terminal's copy was refused");
 		await page.press("P", "ctrlShift");
 		await page.until(`${FIELD}.querySelector('[role="alert"]')?.textContent === "Ctrl+Shift+P already opens the command palette. Change that one first."`, "the palette's key was refused");
 		expect(await page.evaluate<string>(`${FIELD}.querySelector("input").value`)).toBe("Ctrl+Shift+T");

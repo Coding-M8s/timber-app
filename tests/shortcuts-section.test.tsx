@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { handleWaitingKey } from "../src/mainview/components/WaitingShortcut";
-import { ShortcutsSectionView, fixedKeys, listedShortcuts } from "../src/mainview/components/settings/ShortcutsSection";
+import { ShortcutsSectionView, TERMINAL_NOTE, fixedKeys, listedShortcuts, pressedShortcutProblem } from "../src/mainview/components/settings/ShortcutsSection";
 import { changesButtonHint, takesChangesPanelKey } from "../src/mainview/changes-panel-format";
 import { chopsButtonHint, takesChopsPanelKey } from "../src/mainview/chops-panel-format";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -13,12 +13,21 @@ import { createAppStore } from "../src/mainview/store/store";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { sessionKey } from "../src/mainview/terminal-format";
 import { waitingHint } from "../src/mainview/waiting";
-import { DEFAULT_SHORTCUTS, SHORTCUT_IDS, type ShortcutSettings, shortcutLetter } from "../src/shared/shortcuts";
+import { type Chord, DEFAULT_SHORTCUTS, SHORTCUT_IDS, type ShortcutSettings, shortcutChord } from "../src/shared/shortcuts";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
 };
 const chord = (key: string) => ({ type: "keydown", key, ctrlKey: true, shiftKey: true, metaKey: false, altKey: false });
+/** The key press a chord is, as Linux and Windows send it: a digit by its physical key, typing its symbol with Shift. */
+const press = (text: Chord, mac = false) => {
+	const found = /^Ctrl\+(Shift\+)?(.)$/.exec(text)!;
+	const shiftKey = found[1] !== undefined;
+	const last = found[2]!;
+	const digit = /[0-9]/.test(last);
+	const key = digit ? (shiftKey ? ")!@#$%^&*("[Number(last)]! : last) : shiftKey ? last : last.toLowerCase();
+	return { type: "keydown", key, code: digit ? `Digit${last}` : `Key${last}`, ctrlKey: !mac, shiftKey, metaKey: mac, altKey: false };
+};
 
 async function startedStore() {
 	const engine = createMockEngine();
@@ -56,7 +65,6 @@ describe("Settings, Shortcuts", () => {
 	test("names the keys with Cmd on macOS", () => {
 		const markup = view({}, { mac: true });
 		expect(markup).toContain('value="Cmd+Shift+P"');
-		expect(markup).toContain("each Cmd+Shift and a letter");
 		expect(markup).toContain("Cmd+C and Cmd+V");
 	});
 
@@ -68,6 +76,33 @@ describe("Settings, Shortcuts", () => {
 		expect(markup).not.toContain("Show or hide the chops panel");
 		expect(markup).toContain("Open the command palette");
 		expect(markup).toContain("The chop shortcuts are listed here while Use chops is on, in Settings, Chops.");
+	});
+
+	test("says a shortcut is Ctrl and a letter or digit, and that each is taken from a terminal program too", () => {
+		const markup = view({});
+		expect(markup).toContain("each Ctrl and a letter or digit, with or without Shift. They work anywhere in the window, a terminal included.");
+		expect(markup.split(TERMINAL_NOTE).length - 1).toBe(SHORTCUT_IDS.length - 1);
+		// The session chips' key works only from a terminal, so its field says nothing more.
+		expect(markup).toContain("The default.</span>");
+		expect(view({}, { mac: true })).toContain("each Cmd and a letter or digit, with or without Shift.");
+		expect(view({ "run-chop": "Ctrl+T" })).toContain('value="Ctrl+T"');
+		expect(view({ "run-chop": "Ctrl+T" }, { mac: true })).toContain('value="Cmd+T"');
+	});
+
+	test("a pressed key is refused with the reason, or taken", () => {
+		const context = { mac: false, useChops: true };
+		expect(pressedShortcutProblem(press("Ctrl+T"), "run-chop", {}, context)).toBeNull();
+		expect(pressedShortcutProblem(press("Ctrl+5"), "run-chop", {}, context)).toBeNull();
+		expect(pressedShortcutProblem(press("Ctrl+Shift+T"), "run-chop", {}, context)).toBeNull();
+		expect(pressedShortcutProblem(press("Ctrl+C"), "run-chop", {}, context)).toBe("Ctrl+C stops the program in a terminal, so it cannot be the key that searches and runs a chop.");
+		expect(pressedShortcutProblem(press("Ctrl+Shift+P"), "run-chop", {}, context)).toBe("Ctrl+Shift+P already opens the command palette. Change that one first.");
+		expect(pressedShortcutProblem({ ...press("Ctrl+C"), key: "/", code: "Slash" }, "run-chop", {}, context)).toBe("Ctrl+/ comments or uncomments a line in the text editor, so it cannot be a shortcut.");
+		// On AZERTY, Ctrl and the 6 key types Ctrl+-, which zooms out.
+		expect(pressedShortcutProblem({ ...press("Ctrl+6"), key: "-" }, "run-chop", {}, context)).toBe("On this keyboard Ctrl+6 zooms out, so it cannot be the key that searches and runs a chop.");
+		// A zoom key that is no kept chord, as Ctrl+Shift+= types +, says it zooms.
+		expect(pressedShortcutProblem({ ...press("Ctrl+C"), key: "+", code: "Equal", shiftKey: true }, "run-chop", {}, context)).toBe("That key zooms in, so it cannot be a shortcut.");
+		// The key it has already is no problem.
+		expect(pressedShortcutProblem(press("Ctrl+5"), "run-chop", { "run-chop": "Ctrl+5" }, context)).toBeNull();
 	});
 
 	test("lists the keys that stay as they are, for this platform", () => {
@@ -85,6 +120,8 @@ describe("the shortcuts as set, over the mock engine", () => {
 		// A key another has, or a terminal's copy, is refused and nothing changes.
 		expect(await store.savePreferences({ shortcuts: { ...moved, "changes-panel": "Ctrl+Shift+O" } })).toMatchObject({ outcome: "failed" });
 		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+Shift+C" } })).toMatchObject({ outcome: "failed" });
+		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+C" } })).toMatchObject({ outcome: "failed" });
+		expect(await store.savePreferences({ shortcuts: { "session-chips": "Ctrl+0" } })).toMatchObject({ outcome: "failed" });
 		expect(store.getState().preferences.shortcuts).toEqual(moved);
 		// A store started again on the same engine is what a restarted window has.
 		const again = createAppStore(engine, () => () => {});
@@ -93,34 +130,52 @@ describe("the shortcuts as set, over the mock engine", () => {
 		expect(again.getState().preferences.shortcuts).toEqual(moved);
 	});
 
+	test("Ctrl and a letter or a digit, without Shift, is saved, stays set after a restart, and every tooltip and the palette name it", async () => {
+		const { engine, store } = await startedStore();
+		const moved = { palette: "Ctrl+T", "files-panel": "Ctrl+5", "chops-panel": "Ctrl+Shift+8" };
+		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
+		expect((await engine.loadPreferences()).shortcuts).toEqual(moved);
+		const again = createAppStore(engine, () => () => {});
+		again.start();
+		await settle();
+		expect(again.getState().preferences.shortcuts).toEqual(moved);
+		const markup = renderToStaticMarkup(<App store={again} />);
+		for (const hint of [paletteHint(false, "Ctrl+T"), filesButtonHint(false, false, "Ctrl+5"), chopsButtonHint(false, false, "Ctrl+Shift+8")]) expect(markup).toContain(hint);
+		expect(paletteHint(true, "Ctrl+T")).toBe("Command palette (Cmd+T)");
+		expect(takesPaletteKey(press("Ctrl+T"), again.getState(), false)).toBe(true);
+		expect(takesFilesPanelKey(press("Ctrl+5"), again.getState(), false)).toBe(true);
+		expect(takesChopsPanelKey(press("Ctrl+Shift+8"), again.getState(), false)).toBe(true);
+		expect(takesPaletteKey(press("Ctrl+Shift+P"), again.getState(), false)).toBe(false);
+	});
+
 	test("every tooltip names the key as set, and the window takes it and leaves the default it set aside", async () => {
 		const { store } = await startedStore();
 		const moved = { palette: "Ctrl+Shift+O", "next-waiting": "Ctrl+Shift+N", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+P", "chops-panel": "Ctrl+Shift+L" };
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
 		const markup = renderToStaticMarkup(<App store={store} />);
-		for (const hint of [paletteHint(false, "O"), filesButtonHint(false, false, "X"), changesButtonHint(false, false, "P"), chopsButtonHint(false, false, "L")]) {
+		for (const hint of [paletteHint(false, "Ctrl+Shift+O"), filesButtonHint(false, false, "Ctrl+Shift+X"), changesButtonHint(false, false, "Ctrl+Shift+P"), chopsButtonHint(false, false, "Ctrl+Shift+L")]) {
 			expect(markup).toContain(hint);
 		}
 		expect(markup).not.toContain("(Ctrl+Shift+E)");
 		expect(markup).not.toContain("(Ctrl+Shift+G)");
 		// The next session's item shows only with a session to visit; its tooltip is drawn from the same key.
-		expect(waitingHint(false, "N")).toBe("Show next session that needs you or is done (Ctrl+Shift+N)");
-		expect(takesPaletteKey(chord("O"), state)).toBe(true);
-		expect(takesPaletteKey(chord("P"), state)).toBe(false);
-		expect(takesChangesPanelKey(chord("P"), state)).toBe(true);
-		expect(takesChangesPanelKey(chord("G"), state)).toBe(false);
-		expect(takesFilesPanelKey(chord("X"), state)).toBe(true);
-		expect(takesFilesPanelKey(chord("E"), state)).toBe(false);
-		expect(takesChopsPanelKey(chord("L"), state)).toBe(true);
-		expect(takesChopsPanelKey(chord("K"), state)).toBe(false);
+		expect(waitingHint(false, "Ctrl+Shift+N")).toBe("Show next session that needs you or is done (Ctrl+Shift+N)");
+		expect(takesPaletteKey(chord("O"), state, false)).toBe(true);
+		expect(takesPaletteKey(chord("P"), state, false)).toBe(false);
+		expect(takesChangesPanelKey(chord("P"), state, false)).toBe(true);
+		expect(takesChangesPanelKey(chord("G"), state, false)).toBe(false);
+		expect(takesFilesPanelKey(chord("X"), state, false)).toBe(true);
+		expect(takesFilesPanelKey(chord("E"), state, false)).toBe(false);
+		expect(takesChopsPanelKey(chord("L"), state, false)).toBe(true);
+		expect(takesChopsPanelKey(chord("K"), state, false)).toBe(false);
 	});
 
 	test("the next session's key follows the one set, and the old one reaches the page", () => {
 		let jumps = 0;
 		const press = (key: string) => {
 			let prevented = false;
-			const taken = handleWaitingKey({ ...chord(key), repeat: false, preventDefault: () => { prevented = true; } }, () => (jumps += 1, true), "N");
+			const taken = handleWaitingKey({ ...chord(key), repeat: false, preventDefault: () => { prevented = true; } }, () => (jumps += 1, true), false, "Ctrl+Shift+N");
 			return { taken, prevented };
 		};
 		expect(press("N")).toEqual({ taken: true, prevented: true });
@@ -136,18 +191,38 @@ describe("a focused terminal and the shortcuts as set", () => {
 		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "next-waiting": "Ctrl+Shift+N", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+D", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y" };
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
 		const before = store.getState();
-		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(chord(DEFAULT_SHORTCUTS[id]), before)).toBe(true);
+		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(DEFAULT_SHORTCUTS[id]), before, false)).toBe(true);
 		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
 		for (const id of SHORTCUT_IDS) {
-			const letter = shortcutLetter(state.preferences.shortcuts, id);
+			const set = shortcutChord(state.preferences.shortcuts, id);
 			if (id === "session-chips") {
-				expect(sessionKey(chord(letter), false, letter)).toBe("chips");
-				expect(sessionKey(chord(DEFAULT_SHORTCUTS[id]), false, letter)).toBeNull();
+				expect(sessionKey(press(set), false, set)).toBe("chips");
+				expect(sessionKey(press(DEFAULT_SHORTCUTS[id]), false, set)).toBeNull();
 				continue;
 			}
-			expect(terminalLeavesToApp(chord(letter), state)).toBe(true);
-			expect(terminalLeavesToApp(chord(DEFAULT_SHORTCUTS[id]), state)).toBe(false);
+			expect(terminalLeavesToApp(press(set), state, false)).toBe(true);
+			expect(terminalLeavesToApp(press(DEFAULT_SHORTCUTS[id]), state, false)).toBe(false);
 		}
+	});
+
+	test("leaves Ctrl and a letter or digit, without Shift, to the app once it is a shortcut, and sends it to the program otherwise", async () => {
+		const { store } = await startedStore();
+		const moved: ShortcutSettings = { palette: "Ctrl+T", "next-waiting": "Ctrl+N", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R" };
+		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);
+		expect(sessionKey(press("Ctrl+B"), false)).toBeNull();
+		expect(await store.savePreferences({ shortcuts: moved })).toMatchObject({ outcome: "saved" });
+		const state = store.getState();
+		for (const id of SHORTCUT_IDS) {
+			if (id === "session-chips") continue;
+			expect(terminalLeavesToApp(press(moved[id]!), state, false)).toBe(true);
+			expect(terminalLeavesToApp(press(moved[id]!, true), state, true)).toBe(true);
+			// On macOS the program keeps Ctrl and the key; the shortcut is Cmd and the key.
+			if (!moved[id]!.includes("Shift")) expect(terminalLeavesToApp(press(moved[id]!), state, true)).toBe(false);
+		}
+		expect(sessionKey(press("Ctrl+B"), false, shortcutChord(state.preferences.shortcuts, "session-chips"))).toBe("chips");
+		expect(sessionKey(press("Ctrl+B", true), true, shortcutChord(state.preferences.shortcuts, "session-chips"))).toBe("chips");
+		// Keys no shortcut has, such as Ctrl+E, still reach the program.
+		expect(terminalLeavesToApp(press("Ctrl+E"), state, false)).toBe(false);
 	});
 });

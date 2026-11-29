@@ -240,11 +240,28 @@ change them here first when they change.
   on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T).
   These are the defaults; every key this document names is one of them,
   and each can be set to another. A key is set by pressing it in the
-  field: Ctrl+Shift and a letter (Cmd+Shift on macOS). A key a terminal or
-  the text editor keeps (copy and paste in a terminal, redo, redo a
-  selection) or one another shortcut has now is refused with the reason,
-  and the key shown stays. Ctrl and a letter alone is refused as the
-  program's in a terminal, such as Ctrl+C. A chop shortcut keeps its key
+  field: Ctrl and a letter or a digit, with or without Shift, such as
+  Ctrl+T, Ctrl+5, or Ctrl+Shift+K (Cmd on macOS). Alt chords are left out,
+  since AltGr reaches the page as Ctrl+Alt on Windows and Option types
+  characters on macOS. Every shortcut works anywhere in the window, a
+  focused terminal and the text editor included, so each field says the
+  program in a terminal does not get its key. A key that a terminal, the
+  text editor, text fields, or zoom keep is refused with the reason, and so
+  is one another shortcut has now; the key shown stays. Those kept are
+  Ctrl+C, Ctrl+D, Ctrl+Z, and Ctrl+\ (stop, end, or suspend a program in a
+  terminal), Ctrl+Shift+C and Ctrl+Shift+V (a terminal's copy and paste),
+  the editor's save, find, find next, undo, redo, redo a selection, and
+  comment (Ctrl+S, Ctrl+F, Ctrl+G, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z,
+  Ctrl+Shift+U, Ctrl+/), select all, cut, and paste in the editor and text
+  fields (Ctrl+A, Ctrl+X, Ctrl+V), and zoom (Ctrl+=, Ctrl+-, Ctrl+0, and
+  Ctrl+Shift+0, a zoom key on some keyboards), and the keys macOS takes
+  first (Cmd+Q, Cmd+W, Cmd+H, Cmd+M, and the screenshot keys Cmd+Shift+3,
+  4, and 5). A keypad digit is not a digit key. On macOS the refusal says what
+  Cmd and the key does there, or, for a key such as Cmd+D that does
+  nothing there, what it does on Linux and Windows, since a shortcut is the
+  same key on every computer. On a keyboard where the chord types a zoom
+  key, as Ctrl and the 6 key types Ctrl+- on AZERTY, the field says it
+  zooms. A chop shortcut keeps its key
   with "Use chops" off, so turning chops on never puts two shortcuts on one
   key; a clash with it says to turn chops on to change it. Reset goes back
   to the default. They save with the section's Save, are kept in the app's

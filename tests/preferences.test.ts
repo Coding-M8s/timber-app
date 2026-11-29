@@ -192,6 +192,22 @@ describe("the saved preferences in the main process", () => {
 		expect((await appOn().preferences.load()).shortcuts).toEqual({});
 	});
 
+	test("keep Ctrl and a letter or a digit as set across a restart, refuse a kept one, and read a file saved before as it was", async () => {
+		const moved = { palette: "Ctrl+T", "files-panel": "Ctrl+5", "run-chop": "Ctrl+Shift+2" };
+		expect(await appOn().preferences.save({ shortcuts: moved })).toMatchObject({ outcome: "saved", preferences: { shortcuts: moved } });
+		expect(onDisk().preferences.shortcuts).toEqual(moved);
+		expect((await appOn().preferences.load()).shortcuts).toEqual(moved);
+		const before = readFileSync(settingsFile, "utf8");
+		for (const refused of ["Ctrl+C", "Ctrl+Z", "Ctrl+S", "Ctrl+0", "Ctrl+Alt+T", "Ctrl+/"]) {
+			expect(await appOn().preferences.save({ shortcuts: { ...moved, "changes-panel": refused } })).toMatchObject({ outcome: "failed" });
+		}
+		expect(readFileSync(settingsFile, "utf8")).toBe(before);
+		// A file written before chords without Shift, with Ctrl+Shift and a letter, reads the same.
+		const old = { palette: "Ctrl+Shift+O", "chops-panel": "Ctrl+Shift+L" };
+		writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), preferences: { ...JSON.parse(before).preferences, shortcuts: old } }));
+		expect((await appOn().preferences.load()).shortcuts).toEqual(old);
+	});
+
 	test("check what the interface sent, and refuse a change they cannot read without saving any of it", async () => {
 		const { preferences } = appOn();
 		await preferences.save({ sidebarSide: "right" });

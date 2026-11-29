@@ -23,8 +23,9 @@ const keyParts = (key: string) => key.split("-").map(part => part.toLowerCase())
 /**
  * Keys the window keeps for itself (the palette, chops, the next session, the changes), taken out of the editor's own.
  * Ctrl+Shift+G is find previous in CodeMirror; Shift+Enter and Shift+F3 still do that here. These are the
- * defaults; the keys set in Settings, Shortcuts are not followed here: they never take a key the editor binds
- * (`RESERVED_SHORTCUTS` in ../../shared/shortcuts.ts), and the window hears them first.
+ * defaults. A key set in Settings, Shortcuts needs no entry here: the window hears it first and prevents it, and
+ * CodeMirror leaves a prevented key alone. The editor's main keys (save, find, undo, redo, comment, select all,
+ * cut, paste) are kept from shortcuts (`RESERVED_CHORDS` in ../../shared/shortcuts.ts).
  */
 const WINDOW_KEYS = new Set(["Mod-Shift-p", "Mod-Shift-k", "Mod-Shift-j", "Mod-Shift-g"].map(keyParts));
 /**

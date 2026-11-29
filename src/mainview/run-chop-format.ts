@@ -1,7 +1,7 @@
 import type { ArrangedChop } from "../shared/chop-order";
 import { type MissingPick, defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { type ChopKind, type ListedChop, chopKindWord, sameChopName } from "../shared/chops";
-import { type ShortcutLetter, describeChord, matchesChord, shortcutLetter } from "../shared/shortcuts";
+import { type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { promptTarget } from "./agent-sessions";
 import { type ChopAction, chopAction } from "./chop-format";
 import { chopsPanelModel } from "./chops-panel-format";
@@ -291,14 +291,12 @@ export function describeEditStep(chop: Pick<ListedChop, "name" | "kind">, worktr
 
 /** The search's shortcut for this platform: the key set in Settings, Shortcuts, or Ctrl+Shift+T (Cmd+Shift+T on macOS). */
 export function runChopShortcut(state: Pick<AppState, "preferences">, mac: boolean): string {
-	return describeChord(shortcutLetter(state.preferences.shortcuts, "run-chop"), mac);
+	return describeChord(shortcutChord(state.preferences.shortcuts, "run-chop"), mac);
 }
 
-type ShortcutKeys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
-
 /** Whether a key press is the search's shortcut as set, Ctrl+Shift+T until another is. */
-export function isRunChopShortcut(event: ShortcutKeys, letter: ShortcutLetter): boolean {
-	return matchesChord(event, letter);
+export function isRunChopShortcut(event: ChordKeys, mac: boolean, chord: Chord): boolean {
+	return matchesChord(event, chord, mac);
 }
 
 /**
@@ -307,8 +305,8 @@ export function isRunChopShortcut(event: ShortcutKeys, letter: ShortcutLetter): 
  * are in use and no other dialog or the quit question is open. Otherwise
  * the key goes on as if the app had none.
  */
-export function takesRunChopKey(event: ShortcutKeys, state: AppState): boolean {
-	if (!isRunChopShortcut(event, shortcutLetter(state.preferences.shortcuts, "run-chop"))) return false;
+export function takesRunChopKey(event: ChordKeys, state: AppState, mac: boolean): boolean {
+	if (!isRunChopShortcut(event, mac, shortcutChord(state.preferences.shortcuts, "run-chop"))) return false;
 	if (!chopsEnabled(state) || state.quitRequest !== null) return false;
 	return state.dialog === null || state.dialog.kind === "run-chop";
 }

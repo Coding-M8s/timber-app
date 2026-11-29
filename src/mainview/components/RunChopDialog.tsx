@@ -8,6 +8,7 @@ import {
 } from "../run-chop-format";
 import { useAppState, useStore } from "../store/react";
 import { estimateTerminalSize } from "./TerminalPanel";
+import { isMac } from "../platform";
 
 /** Text with the letters at `positions` marked, as the palette marks a match. */
 function Marked({ text, positions }: { text: string; positions: readonly number[] }) {
@@ -265,7 +266,7 @@ export function RunChopShortcut() {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!takesRunChopKey(event, store.getState())) return;
+			if (!takesRunChopKey(event, store.getState(), isMac())) return;
 			event.preventDefault();
 			// A held chord opens or closes it once.
 			if (!event.repeat) store.toggleRunChop();

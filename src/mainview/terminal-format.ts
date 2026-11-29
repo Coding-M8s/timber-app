@@ -1,7 +1,7 @@
 import { type AgentBrand, type ShownStatus, agentBrand, childBadge, describeNotableChildren, describeSessionState, describeSessionStatus, hasStatusMark, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
 import { type EndedAgent, type TerminalSession, describeAgentExit, describeTerminalExit, sessionKindName } from "../shared/terminal";
 import { type SeenStatuses, isSeen } from "./seen-status";
-import { DEFAULT_SHORTCUTS } from "../shared/shortcuts";
+import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, matchesChord } from "../shared/shortcuts";
 
 export { describeQuitRequest } from "../shared/terminal";
 
@@ -16,7 +16,7 @@ export function liveTerminalCount(sessions: readonly TerminalSession[]): number 
 	return sessions.filter(session => session.state.kind === "running").length;
 }
 
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
+type Keys = ChordKeys;
 
 /**
  * Copy and paste keys. In a terminal, Ctrl+C and Ctrl+V belong to the
@@ -51,23 +51,21 @@ export function opensLink(event: Pick<MouseEvent, "ctrlKey" | "metaKey">, mac: b
  * Keys a terminal leaves to the app, to move between sessions without
  * leaving the keyboard: the previous or next session of the worktree, and
  * the chips, since Tab belongs to the program. Ctrl+PageUp and Ctrl+PageDown
- * as in most terminals and browsers, and Ctrl+Shift+S for the chips; on
- * macOS Cmd+Shift+[ and Cmd+Shift+], and Cmd+Shift+S. The chips' letter is
- * the one set in Settings, Shortcuts.
+ * as in most terminals and browsers; on macOS Cmd+Shift+[ and Cmd+Shift+].
+ * The chips' key is the chord set in Settings, Shortcuts, Ctrl+Shift+S
+ * (Cmd+Shift+S on macOS) until another is.
  */
-export function sessionKey(event: Keys, mac: boolean, chipsLetter: string = DEFAULT_SHORTCUTS["session-chips"]): "previous" | "next" | "chips" | null {
+export function sessionKey(event: Keys, mac: boolean, chipsChord: Chord = DEFAULT_SHORTCUTS["session-chips"]): "previous" | "next" | "chips" | null {
+	if (matchesChord(event, chipsChord, mac)) return "chips";
 	if (event.type !== "keydown" || event.altKey) return null;
 	const key = event.key;
 	if (mac) {
 		if (!event.metaKey || event.ctrlKey || !event.shiftKey) return null;
 		if (key === "[" || key === "{") return "previous";
-		if (key === "]" || key === "}") return "next";
-		return key.toUpperCase() === chipsLetter ? "chips" : null;
+		return key === "]" || key === "}" ? "next" : null;
 	}
-	if (!event.ctrlKey || event.metaKey) return null;
-	if (!event.shiftKey && key === "PageUp") return "previous";
-	if (!event.shiftKey && key === "PageDown") return "next";
-	return event.shiftKey && key.toUpperCase() === chipsLetter ? "chips" : null;
+	if (!event.ctrlKey || event.metaKey || event.shiftKey) return null;
+	return key === "PageUp" ? "previous" : key === "PageDown" ? "next" : null;
 }
 
 /**

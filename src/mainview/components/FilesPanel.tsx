@@ -15,6 +15,7 @@ import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
 import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { isMac } from "../platform";
 
 /** Show the file explorer when it is hidden and hide it when it shows, from the title bar button or the shortcut (see ./SidePanel.tsx). */
 export function toggleFilesPanel(store: AppStore): boolean {
@@ -247,7 +248,7 @@ export function FilesShortcut() {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!takesFilesPanelKey(event, store.getState())) return;
+			if (!takesFilesPanelKey(event, store.getState(), isMac())) return;
 			event.preventDefault();
 			// A held chord shows or hides the panel once.
 			if (!event.repeat) toggleFilesPanel(store);

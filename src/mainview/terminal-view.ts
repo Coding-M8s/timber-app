@@ -4,7 +4,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { shortcutLetter } from "../shared/shortcuts";
+import { shortcutChord } from "../shared/shortcuts";
 import { terminalLeavesToApp } from "./terminal-app-keys";
 import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
@@ -13,6 +13,7 @@ import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { NEW_LINE_INPUT, clipboardKey, leftInAlternateScreen, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { type Cell, findFilePaths, placeOf, rowText } from "./terminal-paths";
+import { isMac } from "./platform";
 
 /**
  * The drawn terminal of one session.
@@ -36,8 +37,6 @@ export interface TerminalView {
 }
 
 const views = new Map<string, TerminalView>();
-
-const isMac = () => typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** How long a terminal waits for its font before it draws with whatever is there. */
 const FONT_WAIT_MILLISECONDS = 1500;
@@ -138,10 +137,10 @@ function createView(store: AppStore, id: string): TerminalView {
 	terminal.onResize(({ cols, rows }) => store.resizeTerminal(id, cols, rows));
 	terminal.attachCustomKeyEventHandler(event => {
 		// The app's shortcuts, by the keys set in Settings, Shortcuts, are never sent to the program.
-		if (terminalLeavesToApp(event, store.getState())) return false;
+		if (terminalLeavesToApp(event, store.getState(), mac)) return false;
 		const keys = store.getState().preferences.shortcuts;
 		// Switching sessions and going to the chips are the app's keys, never the program's.
-		const move = sessionKey(event, mac, shortcutLetter(keys, "session-chips"));
+		const move = sessionKey(event, mac, shortcutChord(keys, "session-chips"));
 		if (move !== null) {
 			event.preventDefault();
 			if (move === "chips") document.getElementById(sessionChipId(id))?.focus();

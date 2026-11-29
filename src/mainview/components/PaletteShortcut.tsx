@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { takesPaletteKey } from "../palette";
 import { useStore } from "../store/react";
+import { isMac } from "../platform";
 
 /**
  * Opens the command palette from the keyboard, and closes it again, with the
@@ -12,7 +13,7 @@ export function PaletteShortcut() {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!takesPaletteKey(event, store.getState())) return;
+			if (!takesPaletteKey(event, store.getState(), isMac())) return;
 			const before = store.getState().dialog;
 			store.togglePalette();
 			// Only a key that opened or closed the palette is taken from the page.
