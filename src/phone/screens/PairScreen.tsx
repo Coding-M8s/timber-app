@@ -5,11 +5,11 @@ export interface PairScreenProps {
 	/** Why the last try did not pair, shown under the field. */
 	reason: string | null;
 	busy: boolean;
-	/** Pair with a pasted link. */
+	/** Read a pasted link. */
 	onConnect: (link: string) => void;
 }
 
-/** Shown while no token is saved. The QR code opens the page with the token, which pairs at once. */
+/** Shown while no desktop is saved. The QR code opens the page with the offer, which goes to Confirm. */
 export function PairScreen({ reason, busy, onConnect }: PairScreenProps) {
 	const [link, setLink] = useState("");
 	const submit = (event: FormEvent) => {
@@ -25,9 +25,7 @@ export function PairScreen({ reason, busy, onConnect }: PairScreenProps) {
 					<p>Same Wi-Fi as your desktop</p>
 				</div>
 			</div>
-			<p className="pair-hint">
-				Scan the QR code Timber prints when the phone bridge is on with your phone's camera. Run <span className="mono">TIMBER_PHONE_BRIDGE=1 bun run start</span>.
-			</p>
+			<p className="pair-hint">Scan the code in Settings, Phone on the desktop with your phone's camera.</p>
 			<form className="field" onSubmit={submit}>
 				<label htmlFor="pairing-link">Or paste the pairing link</label>
 				<input

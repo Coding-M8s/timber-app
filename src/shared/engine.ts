@@ -48,6 +48,7 @@ import type { DoneApplyRequest, DoneApplyResult, DonePreviewRequest, DonePreview
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "./uninstall";
 import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "./phone/settings";
 
 /**
  * Everything the interface may ask of the machine it runs on.
@@ -1219,4 +1220,24 @@ export interface Engine {
 	 * the answer may never arrive, because the app is gone.
 	 */
 	installAppUpdate(request: AppUpdateInstallRequest): Promise<AppUpdateInstallResult>;
+	/** Where the phone bridge stands: whether phones may connect, whether it runs, and where. Read-only and safe to call again. */
+	phoneBridgeStatus(): Promise<PhoneBridgeStatus>;
+	/**
+	 * Let phones connect or not. It takes effect at once and is kept for the
+	 * next start. Answers with the status after, whose `problem` says why it
+	 * could not start, for example when the port is in use.
+	 */
+	setPhoneBridge(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
+	/**
+	 * Make a one-time pairing link, shown as a QR code. It voids the one
+	 * before, works once, and ends after ten minutes. Throws when the bridge
+	 * is not running.
+	 */
+	newPhoneOffer(): Promise<PhoneOffer>;
+	/** The phones paired with this desktop, and which are connected now. Read-only and safe to call again. */
+	listPhones(): Promise<PairedPhone[]>;
+	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
+	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
+	/** Hear the paired phones each time one pairs, connects, disconnects, or is removed. Returns a function that stops listening. */
+	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
 }

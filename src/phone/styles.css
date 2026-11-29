@@ -173,6 +173,93 @@ button {
 	color: var(--text);
 }
 
+/* Confirm */
+
+/* Cancel stays at the regular weight, so Pair is the one that stands out. */
+.confirm .button-second {
+	font-weight: 400;
+}
+
+.confirm {
+	gap: 20px;
+	padding: calc(var(--safe-top) + 44px) calc(var(--safe-right) + 24px) calc(var(--safe-bottom) + 32px) calc(var(--safe-left) + 24px);
+	overflow-y: auto;
+}
+
+.confirm-logo {
+	width: 56px;
+	height: 56px;
+	border-radius: 14px;
+}
+
+.confirm h1 {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 600;
+}
+
+.confirm-card {
+	margin: 0;
+	padding: 4px 16px;
+	border-radius: 12px;
+	background: var(--bg-raised);
+}
+
+.confirm-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 12px 0;
+}
+
+.confirm-row:not(:last-child) {
+	border-bottom: 1px solid var(--line-raised);
+}
+
+.confirm-card dt {
+	flex: none;
+	font-size: 14px;
+	color: var(--text-2);
+}
+
+.confirm-card dd {
+	margin: 0;
+	min-width: 0;
+	font-size: 14px;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+.confirm-card dd.mono {
+	font-size: 13px;
+}
+
+.confirm-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+}
+
+.confirm-note svg {
+	flex: none;
+	margin-top: 1px;
+}
+
+.confirm-note p {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.confirm-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-top: auto;
+}
+
 .status {
 	display: flex;
 	align-items: center;

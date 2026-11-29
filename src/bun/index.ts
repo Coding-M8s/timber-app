@@ -1,6 +1,6 @@
 // First, before Electrobun loads: chooses how WebKitGTK draws (see webkit-rendering.ts).
 import { renderingAtStart } from "./webkit-rendering-setup";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
@@ -88,7 +88,9 @@ import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
 import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
-import { type PhoneBridge, bridgeWanted, phoneHost, startPhoneBridge } from "./phone-bridge";
+import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
+import { createPhonePairing, phoneFilePath } from "./phone-pairing";
+import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
 import { messageOf } from "../shared/error-message";
 
 const DEV_SERVER_URL = "http://localhost:5173";
@@ -144,6 +146,8 @@ const settingsFile = settingsFilePath();
 console.log(`Settings at ${settingsFile}`);
 // One holder for the file, so the repository list and the layout cannot save over each other.
 const settings = createSettingsHolder(settingsFile);
+// The phone bridge's keys, devices, and offer (see ./phone-pairing.ts).
+const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile) });
 /*
  * Every read of a repository's worktrees is paced (see ./listing-pace.ts), and the read-only views reuse the one the
  * sidebar just read (see ./recent-listings.ts), so a background change costs one `timber ls`, not one per view.
@@ -576,6 +580,8 @@ const uninstaller = createUninstaller({
 	// The sessions file goes first: the settings folder is removed only when nothing else is in it.
 	forgetSettings: async () => {
 		sessionLayout.discard();
+		stopPhoneBridgeNow();
+		rmSync(phoneFilePath(settingsFile), { force: true });
 		await settings.discard();
 	},
 	// The person agreed to quit when they agreed to uninstall, so the terminals end without another question.
@@ -820,6 +826,18 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			// Restarts only when asked, and while sessions run only once the person agreed (see ./app-updates.ts).
 			installAppUpdate: request => appUpdates.install(request),
+			phoneBridgeStatus: async () => phoneStatus(),
+			setPhoneBridge: async ({ enabled }) => setPhoneBridgeNow(enabled),
+			newPhoneOffer: async () => {
+				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
+				return phoneBridge.newOffer();
+			},
+			listPhones: async () => phonesNow(),
+			revokePhone: async ({ id }) => {
+				if (phoneBridge) phoneBridge.revoke(id);
+				else if (phonePairing.revoke(id)) tellPhones();
+				return phonesNow();
+			},
 			// Writes only the session's input, as one bracketed paste (see ./terminals.ts).
 			pasteTerminal: async ({ id, text }) => terminals.paste(id, text),
 		},
@@ -880,7 +898,7 @@ function guardQuit(event: unknown): void {
 		fetcher.stop();
 		// A resize from just before quitting is still waiting to be saved.
 		void windowMemory.flush();
-		phoneBridge?.stop();
+		stopPhoneBridgeNow();
 		return;
 	}
 	(event as Veto).response = { allow: false };
@@ -909,27 +927,58 @@ setInterval(() => void appUpdates.check(), APP_UPDATE_INTERVAL_MS);
 Electrobun.events.on("before-quit", guardQuit);
 
 /*
- * The phone bridge (see docs/phone.md), only when TIMBER_PHONE_BRIDGE=1. Otherwise nothing listens. It serves the
- * phone page the build copied beside the main process, and calls the same handlers as the window. One that cannot
- * start says why, and the app runs on without it.
+ * The phone bridge (see docs/phone.md), only while phone.json says phones may connect (Settings, Phone). Otherwise
+ * nothing listens. It serves the phone page the build copied beside the main process, and calls the same handlers as
+ * the window. One that cannot start says why in the status, and the app runs on without it. It writes only
+ * "Phone bridge on at host:port."; the pairing link, tokens, and keys are never logged.
  */
 let phoneBridge: PhoneBridge | null = null;
-if (bridgeWanted(process.env)) {
-	const host = phoneHost(process.env, networkInterfaces());
-	if (!host.ok) console.warn(`The phone bridge is off: ${host.reason}`);
-	else {
-		try {
-			phoneBridge = startPhoneBridge({
-				host: host.host,
-				pageFolder: join(import.meta.dir, "..", "views", "phone"),
-				handlers: { listRepositories: () => listMarkedRepositories(), listTerminals: async () => terminals.list() },
-				log: text => console.log(text),
-			});
-		} catch (error) {
-			console.warn(`The phone bridge is off: ${messageOf(error)}`);
-		}
-	}
+/** Why the bridge is off although phones may connect, for the status. */
+let phoneProblem: string | null = null;
+
+function phonesNow(): PairedPhone[] {
+	const live = phoneBridge?.connectedIds() ?? new Set<string>();
+	return phonePairing.list().map(phone => ({ ...phone, connected: live.has(phone.id) }));
 }
+
+const tellPhones = () => tell("the paired phones", () => rpc.send.phonesChanged({ phones: phonesNow() }));
+
+const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem);
+
+function stopPhoneBridgeNow(): void {
+	phoneBridge?.stop();
+	phoneBridge = null;
+}
+
+function startPhoneBridgeNow(): void {
+	phoneProblem = null;
+	if (phoneBridge !== null || phonePairing.problem() !== null) return;
+	const started = startedBridge(phoneHost(process.env, networkInterfaces()), host => startPhoneBridge({
+		host,
+		pageFolder: join(import.meta.dir, "..", "views", "phone"),
+		handlers: { listRepositories: () => listMarkedRepositories(), listTerminals: async () => terminals.list() },
+		log: text => console.log(text),
+		pairing: phonePairing,
+		onChange: tellPhones,
+	}), text => console.warn(text));
+	if ("bridge" in started) phoneBridge = started.bridge;
+	else phoneProblem = started.problem;
+}
+
+function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
+	if (phonePairing.problem() !== null) return phoneStatus();
+	phonePairing.setEnabled(enabled);
+	if (enabled) startPhoneBridgeNow();
+	else {
+		stopPhoneBridgeNow();
+		phoneProblem = null;
+		tellPhones();
+	}
+	return phoneStatus();
+}
+
+if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
+else if (phonePairing.enabled()) startPhoneBridgeNow();
 
 /** The usable area of each display, the primary one first. Empty when the displays cannot be read. */
 function displayAreas(): WindowFrame[] {

@@ -109,6 +109,12 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		checkForAppUpdate: async () => ({ kind: "idle" }),
 		onAppUpdateChanged: () => () => {},
 		installAppUpdate: async () => ({ outcome: "failed", message: "Not acted out here." }),
+		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null }),
+		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null }),
+		newPhoneOffer: async () => { throw new Error("Not acted out here."); },
+		listPhones: async () => [],
+		revokePhone: async () => [],
+		onPhonesChanged: () => () => {},
 		chooseSoundFile: async () => ({ outcome: "cancelled" }),
 		playSound: async () => ({ outcome: "played" }),
 		// Timber's settings as the mock acts them out. Their own tests are in timber-settings.test.tsx.

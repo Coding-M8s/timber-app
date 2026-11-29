@@ -7,7 +7,7 @@ export function ConnectionStatus({ connected }: { connected: boolean }) {
 	return (
 		<span className="status" data-connection={connected ? "connected" : "not-connected"}>
 			<span className={connected ? "dot on" : "dot"} aria-hidden="true" />
-			{connected ? "Connected" : "Not connected"}
+			{connected ? "Encrypted" : "Not connected"}
 		</span>
 	);
 }

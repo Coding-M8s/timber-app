@@ -1,0 +1,281 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { chmodSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
+import { dirname, join } from "node:path";
+import nacl from "tweetnacl";
+import { fingerprint } from "../shared/phone/fingerprint";
+import type { OfferData } from "../shared/phone/offer";
+import { readJson } from "../shared/phone/protocol";
+import { b64, b64url, fromB64 } from "../shared/phone/secure-channel";
+import type { PairedPhone } from "../shared/phone/settings";
+
+/**
+ * What the desktop keeps about its phones (see docs/phone.md): phone.json
+ * beside the settings file, with this desktop's long-term key pair, whether
+ * phones may connect, the paired phones, and the removed ones. It imports
+ * nothing of Electrobun. The file is made for this user only. A device token
+ * is kept as its SHA-256 hash, never as is. The one pairing offer lives in
+ * memory only, so a restart voids it.
+ */
+
+export const PHONE_FILE = "phone.json";
+
+/** How long a pairing offer works. */
+export const OFFER_LIFE_MS = 10 * 60 * 1000;
+
+export function phoneFilePath(settingsFile: string): string {
+	return join(dirname(settingsFile), PHONE_FILE);
+}
+
+interface StoredDevice {
+	id: string;
+	name: string;
+	/** Base64 public key. */
+	phoneKey: string;
+	/** Hex SHA-256 of the device token. */
+	tokenHash: string;
+	pairedAt: number;
+	lastSeen: number | null;
+}
+
+interface StoredRevoked {
+	id: string;
+	phoneKey: string;
+}
+
+interface StoredFile {
+	v: 1;
+	enabled: boolean;
+	secretKey: string | null;
+	devices: StoredDevice[];
+	revoked: StoredRevoked[];
+}
+
+/** A paired phone as the bridge reads it. */
+export interface PhoneDevice {
+	id: string;
+	name: string;
+	phoneKey: Uint8Array;
+	pairedAt: number;
+	lastSeen: number | null;
+}
+
+/** The pairing offer in memory. */
+export interface PendingOffer extends OfferData {
+	expiresAt: number;
+}
+
+export interface PhonePairing {
+	/** Why phone.json cannot be used, or null. While it is set, nothing is written and the bridge stays off. */
+	problem(): string | null;
+	enabled(): boolean;
+	setEnabled(enabled: boolean): void;
+	publicKey(): Uint8Array;
+	secretKey(): Uint8Array;
+	fingerprint(): string;
+	/** Make an offer, voiding the one before. */
+	newOffer(): PendingOffer;
+	/** The offer for this device id when it is not used, not voided, and not expired. */
+	offerFor(deviceId: string): PendingOffer | null;
+	device(id: string): PhoneDevice | null;
+	/** A removed phone: its id and key. */
+	revokedDevice(id: string): { id: string; phoneKey: Uint8Array } | null;
+	/** Whether the token is the one this device paired with. */
+	tokenMatches(id: string, token: string): boolean;
+	/** Whether the token is the offer's. */
+	offerTokenMatches(offer: PendingOffer, token: string): boolean;
+	/** Use the offer: the phone becomes a device, and the offer is gone. Null when it is used, voided, or expired. */
+	acceptOffer(deviceId: string, phoneKey: Uint8Array, name: string, token: string): PhoneDevice | null;
+	touch(id: string): void;
+	/** Remove a device and remember its key, so its next hello is told it was removed. False when there is no such device. */
+	revoke(id: string): boolean;
+	list(): Omit<PairedPhone, "connected">[];
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest();
+
+function same(one: Uint8Array, other: Uint8Array): boolean {
+	return one.length === other.length && timingSafeEqual(one, other);
+}
+
+function isKey(text: unknown): text is string {
+	return typeof text === "string" && fromB64(text)?.length === nacl.box.publicKeyLength;
+}
+
+const KEY_HASH = /^[0-9a-f]{64}$/;
+
+/** A stored phone, or null when a field is missing or of the wrong kind. */
+function storedDevice(each: unknown): StoredDevice | null {
+	if (typeof each !== "object" || each === null) return null;
+	const { id, name, phoneKey, tokenHash, pairedAt, lastSeen } = each as Record<string, unknown>;
+	if (typeof id !== "string" || typeof name !== "string" || !isKey(phoneKey)) return null;
+	if (typeof tokenHash !== "string" || !KEY_HASH.test(tokenHash) || typeof pairedAt !== "number") return null;
+	if (lastSeen !== null && typeof lastSeen !== "number") return null;
+	return { id, name, phoneKey, tokenHash, pairedAt, lastSeen };
+}
+
+/** A stored revoked phone, or null when a field is missing or of the wrong kind. */
+function storedRevoked(each: unknown): StoredRevoked | null {
+	if (typeof each !== "object" || each === null) return null;
+	const { id, phoneKey } = each as Record<string, unknown>;
+	return typeof id === "string" && isKey(phoneKey) ? { id, phoneKey } : null;
+}
+
+/** Every item read, or null when one cannot be. */
+function readAll<T>(items: unknown[], read: (item: unknown) => T | null): T[] | null {
+	const kept: T[] = [];
+	for (const item of items) {
+		const one = read(item);
+		if (one === null) return null;
+		kept.push(one);
+	}
+	return kept;
+}
+
+/** The file read as data, or the reason it cannot be used. */
+function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; reason: string } {
+	const bad = { ok: false as const, reason: "phone.json is not one this version of Timber can read." };
+	const value = readJson(text);
+	if (value === null) return bad;
+	const { v, enabled, secretKey, devices, revoked } = value;
+	if (v !== 1 || typeof enabled !== "boolean" || !Array.isArray(devices) || !Array.isArray(revoked)) return bad;
+	if (secretKey !== null && !isKey(secretKey)) return bad;
+	const kept = readAll(devices as unknown[], storedDevice);
+	const removed = readAll(revoked as unknown[], storedRevoked);
+	if (kept === null || removed === null) return bad;
+	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed } };
+}
+
+export interface PhonePairingOptions {
+	file: string;
+	now?: () => number;
+	/** Shown on the phone when pairing. The computer's name by default. */
+	desktopName?: string;
+}
+
+export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
+	const { file, now = Date.now } = options;
+	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
+	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [] };
+	let problem: string | null = null;
+	let offer: PendingOffer | null = null;
+
+	function save(): void {
+		if (problem !== null) return;
+		const temporary = `${file}.${b64url(nacl.randomBytes(6))}.tmp`;
+		const descriptor = openSync(temporary, "wx", 0o600);
+		try {
+			writeSync(descriptor, `${JSON.stringify(data, null, "\t")}\n`);
+		} catch (error) {
+			closeSync(descriptor);
+			rmSync(temporary, { force: true });
+			throw error;
+		}
+		closeSync(descriptor);
+		renameSync(temporary, file);
+	}
+
+	if (existsSync(file)) {
+		try {
+			if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+			const read = parseFile(readFileSync(file, "utf8"));
+			if (read.ok) data = read.file;
+			else problem = read.reason;
+		} catch (error) {
+			problem = `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+		}
+	}
+
+	function keys(): nacl.BoxKeyPair {
+		if (data.secretKey === null) {
+			const made = nacl.box.keyPair();
+			data.secretKey = b64(made.secretKey);
+			save();
+			return made;
+		}
+		return nacl.box.keyPair.fromSecretKey(fromB64(data.secretKey)!);
+	}
+
+	const toDevice = (stored: StoredDevice): PhoneDevice => ({
+		id: stored.id, name: stored.name, phoneKey: fromB64(stored.phoneKey)!, pairedAt: stored.pairedAt, lastSeen: stored.lastSeen,
+	});
+
+	function usableOffer(deviceId: string): PendingOffer | null {
+		if (offer === null || offer.deviceId !== deviceId) return null;
+		if (now() >= offer.expiresAt) {
+			offer = null;
+			return null;
+		}
+		return offer;
+	}
+
+	return {
+		problem: () => problem,
+		enabled: () => data.enabled,
+		setEnabled(enabled) {
+			if (data.enabled === enabled) return;
+			data.enabled = enabled;
+			save();
+		},
+		publicKey: () => keys().publicKey,
+		secretKey: () => keys().secretKey,
+		fingerprint: () => fingerprint(keys().publicKey),
+		newOffer() {
+			offer = {
+				publicKey: keys().publicKey,
+				deviceId: b64url(nacl.randomBytes(12)),
+				token: b64url(nacl.randomBytes(32)),
+				desktopName,
+				expiresAt: now() + OFFER_LIFE_MS,
+			};
+			return offer;
+		},
+		offerFor: usableOffer,
+		device(id) {
+			const stored = data.devices.find(each => each.id === id);
+			return stored ? toDevice(stored) : null;
+		},
+		revokedDevice(id) {
+			const stored = data.revoked.find(each => each.id === id);
+			return stored ? { id: stored.id, phoneKey: fromB64(stored.phoneKey)! } : null;
+		},
+		tokenMatches(id, token) {
+			const stored = data.devices.find(each => each.id === id);
+			return stored !== undefined && same(Buffer.from(stored.tokenHash, "hex"), sha256(token));
+		},
+		offerTokenMatches: (pending, token) => same(sha256(pending.token), sha256(token)),
+		acceptOffer(deviceId, phoneKey, name, token) {
+			const pending = usableOffer(deviceId);
+			if (pending === null || !same(sha256(pending.token), sha256(token))) return null;
+			const stored: StoredDevice = { id: deviceId, name, phoneKey: b64(phoneKey), tokenHash: sha256(token).toString("hex"), pairedAt: now(), lastSeen: now() };
+			const { devices, revoked } = data;
+			data.devices = [...devices.filter(each => each.id !== deviceId), stored];
+			data.revoked = revoked.filter(each => each.id !== deviceId);
+			// The offer is spent only once the device is saved, so a failed write leaves the code to try again.
+			try {
+				save();
+			} catch (error) {
+				data.devices = devices;
+				data.revoked = revoked;
+				throw error;
+			}
+			offer = null;
+			return toDevice(stored);
+		},
+		touch(id) {
+			const stored = data.devices.find(each => each.id === id);
+			if (!stored) return;
+			stored.lastSeen = now();
+			save();
+		},
+		revoke(id) {
+			const stored = data.devices.find(each => each.id === id);
+			if (!stored) return false;
+			data.devices = data.devices.filter(each => each !== stored);
+			data.revoked = [...data.revoked, { id: stored.id, phoneKey: stored.phoneKey }];
+			save();
+			return true;
+		},
+		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen })),
+	};
+}

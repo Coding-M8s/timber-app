@@ -1,131 +1,262 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
-import type { Repository } from "../src/shared/model";
-import type { TerminalSession } from "../src/shared/terminal";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { ServerWebSocket } from "bun";
+import nacl from "tweetnacl";
 import { type Connection, createSocketEngine } from "../src/phone/socket-engine";
+import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
+import {
+	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
+} from "../src/shared/phone/secure-channel";
 
 /*
- * The page's Engine over the WebSocket, against the real bridge on 127.0.0.1. Bun's WebSocket stands in for the
- * phone browser's. Bun's crypto cannot be taken away, so the phone page's browser test (tests/phone-page-browser.test.ts)
- * proves the page works without crypto.subtle and crypto.randomUUID.
+ * The page's Engine over the WebSocket, against a small server in this file that plays the desktop with the shared
+ * secure-channel functions. Bun's WebSocket stands in for the phone browser's. The real bridge is tested against the
+ * page's Engine in tests/phone-bridge.test.ts.
  */
 
-let pageFolder: string;
+type Outcome = "pair" | "refused" | "refused-revoked" | "stale" | "bare-4401" | "silent";
 
-beforeAll(() => {
-	pageFolder = mkdtempSync(join(tmpdir(), "timber-app-phone-engine-"));
-	writeFileSync(join(pageFolder, "index.html"), "<!doctype html>");
-	writeFileSync(join(pageFolder, "phone-build.json"), JSON.stringify({ build: "b1" }));
-});
-
-afterAll(() => {
-	rmSync(pageFolder, { recursive: true, force: true });
-});
-
-const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }] as unknown as Repository[];
-const sessions = [{ id: "s1", name: "Terminal 1" }] as unknown as TerminalSession[];
-const handlers: PhoneHandlers = { listRepositories: async () => repositories, listTerminals: async () => sessions };
-
-const bridges: PhoneBridge[] = [];
-afterEach(() => {
-	for (const bridge of bridges.splice(0)) bridge.stop();
-});
-
-function start(options: Partial<Parameters<typeof startPhoneBridge>[0]> = {}) {
-	const bridge = startPhoneBridge({ host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {}, ...options });
-	bridges.push(bridge);
-	const url = new URL(bridge.url);
-	return { bridge, origin: url.origin, token: url.hash.slice(1) };
+interface Fake {
+	origin: string;
+	/** What the desktop saw in the hello it opened. */
+	hellos: HelloInner[];
+	sockets: ServerWebSocket<State>[];
+	stop(): void;
 }
 
-describe("the page's Engine over the socket", () => {
-	test("says hello, then answers what the desktop's handlers answer", async () => {
-		const { origin, token } = start();
-		const engine = createSocketEngine({ origin, token, build: "b1" });
+interface State {
+	channel: Channel | null;
+}
+
+const servers: Fake[] = [];
+afterEach(() => {
+	for (const server of servers.splice(0)) server.stop();
+});
+
+const desktop = nacl.box.keyPair();
+const phone = nacl.box.keyPair();
+const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
+const sessions = [{ id: "s1", name: "Terminal 1" }];
+
+/** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`. */
+function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fake {
+	const hellos: HelloInner[] = [];
+	const sockets: ServerWebSocket<State>[] = [];
+	const bun = Bun.serve<State>({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: (request, server) => server.upgrade(request, { data: { channel: null } }) ? undefined : new Response("no", { status: 400 }),
+		websocket: {
+			open(socket) {
+				sockets.push(socket);
+			},
+			message(socket, raw) {
+				const text = String(raw);
+				const state = socket.data;
+				if (state.channel === null) {
+					if (outcome === "silent") return;
+					const frame = readHelloFrame(text);
+					const inner = frame === null ? null : openHello(frame, desktop.secretKey);
+					if (frame === null || inner === null) {
+						socket.close(PHONE_CLOSE.stale);
+						return;
+					}
+					hellos.push(inner);
+					if (outcome === "bare-4401") {
+						socket.close(PHONE_CLOSE.refused);
+						return;
+					}
+					if (outcome === "refused" || outcome === "refused-revoked") {
+						socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, revoked: outcome === "refused-revoked" }));
+						socket.close(PHONE_CLOSE.refused);
+						return;
+					}
+					const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, build: "b1", stale: outcome === "stale" });
+					socket.send(welcome.frame);
+					if (outcome === "stale") {
+						socket.close(PHONE_CLOSE.stale);
+						return;
+					}
+					state.channel = createChannel(welcome.session, inner.session, "desktop");
+					return;
+				}
+				const payload = state.channel.open(text);
+				if (payload === null) {
+					socket.close(PHONE_CLOSE.badMessage);
+					return;
+				}
+				if (typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready") {
+					socket.send(state.channel.seal({ t: "ready" }));
+					return;
+				}
+				const request = parseRequest(JSON.stringify(payload));
+				if (request === null) {
+					socket.close(PHONE_CLOSE.badMessage);
+					return;
+				}
+				const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : null;
+				socket.send(state.channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result }));
+			},
+		},
+	});
+	const fake: Fake = { origin: `http://127.0.0.1:${bun.port}`, hellos, sockets, stop: () => bun.stop(true) };
+	servers.push(fake);
+	return fake;
+}
+
+const engineFor = (origin: string, extra: Partial<Parameters<typeof createSocketEngine>[0]> = {}) =>
+	createSocketEngine({ origin, desktopKey: desktop.publicKey, phoneKeys: phone, deviceId: "dev1", token: "tok1", name: "iPhone", build: "b1", timeoutMs: 500, ...extra });
+
+async function until(check: () => boolean): Promise<void> {
+	for (let round = 0; round < 200 && !check(); round += 1) await Bun.sleep(10);
+}
+
+describe("the page's Engine over the secure socket", () => {
+	test("pairs, says who it is inside the hello, and answers what the desktop's handlers answer", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
 		const seen: Connection["state"][] = [];
 		engine.onChange(connection => seen.push(connection.state));
 		expect(await engine.connect()).toEqual({ state: "connected" });
-		expect(await engine.listRepositories()).toEqual(repositories);
-		expect(await engine.listTerminals()).toEqual(sessions);
+		expect(await engine.listRepositories()).toEqual(repositories as never);
+		expect(await engine.listTerminals()).toEqual(sessions as never);
 		expect(seen).toEqual(["connecting", "connected"]);
+		expect(fake.hellos).toHaveLength(1);
+		expect(fake.hellos[0]).toMatchObject({ token: "tok1", name: "iPhone", build: "b1" });
 		engine.close();
 	});
 
-	test("a refused token says so", async () => {
-		const { origin } = start();
-		const engine = createSocketEngine({ origin, token: "A".repeat(43), build: "b1" });
-		expect(await engine.connect()).toEqual({ state: "refused", message: "Timber refused this pairing code." });
-		expect(engine.connection().state).toBe("refused");
-	});
-
 	test("a page of another build hears the desktop's build", async () => {
-		const { origin, token } = start({ build: "b2" });
-		const engine = createSocketEngine({ origin, token, build: "b1" });
-		expect(await engine.connect()).toEqual({ state: "stale", build: "b2" });
+		const fake = fakeDesktop("stale");
+		expect(await engineFor(fake.origin).connect()).toEqual({ state: "stale", build: "b1" });
 	});
 
-	test("a desktop that is not there is unreachable", async () => {
-		const { origin, bridge } = start();
-		bridge.stop();
-		const engine = createSocketEngine({ origin, token: "A".repeat(43), build: "b1" });
+	test("an authenticated refusal of a used or old code is refused, not revoked", async () => {
+		const fake = fakeDesktop("refused");
+		const engine = engineFor(fake.origin);
+		expect(await engine.connect()).toEqual({ state: "refused", revoked: false });
+		expect(engine.connection()).toEqual({ state: "refused", revoked: false });
+	});
+
+	test("an authenticated refusal of a removed phone says revoked", async () => {
+		const fake = fakeDesktop("refused-revoked");
+		expect(await engineFor(fake.origin).connect()).toEqual({ state: "refused", revoked: true });
+	});
+
+	test("a bare 4401 close never counts as refused", async () => {
+		const fake = fakeDesktop("bare-4401");
+		const engine = engineFor(fake.origin);
 		expect(await engine.connect()).toEqual({ state: "unreachable" });
 	});
 
-	test("a lost desktop fails what was asked, and the engine connects again", async () => {
-		let release = () => {};
-		const held = new Promise<void>(resolve => release = resolve);
-		const first = start({ handlers: { ...handlers, listTerminals: async () => { await held; return sessions; } } });
-		const engine = createSocketEngine({ origin: first.origin, token: first.token, build: "b1" });
-		await engine.connect();
-		const asked = engine.listTerminals();
-		first.bridge.stop();
-		expect(asked).rejects.toThrow("Not connected to Timber.");
-		await Bun.sleep(20);
-		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+	test("an answer signed by another key than the pinned one is not connected", async () => {
+		const fake = fakeDesktop("pair", nacl.box.keyPair());
+		const engine = engineFor(fake.origin);
+		expect(await engine.connect()).toEqual({ state: "unreachable" });
 		expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
-		release();
 	});
 
-	test("a phone let go for another one knows why", async () => {
-		const { origin, token } = start();
-		const one = createSocketEngine({ origin, token, build: "b1" });
-		await one.connect();
-		const other = createSocketEngine({ origin, token, build: "b1" });
-		await other.connect();
-		for (let round = 0; round < 100 && one.connection().state === "connected"; round += 1) await Bun.sleep(10);
-		expect(one.connection()).toEqual({ state: "lost", replaced: true });
-		other.close();
+	test("a refusal signed by another key is not a refusal", async () => {
+		const fake = fakeDesktop("refused", nacl.box.keyPair());
+		expect(await engineFor(fake.origin).connect()).toEqual({ state: "unreachable" });
 	});
 
-	test("a desktop that never answers hello is unreachable, the socket is closed, and nothing is said about the token", async () => {
-		let closed = false;
-		const silent = Bun.serve({
+	test("an old page's close with no answer is stale", async () => {
+		const old = Bun.serve({
 			hostname: "127.0.0.1",
 			port: 0,
 			fetch: (request, server) => server.upgrade(request) ? undefined : new Response("no", { status: 400 }),
-			websocket: { message() {}, close() { closed = true; } },
+			websocket: { message(socket) { socket.close(PHONE_CLOSE.stale); } },
 		});
 		try {
-			const engine = createSocketEngine({ origin: `http://127.0.0.1:${silent.port}`, token: "A".repeat(43), build: "b1", timeoutMs: 100 });
-			expect(await engine.connect()).toEqual({ state: "unreachable" });
-			for (let round = 0; round < 100 && !closed; round += 1) await Bun.sleep(10);
-			expect(closed).toBe(true);
+			expect(await engineFor(`http://127.0.0.1:${old.port}`).connect()).toEqual({ state: "stale", build: "" });
 		} finally {
-			silent.stop(true);
+			old.stop(true);
 		}
 	});
 
-	test("a desktop busy with other sockets says so", async () => {
-		const { origin } = start();
-		const waiting = await Promise.all([1, 2, 3, 4].map(() => new Promise<WebSocket>(opened => {
-			const socket = new WebSocket(`${origin.replace("http", "ws")}/ws`);
-			socket.addEventListener("open", () => opened(socket), { once: true });
-		})));
-		const engine = createSocketEngine({ origin, token: "A".repeat(43), build: "b1" });
-		expect(await engine.connect()).toEqual({ state: "busy" });
-		for (const socket of waiting) socket.close();
+	test("an encrypted revoked frame mid-session is revoked, and fails what was asked", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		const seen: Connection["state"][] = [];
+		engine.onChange(connection => seen.push(connection.state));
+		const socket = fake.sockets[0]!;
+		socket.send(socket.data.channel!.seal({ t: "revoked" }));
+		socket.close(PHONE_CLOSE.revoked);
+		await until(() => engine.connection().state === "revoked");
+		await Bun.sleep(30);
+		expect(engine.connection()).toEqual({ state: "revoked" });
+		expect(seen).toEqual(["revoked"]);
+		expect(engine.listRepositories()).rejects.toThrow("Not connected to Timber.");
+	});
+
+	test("a close with no revoked frame is lost, not revoked", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		fake.sockets[0]!.close(PHONE_CLOSE.revoked);
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+	});
+
+	test("a phone let go for another one knows why", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		fake.sockets[0]!.close(PHONE_CLOSE.replaced);
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: true });
+	});
+
+	test("a frame that does not open closes the socket and loses the connection", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		fake.sockets[0]!.send(JSON.stringify({ n: 1, b: "AAAA" }));
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(engine.listTerminals()).rejects.toThrow("Not connected to Timber.");
+	});
+
+	test("a lost desktop fails what was asked, and the engine connects again", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		const asked = engine.listTerminals();
+		fake.sockets[0]!.terminate();
+		expect(asked).rejects.toThrow();
+		await until(() => engine.connection().state !== "connected");
+		expect(engine.connection()).toEqual({ state: "lost", replaced: false });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		engine.close();
+	});
+
+	test("a desktop that is not there is unreachable", async () => {
+		const fake = fakeDesktop("pair");
+		fake.stop();
+		expect(await engineFor(fake.origin).connect()).toEqual({ state: "unreachable" });
+	});
+
+	test("a desktop that never answers hello is unreachable and the socket is closed", async () => {
+		const fake = fakeDesktop("silent");
+		const engine = engineFor(fake.origin, { timeoutMs: 100 });
+		expect(await engine.connect()).toEqual({ state: "unreachable" });
+		await until(() => fake.sockets.length > 0 && fake.sockets[0]!.readyState === 3);
+		expect(fake.sockets[0]!.readyState).toBe(3);
+	});
+
+	test("a close with 4429 is busy", async () => {
+		const busy = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: (request, server) => server.upgrade(request) ? undefined : new Response("no", { status: 400 }),
+			websocket: { message(socket) { socket.close(PHONE_CLOSE.busy); } },
+		});
+		try {
+			expect(await engineFor(`http://127.0.0.1:${busy.port}`).connect()).toEqual({ state: "busy" });
+		} finally {
+			busy.stop(true);
+		}
 	});
 });

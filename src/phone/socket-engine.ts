@@ -1,11 +1,17 @@
+import type nacl from "tweetnacl";
 import type { PhoneEngine, PhoneEngineMethod } from "../shared/phone/methods";
-import { type HelloResult, PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
+import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
+import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
 /**
  * The phone page's Engine: the desktop's own handlers, called over the
- * bridge's WebSocket (see docs/phone.md). Screens take a `PhoneEngine` and
- * never see the socket. Request ids are a counter, so nothing here needs
- * crypto.randomUUID or crypto.subtle, which a phone's plain http page lacks.
+ * bridge's WebSocket inside the encrypted channel (see docs/phone.md).
+ * Screens take a `PhoneEngine` and never see the socket. Request ids are a
+ * counter, so nothing here needs crypto.randomUUID or crypto.subtle, which a
+ * phone's plain http page lacks.
+ *
+ * Only an answer the pinned desktop key opens, or an encrypted frame, tells
+ * the phone it was refused or removed. A bare close never does.
  */
 
 export type Connection =
@@ -13,17 +19,19 @@ export type Connection =
 	| { state: "connected" }
 	/** The desktop is of another build: the page reloads to get its page. */
 	| { state: "stale"; build: string }
-	/** The desktop refused the token. */
-	| { state: "refused"; message: string }
-	/** The socket never opened, or the desktop did not answer hello in time. */
+	/** The desktop's own answer refused this phone; `revoked` when it was removed, else the code was used or is old. */
+	| { state: "refused"; revoked: boolean }
+	/** The desktop said in an encrypted frame that this phone was removed. */
+	| { state: "revoked" }
+	/** The socket never opened, the desktop did not answer in time, or what it said did not open. */
 	| { state: "unreachable" }
 	/** The desktop has too many sockets waiting to say hello. */
 	| { state: "busy" }
-	/** The socket closed after hello; `replaced` when another phone paired. */
+	/** The socket closed; `replaced` when the same phone paired again elsewhere. */
 	| { state: "lost"; replaced: boolean };
 
 export interface SocketEngine extends PhoneEngine {
-	/** Open the socket and say hello. Answers how that went; never throws. */
+	/** Open the socket and pair or reconnect. Answers how that went; never throws. */
 	connect(): Promise<Connection>;
 	connection(): Connection;
 	/** Called on every change of the connection. Answers a function that stops it. */
@@ -34,10 +42,18 @@ export interface SocketEngine extends PhoneEngine {
 export interface SocketEngineOptions {
 	/** The desktop's http origin, such as `http://192.168.1.20:7420`. */
 	origin: string;
+	/** The desktop's long-term public key, pinned from the offer. */
+	desktopKey: Uint8Array;
+	/** This phone's long-term keys. */
+	phoneKeys: nacl.BoxKeyPair;
+	deviceId: string;
+	/** The device token (the offer's token while pairing). */
 	token: string;
+	/** What the desktop calls this phone. */
+	name: string;
 	/** The build of this page. */
 	build: string;
-	/** How long a request may wait for its answer. */
+	/** How long a request, or the desktop's answers while connecting, may take. */
 	timeoutMs?: number;
 }
 
@@ -53,10 +69,11 @@ interface Waiting {
 }
 
 export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
-	const { origin, token, build, timeoutMs = 15_000 } = options;
+	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000 } = options;
 	const socketUrl = `${origin.replace(/^http/, "ws")}${PHONE_SOCKET_PATH}`;
 	let connection: Connection = { state: "lost", replaced: false };
 	let socket: WebSocket | null = null;
+	let channel: Channel | null = null;
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
@@ -74,7 +91,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		}
 	}
 
-	function send(on: WebSocket, method: string, params?: unknown): Promise<unknown> {
+	function send(on: WebSocket, sealed: Channel, method: string, params?: unknown): Promise<unknown> {
 		lastId += 1;
 		const id = lastId;
 		return new Promise((done, failed) => {
@@ -83,13 +100,13 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				failed(new TimedOut("Timber did not answer in time."));
 			}, timeoutMs);
 			waiting.set(id, { done, failed, timer });
-			on.send(JSON.stringify({ id, method, params }));
+			on.send(sealed.seal({ id, method, params }));
 		});
 	}
 
 	function call(method: PhoneEngineMethod, params?: unknown): Promise<unknown> {
-		if (connection.state !== "connected" || socket === null) return Promise.reject(new Error(NOT_CONNECTED));
-		return send(socket, method, params);
+		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
+		return send(socket, channel, method, params);
 	}
 
 	function connect(): Promise<Connection> {
@@ -98,18 +115,81 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		change({ state: "connecting" });
 		const opening = new WebSocket(socketUrl);
 		socket = opening;
+		channel = null;
+		const hello = makeHello({ desktopKey, phoneKeys, deviceId, token, name, build });
+		const session: SessionKeys = hello.session;
 		let opened = false;
 		let settled = false;
+		let own: Channel | null = null;
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		return new Promise(resolve => {
 			const settle = (next: Connection) => {
+				clearTimeout(timer);
 				if (socket === opening) change(next);
 				if (!settled) {
 					settled = true;
 					resolve(next);
 				}
 			};
-			opening.addEventListener("message", event => {
-				const message = parseServerMessage(String(event.data));
+			// The desktop must answer hello, and then the ready frame, in time.
+			const awaitDesktop = () => {
+				clearTimeout(timer);
+				timer = setTimeout(() => {
+					if (settled) return;
+					settle({ state: "unreachable" });
+					opening.close();
+				}, timeoutMs);
+			};
+			const giveUp = () => {
+				if (!settled) settle({ state: "unreachable" });
+				else if (socket === opening && connection.state === "connected") {
+					socket = null;
+					channel = null;
+					failAll();
+					change({ state: "lost", replaced: false });
+				}
+				opening.close();
+			};
+			// The first answer: only what the pinned desktop key opens counts.
+			const onWelcome = (text: string) => {
+				if (settled) return;
+				const read = openWelcome(text, desktopKey, phoneKeys.secretKey, session);
+				if (read === null) return giveUp();
+				if (read.t === "refused") {
+					settle({ state: "refused", revoked: read.revoked });
+					return opening.close();
+				}
+				if (read.stale) {
+					settle({ state: "stale", build: read.build });
+					return opening.close();
+				}
+				own = createChannel(session, read.session, "phone");
+				channel = own;
+				opening.send(own.seal({ t: "ready" }));
+				awaitDesktop();
+			};
+			/** What an encrypted control frame says about this phone and the desktop. */
+			const onControl = (kind: unknown) => {
+				switch (kind) {
+					case "ready":
+						if (!settled) settle({ state: "connected" });
+						break;
+					case "revoked":
+						settle({ state: "revoked" });
+						socket = null;
+						channel = null;
+						failAll();
+						opening.close();
+						break;
+					case "refused":
+						settle({ state: "refused", revoked: false });
+						opening.close();
+						break;
+				}
+			};
+			/** The desktop's answer to a request. */
+			const onAnswer = (payload: unknown) => {
+				const message = parseServerMessage(JSON.stringify(payload));
 				if (message === null || !("id" in message)) return;
 				const entry = waiting.get(message.id);
 				if (!entry) return;
@@ -117,36 +197,39 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 				clearTimeout(entry.timer);
 				if ("error" in message) entry.failed(new Error(message.error));
 				else entry.done(message.result);
+			};
+			const onFrame = (current: Channel, text: string) => {
+				const payload = current.open(text);
+				if (payload === null) return giveUp();
+				if (typeof payload === "object" && payload !== null && "t" in payload) return onControl(payload.t);
+				onAnswer(payload);
+			};
+			opening.addEventListener("message", event => {
+				if (socket !== opening) return;
+				const text = String(event.data);
+				if (own === null) onWelcome(text);
+				else onFrame(own, text);
 			});
 			opening.addEventListener("open", () => {
 				opened = true;
-				send(opening, "hello", { token, build }).then(
-					result => {
-						const hello = result as HelloResult;
-						settle(hello.stale ? { state: "stale", build: hello.build } : { state: "connected" });
-					},
-					(error: Error) => {
-						// Only an answer from the desktop refuses the token. No answer in time is a desktop not there.
-						if (!(error instanceof TimedOut)) return settle({ state: "refused", message: error.message });
-						settle({ state: "unreachable" });
-						opening.close();
-					},
-				);
+				opening.send(hello.frame);
+				awaitDesktop();
 			});
 			opening.addEventListener("close", event => {
 				if (socket === opening) {
 					socket = null;
+					channel = null;
 					failAll();
 				}
-				if (!opened) return settle({ state: "unreachable" });
-				if (event.code === PHONE_CLOSE.busy) return settle({ state: "busy" });
-				if (event.code === PHONE_CLOSE.stale || event.code === PHONE_CLOSE.refused) {
-					// The answer to hello said why, and came first.
-					if (!settled) settle(event.code === PHONE_CLOSE.refused ? { state: "refused", message: "Timber refused this pairing code." } : { state: "stale", build: "" });
-					return;
+				const replaced = event.code === PHONE_CLOSE.replaced;
+				if (!settled) {
+					if (!opened) return settle({ state: "unreachable" });
+					if (event.code === PHONE_CLOSE.busy) return settle({ state: "busy" });
+					// Before any answer, a stale close is an old page that does not speak this protocol.
+					if (event.code === PHONE_CLOSE.stale) return settle({ state: "stale", build: "" });
+					return settle(replaced ? { state: "lost", replaced: true } : { state: "unreachable" });
 				}
-				if (!settled) return settle({ state: "unreachable" });
-				if (socket === null && connection.state === "connected") change({ state: "lost", replaced: event.code === PHONE_CLOSE.replaced });
+				if (connection.state === "connected" && socket === null) change({ state: "lost", replaced });
 			});
 		});
 	}
@@ -161,6 +244,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		close() {
 			const open = socket;
 			socket = null;
+			channel = null;
 			open?.close();
 			failAll();
 		},

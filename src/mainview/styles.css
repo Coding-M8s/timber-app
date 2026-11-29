@@ -9113,3 +9113,144 @@ pre:focus-visible {
 .port-address-problem {
 	color: var(--error);
 }
+
+/* Settings, Phone */
+.phone-switch,
+.phone-pair,
+.phone-paired {
+	margin-top: 18px;
+}
+
+.phone-switch-label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 13px;
+}
+
+.phone-checkbox {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	accent-color: var(--ahead);
+}
+
+.phone-address {
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.phone-problem {
+	margin: 8px 0 0;
+}
+
+.phone-pair {
+	display: flex;
+	gap: 24px;
+	align-items: flex-start;
+}
+
+.phone-qr-tile {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 168px;
+	height: 168px;
+	border-radius: 10px;
+}
+
+.phone-pair-text {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.phone-subtitle {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.phone-copy {
+	margin-block: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.phone-key {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.phone-fingerprint {
+	font-size: 12px;
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+
+.phone-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.phone-button,
+.phone-revoke {
+	padding: 0 12px;
+	border-radius: 6px;
+	font-size: 13px;
+	white-space: nowrap;
+}
+
+.phone-button {
+	height: 30px;
+	border: 1px solid var(--line);
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.phone-button:disabled {
+	opacity: 0.5;
+}
+
+.phone-revoke {
+	height: 28px;
+	border: 1px solid var(--error);
+	background: transparent;
+	color: var(--error);
+}
+
+.phone-paired {
+	padding-top: 18px;
+	border-top: 1px solid var(--line);
+}
+
+.phone-list {
+	margin: 4px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.phone-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--line);
+	font-size: 13px;
+}
+
+.phone-row-state {
+	color: var(--text-3);
+}
+
+@media (max-width: 560px) {
+	.phone-pair {
+		flex-direction: column;
+	}
+}

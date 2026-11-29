@@ -2,8 +2,9 @@
 
 The Phone milestone (issues 449 to 458) lets a phone watch and later drive
 the workspace of a Timber desktop on the same Wi-Fi. This page records the
-decisions for the milestone and what issue 449, the first step, does. How
-the bridge is built is in
+decisions for the milestone, how a phone pairs and what the link protects
+(issue 451, secure pairing), and what issue 449 did before it. How the
+bridge is built is in
 [the architecture's phone bridge section](architecture.md#phone-bridge); the
 screens are in [design](design.md#phone).
 
@@ -27,38 +28,32 @@ screens are in [design](design.md#phone).
   the same React, `package.json`, `bun test`, and `bun run typecheck` as the
   desktop. No native toolchain and no separate project.
 - **Screens take a `PhoneEngine`, never the socket.** `PhoneEngine` is the
-  part of the desktop's `Engine` the allowlist names. Today a WebSocket
-  client answers it; the demo mode of issue 456 can answer it with the mock
-  engine.
-- **A small `platform` interface.** Storing the pairing secret, notifying,
+  part of the desktop's `Engine` the allowlist names. A WebSocket client
+  answers it; the demo mode of issue 456 can answer it with the mock engine.
+- **A small `platform` interface.** Storing the saved desktop, notifying,
   and vibrating go through `src/phone/platform.ts`. The browser fills it now;
   a native shell can fill it later.
-- **One phone at a time.** A new phone that pairs lets the previous one go.
+- **Many phones, one socket per phone.** Each paired phone has its own
+  connection, and different phones connect at once. A second tab of the same
+  phone takes over from the first.
 - **The page reloads itself after a desktop update.** `hello` carries the
   page's build. When the desktop's differs, the desktop says so, and the page
   reloads once to get the new page.
+- **Encryption with keys from the QR code.** The desktop has a long-term key
+  pair. The QR code carries its public key, and the phone pins that key. Each
+  connection then uses new session keys on both sides (see
+  [the protocol](#the-protocol)).
 
 ## Turning it on
 
-Issue 449 has no setting. The bridge runs only when Timber is started with
-`TIMBER_PHONE_BRIDGE=1`, as in `TIMBER_PHONE_BRIDGE=1 bun run start`. With
-the variable unset, nothing listens.
+Phones connect only when Settings, Phone, "Let phones connect" is on. It is
+off by default, takes effect at once, and is saved in `phone.json` (see
+[the keys](#the-keys)). With it off, nothing listens.
 
-When it is on, Timber prints the pairing link and its QR code once, to
-standard output, which is the terminal it was started from. Started from a
-desktop entry or a launcher, that output may land in the system journal
-instead, so start Timber from a terminal when pairing:
-
-```text
-http://<lan-address>:7420/#<token>
-```
-
-Scan it with the phone's own camera app, or paste the link into the page's
-field. The token is 32 random bytes, new each launch. It sits after `#`, so
-the browser never sends it in a request; the page reads it, saves it in the
-phone's local storage, clears it from the address bar, and says it in
-`hello` over the WebSocket. Nothing else writes the token: no log, no file,
-no setting.
+`TIMBER_PHONE_BRIDGE` no longer does anything. `TIMBER_PHONE_HOST` still
+picks the address the bridge binds, such as `TIMBER_PHONE_HOST=192.168.1.20`.
+Nothing about the link or the token is printed or logged. The bridge logs
+only `Phone bridge on at <host>:<port>.`
 
 The bridge binds one address on port 7420, never every address. It takes the
 first IPv4 address of a network interface that is not internal and not
@@ -67,34 +62,200 @@ start, in any case, with `docker`, `br-`, `veth`, `vethernet` (Hyper-V and
 WSL), `virbr`, `vmnet`, `vboxnet`, `podman`, `cni`, `lxc`, `lxd`,
 `tailscale`, `utun`, `tun`, `tap`, `wg`, `zt`, `bridge`, `awdl`, `llw`,
 `anpi`, or `ham` are skipped: containers, virtual machines, VPNs, and the
-system's own links. `TIMBER_PHONE_HOST` picks the address by hand, such as
-`TIMBER_PHONE_HOST=192.168.1.20`; the tests set it to `127.0.0.1`. It is
-taken only when it is exactly one of this computer's addresses, so no
-spelling of every address (`0.0.0.0`, `0`, `0x0`, `::`, `::0`) gets
-through. A
+system's own links. `TIMBER_PHONE_HOST` is taken only when it is exactly one
+of this computer's addresses, so no spelling of every address (`0.0.0.0`,
+`0`, `0x0`, `::`, `::0`) gets through. The tests set it to `127.0.0.1`. A
 firewall on the desktop must allow TCP port 7420 from the LAN, or the phone
 cannot reach it.
 
-## Why issue 449 is read only
+If phones may connect but the bridge cannot run, Settings, Phone says why:
+no LAN address, port 7420 in use, or a `phone.json` that cannot be read.
 
-Until secure pairing (issue 451) lands, the connection is plain http and a
-plain WebSocket:
+## Pairing
 
-- **The token crosses the Wi-Fi in clear.** Someone on the same Wi-Fi who
-  watches the traffic can read it and pair in the phone's place.
-- **The page itself can be swapped.** The page comes over plain http, so
-  someone on the same Wi-Fi could answer in the desktop's place with a page
-  of their own, which would then see the token.
-- **What the phone reads crosses in clear too.** The repository list and the
-  session list go as they are, including each session's command line and
-  paths, until issue 451 encrypts them.
+Settings, Phone shows a QR code while the bridge runs. Scan it with the
+phone's camera, or paste the whole link into the phone's pairing field.
 
-That is why the allowlist holds only `hello`, `listRepositories`, and
-`listTerminals`, and why the bridge refuses to start with any method that
-writes. Nothing a phone can call in this issue changes anything on the
-desktop beyond the housekeeping the window's own list does: forgetting the
-tags and saved worktree order of worktrees that are no longer listed, and
-the force-push marks it shows.
+The link is `http://<host>:<port>/#<payload>`. The payload after `#` is
+base64url JSON, so a browser never sends it in a request. Its fields:
+
+- `v`: 1.
+- `endpoint`: `host:port`. It must match the link's own host, or the phone
+  refuses the code as not one Timber made.
+- `deviceToken`: 32 random bytes, the one-time token.
+- `publicKeyB64`: the desktop's public key, which the phone pins.
+- `deviceId`: 12 random bytes. It names the phone the code is for.
+- `desktopName`: the computer's name, capped at 32 characters. The phone
+  shows it on the Confirm screen.
+
+A code works once and for 10 minutes. A new code voids the previous one, and
+a restart of Timber voids it too. The code lives in memory only, never on
+disk. After a phone pairs, Settings, Phone makes a fresh code for the next
+phone.
+
+The offer link is the one answer from the desktop's Engine that carries a
+token and a key, by design: `newPhoneOffer` returns it so the QR code can be
+drawn. Every other answer carries neither.
+
+On the phone, a scanned or pasted code opens a Confirm screen with the
+desktop's name, address, and key fingerprint. Nothing goes over the network
+until Pair is pressed. Cancel saves nothing. If the code's address is another
+origin, the page opens that origin with the same link and does not probe it,
+since a probe would spend the code.
+
+## The keys
+
+Timber keeps what it needs for pairing in `phone.json`, beside the settings
+file. The file holds:
+
+- the desktop's secret key, made on first need;
+- whether phones may connect (`enabled`);
+- the paired devices: id, name, the phone's public key, a SHA-256 hash of
+  its token (never the token), the time it paired, and when it last
+  connected;
+- the revoked devices: id and public key, but no token.
+
+The file is written through a temporary file that is then renamed over it,
+and it is made for this user only (mode 0600). On load, a file with wider
+modes is set back to 0600 on systems that have modes. On Windows the file gets
+no mode and relies on the permissions of the user profile folder it is in; this
+was not verified on Windows. A file that cannot be
+read, or that this version cannot understand, turns the bridge off with the
+reason shown in Settings, Phone. Timber then never writes over it. Uninstall's
+forget settings deletes `phone.json` as well.
+
+The secret key is the one thing that must stay private. Do not copy
+`phone.json` into a repository, a log, or a ticket.
+
+## The protocol
+
+Every connection starts with a clear `hello` from the phone. The rest of the
+handshake and the session are encrypted with `tweetnacl` (`nacl.box`). The
+code is in `src/shared/phone/secure-channel.ts`.
+
+1. **Hello.** The phone sends its device id, its public key, a nonce, and a
+   box. The box holds the pairing token, the phone's name, its page build,
+   and a new session public key. The box is sealed to the desktop's key, so
+   only the desktop can open it.
+2. **Lookup before the box opens.** The desktop looks up the device id first.
+   A hello that does not parse as this version's hello gets a close with
+   4426, so an old page reloads. For a known id, the phone's key must match
+   the stored key. Otherwise the id must be the device of the unused,
+   unexpired code. An id that is neither still gets its box read, and then
+   the authenticated refusal in step 3.
+3. **Welcome or refusal.** Once the box opens, the desktop checks the token.
+   If it is right, the desktop answers with a box of
+   `{ "t": "welcome", "echo", "session", "build", "stale" }`. The `echo`
+   repeats the phone's session key, so the phone knows the answer is for it.
+   If the token is wrong, or the code was used, voided, or expired, the
+   desktop answers with an authenticated refusal, a box of
+   `{ "t": "refused", "echo", "revoked" }`, and then closes with 4401. A
+   refusal is sealed to the phone's key, so only the phone can read it.
+   A hello whose box does not open, or that does not parse, gets a bare
+   close instead.
+4. **Build.** When the page's build differs from the desktop's, the welcome
+   says `stale`, and the socket closes with 4426. The code is not used up,
+   and the page reloads.
+5. **Session.** Both sides make the shared key from their own session key and
+   the other side's. Each frame is `{ "n", "b" }`, where `n` is a counter and
+   `b` is the box. The nonce is 24 bytes: one byte for the direction (1 from
+   the phone, 2 from the desktop), zeros, and the counter in the last 8
+   bytes. Each side's counter starts at 0 and must go up by exactly one. A
+   frame out of order, or one that does not open, closes the socket with
+   4400.
+6. **Ready.** The phone's first session frame is `{ "t": "ready" }`. Only
+   when the desktop opens that frame is the phone paired: the code is used,
+   the device is saved, and the phone counts as connected. If the code was
+   used or voided while the phone waited, the desktop sends an encrypted
+   `refused` and closes with 4401. Otherwise the desktop answers with an
+   encrypted `ready`, and the phone's connection is open.
+7. **Requests.** From then on, the frames carry the same request, answer, and
+   event shapes as before (`src/shared/phone/protocol.ts`).
+8. **Revoked.** When a connected phone is revoked, the desktop sends an
+   encrypted `revoked` frame and closes with 4403.
+
+Limits stay as they were. A hello must come within 5 seconds, at most four
+sockets may wait for hello, and a message over 64 KiB closes the socket.
+
+Only what the pinned desktop key opens tells the phone it was refused or
+removed. A bare close never makes the phone forget its saved desktop.
+
+## The fingerprint
+
+The Confirm screen and Settings, Phone both show the desktop's key as a short
+fingerprint, `XXXX · XXXX · XXXX`. It is the first 60 bits of `nacl.hash` of
+the public key, written in Crockford base32, so it has 12 characters to
+compare by eye.
+
+The issue text names SHA-256. The phone page has no SHA-256 without
+`crypto.subtle`, which a plain http page lacks. `nacl.hash` is SHA-512, and
+both the desktop and the page use it through one shared function
+(`src/shared/phone/fingerprint.ts`), so the two always agree.
+
+## Revoke
+
+Settings, Phone, Revoke removes a paired phone. The desktop keeps the
+phone's id and public key in the revoked list, without its token. If the
+phone is connected, it gets an encrypted `revoked` frame and the socket
+closes. A phone that connects later is answered with an authenticated
+refusal that says `revoked`, so the phone shows that it was removed and
+forgets the saved desktop. A removed phone can pair again, but only with a
+new code, and it gets a new device id.
+
+Phone-side Disconnect forgets the saved desktop on the phone only. The
+desktop's row stays in Paired phones until someone presses Revoke.
+
+## Re-pairing
+
+A phone forgets its saved desktop only when the desktop sends an encrypted
+revoked frame or an authenticated refusal that says it was removed, or when
+someone presses Disconnect on the phone. Pairing again then needs a
+new code and one scan. It also happens without anyone choosing it:
+
+- The phone's browser can clear its storage, and Safari can delete a site's
+  storage after seven days without a visit.
+- A home-screen app has its own storage, separate from the browser's.
+- A desktop address that changes is a new origin to the phone, so the phone
+  is paired again from the start.
+
+The desktop's keys and paired devices survive a restart, so a phone that
+still has its saved desktop reconnects after Timber starts again.
+
+## What encryption does not stop
+
+The phone page itself comes over plain http, from the desktop's address. Someone
+on the same Wi-Fi can answer in the desktop's place with a page of their own,
+which would show a Confirm screen and take the code. The fingerprint helps
+here: the phone's Confirm screen shows the key from the QR code, and Settings,
+Phone shows the desktop's key while the bridge runs, so the two should be
+compared. HTTPS through a
+private network is a later issue.
+
+Traffic size and timing still show on the Wi-Fi. Someone watching can see that
+a phone connects and how much it sends, but not what it says.
+
+## What issue 449 did
+
+Issue 449 was the first step. Until this issue, the connection was plain http
+and a plain WebSocket, with one token in the link and no keys:
+
+- The token crossed the Wi-Fi in clear.
+- The page itself could be swapped.
+- The repository list and the session list crossed in clear, including each
+  session's command line and paths.
+
+Issue 451 replaces the token with the keys above, so none of this crosses
+the Wi-Fi in clear any more, except what is in the page itself and the
+traffic metadata named above.
+
+## Phone methods stay read only
+
+Phone methods are still read only until the issue that needs writes (#450).
+The allowlist holds only `hello`, `listRepositories`, and `listTerminals`,
+and the bridge still refuses to start with a handler that writes. Nothing a
+phone can call changes anything on the desktop beyond the housekeeping the
+window's own list does: forgetting the tags and saved worktree order of
+worktrees that are no longer listed, and the force-push marks it shows.
 
 ## What a phone's calls run
 
@@ -112,14 +273,17 @@ Phones close sockets when the screen locks. Every screen then shows "Not
 connected", and the page connects again when it comes back to the front
 (`visibilitychange`). A socket that still looks open then may be dead, so
 the page first asks for the session list and waits 3 seconds: an answer
-rereads the list, and none closes the socket and connects again. A desktop that started again has a new token, so the
-page says the link is no longer valid and goes back to Pair.
+rereads the list, and none closes the socket and connects again.
 
-## Not in issue 449
+If the desktop is asleep, its bridge is off, or the phone is off the Wi-Fi,
+the page says it cannot reach Timber at the desktop's address and keeps the
+saved desktop. If the desktop answers but refuses the phone, the phone
+forgets the desktop, as described under Revoke and Re-pairing.
 
-Watching and typing in terminals (450), secure pairing (451), live updates
-(452), changes and diffs (453), committing (454), new worktrees and actions
-(455), demo mode (456), Timber Light (457), and Done and discard (458).
-Scanning the QR code with a real iPhone and Android phone is for a person
-after merge, and is recorded in [what has been verified](verification.md)
-when it is done.
+## Not yet
+
+Watching and typing in terminals (450), live updates (452), changes and
+diffs (453), committing (454), new worktrees and actions (455), demo mode
+(456), Timber Light (457), and Done and discard (458). Scanning the QR code
+with a real iPhone and Android phone is for a person after merge, and is
+recorded in [what has been verified](verification.md) when it is done.

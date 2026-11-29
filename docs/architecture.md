@@ -25,9 +25,10 @@ src/phone      the phone page, a second Vite build served by the phone bridge
 - **Main process (`src/bun`).** Runs on Bun inside Electrobun. It owns the
   window and everything that touches the machine.
 - **Phone page (`src/phone`).** A small React page for a phone, served by
-  the main process's phone bridge only when `TIMBER_PHONE_BRIDGE=1`. It asks a
-  `PhoneEngine`, a part of the same contract, over a WebSocket (see
-  [phone bridge](#phone-bridge) and [docs/phone.md](phone.md)).
+  the main process's phone bridge while Settings, Phone, "Let phones connect"
+  is on. It asks a `PhoneEngine`, a part of the same contract, over an
+  encrypted WebSocket (see [phone bridge](#phone-bridge) and
+  [docs/phone.md](phone.md)).
 
 `bun run dev:web` runs the interface alone in a browser against the mock
 engine. That loop needs no desktop toolchain and is the default for UI work.
@@ -7502,47 +7503,90 @@ Off for every agent until the person turns it on.
 
 ## Phone bridge
 
-A phone on the same Wi-Fi can see the workspace through a web page the
-desktop serves (issue 449). The decisions, the plain-token caveat, and why it
-only reads are in [docs/phone.md](phone.md).
+A phone on the same Wi-Fi can see and, in later issues, drive the workspace
+through a web page the desktop serves. Issue 449 added the bridge and page,
+and issue 451 added pairing, keys, and an encrypted channel. The decisions
+and what encryption does not cover are in [docs/phone.md](phone.md).
 
+- **Turning it on.** Settings, Phone's "Let phones connect" saves `enabled`
+  in `phone.json` and starts or stops the bridge at once. Timber starts the
+  bridge at launch when it is on. `TIMBER_PHONE_BRIDGE` does nothing now;
+  `TIMBER_PHONE_HOST` still picks the address. The window reads the state
+  through `phoneBridgeStatus` and `setPhoneBridge`.
 - **`src/bun/phone-bridge.ts`.** `startPhoneBridge` starts one `Bun.serve`
   on one address (`phoneHost`: `TIMBER_PHONE_HOST` when it is exactly one
   of this computer's addresses, or the first IPv4 address of an interface
   that is neither internal nor virtual, so never every address) and port
-  7420. It serves the files of the built page, from a
-  map made at start, so nothing outside the page folder is ever served, every
-  response with `X-Content-Type-Options: nosniff`, and `index.html` with
-  `Cache-Control: no-store`. The WebSocket is at `/ws`
-  beside it. It takes its handlers as a table and imports nothing of
-  Electrobun, so the tests run it on a real socket on their own. It prints
-  the link and its QR code (uqr 0.1.3) once through the `log` it is given.
-- **The handshake.** The first message must be `hello` with the token and
-  the page's build, within 5 seconds. Both tokens are hashed with SHA-256 and
-  compared with `timingSafeEqual`, so every comparison takes the same time.
-  A missing or wrong token, or anything else first, gets an error and close
-  code 4401; no hello in time, 4408. A right token from a page of another
-  build gets `{ build, stale: true }` and close code 4426, and the page
-  reloads once. At most four sockets wait for hello; another is closed with 4429, which
-  the page shows as busy. A new phone's hello lets
-  the previous phone go (4409). Messages over 64 KiB close the socket; one
-  that is not a request closes it with 4400.
+  7420. It serves the files of the built page, from a map made at start, so
+  nothing outside the page folder is ever served, every response with
+  `X-Content-Type-Options: nosniff`, and `index.html` with
+  `Cache-Control: no-store`. The WebSocket is at `/ws` beside it. It takes
+  its handlers, and the pairing store, as options, and imports nothing of
+  Electrobun, so the tests run it on a real socket on their own. It logs
+  only `Phone bridge on at host:port.`: never a link, token, or key.
+- **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
+  the settings file and holds the desktop's secret key, whether phones may
+  connect, the paired devices (a SHA-256 hash of each token, never the
+  token, and the phone's public key), and the revoked devices (id and
+  public key). It is written through a temporary file and renamed, with mode
+  0600, and a wider mode is tightened on load. A file that cannot be read
+  turns the bridge off with the reason, and is never overwritten. Uninstall's
+  forget settings deletes it. The one pairing offer is in memory only.
+- **Pairing (`src/shared/phone/offer.ts`).** `newPhoneOffer` makes one offer:
+  a 32-byte token, a 12-byte device id, the desktop's public key, and the
+  computer's name, valid for 10 minutes. A new offer or a restart voids the
+  old one. `offerLink` builds `http://<host>:<port>/#<base64url JSON>` and
+  `readOffer` validates one. The offer link is the only Engine answer that
+  carries a token or key, by design. The QR code is drawn in the window with
+  uqr 0.1.3 (`src/mainview/phone-settings-format.ts`), not in a log.
+- **Secure channel (`src/shared/phone/secure-channel.ts`).** Pure code for
+  both ends, on `tweetnacl` 1.0.3 `nacl.box`. The phone's hello is sealed to
+  the desktop's key from the offer. Welcome and refusal boxes echo the
+  phone's session key. After that, each connection has its own session keys
+  on both sides, and every frame is `{ "n", "b" }` with a 24-byte nonce:
+  one direction byte, then a counter that must be exactly the last one plus
+  one. `src/shared/phone/fingerprint.ts` gives the key's short form: the
+  first 60 bits of `nacl.hash` in Crockford base32, used by both ends.
+- **The handshake.** The first message must be a clear v1 `hello` within 5
+  seconds. A hello that does not parse, such as the issue 449 shape, closes
+  with 4426 so an old page reloads. An unknown device, or a hello whose
+  box does not open, is refused: a bare 4401 when the box does not open,
+  otherwise an encrypted refusal, which may carry `revoked`. A used, voided,
+  or expired code gets the encrypted refusal once its box opens. A build
+  that differs gets `stale: true` and close code 4426, and the code is not
+  used up. The phone's first session frame, `ready`, pairs it: the offer is
+  used, the device is saved, and only then does the socket count as paired.
+  A new socket of the same device closes the old one with 4409. Revoking a
+  connected device sends an encrypted `revoked` frame and closes with 4403.
+  At most four sockets wait for hello; another is closed with 4429. Messages
+  over 64 KiB close the socket, and one that is not a request closes it with
+  4400.
 - **The method table.** `src/shared/phone/methods.ts` lists every method a
   phone may call and whether it writes. The bridge refuses to start with a
   handler that is not on the list or that writes, or with a method of the
-  list that has no handler, and answers any other
-  method with an error, leaving the socket open. Reads asked again while the
-  same read runs share it.
+  list that has no handler, and answers any other method with an error,
+  leaving the socket open. Reads asked again while the same read runs share
+  it.
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.
-- **Wiring.** `src/bun/index.ts` starts the bridge only when
-  `TIMBER_PHONE_BRIDGE=1` (`bridgeWanted`); otherwise nothing listens and
-  nothing of it runs. Its handlers are `listMarkedRepositories`, the one
+  They carry the close codes (`PHONE_CLOSE`) and the port and socket path.
+- **Wiring.** `src/bun/index.ts` starts the bridge only when phone.json says
+  phones may connect. Its handlers are `listMarkedRepositories`, the one
   function the window's `listRepositories` calls too, and `terminals.list()`.
-  It stops in the branch of `guardQuit` where quitting goes ahead. A bridge
-  that cannot start (no LAN address, port taken, page not built) says why
-  and the app runs on.
+  The Engine calls for the phone section are `phoneBridgeStatus`,
+  `setPhoneBridge`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
+  the `phonesChanged` rpc message sent on pair, connect, disconnect, and
+  revoke (`src/shared/engine.ts`, `src/shared/rpc.ts`). The mock engine
+  answers the same calls, with its mock phones in `src/mainview/engine/mock-phone.ts`.
+  The bridge stops in the branch of `guardQuit` where quitting goes ahead. A
+  bridge that cannot start (no LAN address, port taken, page not built, a
+  phone.json that cannot be read) says why in Settings, Phone and the app
+  runs on.
+- **The window's section.** `src/mainview/components/settings/PhoneSection.tsx`
+  is the Settings, Phone section, under Workflow after Shortcuts. Its
+  formatting (last seen times, the QR path) is in
+  `src/mainview/phone-settings-format.ts`, kept pure for tests.
 - **The page (`src/phone`).** Built by `vite.phone.config.ts` (`bun run
   build:phone`) into `dist-phone/`, never `dist/`, which the desktop build
   empties. `bun run build`, `build:canary`, `build:web`, `start`, and `dev`
@@ -7550,12 +7594,16 @@ only reads are in [docs/phone.md](phone.md).
   `views/phone`. Each build has an id, the version and the build time, which
   the bundle carries as `__PHONE_BUILD__` and `phone-build.json` holds beside
   it for the bridge. `src/phone/socket-engine.ts` is the `PhoneEngine` over
-  the WebSocket, with request ids from a counter, since a phone's plain http
-  page has neither `crypto.subtle` nor `crypto.randomUUID`. Only an error
-  answer to hello or close code 4401 counts as a refused token, which the
-  page forgets; no answer in time counts as a desktop not there. A pasted
-  link to another desktop is only checked, then that desktop's own page is
-  opened; nothing is saved under this page's address.
+  the encrypted WebSocket, with request ids from a counter, since a phone's
+  plain http page has neither `crypto.subtle` nor `crypto.randomUUID`.
+  `src/phone/saved-desktop.ts` reads and checks the saved desktop, and
+  `src/phone/platform.ts` keeps it in the phone's local storage. Only what
+  the pinned desktop key opens, an encrypted refused or revoked frame, makes
+  the page forget the saved desktop. A bare close never does, and no answer
+  in time counts as a desktop that is not there. `ConfirmScreen.tsx` shows
+  a scanned code before anything is sent. A pasted link to another desktop
+  is only checked, then that desktop's own page is opened; nothing is saved
+  under this page's address.
 
 ## First-run setup
 

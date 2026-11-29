@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	answersWithin, comeBackStep, findWorktree, forgetReload, keptProblem, pastPairing, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
+	TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
 } from "../src/phone/app-parts";
 import type { Repository } from "../src/shared/model";
 
@@ -16,10 +16,18 @@ const refusing = () => {
 describe("settling a connection", () => {
 	test("names what the page does for each result", () => {
 		expect(settleStep({ state: "connected" }, false)).toBe("connected");
-		expect(settleStep({ state: "refused", message: "no" }, true)).toBe("refused");
 		expect(settleStep({ state: "stale", build: "b" }, true)).toBe("stale");
-		expect(settleStep({ state: "busy" }, true)).toBe("pair");
-		expect(settleStep({ state: "unreachable" }, false)).toBe("problem");
+		expect(settleStep({ state: "busy" }, true)).toBe("failed");
+		expect(settleStep({ state: "unreachable" }, false)).toBe("failed");
+		expect(settleStep({ state: "lost", replaced: true }, false)).toBe("failed");
+	});
+
+	test("forgets the desktop for a refusal or removal, saying which", () => {
+		expect(settleStep({ state: "refused", revoked: true }, true)).toBe("removed");
+		expect(settleStep({ state: "refused", revoked: true }, false)).toBe("removed");
+		expect(settleStep({ state: "revoked" }, false)).toBe("removed");
+		expect(settleStep({ state: "refused", revoked: false }, true)).toBe("used");
+		expect(settleStep({ state: "refused", revoked: false }, false)).toBe("unknown");
 	});
 });
 
@@ -47,27 +55,34 @@ describe("the workspace after a failure", () => {
 
 	test("says another phone took over only when no other problem shows", () => {
 		expect(workspaceProblem("why", { state: "lost", replaced: true })).toBe("why");
-		expect(workspaceProblem(null, { state: "lost", replaced: true })).toBe("Another phone paired with Timber. Come back to this tab to take over again.");
+		expect(workspaceProblem(null, { state: "lost", replaced: true })).toBe(TAKEN_OVER_REASON);
 		expect(workspaceProblem(null, { state: "lost", replaced: false })).toBeNull();
 		expect(workspaceProblem(null, { state: "connected" })).toBeNull();
 	});
 });
 
-describe("pairing", () => {
+describe("a connection that worked", () => {
 	test("moves Pair on to the Workspace, and leaves another screen", () => {
-		expect(pastPairing({ name: "pair", reason: null })).toEqual({ name: "workspace" });
+		expect(connectedScreen({ name: "pair", reason: null }, false)).toEqual({ name: "workspace" });
 		const worktree = { name: "worktree", id: "w" };
-		expect(pastPairing(worktree)).toBe(worktree);
+		expect(connectedScreen(worktree, false)).toBe(worktree);
+	});
+
+	test("moves Confirm on only when the connection came from Confirm", () => {
+		const confirm = { name: "confirm", reason: null };
+		expect(connectedScreen(confirm, true)).toEqual({ name: "workspace" });
+		expect(connectedScreen(confirm, false)).toBe(confirm);
 	});
 });
 
 describe("coming back to the front", () => {
-	test("does nothing without a token or while connecting, checks a connected socket, else connects", () => {
-		expect(comeBackStep(null, "connected")).toBe("stay");
-		expect(comeBackStep("t", "connecting")).toBe("stay");
-		expect(comeBackStep("t", "connected")).toBe("probe");
-		expect(comeBackStep("t", "lost")).toBe("connect");
-		expect(comeBackStep("t", undefined)).toBe("connect");
+	test("does nothing without a saved desktop, while connecting, or on Confirm, checks a connected socket, else connects", () => {
+		expect(comeBackStep(null, "connected", false)).toBe("stay");
+		expect(comeBackStep({}, "connecting", false)).toBe("stay");
+		expect(comeBackStep({}, "connected", true)).toBe("stay");
+		expect(comeBackStep({}, "connected", false)).toBe("probe");
+		expect(comeBackStep({}, "lost", false)).toBe("connect");
+		expect(comeBackStep({}, undefined, false)).toBe("connect");
 	});
 
 	test("after the check: nothing when another socket took over, reread when it answered, else connect", () => {
@@ -93,5 +108,18 @@ describe("the worktree screen", () => {
 	test("finds nothing for a worktree not listed, or without a list", () => {
 		expect(findWorktree(repositories, "c")).toBeNull();
 		expect(findWorktree(null, "a")).toBeNull();
+	});
+});
+
+describe("a link", () => {
+	test("says why it cannot be read, without leaving the page", () => {
+		const step = linkStep("not a link", "http://10.0.0.2:7420");
+		expect("reason" in step).toBe(true);
+	});
+
+	test("a link to another desktop goes to its own page, keeping the # part", () => {
+		const offer = { v: 1, endpoint: "10.0.0.9:7420", deviceToken: "t".repeat(43), publicKeyB64: "A".repeat(43) + "=", deviceId: "d".repeat(16), desktopName: "Desk" };
+		const link = `http://10.0.0.9:7420/#${Buffer.from(JSON.stringify(offer)).toString("base64url")}`;
+		expect(linkStep(link, "http://10.0.0.2:7420")).toEqual({ elsewhere: link });
 	});
 });

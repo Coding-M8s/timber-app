@@ -1,0 +1,65 @@
+import nacl from "tweetnacl";
+import { b64, fromB64 } from "../shared/phone/secure-channel";
+
+/**
+ * The one desktop this phone is paired with, as the page keeps it (see
+ * docs/phone.md). The keys are base64. The phone's public key is not kept: it
+ * is made again from its secret key.
+ */
+export interface SavedDesktop {
+	/** The desktop's http origin, such as `http://192.168.1.20:7420`. */
+	origin: string;
+	/** The desktop's long-term public key, pinned from the QR offer. */
+	desktopKey: string;
+	desktopName: string;
+	deviceId: string;
+	deviceToken: string;
+	phoneSecretKey: string;
+}
+
+export const serializeSavedDesktop = (saved: SavedDesktop): string => JSON.stringify(saved);
+
+function isKey(value: unknown): value is string {
+	return typeof value === "string" && fromB64(value)?.length === nacl.box.publicKeyLength;
+}
+
+/** The saved desktop in `text`, or null when it is missing, cut short, or not one this page made. */
+export function parseSavedDesktop(text: string | null): SavedDesktop | null {
+	if (text === null) return null;
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (typeof value !== "object" || value === null) return null;
+	const { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey } = value as Record<string, unknown>;
+	if (typeof origin !== "string" || typeof desktopName !== "string" || typeof deviceId !== "string" || typeof deviceToken !== "string") return null;
+	if (deviceId === "" || deviceToken === "" || !isKey(desktopKey) || !isKey(phoneSecretKey)) return null;
+	try {
+		if (new URL(origin).protocol !== "http:") return null;
+	} catch {
+		return null;
+	}
+	return { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey };
+}
+
+/** What the socket engine takes to connect to a saved desktop. */
+export function engineKeys(saved: SavedDesktop): { desktopKey: Uint8Array; phoneKeys: nacl.BoxKeyPair } {
+	const desktopKey = fromB64(saved.desktopKey);
+	const secret = fromB64(saved.phoneSecretKey);
+	if (desktopKey === null || secret === null) throw new Error("The saved desktop has a key that is not base64.");
+	return { desktopKey, phoneKeys: nacl.box.keyPair.fromSecretKey(secret) };
+}
+
+/** A new saved desktop for an offer's data, with a fresh phone keypair. */
+export function newSavedDesktop(origin: string, offer: { publicKey: Uint8Array; desktopName: string; deviceId: string; token: string }): SavedDesktop {
+	return {
+		origin,
+		desktopKey: b64(offer.publicKey),
+		desktopName: offer.desktopName,
+		deviceId: offer.deviceId,
+		deviceToken: offer.token,
+		phoneSecretKey: b64(nacl.box.keyPair().secretKey),
+	};
+}
