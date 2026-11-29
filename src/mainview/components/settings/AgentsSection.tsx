@@ -9,7 +9,8 @@ import {
 import type { AgentId } from "../../../shared/agent-registry";
 import { GENERATE_INSTRUCTIONS } from "../../../shared/generate-text";
 import { useAppState, useStore } from "../../store/react";
-import { type SectionSave, SettingsSavingContext, SettingsSection, useDraftSection } from "./SettingsSection";
+import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { SettingsSavingContext } from "./settings-saving";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "../../../shared/status-hooks";
 import type { HookAction } from "../../status-hook-format";
 import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";

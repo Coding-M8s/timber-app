@@ -2,7 +2,7 @@ import type { TimberFailure, Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, type DonePreview, type DonePreviewRequest, type DonePreviewResult, previewMatchesOptions } from "../../shared/timber-done";
 import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, skipReason } from "../clean-up-format";
 import { DONE_EXPIRED_NOTE } from "../done-format";
-import type { Schedule } from "./store";
+import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** Where one candidate of Clean up merged stands in the dialog. */
 export type CleanUpRow = { worktree: Worktree } & (
@@ -75,11 +75,6 @@ export interface CleanUpSession {
 	 */
 	remove(): boolean;
 }
-
-const scheduleWithTimer: Schedule = (task, milliseconds) => {
-	const timer = setTimeout(task, milliseconds);
-	return () => clearTimeout(timer);
-};
 
 /** The rows Remove would remove. */
 export function readyRows(state: CleanUpSessionState): Extract<CleanUpRow, { kind: "ready" }>[] {

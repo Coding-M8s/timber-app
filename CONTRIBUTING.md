@@ -28,8 +28,21 @@ Follow the [quick start](README.md#quick-start). Then:
 
 ```bash
 bun run typecheck
+bun run check:fallow
 bun run test
 ```
+
+`bun run check:fallow` runs [Fallow](https://fallow.tools/docs/) over the
+whole repository and fails on unused files, exports, types, and
+dependencies, and on import cycles. Its settings, and the reason for each
+thing it is told to ignore, are in `.fallowrc.json`. It does not yet fail on
+complexity or duplication. On a pull request, CI also runs
+`bunx --no-install fallow audit --base origin/main`, which checks only the
+code the change touches, complexity and duplication included, so a pull
+request fails on what it adds. Run it yourself before you push. Until real
+test coverage reaches Fallow, it scores a function's risk (CRAP) from
+estimated coverage, so a new function with ten or so branches can fail it;
+split the function.
 
 `bun run dev:web` shows the interface in a browser with sample data and is the
 fastest way to work on it. To catch AI attribution before it lands in a commit,
@@ -100,4 +113,5 @@ every contributor. The ones that most often matter in review:
   `bun run check:attribution --message-file <path>`.
 - In the pull request, list the exact verification commands you ran and what
   they printed. Do not claim a platform works unless you tested it.
-- Run `bun run typecheck` and `bun run test` before you push.
+- Run `bun run typecheck`, `bun run check:fallow`, and `bun run test` before
+  you push.

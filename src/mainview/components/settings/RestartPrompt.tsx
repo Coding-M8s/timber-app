@@ -3,7 +3,7 @@ import { RESTART_CONFIRM, RESTART_OFFER, RESTARTING, type RestartStep, restartSt
 import { useAppState, useStore } from "../../store/react";
 import { describeEndingTerminals, liveTerminalCount } from "../../terminal-format";
 import { describeUnsavedFiles, unsavedFilePaths } from "../../file-view-format";
-import { SettingsSavingContext } from "./SettingsSection";
+import { SettingsSavingContext } from "./settings-saving";
 
 export interface RestartPromptViewProps {
 	step: RestartStep;

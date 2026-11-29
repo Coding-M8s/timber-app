@@ -53,11 +53,33 @@ jobs:
       - run: bun run typecheck
       - run: bun run build:web
 
+  # Fallow: unused files, exports, and dependencies, import cycles, and, on a
+  # pull request, the complexity and duplication the change adds. A pull
+  # request is audited against main, which needs the full history; a push to
+  # main runs the whole check (package.json, check:fallow).
+  fallow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Audit the change
+        if: github.event_name == 'pull_request'
+        run: bunx --no-install fallow audit --base origin/main
+      - name: Check the whole repository
+        if: github.event_name == 'push'
+        run: bun run check:fallow
+
   # The main ruleset requires a status named "check". It passes only when
-  # every shard and the build passed; a failed, cancelled, or skipped one
-  # fails it.
+  # every shard, the build, and Fallow passed; a failed, cancelled, or skipped
+  # one fails it.
   check:
-    needs: [test, build]
+    needs: [test, build, fallow]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

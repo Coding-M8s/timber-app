@@ -1,4 +1,4 @@
-import { type Schedule, scheduleWithTimer } from "./repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 
 /**
  * After a repository was read, a background change of it is passed on no

@@ -74,7 +74,7 @@ export interface ScriptsDraft {
 }
 
 /** Where Jira's current sprint comes from: a Scrum board's active sprint, a JQL query, or not set. Never both. */
-export type SprintSource = "none" | "board" | "jql";
+export type JiraSprintSource = "none" | "board" | "jql";
 
 /**
  * Logins are typed only to save or check them, never filled in from what is
@@ -85,7 +85,7 @@ export interface TrackingDraft {
 	jiraMode: Mode;
 	siteUrl: string;
 	cloudId: string;
-	sprintSource: SprintSource;
+	sprintSource: JiraSprintSource;
 	board: string;
 	sprintJql: string;
 	jiraProject: string;
@@ -134,7 +134,7 @@ function launcherDraft(value: TimberValues["editor"] | TimberValues["agent"]): L
 function jiraFields(jira: TimberValues["jira"]): Pick<TrackingDraft, "siteUrl" | "cloudId" | "sprintSource" | "board" | "sprintJql" | "jiraProject"> {
 	const table = jira || null;
 	// A board wins over JQL: Timber refuses to read a file that sets both, so it never comes to that.
-	const sprintSource: SprintSource = table?.board !== undefined ? "board" : table?.sprint_jql !== undefined ? "jql" : "none";
+	const sprintSource: JiraSprintSource = table?.board !== undefined ? "board" : table?.sprint_jql !== undefined ? "jql" : "none";
 	return {
 		siteUrl: table?.site_url ?? "",
 		cloudId: table?.cloud_id ?? "",
@@ -406,7 +406,7 @@ export const EDITOR_PRESETS: readonly LauncherPreset[] = [
 	{ label: "Orca", command: "orca-ide", args: [], orca: true },
 ];
 /** Each agent of the registry, by the name `timber setup` gives it and its command. */
-export const AGENT_PRESETS: readonly LauncherPreset[] = AGENTS.map(agent => ({ label: agent.label, command: agent.command, args: [] }));
+export const LAUNCHER_AGENT_PRESETS: readonly LauncherPreset[] = AGENTS.map(agent => ({ label: agent.label, command: agent.command, args: [] }));
 
 /** A preset in place of the launcher's command, keeping whether it starts by itself. */
 export function withPreset(draft: LauncherDraft, preset: LauncherPreset): LauncherDraft {

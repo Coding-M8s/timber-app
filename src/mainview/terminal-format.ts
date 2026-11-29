@@ -3,8 +3,6 @@ import { type EndedAgent, type TerminalSession, describeAgentExit, describeTermi
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, matchesChord } from "../shared/shortcuts";
 
-export { describeQuitRequest } from "../shared/terminal";
-
 /** A line for the terminals that end with the app, as when it quits to uninstall or restart, or null when none runs. */
 export function describeEndingTerminals(live: number): string | null {
 	if (live <= 0) return null;

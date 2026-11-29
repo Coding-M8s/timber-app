@@ -21,8 +21,6 @@ import { type LauncherDraft, sameValue } from "./timber-settings-format";
 /** The `workflows` value of a scope, as read and as drafted. */
 export type WorkflowsDraft = false | Record<string, unknown> | undefined;
 
-export const WORKFLOWS_TITLE = "Workflows";
-
 /** One workflow's fields in the form. A workflow's editor and agent have no "start by itself": `enabled` is unused. */
 export interface WorkflowFields {
 	name: string;
@@ -292,9 +290,4 @@ const DRAWN_WORKFLOW_FIELDS = ["description", "post_create", "editor.command", "
 export function undrawnWorkflowMessages(messages: readonly string[], name: string): string[] {
 	const prefix = workflowPath(name);
 	return messages.filter(message => invalidFieldPath(message) !== prefix && !DRAWN_WORKFLOW_FIELDS.some(field => invalidFieldsAt([message], `${prefix}.${field}`).length > 0));
-}
-
-/** Whether a message names a workflow's own entry, such as "workflows.review is invalid", rather than one of its fields. */
-export function namesWholeWorkflow(message: string, name: string): boolean {
-	return invalidFieldPath(message) === workflowPath(name);
 }

@@ -14,9 +14,6 @@ import type { RowMarker, RowMarkerKind } from "./format";
 /** The host by name, for the person. */
 export const pullRequestHostName = (host: PullRequestHost | undefined): string => host === "bitbucket" ? "Bitbucket" : "GitHub";
 
-/** The control in the workspace header that opens the pull request in the browser. */
-export const OPEN_PULL_REQUEST = "Open pull request";
-
 /** End a text from elsewhere with a full stop, unless it already ends a sentence. */
 export const asSentence = (text: string) => /[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
 

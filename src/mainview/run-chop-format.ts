@@ -1,7 +1,7 @@
 import type { ArrangedChop } from "../shared/chop-order";
 import { type MissingPick, defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { type ChopKind, type ListedChop, chopKindWord, sameChopName } from "../shared/chops";
-import { type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
+import { type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { promptTarget } from "./agent-sessions";
 import { type ChopAction, chopAction } from "./chop-format";
 import { chopsPanelModel } from "./chops-panel-format";
@@ -18,7 +18,6 @@ import { type AppState, chopsEnabled, offeredChops, repositoryPick, selectedWork
  * without a window.
  */
 
-export const RUN_CHOP_LABEL = "Run a chop";
 export const RUN_CHOP_PLACEHOLDER = "Search chops by name or text";
 export const RUN_CHOP_EDIT_LABEL = "Edit before running";
 
@@ -287,11 +286,6 @@ export function runsEditedText(event: Keys): boolean {
 export function describeEditStep(chop: Pick<ListedChop, "name" | "kind">, worktree: string | null): string {
 	const where = worktree === null ? "" : ` in ${worktree}`;
 	return `Edit ${chop.name} for this run only${where}. The saved ${chop.kind} stays as it is.`;
-}
-
-/** The search's shortcut for this platform: the key set in Settings, Shortcuts, or Ctrl+Shift+T (Cmd+Shift+T on macOS). */
-export function runChopShortcut(state: Pick<AppState, "preferences">, mac: boolean): string {
-	return describeChord(shortcutChord(state.preferences.shortcuts, "run-chop"), mac);
 }
 
 /** Whether a key press is the search's shortcut as set, Ctrl+Shift+T until another is. */

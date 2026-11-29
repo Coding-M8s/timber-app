@@ -93,6 +93,7 @@ import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, in
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
+import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -969,14 +970,6 @@ export interface WindowState {
 	visible: boolean;
 	focused: boolean;
 }
-
-/** Run `task` after `milliseconds`. Returns a function that calls it off. */
-export type Schedule = (task: () => void, milliseconds: number) => () => void;
-
-const scheduleWithTimer: Schedule = (task, milliseconds) => {
-	const timer = setTimeout(task, milliseconds);
-	return () => clearTimeout(timer);
-};
 
 function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);

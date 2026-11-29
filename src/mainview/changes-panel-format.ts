@@ -19,15 +19,12 @@ export const CHANGES_CLOSE_LABEL = "Hide the changes panel";
 export const NO_NOTES_HINT = "Click a line number in a diff to leave a note. Notes collect here, and Send review pastes them into an agent.";
 
 /**
- * The shortcut that shows or hides the Changes view. Ctrl+Shift+G keeps the
- * app's own pattern (Ctrl+Shift+E for the files, Ctrl+Shift+K for the
- * chops), is where code editors put their source control view, and takes
- * nothing from a terminal program, which cannot tell it from Ctrl+G.
+ * The key as set in Settings, Shortcuts, Ctrl+Shift+G until another is, for
+ * this platform. Ctrl+Shift+G keeps the app's own pattern (Ctrl+Shift+E for
+ * the files, Ctrl+Shift+K for the chops), is where code editors put their
+ * source control view, and takes nothing from a terminal program, which
+ * cannot tell it from Ctrl+G.
  */
-export const CHANGES_PANEL_SHORTCUT = "Ctrl+Shift+G";
-export const CHANGES_PANEL_SHORTCUT_MAC = "Cmd+Shift+G";
-
-/** The key as set in Settings, Shortcuts, Ctrl+Shift+G until another is, for this platform. */
 export function changesPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): string {
 	return describeChord(chord, mac);
 }

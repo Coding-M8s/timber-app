@@ -1,5 +1,4 @@
-/** Run `task` after `milliseconds`. Returns a function that calls it off. */
-type Schedule = (task: () => void, milliseconds: number) => () => void;
+import type { Schedule } from "../../src/shared/schedule";
 
 /** A clock the test moves by hand, in place of real timers. Tasks run in the order they are due. */
 export function manualClock() {

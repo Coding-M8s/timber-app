@@ -4,6 +4,7 @@ import type { IssueTracker } from "../../../shared/model";
 import { TRACKING_SETTINGS_PLACE } from "../../issue-board-format";
 import { TRACKER_NAMES } from "../../issue-format";
 import { chosenTracker } from "./tracker-choice";
+import { type Schedule, scheduleWithTimer } from "../../../shared/schedule";
 
 /**
  * Issue suggestions under the New worktree dialog's Name field, without
@@ -21,14 +22,6 @@ import { chosenTracker } from "./tracker-choice";
 
 /** How long typing must pause before a search starts. */
 export const SUGGEST_DEBOUNCE_MS = 250;
-
-/** Run `task` after `milliseconds`. Returns a function that calls it off. */
-export type Schedule = (task: () => void, milliseconds: number) => () => void;
-
-const realSchedule: Schedule = (task, milliseconds) => {
-	const timer = setTimeout(task, milliseconds);
-	return () => clearTimeout(timer);
-};
 
 export interface SuggestionsState {
 	/** The issues on screen, for `text`. Empty when there is no list. */
@@ -126,7 +119,7 @@ function lasting(result: IssueSearchResult): boolean {
 const EMPTY: SuggestionsState = { issues: [], open: false, highlighted: -1, searching: false, hint: null };
 
 export function createIssueSuggestions(options: SuggestionsOptions): IssueSuggestions {
-	const { search, repository, schedule = realSchedule, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
+	const { search, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
 	const listeners = new Set<() => void>();
 	/** Answers by tracker and text, for the dialog's life. Only lists are kept, so a passing failure is asked again. */
 	const answers = new Map<string, Extract<IssueSearchResult, { ok: true; outcome: "found" }>>();

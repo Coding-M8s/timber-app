@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, describeComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
+	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
 	arenasUnavailable, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
@@ -132,7 +132,7 @@ describe("arena words and rules", () => {
 	});
 
 	test("comparisons, tools, sessions, and pick outcomes in words", () => {
-		expect(describeComparison({ commits: 1, committed: { files: 2, insertions: 10, deletions: 3 }, uncommitted: { files: 0, insertions: 0, deletions: 0 }, untracked: 1, ignored: 0 }))
+		expect(describeAttemptComparison({ commits: 1, committed: { files: 2, insertions: 10, deletions: 3 }, uncommitted: { files: 0, insertions: 0, deletions: 0 }, untracked: 1, ignored: 0 }))
 			.toEqual({ commits: "1 commit", committed: "2 files, +10 -3", uncommitted: "none", untracked: "1 file" });
 		expect(describeAttemptTool({ tool: "codex", preset: "codex", model: "gpt-5", effort: "high" })).toBe("codex, gpt-5, high effort");
 		expect(describeAttemptTool({ tool: "wrapper", preset: "stub", model: null, effort: null })).toBe("stub preset (wrapper)");

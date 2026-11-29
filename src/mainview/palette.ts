@@ -1,5 +1,5 @@
 import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
-import { type ChopAction, chopAction, chopEntries, runChopLabel } from "./chop-format";
+import { type ChopAction, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
@@ -8,7 +8,6 @@ import { COLLAPSE_FOLDERS_LABEL, collapseUnavailable } from "./files-panel-forma
 import { worktreeLabel } from "./format";
 import { tagOf, worktreeTagId } from "../shared/worktree-tags";
 import { REBASE_FOLDER_MISSING } from "./rebase-format";
-import { RUN_CHOP_LABEL, runChopShortcut } from "./run-chop-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
 import { type AppState, type DialogRequest, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
@@ -101,14 +100,14 @@ export const OTHER_REPOSITORIES = "Other repositories";
 export const NOTHING_MATCHES = "Nothing matches.";
 
 /** The selected worktree as a chop sees it: whether its folder is there, a session is starting there, or Timber is removing it. */
-export interface ChopPlace {
+export interface ChopRunPlace {
 	pathExists: boolean;
 	starting: boolean;
 	removing: boolean;
 }
 
 /** Where a chop would run now: the selected worktree, or null with none selected. */
-export function chopPlace(state: AppState): ChopPlace | null {
+export function chopPlace(state: AppState): ChopRunPlace | null {
 	const selection = selectedWorktree(state);
 	if (!selection) return null;
 	const { repository, worktree } = selection;
@@ -127,17 +126,13 @@ export function chopPlace(state: AppState): ChopPlace | null {
  * start; one that needs a new agent says why in a toast when it cannot.
  * Copying needs neither the folder nor a session.
  */
-export function chopBlockedReason(action: ChopAction, place: ChopPlace | null): string | null {
+export function chopBlockedReason(action: ChopAction, place: ChopRunPlace | null): string | null {
 	if (place === null) return NO_WORKTREE_SELECTED;
 	if (action === "copy") return null;
 	if (!place.pathExists) return FOLDER_MISSING_FOR_SESSION;
 	if (action === "run" && place.starting) return STARTING_SESSION;
 	return place.removing ? BEING_REMOVED_REASON : null;
 }
-
-/** The shortcut that opens the palette until another is set in Settings, Shortcuts. */
-export const PALETTE_SHORTCUT = "Ctrl+Shift+P";
-export const PALETTE_SHORTCUT_MAC = "Cmd+Shift+P";
 
 /** The title bar button's tooltip, which names the key as set, for this platform. */
 export function paletteHint(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS.palette): string {

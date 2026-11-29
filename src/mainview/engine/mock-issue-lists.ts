@@ -88,7 +88,7 @@ const pr = (number: number, branch: string, fromFork: boolean | null = false, dr
  * two, one of them from a fork, 41 has a worktree too, and 7 is done. Jira's
  * development panel cannot tell a draft or, here, a fork.
  */
-export const samplePullRequests: Readonly<Record<IssueTracker, Readonly<Record<string, LinkedPullRequest[]>>>> = {
+export const sampleLinkedPullRequests: Readonly<Record<IssueTracker, Readonly<Record<string, LinkedPullRequest[]>>>> = {
 	github: {
 		"41": [pr(42, "feat/github-issue-lookup")],
 		"42": [pr(48, "feat/linked-issue-header")],
@@ -106,7 +106,7 @@ const UNREAD_LINKS = new Set(["github:45", "jira:TIM-95"]);
 /** The links Timber would list for a sample issue. */
 export function sampleLinks(issue: Pick<Issue, "tracker" | "key">): LinkedPullRequest[] | null {
 	if (UNREAD_LINKS.has(`${issue.tracker}:${issue.key}`)) return null;
-	return structuredClone(samplePullRequests[issue.tracker][issue.key] ?? []);
+	return structuredClone(sampleLinkedPullRequests[issue.tracker][issue.key] ?? []);
 }
 
 /** The sample issue a selector such as `jira:TIM-90` names, or null when the tracker has no such issue. */

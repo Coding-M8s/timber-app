@@ -61,7 +61,7 @@ export function colorMenuItem<Choice>(name: string, current: TagColor | null, ch
 
 /**
  * The entries of a repository's menu: Clean up merged first, when the
- * sidebar gives it (see `repositoryMenuItems` in worktree-menu-format.ts),
+ * sidebar gives it (see `cleanUpMenuItems` in worktree-menu-format.ts),
  * then one per group it can go to, in the order shown, each named with the
  * groups around it ("Work › Client A"), then New group..., Take out of its
  * group when it is in one, Icon..., and Remove from the list last.

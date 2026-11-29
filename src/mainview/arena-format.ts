@@ -169,7 +169,7 @@ export function describeChangeCount(count: { files: number; insertions: number; 
 }
 
 /** How an attempt differs from the arena's base, as the Compare dialog's cells say it. */
-export function describeComparison(comparison: AttemptComparison): { commits: string; committed: string; uncommitted: string; untracked: string } {
+export function describeAttemptComparison(comparison: AttemptComparison): { commits: string; committed: string; uncommitted: string; untracked: string } {
 	return {
 		commits: plural(comparison.commits, "commit"),
 		committed: describeChangeCount(comparison.committed),
@@ -200,7 +200,7 @@ export function describePickOutcome(attempt: PickedAttempt): string {
 export const describePicked = (winner: string) => `Kept ${winner}; the other attempts were removed`;
 
 /** The toast after a create that worked. */
-export const describeCreated = (name: string, count: number) => `Arena ${name} created with ${plural(count, "attempt")}`;
+export const describeArenaCreated = (name: string, count: number) => `Arena ${name} created with ${plural(count, "attempt")}`;
 
 /** One arena under a repository in the sidebar: its attempts that Git still has, each with its listed worktree. */
 export interface ArenaRows {

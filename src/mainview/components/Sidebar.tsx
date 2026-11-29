@@ -5,7 +5,7 @@ import { DRAG_THRESHOLD, type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dropPla
 import { describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
 import { ancestorsOf } from "../../shared/repository-groups";
-import { opensWorktreeMenu, repositoryMenuItems as cleanUpMenuItems } from "../worktree-menu-format";
+import { opensWorktreeMenu, cleanUpMenuItems } from "../worktree-menu-format";
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import { isRunning } from "../store/state";

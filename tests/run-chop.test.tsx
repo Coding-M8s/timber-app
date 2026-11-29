@@ -6,8 +6,9 @@ import { chopsButtonHint, takesChopsPanelKey } from "../src/mainview/chops-panel
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED } from "../src/mainview/palette";
 import { runChopIn } from "../src/mainview/palette-run";
+import { runChopShortcut } from "../src/mainview/chop-format";
 import {
-	describeRunChopRow, findChops, firstLine, runChopFilterAfter, runChopKeys, runChopListKey, runChopModel, runChopShortcut, runsEditedText, takesRunChopKey,
+	describeRunChopRow, findChops, firstLine, runChopFilterAfter, runChopKeys, runChopListKey, runChopModel, runsEditedText, takesRunChopKey,
 } from "../src/mainview/run-chop-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { ArrangedChop } from "../src/shared/chop-order";

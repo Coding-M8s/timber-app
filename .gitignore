@@ -31,3 +31,6 @@ Thumbs.db
 # Local Superpowers plans, specs, and execution artifacts
 /.superpowers/
 /docs/superpowers/
+
+# Fallow's local cache
+.fallow/

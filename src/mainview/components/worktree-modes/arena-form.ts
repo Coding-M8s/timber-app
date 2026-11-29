@@ -1,5 +1,5 @@
 import { type ArenaCreation, type ArenaPreset, type NewArenaRequest, type OfferedArenaTool, offeredArenaTools } from "../../../shared/arenas";
-import { type ArenaGroupDraft, baseOf, describeCreated, firstGroupDraft, fitGroups, groupOf } from "../../arena-format";
+import { type ArenaGroupDraft, baseOf, describeArenaCreated, firstGroupDraft, fitGroups, groupOf } from "../../arena-format";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
 import type { ModeRun } from "./agent-choice";
@@ -108,7 +108,7 @@ export function createArenaForm(
 		async run(tag) {
 			const result = await store.newArena(arenaRequest(repository, state), tag);
 			if (result.outcome === "created") {
-				return { outcome: { ok: true, toast: describeCreated(result.arena.name, result.arena.attempts.length) }, created: null, setup: null };
+				return { outcome: { ok: true, toast: describeArenaCreated(result.arena.name, result.arena.attempts.length) }, created: null, setup: null };
 			}
 			if (result.arena) update({ reserved: result.arena });
 			return { outcome: { ok: false, failure: result.failure }, created: null, setup: null };

@@ -6381,3 +6381,49 @@ Run on Linux x64 with Bun 1.4.5:
 - `bun run typecheck`: exited 0. `bunx fallow audit --base origin/main`:
   "No introduced issues in 11 changed files".
 - Not run: the desktop app, Windows, and macOS.
+
+## Fallow: config, dead code, and a CI check (issue 485)
+
+Run on Linux x64 with Bun 1.4.5 and Fallow 3.51.0 (the pinned
+devDependency, which ships prebuilt binaries as optional packages and needs
+no install script, so `trustedDependencies` stays empty).
+
+- Before, `fallow dead-code --format json` with no config on main at
+  2e74a59: 12 unused files, 230 unused exports, 375 unused types, 1 unlisted
+  dependency (`@lezer/common`), 1 unlisted binary (`setsid`), 9 duplicate
+  exports, 1 dev dependency used in production code (`electrobun`), and 3
+  import cycles, plus 8 warnings for the glob `}}/3/**`.
+- Setting `entry` cleared the unused files but left 226 unused exports and
+  369 unused types: almost all are used in their own file only, so
+  `.fallowrc.json` sets `ignoreExportsUsedInFile`. That left 14 unused
+  exports and 1 unused type, all removed. Setting the test entries did not
+  stop the `}}/3` warnings, which come from Fallow reading
+  `bun run test --shard=${{ matrix.shard }}/3` in ci.yml as a test path;
+  `ignoreCommandEntries: ["bun"]` does, with the same findings.
+- After: `bun run check:fallow` (`fallow --skip health,dupes
+  --fail-on-issues`) found no issues and exited 0, with no baseline file.
+  Duplication is skipped as well as health because `--fail-on-issues`
+  fails on any clone group, and the 75 already there (1,265 lines, 1.3%)
+  are unchanged here. Health still finds 337 functions over the default
+  limits, also unchanged.
+- `fallow doctor`: "Status: ready". `fallow list --plugins`: vite, vitest,
+  typescript, bun.
+- `bunx --no-install fallow audit --base origin/main` on this branch: exited
+  0 (85 complexity findings and 15 clone groups in the changed files, all
+  inherited from main).
+- The same audit with one change added each time, then undone, exited 1
+  every time: an export nothing uses (`export const FALLOW_PROBE_UNUSED` in
+  `src/mainview/format.ts`), a dependency nothing imports (`detect-libc` in
+  `dependencies`), an import cycle of two new files reached from
+  `src/mainview/main.tsx`, and a function of 30 `if` branches (cyclomatic
+  31, cognitive 30, CRAP 238.6). Audit scores CRAP from estimated coverage
+  until issue 486, so a new function of cyclomatic 10 without real coverage
+  can already fail it.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run test`: 5333 passed, 30 skipped, 1 failed. The failure was the
+  CI test in `tests/release-workflow.test.ts`, which lists the jobs `check`
+  needs; it now expects `fallow` too, and a new test there checks the
+  `fallow` job's checkout, steps, and conditions. `bun run test
+  tests/release-workflow.test.ts`: 15 passed. `bun run test` again: 5335
+  passed, 30 skipped, 0 failed, across 314 files.
+- Not run: the CI `fallow` job before this pull request, Windows, and macOS.

@@ -3,7 +3,7 @@ import { AGENT_PRESETS, DEFAULT_AGENTS } from "../src/shared/agent";
 import { AGENTS, agentByExecutable, agentById, executableName } from "../src/shared/agent-registry";
 import { agentProgram, resumableAgent } from "../src/shared/agent-resume";
 import { agentBrand } from "../src/shared/session-status";
-import { AGENT_PRESETS as TIMBER_AGENT_PRESETS } from "../src/mainview/timber-settings-format";
+import { LAUNCHER_AGENT_PRESETS as TIMBER_AGENT_PRESETS } from "../src/mainview/timber-settings-format";
 
 const idOf = (executable: string) => agentByExecutable(executable)?.id ?? null;
 

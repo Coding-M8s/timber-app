@@ -518,7 +518,7 @@ a time. It adds no Engine capability: it is `previewDone` and `applyDone`
 once per worktree.
 
 - **Entry.** The repository header's menu (right-click, Shift+F10, or the
-  context menu key; `repositoryMenuItems` in
+  context menu key; `cleanUpMenuItems` in
   `src/mainview/worktree-menu-format.ts`) and one command palette entry per
   repository. Both are disabled with the reason unless at least one linked
   worktree has a merged pull request (`cleanUpUnavailableReason` in
@@ -6088,7 +6088,8 @@ for its mark. Each row has:
   (`DEFAULT_AGENTS` in `src/shared/agent.ts`): Claude Code and Codex. Every
   row is offered as a preset either way.
 - **`command`**: what both preset lists fill in (`AGENT_PRESETS` in
-  `src/shared/agent.ts` and in `src/mainview/timber-settings-format.ts`).
+  `src/shared/agent.ts` and `LAUNCHER_AGENT_PRESETS` in
+  `src/mainview/timber-settings-format.ts`).
   Cursor's is `cursor-agent`, not `agent`, since `agent` may be another
   program's, as above.
 - **`arenaTool`**: its tool for `timber arena new --tool`, as Timber names
