@@ -6141,3 +6141,27 @@ and headless Chrome:
 - Not run: the desktop app, Windows, and macOS. Real keyboards other than
   US English were not tried; AZERTY was tested with events shaped as it
   sends them.
+
+## Tag tint in place of the stripe, merged rows in the merged color
+
+- A mock of the sidebar rows in Timber Dark compared the stripe with a
+  tint at 10% and at 16%; the maintainer picked 16%, keeping the progress
+  marks as they are. At 16%, faint text fell under 4.5:1 in Timber Dark
+  (4.32), Timber Light (3.79), Nord (4.27), and Solarized Light (4.12), and
+  the extra 8% first mocked on the worktree on screen made it worse, so the
+  strength is capped per theme and the worktree on screen takes only its
+  border. Counting the selected fill over the tint in the cap was tried
+  and dropped: the selected fill alone already takes faint text under
+  4.5:1 on an untinted row, so every theme fell to 4%.
+- `bun test tests/theme.test.ts tests/worktree-tags.test.ts
+  tests/worktree-tags-browser.test.ts`: pass. They cover each built-in
+  theme's strength and its `--tag-tint`, a theme that fails even at 4%,
+  the contrast check over every tint, the stylesheet's rules, and, in
+  headless Chrome in Timber Dark and Timber Light, each tag's tint at the
+  theme's strength, a merged row tinted in the merged color with its
+  merged mark, the worktree on screen with its border and the selected
+  fill over its tint, hover, the focus ring, and a colored header's tint.
+- `bun run test`: 5,180 passed, 19 skipped, 0 failed, in 309 files. `bun run
+  typecheck` and `bun run typecheck:desktop`: both exited 0.
+- Not run: the desktop app and its WebKit and WebView2 views, where
+  `color-mix()` has not been seen; Windows; and macOS.

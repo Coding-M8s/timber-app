@@ -4,7 +4,7 @@
  * are pure. See docs/architecture.md, "Themes".
  */
 import { BUILT_IN_THEMES, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, diffWordTints } from "./builtin-themes";
-import { contrastRatio, formatColor, over, parseColor, readColor } from "./color";
+import { contrastRatio, formatColor, over, parseColor, readColor, withAlpha } from "./color";
 
 /**
  * The id of the style element that holds the theme on the page. The main
@@ -296,6 +296,7 @@ export function themeVariables(theme: Theme): Record<string, string> {
 	const variables: Record<string, string> = {};
 	for (const key of UI_COLORS) variables[UI_COLOR_PROPERTIES[key]] = theme.ui[key];
 	for (const [key, name] of Object.entries(TERMINAL_COLOR_PROPERTIES)) variables[name] = theme.terminal[key as keyof typeof TERMINAL_COLOR_PROPERTIES];
+	variables[TAG_TINT_PROPERTY] = `${Math.round(tagTintStrength(theme.ui) * 100)}%`;
 	return variables;
 }
 
@@ -341,6 +342,52 @@ function layered(colors: readonly string[]): string {
 }
 
 /**
+ * Worktree tags in the sidebar: a tagged row, and a colored header, is
+ * tinted with its tag color, and a row whose pull request is merged with the
+ * merged color instead. The stylesheet reads the strength from this
+ * property, as a percentage.
+ */
+export const TAG_TINT_PROPERTY = "--tag-tint";
+/** The strongest tint, used wherever the words on it stay clear. */
+export const TAG_TINT_STRONGEST = 0.16;
+/** The faintest tint: a theme whose words fail even here gets it, and its contrast warnings say so. */
+export const TAG_TINT_FAINTEST = 0.04;
+/** The colors a row or header can be tinted with. */
+const TINT_COLORS: readonly UiColor[] = [...TAG_COLORS, "merged"];
+
+/**
+ * The ratio of a color over a tint on the sidebar's ground. Like the
+ * surfaces above, it leaves out the hover and selected fills drawn over a row.
+ */
+function tintRatio(ui: Record<UiColor, string>, color: string, tint: UiColor, strength: number): number {
+	return contrastRatio(color, layered([withAlpha(ui[tint], strength), ui.bgApp]), ui.bgApp);
+}
+
+/** The words and meaning colors drawn on a tinted row: every text color, and every meaning color but the tag colors, which mark nothing there. */
+function tintChecks(minimums: { text: number; meaning: number }): readonly (readonly [UiColor, number])[] {
+	return [
+		...TEXT_COLORS.map(color => [color, minimums.text] as const),
+		...MEANING_COLORS.filter(color => !(TAG_COLORS as readonly UiColor[]).includes(color)).map(color => [color, minimums.meaning] as const),
+	];
+}
+
+/**
+ * How strongly a theme tints tagged rows and colored headers: the strongest
+ * tint, in steps of 1%, from TAG_TINT_STRONGEST down to TAG_TINT_FAINTEST,
+ * at which every word and meaning color on every tint keeps the app's
+ * contrast minimums. A dark theme mostly takes the strongest; a light one,
+ * where the tint darkens the ground under gray words, takes less.
+ */
+export function tagTintStrength(ui: Record<UiColor, string>): number {
+	const checks = tintChecks(CONTRAST_MINIMUMS);
+	for (let percent = Math.round(TAG_TINT_STRONGEST * 100); percent > Math.round(TAG_TINT_FAINTEST * 100); percent--) {
+		const strength = percent / 100;
+		if (TINT_COLORS.every(tint => checks.every(([color, minimum]) => tintRatio(ui, ui[color], tint, strength) >= minimum))) return strength;
+	}
+	return TAG_TINT_FAINTEST;
+}
+
+/**
  * The colors of a theme that fall under the minimums on the surfaces they
  * are drawn on, with the ratio rounded down to two decimals. Empty when every
  * one is clear. The sixteen terminal colors are the programs' own and are not
@@ -355,6 +402,14 @@ export function contrastWarnings(theme: Theme, minimums: { text: number; meaning
 	for (const surface of SURFACES) {
 		for (const color of TEXT_COLORS) check(color, theme.ui[color], surface, theme.ui[surface], minimums.text);
 		for (const color of MEANING_COLORS) check(color, theme.ui[color], surface, theme.ui[surface], minimums.meaning);
+	}
+	// A tagged row, a colored header, and a merged row are tinted at the theme's own strength.
+	const strength = tagTintStrength(theme.ui);
+	for (const tint of TINT_COLORS) {
+		for (const [color, minimum] of tintChecks(minimums)) {
+			const ratio = Math.floor(tintRatio(theme.ui, theme.ui[color], tint, strength) * 100) / 100;
+			if (ratio < minimum) warnings.push({ color, on: tint, ratio, minimum });
+		}
 	}
 	check("terminal.foreground", theme.terminal.foreground, "terminal.background", theme.terminal.background, minimums.text);
 	// A changed word's tint is drawn over its line's tint, over the diff's pane.

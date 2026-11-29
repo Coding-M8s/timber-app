@@ -117,13 +117,17 @@ describe("a worktree's tag and a header's color", () => {
 	});
 });
 
-describe("the stripe in the stylesheet", () => {
-	test("is a solid bar in the tag color, and the worktree on screen trades it for a border all around", async () => {
+describe("the tint in the stylesheet", () => {
+	test("tints a tagged row in its tag color, a merged row in the merged color, and rings the worktree on screen in the same color", async () => {
 		const css = await Bun.file(new URL("../src/mainview/styles.css", import.meta.url)).text();
 		const rule = (selector: string) => new RegExp(`${selector.replace(/[.[\]:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-		expect(rule(".row-item[data-tag]::before")).toContain("background: var(--tag);");
-		expect(rule(".row-item[data-tag]::before")).not.toContain("opacity");
-		expect(rule(".row-item.selected[data-tag]")).toContain("box-shadow: inset 0 0 0 2px var(--tag);");
-		expect(rule(".row-item.selected[data-tag]::before")).toContain("display: none;");
+		expect(rule(".row-item[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
+		expect(rule(".row-item[data-tag]")).toContain("background: var(--row-tint);");
+		expect(rule(".row-item.merged[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--merged) var(--tag-tint, 16%), transparent);");
+		expect(rule(".row-item.merged[data-tag]")).toContain("--row-ring: var(--merged);");
+		expect(rule(".row-item.selected[data-tag]")).toContain("box-shadow: inset 0 0 0 2px var(--row-ring);");
+		// No stripe is left.
+		expect(css).not.toContain(".row-item[data-tag]::before");
+		expect(css).not.toContain(".group-head.colored::before");
 	});
 });
