@@ -3,6 +3,7 @@ import type { AgentSignIn } from "./agent-sign-in";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
+import type { BotCheck, BotList, BotNewResult, BotSettingResult, BotTake, BotVerify, IssueUpdate, IssueUpdateResult } from "./bots";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
@@ -641,6 +642,65 @@ export interface Engine {
 	 * never retried here. Read the list and the arenas after every outcome.
 	 */
 	pickArena(request: PickArenaRequest): Promise<PickArenaResult>;
+	/**
+	 * The bots of a repository in the list, named by its primary checkout,
+	 * read by `timber __app-bot list` (./bots.ts) from `.timber/bots/` in the
+	 * primary checkout: each valid one with its settings, each invalid one
+	 * with Timber's error, and for each whether it is turned on here and
+	 * whether its pair of digests (`digest` and `workflowDigest`) is the one
+	 * approved here. `unsupported` when the Timber found has no bots for apps.
+	 * Read-only.
+	 */
+	listBots(repository: string): Promise<BotList>;
+	/**
+	 * Check one bot with `timber __app-bot check <name>`, leaving out the
+	 * issue keys in `skip` (at most 100): the issues it may take, or for a
+	 * notify bot the issues that match, with whether the bot as checked is
+	 * approved and on here. Reads the tracker; changes nothing.
+	 */
+	checkBot(repository: string, name: string, skip: string[]): Promise<BotCheck>;
+	/**
+	 * Take one issue for a bot with `timber __app-bot take <name> <key>`, in
+	 * the repository's turn, as New worktree: Timber claims the issue,
+	 * creates its worktree without running setup, and writes the `claimed`
+	 * event. The app passes the digests approved here, and Timber refuses
+	 * (`stale-digest`) when the file or its workflow settings changed since.
+	 * A bot that is off here or was never approved runs nothing
+	 * (`not-approved`). Not safe to call again blindly: a `failed` take with
+	 * reason `stopped` may have left its claim, so put that key on the skip
+	 * list. When `setupSkipped`, run the worktree's setup in a terminal the
+	 * person can see before starting the agent.
+	 */
+	takeBot(repository: string, name: string, key: string): Promise<BotTake>;
+	/**
+	 * Check that the merged pull request of a bot's worktree (by absolute
+	 * path or exact branch) holds every file it changed, with `timber
+	 * __app-bot verify`. Reads GitHub and fetches objects from the base
+	 * remote, changing no ref.
+	 */
+	verifyBot(repository: string, name: string, worktree: string): Promise<BotVerify>;
+	/**
+	 * Change one issue of the repository's tracker with `timber
+	 * __app-issue-update <key>`: status (never backward), labels, fields, and
+	 * a comment, in that order. The command shown leaves out comment and
+	 * field values (`issueUpdateCommand` in ./bots.ts). Not gated by a bot's
+	 * approval: send a bot's event text only from a bot listed as approved.
+	 * A comment sent again is added twice.
+	 */
+	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
+	/**
+	 * Write `.timber/bots/<name>.md` in the primary checkout from one of
+	 * Timber's templates (`BOT_TEMPLATES` in ./bots.ts) with `timber
+	 * __app-bot new`. Never overwrites a file. List the bots again after.
+	 */
+	newBot(repository: string, template: string, name: string): Promise<BotNewResult>;
+	/**
+	 * Approve a bot's pair of digests on this machine, as `listBots` gave
+	 * them, keeping whether it is on. Kept in the settings file.
+	 */
+	approveBot(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
+	/** Turn a bot on or off on this machine, keeping its approval. Kept in the settings file. */
+	setBotEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the

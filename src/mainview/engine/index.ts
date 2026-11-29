@@ -68,6 +68,9 @@ export async function createEngine(): Promise<Engine> {
 	// timberMock.endBackupCommands("refused"), ("partial"), or ("no-result") chooses how a restore or delete ends.
 	// For arenas: timberMock.setArenaPresets("/work/timber", [{ name: "fast", tool: "codex" }]) adds presets to New arena,
 	// timberMock.endArenaCommands("setup-fails") or ("keeps") chooses how a create or pick ends, and billing has no arenas.
+	// For bots: /work/timber has bug-fixer, review-watcher, and an invalid file. timberMock.setBots(path, { state: "unsupported" })
+	// or a list, null for the sample; timberMock.setBotIssues(path, "bug-fixer", [{ key: "12", title: "...", url: "https://..." }]),
+	// timberMock.endBotTakes("already-claimed"), ("stale-digest"), ("failed"), or ("stopped"), and timberMock.botApprovals().
 	// The billing worktree feat/tax-rules shows every kind of change.
 	// A removal and a fetch take a moment here, so the running state can be seen.
 	engine.setDoneDelay(900);

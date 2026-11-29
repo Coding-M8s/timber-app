@@ -1,0 +1,1 @@
+{"schemaVersion":1,"key":"12","tracker":null,"outcome":"failed","status":{"outcome":"not-attempted","name":"Done"},"labels":{"added":[],"removed":[]},"comment":"not-asked","fields":[],"reason":"not-configured","diagnostic":"No tracker named and no default tracker configured. Pass --tracker, or set default_tracker."}

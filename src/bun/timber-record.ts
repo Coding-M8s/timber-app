@@ -39,12 +39,15 @@ export interface TimberRecordRun {
 	where: string;
 	/** What follows "printed more than" when the record is too long. */
 	tooLong: string;
+	/** Say `stopped` on the failure when Timber was stopped at the time limit. Off by default, so other answers stay as they were. */
+	reportStopped?: boolean;
 }
 
 /** What Timber printed and how it ended, or why there is no record to read. */
 export type TimberRecordOutput =
 	| { ok: true; record: string; diagnostic: string; exitCode: number | null }
-	| { ok: false; message: string };
+	/** `stopped` (only with `reportStopped`): Timber was stopped at the time limit, so a write it was making may have landed. */
+	| { ok: false; message: string; stopped?: true };
 
 /**
  * Run a Timber command that prints one record on standard output. Timber is
@@ -77,7 +80,7 @@ export async function runTimberRecord(run: TimberRecordRun): Promise<TimberRecor
 		return { ok: false, message: `Could not run ${run.command} ${run.where}: ${messageOf(error)}` };
 	}
 	if (stopped) {
-		return { ok: false, message: `${run.command} ${run.where} was stopped before it finished. The app waits ${run.timeoutMs / 1000} seconds for it.` };
+		return { ok: false, ...(run.reportStopped ? { stopped: true as const } : {}), message: `${run.command} ${run.where} was stopped before it finished. The app waits ${run.timeoutMs / 1000} seconds for it.` };
 	}
 	const record = stdout.finish();
 	if (record.truncated) return { ok: false, message: `${run.command} printed more than ${run.tooLong}` };

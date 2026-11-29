@@ -157,6 +157,16 @@ export function createDesktopEngine(): Engine {
 		// Creating every attempt's worktree and setup, and archiving and removing attempts, take as long as they take.
 		newArena: request => rpc.request.newArena(request, { maxRequestTime: Infinity }),
 		pickArena: request => rpc.request.pickArena(request, { maxRequestTime: Infinity }),
+		// Each is longer than the main process waits for Timber (BOT_TIMEOUTS_MS in src/bun/bots.ts).
+		listBots: repository => rpc.request.listBots({ repository }, { maxRequestTime: 60_000 }),
+		checkBot: (repository, name, skip) => rpc.request.checkBot({ repository, name, skip }, { maxRequestTime: 90_000 }),
+		// A take waits for the repository's turn, behind setup that takes as long as it takes.
+		takeBot: (repository, name, key) => rpc.request.takeBot({ repository, name, key }, { maxRequestTime: Infinity }),
+		verifyBot: (repository, name, worktree) => rpc.request.verifyBot({ repository, name, worktree }, { maxRequestTime: 240_000 }),
+		updateIssue: (repository, key, update) => rpc.request.updateIssue({ repository, key, update }, { maxRequestTime: 90_000 }),
+		newBot: (repository, template, name) => rpc.request.newBot({ repository, template, name }, { maxRequestTime: 60_000 }),
+		approveBot: (repository, name, digest, workflowDigest) => rpc.request.approveBot({ repository, name, digest, workflowDigest }),
+		setBotEnabled: (repository, name, on) => rpc.request.setBotEnabled({ repository, name, on }),
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),
