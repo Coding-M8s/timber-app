@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const checker = join(root, "scripts/check-release-tag.ts");
 
 interface Step { uses?: string; run?: string; name?: string; shell?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, string> }
-interface Job { "runs-on": string; needs?: string[]; if?: string; permissions?: Record<string, string>; strategy?: { "fail-fast"?: boolean; matrix?: Record<string, unknown> }; steps: Step[] }
+interface Job { "runs-on": string; needs?: string | string[]; if?: string; permissions?: Record<string, string>; strategy?: { "fail-fast"?: boolean; matrix?: Record<string, unknown> }; steps: Step[] }
 interface Workflow { on: Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, Job> }
 
 function workflow(name: string): Workflow {
@@ -157,6 +157,13 @@ test("CI runs the tests in three parallel shards with Timber installed, and chec
 	const steps = runs(shards);
 	const at = (command: string) => steps.findIndex(run => run.startsWith(command));
 	expect(at("bun run test --shard=${{ matrix.shard }}/3")).toBe(steps.length - 1);
+	// The shard's line coverage goes to the fallow job, and a shard with none fails.
+	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/3 --coverage --coverage-reporter=lcov --coverage-dir=coverage");
+	const upload = shards.steps.at(-1)!;
+	expect(shards.steps.at(-2)!.run?.trim()).toBe(steps.at(-1));
+	expect(upload.uses).toStartWith("actions/upload-artifact@");
+	expect(upload.with).toMatchObject({ name: "lcov-${{ matrix.shard }}", path: "coverage/lcov.info", "if-no-files-found": "error" });
+	for (const uses of shards.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeGreaterThan(at("bun install"));
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeLessThan(at("bun run test"));
 	expect(runs(ci.jobs.build!)).toEqual(["bun install --frozen-lockfile", "bun run typecheck", "bun run build:web"]);
@@ -183,8 +190,16 @@ test("CI's fallow job audits a pull request against main and checks all of main 
 	expect(job.steps[0]!.with).toEqual({ "fetch-depth": 0 });
 	const step = (run: string) => job.steps.find(candidate => candidate.run?.trim() === run);
 	expect(runs(job)[0]).toBe("bun install --frozen-lockfile");
-	expect(step("bunx --no-install fallow audit --base origin/main")?.if).toBe("github.event_name == 'pull_request'");
-	expect(step("bun run check:fallow")?.if).toBe("github.event_name == 'push'");
+	// Both score CRAP from the coverage of all three shards, merged before either runs.
+	expect(job.needs).toBe("test");
+	const download = job.steps.findIndex(candidate => candidate.uses?.startsWith("actions/download-artifact@"));
+	expect(job.steps[download]!.with).toEqual({ pattern: "lcov-*", path: "lcov" });
+	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info");
+	expect(merge).toBeGreaterThan(download);
+	expect(step("bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'pull_request'");
+	expect(step("bun run check:fallow --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'push'");
+	for (const run of ["bunx --no-install fallow audit", "bun run check:fallow"])
+		expect(job.steps.findIndex(candidate => candidate.run?.startsWith(run))).toBeGreaterThan(merge);
 	// Every action is pinned by its commit, as in the other jobs.
 	for (const uses of job.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 });

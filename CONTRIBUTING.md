@@ -39,10 +39,15 @@ thing it is told to ignore, are in `.fallowrc.json`. It does not yet fail on
 complexity or duplication. On a pull request, CI also runs
 `bunx --no-install fallow audit --base origin/main`, which checks only the
 code the change touches, complexity and duplication included, so a pull
-request fails on what it adds. Run it yourself before you push. Until real
-test coverage reaches Fallow, it scores a function's risk (CRAP) from
-estimated coverage, so a new function with ten or so branches can fail it;
-split the function.
+request fails on what it adds. Run it yourself before you push. CI's audit
+is the one that counts: it scores a function's risk (CRAP) from the coverage
+the test shards measured. A local audit estimates coverage instead, unless
+`bun run coverage` (the whole suite, a few minutes) has written
+`coverage/coverage-final.json`, so the two can disagree: a function only the
+browser tests run can pass locally and fail in CI. When CI fails on CRAP,
+test the function or split it. How coverage reaches Fallow, and what it
+leaves out, is in
+[the architecture](docs/architecture.md#test-coverage-for-fallow).
 
 `bun run dev:web` shows the interface in a browser with sample data and is the
 fastest way to work on it. To catch AI attribution before it lands in a commit,
