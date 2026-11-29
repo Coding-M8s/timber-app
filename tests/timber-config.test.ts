@@ -9,7 +9,9 @@ import {
 } from "../src/shared/timber-config";
 import { describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { draftsOf, groupChanged, valuesWith } from "../src/mainview/timber-settings-format";
-import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, privateFolder, readyAt, realTimber, recordedConfig, standInResultTimber, standInTimber } from "./support/timber";
+import { valuesWithWorkflows, withHidden, withWorkflow, withoutWorkflow, workflowFieldsOf } from "../src/mainview/workflow-settings-format";
+import { readWorkflows } from "../src/bun/workflows";
+import { REAL_TIMBER_TIMEOUT_MS, canSaveWorkflows, fingerprint, git, privateFolder, readyAt, realTimber, recordedConfig, standInResultTimber, standInTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -92,6 +94,23 @@ describe("what Timber's settings commands print", () => {
 		expect(JSON.parse(settingsInput(null, {}, { linear: null }))).toEqual({ schemaVersion: 1, revision: null, values: {}, credentials: { linear: null } });
 		expect(JSON.parse(settingsInput(undefined, {}, {}))).toEqual({ schemaVersion: 1, values: {} });
 		expect(JSON.parse(settingsInput(null, { remote: "origin", workflows: { review: false }, arena: false, future_key: 1 }, undefined)).values).toEqual({ remote: "origin", future_key: 1 });
+	});
+
+	test("named workflows go in the input file only with a save of the Workflows group, and arena presets never do", () => {
+		const values = { remote: "origin", workflows: { review: false }, arena: false };
+		expect(JSON.parse(settingsInput(null, values, undefined, false)).values).toEqual({ remote: "origin" });
+		expect(JSON.parse(settingsInput(null, values, undefined, true)).values).toEqual({ remote: "origin", workflows: { review: false } });
+		expect(JSON.parse(settingsInput(null, { workflows: false }, undefined, true)).values).toEqual({ workflows: false });
+	});
+
+	test("a save of the named workflows must hold them, so it never quietly keeps the saved ones", () => {
+		const good: TimberSettingsSaveRequest = { scope: "machine", repository: null, revision: null, values: { workflows: {} }, editTracked: false, saveWorkflows: true };
+		expect(checkSaveRequest(good)).toBeNull();
+		expect(checkSaveRequest({ ...good, values: { workflows: false } })).toBeNull();
+		expect(checkSaveRequest({ ...good, values: {} })).toBe("It saves the named workflows but holds none.");
+		expect(checkSaveRequest({ ...good, values: { workflows: ["review"] } })).toBe("It saves the named workflows but holds none.");
+		expect(checkSaveRequest({ ...good, saveWorkflows: "yes" })).toBe("It does not say whether to save the named workflows.");
+		expect(checkSaveRequest({ ...good, values: {}, saveWorkflows: false })).toBeNull();
 	});
 
 	test("a request from the window that does not fit is refused without quoting it", () => {
@@ -209,6 +228,26 @@ describe("running Timber's settings commands", () => {
 		}
 		expect(dirname(dirname(notes.inputFile!))).toBe(temporary);
 		expect(JSON.stringify(result)).not.toContain(SECRET);
+	});
+
+	test("save: the Workflows group's draft holds the workflows, and nothing of a workflow's arguments is logged", async () => {
+		const timber = standInResultTimber(root, `save-${++count}`, { result: recordedConfig.results.saved });
+		const values = { base_branch: "develop", workflows: { review: { post_create: [], agent: { command: "claude", args: ["--token", SECRET] } } } };
+		const logged: string[] = [];
+		const kept = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+		for (const name of ["log", "warn", "error", "info", "debug"] as const) console[name] = (...parts: unknown[]) => void logged.push(parts.map(String).join(" "));
+		let result;
+		try {
+			result = await service(timber.path).save({ scope: "repository", repository, revision: REVISION, values, editTracked: false, saveWorkflows: true });
+		} finally {
+			Object.assign(console, kept);
+		}
+		expect(result).toMatchObject({ outcome: "saved" });
+		const notes = timber.notes();
+		expect(JSON.parse(notes.input!).values).toEqual(values);
+		expect(notes.arguments.join(" ")).not.toContain(SECRET);
+		expect(JSON.stringify(result)).not.toContain(SECRET);
+		expect(logged.join("\n")).not.toContain(SECRET);
 	});
 
 	test("save: the tracked file is changed only when the person said so", async () => {
@@ -412,5 +451,116 @@ describe.skipIf(realTimber === null)("with the real Timber", () => {
 		const result = await service().check({ scope: "machine", repository: null, integration: "jira", values: {} });
 		expect(result).toMatchObject({ outcome: "checked", check: { integration: "jira", ok: false, diagnostic: expect.any(String) } });
 		expect(fingerprint(xdg)).toBe(before);
+	});
+});
+
+/**
+ * Named workflows saved through a Timber that can save them (Timber's issue
+ * 251, on its main branch after 0.2.0), round trip through
+ * `timber __app-config read`. Skipped with a Timber that cannot, such as
+ * the released 0.2.0 the app bundles: run with TIMBER_APP_TIMBER_PATH naming
+ * a Timber built from Timber's main branch.
+ */
+describe.skipIf(!canSaveWorkflows(realTimber))("named workflows with a real Timber that saves them", () => {
+	let root: string;
+	let repository: string;
+	let environment: Record<string, string | undefined>;
+
+	beforeAll(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-real-workflows-")));
+		const xdg = join(root, "config");
+		mkdirSync(xdg, { recursive: true, mode: 0o700 });
+		privateFolder(join(xdg, "timber"));
+		writeFileSync(join(xdg, "timber", "config.toml"), "[workflows.shared]\ndescription = \"From the machine\"\npost_create = [\"make\"]\n");
+		mkdirSync(join(root, "temporary"));
+		mkdirSync(join(root, "home"));
+		repository = join(root, "sample");
+		mkdirSync(repository);
+		git(repository, "init", "-q", "-b", "main");
+		writeFileSync(join(repository, "README.md"), "sample\n");
+		git(repository, "add", "README.md");
+		git(repository, "commit", "-q", "-m", "init");
+		writeFileSync(join(repository, ".timber.toml"), 'base_branch = "main"\n[hooks]\npost_create = ["bun install"]\n[arena.agents.fast]\ntool = "codex"\ncommand = "codex"\n');
+		const { JIRA_EMAIL: _email, JIRA_API_TOKEN: _token, LINEAR_API_KEY: _key, ...rest } = process.env;
+		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1" };
+	});
+	afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+	const service = () => createTimberSettings({
+		timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.2.0" }),
+		isListed: async candidate => candidate === repository,
+		environment,
+		temporaryRoot: join(root, "temporary"),
+		machineFolder: join(root, "home"),
+	});
+	const read = async (scope: "machine" | "repository") => {
+		const result = await service().read({ scope, repository: scope === "machine" ? null : repository });
+		if (result.outcome !== "read") throw new Error(result.failure.diagnostic);
+		return result.settings;
+	};
+	const saveWorkflows = async (scope: "machine" | "repository", change: (draft: Record<string, unknown> | false | undefined) => unknown) => {
+		const settings = await read(scope);
+		const draft = change(settings.values.workflows as Record<string, unknown> | false | undefined);
+		return service().save({ scope, repository: scope === "machine" ? null : repository, revision: settings.revision, values: valuesWithWorkflows(draft as never, settings.values), editTracked: false, saveWorkflows: true });
+	};
+	const names = async () => {
+		const list = await readWorkflows(realTimber!, repository, environment);
+		if (!list.ok) throw new Error(list.message);
+		return list.workflows.map(workflow => workflow.name);
+	};
+	const fields = { name: "ship", description: "Ship it", setup: ["touch shipped"], editor: { mode: "inherit" as const, command: "", args: [], enabled: false, orca: false, waitForSetup: null }, agent: { mode: "set" as const, command: "claude", args: ["--permission-mode", "plan"], enabled: false, orca: false, waitForSetup: null } };
+
+	test("a workflow made in the repository is read back as saved and offered, beside the machine's", async () => {
+		const before = await read("repository");
+		expect(await saveWorkflows("repository", draft => withWorkflow(draft, null, fields))).toMatchObject({ outcome: "saved" });
+		const after = await read("repository");
+		expect(after.values.workflows).toEqual({ ship: { description: "Ship it", post_create: ["touch shipped"], agent: { command: "claude", args: ["--permission-mode", "plan"] } } });
+		// Every other key, the arena presets included, is as read.
+		const { workflows: _w, ...rest } = after.values;
+		expect(rest).toEqual(before.values);
+		expect(await names()).toEqual(["shared", "ship"]);
+	});
+
+	test("editing and renaming a workflow, then removing it, round-trips through the read", async () => {
+		expect(await saveWorkflows("repository", draft => withWorkflow(draft, "ship", { ...workflowFieldsOf("ship", (draft as Record<string, unknown>).ship), name: "deliver", setup: [] }))).toMatchObject({ outcome: "saved" });
+		expect((await read("repository")).values.workflows).toEqual({ deliver: { description: "Ship it", post_create: [], agent: { command: "claude", args: ["--permission-mode", "plan"] } } });
+		expect(await saveWorkflows("repository", draft => withoutWorkflow(draft, "deliver"))).toMatchObject({ outcome: "saved" });
+		expect((await read("repository")).values.workflows).toEqual({});
+		expect(await names()).toEqual(["shared"]);
+	});
+
+	test("hiding the machine's workflow leaves it out of this repository only, and showing it again brings it back", async () => {
+		expect(await saveWorkflows("repository", draft => withHidden(draft, "shared"))).toMatchObject({ outcome: "saved" });
+		expect((await read("repository")).values.workflows).toEqual({ shared: false });
+		expect(await names()).toEqual([]);
+		expect((await read("machine")).values.workflows).toEqual({ shared: { description: "From the machine", post_create: ["make"] } });
+		expect(await saveWorkflows("repository", draft => withoutWorkflow(draft, "shared"))).toMatchObject({ outcome: "saved" });
+		expect(await names()).toEqual(["shared"]);
+	});
+
+	test("a workflow made on the machine is offered in the repository", async () => {
+		expect(await saveWorkflows("machine", draft => withWorkflow(draft, null, { ...fields, name: "everywhere" }))).toMatchObject({ outcome: "saved" });
+		expect(await names()).toEqual(["shared", "everywhere"]);
+	});
+
+	test("saving another group leaves the workflows as read", async () => {
+		const settings = await read("repository");
+		await saveWorkflows("repository", draft => withWorkflow(draft, null, fields));
+		const withShip = await read("repository");
+		expect(await service().save({ scope: "repository", repository, revision: withShip.revision, values: { ...withShip.values, remote: "upstream" }, editTracked: false })).toMatchObject({ outcome: "saved" });
+		expect((await read("repository")).values.workflows).toEqual(withShip.values.workflows);
+		expect(settings.values.remote).toBeUndefined();
+	});
+
+	test("a field Timber refuses is named by its path, and nothing is written", async () => {
+		const path = join(repository, ".timber.toml");
+		const before = readFileSync(path, "utf8");
+		const blank = await saveWorkflows("repository", draft => ({ ...(draft as object), bad: { post_create: [" "], agent: { command: " ", args: [] } } }));
+		expect(blank).toMatchObject({ outcome: "invalid" });
+		if (blank.outcome !== "invalid") throw new Error("not refused");
+		expect([...blank.invalidFields].sort()).toEqual(["workflows.bad.agent.command is invalid", "workflows.bad.post_create.0 is invalid"]);
+		const enabled = await saveWorkflows("repository", draft => ({ ...(draft as object), bad: { post_create: [], agent: { command: "claude", args: [], enabled: true } } }));
+		expect(enabled).toMatchObject({ outcome: "invalid" });
+		expect(readFileSync(path, "utf8")).toBe(before);
 	});
 });

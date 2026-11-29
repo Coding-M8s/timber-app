@@ -90,16 +90,24 @@ export function readWorkflowList(stdout: string, stderr: string, exitCode: numbe
 	const { effective } = record;
 	if (!isFields(effective)) return unreadable("it has no effective settings");
 
-	const { workflows } = effective;
-	if (workflows === undefined) return { ok: true, workflows: [] };
-	if (!isFields(workflows)) return unreadable("its workflows are not a table");
+	const workflows = readEffectiveWorkflows(effective.workflows);
+	return typeof workflows === "string" ? unreadable(workflows) : { ok: true, workflows };
+}
 
+/**
+ * The workflows of an `effective.workflows` table, in its order, or what is
+ * wrong with it. Absent is none. The mock engine reads its own settings with
+ * it, as the main process reads Timber's.
+ */
+export function readEffectiveWorkflows(workflows: unknown): Workflow[] | string {
+	if (workflows === undefined) return [];
+	if (!isFields(workflows)) return "its workflows are not a table";
 	const entries = Object.entries(workflows);
 	const listed: Workflow[] = [];
 	for (const [index, [name, value]] of entries.entries()) {
 		const workflow = readWorkflow(name, value);
-		if (!workflow) return unreadable(`workflow ${index + 1} of ${entries.length} is not a workflow this app can read`);
+		if (!workflow) return `workflow ${index + 1} of ${entries.length} is not a workflow this app can read`;
 		listed.push(workflow);
 	}
-	return { ok: true, workflows: listed };
+	return listed;
 }

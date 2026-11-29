@@ -34,6 +34,15 @@ export const TIMBER_GROUP_TITLES: Record<TimberGroup, string> = {
 	tracking: "Issue tracking",
 };
 
+/**
+ * The groups of Settings: those above, which the setup wizard also shows,
+ * and the named workflows, which only Settings edits (see
+ * ./workflow-settings-format.ts).
+ */
+export const SETTINGS_GROUPS = [...TIMBER_GROUPS, "workflows"] as const;
+export type SettingsGroup = typeof SETTINGS_GROUPS[number];
+export const SETTINGS_GROUP_TITLES: Record<SettingsGroup, string> = { ...TIMBER_GROUP_TITLES, workflows: "Workflows" };
+
 /** Where a table's value comes from: inherited, switched off here, or set here. */
 export type Mode = "inherit" | "off" | "set";
 
@@ -343,7 +352,7 @@ export function credentialsToCheck(draft: TrackingDraft, integration: Integratio
 }
 
 /** Key order is not meaning: Timber writes its own order. */
-function sameValue(left: unknown, right: unknown): boolean {
+export function sameValue(left: unknown, right: unknown): boolean {
 	if (Array.isArray(left) || Array.isArray(right)) {
 		return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
 	}

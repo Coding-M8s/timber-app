@@ -6100,6 +6100,79 @@ pre:focus-visible {
 	resize: vertical;
 }
 
+/* Settings, Workflows: one row per named workflow, then the form for a new or edited one. */
+.workflow-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.workflow-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 6px 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.workflow-row.refused {
+	border-color: var(--error);
+}
+
+.workflow-row-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	min-width: 0;
+}
+
+.workflow-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.workflow-tag,
+.workflow-details {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.workflow-description,
+.workflow-details,
+.workflow-row-text .field-error {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
+.workflow-row-actions {
+	display: flex;
+	flex: 0 0 auto;
+	gap: 6px;
+}
+
+.workflow-form {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	min-width: 0;
+}
+
+.workflow-form-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
 .preset-row {
 	display: flex;
 	flex-wrap: wrap;

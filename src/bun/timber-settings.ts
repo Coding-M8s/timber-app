@@ -130,7 +130,7 @@ export function createTimberSettings(dependencies: TimberSettingsDependencies): 
 	async function save(request: TimberSettingsSaveRequest): Promise<TimberSettingsSaveResult> {
 		const problem = checkSaveRequest(request);
 		if (problem !== null) return { outcome: "failed", failure: notRun(`The request to save Timber's settings cannot be used. ${problem} Nothing was saved.`) };
-		const bytes = new TextEncoder().encode(settingsInput(request.revision, request.values, request.credentials));
+		const bytes = new TextEncoder().encode(settingsInput(request.revision, request.values, request.credentials, request.saveWorkflows === true));
 		if (bytes.length > SETTINGS_INPUT_LIMIT) return { outcome: "failed", failure: notRun(`These settings are larger than ${SETTINGS_INPUT_LIMIT / 1024} KiB. Nothing was saved.`) };
 		const located = await locate(request);
 		if ("refused" in located) return { outcome: "failed", failure: notRun(located.refused.replace("Nothing was run.", "Nothing was saved.")) };

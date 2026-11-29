@@ -6246,3 +6246,54 @@ Run on Linux x64 with Bun 1.4.5:
   179 passed, 0 failed. `bun run typecheck` and `bun run
   typecheck:desktop`: both exited 0.
 - Not run: the desktop app, a real Timber with bots, Windows, and macOS.
+
+## Named workflows in Settings (issue 482)
+
+- Timber's main branch at 41e543c (`__app-config apply` saves workflows,
+  Timber's PR 252), run from source through a two-line wrapper script named
+  in `TIMBER_APP_TIMBER_PATH`, on Linux. It still calls itself 0.2.0. The
+  installed and bundled Timber is the released 0.2.0, which refuses a draft
+  that sets `workflows` ("workflows cannot be changed here"), so CI, which
+  installs the pin, skips every test below that saves workflows through a
+  real Timber; they were run locally only. `canSaveWorkflows` in
+  `tests/support/timber.ts` answered false for the installed 0.2.0 and true
+  for the wrapper.
+- `TIMBER_APP_TIMBER_PATH=<wrapper> bun run test` on
+  `tests/workflow-settings-format.test.ts`,
+  `tests/workflow-settings-browser.test.ts`, `tests/timber-settings.test.tsx`,
+  `tests/timber-config.test.ts`, `tests/workflows.test.ts`,
+  `tests/workflows-parse.test.ts`, `tests/new-worktree-workflow.test.tsx`,
+  `tests/store.test.ts`, `tests/settings.test.ts`,
+  `tests/jira-token-browser.test.ts`, `tests/settings-buttons-browser.test.ts`,
+  and the setup wizard, setup prompt, Start work, issue list, and workflow
+  agent tests: 440 passed, 4 failed. The 4 are in `tests/workflows.test.ts`
+  (unchanged here), whose check that a read makes no `home`, `state`, or
+  `data` folder fails because `bun` running Timber from source makes one; it
+  passes with the installed Timber.
+- The same files with the installed Timber 0.2.0: 437 passed, 11 skipped,
+  0 failed.
+- With the wrapper, the real-Timber tests in `tests/timber-config.test.ts`
+  (6) saved a workflow in a repository and read it back with every other key
+  as read (arena presets included), renamed, edited, and removed it, hid the
+  machine's workflow in the repository and showed it again (the machine's
+  file unchanged), saved one on the machine and found it offered in the
+  repository, saved another group and found the workflows as read, and had
+  `workflows.bad.agent.command` and `workflows.bad.post_create.0` refused
+  with nothing written. `tests/workflow-settings-browser.test.ts`, in
+  headless Chrome against a real temporary repository and the main
+  process's own settings, workflow, and `timber new` code, made a workflow
+  in Machine and one in Repository (a refused name was told at the field
+  and never sent), found both in New worktree's Workflow field without a
+  restart, made a worktree with the repository's workflow (`timber new
+  --workflow ship`), and ran its setup (`timber open --setup --workflow
+  ship`), which ran the workflow's command.
+- `tests/workflow-settings-format.test.ts` also covers edits put back by
+  name onto a newer read after a conflict (a workflow added or changed
+  outside the app stays), names such as `constructor`, a repository's
+  `<name> = false` without the machine read, and a workflow's messages that
+  no field shows.
+- A save through a stand-in Timber with a token-like workflow argument:
+  the argument was only in the private input file, and nothing logged held
+  it.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- Not run: the desktop app, Windows, and macOS.

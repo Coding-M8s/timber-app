@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { findTimber } from "../../src/bun/timber";
@@ -671,4 +671,32 @@ export function bunStandIn(folder: string, script: string): string {
 		copyFileSync(executable, path);
 	}
 	return path;
+}
+
+/**
+ * Whether a Timber's `__app-config apply` saves named workflows (Timber's
+ * issue 251, on its main branch after 0.2.0). Tried once, in a new
+ * repository and a home of its own that are removed afterwards, so nothing
+ * of the person's is read or written. A Timber 0.2.0 answers "workflows
+ * cannot be changed here". Run the tests with TIMBER_APP_TIMBER_PATH naming
+ * a Timber that has it, such as one built from Timber's main branch.
+ */
+export function canSaveWorkflows(timber: string | null): boolean {
+	if (timber === null) return false;
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-workflow-probe-")));
+	try {
+		const environment = isolatedEnvironment(root);
+		const repository = makeRepository(root, "probe");
+		const input = join(root, "input.json");
+		const result = join(root, "result.json");
+		writeFileSync(input, JSON.stringify({ schemaVersion: 1, revision: null, values: { workflows: { probe: { post_create: [] } } } }));
+		Bun.spawnSync([timber, "__app-config", "apply", "--scope", "repository", "--input-file", input, "--result-file", result], { cwd: repository, env: environment, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+		if (!existsSync(result)) return false;
+		const record = JSON.parse(readFileSync(result, "utf8")) as { config?: { result?: unknown } };
+		return record.config?.result === "saved";
+	} catch {
+		return false;
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 }

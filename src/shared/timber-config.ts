@@ -8,8 +8,9 @@ import { SETTINGS_DRAFT_PLACEHOLDER, RESULT_FILE_PLACEHOLDER } from "./timber-re
  * Timber (src/bun/timber-settings.ts) and hands what it printed here.
  *
  * The app never reads or writes Timber's files itself. Timber validates every
- * value, detects a change made since the read, keeps settings this app does
- * not edit (such as named workflows), and keeps credentials in its private
+ * value, detects a change made since the read, keeps settings a save leaves
+ * out (such as named workflows, unless the Workflows group saves them, and
+ * arena presets), and keeps credentials in its private
  * store. Credentials travel to Timber only inside a private input file, never
  * as arguments, and Timber never gives them back: the app learns only whether
  * a login is saved.
@@ -90,9 +91,10 @@ export interface LinearValue {
  * One scope's settings, with Timber's own names. A key left out inherits: a
  * repository from the machine defaults, the machine from Timber's built-in
  * defaults. `false` switches a table off. Keys this app does not edit, such
- * as `workflows` and `arena`, are kept exactly as Timber gave them and sent
- * back unchanged, and so are keys inside a table the app does not draw, such
- * as `[agent].resolve_handoff`.
+ * as `arena`, are kept exactly as Timber gave them, and so are keys inside a
+ * table the app does not draw, such as `[agent].resolve_handoff`. Named
+ * workflows (`workflows`) are kept the same way except by the Workflows
+ * group, which replaces them whole.
  */
 export interface TimberValues {
 	default_tracker?: Tracker;
@@ -162,6 +164,12 @@ export interface TimberSettingsSaveRequest extends TimberSettingsRequest {
 	credentials?: TimberCredentialsDraft;
 	/** The person agreed to change a `.timber.toml` that Git tracks. */
 	editTracked: boolean;
+	/**
+	 * Send `values.workflows`, which then replaces the scope's named workflows
+	 * whole. Left out or false, the draft leaves them out and Timber keeps them
+	 * as the file has them, as a Timber that cannot save workflows needs.
+	 */
+	saveWorkflows?: boolean;
 }
 
 export type TimberSettingsSaveResult =
@@ -376,6 +384,9 @@ export function checkSaveRequest(request: unknown): string | null {
 	if (request.revision !== null && !(isText(request.revision) && /^[a-f0-9]{64}$/.test(request.revision))) return "Its revision is not one Timber gave.";
 	if (!isTable(request.values)) return "Its settings are not a table.";
 	if (typeof request.editTracked !== "boolean") return "It does not say whether a tracked file may change.";
+	if (request.saveWorkflows !== undefined && typeof request.saveWorkflows !== "boolean") return "It does not say whether to save the named workflows.";
+	// Without a `workflows` key Timber would keep the saved ones, so a save meant to change them would quietly change nothing.
+	if (request.saveWorkflows === true && request.values.workflows !== false && !isTable(request.values.workflows)) return "It saves the named workflows but holds none.";
 	return readCredentialsDraft(request.credentials);
 }
 
@@ -395,19 +406,27 @@ export function checkReadRequest(request: unknown): string | null {
 }
 
 /**
- * Settings this interface never edits. Timber carries them over from the
- * file as it is at save time, so a draft leaves them out: repeating them
- * would turn a change made to them outside the app into a refused field
- * instead of a conflict.
+ * Settings a draft leaves out, for Timber to carry over from the file as it
+ * is at save time: repeating them would turn a change made to them outside
+ * the app into a refused field instead of a conflict, and a Timber 0.2.0
+ * refuses any draft that sets `workflows`. `workflows` goes only with a save
+ * of the Workflows group (`saveWorkflows`); `arena` never does.
  */
 export const PRESERVED_KEYS = ["workflows", "arena"] as const;
 
+/** The keys a draft leaves out: every preserved key, except `workflows` when the save is of the named workflows. */
+export function keysLeftOut(saveWorkflows: boolean | undefined): readonly string[] {
+	return PRESERVED_KEYS.filter(key => !(saveWorkflows === true && key === "workflows"));
+}
+
 /**
  * The input file Timber reads for a save or a check. Holds credentials when
- * given, so it is written privately and never logged.
+ * given, and workflow arguments, which can hold tokens, so it is written
+ * privately and never logged.
  */
-export function settingsInput(revision: string | null | undefined, values: TimberValues, credentials: TimberCredentialsDraft | undefined): string {
-	const draft = Object.fromEntries(Object.entries(values).filter(([key]) => !(PRESERVED_KEYS as readonly string[]).includes(key)));
+export function settingsInput(revision: string | null | undefined, values: TimberValues, credentials: TimberCredentialsDraft | undefined, saveWorkflows = false): string {
+	const left = keysLeftOut(saveWorkflows);
+	const draft = Object.fromEntries(Object.entries(values).filter(([key]) => !left.includes(key)));
 	return JSON.stringify({
 		schemaVersion: 1,
 		...(revision === undefined ? {} : { revision }),

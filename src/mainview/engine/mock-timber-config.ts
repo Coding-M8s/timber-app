@@ -2,10 +2,11 @@ import type { Engine } from "../../shared/engine";
 import type { TimberFailure, TimberStatus } from "../../shared/model";
 import {
 	type CredentialChange, type CredentialState, type TimberConfigScope, type TimberCredentialsDraft, type TimberSettingsSnapshot,
-	type TimberValues, PRESERVED_KEYS, REPOSITORY_CONFIG_FILE, TRACKERS, checkConnectionRequest, checkReadRequest, checkSaveRequest, readTimberValues,
+	type TimberValues, PRESERVED_KEYS, REPOSITORY_CONFIG_FILE, TRACKERS, checkConnectionRequest, checkReadRequest, checkSaveRequest, keysLeftOut, readTimberValues,
 	settingsInput, settingsReadArguments, shownApplyArguments, shownCheckArguments,
 } from "../../shared/timber-config";
 import { describeTimberCommand } from "../../shared/timber-result";
+import { isWorkflowName } from "../../shared/workflows";
 
 /** The part of the engine about Timber's settings. */
 export type TimberConfigCapabilities = Pick<Engine, "readTimberSettings" | "saveTimberSettings" | "checkTimberConnection">;
@@ -24,6 +25,12 @@ export interface TimberConfigControls {
 	setConnection(ok: boolean | null): void;
 	/** What applies to a repository after inheritance, as Timber would resolve it, so the mock's issue lists follow saved settings. */
 	effectiveTimberSettings(repository: string): TimberValues;
+	/**
+	 * A repository's `effective.workflows` as a read would give it, so the
+	 * mock's Workflow fields follow saved settings, or the diagnostic of a
+	 * file the read fails on.
+	 */
+	effectiveWorkflows(repository: string): { ok: true; workflows: unknown } | { ok: false; diagnostic: string };
 }
 
 /** Where the mock's machine settings are. */
@@ -44,7 +51,11 @@ export const sampleRepositoryValues: Readonly<Record<string, TimberValues>> = {
 		worktree_dir: "../timber-worktrees",
 		hooks: { post_create: ["bun install", "bun run build"], pre_delete: ["bun run cleanup"] },
 		editor: { command: "code", args: ["--new-window"], enabled: false },
-		workflows: { review: { description: "Check out a pull request to review", post_create: ["gh pr checkout"] } },
+		workflows: {
+			review: { description: "Check out a pull request to review", post_create: ["gh pr checkout"], agent: { command: "claude", args: ["--permission-mode", "plan"] } },
+			triage: { description: "Look at a bug report", post_create: [], agent: false },
+			explore: { post_create: [] },
+		},
 		jira: { site_url: "https://example.atlassian.net", board: 14 },
 	},
 };
@@ -83,6 +94,28 @@ function invalidFields(values: Record<string, unknown>): string[] {
 	// Timber names the second of the two when both are set.
 	if (isTable(jira) && jira.board !== undefined && jira.sprint_jql !== undefined) fields.push("jira.sprint_jql is invalid");
 	if (isTable(jira) && jira.project !== undefined && !/^[A-Za-z][A-Za-z0-9_]{0,254}$/.test(String(jira.project))) fields.push("jira.project is invalid");
+	const { workflows } = values;
+	if (workflows !== undefined && workflows !== false && !isTable(workflows)) fields.push("workflows is invalid");
+	if (isTable(workflows)) {
+		// Timber never repeats a name it refuses.
+		if (Object.keys(workflows).some(name => !isWorkflowName(name))) fields.push("workflows.<name> is invalid");
+		for (const [name, workflow] of Object.entries(workflows)) {
+			if (workflow === false || !isWorkflowName(name)) continue;
+			if (!isTable(workflow)) {
+				fields.push(`workflows.${name} is invalid`);
+				continue;
+			}
+			if (workflow.description !== undefined && blank(workflow.description)) fields.push(`workflows.${name}.description is invalid`);
+			if (Array.isArray(workflow.post_create)) workflow.post_create.forEach((step, index) => blank(step) && fields.push(`workflows.${name}.post_create.${index} is invalid`));
+			for (const key of ["editor", "agent"]) {
+				const launcher = workflow[key];
+				if (!isTable(launcher)) continue;
+				if (blank(launcher.command)) fields.push(`workflows.${name}.${key}.command is invalid`);
+				// A workflow's launcher has no `enabled`: Timber's tables are strict.
+				if ("enabled" in launcher) fields.push(`workflows.${name}.${key}.enabled is invalid`);
+			}
+		}
+	}
 	const { github, linear } = values;
 	if (isTable(github) && github.project !== undefined && !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[1-9][0-9]{0,8}$/.test(String(github.project))) fields.push("github.project is invalid");
 	if (isTable(github) && github.milestone !== undefined && (blank(github.milestone) || String(github.milestone).length > 255)) fields.push("github.milestone is invalid");
@@ -134,10 +167,17 @@ export function createMockTimberConfig(
 	};
 	const effectiveOf = (key: string): TimberValues => {
 		const own = fileOf(key).values ?? {};
-		if (key === "machine") return Object.fromEntries(Object.entries(own).filter(([, value]) => value !== false));
-		const machine = fileOf("machine").values ?? {};
-		return Object.fromEntries(Object.entries({ ...machine, ...own }).filter(([, value]) => value !== false));
+		const machine = key === "machine" ? {} : fileOf("machine").values ?? {};
+		const effective = Object.fromEntries(Object.entries({ ...machine, ...own }).filter(([, value]) => value !== false));
+		// As Timber does: workflows merge by name, a repository's replacing the machine's whole, and every one switched off is left out.
+		delete effective.workflows;
+		if (machine.workflows !== undefined || own.workflows !== undefined) {
+			const merged = own.workflows === false ? {} : { ...(isTable(machine.workflows) ? machine.workflows : {}), ...(isTable(own.workflows) ? own.workflows : {}) };
+			effective.workflows = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== false));
+		}
+		return effective;
 	};
+	const faultOf = (key: string): string | null => broken.get(key) ?? (broken.has(key) ? null : BROKEN[key] ?? null);
 	const jiraSite = (values: TimberValues) => isTable(values.jira) ? String(values.jira.site_url) : null;
 
 	return {
@@ -148,7 +188,7 @@ export function createMockTimberConfig(
 			if (refused !== null) return { outcome: "failed", failure: notRun(refused) };
 			const command = describeTimberCommand(settingsReadArguments(request.scope));
 			const key = keyOf(request.scope, request.repository);
-			const fault = broken.get(key) ?? (broken.has(key) ? null : BROKEN[key] ?? null);
+			const fault = faultOf(key);
 			if (fault) return { outcome: "failed", failure: { command, diagnostic: fault, output: null } };
 			const file = fileOf(key);
 			const effective = effectiveOf(key);
@@ -177,9 +217,10 @@ export function createMockTimberConfig(
 			const file = fileOf(key);
 			const saved = file.values ?? {};
 			// What Timber would read from the input file: the app leaves out what it does not edit.
-			const sent = JSON.parse(settingsInput(request.revision, request.values, undefined)).values as Record<string, unknown>;
+			const sent = JSON.parse(settingsInput(request.revision, request.values, undefined, request.saveWorkflows === true)).values as Record<string, unknown>;
 			const fields = invalidFields(sent);
-			for (const kept of PRESERVED_KEYS) if (kept in sent && !same(sent[kept], saved[kept])) fields.push(`${kept} cannot be changed here`);
+			const carried = keysLeftOut(request.saveWorkflows);
+			for (const kept of PRESERVED_KEYS) if (carried.includes(kept) && kept in sent && !same(sent[kept], saved[kept])) fields.push(`${kept} cannot be changed here`);
 			const draft = readTimberValues(sent);
 			if (draft === null && fields.length === 0) fields.push("<root> is invalid");
 			const site = jiraSite(request.scope === "machine" ? request.values : { ...fileOf("machine").values, ...request.values });
@@ -205,7 +246,7 @@ export function createMockTimberConfig(
 			if (isTable(values.jira) && typeof values.jira.sprint_jql === "string") values.jira.sprint_jql = values.jira.sprint_jql.trim();
 			if (isTable(values.github) && typeof values.github.milestone === "string") values.github.milestone = values.github.milestone.trim();
 			if (isTable(values.linear) && typeof values.linear.team === "string") values.linear.team = values.linear.team.toUpperCase();
-			for (const kept of PRESERVED_KEYS) if (saved[kept] !== undefined) values[kept] = structuredClone(saved[kept]);
+			for (const kept of carried) if (saved[kept] !== undefined) values[kept] = structuredClone(saved[kept]);
 			files.set(key, { values, version: file.version + 1 });
 			onSaved(request.scope, request.repository);
 			return { outcome: "saved", command, revision: revisionOf(key), credentials: changes };
@@ -244,6 +285,10 @@ export function createMockTimberConfig(
 		},
 		effectiveTimberSettings(repository) {
 			return effectiveOf(repository);
+		},
+		effectiveWorkflows(repository) {
+			const fault = faultOf("machine") ?? faultOf(repository);
+			return fault ? { ok: false, diagnostic: fault } : { ok: true, workflows: structuredClone(effectiveOf(repository).workflows) };
 		},
 	};
 }
