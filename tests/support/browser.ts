@@ -416,6 +416,8 @@ export interface PhonePage {
 	type(text: string): Promise<void>;
 	/** What the page looks like now, as PNG bytes. */
 	screenshot(): Promise<Uint8Array>;
+	/** The phone's light or dark setting, as `prefers-color-scheme` reads it, changed while the page is open. */
+	colorScheme(scheme: "light" | "dark"): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -485,6 +487,9 @@ export async function openPhonePage(url: string, options: { before?: string } = 
 		async screenshot() {
 			const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
 			return Uint8Array.from(atob(data), character => character.charCodeAt(0));
+		},
+		async colorScheme(scheme) {
+			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
 		},
 		close,
 	};

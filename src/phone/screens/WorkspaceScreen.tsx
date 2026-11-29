@@ -4,7 +4,8 @@ import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
 import { branchLabel, repositoryProblem, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../phone-format";
 import { usePull } from "../use-pull";
-import { ConnectionStatus, PullStrip, type Status, logo } from "./parts";
+import { type PhoneAppearance, appearanceLabel } from "../appearance";
+import { ConnectionStatus, PullStrip, type Status, SunIcon, logo } from "./parts";
 
 /** The footer's note: the demo says its rows are samples. */
 const FOOTER_TEXT: Record<Status, string> = {
@@ -28,10 +29,13 @@ export interface WorkspaceScreenProps {
 	onRefresh: () => void;
 	onOpen: (worktreeId: string) => void;
 	onDisconnect: () => void;
+	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
+	appearance: PhoneAppearance;
+	onChangeAppearance: () => void;
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, refreshing, onRefresh, onOpen, onDisconnect } = props;
+	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, refreshing, onRefresh, onOpen, onDisconnect, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
@@ -42,6 +46,9 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			<header className="header">
 				<img src={logo} alt="Timber" />
 				<h1>Workspace</h1>
+				<button type="button" className="appearance" aria-label={appearanceLabel(appearance)} title={appearanceLabel(appearance)} data-appearance={appearance} onClick={onChangeAppearance}>
+					<SunIcon />
+				</button>
 				<ConnectionStatus status={status} />
 			</header>
 			<div ref={scroller} className="scroller" {...touch}>

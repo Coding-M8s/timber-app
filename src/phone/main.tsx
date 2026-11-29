@@ -1,15 +1,13 @@
 import { createRoot } from "react-dom/client";
-import { DEFAULT_DARK_THEME } from "../shared/builtin-themes";
-import { THEME_STYLE_ID, themeStyleSheet } from "../shared/theme";
-import { App } from "./App";
+import { App, showAppearance } from "./App";
+import { readAppearance } from "./appearance";
 import { browserPlatform } from "./platform";
 import "./styles.css";
 import "../mainview/status-colors.css";
 
-// Timber Dark, through the desktop's own theme variables, so a later issue can add Timber Light the same way.
-const style = document.createElement("style");
-style.id = THEME_STYLE_ID;
-style.textContent = themeStyleSheet({ mode: "fixed", theme: DEFAULT_DARK_THEME.id });
-document.head.append(style);
+// Timber Light or Timber Dark, through the desktop's own theme variables, as the saved choice says, before the first draw.
+const platform = browserPlatform();
+// Welcome, with no header, shows until a token is saved, the address brings one, or the demo starts.
+showAppearance(readAppearance(platform.appearance.get()), __PHONE_DEMO__ || platform.secret.get() !== null || location.hash.length > 1);
 
-createRoot(document.getElementById("root")!).render(<App platform={browserPlatform()} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} />);
+createRoot(document.getElementById("root")!).render(<App platform={platform} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} />);

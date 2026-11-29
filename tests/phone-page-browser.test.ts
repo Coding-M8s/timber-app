@@ -14,7 +14,9 @@ import { type RepositoryList, createRepositoryList } from "../src/bun/repository
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import { type ChangeArea, type DiffLineKind, MAX_DIFF_LINES, MAX_LISTED_FILES } from "../src/shared/file-changes";
-import type { Repository } from "../src/shared/model";
+import type { Repository, Worktree } from "../src/shared/model";
+import { AGENTS } from "../src/shared/agent-registry";
+import type { TerminalSession } from "../src/shared/terminal";
 import { serializeSettings } from "../src/shared/settings";
 import { AREA_TITLES, KIND_LETTERS, groupFileChanges } from "../src/mainview/changes-format";
 import { MORE_CHANGED_NOTE, changeCounts, changedLabel, groupLabel } from "../src/phone/phone-format";
@@ -1070,5 +1072,127 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 			.toEqual([changedLabel(MAX_LISTED_FILES, true), MAX_LISTED_FILES, MORE_CHANGED_NOTE]);
 		expect(changedLabel(MAX_LISTED_FILES, true)).toBe("Changed · 5,000+");
 		expect([fingerprint(primary), fingerprint(worktree)]).toEqual(before);
+	});
+
+	test("Timber Light: System follows the phone as it changes, the sun button steps through System, Light, and Dark, and the choice is remembered", async () => {
+		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: { kind: "tracking", ahead: 1, behind: 2 } } as unknown as Worktree;
+		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
+		const { link, origin } = startBridge({ handlers: { listRepositories: async () => [sample], listTerminals: async () => [], ...otherReads } });
+		await pairWith(link());
+		await phone!.colorScheme("light");
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the worktree showed");
+		const looks = () => phone!.evaluate<{ app: string; header: string; row: string; meta: string; label: string; scheme: string }>(`(() => {
+			const header = document.querySelector(".header");
+			return {
+				app: getComputedStyle(document.body).backgroundColor,
+				header: getComputedStyle(header).backgroundColor,
+				row: getComputedStyle(document.querySelector(".row")).backgroundColor,
+				meta: document.querySelector("meta[name=theme-color]").content,
+				label: document.querySelector("button.appearance").getAttribute("aria-label"),
+				scheme: getComputedStyle(document.documentElement).colorScheme,
+			};
+		})()`);
+		const light = { app: "rgb(244, 244, 245)", header: "rgb(255, 255, 255)", row: "rgb(255, 255, 255)", meta: "#ffffff", scheme: "light" };
+		const dark = { app: "rgb(14, 14, 16)", header: "rgb(14, 14, 16)", row: "rgb(14, 14, 16)", meta: "#0e0e10", scheme: "dark" };
+
+		// System, the first time: the phone's setting, followed the moment it changes, with no reload.
+		await phone!.evaluate(`window.notReloaded = true`);
+		await phone!.until(`document.querySelector("meta[name=theme-color]").content === "#ffffff"`, "the page went light");
+		expect(await looks()).toEqual({ ...light, label: "Theme: System" });
+		await phone!.colorScheme("dark");
+		await phone!.until(`document.querySelector("meta[name=theme-color]").content === "#0e0e10"`, "the page followed the phone to dark");
+		expect(await looks()).toEqual({ ...dark, label: "Theme: System" });
+		expect(await phone!.evaluate(`window.notReloaded`)).toBe(true);
+
+		// The sun button: an 18px sun in a 44px button, in the header beside the connection, which keeps the header's height.
+		expect(await phone!.evaluate(`(() => {
+			const button = document.querySelector(".header button.appearance").getBoundingClientRect();
+			const sun = document.querySelector("button.appearance svg").getBoundingClientRect();
+			return [button.width, button.height, sun.width, sun.height, document.querySelector("button.appearance").nextElementSibling.dataset.connection];
+		})()`)).toEqual([44, 44, 18, 18, "connected"]);
+		const headerHeight = await phone!.evaluate<number>(`document.querySelector(".header").getBoundingClientRect().height`);
+		expect(await phone!.evaluate<number>(`(() => {
+			const button = document.querySelector("button.appearance");
+			button.style.display = "none";
+			const height = document.querySelector(".header").getBoundingClientRect().height;
+			button.style.display = "";
+			return height;
+		})()`)).toBe(headerHeight);
+
+		// Light, under a dark phone, and remembered across a reload.
+		await phone!.tap("button.appearance");
+		await phone!.until(`document.querySelector("button.appearance").getAttribute("aria-label") === "Theme: Light"`, "Light was chosen");
+		expect(await looks()).toEqual({ ...light, label: "Theme: Light" });
+		expect(await phone!.evaluate(`localStorage.getItem("timber-phone-appearance")`)).toBe("light");
+		await phone!.open(`${origin}/`);
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the workspace showed again");
+		expect(await looks()).toEqual({ ...light, label: "Theme: Light" });
+
+		// Dark, under a light phone.
+		await phone!.colorScheme("light");
+		await phone!.tap("button.appearance");
+		await phone!.until(`document.querySelector("button.appearance").getAttribute("aria-label") === "Theme: Dark"`, "Dark was chosen");
+		expect(await looks()).toEqual({ ...dark, label: "Theme: Dark" });
+		await phone!.open(`${origin}/`);
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the workspace showed again");
+		expect(await looks()).toEqual({ ...dark, label: "Theme: Dark" });
+
+		// And back to System, which is the phone's light again.
+		await phone!.tap("button.appearance");
+		await phone!.until(`document.querySelector("button.appearance").getAttribute("aria-label") === "Theme: System"`, "System was chosen");
+		expect(await looks()).toEqual({ ...light, label: "Theme: System" });
+		expect(await phone!.evaluate(`localStorage.getItem("timber-phone-appearance")`)).toBe("system");
+
+		// The other screens are in the same theme: the Worktree header and tabs on the surface too, and Welcome on bgApp.
+		await phone!.tap("button[data-worktree]");
+		await onScreen("worktree");
+		expect(await phone!.evaluate(`[".header", ".tabs"].map(part => getComputedStyle(document.querySelector(part)).backgroundColor)`)).toEqual([light.header, light.header]);
+		await phone!.tap(`button[aria-label="Back to Workspace"]`);
+		await onScreen("workspace");
+		await phone!.tap(".footer button");
+		await onScreen("welcome");
+		expect(await phone!.evaluate(`[getComputedStyle(document.querySelector(".welcome")).backgroundColor, getComputedStyle(document.querySelector("input")).backgroundColor, getComputedStyle(document.querySelector(".button-main")).color]`))
+			.toEqual([light.app, "rgb(255, 255, 255)", "rgb(255, 255, 255)"]);
+		// Welcome has no header, so the status bar takes its bgApp.
+		await phone!.until(`document.querySelector("meta[name=theme-color]").content === "#f4f4f5"`, "the status bar took Welcome's color");
+		// Confirm, with no header either: the card white over bgApp, and the status bar on bgApp.
+		await phone!.open(link());
+		await onScreen("confirm");
+		expect(await phone!.evaluate(`[".confirm", ".confirm-card"].map(part => getComputedStyle(document.querySelector(part)).backgroundColor)`)).toEqual([light.app, "rgb(255, 255, 255)"]);
+		expect(await phone!.evaluate(`document.querySelector("meta[name=theme-color]").content`)).toBe("#f4f4f5");
+	});
+
+	test("each agent session shows its agent's mark as the desktop draws it, and shells and unknown agents keep their icons", async () => {
+		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: null } as unknown as Worktree;
+		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
+		const base = { repository: "/work/sample", worktree: "w1", path: "/work/sample", command: "", state: { kind: "running" }, status: null, children: [] };
+		const sessions = [
+			...AGENTS.map(agent => ({ ...base, id: agent.id, kind: "agent", name: agent.name, shell: `/usr/local/bin/${agent.executables[0]}` })),
+			{ ...base, id: "prober", kind: "agent", name: "Prober", shell: "/usr/bin/bun" },
+			{ ...base, id: "zsh", kind: "terminal", name: "zsh", shell: "/usr/bin/zsh" },
+		] as TerminalSession[];
+		const { link } = startBridge({ handlers: { listRepositories: async () => [sample], listTerminals: async () => sessions, ...otherReads } });
+		await pairWith(link());
+		await phone!.until(`document.querySelector("button[data-worktree]")`, "the worktree showed");
+		await phone!.tap("button[data-worktree]");
+		await onScreen("worktree");
+		const icons = await phone!.evaluate<Record<string, { className: string; viewBox: string; paths: string[]; size: number[]; color: string }>>(`Object.fromEntries([...document.querySelectorAll("[data-session]")].map(row => {
+			const svg = row.querySelector("svg");
+			return [row.dataset.session, {
+				className: svg.getAttribute("class"),
+				viewBox: svg.getAttribute("viewBox") ?? "",
+				paths: [...svg.querySelectorAll("path")].map(path => path.getAttribute("d")),
+				size: [svg.getBoundingClientRect().width, svg.getBoundingClientRect().height],
+				color: getComputedStyle(svg).color,
+			}];
+		}))`);
+		const text = await phone!.evaluate<string>(`getComputedStyle(document.querySelector(".row-name")).color`);
+		for (const agent of AGENTS) {
+			expect(icons[agent.id]).toEqual({
+				className: `agent-icon agent-icon-${agent.id}`, viewBox: agent.mark.viewBox, paths: agent.mark.paths.map(path => path.d), size: [20, 20], color: text,
+			});
+		}
+		expect(icons.prober!.className).toBe("unbranded-agent-icon");
+		expect(icons.zsh!.className).toBe("shell-icon");
 	});
 });

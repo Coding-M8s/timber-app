@@ -8033,3 +8033,53 @@ Google Chrome at `/usr/bin/google-chrome`:
   --timeout=30000 tests/phone-page-browser.test.ts -t 'Welcome|demo'`: 5
   passed, 0 failed. The rest of the suite was left to CI.
 - Not run: a real phone on the demo.
+
+Run for Timber Light and agent marks on the phone (issue 457), on
+2026-11-28, Linux x64 (Fedora, kernel 7.3.3-200.fc44) with Bun 1.4.2, Git
+2.56.1, Timber 0.2.0, and Google Chrome 157.0.8103.78:
+
+- `bun run test tests/phone-appearance.test.ts tests/agent-icon.test.tsx
+  tests/phone-page-browser.test.ts tests/phone-format.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-bridge.test.ts
+  tests/phone-protocol.test.ts tests/theme.test.ts`: 105 passed, 0 failed.
+  The new browser tests, in headless Chrome at 390x844 with touch, change
+  `prefers-color-scheme` while the page is open and see System follow it
+  with no reload, step the sun button through System, Light, and Dark, find
+  each choice kept across a reload, check the header, row, Worktree tabs,
+  Pair, field, and button colors and the status bar color in each, and find
+  every agent of the registry drawn with its own mark at 20px.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run build:web`: exited 0, both pages built.
+- Screenshots of Workspace and Worktree in Timber Light and Timber Dark,
+  taken from the browser test with stand-in handlers, were looked at by eye
+  beside the mock's "9 · Timber Light" still: white header and rows over
+  the light gray screen, as in the mock.
+- After the rebase onto main at 08a2ca4 (2026-11-29), where App.tsx had been
+  split into hooks and the theme moved into `useAppearance`: `bun run
+  typecheck`, `bun run typecheck:desktop`, `bun run build:web`, and `bun run
+  check:fallow` exited 0; `fallow audit --base origin/main --coverage` with
+  this run's coverage found no introduced issues in 18 changed files; `bun
+  test --parallel=4 --timeout=30000 tests`: 6,118 passed, 30 skipped, 2
+  failed. The two failures were in `tests/text-editor-browser.test.ts`,
+  which this change does not touch: a keystroke took 62.7 ms against the 50
+  ms limit, and another test timed out. Both were on a machine with a load
+  average of 44. The phone, agent icon, and Settings buttons browser tests
+  run alone: 59 passed, 0 failed. After a second rebase onto main at
+  eba8e54 (2026-11-30), whose three new commits touch no phone, theme, or
+  test support file: typecheck, typecheck:desktop, build:web, and
+  check:fallow exited 0, and the 8 covering test files above: 106 passed, 0
+  failed.
+- After a third rebase onto main at d3a1586 (2026-11-30), which brought live
+  updates (452), changes and diffs (453), and the Welcome screen and demo
+  (456): the Changes and Diff colors were added to the pairs in
+  `tests/phone-appearance.test.ts`, Pair's pairs became Welcome's, and the
+  browser test checks Welcome where it checked Pair. `bun run typecheck`,
+  `bun run typecheck:desktop`, `bun run build:web`, and
+  `bun run check:fallow` exited 0; `bun test tests/phone-appearance.test.ts
+  tests/agent-icon.test.tsx tests/theme.test.ts`: 49 passed, 0 failed; the
+  18 other phone test files: 207 passed, 0 failed; `bun test
+  --timeout=30000 tests/phone-page-browser.test.ts`: 29 passed, 0 failed.
+  The rest of the suite was left to CI.
+- Not run: a real iPhone or Android phone (whether the browser takes the
+  status bar color from `theme-color` is for a person to check), the app
+  started with the bridge on, Windows, macOS.

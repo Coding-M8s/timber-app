@@ -4,6 +4,8 @@ import type { PhoneEngine } from "../shared/phone/methods";
 import type { OfferData } from "../shared/phone/offer";
 import { messageOf } from "../shared/error-message";
 import { withWaitingOrder } from "../mainview/waiting";
+import { THEME_STYLE_ID } from "../shared/theme";
+import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
 import type { PhonePlatform } from "./platform";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
@@ -50,6 +52,25 @@ function failureReason(result: Connection, origin: string): string {
 /** Why the page forgets the saved desktop, for each answer that makes it. */
 const FORGET_REASONS = { removed: REMOVED_REASON, used: USED_REASON, unknown: UNKNOWN_REASON, stale: STALE_REASON };
 
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+/**
+ * Puts a choice's colors on the page: the stylesheet, which follows the
+ * phone by itself under System, and the status bar's color, which a script
+ * sets. main.tsx calls it before the first draw, so a saved choice shows at
+ * once.
+ */
+export function showAppearance(appearance: PhoneAppearance, header: boolean): void {
+	let style = document.getElementById(THEME_STYLE_ID);
+	if (style === null) {
+		style = document.createElement("style");
+		style.id = THEME_STYLE_ID;
+		document.head.append(style);
+	}
+	style.textContent = phoneThemeStyleSheet(appearance);
+	document.getElementById("timber-theme-color")?.setAttribute("content", themeColor(appearance, matchMedia(DARK_QUERY).matches, header));
+}
+
 interface Offered {
 	origin: string;
 	offer: OfferData & { endpoint: string };
@@ -75,7 +96,37 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const startDemo = useDemo(phone, load);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
-	return screenOf({ phone, platform, load, connect, openLink, startDemo });
+	// Welcome and Confirm have no header.
+	const appearance = useAppearance(platform, phone.screen.name === "workspace" || phone.screen.name === "worktree");
+	return screenOf({ phone, platform, load, connect, openLink, startDemo, appearance });
+}
+
+/**
+ * The theme choice, kept through the platform and put on the page, and under
+ * System the status bar's color again each time the phone changes. `header`
+ * is whether the screen has a header, which the status bar's color follows.
+ */
+function useAppearance(platform: PhonePlatform, header: boolean) {
+	const [appearance, setAppearance] = useState<PhoneAppearance>(() => readAppearance(platform.appearance.get()));
+	useEffect(() => {
+		showAppearance(appearance, header);
+		if (appearance !== "system") return;
+		const query = matchMedia(DARK_QUERY);
+		const changed = () => showAppearance(appearance, header);
+		// Safari before iOS 14 has only the older addListener.
+		if (typeof query.addEventListener === "function") {
+			query.addEventListener("change", changed);
+			return () => query.removeEventListener("change", changed);
+		}
+		query.addListener(changed);
+		return () => query.removeListener(changed);
+	}, [appearance, header]);
+	const change = useCallback(() => {
+		const next = nextAppearance(appearance);
+		platform.appearance.set(next);
+		setAppearance(next);
+	}, [appearance, platform]);
+	return { appearance, change };
 }
 
 /**
@@ -335,6 +386,7 @@ interface ScreenView {
 	connect: Connect;
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
+	appearance: { appearance: PhoneAppearance; change: () => void };
 }
 
 /** What the screens show for the connection. */
@@ -416,7 +468,7 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
+function workspaceScreen({ phone, platform, load, connect, appearance }: ScreenView) {
 	const { workspace, connection, setScreen } = phone;
 	const status = statusOf(phone);
 	return (
@@ -438,6 +490,8 @@ function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 			}}
 			onOpen={id => setScreen({ name: "worktree", id })}
 			onDisconnect={() => disconnect(phone, platform)}
+			appearance={appearance.appearance}
+			onChangeAppearance={appearance.change}
 		/>
 	);
 }

@@ -1,9 +1,15 @@
 /*
- * The phone page's look: Timber Dark through the desktop's own theme
- * variables (set by main.tsx from src/shared/theme.ts), Geist for text and
- * Geist Mono for branches, paths, commands and keys. The page fills the
- * screen (viewport-fit=cover) and keeps clear of the status bar and the home
- * indicator through the safe-area insets. Tap targets are at least 44px.
+ * The phone page's look: Timber Light or Timber Dark through the desktop's
+ * own theme variables (set from src/phone/appearance.ts, which builds on
+ * src/shared/theme.ts), plus `--surface`, what the header, tabs, rows, and
+ * footer are drawn on: bgApp in dark, white bgRaised over it in light. Every
+ * color here is a theme variable, and each pair of them the page draws is
+ * listed in tests/phone-appearance.test.ts and checked for contrast in both
+ * themes. A new screen must work in both, and adds its pairs to that list.
+ * Geist for text and Geist Mono for branches, paths, commands and keys. The
+ * page fills the screen (viewport-fit=cover) and keeps clear of the status
+ * bar and the home indicator through the safe-area insets. Tap targets are
+ * at least 44px.
  */
 @font-face {
 	font-family: "Geist";
@@ -166,11 +172,12 @@ button {
 .button-main {
 	border: none;
 	background: var(--text);
-	color: var(--bg-app);
+	color: var(--surface);
 }
 
+/* A dimmer fill, not opacity, so the label keeps its contrast in both themes. */
 .button-main:disabled {
-	opacity: 0.6;
+	background: var(--text-2);
 }
 
 .button-second {
@@ -303,6 +310,7 @@ button {
 	gap: 10px;
 	padding: calc(var(--safe-top) + 32px) 20px 16px;
 	border-bottom: 1px solid var(--line);
+	background: var(--surface);
 }
 
 .header img {
@@ -320,6 +328,20 @@ button {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The sun button: 44px to tap, kept from growing the 28px-high header. */
+.appearance {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 44px;
+	height: 44px;
+	margin: -8px 0;
+	border: none;
+	background: transparent;
+	color: var(--text-2);
 }
 
 .header .status {
@@ -378,7 +400,7 @@ button {
 	padding: 8px 20px;
 	border: none;
 	border-bottom: 1px solid var(--line);
-	background: var(--bg-app);
+	background: var(--surface);
 	text-align: left;
 }
 
@@ -515,6 +537,7 @@ button {
 	gap: 12px;
 	padding: 12px 20px calc(var(--safe-bottom) + 16px);
 	border-top: 1px solid var(--line);
+	background: var(--surface);
 }
 
 .footer-text {
@@ -574,6 +597,7 @@ button {
 	gap: 4px;
 	padding: 0 16px;
 	border-bottom: 1px solid var(--line);
+	background: var(--surface);
 }
 
 .tab {
@@ -764,4 +788,9 @@ button {
 
 .diff-word.removed {
 	background: var(--diff-removed-word);
+}
+
+/* The one-color marks are drawn in the text color, as on the desktop; Claude's and Gemini's keep their own colors. */
+.session .agent-icon {
+	color: var(--text);
 }
