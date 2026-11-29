@@ -323,7 +323,7 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 			{at("changes")}
 		</div>
 	);
-	const itemClass = ["row-item", selected ? "selected" : "", syncControls.length > 0 ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", actions !== undefined ? "with-actions" : ""].filter(Boolean).join(" ");
+	const itemClass = ["row-item", selected ? "selected" : "", syncControls.length > 0 ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", progress?.kind === "merged" ? "merged" : "", actions !== undefined ? "with-actions" : ""].filter(Boolean).join(" ");
 	return (
 		// A right-click anywhere on the row, its actions included, opens its menu.
 		// A removal that failed keeps its Details in view (see styles.css).
