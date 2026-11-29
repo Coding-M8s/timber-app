@@ -27,13 +27,14 @@ function phoneBuild(): Plugin {
 	};
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
 	plugins: [react(), phoneBuild()],
 	root: resolve(projectRoot, "src/phone"),
 	base: "./",
-	define: { __PHONE_BUILD__: JSON.stringify(build) },
+	// The dev server (`bun run dev:phone`) opens in the demo; a build never does.
+	define: { __PHONE_BUILD__: JSON.stringify(build), __PHONE_DEMO__: JSON.stringify(command === "serve") },
 	build: {
 		outDir: resolve(projectRoot, "dist-phone"),
 		emptyOutDir: true,
 	},
-});
+}));

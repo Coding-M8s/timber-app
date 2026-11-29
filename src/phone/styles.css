@@ -68,50 +68,56 @@ button {
 	background: var(--bg-app);
 }
 
-/* Pair */
+/* Welcome */
 
-.pair {
-	gap: 24px;
+.welcome {
+	gap: 20px;
 	padding: calc(var(--safe-top) + 44px) calc(var(--safe-right) + 24px) calc(var(--safe-bottom) + 32px) calc(var(--safe-left) + 24px);
 	overflow-y: auto;
 }
 
-.pair-title {
-	display: flex;
-	align-items: center;
-	gap: 12px;
+.welcome-logo {
+	flex: none;
+	width: 64px;
+	height: 64px;
+	border-radius: 16px;
 }
 
-.pair-title img {
-	width: 40px;
-	height: 40px;
-	border-radius: 10px;
-}
-
-.pair-title h1 {
+.welcome-title {
 	margin: 0;
-	font-size: 20px;
+	font-size: 26px;
 	font-weight: 600;
+	line-height: 1.2;
 }
 
-.pair-title p,
-.pair-hint {
+.welcome-lead,
+.welcome-pair {
 	margin: 0;
 	color: var(--text-2);
-}
-
-.pair-title p {
-	font-size: 13px;
-	margin-top: 2px;
-}
-
-.pair-hint {
-	font-size: 14px;
 	line-height: 1.5;
 }
 
-.pair-hint .mono {
-	color: var(--text);
+.welcome-lead {
+	font-size: 15px;
+}
+
+.welcome-pair {
+	font-size: 13px;
+}
+
+.welcome-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-top: auto;
+}
+
+.welcome-note {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-3);
+	text-align: center;
 }
 
 .field {
@@ -168,6 +174,7 @@ button {
 }
 
 .button-second {
+	font-weight: 400;
 	border: 1px solid var(--line);
 	background: transparent;
 	color: var(--text);
@@ -268,10 +275,6 @@ button {
 	color: var(--text-3);
 }
 
-.pair .status {
-	margin-top: auto;
-}
-
 .dot {
 	flex: none;
 	width: 8px;
@@ -282,6 +285,14 @@ button {
 
 .dot.on {
 	background: var(--untracked);
+}
+
+.dot.demo {
+	background: var(--behind);
+}
+
+.button-second:disabled {
+	opacity: 0.6;
 }
 
 /* Headers */

@@ -95,6 +95,7 @@ Without a usable Timber the app shows install guidance instead; see
 | Command | What it does |
 | --- | --- |
 | `bun run dev:web` | Interface in a browser, sample data, hot reload |
+| `bun run dev:phone` | [Phone page](docs/phone.md#the-demo) in a browser on the demo (sample data), port 5174 |
 | `bun run start` | Desktop app, built once; ends when the window closes |
 | `bun run dev` | Desktop app, rebuilt and relaunched on change. [Keeps watching](docs/architecture.md#desktop-development-commands) after the window closes (Ctrl+C stops it) |
 | `bun run dev:hmr` | Desktop app with interface hot reload; ends when the window closes |

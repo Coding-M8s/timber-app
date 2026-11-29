@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
+import type { PhoneEngine } from "../shared/phone/methods";
 import type { OfferData } from "../shared/phone/offer";
+import { messageOf } from "../shared/error-message";
 import { withWaitingOrder } from "../mainview/waiting";
 import type { PhonePlatform } from "./platform";
 import { phoneName } from "./phone-format";
@@ -8,13 +10,15 @@ import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, 
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
 import { TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem } from "./app-parts";
 import { EMPTY, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
+import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
-import { PairScreen } from "./screens/PairScreen";
+import type { Status } from "./screens/parts";
+import { WelcomeScreen } from "./screens/WelcomeScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
 import { WorktreeScreen } from "./screens/WorktreeScreen";
 
 /**
- * The phone page: Pair until a desktop is saved, then Workspace and Worktree
+ * The phone page: Welcome until a desktop is saved, then Workspace and Worktree
  * over the desktop's Engine (see docs/phone.md). The QR link opens the page
  * with the desktop's offer after #, which goes to Confirm without any network
  * and is cleared from the address bar. Pair on Confirm saves the desktop, then
@@ -23,6 +27,9 @@ import { WorktreeScreen } from "./screens/WorktreeScreen";
  * The workspace stays live (issue 452): the desktop passes on every terminal
  * change, which the page applies at once, and every repository change, which
  * the page reads again with `loadRepository` (src/phone/workspace-reads.ts).
+ *
+ * The demo runs the same screens on the mock engine, with no socket and
+ * nothing saved.
  */
 
 export const USED_REASON = "This code was used or is too old. Press New code in Settings, Phone on the desktop and scan again.";
@@ -49,7 +56,7 @@ interface Offered {
 }
 
 type Screen =
-	| { name: "pair"; reason: string | null }
+	| { name: "welcome"; reason: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
 	| { name: "worktree"; id: string };
@@ -57,33 +64,44 @@ type Screen =
 export interface AppProps {
 	platform: PhonePlatform;
 	build: string;
+	/** Start in the demo when there is no link and no saved desktop: `bun run dev:phone` does. */
+	startInDemo?: boolean;
 }
 
-export function App({ platform, build }: AppProps) {
+export function App({ platform, build, startInDemo = false }: AppProps) {
 	const phone = usePhoneState();
 	const { load, connect } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
-	useOpening(phone, platform, connect, openLink);
+	const startDemo = useDemo(phone, load);
+	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
-	return screenOf({ phone, platform, load, connect, openLink });
+	return screenOf({ phone, platform, load, connect, openLink, startDemo });
 }
 
-/** The page's state: the screen, the connection, the workspace, whether it waits, the waiting order, and the engine. */
+/**
+ * The page's state: the screen, the connection, the workspace, whether it waits, the waiting order, the engine, and
+ * the demo. The demo's engine is a ref, so effects never read a stale mode; `generation` is bumped by every start of
+ * the demo and every change of connection, so a demo that finishes loading after one knows to give up.
+ */
 function usePhoneState() {
-	const [screen, setScreen] = useState<Screen>({ name: "pair", reason: null });
+	const [screen, setScreen] = useState<Screen>({ name: "welcome", reason: null });
 	const [connection, setConnection] = useState<Connection>({ state: "lost", replaced: false });
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
 	const [busy, setBusy] = useState(false);
 	/** The sessions that need you, the one that has waited longest first. It outlives a refresh, and goes with the desktop. */
 	const [waitingOrder, setWaitingOrder] = useState<readonly string[]>([]);
+	const [startingDemo, setStartingDemo] = useState(false);
+	const [demoActive, setDemoActive] = useState(false);
 	const engine = useRef<SocketEngine | null>(null);
+	const demo = useRef<PhoneEngine | null>(null);
+	const generation = useRef(0);
 	const screenName = useRef(screen.name);
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
 	/** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
 	const [reloadTick, setReloadTick] = useState(0);
 	useEffect(() => setReloadTick(tick => tick + 1), [workspace.repositories]);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, reloadTick, engine, screenName };
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, screenName };
 }
 
 type PhoneState = ReturnType<typeof usePhoneState>;
@@ -93,11 +111,15 @@ type Connect = (saved: SavedDesktop, pairing: Offered | null) => Promise<void>;
 /** The saved desktop, or null. */
 const savedDesktop = (platform: PhonePlatform): SavedDesktop | null => parseSavedDesktop(platform.secret.get());
 
+/** The engine the page reads now: the demo's while it runs, else the desktop's. */
+const engineOf = ({ demo, engine }: PhoneState): PhoneEngine | null => demo.current ?? engine.current;
+
 /** The workspace's reads (src/phone/workspace-reads.ts), made once, over this page's engine and state. */
-function useWorkspaceReads({ setWorkspace, workspace, engine }: PhoneState) {
+function useWorkspaceReads(phone: PhoneState) {
+	const { setWorkspace, workspace } = phone;
 	const shown = useRef(workspace.repositories);
 	shown.current = workspace.repositories;
-	const [reads] = useState(() => createWorkspaceReads({ engine: () => engine.current, update: setWorkspace, shown: () => shown.current }));
+	const [reads] = useState(() => createWorkspaceReads<PhoneEngine>({ engine: () => engineOf(phone), update: setWorkspace, shown: () => shown.current }));
 	return reads;
 }
 
@@ -116,6 +138,8 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 	}, [platform]);
 
 	const connect: Connect = useCallback(async (saved, pairing) => {
+		// A desktop wins over the demo.
+		leaveDemo(phone);
 		engine.current?.close();
 		const next = createSocketEngine({
 			origin: saved.origin,
@@ -163,21 +187,63 @@ function dropEngine({ engine, setConnection, setWorkspace, setWaitingOrder }: Ph
 	setWaitingOrder([]);
 }
 
-/** Forget the saved desktop and go to Pair, saying why. */
+/** Forget the saved desktop and go to Welcome, saying why. */
 function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: string | null) {
 	platform.secret.clear();
 	dropEngine(phone);
-	phone.setScreen({ name: "pair", reason });
+	phone.setScreen({ name: "welcome", reason });
 }
 
 /**
- * A stale page reloads once for the desktop's build; still stale after that, Pair says so. The saved desktop
+ * Leave the demo, or a start of it still loading: the sample rows, and a demo read still in flight, must not
+ * outlive it. Nothing saved is touched.
+ */
+function leaveDemo({ demo, generation, setStartingDemo, setDemoActive, setWorkspace, setWaitingOrder }: PhoneState) {
+	generation.current += 1;
+	setStartingDemo(false);
+	if (demo.current === null) return;
+	demo.current = null;
+	setDemoActive(false);
+	setWorkspace(EMPTY);
+	setWaitingOrder([]);
+}
+
+/** Try the demo: the mock engine in place of the desktop's, loaded when asked. A link, a Disconnect, or a later start since wins. */
+function useDemo(phone: PhoneState, load: () => Promise<void>) {
+	const { setScreen, setConnection, setWorkspace, setStartingDemo, setDemoActive, engine, demo, generation } = phone;
+	return useCallback(async () => {
+		const mine = ++generation.current;
+		setStartingDemo(true);
+		let made: PhoneEngine;
+		try {
+			made = await createDemoEngine();
+		} catch (error) {
+			if (generation.current !== mine) return;
+			setStartingDemo(false);
+			setScreen({ name: "welcome", reason: `The demo could not start. ${messageOf(error)}` });
+			return;
+		}
+		if (generation.current !== mine) return;
+		setStartingDemo(false);
+		engine.current?.close();
+		engine.current = null;
+		demo.current = made;
+		setDemoActive(true);
+		setConnection({ state: "lost", replaced: false });
+		setWorkspace(EMPTY);
+		setScreen({ name: "workspace" });
+		await load();
+	}, [load]);
+}
+
+/**
+ * A stale page reloads once for the desktop's build; still stale after that, Welcome says so. The saved desktop
  * stays: a close with no answer proves nothing, and a stale page is not a refusal.
  */
 function reloadOrSayStale(phone: PhoneState, build: string) {
 	if (reloadsOnce(() => sessionStorage, build)) return location.reload();
 	dropEngine(phone);
-	phone.setScreen({ name: "pair", reason: STALE_REASON });
+	phone.setScreen({ name: "welcome", reason: STALE_REASON });
 }
 
 /**
@@ -193,18 +259,23 @@ function sayFailure({ setScreen, setWorkspace }: PhoneState, pairing: Offered | 
  * A link, from the address bar or pasted: show Confirm for it, with no network, since a connection would spend
  * the one-time offer. A link to another desktop opens that desktop's own page, which does the same.
  */
-function useLink({ setScreen }: PhoneState) {
+function useLink(phone: PhoneState) {
 	return useCallback((text: string, fromAddress: boolean) => {
 		const step = linkStep(text, location.origin);
 		if ("elsewhere" in step) return location.assign(step.elsewhere);
 		if (fromAddress) history.replaceState(null, "", `${location.pathname}${location.search}`);
-		if ("reason" in step) return setScreen({ name: "pair", reason: step.reason });
-		setScreen({ name: "confirm", reason: null, ...step });
+		// A link wins over the demo, even one still loading.
+		leaveDemo(phone);
+		if ("reason" in step) return phone.setScreen({ name: "welcome", reason: step.reason });
+		phone.setScreen({ name: "confirm", reason: null, ...step });
 	}, []);
 }
 
-/** On open: a link goes to Confirm; else a saved desktop connects; else Pair. A link opened while the page is open too. */
-function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect: Connect, openLink: OpenLink) {
+/**
+ * On open: a link goes to Confirm; else a saved desktop connects; else Welcome, or the demo when `startDemo` is given
+ * (`bun run dev:phone`). A link opened while the page is open too.
+ */
+function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect: Connect, openLink: OpenLink, startDemo: (() => Promise<void>) | null) {
 	/** A link in the address bar goes to Confirm. Answers whether there was one. */
 	const pairFromAddress = useCallback((): boolean => {
 		if (location.hash.length <= 1) return false;
@@ -218,12 +289,14 @@ function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect:
 			if (keep !== null) {
 				setScreen({ name: "workspace" });
 				void connect(keep, null);
+			} else if (startDemo !== null) {
+				void startDemo();
 			}
 		}
 		const opened = () => void pairFromAddress();
 		window.addEventListener("hashchange", opened);
 		return () => window.removeEventListener("hashchange", opened);
-	}, [connect, pairFromAddress, platform]);
+	}, [connect, pairFromAddress, platform, startDemo]);
 }
 
 type OpenLink = (text: string, fromAddress: boolean) => void;
@@ -232,7 +305,7 @@ type OpenLink = (text: string, fromAddress: boolean) => void;
  * Phones close sockets when the screen locks, so the page connects again when it comes back to the front. A
  * socket that still looks open may be dead after a lock: one quick read finds out, and rereads the list.
  */
-function useComeBack({ engine, screenName }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
+function useComeBack({ engine, demo, screenName }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
 	useEffect(() => {
 		const reread = async (current: SocketEngine, saved: SavedDesktop) => {
 			const alive = await answersWithin(current, PROBE_MS);
@@ -248,7 +321,8 @@ function useComeBack({ engine, screenName }: PhoneState, platform: PhonePlatform
 			if (step === "probe") return reread(current!, saved!);
 			if (step === "connect") void connect(saved!, null);
 		};
-		const onVisible = () => void visible();
+		// The demo has no desktop to come back to.
+		const onVisible = () => void (demo.current === null && visible());
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);
 	}, [connect, load, platform]);
@@ -260,12 +334,17 @@ interface ScreenView {
 	load: () => Promise<void>;
 	connect: Connect;
 	openLink: OpenLink;
+	startDemo: () => Promise<void>;
 }
+
+/** What the screens show for the connection. */
+const statusOf = ({ demoActive, connection }: PhoneState): Status =>
+	demoActive ? "demo" : connection.state === "connected" ? "connected" : "not-connected";
 
 /** The screen the page shows. */
 function screenOf(view: ScreenView) {
 	const { screen } = view.phone;
-	if (screen.name === "pair") return <PairScreen reason={screen.reason} busy={view.phone.busy} onConnect={link => view.openLink(link, false)} />;
+	if (screen.name === "welcome") return welcomeScreen(view, screen.reason);
 	if (screen.name === "confirm") return confirmScreen(view, screen);
 	return worktreeScreen(view, screen) ?? workspaceScreen(view);
 }
@@ -273,10 +352,22 @@ function screenOf(view: ScreenView) {
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
 function worktreeScreen({ phone }: ScreenView, screen: Screen) {
 	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
-	const engine = phone.engine.current;
+	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
-	const { workspace, connection, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} connected={connection.state === "connected"} onBack={() => setScreen({ name: "workspace" })} />;
+	const { workspace, setScreen, reloadTick } = phone;
+	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} onBack={() => setScreen({ name: "workspace" })} />;
+}
+
+function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {
+	return (
+		<WelcomeScreen
+			reason={reason}
+			busy={phone.busy}
+			startingDemo={phone.startingDemo}
+			onDemo={() => void startDemo()}
+			onConnect={link => openLink(link, false)}
+		/>
+	);
 }
 
 function confirmScreen({ phone, platform, connect }: ScreenView, screen: Offered & { reason: string | null }) {
@@ -312,12 +403,22 @@ function cancelPairing({ engine, setBusy, setScreen }: PhoneState, platform: Pho
 	engine.current = null;
 	if (savedDesktop(platform)?.deviceId === offer.deviceId) platform.secret.clear();
 	setBusy(false);
-	setScreen({ name: "pair", reason: null });
+	setScreen({ name: "welcome", reason: null });
+}
+
+/** Disconnect: the demo has nothing saved to forget, so it leaves the demo and keeps any saved desktop as it is. */
+function disconnect(phone: PhoneState, platform: PhonePlatform) {
+	if (phone.demo.current === null) {
+		phone.generation.current += 1;
+		return forgetDesktop(phone, platform, null);
+	}
+	leaveDemo(phone);
+	phone.setScreen({ name: "welcome", reason: null });
 }
 
 function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 	const { workspace, connection, setScreen } = phone;
-	const connected = connection.state === "connected";
+	const status = statusOf(phone);
 	return (
 		<WorkspaceScreen
 			repositories={workspace.repositories}
@@ -326,17 +427,17 @@ function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 			sidebarTags={workspace.sidebarTags}
 			waitingOrder={phone.waitingOrder}
 			problem={workspaceProblem(workspace.problem, connection)}
-			connected={connected}
+			status={status}
 			refreshing={workspace.refreshing}
 			onRefresh={() => {
-				if (connected) void load();
+				if (status !== "not-connected") void load();
 				else {
 					const keep = savedDesktop(platform);
 					if (keep !== null) void connect(keep, null);
 				}
 			}}
 			onOpen={id => setScreen({ name: "worktree", id })}
-			onDisconnect={() => forgetDesktop(phone, platform, null)}
+			onDisconnect={() => disconnect(phone, platform)}
 		/>
 	);
 }

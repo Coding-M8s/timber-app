@@ -7945,3 +7945,91 @@ Run on Linux x64 with Bun 1.4.5:
 - `bun run check:fallow`: no issues.
 - `bunx fallow audit --base origin/main`: exit 0, nothing introduced.
 - Not run: the desktop app, Windows, and macOS.
+
+Run for the phone demo (issue 456), on 2026-11-28, Linux x64 (Fedora, kernel
+7.3.3-200.fc44) with Bun 1.4.2, Timber 0.2.0 at `~/.local/bin/timber`, and
+Google Chrome at `/usr/bin/google-chrome`:
+
+- `bun run test tests/phone-bridge.test.ts tests/phone-format.test.ts
+  tests/phone-page-browser.test.ts tests/phone-protocol.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-demo-engine.test.ts`: 63
+  passed, 0 skipped, 0 failed (after the review fixes below). The first run, before the fixes below, had 3
+  failures: the page built through Vite's JavaScript API under `bun test` has
+  `import.meta.env.DEV` true, so a flag of that name started the built page in
+  the demo (Welcome showed "Connecting…" and the pasted-link tests failed);
+  the demo flag is now `__PHONE_DEMO__`, true only for the dev server. The
+  second was `crypto.randomUUID is not a function`: the mock engine's
+  `openTerminal` for an agent called it, which a phone's plain http page lacks
+  (`mock-terminals.ts` now falls back to random bytes; the unit test removes
+  `crypto.randomUUID` and fails without that change).
+- `tests/phone-page-browser.test.ts`, in headless Chrome at 390 by 844 with
+  touch, an iPhone user agent, and no `crypto.subtle` or `crypto.randomUUID`,
+  against the page built as it ships and served by the real bridge: Welcome's
+  texts in order and its computed sizes (logo 64px with radius 16px, the title
+  26px at weight 600 and line height 31.2px, the lead 15px in `text2`, the note
+  12px, centered, in `text3`); Try the demo lists timber and api-server with
+  every worktree and its ahead and behind marks; the badge reads "Demo" in an
+  amber dot equal to `--behind`; the footer reads "Sample data · nothing leaves
+  the phone"; the timber worktree with the sample sessions shows Claude Code
+  (Agent) and zsh (Shell) and the same badge; pull to refresh lists again;
+  Disconnect returns to Welcome with no reason and no `timber-phone-token`
+  written; a wrapper on `window.WebSocket`, installed before the page's scripts,
+  counted 0 sockets through all of that, and 1 after a real pairing link was
+  pasted in the same page (the positive control), which then showed Connected
+  and the footer "Pull down to refresh".
+- Review fixes: leaving the demo for a connection clears the sample rows and
+  any demo read in flight; a generation counter, bumped by every connection
+  try, Disconnect, and demo start, makes a demo that finished loading after
+  one give up (so a refused link is not covered by the demo); the demo has its
+  own `startingDemo` state, so Connect says "Connecting…" only for a
+  connection and both buttons are off while either runs; Try the demo is
+  weight 400 as in the mock. New browser tests: a link during the demo leaves
+  it (no sample rows, Connected, "No repositories", footer "Pull down to
+  refresh"); a refused link sent in the same task as the tap does not end in
+  the demo; Disconnect in the demo keeps a token put in `localStorage`.
+- `tests/phone-demo-engine.test.ts`: the engine lists `sampleRepositories`,
+  sessions "Claude Code" (agent) and "zsh" (terminal), each in a listed
+  worktree; renaming one session and closing another in one engine leaves a
+  second engine's sessions as they were; a demo run leaves
+  `sampleRepositories` equal to a `structuredClone` taken before; it opens
+  with no `crypto.randomUUID`.
+- `bun run typecheck`: exited 0.
+- `bun run build:phone`: built; `dist-phone/assets/` holds the mock engine as a
+  chunk of its own (`mock-*.js`), loaded only when the demo starts.
+- `bun run dev:phone` in the background: Vite 8.3.8 ready on
+  `http://localhost:5174/`; `curl` of `/` answered 200 with `./main.tsx`,
+  `/main.tsx` and `/demo-engine.ts` each 200, and `demo-engine.ts` imported
+  `../mainview/engine/mock.ts`. Stopped afterwards; nothing answered on 5174.
+  The page was not opened in a desktop browser by hand in the dev server.
+- `bun test tests/store.test.ts tests/session-naming.test.ts` (they use
+  `mock-terminals.ts`): 106 passed.
+- After rebasing onto main on 2026-11-29 (main had split `src/phone/App.tsx`
+  into hooks and `src/phone/app-parts.ts`, whose `pair` step is now
+  `welcome`): `bun run typecheck` and `bun run check:fallow`, no errors.
+  `bun run test`, the full suite: 6110 passed, 30 skipped, 4 failed, all 4 in
+  `tests/text-editor-browser.test.ts` and `tests/open-file-disk.test.tsx`
+  (typing speed over its 50 ms limit, and timing of the disk watcher). Those
+  two files on `origin/main` alone fail the same way on this machine (29
+  passed, 2 failed), so they are not from this change, and
+  `tests/timings.json` was not rewritten, as a run with failures leaves it.
+- On CI, the Linux shard 2 failed twice on "200 worktrees of 5 sessions
+  serialize in under 20 ms" (22.0 ms, then 35.3 ms; main's runs measure 1.3 to
+  5.7 ms). The shard holds the heavier phone browser file beside it, and the
+  same test alone on this machine measured 13 to 25 ms, so one timed run is
+  at the mercy of the load. It now times the best of five runs (1.7 to 8.3 ms
+  here). `tests/timings.json` takes the phone files at their CI durations
+  (`tests/phone-page-browser.test.ts` 9600 ms, from the 16.5 s its tests took
+  on CI scaled to the file's old entry, `tests/phone-demo-engine.test.ts`
+  120 ms, `tests/phone-app-parts.test.ts` 25 ms), since the full local run
+  that would write them fails as above.
+- After rebasing onto main with secure pairing (#451), live updates (#452),
+  and changes and diffs (#453): the demo sits on main's flow (a link goes to
+  Confirm and leaves the demo; the workspace reads go to the demo's engine;
+  the badge words are Live, Not connected, and Demo). `bun run typecheck`
+  and `bun run check:fallow`: no errors; `fallow audit --base origin/main`:
+  exit 0, warnings only; `bun test --timeout=30000
+  tests/phone-app-parts.test.ts tests/phone-demo-engine.test.ts
+  tests/saved-sessions-parse.test.ts`: 33 passed, 0 failed; `bun test
+  --timeout=30000 tests/phone-page-browser.test.ts -t 'Welcome|demo'`: 5
+  passed, 0 failed. The rest of the suite was left to CI.
+- Not run: a real phone on the demo.

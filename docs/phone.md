@@ -3,8 +3,8 @@
 The Phone milestone (issues 449 to 458) lets a phone watch and later drive
 the workspace of a Timber desktop on the same Wi-Fi. This page records the
 decisions for the milestone, how a phone pairs and what the link protects
-(issue 451, secure pairing), and what issue 449 did before it. How the
-bridge is built is in
+(issue 451, secure pairing), what issue 449 did before it, and the demo
+(issue 456). How the bridge is built is in
 [the architecture's phone bridge section](architecture.md#phone-bridge); the
 screens are in [design](design.md#phone).
 
@@ -29,7 +29,7 @@ screens are in [design](design.md#phone).
   desktop. No native toolchain and no separate project.
 - **Screens take a `PhoneEngine`, never the socket.** `PhoneEngine` is the
   part of the desktop's `Engine` the allowlist names. A WebSocket client
-  answers it; the demo mode of issue 456 can answer it with the mock engine.
+  answers it, and the demo of issue 456 answers it with the mock engine.
 - **A small `platform` interface.** Storing the saved desktop, notifying,
   and vibrating go through `src/phone/platform.ts`. The browser fills it now;
   a native shell can fill it later.
@@ -353,9 +353,40 @@ the page says it cannot reach Timber at the desktop's address and keeps the
 saved desktop. If the desktop answers but refuses the phone, the phone
 forgets the desktop, as described under Revoke and Re-pairing.
 
+## The demo
+
+Welcome, the first screen while no desktop is saved, has a "Try the demo"
+button. The demo is the same Workspace and Worktree screens on the mock
+engine that `bun run dev:web` uses for the desktop window, on its sample
+repositories (timber and api-server), with a sample Claude Code agent and a
+zsh shell open in one worktree of timber. Nothing else answers: no mock
+server, no socket (for the page itself; under `bun run dev:phone` Vite's own
+hot-reload socket is open, and the page opens none), and nothing saved.
+Commits, new worktrees, and typing, when those screens exist, change only
+what the page holds.
+
+- **On a phone.** Open the page from a desktop with Let phones connect on and
+  tap Try the demo. The Workspace badge is an amber dot with "Demo", and the
+  footer says "Sample data · nothing leaves the phone". Disconnect leaves the
+  demo and goes back to Welcome; it never touches a saved desktop. A reload
+  shows Welcome again (or connects, when a desktop is saved), and a scanned
+  or pasted link wins over the demo: it goes to Confirm as usual.
+- **On the desktop, for working on the screens.** `bun run dev:phone` serves
+  the page with Vite on port 5174 and opens it in the demo, since no desktop
+  is saved there. Open http://localhost:5174/ in a desktop browser at a phone
+  size (the device toolbar of its developer tools). A built page, including
+  the one the bridge serves, never starts in the demo by itself.
+- **Later phone issues add their sample data.** The demo answers as the whole
+  mock engine, typed as `PhoneEngine`. A later issue that adds a call to
+  `src/shared/phone/methods.ts` adds that call's sample data to the mock
+  engine, and its screen works in the demo with no change to the demo itself.
+  The mock engine is loaded when the demo starts, so a phone that never taps
+  Try the demo does not load it.
+
 ## Not yet
 
-Watching and typing in terminals (450), committing (454), new worktrees and actions (455), demo mode
-(456), Timber Light (457), and Done and discard (458). Scanning the QR code
-with a real iPhone and Android phone is for a person after merge, and is
-recorded in [what has been verified](verification.md) when it is done.
+Watching and typing in terminals (450), committing (454), new worktrees and
+actions (455), Timber Light (457), and Done and discard (458). Scanning the
+QR code with a real iPhone and Android phone is for a person after merge,
+and is recorded in [what has been verified](verification.md) when it is
+done.

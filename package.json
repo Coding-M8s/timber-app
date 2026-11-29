@@ -13,6 +13,7 @@
   "scripts": {
     "dev:web": "vite --port 5173 --strictPort",
     "build:web": "vite build && bun run build:phone",
+    "dev:phone": "vite --config vite.phone.config.ts --port 5174 --strictPort",
     "build:phone": "vite build --config vite.phone.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test --parallel=4 --timeout=30000 --timings tests/timings.json",
