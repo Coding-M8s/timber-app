@@ -6353,3 +6353,31 @@ Run on Linux x64 with Bun 1.4.5:
   limits, and `src/bun/bot-worktrees.ts` reported unused because fallow
   does not take `src/bun/index.ts`, which imports it, for an entry point.
 - Not run: the desktop app, a real Timber with bots, Windows, and macOS.
+
+## The pull request or issue in place of "Worktree" (issue 477)
+
+- `bun run test tests/worktree-row.test.tsx tests/row-progress.test.tsx
+  tests/pull-request-markers.test.tsx tests/sidebar-row-width-browser.test.ts
+  tests/row-lead-format.test.ts tests/sidebar-look.test.ts`: pass, the last
+  run to check nothing else in the sidebar's look moved. They cover `PR #42` leading a linked
+  worktree's second line with its number once and its state word after it,
+  `Issue #230` and `Issue ENG-12` with their labels, an issue whose status
+  could not be read, a pull request winning over an issue, a pull request
+  not found or not read leaving the issue to lead, a row with neither, an
+  unusable issue link and the primary checkout reading as before, the
+  accessible name, the Bitbucket label, and plain words without a way to
+  open links. In headless
+  Chrome at the narrowest sidebar width: `PR #64` on a crowded row, a click
+  on it opening it without selecting the row, a click elsewhere on the line
+  selecting it, Tab from the row reaching the pull request's link and an
+  issue's (`Issue BILL-30`), the issue's click opening Linear's address
+  without selecting, every sample row fitting, and a key too long for the
+  line breaking instead of passing the edge (seen to fail without the
+  stylesheet's `overflow-wrap`).
+- `bun run test`, after rebasing onto the bot runner: 5,390 passed, 30
+  skipped, 0 failed, in 317 files. Before the rebase, one run had a
+  failure in `tests/text-editor-browser.test.ts`, which passed alone (22
+  of 22) and on the next full run.
+- `bun run typecheck`: exited 0. `bunx fallow audit --base origin/main`:
+  "No introduced issues in 11 changed files".
+- Not run: the desktop app, Windows, and macOS.

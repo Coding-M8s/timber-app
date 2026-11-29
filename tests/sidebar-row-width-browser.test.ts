@@ -17,6 +17,8 @@ const AGENTS = 6;
 
 const STORE = "window.timberTestStore";
 const ITEM = `[...document.querySelectorAll(".row-item")].find(item => item.querySelector(".row-name")?.textContent === "fix/currency-rounding")`;
+// A worktree with a linked Linear issue and no pull request (see the mock's sampleIssueLinks).
+const ISSUE_ITEM = `[...document.querySelectorAll(".row-item")].find(item => item.querySelector(".row-name")?.textContent === "feat/tax-rules")`;
 
 /**
  * What spills: each element in the row's item whose right edge passes the
@@ -94,8 +96,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 
 	test("with six agents, a shell, a merged pull request, and its upstream gone, nothing passes the sidebar's edge", async () => {
 		const shown = await page.evaluate<string>(`${ITEM}.textContent`);
-		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-pull-link").textContent`)).toBe("#64");
-		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-pull-state").textContent`)).toBe("merged");
+		// The pull request leads the second line in place of "Worktree" (issue 477), its number once.
+		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-meta > .row-pull-link").textContent`)).toBe("PR #64");
+		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-meta").textContent`)).not.toContain("Worktree");
+		expect(await page.evaluate<number>(`${ITEM}.querySelector(".row-meta").textContent.split("#64").length - 1`)).toBe(1);
+		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-flag.pr").textContent`)).toBe("merged");
 		// Merged wins over the upstream that went with it.
 		expect(await page.evaluate<string>(`${ITEM}.querySelector(".row-progress").className`)).toBe("row-progress progress-merged");
 		expect(shown).toContain("upstream gone");
@@ -126,7 +131,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 		await page.evaluate(`${ITEM}.querySelector(".row-pull-link").click()`);
 		expect(await page.evaluate<string[]>("window.opened")).toEqual(["https://github.com/example/storefront/pull/64"]);
 		expect(await page.evaluate<boolean>(`${ITEM}.classList.contains("selected")`)).toBe(false);
-		await page.evaluate(`${ITEM}.querySelector(".row-meta .row-sub").click()`);
+		await page.evaluate(`${ITEM}.querySelector(".row-meta .row-flags").click()`);
 		await page.until(`${ITEM}.classList.contains("selected")`, "the second line selected the row");
 		expect(await page.evaluate<string[]>("window.opened")).toHaveLength(1);
 	});
@@ -152,6 +157,42 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 		// Tab goes from the row to its pull request's number, the next thing on the row.
 		await page.press("Tab");
 		await page.until(`document.activeElement === ${ITEM}.querySelector(".row-pull-link")`, "Tab reached the pull request's number");
+		// The link's focus ring shows whole: nothing around it cuts it off.
+		expect(await page.evaluate<string>(`getComputedStyle(document.activeElement).outlineStyle`)).not.toBe("none");
+		expect(await page.evaluate<string>(`getComputedStyle(${ITEM}.querySelector(".row-meta")).overflow`)).toBe("visible");
+	});
+
+	test("an issue with no pull request leads its row's second line, opens without selecting the row, and Tab reaches it after the row", async () => {
+		await page.evaluate(`document.querySelector(".row-item:not(.selected) .row").click(); window.opened = []; ${STORE}.openLink = async url => { window.opened.push(url); }`);
+		await page.until(`${ISSUE_ITEM} && !${ISSUE_ITEM}.classList.contains("selected")`, "the issue's row showed, not selected");
+		expect(await page.evaluate<string>(`${ISSUE_ITEM}.querySelector(".row-meta > .row-issue-link").textContent`)).toBe("Issue BILL-30");
+		expect(await page.evaluate<string>(`${ISSUE_ITEM}.querySelector(".row-issue-link").getAttribute("aria-label")`)).toBe("Open Linear issue BILL-30 in the browser");
+		await page.evaluate(`${ISSUE_ITEM}.querySelector(".row-issue-link").click()`);
+		expect(await page.evaluate<string[]>("window.opened")).toEqual(["https://linear.app/example/issue/BILL-30/tax-rules"]);
+		expect(await page.evaluate<boolean>(`${ISSUE_ITEM}.classList.contains("selected")`)).toBe(false);
+		await page.press("Escape");
+		await page.evaluate(`${ISSUE_ITEM}.querySelector(".row").focus()`);
+		await page.press("Tab");
+		await page.until(`document.activeElement === ${ISSUE_ITEM}.querySelector(".row-issue-link")`, "Tab reached the issue's key");
+		await page.evaluate("document.activeElement.blur()");
+	});
+
+	test("a key too long for the narrowest sidebar wraps instead of passing its edge", async () => {
+		// The samples' keys are short, so the link is given a long one in place, to try the layout.
+		const spills = await page.evaluate<string[]>(`(() => {
+			const item = ${ISSUE_ITEM};
+			const link = item.querySelector(".row-issue-link");
+			const text = link.firstChild;
+			const was = text.textContent;
+			text.textContent = "Issue PLATFORMWIDEINFRASTRUCTURE-1234567";
+			const sidebar = document.querySelector(".sidebar");
+			const edge = sidebar.getBoundingClientRect().left + sidebar.clientWidth;
+			const out = [...item.querySelectorAll("*")].filter(element => element.getBoundingClientRect().right > edge + 0.5).map(element => element.className.baseVal ?? element.className);
+			if (link.scrollWidth > link.clientWidth) out.push("cut " + link.textContent);
+			text.textContent = was;
+			return out;
+		})()`);
+		expect(spills).toEqual([]);
 	});
 
 	test("Details shows without pointing at the row, and covers nothing in it", async () => {

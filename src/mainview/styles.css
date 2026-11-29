@@ -1445,8 +1445,12 @@ pre:focus-visible {
 	color: var(--behind);
 }
 
-/* The pull request's number opens it in the browser: a quiet button in the line's own words, underlined under the pointer. */
-.row-pull-link {
+/*
+ * The pull request's number, or the issue's key, opens it in the browser: a
+ * quiet button in the line's own words, underlined under the pointer.
+ */
+.row-pull-link,
+.row-issue-link {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
@@ -1459,14 +1463,29 @@ pre:focus-visible {
 	font-size: 11px;
 }
 
-.row-pull-link svg {
+.row-pull-link svg,
+.row-issue-link svg {
+	flex: none;
 	opacity: 0.7;
 }
 
-.row-pull-link:hover {
+.row-pull-link:hover,
+.row-issue-link:hover {
 	color: var(--text);
 	text-decoration: underline;
 	text-underline-offset: 2px;
+}
+
+/*
+ * Leading the second line in place of "Worktree" (issue 477), the link takes
+ * the line's own type: it holds the words "PR" and "Issue", not code. A key
+ * too long for the narrowest sidebar breaks instead of reaching past its edge.
+ */
+.row-lead-link {
+	max-width: 100%;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
 }
 
 .row-pull-state {

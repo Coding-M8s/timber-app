@@ -367,8 +367,8 @@ change them here first when they change.
   418), the primary checkout too, so `main` can sit at the bottom. A press
   becomes a drag after a few pixels, so a click still selects, and the click
   that ends a drag selects nothing. The pointer may be over the row's second
-  line, but not over a control beside it, such as the pull request's number
-  or Pull. A line shows where it will land, and nothing shows where it would
+  line, but not over a control beside it, such as the pull request's or
+  issue's link or Pull. A line shows where it will land, and nothing shows where it would
   stay. Alt+Up and Alt+Down move a focused row one place and the keyboard
   stays on it; the row's tooltip ends with "Drag to reorder, or press Alt+Up
   or Alt+Down." and its `aria-keyshortcuts` names the keys. A row never
@@ -520,8 +520,9 @@ change them here first when they change.
   gets none shown. A worktree made from an issue adds the issue's key and the
   tracker's status to the tooltip, such as "(PROJ-123 · In Review)" or
   "(#153 · Open)" for GitHub, or the key and a quiet reason, such as
-  "(PROJ-123, offline)", when the status could not be read. The row itself
-  shows nothing more: its lines are full.
+  "(PROJ-123, offline)", when the status could not be read. The second line
+  shows the issue's key in place of "Worktree" when there is no pull request
+  (below); the status stays in the tooltip.
 - How far a worktree is from its saved base is a word flag on the row's
   second line, after anything about its removal and before the other flags:
   "4 ahead, 1 behind base", "1 ahead of base", or "1 behind base", in the
@@ -539,10 +540,10 @@ change them here first when they change.
   creates takes it, every attempt of an arena included, even when the run
   then fails; one that was there already keeps its own tag.
 - A row is its button, which holds the first line (the name and the branch
-  state), and its second line beside it, so the pull request's number can be
-  a button of its own. A click elsewhere on the second line selects the
-  worktree as the row does; the keyboard selects with the row, then Tab
-  reaches the number. The tint under the pointer, the selected tint, and the
+  state), and its second line beside it, so the pull request's or issue's
+  link can be a button of its own. A click elsewhere on the second line
+  selects the worktree as the row does; the keyboard selects with the row,
+  then Tab reaches the link. The tint under the pointer, the selected tint, and the
   focus ring go around both lines, and so does the row's tooltip.
 - The second line starts with the worktree's progress at a glance: one small
   mark whose shape and color say open (a pull request arrow, green), draft
@@ -594,13 +595,26 @@ change them here first when they change.
   again tracking it.
   A sync control never moves when the row is pointed at: the row's other
   controls show to its right, in room the first line always keeps.
-- A row whose branch has a pull request shows it with its state, on the
-  line under the branch: `#42` while open, or `#42 draft`, `#42 merged`,
-  `#42 closed`; `#42 open` when another state's mark leads the line, such as
-  force-pushed. The number, with a small out arrow, is a button that opens
-  the pull request in the browser ("Open pull request #42 on GitHub in the
-  browser", naming Bitbucket there), underlined under the pointer. Opening
-  it does not select the worktree. An open or draft one adds its checks ("checks pass",
+- The second line, after the progress mark, says what the worktree is for
+  (issue 477): `PR #42` when its branch has a pull request, else `Issue #230`
+  or `Issue ENG-12` (a tracker's key as it is written) when it has a linked
+  issue, else "Worktree", which is also what a saved issue link that cannot
+  be used gives. With both, only the pull request shows there; the issue
+  stays in the tooltip and the workspace header. "PR" and "Issue" say which
+  kind of number it is. Each, with a small out arrow, is a button in the
+  line's own type that opens it in the browser ("Open pull request #42 on
+  GitHub in the browser", naming Bitbucket there, or "Open Linear issue
+  API-17 in the browser"), underlined under the pointer, and opening it
+  does not select the worktree. A key too long for the narrowest sidebar
+  breaks instead of reaching past its edge. The row's accessible name still
+  says "Worktree". The primary checkout reads "Primary checkout", with its
+  pull request after it among the flags, as below.
+- A row whose branch has a pull request shows its state, on the line under
+  the branch, after its number: nothing more while open, or `draft`,
+  `merged`, `closed`; `open` when another state's mark leads the line, such
+  as force-pushed. The number is shown once. On the primary checkout the
+  number goes with the state among the flags, `#42` or `#42 merged`, and is
+  the button that opens it. An open or draft one adds its checks ("checks pass",
   "checks fail", "checks running") and its review ("approved", "changes
   requested", "review required"). Each word has its sentence as a tooltip.
   They are grey, except failing checks and requested changes, which are red
