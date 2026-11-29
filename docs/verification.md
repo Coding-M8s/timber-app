@@ -6297,3 +6297,59 @@ Run on Linux x64 with Bun 1.4.5:
   it.
 - `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
 - Not run: the desktop app, Windows, and macOS.
+
+## Bots: the runner (stage, start, and notify)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/bot-runner.test.ts tests/bots.test.ts
+  tests/bots-panel.test.tsx tests/feedback.test.tsx`: 178 passed, 0
+  failed. `tests/bot-runner.test.ts` covers, with stand-in dependencies
+  and a clock moved by hand: a bot that is on and approved checking at
+  once and then every `everyMs`; an off, unapproved, or invalid bot never
+  checking; never two checks at once, also when the list is read again
+  or the bot is turned off and on during a take; takes up to the cap less
+  the running worktrees, and none with every slot running; a failed take
+  handed on for the skip list and an item while the next candidate is
+  still taken; a notify bot's items once per match and again only after
+  the issue left the matches, and a truncated check forgetting none; a
+  tick while Timber is not ready checking nothing and logging once;
+  turning a bot off stopping it; a check that finds it changed pausing it;
+  a failed check waiting longer each time; a Timber without bots for apps
+  stopping the repository; a stale digest stopping the takes; a failed
+  claimed event logged; and `stop` with a take on its way. Over the mock
+  engine, through the store: a start bot's agent with the exact prompt
+  (instructions, then `<key>: <title>` and the link), the `pr` line
+  "Commit your work when you are finished.", a stage bot's staged item and
+  desktop notice and Start agent sending the prompt, setup before the
+  agent when Timber skipped it, a notify bot's notice once, three notices
+  and one for the rest, a failed take's saved skip list and Retry, a named
+  agent not in Settings starting none and staging the worktree, a finished
+  agent freeing its slot, a restart bringing back the badge, the cap
+  count, and the staged item, a dismissed staged item staying dismissed,
+  and the engine refusing an unlinked worktree or a changed bot. The
+  pure parts: slots, backoff, matches, the prompt, the saved records'
+  round trip through the settings file, and the notices' ids and words.
+  `tests/bots.test.ts` adds, against a stand-in Timber: a take linking its
+  worktree with the checked issue, a failed take's saved skip list passed
+  to later checks and Retry, the agent started with the prompt read in the
+  main process, and no agent for a changed bot, a named agent not saved,
+  or a prompt a terminal cannot take.
+- `bun run test tests/bot-runner-browser.test.ts tests/bots-browser.test.ts
+  tests/files-panel-browser.test.ts tests/chops-panel-browser.test.ts`: 37
+  passed, 0 failed, in headless Chrome: a start bot's worktree with its
+  badge, agent, and log line, and a stage bot's item with Start agent.
+- `bun run test` (all files): 5339 passed, 19 skipped, 1 failed:
+  `tests/shell.test.ts` counted store changes while the runner's first
+  list reads landed. Its helper now waits for them; `bun run test
+  tests/shell.test.ts`: 37 passed, 0 failed. Earlier runs had also shown
+  `tests/feedback.test.tsx` counting the runner's timer and
+  `tests/files-panel-browser.test.ts` meeting the sample bot files in
+  `.timber`; both were changed to allow for them.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bunx fallow audit --base origin/main --format json --quiet`: exit 1.
+  What the change introduced and left: functions above the CRAP estimate
+  with no coverage given, all under the cyclomatic (20) and cognitive (15)
+  limits, and `src/bun/bot-worktrees.ts` reported unused because fallow
+  does not take `src/bun/index.ts`, which imports it, for an entry point.
+- Not run: the desktop app, a real Timber with bots, Windows, and macOS.

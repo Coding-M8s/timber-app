@@ -1,4 +1,4 @@
-import type { BotList } from "../../shared/bots";
+import type { BotItem, BotList, BotRecords, BotWorktree } from "../../shared/bots";
 
 /**
  * What the window keeps about the bots of one repository: the list as last
@@ -6,31 +6,14 @@ import type { BotList } from "../../shared/bots";
  * (see docs/architecture.md, "Bots"). Pure, so the store's changes to it can
  * be tested without a window.
  *
- * The log, the skip list, and the items are kept in the window only for now:
- * the bot runner (#375) fills them and decides what outlives a restart.
+ * The bot runner (./bot-runner.ts) fills the log, the skip list, and the
+ * items. The skip list and the worktrees bots took are kept by the engine
+ * (`botRecords`), so they outlive a restart; the log and the items are
+ * window state, and a restart brings back a staged item for each worktree
+ * whose agent never started.
  */
 
-/** Why a bot item needs the person. */
-export const BOT_ITEM_KINDS = ["staged", "notify", "no-commits", "mismatch", "pr-closed", "take-failed"] as const;
-export type BotItemKind = typeof BOT_ITEM_KINDS[number];
-
-/**
- * One thing a bot did that needs the person and has no session to show it:
- * a staged worktree waiting for its agent, a notify match, a pull request
- * with no commits, a merge that does not hold what it should, a pull request
- * closed without merging, or a take that failed. `key` is the issue's key,
- * `url` its link, and `worktree` the worktree's registered path, when there
- * is one. `detail` is said under the item, such as the issue's title or the
- * paths that differ.
- */
-export interface BotItem {
-	bot: string;
-	key: string;
-	kind: BotItemKind;
-	detail: string;
-	worktree: string | null;
-	url: string;
-}
+export type { BotItem, BotItemKind } from "../../shared/bots";
 
 /** One line of a bot's log: when, in milliseconds since the epoch, and what happened, in words that hold no field value or issue body. */
 export interface BotLogEntry {
@@ -45,6 +28,8 @@ export interface BotsView {
 	log: Readonly<Record<string, readonly BotLogEntry[]>>;
 	/** Each bot's skip list by its name: the issue keys its checks leave out until the person presses Retry. */
 	skip: Readonly<Record<string, readonly string[]>>;
+	/** The worktrees bots took on this machine, as last read, including ones removed since. */
+	worktrees: readonly BotWorktree[];
 	/** The items that need the person, oldest first. */
 	needsYou: readonly BotItem[];
 }
@@ -52,7 +37,12 @@ export interface BotsView {
 /** A bot's log keeps its latest 50 entries. */
 export const BOT_LOG_LIMIT = 50;
 
-export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, needsYou: [] });
+export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [] });
+
+/** The view with the engine's records read again: the worktrees bots took, and the skip lists, which replace the window's. */
+export function withBotRecords(view: BotsView | undefined, records: BotRecords): BotsView {
+	return { ...(view ?? emptyBotsView()), worktrees: records.worktrees, skip: records.skip };
+}
 
 /** The view with a list read again. The log, the skip list, and the items stay. */
 export function withBotList(view: BotsView | undefined, list: BotList | null): BotsView {

@@ -9,7 +9,7 @@ import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { unseenStatuses } from "../seen-status";
-import { type AppState, isBeingRemoved, removalAt, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, botOfWorktree, isBeingRemoved, removalAt, sessionsOf, syncOptionsOf } from "../store/state";
 import type { AppStore } from "../store/store";
 import { describeRemovalFailed } from "../done-format";
 import { type PortClashMark, describePortClash } from "../ports-format";
@@ -264,6 +264,7 @@ export function RepositorySection({ state, store, repository, matches, open, que
 							tag={tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path))}
 							tags={state.preferences.tags}
 							portClash={describePortClash(clashMarks.get(worktree.path))}
+							bot={botOfWorktree(state, repository.path, worktree.path)}
 							actions={(
 								<>
 									{removal?.status.kind === "failed" && (

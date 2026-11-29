@@ -50,13 +50,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 	}, 30_000);
 
 	test("the tree works by keyboard: the arrows move, open, and close, and Enter opens a file in the File tab", async () => {
+		// The bot runner lists the bots at start, which puts the sample bot files in .timber on the pretend disk: wait for it, so the tree is the same each time.
+		await page.until(`window.timberTestEngine.botCalls().some(call => call.method === "listBots" && call.repository === "/work/timber")`, "the bots were listed");
 		await page.press("E", "ctrlShift");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
 		// Tab goes through the switch, Ignored, Close, and Collapse all folders, then reaches the tree's one tab stop: its first row.
-		for (const expected of ["side-panel-view-chops", "side-panel-view-files", "side-panel-view-changes", "side-panel-view-bots", "files-panel-ignored", "Hide the files panel", COLLAPSE_FOLDERS_LABEL, "docs"]) {
+		for (const expected of ["side-panel-view-chops", "side-panel-view-files", "side-panel-view-changes", "side-panel-view-bots", "files-panel-ignored", "Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
 			await page.press("Tab");
 			expect(await page.evaluate<string>(ACTIVE)).toBe(expected);
 		}
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("docs");
 		await page.press("ArrowRight");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs/plan.md"))}) !== null`, "docs opened");
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(ROW("docs"))}).getAttribute("aria-expanded")`)).toBe("true");
@@ -73,10 +77,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.press("End");
 		const last = await page.evaluate<string>(ACTIVE);
 		await page.press("Home");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("docs");
+		expect(await page.evaluate<string>(ACTIVE)).toBe(".timber");
 		await page.press("ArrowDown");
-		expect(await page.evaluate<string>(ACTIVE)).not.toBe("docs");
-		expect(last).not.toBe("docs");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("docs");
+		expect(last).not.toBe(".timber");
 	}, 30_000);
 
 	test("a click on a file opens it, and a click on a folder opens it", async () => {

@@ -61,7 +61,7 @@ import { createTerminalSessions } from "./terminals";
 import { conversationExists, conversationFinders } from "./agent-conversations";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createDesktopNotices } from "./desktop-notices";
-import { type AlertSettings, createAlertRunner } from "../shared/status-notices";
+import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
 import { chooseSoundFile, createSoundPlayer } from "./sounds";
@@ -78,6 +78,7 @@ import { createWorktreeCommands } from "./worktree-commands";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createSavedBotApprovals } from "./bot-approvals";
+import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
 import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
@@ -212,6 +213,13 @@ const bots = createBotCommands({
 	approvals: () => botApprovals.load(),
 	approve: (repository, bot, digests) => botApprovals.approve(repository, bot, digests),
 	setEnabled: (repository, bot, on) => botApprovals.setEnabled(repository, bot, on),
+	// The worktrees bots took and their skip lists, which a take keeps itself.
+	records: createSavedBotRecords(settings),
+	// A bot's agent starts as a prompt chop's does: from the saved Settings only, with the prompt read here.
+	agents: async () => (await preferences.load()).agents,
+	locate: agent => terminals.locateAgent(agent),
+	repositoryAgent: checkout => repositories.agentOf(checkout),
+	openTerminal: (request, chop) => terminals.open(request, chop),
 	turns,
 });
 
@@ -410,7 +418,8 @@ const desktopNotices = createDesktopNotices({
 		} catch {
 			// The session is still shown when the window cannot come forward.
 		}
-		tell("a session to show", () => rpc.send.showSession({ id }));
+		// A bot's notice brings the window forward only: it has no session to show.
+		if (!isBotNoticeId(id)) tell("a session to show", () => rpc.send.showSession({ id }));
 	},
 });
 // Sounds play here, not in the window, so they play while it is hidden. The sounds that come with the app are written
@@ -701,6 +710,14 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			newBot: ({ repository, template, name }) => bots.create(repository, template, name),
 			approveBot: ({ repository, name, digest, workflowDigest }) => bots.approve(repository, name, digest, workflowDigest),
 			setBotEnabled: ({ repository, name, on }) => bots.setEnabled(repository, name, on),
+			botRecords: ({ repository }) => bots.records(repository),
+			retryBotKey: ({ repository, name, key }) => bots.retry(repository, name, key),
+			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
+			startBotAgent: request => bots.startAgent(request),
+			notifyBot: async notice => {
+				if (!isBotNotice(notice) || !alertSettings.notify) return;
+				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });
+			},
 			previewDone: request => done.preview(request),
 			// Removes a worktree. Only ever with a preview that `previewDone` handed out (see ./done.ts).
 			applyDone: request => done.apply(request),

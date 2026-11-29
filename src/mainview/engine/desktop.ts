@@ -167,6 +167,11 @@ export function createDesktopEngine(): Engine {
 		newBot: (repository, template, name) => rpc.request.newBot({ repository, template, name }, { maxRequestTime: 60_000 }),
 		approveBot: (repository, name, digest, workflowDigest) => rpc.request.approveBot({ repository, name, digest, workflowDigest }),
 		setBotEnabled: (repository, name, on) => rpc.request.setBotEnabled({ repository, name, on }),
+		botRecords: repository => rpc.request.botRecords({ repository }),
+		retryBotKey: (repository, name, key) => rpc.request.retryBotKey({ repository, name, key }),
+		// An agent starts as openTerminal's does, after the list is read with Timber.
+		startBotAgent: request => rpc.request.startBotAgent(request, { maxRequestTime: 120_000 }),
+		notifyBot: notice => rpc.request.notifyBot(notice),
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),

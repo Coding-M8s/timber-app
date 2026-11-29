@@ -3,7 +3,8 @@ import type { AgentSignIn } from "./agent-sign-in";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
-import type { BotCheck, BotList, BotNewResult, BotSettingResult, BotTake, BotVerify, IssueUpdate, IssueUpdateResult } from "./bots";
+import type { BotCheck, BotList, BotNewResult, BotRecords, BotSettingResult, BotTake, BotVerify, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
+import type { BotNotice } from "./status-notices";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
@@ -701,6 +702,34 @@ export interface Engine {
 	approveBot(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
 	/** Turn a bot on or off on this machine, keeping its approval. Kept in the settings file. */
 	setBotEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
+	/**
+	 * What this machine keeps about a repository's bots besides approvals:
+	 * the worktrees they took, each with its bot, its issue as the take's
+	 * check read it, and whether the agent was started, and each bot's skip
+	 * list. A take keeps both itself: the worktree it made, and a failed
+	 * issue on the skip list. Read without Timber; none for a repository not
+	 * in the list.
+	 */
+	botRecords(repository: string): Promise<BotRecords>;
+	/** Take an issue off a bot's skip list on this machine, so its next check may offer it again. */
+	retryBotKey(repository: string, name: string, key: string): Promise<BotSettingResult>;
+	/**
+	 * Start the agent of the bot that took a worktree, by its registered
+	 * path, and send it the bot's prompt once it is ready (`botPrompt` in
+	 * ./bots.ts), as a prompt chop is sent. Everything typed is read here:
+	 * the bot's instructions as listed now, which must be approved, and the
+	 * issue as the take's check read it, never text from the caller. The
+	 * agent is the one the bot names, found in Settings or none, never
+	 * another, or the default agent. Answers as `openTerminal` does.
+	 */
+	startBotAgent(request: StartBotAgentRequest): Promise<OpenTerminalResult>;
+	/**
+	 * Show a desktop notification for a bot item that needs the person, when
+	 * Settings, Notifications has notifications on. A notice for the same
+	 * bot and issue replaces the one before. A click brings the window
+	 * forward.
+	 */
+	notifyBot(notice: BotNotice): Promise<void>;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the

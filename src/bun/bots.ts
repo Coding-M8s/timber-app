@@ -1,9 +1,13 @@
 import {
 	BOT_LIST_ARGUMENTS, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotList, type BotNewResult, type BotSettingResult, type BotTake, type BotVerify,
-	type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botApproval, botCheckArguments, botCommand, botNewArguments, botTakeArguments, botVerifyArguments, isBotDigest, isBotOperand,
+	type BotIssue, type BotRecords, type BotSettings, type BotSkip, type BotWorktree, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, UNSUPPORTED_BOTS_MESSAGE, botAgent, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments, botTakeArguments, botVerifyArguments, isBotDigest, isBotOperand,
 	isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
 } from "../shared/bots";
+import type { AgentSetting } from "../shared/agent";
+import { readAgentChoice } from "./saved-agents";
+import type { AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
+import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../shared/terminal";
 import type { TimberStatus } from "../shared/model";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import { describeTimberStatus } from "./timber";
@@ -22,6 +26,9 @@ export const BOT_TIMEOUTS_MS = { list: 30_000, new: 30_000, check: 45_000, updat
 const LIST_LIMIT_BYTES = 16 * 1024 * 1024;
 const RECORD_LIMIT_BYTES = 1024 * 1024;
 
+/** A terminal size from the window, or the given one when it is not a whole number above zero. */
+const sizeOr = (value: unknown, otherwise: number) => typeof value === "number" && Number.isInteger(value) && value > 0 ? value : otherwise;
+
 export interface BotCommandsOptions {
 	/** Where Timber is, as of the last look (see ./timber.ts). */
 	timber: () => Promise<TimberStatus>;
@@ -31,6 +38,23 @@ export interface BotCommandsOptions {
 	approvals: () => Promise<BotApprovals>;
 	approve: (repository: string, bot: string, digests: BotDigests) => Promise<void>;
 	setEnabled: (repository: string, bot: string, on: boolean) => Promise<void>;
+	/** The saved bot worktrees and skip lists (see ./bot-worktrees.ts). Without them, no take is kept and no agent starts. */
+	records?: {
+		load(repository: string): Promise<BotRecords>;
+		link(repository: string, link: BotWorktree): Promise<void>;
+		started(repository: string, worktree: string): Promise<void>;
+		skip(repository: string, skip: BotSkip, skipped: boolean): Promise<void>;
+	};
+	/** The agents saved in Settings. */
+	agents?: () => Promise<readonly AgentSetting[]>;
+	/** Where an agent's executable is, looked for as its session will look for it. */
+	locate?: (agent: AgentSetting) => AgentLookup;
+	/** The agent a repository names as its default, or null. */
+	repositoryAgent?: (checkout: string) => Promise<string | null>;
+	/** Start an agent in a worktree with a prompt sent once it is ready, as a prompt chop is (see ./terminals.ts). */
+	openTerminal?: (request: OpenTerminalRequest, chop: { kind: "prompt"; text: string }) => Promise<OpenTerminalResult>;
+	/** Say what went wrong saving a record, which never stops a take. */
+	warn?: (message: string) => void;
 	/** The turns shared with the other commands that change a repository (see ./repository-turns.ts). */
 	turns?: RepositoryTurns;
 	environment?: Record<string, string | undefined>;
@@ -64,12 +88,33 @@ export interface BotCommands {
 	approve(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
 	/** Turn a bot on or off here, kept app-side. */
 	setEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
+	/** The worktrees bots took here and their skip lists, read without Timber. */
+	records(repository: string): Promise<BotRecords>;
+	/** Take an issue off a bot's skip list, so its next check may offer it again. */
+	retry(repository: string, name: string, key: string): Promise<BotSettingResult>;
+	/**
+	 * Start the agent of the bot that took a worktree, with the bot's prompt
+	 * for the issue (`botPrompt`): its instructions as listed now, which must
+	 * be approved, and the issue as the take's check read it. The agent is the
+	 * one the bot names, never another, or the default agent.
+	 */
+	startAgent(request: StartBotAgentRequest): Promise<OpenTerminalResult>;
 }
 
 type Gate = { ok: true; executable: string } | { ok: false; reason: BotFailureReason; message: string };
 
 export function createBotCommands(options: BotCommandsOptions): BotCommands {
-	const { timber, isListed, approvals, environment = process.env } = options;
+	const { timber, isListed, approvals, records, environment = process.env, warn = console.warn } = options;
+	/** The issues each bot's last check offered, by repository and bot, so a take keeps the title and link Timber printed. */
+	const offered = new Map<string, Map<string, BotIssue>>();
+	const offeredKey = (repository: string, name: string) => `${repository}\0${name}`;
+	const keep = async (what: string, act: () => Promise<void>) => {
+		try {
+			await act();
+		} catch (error) {
+			warn(`Could not save ${what}: ${messageOf(error)}`);
+		}
+	};
 	const turns = options.turns ?? createRepositoryTurns();
 	const timeouts = { ...BOT_TIMEOUTS_MS, ...options.timeouts };
 
@@ -99,7 +144,40 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 
 	const notRun = (output: Extract<TimberRecordOutput, { ok: false }>): BotFailureReason => output.stopped ? "stopped" : "failed";
 
-	return {
+	/**
+	 * The link of a worktree a bot took here and the bot's settings as listed
+	 * now, approved: the instructions typed are the ones approved, so a file
+	 * changed since the take waits for approval first.
+	 */
+	async function approvedBotOf(repository: string, worktree: string): Promise<{ ok: true; link: BotWorktree; settings: BotSettings } | { ok: false; message: string }> {
+		const link = (await records!.load(repository)).worktrees.find(each => each.worktree === worktree);
+		if (link === undefined) return { ok: false, message: `${worktree} is not a worktree a bot took here. Nothing was started.` };
+		const listed = await commands.list(repository);
+		if (listed.state !== "listed") return { ok: false, message: listed.state === "failed" ? `${listed.message} Nothing was started.` : UNSUPPORTED_BOTS_MESSAGE };
+		const bot = listed.bots.find(each => each.name === link.bot);
+		if (bot?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. Nothing was started.` };
+		if (bot.approval !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then start its agent. Nothing was started.` };
+		return { ok: true, link, settings: bot.settings };
+	}
+
+	/**
+	 * Keep what a take left: the worktree it made, linked to its bot and its
+	 * issue as the check read it, and a failed issue on the bot's skip list.
+	 * Inside the take's turn, so the link is there before anything else may
+	 * use the worktree.
+	 */
+	async function kept(repository: string, name: string, key: string, took: BotTake): Promise<void> {
+		if (records === undefined) return;
+		const worktree = took.outcome === "taken" || took.outcome === "failed" ? took.worktree : null;
+		if (worktree !== null) {
+			const issue = offered.get(offeredKey(repository, name))?.get(key);
+			const link: BotWorktree = { worktree: worktree.path, branch: worktree.branch, bot: name, key, title: issue?.title ?? "", url: issue?.url ?? "", started: false };
+			await keep(`the worktree of ${key}`, () => records.link(repository, link));
+		}
+		if (took.outcome === "failed") await keep(`the skip list of ${name}`, () => records.skip(repository, { bot: name, key }, true));
+	}
+
+	const commands: BotCommands = {
 		async list(repository) {
 			if (!isBotOperand(repository)) return { state: "failed", message: "The request for bots names no repository." };
 			return attempt<BotList>(repository, `read the bots of ${repository}`, (_, message) => ({ state: "failed", message }), async executable => {
@@ -116,10 +194,14 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 				return { outcome: "failed", reason: "refused", message: "The request to check a bot is not complete. Nothing was read." };
 			}
 			return attempt<BotCheck>(repository, `check the bot ${name}`, (reason, message) => ({ outcome: "failed", reason, message }), async executable => {
-				const output = await run(executable, botCheckArguments(name, skip), repository, timeouts.check);
+				// The saved skip list counts too, so an issue that failed is never offered again before Retry.
+				const skipped = records === undefined ? [] : (await records.load(repository)).skip[name] ?? [];
+				const keys = [...new Set([...skip, ...skipped])].slice(-100);
+				const output = await run(executable, botCheckArguments(name, keys), repository, timeouts.check);
 				if (!output.ok) return { outcome: "failed", reason: notRun(output), message: output.message };
 				const checked = readBotCheck(output.record, output.diagnostic, output.exitCode, name);
 				if (checked.outcome === "failed") return checked;
+				offered.set(offeredKey(repository, name), new Map([...checked.candidates, ...checked.matches].map(issue => [issue.key, issue])));
 				const saved = await approvals();
 				return { ...checked, approval: botApproval(saved, repository, name, checked.digest, checked.workflowDigest), on: savedBot(saved, repository, name)?.on ?? false };
 			});
@@ -135,11 +217,13 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 					return { outcome: "not-approved", message: `${name} is ${saved?.on ? "not approved" : "off"} on this machine. Nothing was run.` };
 				}
 				const output = await run(executable, botTakeArguments(name, key, saved.approved), repository, timeouts.take);
+				let took: BotTake;
 				if (!output.ok) {
 					const reason = notRun(output);
-					return failed(reason, reason === "stopped" ? `${output.message} The issue may be claimed; put it on the skip list.` : output.message);
-				}
-				return readBotTake(output.record, output.diagnostic, output.exitCode, name, key);
+					took = failed(reason, reason === "stopped" ? `${output.message} The issue may be claimed, so it is on the skip list.` : output.message);
+				} else took = readBotTake(output.record, output.diagnostic, output.exitCode, name, key);
+				await kept(repository, name, key, took);
+				return took;
 			}));
 		},
 
@@ -193,6 +277,48 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			}
 		},
 
+		async records(repository) {
+			if (!isBotOperand(repository) || records === undefined) return { worktrees: [], skip: {} };
+			try {
+				if (!await isListed(repository)) return { worktrees: [], skip: {} };
+				return await records.load(repository);
+			} catch (error) {
+				warn(`Could not read the bot records of ${repository}: ${messageOf(error)}`);
+				return { worktrees: [], skip: {} };
+			}
+		},
+
+		async retry(repository, name, key) {
+			if (!isBotOperand(repository) || !isBotOperand(name) || !isBotOperand(key) || records === undefined) return { ok: false, message: "The request to retry an issue is not complete. Nothing was saved." };
+			try {
+				if (!await isListed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };
+				await records.skip(repository, { bot: name, key }, false);
+				return { ok: true };
+			} catch (error) {
+				return { ok: false, message: `Could not take ${key} off the skip list of ${name}: ${messageOf(error)}.` };
+			}
+		},
+
+		async startAgent(request) {
+			const { openTerminal, agents, locate, repositoryAgent = async () => null } = options;
+			if (records === undefined || openTerminal === undefined || agents === undefined || locate === undefined) return { outcome: "unsupported", message: "Bot agents cannot start here. Nothing was started." };
+			if (typeof request !== "object" || request === null || !isBotOperand(request.repository) || !isBotOperand(request.worktree)) return { outcome: "failed", message: "The request to start a bot's agent is not complete. Nothing was started." };
+			const { repository, worktree } = request;
+			const found = await approvedBotOf(repository, worktree);
+			if (!found.ok) return { outcome: "failed", message: found.message };
+			const { link, settings } = found;
+			const choice = await readAgentChoice(agents, repositoryAgent, locate, repository);
+			if (!choice.ok) return { outcome: "failed", message: choice.message };
+			const agent = botAgent(link.bot, settings.agent, choice.saved, choice.locations, choice.pick);
+			if (!agent.ok) return { outcome: "not-configured", message: agent.message };
+			const text = botPrompt(settings, { key: link.key, title: link.title, url: link.url });
+			const problem = pasteProblem(text);
+			if (problem !== null) return { outcome: "failed", message: `The prompt of ${link.bot} cannot be sent to an agent: ${problem} Nothing was started.` };
+			const opened = await openTerminal({ repository, worktree, cols: sizeOr(request.cols, 80), rows: sizeOr(request.rows, 24), agent: agent.agent.name }, { kind: "prompt", text });
+			if (opened.outcome === "opened") await keep(`that the agent of ${link.key} started`, () => records.started(repository, worktree));
+			return opened;
+		},
+
 		async setEnabled(repository, name, on) {
 			if (!isBotOperand(repository) || !isBotOperand(name) || typeof on !== "boolean") return { ok: false, message: "The request to turn a bot on or off is not complete. Nothing was saved." };
 			try {
@@ -204,4 +330,5 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			}
 		},
 	};
+	return commands;
 }

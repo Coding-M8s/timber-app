@@ -1276,6 +1276,9 @@ export function createMockEngine(
 		delay: () => options.commandMilliseconds ?? 0,
 		// The primary checkout's registered path is the repository's path.
 		putFile: (repositoryPath, path, text) => worktreeFiles.set(repositoryPath, path, text),
+		// A bot's agent is looked for as a prompt chop's is, with the agents as saved now.
+		agents: async repositoryPath => ({ agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repositoryPath) }),
+		openPrompt: (request, text) => terminals.openChopTerminal(request, { kind: "prompt", text }),
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());

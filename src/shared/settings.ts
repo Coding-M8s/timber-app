@@ -1,4 +1,4 @@
-import { type BotApprovals, readBotApprovals } from "./bots";
+import { type BotApprovals, type BotSkips, type BotWorktrees, readBotApprovals, readBotSkips, readBotWorktrees } from "./bots";
 import { type ChopApprovals, readChopApprovals } from "./chops";
 import { type ForcePushMarks, readForcePushMarks } from "./git-fetch";
 import { DEFAULT_CHOPS_WIDTH, type Layout, readLayout } from "./layout";
@@ -87,6 +87,14 @@ export interface Settings {
 	 * `BotApprovals` in ./bots.ts). Absent when there are none.
 	 */
 	botApprovals?: BotApprovals;
+	/**
+	 * The worktrees bots took on this machine, by the repository's primary
+	 * checkout, with the bot and the issue (see `BotWorktrees` in ./bots.ts).
+	 * Absent when there are none.
+	 */
+	botWorktrees?: BotWorktrees;
+	/** Each bot's skipped issues, by the repository's primary checkout (see `BotSkips` in ./bots.ts). Absent when there are none. */
+	botSkips?: BotSkips;
 	/**
 	 * The icons of repositories, by primary checkout, and of groups, by id,
 	 * each a bundled icon or an image kept here in base64. Absent when there
@@ -179,13 +187,24 @@ export function parseSettings(text: string): Settings | null {
 	if (window) settings.window = window;
 	const chopApprovals = readChopApprovals(value.chopApprovals);
 	if (Object.keys(chopApprovals).length > 0) settings.chopApprovals = chopApprovals;
-	const botApprovals = readBotApprovals(value.botApprovals);
-	if (Object.keys(botApprovals).length > 0) settings.botApprovals = botApprovals;
+	Object.assign(settings, botFields(value));
 	if (value.icons !== undefined) {
 		const icons = readIcons(value.icons, repositories.map(({ path }) => path), groups.map(({ id }) => id));
 		if (hasIcons(icons)) settings.icons = icons;
 	}
 	return settings;
+}
+
+/** What a settings file keeps about bots, each part read as it would be from the file and left out when it holds none. */
+function botFields(value: Partial<Record<"botApprovals" | "botWorktrees" | "botSkips", unknown>>): Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips"> {
+	const fields: Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips"> = {};
+	const botApprovals = readBotApprovals(value.botApprovals);
+	if (Object.keys(botApprovals).length > 0) fields.botApprovals = botApprovals;
+	const botWorktrees = readBotWorktrees(value.botWorktrees);
+	if (Object.keys(botWorktrees).length > 0) fields.botWorktrees = botWorktrees;
+	const botSkips = readBotSkips(value.botSkips);
+	if (Object.keys(botSkips).length > 0) fields.botSkips = botSkips;
+	return fields;
 }
 
 /** The text of a settings file, readable and stable enough to edit by hand. */
@@ -220,7 +239,6 @@ export function serializeSettings(settings: Settings): string {
 	const forcePushes = settings.forcePushes && Object.keys(settings.forcePushes).length > 0 ? readForcePushMarks(settings.forcePushes) : null;
 	const window = settings.window && readSavedWindow(settings.window);
 	const chopApprovals = settings.chopApprovals ? readChopApprovals(settings.chopApprovals) : {};
-	const botApprovals = settings.botApprovals ? readBotApprovals(settings.botApprovals) : {};
 	// Written only once an icon is set, so a file without icons stays as it was.
 	const icons = hasIcons(settings.icons) ? writeIcons(settings.icons) : null;
 	return `${JSON.stringify({
@@ -232,7 +250,7 @@ export function serializeSettings(settings: Settings): string {
 		...(forcePushes ? { forcePushes } : {}),
 		...(window ? { window: { frame: { x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height }, maximized: window.maximized } } : {}),
 		...(Object.keys(chopApprovals).length > 0 ? { chopApprovals } : {}),
-		...(Object.keys(botApprovals).length > 0 ? { botApprovals } : {}),
+		...botFields(settings),
 		...(icons ? { icons } : {}),
 	}, null, "\t")}\n`;
 }

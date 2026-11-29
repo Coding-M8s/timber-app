@@ -1,5 +1,7 @@
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { describeFailedRun, displayText, readEnvelope } from "./timber-record";
+import { type AgentSetting, findAgent } from "./agent";
+import { type AgentLocation, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "./agent-lookup";
 
 /**
  * Bots: files in `.timber/bots/` of a repository that watch its tracker and
@@ -336,6 +338,25 @@ export function fillPlaceholders(text: string, values: PlaceholderValues): strin
 }
 
 // ---------------------------------------------------------------------------
+// The prompt
+
+/** The line a `pr` bot's prompt ends with, so the agent leaves commits for the pull request. */
+export const BOT_COMMIT_LINE = "Commit your work when you are finished.";
+
+/**
+ * What a bot's agent is sent for an issue: the bot's instructions, a blank
+ * line, the issue's key and title, its link, and at the `pr` level a line
+ * asking the agent to commit. Instructions that are empty (a notify bot's)
+ * leave only the issue.
+ */
+export function botPrompt(settings: Pick<BotSettings, "level" | "instructions">, issue: BotIssue): string {
+	const parts = [`${issue.key}: ${issue.title}\n${issue.url}`];
+	if (settings.instructions.trim() !== "") parts.unshift(settings.instructions);
+	if (settings.level === "pr") parts.push(BOT_COMMIT_LINE);
+	return parts.join("\n\n");
+}
+
+// ---------------------------------------------------------------------------
 // Approvals
 
 /** The approved pair of digests of a bot. */
@@ -396,29 +417,43 @@ export function withBotEnabled(approvals: BotApprovals, repository: string, bot:
 	return withSaved(approvals, repository, bot, entry => ({ ...entry, on }));
 }
 
-/** The approvals from a settings file. An entry that cannot be read is dropped on its own; a name kept twice keeps the later one. */
-export function readBotApprovals(value: unknown): Record<string, SavedBot[]> {
+/**
+ * Entries kept by repository in a settings file: each one `read` accepts, by
+ * repository, the later of two with the same `same` key, at most `limit`, the
+ * oldest dropped first. A repository left with none has no entry.
+ */
+function readByRepository<Entry>(value: unknown, readOne: (entry: unknown) => Entry | null, same: (one: Entry, other: Entry) => boolean, limit: number): Record<string, Entry[]> {
 	if (!isFields(value)) return {};
-	const approvals: Record<string, SavedBot[]> = {};
+	const kept: Record<string, Entry[]> = {};
 	for (const [repository, entries] of Object.entries(value)) {
 		if (repository === "" || !Array.isArray(entries)) continue;
-		const kept: SavedBot[] = [];
+		const read: Entry[] = [];
 		for (const entry of entries) {
-			if (!isFields(entry) || !isFilled(entry.bot) || typeof entry.on !== "boolean") continue;
-			const { approved } = entry;
-			let pair: BotDigests | null = null;
-			if (approved !== null) {
-				if (!isFields(approved) || !isBotDigest(approved.digest) || !isBotDigest(approved.workflowDigest)) continue;
-				pair = { digest: approved.digest, workflowDigest: approved.workflowDigest };
-			}
-			if (!entry.on && pair === null) continue;
-			const at = kept.findIndex(known => known.bot === entry.bot);
-			if (at !== -1) kept.splice(at, 1);
-			kept.push({ bot: entry.bot, on: entry.on, approved: pair });
+			const known = readOne(entry);
+			if (known === null) continue;
+			const at = read.findIndex(other => same(other, known));
+			if (at !== -1) read.splice(at, 1);
+			read.push(known);
 		}
-		if (kept.length > 0) approvals[repository] = kept.slice(-BOT_APPROVAL_LIMIT);
+		if (read.length > 0) kept[repository] = read.slice(-limit);
 	}
-	return approvals;
+	return kept;
+}
+
+function readSavedBot(entry: unknown): SavedBot | null {
+	if (!isFields(entry) || !isFilled(entry.bot) || typeof entry.on !== "boolean") return null;
+	const { approved } = entry;
+	let pair: BotDigests | null = null;
+	if (approved !== null) {
+		if (!isFields(approved) || !isBotDigest(approved.digest) || !isBotDigest(approved.workflowDigest)) return null;
+		pair = { digest: approved.digest, workflowDigest: approved.workflowDigest };
+	}
+	return entry.on || pair !== null ? { bot: entry.bot, on: entry.on, approved: pair } : null;
+}
+
+/** The approvals from a settings file. An entry that cannot be read is dropped on its own; a name kept twice keeps the later one. */
+export function readBotApprovals(value: unknown): Record<string, SavedBot[]> {
+	return readByRepository(value, readSavedBot, (one, other) => one.bot === other.bot, BOT_APPROVAL_LIMIT);
 }
 
 /** Timber's entries with whether each is approved and on here. */
@@ -428,6 +463,174 @@ export function withApprovals(entries: readonly BotEntry[], approvals: BotApprov
 		approval: entry.settings === null ? "cannot-approve" : botApproval(approvals, repository, entry.name, entry.digest, entry.workflowDigest),
 		on: savedBot(approvals, repository, entry.name)?.on ?? false,
 	}));
+}
+
+// ---------------------------------------------------------------------------
+// Bot worktrees and skip lists
+
+/**
+ * A worktree a bot took an issue into on this machine: its absolute path and
+ * branch as Timber gave them, the bot, the issue as the bot's last check read
+ * it, and whether the bot's agent was started in it. Written by the main
+ * process when a take reports the worktree, never from the window, so the
+ * prompt typed into the agent holds only what Timber printed.
+ */
+export interface BotWorktree {
+	worktree: string;
+	branch: string;
+	bot: string;
+	key: string;
+	title: string;
+	url: string;
+	started: boolean;
+}
+
+/**
+ * The worktrees bots took on this machine, kept app-side by the primary
+ * checkout, oldest first, so a restart keeps each worktree's bot badge, what
+ * counts against its bot's cap, and a staged worktree's Start agent. A
+ * worktree is listed once.
+ */
+export type BotWorktrees = Readonly<Record<string, readonly BotWorktree[]>>;
+
+/** The most bot worktrees, and skipped issues, kept for one repository. The oldest go first. */
+const BOT_WORKTREE_LIMIT = 200;
+
+const cloneRecord = <Entry extends object>(links: Readonly<Record<string, readonly Entry[]>>): Record<string, Entry[]> =>
+	Object.fromEntries(Object.entries(links).map(([key, entries]) => [key, entries.map(entry => ({ ...entry }))]));
+
+/** The links with one more, in place of an earlier link of the same worktree. */
+export function withBotWorktree(links: BotWorktrees, repository: string, link: BotWorktree): Record<string, BotWorktree[]> {
+	const next = cloneRecord(links);
+	const kept = (next[repository] ?? []).filter(entry => entry.worktree !== link.worktree);
+	kept.push(botWorktreeOf(link));
+	next[repository] = kept.slice(-BOT_WORKTREE_LIMIT);
+	return next;
+}
+
+/** The links with a worktree's agent marked as started. Unchanged when the worktree has no link. */
+export function withBotWorktreeStarted(links: BotWorktrees, repository: string, worktree: string): Record<string, BotWorktree[]> {
+	const next = cloneRecord(links);
+	const kept = next[repository];
+	if (kept !== undefined) next[repository] = kept.map(entry => entry.worktree === worktree ? { ...entry, started: true } : entry);
+	return next;
+}
+
+const botWorktreeOf = (link: BotWorktree): BotWorktree => ({
+	worktree: link.worktree, branch: link.branch, bot: link.bot, key: link.key, title: link.title, url: link.url, started: link.started,
+});
+
+function readBotWorktree(entry: unknown): BotWorktree | null {
+	if (!isFields(entry) || !isBotOperand(entry.worktree) || !isBotOperand(entry.branch) || !isBotOperand(entry.bot) || !isBotOperand(entry.key)) return null;
+	const { title, url, started } = entry;
+	if (typeof title !== "string" || typeof url !== "string" || typeof started !== "boolean") return null;
+	return { worktree: entry.worktree, branch: entry.branch, bot: entry.bot, key: entry.key, title, url, started };
+}
+
+/** The links from a settings file. An entry that cannot be read is dropped on its own; a worktree kept twice keeps the later one. */
+export function readBotWorktrees(value: unknown): Record<string, BotWorktree[]> {
+	return readByRepository(value, readBotWorktree, (one, other) => one.worktree === other.worktree, BOT_WORKTREE_LIMIT);
+}
+
+/** An issue a bot leaves out of its checks on this machine until the person presses Retry. */
+export interface BotSkip {
+	bot: string;
+	key: string;
+}
+
+/**
+ * Each repository's skipped issues, by primary checkout, oldest first. Kept
+ * app-side, so a failing issue is never taken again after a restart.
+ */
+export type BotSkips = Readonly<Record<string, readonly BotSkip[]>>;
+
+const sameSkip = (one: BotSkip, other: BotSkip) => one.bot === other.bot && one.key === other.key;
+
+/** The skip lists with an issue on a bot's, once. */
+export function withBotSkip(skips: BotSkips, repository: string, skip: BotSkip): Record<string, BotSkip[]> {
+	const next = cloneRecord(skips);
+	const kept = (next[repository] ?? []).filter(entry => !sameSkip(entry, skip));
+	kept.push({ bot: skip.bot, key: skip.key });
+	next[repository] = kept.slice(-BOT_WORKTREE_LIMIT);
+	return next;
+}
+
+/** The skip lists without an issue on a bot's. A repository left with none has no entry. */
+export function withoutBotSkip(skips: BotSkips, repository: string, skip: BotSkip): Record<string, BotSkip[]> {
+	const next = cloneRecord(skips);
+	const kept = (next[repository] ?? []).filter(entry => !sameSkip(entry, skip));
+	if (kept.length > 0) next[repository] = kept;
+	else delete next[repository];
+	return next;
+}
+
+const readBotSkip = (entry: unknown): BotSkip | null => isFields(entry) && isBotOperand(entry.bot) && isBotOperand(entry.key) ? { bot: entry.bot, key: entry.key } : null;
+
+/** The skip lists from a settings file. An entry that cannot be read is dropped on its own. */
+export function readBotSkips(value: unknown): Record<string, BotSkip[]> {
+	return readByRepository(value, readBotSkip, sameSkip, BOT_WORKTREE_LIMIT);
+}
+
+/** What the app keeps about a repository's bots on this machine, apart from approvals: the worktrees they took and each bot's skip list. Read without Timber. */
+export interface BotRecords {
+	worktrees: BotWorktree[];
+	/** Each bot's skipped issue keys by its name, oldest first. */
+	skip: Record<string, string[]>;
+}
+
+/** One repository's records from the saved links and skip lists. */
+export function botRecordsOf(links: BotWorktrees, skips: BotSkips, repository: string): BotRecords {
+	const skip: Record<string, string[]> = {};
+	for (const entry of skips[repository] ?? []) (skip[entry.bot] ??= []).push(entry.key);
+	return { worktrees: (links[repository] ?? []).map(botWorktreeOf), skip };
+}
+
+/** A request to start the agent of the bot that took a worktree, with the bot's prompt for its issue. The main process reads everything else. */
+export interface StartBotAgentRequest {
+	repository: string;
+	worktree: string;
+	cols: number;
+	rows: number;
+}
+
+/** Why a bot's agent cannot start: the agent it names is not saved, or, naming none, there is no default agent. Said the same by the main process and the mock. */
+function noBotAgent(bot: string, named: string | null, why: NoDefaultAgent): string {
+	if (named !== null) return `${bot} names the agent ${named}, which is not in Settings, Agents. No agent started.`;
+	if (typeof why === "object") return `${describeMissingPick(why)}, so ${bot} has no agent to start. No agent started.`;
+	if (why === "none-saved") return `No agent is saved in Settings, Agents, so ${bot} has no agent to start. No agent started.`;
+	if (why === "not-known") return `The app has not found out yet which agents are installed, so ${bot} started no agent. Try Start agent again.`;
+	return `None of the agents in Settings, Agents was found, so ${bot} has no agent to start. No agent started.`;
+}
+
+/**
+ * The agent a bot starts: the one it names, found in Settings or none, never
+ * another; or, naming none, the default agent (`defaultAgent`).
+ */
+export function botAgent(bot: string, named: string | null, agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick): { ok: true; agent: AgentSetting } | { ok: false; message: string } {
+	const agent = named === null ? defaultAgent(agents, locations, pick) : findAgent(agents, named);
+	return agent === null ? { ok: false, message: noBotAgent(bot, named, whyNoDefaultAgent(agents, locations, pick)) } : { ok: true, agent };
+}
+
+/** Why a bot item needs the person. */
+const BOT_ITEM_KINDS = ["staged", "notify", "no-commits", "mismatch", "pr-closed", "take-failed"] as const;
+export type BotItemKind = typeof BOT_ITEM_KINDS[number];
+
+/**
+ * One thing a bot did that needs the person and has no session to show it:
+ * a staged worktree waiting for its agent, a notify match, a pull request
+ * with no commits, a merge that does not hold what it should, a pull request
+ * closed without merging, or a take that failed. `key` is the issue's key,
+ * `url` its link, and `worktree` the worktree's registered path, when there
+ * is one. `detail` is said under the item, such as the issue's title or the
+ * paths that differ.
+ */
+export interface BotItem {
+	bot: string;
+	key: string;
+	kind: BotItemKind;
+	detail: string;
+	worktree: string | null;
+	url: string;
 }
 
 // ---------------------------------------------------------------------------
