@@ -94,7 +94,9 @@ describe("pull request markers", () => {
 	test("the row draws them with their tooltips, red only with words, and gives every sentence to assistive technology", () => {
 		const worktree = sampleRepositories[0]!.worktrees[1]!;
 		const markup = renderToStaticMarkup(<WorktreeRow worktree={worktree} selected={false} onSelect={() => {}} pullRequest={found({ checks: { summary: "failing", passing: 0, failing: 1, pending: 0, runs: [] } })} />);
-		expect(markup).toContain('<span class="row-flag pr" title="Pull request #42 into main is open: Look up GitHub issues." aria-hidden="true">#42</span>');
+		// The number leads the second line in place of "Worktree" (issue 477), once: an open one has no state word after it.
+		expect(markup).toContain('<span class="row-sub">PR #42</span>');
+		expect(markup).not.toContain('aria-hidden="true">#42</span>');
 		expect(markup).toContain('<span class="row-flag pr failing" title="Checks fail on pull request #42: 1 failing." aria-hidden="true">checks fail</span>');
 		expect(markup).toContain('hidden="">2 commits to push to origin/feat/github-issue-lookup, as of the last fetch. 4 commits ahead of origin/main and 1 behind, as of the last fetch. Pull request #42 into main is open: Look up GitHub issues. Checks fail on pull request #42: 1 failing. Pull request #42 needs an approving review before it can merge. 3 files');
 	});
@@ -165,7 +167,7 @@ describe("the store and the window", () => {
 		expect(answer?.ok).toBe(true);
 		const markup = render(store);
 		// On the row, each number is a button that opens its pull request.
-		expect(markup).toContain('aria-label="Open pull request #42 on GitHub in the browser" title="Open pull request #42 on GitHub in the browser.">#42<svg');
+		expect(markup).toContain('aria-label="Open pull request #42 on GitHub in the browser" title="Open pull request #42 on GitHub in the browser.">PR #42<svg');
 		expect(markup).toContain(">approved</span>");
 		expect(markup).toContain('aria-label="Open pull request #38 on GitHub in the browser"');
 		expect(markup).toContain(">changes requested</span>");

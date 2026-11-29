@@ -4,6 +4,8 @@ import { WorktreeRow } from "../src/mainview/components/WorktreeRow";
 import { browserSampleRepositories } from "../src/mainview/engine/mock";
 import { describeRowMarkers } from "../src/mainview/format";
 import type { Worktree } from "../src/shared/model";
+import type { PullRequestEntry } from "../src/shared/pull-requests";
+import type { IssueEntry } from "../src/mainview/store/state";
 
 const clean: Worktree = {
 	id: "/work/app/.git\0verified\0/work/app-worktrees/feat-x",
@@ -190,4 +192,68 @@ test("the row draws how far it is from its base as a quiet word flag on its seco
 	const meta = markup.slice(markup.indexOf('class="row-line row-meta"'));
 	expect(meta).toContain('<span class="row-flag base-counts" title="4 commits ahead of origin/main and 1 behind, as of the last fetch." aria-hidden="true">4 ahead, 1 behind base</span>');
 	expect(markup).toContain("4 commits ahead of origin/main and 1 behind, as of the last fetch. Tag: Work.</span>");
+});
+
+describe("what leads the second line (issue 477)", () => {
+	const github: Worktree = { ...clean, issue: { kind: "linked", tracker: "github", key: "230", url: "https://github.com/example/app/issues/230" } };
+	const jira: Worktree = { ...clean, issue: { kind: "linked", tracker: "jira", key: "ENG-12", url: "https://example.atlassian.net/browse/ENG-12" } };
+	const pull = (outcome: "found" | "none" | "failed" = "found"): PullRequestEntry => outcome === "found"
+		? { path: clean.path, branch: "feat/x", outcome, pullRequest: { number: 241, url: "https://github.com/example/app/pull/241", title: "Make x", state: "open", baseBranch: "main", checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "" } }
+		: outcome === "none" ? { path: clean.path, branch: "feat/x", outcome } : { path: clean.path, branch: "feat/x", outcome, reason: "offline", diagnostic: "offline" };
+	const open = () => {};
+	const draw = (worktree: Worktree, entry: PullRequestEntry | null = null, issue?: IssueEntry) =>
+		renderToStaticMarkup(<WorktreeRow worktree={worktree} selected={false} onSelect={() => {}} pullRequest={entry} onOpenLink={open} issue={issue} />);
+	/** The row's second line as text. */
+	const lineOf = (markup: string) => (/<div class="row-line row-meta"[\s\S]*$/.exec(markup)?.[0] ?? "").replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+	const leadOf = (markup: string) => /<(?:span|button) [^>]*class="row-sub[^"]*"[^>]*>(.*?)<\/(?:span|button)>/.exec(markup)?.[0] ?? "";
+
+	test("an issue with no pull request leads it as a button that opens it, by number or key", () => {
+		expect(leadOf(draw(github))).toBe('<button type="button" class="row-sub row-issue-link row-lead-link" aria-label="Open GitHub issue #230 in the browser" title="Open GitHub issue #230 in the browser.">Issue #230<svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 1.5h4v4M6.5 1.5 1.5 6.5"></path></svg></button>');
+		expect(lineOf(draw(jira))).toBe("Issue ENG-12");
+		expect(draw(jira)).toContain('aria-label="Open Jira issue ENG-12 in the browser"');
+	});
+
+	test("an issue the tracker could not be asked about still leads, as the saved link can be used", () => {
+		const offline: IssueEntry = { tracker: "jira", key: "ENG-12", lookup: { ok: true, outcome: "failed", reason: "offline", diagnostic: "Jira could not be reached." } };
+		expect(lineOf(draw(jira, null, offline))).toBe("Issue ENG-12");
+		// The tooltip keeps the issue as before.
+		expect(draw(jira, null, offline)).toContain("(ENG-12, offline)");
+	});
+
+	test("a pull request wins over the issue, which stays in the tooltip", () => {
+		const markup = draw(github, pull());
+		expect(lineOf(markup)).toBe("PR #241");
+		expect(markup).not.toContain("row-issue-link");
+		expect(markup).toContain("(#230)");
+	});
+
+	test("a pull request that is not there or could not be read leaves the issue to lead", () => {
+		expect(lineOf(draw(github, pull("none")))).toBe("Issue #230");
+		expect(lineOf(draw(github, pull("failed")))).toBe("Issue #230");
+	});
+
+	test("a row with neither, or with an issue link that cannot be used, reads Worktree as before", () => {
+		expect(lineOf(draw(clean))).toBe("Worktree");
+		expect(lineOf(draw({ ...clean, issue: { kind: "none" } }))).toBe("Worktree");
+		const unusable = draw({ ...clean, issue: { kind: "invalid", reason: "malformed" } });
+		expect(leadOf(unusable)).toBe('<span class="row-sub">Worktree</span>');
+		expect(unusable).toContain("(Issue unknown)");
+	});
+
+	test("the primary checkout reads Primary checkout, with or without an issue", () => {
+		const primary: Worktree = { ...github, primary: true };
+		expect(leadOf(draw(primary))).toBe('<span class="row-sub">Primary checkout</span>');
+		expect(leadOf(draw(primary, pull()))).toBe('<span class="row-sub">Primary checkout</span>');
+	});
+
+	test("the row's accessible name keeps the kind of checkout", () => {
+		expect(draw(github, pull())).toContain('aria-label="feat/x Worktree"');
+		expect(draw(github)).toContain('aria-label="feat/x Worktree"');
+	});
+
+	test("without a way to open links, the words show plain", () => {
+		const markup = renderToStaticMarkup(<WorktreeRow worktree={github} selected={false} onSelect={() => {}} />);
+		expect(leadOf(markup)).toBe('<span class="row-sub">Issue #230</span>');
+		expect(markup.match(/<button/g)?.length).toBe(1);
+	});
 });

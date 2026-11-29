@@ -15,6 +15,7 @@ import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag"
 import { AgentIcon } from "./AgentIcon";
 import { ChildBadge } from "./ChildTasks";
 import { describeOpenPullRequest } from "../pull-request-format";
+import { type RowLead, describeRowLead, markersBesideLead } from "../row-lead-format";
 import { type RowProgress, describeRowProgress, pullRequestStateWord } from "../row-progress-format";
 import { ProgressMark } from "./ProgressMark";
 import { StatusGlyph } from "./StatusGlyph";
@@ -74,7 +75,7 @@ function Marker({ marker }: { marker: RowMarker }) {
 	);
 }
 
-/** The small arrow after a pull request's number: it opens elsewhere, in the browser. */
+/** The small arrow after a pull request's or issue's number: it opens elsewhere, in the browser. */
 function OutArrow() {
 	return (
 		<svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
@@ -84,9 +85,10 @@ function OutArrow() {
 }
 
 /**
- * The pull request on the row: its number as a button that opens it in the
- * browser, then the word for its state with the state's sentence as its
- * tooltip. The number is a real button because it sits on the row's second
+ * The pull request among the primary checkout's flags: its number as a
+ * button that opens it in the browser, then the word for its state with the
+ * state's sentence as its tooltip. Another worktree's pull request leads its
+ * second line instead (see RowLeadPart). The number is a real button because it sits on the row's second
  * line, outside the row's own button. Without a way to open it, the number
  * and word are one marker, as any other.
  */
@@ -113,6 +115,43 @@ function PullRequestMarker({ marker, pull, host, progress, onOpen }: { marker: R
 			{word !== null && <span className="row-pull-state" title={marker.tooltip} aria-hidden="true">{word}</span>}
 		</span>
 	);
+}
+
+/**
+ * What leads the second line after the progress mark (issue 477): the pull
+ * request, else the issue, as a button that opens it in the browser, or the
+ * kind of checkout. It keeps the class of the kind it replaces, so the line
+ * lays out as before. Without a way to open links, the words show plain.
+ */
+function RowLeadPart({ lead, onOpen }: { lead: RowLead; onOpen: ((url: string) => void) | undefined }) {
+	if (lead.kind === "plain" || onOpen === undefined) return <span className="row-sub">{lead.text}</span>;
+	return (
+		<button
+			type="button"
+			className={`row-sub ${lead.kind === "pull-request" ? "row-pull-link" : "row-issue-link"} row-lead-link`}
+			aria-label={lead.open}
+			title={`${lead.open}.`}
+			onClick={event => {
+				// Opening it does not also select the worktree, as a click elsewhere on the line does.
+				event.stopPropagation();
+				onOpen(lead.url);
+			}}
+		>
+			{lead.text}
+			<OutArrow />
+		</button>
+	);
+}
+
+/**
+ * The lead of the row's second line and the markers after it. Only the
+ * primary checkout's pull request is still a marker with a button of its
+ * own (`pullMarker`); another's leads the line.
+ */
+function layOutLead(worktree: Worktree, markers: readonly RowMarker[], pull: PullRequest | null, progress: RowProgress | null, entry: PullRequestEntry | null, host: PullRequestHost | undefined) {
+	const lead = describeRowLead(worktree, entry, host);
+	const shown = markersBesideLead(markers, lead, pull && pullRequestStateWord(pull.state, progress));
+	return { lead, shown, pullMarker: lead.kind === "pull-request" ? null : pull };
 }
 
 /**
@@ -147,8 +186,8 @@ interface WorktreeRowProps {
 	pullRequest?: PullRequestEntry | null;
 	/** Where the repository's pull requests were read from, for the words of their markers. */
 	pullRequestHost?: PullRequestHost | undefined;
-	/** Open the pull request's link in the browser. With it, the row's pull request number is a button that does so. */
-	onOpenPullRequest?: ((url: string) => void) | undefined;
+	/** Open a link in the browser. With it, the row's pull request number, or its issue's key, is a button that does so. */
+	onOpenLink?: ((url: string) => void) | undefined;
 	/** The store's last answer for the worktree's linked issue, if any. Its short form goes in the row's tooltip. */
 	issue?: IssueEntry | undefined;
 	/** Where a removal of the worktree stands, or null when none runs or failed. */
@@ -224,7 +263,7 @@ function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: Syn
 }
 
 /** One worktree in the sidebar. What it is marked with comes from `describeRowMarkers`; this only draws it. */
-export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest = null, pullRequestHost, onOpenPullRequest, issue, removal = null, sessions = [], seen = {}, tag = DEFAULT_TAGS[0]!, tags, portClash = null, bot = null, movable = false, actions, onMenuChoice, onSyncAction, syncOptions = ASKING_SYNC }: WorktreeRowProps) {
+export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest = null, pullRequestHost, onOpenLink, issue, removal = null, sessions = [], seen = {}, tag = DEFAULT_TAGS[0]!, tags, portClash = null, bot = null, movable = false, actions, onMenuChoice, onSyncAction, syncOptions = ASKING_SYNC }: WorktreeRowProps) {
 	const descriptionId = useId();
 	const button = useRef<HTMLButtonElement>(null);
 	// Where the open menu was asked to be, or null while it is closed.
@@ -272,9 +311,10 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 	const replaced = new Set(syncControls.map(control => syncMarker[control.action]));
 	const progress = describeRowProgress(markers, pullRequest);
 	const pull = pullRequest?.outcome === "found" ? pullRequest.pullRequest : null;
-	const at = (place: RowMarker["place"]) => markers.filter(marker => marker.place === place && !replaced.has(marker.kind)).map(marker =>
-		marker.kind === "pull-request" && pull !== null
-			? <PullRequestMarker key={marker.kind} marker={marker} pull={pull} host={pullRequestHost} progress={progress} onOpen={onOpenPullRequest} />
+	const { lead, shown, pullMarker } = layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost);
+	const at = (place: RowMarker["place"]) => shown.filter(marker => marker.place === place && !replaced.has(marker.kind)).map(marker =>
+		marker.kind === "pull-request" && pullMarker !== null
+			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={pullRequestHost} progress={progress} onOpen={onOpenLink} />
 			: <Marker key={marker.kind} marker={marker} />);
 	const flags = [...at("state"), ...at("pull-request")];
 	// No tooltip while the row's menu is open: it would cover the menu.
@@ -286,7 +326,9 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 			type="button"
 			className={selected ? "row selected" : "row"}
 			aria-current={selected}
-			// The kind sits on the second line, beside the button, so the name says it as it did when both lines were inside.
+			// The kind of checkout is said with the name, as it was when both lines were inside the button, even when
+			// the second line shows the pull request or issue in its place: each is said by its own button's label, and the
+			// pull request's sentences are in the description too.
 			aria-label={`${name} ${kind}`}
 			aria-describedby={description !== "" ? descriptionId : undefined}
 			aria-keyshortcuts={[movable ? MOVE_WORKTREE_SHORTCUTS : "", onMenuChoice ? WORKTREE_MENU_SHORTCUTS : ""].filter(Boolean).join(" ") || undefined}
@@ -308,7 +350,7 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 		// with the row's button, which describes everything on this line; a role here would wrap the number's button.
 		<div className="row-line row-meta" title={title} onClick={onSelect}>
 			{progress !== null && <ProgressMark progress={progress} />}
-			<span className="row-sub">{kind}</span>
+			<RowLeadPart lead={lead} onOpen={onOpenLink} />
 			{(flags.length > 0 || portClash !== null || bot !== null) && (
 				<span className="row-flags">
 					{flags}

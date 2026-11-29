@@ -99,7 +99,7 @@ describe("the word after the pull request's number", () => {
 });
 
 const render = (tree: Worktree, entry: PullRequestEntry | null = null, onOpen?: (url: string) => void) =>
-	renderToStaticMarkup(<WorktreeRow worktree={tree} selected={false} onSelect={() => {}} pullRequest={entry} onOpenPullRequest={onOpen} />);
+	renderToStaticMarkup(<WorktreeRow worktree={tree} selected={false} onSelect={() => {}} pullRequest={entry} onOpenLink={onOpen} />);
 
 /** The drawing inside a row's progress mark, and its class. */
 const markOf = (markup: string) => /<span class="(row-progress [^"]*)" title="[^"]*" aria-hidden="true"><svg[^>]*>(.*?)<\/svg><\/span>/.exec(markup);
@@ -134,31 +134,47 @@ describe("a row's progress mark", () => {
 
 describe("a row's pull request number", () => {
 	const open = () => {};
+	const primary: Worktree = { ...worktree, primary: true };
+	const label = "Open pull request #42 on GitHub in the browser";
+	/** The row's visible second line, as text. */
+	const lineOf = (markup: string) => (/<div class="row-line row-meta"[\s\S]*$/.exec(markup)?.[0] ?? "").replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
-	test("is a button beside the row's own, that names what it opens", () => {
+	test("leads the second line in place of the kind, as a button beside the row's own that names what it opens (issue 477)", () => {
 		const markup = render(worktree, found("open"), open);
-		const label = "Open pull request #42 on GitHub in the browser";
-		expect(markup).toContain(`<span class="row-flag pr row-pull"><button type="button" class="row-pull-link" aria-label="${label}" title="${label}.">#42<svg`);
+		expect(markup).toContain(`</span><button type="button" class="row-sub row-pull-link row-lead-link" aria-label="${label}" title="${label}.">PR #42<svg`);
 		const rowButton = /<button type="button" class="row"[\s\S]*?<\/button>/.exec(markup)?.[0] ?? "";
 		expect(rowButton).not.toContain("row-pull-link");
 		expect(markup.match(/<button/g)?.length).toBe(2);
+		expect(lineOf(markup)).toBe("PR #42");
 	});
 
-	test("keeps its state's word after it, with the state's sentence as its tooltip", () => {
+	test("is shown once: its state's word follows among the flags, with the state's sentence as its tooltip", () => {
 		const markup = render(worktree, found("merged"), open);
-		expect(markup).toContain('<span class="row-pull-state" title="Pull request #42 was merged into main: Make x. If nothing else is left in this worktree, it can go." aria-hidden="true">merged</span>');
+		expect(lineOf(markup)).toBe("PR #42 merged");
+		expect(markup).toContain('<span class="row-flag pr" title="Pull request #42 was merged into main: Make x. If nothing else is left in this worktree, it can go." aria-hidden="true">merged</span>');
+		expect(markup).not.toContain("row-pull-state");
 	});
 
 	test("an open one says open only when another state's mark leads the line", () => {
-		expect(render(worktree, found("open"), open)).not.toContain("row-pull-state");
-		expect(render(forcePushed, found("open"), open)).toContain('aria-hidden="true">open</span>');
-		// Without a way to open it, the number and its word stay one marker.
-		expect(render(forcePushed, found("open"))).toContain('aria-hidden="true">#42 open</span>');
-		expect(render(worktree, found("open"))).toContain('aria-hidden="true">#42</span>');
+		expect(lineOf(render(worktree, found("open"), open))).toBe("PR #42");
+		expect(lineOf(render(forcePushed, found("open"), open))).toBe("PR #42 open");
+		// Without a way to open it, the same words, the number still once.
+		expect(lineOf(render(forcePushed, found("open")))).toBe("PR #42 open");
+		expect(lineOf(render(worktree, found("draft")))).toBe("PR #42 draft");
 	});
 
 	test("is not a button without a way to open it, or without a pull request", () => {
-		expect(render(worktree, found("open"))).not.toContain("row-pull-link");
+		expect(render(worktree, found("open"))).not.toContain("<button type=\"button\" class=\"row-sub");
+		expect(render(worktree, found("open"))).toContain('<span class="row-sub">PR #42</span>');
 		expect(render(worktree, null, open)).not.toContain("row-pull-link");
+		expect(lineOf(render(worktree, null, open))).toBe("Worktree");
+	});
+
+	test("on the primary checkout, stays after \"Primary checkout\" as before", () => {
+		const markup = render(primary, found("merged"), open);
+		expect(markup).toContain('<span class="row-sub">Primary checkout</span>');
+		expect(markup).toContain(`<span class="row-flag pr row-pull"><button type="button" class="row-pull-link" aria-label="${label}" title="${label}.">#42<svg`);
+		expect(markup).toContain('<span class="row-pull-state" title="Pull request #42 was merged into main: Make x. If nothing else is left in this worktree, it can go." aria-hidden="true">merged</span>');
+		expect(lineOf(render(primary, found("open")))).toBe("Primary checkout #42");
 	});
 });
