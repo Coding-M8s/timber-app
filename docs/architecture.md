@@ -537,13 +537,27 @@ once per worktree.
   (`CLEAN_UP_PREVIEWS_AT_ONCE`). Every answer is sorted by `skipReason`:
   modified or untracked files, a branch never published, commits still to
   push, an upstream state Git could not read, or files Timber could not
-  read make a row Skipped, as do a live session and a removal that runs.
+  read make a row Skipped, as does a removal that runs or waits.
   So does a preview for another commit than the list has: what the list
   says about commits would then be out of date, and Timber's removal never
   asks about them.
   Ignored files never do, and the dialog neither lists nor counts them. A
   failed preview is Skipped with Timber's diagnostic. Each Skipped row opens
   the single Done dialog for its worktree.
+- **Running sessions do not skip a row.** Most merged worktrees still have
+  the agent or shell that built them open. A Ready row whose worktree has
+  running sessions says how many removing it ends, in a per-row form of the
+  Done dialog's warning (`describeReadySessions`), and the dialog says above
+  Remove how many end in total over the Ready rows
+  (`describeCleanUpSessionsTotal`). The counts are read from the app's state
+  as it renders, so a session started while the dialog is open is counted.
+  Each count looks the worktree up by path in the list as it is now, as
+  closing its sessions does. Sessions of Skipped worktrees are not counted,
+  since Remove leaves them. Once a worktree is queued, no new session starts
+  in it, so the count at Remove is the most it ends. A session may commit
+  after the preview, or while the worktree waits its turn: Timber then
+  refuses the apply, since the worktree no longer matches the snapshot, and
+  the row keeps a failure record with Details and its sessions.
 - **A deleted upstream is Ready.** That is the usual state after a pull
   request merged and its branch was deleted on GitHub. Timber's apply then
   discards local commits without asking, as `timber done` does, and does not
@@ -562,8 +576,11 @@ once per worktree.
   through `removeWorktree`, so scripts that run before deletion never
   compete. A second run in the same repository is queued the same way and
   starts once the first ended. Before each turn it looks the worktree up again: one that left
-  the list is passed over, and one with a running session fails with
-  nothing run. The repository is read again after every outcome.
+  the list is passed over. A running session never holds a turn back: each
+  removal goes through `applyDone`, which closes the worktree's sessions
+  (`closeTerminalsOf`) only once Timber reports it removed, so a worktree
+  whose removal fails keeps its sessions. The repository is read again after
+  every outcome.
 - **Outcomes.** Each worktree ends as a Done removal does, without its own
   toast: removed, or a failure record with Details, including a refusal
   (such as a preview that expired while earlier ones ran, or a worktree that
@@ -5305,8 +5322,8 @@ that run when the app quits open again when it starts.
 - **Worktrees that go.** After a list read, the store ends every session of
   a worktree that a full read no longer lists, such as one removed from
   inside its own terminal, or of a repository that left the app's list, with
-  one toast per worktree. Done warns with the number of running sessions and
-  ends all of them after a removal. A repository whose worktrees Timber could not list, or whose folder
+  one toast per worktree. Done and Clean up merged warn with the number of
+  running sessions and end all of them after a removal. A repository whose worktrees Timber could not list, or whose folder
   Git cannot read, keeps its terminals.
 - **Quitting.** While a terminal runs, the main process says no to
   Electrobun's `before-quit` and to the window's `will-close`, and asks the

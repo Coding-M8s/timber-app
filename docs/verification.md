@@ -6073,3 +6073,22 @@ TypeScript 7.0.2:
   - Without `satisfies BunHandlers` and its import, and with `timberStatus`
     removed: exit 0, the problem the issue describes.
 - Not run: the app itself, since nothing changes at run time.
+
+Run for letting Clean up merged remove merged worktrees that have running
+sessions, and end those sessions (issue 289), on 2026-11-29, Linux x64
+(kernel 7.2.15) with Bun 1.4.5:
+
+- `bun run test tests/clean-up-merged.test.tsx tests/done-background.test.tsx
+  tests/terminal-store.test.tsx tests/sessions.test.tsx`: 90 pass, 0 fail. The
+  Clean up merged tests now cover a worktree with two running sessions
+  listed as Ready, a worktree being removed still skipped with
+  `BEING_REMOVED_ALREADY`, the per-row and total
+  session words (0, 1, and many) in the dialog, sessions of Skipped
+  worktrees left out of the total, and a run where the removed worktree's
+  two sessions close after Timber reports it removed while the sessions of
+  a Ready worktree whose removal Timber refused and of a Skipped worktree
+  keep running. A session started after the preview no longer stops the
+  removal: the worktree is removed and its session ends with it.
+- `bun run typecheck`: no errors.
+- Not run: the app itself on any platform, and Windows, where a shell whose
+  folder is the worktree may make the removal fail as it can for Done.
