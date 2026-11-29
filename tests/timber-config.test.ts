@@ -162,7 +162,7 @@ describe("running Timber's settings commands", () => {
 		expect(readdirSync(temporary)).toEqual([]);
 		expect(readdirSync(repository)).toEqual(["tracked.txt"]);
 	});
-	afterAll(() => rmSync(root, { recursive: true, force: true }));
+	afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 	const service = (path: string, listed = true) => createTimberSettings({
 		timber: async () => ready(path),
@@ -335,7 +335,7 @@ describe.skipIf(realTimber === null)("with the real Timber", () => {
 		const { JIRA_EMAIL: _email, JIRA_API_TOKEN: _token, LINEAR_API_KEY: _key, ...rest } = process.env;
 		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1" };
 	});
-	afterAll(() => rmSync(root, { recursive: true, force: true }));
+	afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 	const service = () => createTimberSettings({
 		timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.1.2" }),
@@ -484,7 +484,7 @@ describe.skipIf(!canSaveWorkflows(realTimber))("named workflows with a real Timb
 		const { JIRA_EMAIL: _email, JIRA_API_TOKEN: _token, LINEAR_API_KEY: _key, ...rest } = process.env;
 		environment = { ...rest, XDG_CONFIG_HOME: xdg, CI: "1" };
 	});
-	afterAll(() => rmSync(root, { recursive: true, force: true }));
+	afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 	const service = () => createTimberSettings({
 		timber: async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.2.0" }),
