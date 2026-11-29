@@ -1,7 +1,7 @@
 // First, before Electrobun loads: chooses how WebKitGTK draws (see webkit-rendering.ts).
 import { renderingAtStart } from "./webkit-rendering-setup";
 import { existsSync } from "node:fs";
-import { homedir, networkInterfaces, tmpdir } from "node:os";
+import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
@@ -220,6 +220,10 @@ const bots = createBotCommands({
 	locate: agent => terminals.locateAgent(agent),
 	repositoryAgent: checkout => repositories.agentOf(checkout),
 	openTerminal: (request, chop) => terminals.open(request, chop),
+	// A pr bot's pull request goes through `timber pr` in the repository's turn, as Create pull request's does.
+	pullRequest: request => worktrees.pullRequest(request),
+	findRepository: path => repositories.find(path),
+	machine: () => hostname(),
 	turns,
 });
 
@@ -714,6 +718,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			retryBotKey: ({ repository, name, key }) => bots.retry(repository, name, key),
 			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
 			startBotAgent: request => bots.startAgent(request),
+			// What is sent is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
+			openBotPullRequest: request => bots.openPullRequest(request),
+			finishBot: request => bots.finish(request),
 			notifyBot: async notice => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });

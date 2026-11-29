@@ -1,8 +1,11 @@
 import {
-	BOT_LIST_ARGUMENTS, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotList, type BotNewResult, type BotSettingResult, type BotTake, type BotVerify,
-	type BotIssue, type BotRecords, type BotSettings, type BotSkip, type BotWorktree, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, UNSUPPORTED_BOTS_MESSAGE, botAgent, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments, botTakeArguments, botVerifyArguments, isBotDigest, isBotOperand,
-	isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
+	BOT_LIST_ARGUMENTS, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotFinishResult, type BotList, type BotNewResult, type BotPullRequestResult, type BotSettingResult, type BotTake, type BotVerify,
+	type BotIssue, type BotRecords, type BotSettings, type BotWorktree, type BotWorktreeRequest, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, UNSUPPORTED_BOTS_MESSAGE, botAgent, botEventSent, botEventUpdate, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments,
+	botPullRequestRequest, botTakeArguments, botVerifyArguments, isBotDigest, isBotOperand, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
 } from "../shared/bots";
+import type { CreatePullRequestRequest, CreatePullRequestResult } from "../shared/timber-pr";
+import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import type { SavedBotRecords } from "./bot-worktrees";
 import type { AgentSetting } from "../shared/agent";
 import { readAgentChoice } from "./saved-agents";
 import type { AgentLookup } from "../shared/agent-lookup";
@@ -39,12 +42,13 @@ export interface BotCommandsOptions {
 	approve: (repository: string, bot: string, digests: BotDigests) => Promise<void>;
 	setEnabled: (repository: string, bot: string, on: boolean) => Promise<void>;
 	/** The saved bot worktrees and skip lists (see ./bot-worktrees.ts). Without them, no take is kept and no agent starts. */
-	records?: {
-		load(repository: string): Promise<BotRecords>;
-		link(repository: string, link: BotWorktree): Promise<void>;
-		started(repository: string, worktree: string): Promise<void>;
-		skip(repository: string, skip: BotSkip, skipped: boolean): Promise<void>;
-	};
+	records?: Omit<SavedBotRecords, "pulled" | "done"> & Partial<Pick<SavedBotRecords, "pulled" | "done">>;
+	/** Run `timber pr` for a worktree, in the repository's turn (see ./worktree-commands.ts). Without it, no bot opens a pull request. */
+	pullRequest?: (request: CreatePullRequestRequest) => Promise<CreatePullRequestResult>;
+	/** The repository in the app's list read again, for the worktree's commits ahead of its base. */
+	findRepository?: FindRepository;
+	/** The host name, for `{machine}` in the `pr` and `done` events. */
+	machine?: () => string;
 	/** The agents saved in Settings. */
 	agents?: () => Promise<readonly AgentSetting[]>;
 	/** Where an agent's executable is, looked for as its session will look for it. */
@@ -99,6 +103,10 @@ export interface BotCommands {
 	 * one the bot names, never another, or the default agent.
 	 */
 	startAgent(request: StartBotAgentRequest): Promise<OpenTerminalResult>;
+	/** Open a `pr` bot's pull request with `timber pr`, then send its `pr` event. Everything sent is read here. */
+	openPullRequest(request: BotWorktreeRequest): Promise<BotPullRequestResult>;
+	/** Verify a `pr` bot's merged pull request, then send its `done` event. A mismatch writes nothing. */
+	finish(request: BotWorktreeRequest): Promise<BotFinishResult>;
 }
 
 type Gate = { ok: true; executable: string } | { ok: false; reason: BotFailureReason; message: string };
@@ -149,15 +157,61 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 	 * now, approved: the instructions typed are the ones approved, so a file
 	 * changed since the take waits for approval first.
 	 */
-	async function approvedBotOf(repository: string, worktree: string): Promise<{ ok: true; link: BotWorktree; settings: BotSettings } | { ok: false; message: string }> {
+	async function approvedBotOf(repository: string, worktree: string, then = "start its agent", consequence = "Nothing was started.", on = false): Promise<{ ok: true; link: BotWorktree; settings: BotSettings; digests: BotDigests } | { ok: false; message: string }> {
 		const link = (await records!.load(repository)).worktrees.find(each => each.worktree === worktree);
-		if (link === undefined) return { ok: false, message: `${worktree} is not a worktree a bot took here. Nothing was started.` };
+		if (link === undefined) return { ok: false, message: `${worktree} is not a worktree a bot took here. ${consequence}` };
 		const listed = await commands.list(repository);
-		if (listed.state !== "listed") return { ok: false, message: listed.state === "failed" ? `${listed.message} Nothing was started.` : UNSUPPORTED_BOTS_MESSAGE };
+		if (listed.state !== "listed") return { ok: false, message: listed.state === "failed" ? `${listed.message} ${consequence}` : UNSUPPORTED_BOTS_MESSAGE };
 		const bot = listed.bots.find(each => each.name === link.bot);
-		if (bot?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. Nothing was started.` };
-		if (bot.approval !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then start its agent. Nothing was started.` };
-		return { ok: true, link, settings: bot.settings };
+		if (bot?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. ${consequence}` };
+		if (bot.approval !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then ${then}. ${consequence}` };
+		// Work the app does on its own runs only for a bot that is on here; Start agent is the person's own press.
+		if (on && !bot.on) return { ok: false, message: `${link.bot} is off on this machine. ${consequence}` };
+		return { ok: true, link, settings: bot.settings, digests: { digest: bot.digest, workflowDigest: bot.workflowDigest } };
+	}
+
+	/** Whether the bot is still on with the pair it was listed with, read again after a wait, such as for the repository's turn. */
+	async function stillApproved(repository: string, bot: string, digests: BotDigests): Promise<boolean> {
+		const saved = savedBot(await approvals(), repository, bot);
+		return saved !== null && saved.on && saved.approved?.digest === digests.digest && saved.approved.workflowDigest === digests.workflowDigest;
+	}
+
+	/** Pull requests whose done event was sent in this run, by worktree and link, so a record that could not be saved never sends it again; a new take at the path keeps another link. */
+	const doneHere = new Set<string>();
+
+	/** Worktrees whose pull request or done is on its way, so two calls never both pass the record's check. */
+	const busy = new Set<string>();
+
+	/**
+	 * Run `act` for the `pr` bot that took a worktree, on and approved as
+	 * listed now, while Timber is ready, never twice at once for one
+	 * worktree. Anything thrown is a failure.
+	 */
+	async function withPrBot<Result>(request: unknown, consequence: string, doing: string, failed: (message: string) => Result, act: (found: { repository: string; link: BotWorktree; settings: BotSettings; digests: BotDigests }) => Promise<Result>): Promise<Result> {
+		const { repository, worktree } = (typeof request === "object" && request !== null ? request : {}) as Partial<BotWorktreeRequest>;
+		if (!isBotOperand(repository) || !isBotOperand(worktree)) return failed(`The request is not complete. ${consequence}`);
+		const key = `${repository}\0${worktree}`;
+		if (busy.has(key)) return failed(`${worktree} is already ${doing}. ${consequence}`);
+		busy.add(key);
+		try {
+			const gated = await gate(repository);
+			if (!gated.ok) return failed(`${gated.message} ${consequence}`);
+			const found = await approvedBotOf(repository, worktree, "turn it on again", consequence, true);
+			if (!found.ok) return failed(found.message);
+			const { link, settings, digests } = found;
+			if (settings.level !== "pr") return failed(`${link.bot} is a ${settings.level} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}`);
+			return await act({ repository, link, settings, digests });
+		} catch (error) {
+			return failed(`Could not go on with ${worktree}: ${messageOf(error)}. ${consequence}`);
+		} finally {
+			busy.delete(key);
+		}
+	}
+
+	/** Send a bot's `pr` or `done` event, or nothing when it changes nothing. */
+	async function sendEvent(repository: string, link: BotWorktree, settings: BotSettings, event: "pr" | "done", prUrl: string): Promise<IssueUpdateResult | null> {
+		const update = botEventUpdate(settings, link, event, { prUrl, machine: options.machine?.() ?? "" });
+		return update === null ? null : commands.updateIssue(repository, link.key, update);
 	}
 
 	/**
@@ -317,6 +371,63 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			const opened = await openTerminal({ repository, worktree, cols: sizeOr(request.cols, 80), rows: sizeOr(request.rows, 24), agent: agent.agent.name }, { kind: "prompt", text });
 			if (opened.outcome === "opened") await keep(`that the agent of ${link.key} started`, () => records.started(repository, worktree));
 			return opened;
+		},
+
+		async openPullRequest(request) {
+			const failed = (message: string): BotPullRequestResult => ({ outcome: "failed", message });
+			const consequence = "No pull request was opened.";
+			const { pullRequest, findRepository } = options;
+			const pulled = records?.pulled;
+			if (pulled === undefined || pullRequest === undefined || findRepository === undefined) return failed(`Bots cannot open pull requests here. ${consequence}`);
+			return withPrBot(request, consequence, "having its pull request opened", failed, async ({ repository, link, settings, digests }) => {
+				if (link.pullRequest !== undefined) return failed(`${link.worktree} already has the pull request ${link.pullRequest}. ${consequence}`);
+				// Counted from Git; only a counted none is no commits. Anything else is Timber's to judge.
+				const listed = await findListedWorktree(findRepository, repository, link.worktree, consequence);
+				if (!listed.ok) return failed(listed.message);
+				const counts = listed.worktree.baseCounts;
+				if (counts?.kind === "counted" && counts.ahead === 0) return { outcome: "no-commits", message: `${link.branch} has no commits ahead of its base, so no pull request was opened.` };
+				const opened = await pullRequest(botPullRequestRequest(repository, link, settings));
+				if (opened.outcome !== "created" && opened.outcome !== "exists") return failed(opened.failure.diagnostic);
+				const pullRequestOf = { number: opened.number, url: opened.url };
+				try {
+					await pulled(repository, link.worktree, opened.url);
+				} catch (error) {
+					// Not kept: the next try finds it open (exists) and sends the event then, once.
+					return failed(`The pull request ${opened.url} opened, but could not be saved: ${messageOf(error)}. The pr event was not sent.`);
+				}
+				// `timber pr` waited for the repository's turn: the event goes only from a bot still on and approved as listed.
+				if (!await stillApproved(repository, link.bot, digests)) {
+					const message = `${link.bot} was turned off or changed while its pull request opened, so its pr event was not sent.`;
+					return { outcome: "opened", pullRequest: pullRequestOf, created: opened.outcome === "created", update: { outcome: "failed", reason: "refused", message, detail: null } };
+				}
+				const update = await sendEvent(repository, link, settings, "pr", opened.url);
+				return { outcome: "opened", pullRequest: pullRequestOf, created: opened.outcome === "created", update };
+			});
+		},
+
+		async finish(request) {
+			const failed = (message: string): BotFinishResult => ({ outcome: "failed", message });
+			const consequence = "Nothing was written.";
+			const done = records?.done;
+			if (done === undefined) return failed(`Bots cannot mark work done here. ${consequence}`);
+			return withPrBot(request, consequence, "having its merge checked", failed, async ({ repository, link, settings }) => {
+				if (link.done === true || doneHere.has(`${repository}\0${link.worktree}\0${link.pullRequest}`)) return failed(`${link.key} is already done. ${consequence}`);
+				// Only the pull request opened, or found open, for this worktree: a branch used again can find an older one.
+				if (link.pullRequest === undefined) return failed(`${link.worktree} has no pull request kept for ${link.bot}. ${consequence}`);
+				const verified = await commands.verify(repository, link.bot, link.worktree);
+				if (verified.outcome === "not-merged") return { outcome: "not-merged" };
+				if (verified.outcome === "failed") return failed(verified.message);
+				if (verified.pullRequest.url !== link.pullRequest) {
+					return failed(`Timber found the pull request ${verified.pullRequest.url}, not ${link.pullRequest} that ${link.bot} opened. ${consequence}`);
+				}
+				if (verified.outcome === "mismatch") return { outcome: "mismatch", pullRequest: verified.pullRequest, mismatched: verified.mismatched };
+				const update = await sendEvent(repository, link, settings, "done", verified.pullRequest.url);
+				if (botEventSent(update)) {
+					doneHere.add(`${repository}\0${link.worktree}\0${link.pullRequest}`);
+					await keep(`that ${link.key} is done`, () => done(repository, link.worktree));
+				}
+				return { outcome: "done", pullRequest: verified.pullRequest, update };
+			});
 		},
 
 		async setEnabled(repository, name, on) {

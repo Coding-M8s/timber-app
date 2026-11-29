@@ -16,6 +16,7 @@ import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../.
 import { agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
+import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import { botFileInCheckout, describeBotFileUnread, describeCannotApprove } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
@@ -2570,10 +2571,53 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return gone || ended;
 	}
 
-	/** How many of a bot's worktrees count against its cap: listed, their agent not finished, and not left by a failed take (whose claim Timber released). */
+	/**
+	 * How many of a bot's worktrees count against its cap: listed, their agent
+	 * not finished, no pull request opened or open for them, and not left by a
+	 * failed take (whose claim Timber released).
+	 */
 	function botRunning(repositoryPath: string, bot: string): number {
 		const skipped = state.bots[repositoryPath]?.skip[bot] ?? [];
-		return listedBotWorktrees(repositoryPath).filter(link => link.bot === bot && !skipped.includes(link.key) && !botWorktreeFinished(repositoryPath, link)).length;
+		return listedBotWorktrees(repositoryPath).filter(link => link.bot === bot && !skipped.includes(link.key)
+			&& botWorktreeCounts(link, botWorktreeFinished(repositoryPath, link), state.pullRequests[repositoryPath])).length;
+	}
+
+	/** A `pr` bot's worktrees after the agent: the pull request, the merge check, and done (see ./bot-lifecycle.ts). */
+	const botLifecycle = createBotLifecycle({
+		openBotPullRequest: request => engine.openBotPullRequest(request),
+		finishBot: request => engine.finishBot(request),
+		links: (repositoryPath, bot) => listedBotWorktrees(repositoryPath).filter(link => link.bot === bot),
+		agent: (repositoryPath, link) => botWorktreeFinished(repositoryPath, link) ? "finished" : botAgentSessions.has(link.worktree) ? "running" : "unknown",
+		pullRequests: repositoryPath => state.pullRequests[repositoryPath],
+		head: (repositoryPath, path) => state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(worktree => worktree.path === path)?.head ?? null,
+		refreshPullRequests: repositoryPath => refreshPullRequests(repositoryPath),
+		readRecords: readBotRecords,
+		log: (repositoryPath, bot, text) => noteBot(repositoryPath, bot, text),
+		items: (repositoryPath, items) => addBotItems(repositoryPath, items),
+		settled: (repositoryPath, bot, key) => changeBots(repositoryPath, view => withoutBotItem(view, bot, key)),
+	});
+
+	/** The settings of a bot that may run now: listed valid, on, and approved here. */
+	function runnableBot(repositoryPath: string, name: string): BotSettings | null {
+		const bot = listedBot(state.bots[repositoryPath]?.list, name);
+		return bot?.settings != null && bot.on && bot.approval === "approved" ? bot.settings : null;
+	}
+
+	/** Bot worktrees whose finished agent already took them a step further, so later session changes leave retries to the checks. */
+	const botFinishSeen = new Set<string>();
+
+	/** A session changed in a worktree a `pr` bot took: once its agent finished, its pull request opens without waiting for the next check. */
+	function botSessionChanged(session: TerminalSession | undefined): void {
+		if (session === undefined) return;
+		const worktreeId = session.worktree;
+		const repository = state.repositories.find(candidate => candidate.worktrees.some(worktree => worktree.id === worktreeId));
+		const path = repository?.worktrees.find(worktree => worktree.id === worktreeId)?.path;
+		if (repository === undefined || path === undefined) return;
+		const link = listedBotWorktrees(repository.path).find(each => each.worktree === path);
+		const bot = link === undefined ? null : runnableBot(repository.path, link.bot);
+		if (link === undefined || bot === null || bot.level !== "pr" || botFinishSeen.has(path) || !botWorktreeFinished(repository.path, link)) return;
+		botFinishSeen.add(path);
+		void botLifecycle.advance(repository.path, bot, path);
 	}
 
 	/** Keep items that need the person and tell about them on the desktop: the first few one by one, then one notice for the rest. */
@@ -2620,6 +2664,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const path = take.worktree.path;
 		// A worktree at this path before, such as one removed and taken again, was another run: its agent is not this one's.
 		finishedBotWorktrees.delete(path);
+		botFinishSeen.delete(path);
 		botAgentSessions.delete(path);
 		await reloadOne(repositoryPath);
 		await readBotRecords(repositoryPath);
@@ -4514,6 +4559,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
 					if (change.session) update({ terminals: withTerminal(state.terminals, change.id, change.session) });
 					else update(withoutSession(state, change.id));
+					botSessionChanged(change.session ?? sessionBefore);
 					// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
 					const prompt = change.session?.prompt;
 					if (change.session === null) {
@@ -4625,6 +4671,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					// The engine kept the skip list, and the worktree a failed take left: read them again.
 					void readBotRecords(repository);
 				},
+				advance: (repository, bot) => botLifecycle.advance(repository, bot),
 			});
 			fetchTriggersOn = true;
 			return () => {

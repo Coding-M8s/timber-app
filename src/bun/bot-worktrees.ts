@@ -1,5 +1,5 @@
 import {
-	type BotRecords, type BotSkip, type BotWorktree, botRecordsOf, withBotSkip, withBotWorktree, withBotWorktreeStarted, withoutBotSkip,
+	type BotRecords, type BotSkip, type BotWorktree, botRecordsOf, withBotSkip, withBotWorktree, withBotWorktreeDone, withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../shared/bots";
 import type { Settings } from "../shared/settings";
 import type { SettingsHolder } from "./settings";
@@ -18,6 +18,10 @@ export interface SavedBotRecords {
 	started(repository: string, worktree: string): Promise<void>;
 	/** Put an issue on a bot's skip list, or take it off (Retry). Throws when it could not be saved. */
 	skip(repository: string, skip: BotSkip, skipped: boolean): Promise<void>;
+	/** Keep the pull request a worktree's bot opened, or found open. Throws when it could not be saved. */
+	pulled(repository: string, worktree: string, url: string): Promise<void>;
+	/** Keep that a worktree's work is done. Throws when it could not be saved. */
+	done(repository: string, worktree: string): Promise<void>;
 }
 
 export function createSavedBotRecords(settings: SettingsHolder): SavedBotRecords {
@@ -32,6 +36,8 @@ export function createSavedBotRecords(settings: SettingsHolder): SavedBotRecords
 		},
 		link: (repository, link) => change(current => ({ botWorktrees: withBotWorktree(current.botWorktrees ?? {}, repository, link) })),
 		started: (repository, worktree) => change(current => ({ botWorktrees: withBotWorktreeStarted(current.botWorktrees ?? {}, repository, worktree) })),
+		pulled: (repository, worktree, url) => change(current => ({ botWorktrees: withBotWorktreePullRequest(current.botWorktrees ?? {}, repository, worktree, url) })),
+		done: (repository, worktree) => change(current => ({ botWorktrees: withBotWorktreeDone(current.botWorktrees ?? {}, repository, worktree) })),
 		skip: (repository, skip, skipped) => change(current => ({
 			botSkips: skipped ? withBotSkip(current.botSkips ?? {}, repository, skip) : withoutBotSkip(current.botSkips ?? {}, repository, skip),
 		})),

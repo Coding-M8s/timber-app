@@ -1,7 +1,7 @@
 import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
-import type { IssueUpdate, StartBotAgentRequest } from "./bots";
+import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
@@ -152,6 +152,9 @@ export type AppRPC = {
 			retryBotKey: { params: { repository: string; name: string; key: string }; response: Answer<"retryBotKey"> };
 			startBotAgent: { params: StartBotAgentRequest; response: Answer<"startBotAgent"> };
 			notifyBot: { params: BotNotice; response: Answer<"notifyBot"> };
+			/** Waits for the repository's turn, behind setup that takes as long as it takes, so the caller must not time it out. */
+			openBotPullRequest: { params: BotWorktreeRequest; response: Answer<"openBotPullRequest"> };
+			finishBot: { params: BotWorktreeRequest; response: Answer<"finishBot"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };

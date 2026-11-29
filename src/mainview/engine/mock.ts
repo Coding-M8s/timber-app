@@ -1290,10 +1290,12 @@ export function createMockEngine(
 		// A bot's agent is looked for as a prompt chop's is, with the agents as saved now.
 		agents: async repositoryPath => ({ agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repositoryPath) }),
 		openPrompt: (request, text) => terminals.openChopTerminal(request, { kind: "prompt", text }),
+		// A pr bot's pull request goes through the pretend `timber pr`, so it shows on the worktree's card.
+		openPullRequest: request => engine.createPullRequest(request),
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
-	return {
+	const engine: MockEngine = {
 		...terminals,
 		...arenas,
 		...bots,
@@ -1881,4 +1883,5 @@ export function createMockEngine(
 			else timberFailures.set(path, diagnostic);
 		},
 	};
+	return engine;
 }

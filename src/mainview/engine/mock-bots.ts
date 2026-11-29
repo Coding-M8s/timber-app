@@ -2,16 +2,18 @@ import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
 	BOT_TEMPLATES, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
-	type BotWorktree, type BotWorktrees, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botPrompt, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot,
-	withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeStarted, withoutBotSkip,
+	type BotFinishResult, type BotPullRequestResult, type BotWorktree, type BotWorktrees, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
+	botPullRequestRequest, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone,
+	withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../../shared/bots";
+import type { CreatePullRequestRequest, CreatePullRequestResult } from "../../shared/timber-pr";
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { type BotNotice, isBotNotice } from "../../shared/status-notices";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../../shared/terminal";
 
 /** The part of the engine about bots. */
-export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled" | "botRecords" | "retryBotKey" | "startBotAgent" | "notifyBot">;
+export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled" | "botRecords" | "retryBotKey" | "startBotAgent" | "notifyBot" | "openBotPullRequest" | "finishBot">;
 
 /** How an acted take ends when its bot is approved and on: as Timber would for a free issue, or one of its refusals. */
 export const BOT_TAKE_ENDINGS = ["taken", "already-claimed", "stale-digest", "failed", "stopped"] as const;
@@ -39,6 +41,8 @@ export interface BotControls {
 	setBotVerify(repository: string, worktree: string, result: BotVerify | null): void;
 	/** Decide what issue updates answer from now on, or null for one that worked. */
 	setIssueUpdates(result: IssueUpdateResult | null): void;
+	/** Decide how many commits a worktree has ahead of its base, or null to read its listed counts. */
+	setBotCommitsAhead(worktree: string, ahead: number | null): void;
 	/** Every bot call asked, oldest first. */
 	botCalls(): BotCall[];
 	/** The worktrees bots took and the skip lists, as the settings file would keep them. */
@@ -61,6 +65,8 @@ interface MockBotOptions {
 	agents?: (repository: string) => Promise<{ agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick }>;
 	/** Start an agent with a prompt, as the pretend terminals start a prompt chop's. */
 	openPrompt?: (request: OpenTerminalRequest, text: string) => Promise<OpenTerminalResult>;
+	/** Open a pull request, as the pretend `timber pr` does. Without it, no bot opens one. */
+	openPullRequest?: (request: CreatePullRequestRequest) => Promise<CreatePullRequestResult>;
 }
 
 const noEvent = () => ({ status: null, fields: {}, comment: null });
@@ -157,6 +163,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	let links: BotWorktrees = {};
 	let skips: BotSkips = {};
 	const notices: BotNotice[] = [];
+	const ahead = new Map<string, number>();
 	/** The issues each bot's last check offered, as the main process keeps them for a take. */
 	const offered = new Map<string, Map<string, BotIssue>>();
 	/** The keys taken, by repository, which a check counts as claimed from then on, as a linked worktree is for Timber. */
@@ -195,6 +202,28 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	const doneUpdate = (key: string): IssueUpdateResult => ({
 		outcome: "updated", key, tracker: "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: "not-asked", fields: [],
 	});
+
+	/** The `pr` bot that took a worktree, on and approved, as the main process requires one before its own pull request and done. */
+	function prBotOf(repository: string, worktree: string, consequence: string): { ok: true; link: BotWorktree; settings: BotSettings } | { ok: false; message: string } {
+		const problem = problemOf(repository);
+		if (problem) return { ok: false, message: `${problem.message} ${consequence}` };
+		const link = botRecordsOf(links, skips, repository).worktrees.find(each => each.worktree === worktree);
+		if (link === undefined) return { ok: false, message: `${worktree} is not a worktree a bot took here. ${consequence}` };
+		const entry = entryNamed(repository, link.bot);
+		if (entry?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. ${consequence}` };
+		if (botApproval(approvals, repository, link.bot, entry.digest, entry.workflowDigest) !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then turn it on again. ${consequence}` };
+		if (!(savedBot(approvals, repository, link.bot)?.on ?? false)) return { ok: false, message: `${link.bot} is off on this machine. ${consequence}` };
+		if (entry.settings.level !== "pr") return { ok: false, message: `${link.bot} is a ${entry.settings.level} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}` };
+		return { ok: true, link, settings: entry.settings };
+	}
+
+	/** Send a bot's `pr` or `done` event as the main process does, with the mock's host name. */
+	async function sendEvent(repository: string, link: BotWorktree, settings: BotSettings, event: "pr" | "done", prUrl: string): Promise<IssueUpdateResult | null> {
+		const update = botEventUpdate(settings, link, event, { prUrl, machine: "mock-machine" });
+		if (update === null) return null;
+		note("updateIssue", repository, link.key, update);
+		return structuredClone(updates ?? doneUpdate(link.key));
+	}
 
 	/** A take as Timber would end it, before the main process keeps what it left. */
 	async function take(repository: string, name: string, key: string): Promise<BotTake> {
@@ -313,6 +342,44 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			return opened;
 		},
 
+		async openBotPullRequest(request): Promise<BotPullRequestResult> {
+			note("openBotPullRequest", request.repository, structuredClone(request));
+			const consequence = "No pull request was opened.";
+			if (options.openPullRequest === undefined) return { outcome: "failed", message: `Bots cannot open pull requests here. ${consequence}` };
+			const found = prBotOf(request.repository, request.worktree, consequence);
+			if (!found.ok) return { outcome: "failed", message: found.message };
+			const { link, settings } = found;
+			if (link.pullRequest !== undefined) return { outcome: "failed", message: `${link.worktree} already has the pull request ${link.pullRequest}. ${consequence}` };
+			const counts = listed(request.repository)?.worktrees.find(each => each.path === link.worktree)?.baseCounts;
+			const commits = ahead.get(link.worktree) ?? (counts?.kind === "counted" ? counts.ahead : null);
+			if (commits === 0) return { outcome: "no-commits", message: `${link.branch} has no commits ahead of its base, so no pull request was opened.` };
+			const opened = await options.openPullRequest(botPullRequestRequest(request.repository, link, settings));
+			if (opened.outcome !== "created" && opened.outcome !== "exists") return { outcome: "failed", message: opened.failure.diagnostic };
+			links = withBotWorktreePullRequest(links, request.repository, link.worktree, opened.url);
+			const update = await sendEvent(request.repository, link, settings, "pr", opened.url);
+			return { outcome: "opened", pullRequest: { number: opened.number, url: opened.url }, created: opened.outcome === "created", update };
+		},
+
+		async finishBot(request): Promise<BotFinishResult> {
+			note("finishBot", request.repository, structuredClone(request));
+			const consequence = "Nothing was written.";
+			const found = prBotOf(request.repository, request.worktree, consequence);
+			if (!found.ok) return { outcome: "failed", message: found.message };
+			const { link, settings } = found;
+			if (link.done === true) return { outcome: "failed", message: `${link.key} is already done. ${consequence}` };
+			if (link.pullRequest === undefined) return { outcome: "failed", message: `${link.worktree} has no pull request kept for ${link.bot}. ${consequence}` };
+			const verified: BotVerify = structuredClone(verifies.get(`${request.repository}\0${link.worktree}`) ?? { outcome: "not-merged", pullRequest: null });
+			if (verified.outcome === "not-merged") return { outcome: "not-merged" };
+			if (verified.outcome === "failed") return { outcome: "failed", message: verified.message };
+			if (verified.pullRequest.url !== link.pullRequest) {
+				return { outcome: "failed", message: `Timber found the pull request ${verified.pullRequest.url}, not ${link.pullRequest} that ${link.bot} opened. ${consequence}` };
+			}
+			if (verified.outcome === "mismatch") return { outcome: "mismatch", pullRequest: verified.pullRequest, mismatched: verified.mismatched };
+			const update = await sendEvent(request.repository, link, settings, "done", verified.pullRequest.url);
+			if (botEventSent(update)) links = withBotWorktreeDone(links, request.repository, link.worktree);
+			return { outcome: "done", pullRequest: verified.pullRequest, update };
+		},
+
 		async notifyBot(notice) {
 			if (isBotNotice(notice)) notices.push(structuredClone(notice));
 		},
@@ -385,6 +452,10 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		},
 		setIssueUpdates(result) {
 			updates = structuredClone(result);
+		},
+		setBotCommitsAhead(worktree, commits) {
+			if (commits === null) ahead.delete(worktree);
+			else ahead.set(worktree, commits);
 		},
 		botCalls: () => structuredClone(calls),
 		botWorktrees: () => structuredClone({ worktrees: links, skips }),

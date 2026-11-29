@@ -71,6 +71,8 @@ export interface BotRunnerDependencies {
 	taken(repository: string, bot: BotSettings, take: Extract<BotTake, { outcome: "taken" }>, issue: BotIssue): Promise<void>;
 	/** A take failed: the key goes on the skip list, with an item that says why. */
 	failed(repository: string, bot: string, issue: BotIssue, take: Extract<BotTake, { outcome: "failed" }>): void;
+	/** Before each check: take the bot's finished worktrees further, such as opening a `pr` bot's pull request or marking its merged work done. Never throws. */
+	advance(repository: string, bot: BotSettings): Promise<void>;
 }
 
 export interface BotRunner {
@@ -229,6 +231,9 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 
 	async function run(entry: Running): Promise<void> {
 		const { repository, name } = entry;
+		// Work already taken goes on first, at each check, so a step that failed is tried again at the bot's pace.
+		await deps.advance(repository, entry.settings);
+		if (!live(entry)) return;
 		const skip = deps.skip(repository, name);
 		deps.log(repository, name, `${BOT_CHECKING}${botCommand(botCheckArguments(name, skip))}`);
 		const check = await deps.checkBot(repository, name, skip);
