@@ -1993,10 +1993,14 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 451, 453, and 456, see [docs/phone.md](phone.md))
-has five screens, in Timber Dark through the desktop's theme variables:
-`bgApp`
-behind screens and rows, `bgRaised` for fields, 1px `line` dividers. Geist
+The phone page (issues 449, 451, 453, 456, and 457, see
+[docs/phone.md](phone.md)) has five screens, in Timber Light or Timber Dark
+(issue 457) through the desktop's theme variables: `bgApp` behind the
+screens, the header, tabs, rows, and footer on `--surface` (`bgApp` in dark,
+white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
+`line` dividers. The page follows the phone's light or dark setting unless
+the sun button fixes one.
+Geist
 for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
@@ -2033,8 +2037,10 @@ at least 44px, except the 36px Disconnect button the design asks for.
   connect is on in Settings, Phone and that this phone is on the same
   Wi-Fi." when the desktop does not answer. A bare close never shows the
   first two.
-- **Workspace**: the 28px logo, "Workspace", and the connection on the
-  right, "Live" with a green dot while connected, since changes come in as
+- **Workspace**: the 28px logo, "Workspace", the sun button (an 18px sun in
+  a 44px button, in `text2`, that steps through System, Light, and Dark and
+  is labelled with the current choice, such as "Theme: System"), and the
+  connection on the right, "Live" with a green dot while connected, since changes come in as
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
   and Confirm still says the connection is encrypted). While a session needs you, a banner sits above
   the repositories: a 1px `behind` outline with 12px corners, a 10px amber
@@ -2061,7 +2067,10 @@ at least 44px, except the 36px Disconnect button the design asks for.
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell;
-  and "Opening a session is not available yet."
+  and "Opening a session is not available yet." An agent's icon is its
+  mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
+  text color); an agent the registry does not know has a generic agent icon
+  in the outgoing color, and a shell the shell icon in `text2`.
 - **Changes** (issue 453): "Changed · n" as a 12px, weight 600, uppercase
   label in `text3` with 0.04em letter spacing and padding 16px 20px 8px
   ("Changed · 5,000+" when the list is cut off, with "Only the first 5,000

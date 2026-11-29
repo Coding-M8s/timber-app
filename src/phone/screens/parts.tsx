@@ -2,6 +2,9 @@ import { Fragment } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
 import { PULL_TO_REFRESH } from "../use-pull";
+import { AgentIcon } from "../../mainview/components/AgentIcon";
+import { agentBrand } from "../../shared/session-status";
+import type { TerminalSession } from "../../shared/terminal";
 
 export { logo };
 
@@ -31,9 +34,32 @@ export function Chevron({ back = false, size = 16 }: { back?: boolean; size?: nu
 	);
 }
 
-export function AgentIcon() {
+/** The sun of the Workspace header's theme button, 18px, as in the mock. */
+export function SunIcon() {
 	return (
-		<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ahead)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+		<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+			<circle cx="12" cy="12" r="4" />
+			<path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+		</svg>
+	);
+}
+
+/**
+ * A session's icon: the agent's own mark, drawn by the desktop's AgentIcon,
+ * when the agent registry knows the agent (`agentBrand`, as the desktop
+ * decides it, so a shell an agent left behind keeps the agent's mark); else
+ * a generic agent icon for an agent, and the shell icon for the rest.
+ */
+export function SessionIcon({ session }: { session: TerminalSession }) {
+	const brand = agentBrand(session);
+	if (brand !== null) return <AgentIcon brand={brand} size={20} />;
+	return session.kind === "agent" ? <UnbrandedAgentIcon /> : <ShellIcon />;
+}
+
+/** An agent the registry does not know. */
+export function UnbrandedAgentIcon() {
+	return (
+		<svg className="unbranded-agent-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ahead)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 			<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" />
 		</svg>
 	);
@@ -41,7 +67,7 @@ export function AgentIcon() {
 
 export function ShellIcon() {
 	return (
-		<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+		<svg className="shell-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 			<path d="M4 17l6-5-6-5M12 19h8" />
 		</svg>
 	);

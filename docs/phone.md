@@ -30,12 +30,23 @@ screens are in [design](design.md#phone).
 - **Screens take a `PhoneEngine`, never the socket.** `PhoneEngine` is the
   part of the desktop's `Engine` the allowlist names. A WebSocket client
   answers it, and the demo of issue 456 answers it with the mock engine.
-- **A small `platform` interface.** Storing the saved desktop, notifying,
-  and vibrating go through `src/phone/platform.ts`. The browser fills it now;
+- **A small `platform` interface.** Storing the saved desktop and the
+  theme chosen with the sun button, notifying, and vibrating go through
+  `src/phone/platform.ts`. The browser fills it now;
   a native shell can fill it later.
 - **Many phones, one socket per phone.** Each paired phone has its own
   connection, and different phones connect at once. A second tab of the same
   phone takes over from the first.
+- **Every screen works in Timber Light and Timber Dark.** Issue 457 made the
+  page follow the phone's light or dark setting. A later screen draws only
+  the desktop's theme variables and `--surface`, never a color of its own,
+  and adds each color pair it draws to the list in
+  `tests/phone-appearance.test.ts`, which checks them against
+  `CONTRAST_MINIMUMS` in both themes. The same test fails on a theme
+  variable that no listed pair names and on a color written out (`#…`,
+  `rgb()`, `hsl()`) in `src/phone/styles.css` or the page's code; a new
+  pair of colors already listed is caught only by adding it, so a screen's
+  author lists every pair it draws.
 - **The page reloads itself after a desktop update.** `hello` carries the
   page's build. When the desktop's differs, the desktop says so, and the page
   reloads once to get the new page.
@@ -340,6 +351,37 @@ files of the worktree and opens the diff of one, and writes nothing.
   the list and reads it again. A list is also read again when the phone reloads
   the workspace and on a pull down.
 
+## Timber Light and agent marks
+
+Issue 457 gave the page Timber Light and each agent's mark.
+
+- **Light or dark.** The page uses only the desktop's two built-in themes,
+  Timber Light and Timber Dark, from `src/shared/builtin-themes.ts`, through
+  the desktop's own stylesheet (`themeStyleSheet`). Custom themes made on
+  the desktop are not used on the phone. `src/phone/appearance.ts` adds one
+  phone-only variable, `--surface`, what the header, tabs, rows, and footer
+  are drawn on: `bgApp` in dark, and white `bgRaised` over `bgApp` in light,
+  as in the mock.
+- **System, Light, and Dark.** A sun button in the Workspace header steps
+  through the three, and its label names the current choice ("Theme:
+  System"). The choice is kept in the phone's local storage under
+  `timber-phone-appearance` and is System until one is made. System is a
+  `prefers-color-scheme` media query, so the page changes the moment the
+  phone does, with no script. A script sets the status bar's color
+  (`theme-color`) to the header's surface (to `bgApp` on Welcome and Confirm,
+  which have no header), again whenever the phone changes under System. A
+  saved choice is put on the page before the first draw, but a fixed Light
+  on a dark phone can still show one dark frame while the page loads.
+- **Agent marks.** A session row shows the agent's mark from the agent
+  registry, drawn by the desktop's own `AgentIcon` at 20px, for the agent
+  `agentBrand` finds, exactly as the desktop decides it (so a shell an agent
+  left behind keeps its mark). An agent the registry does not know keeps the
+  generic agent icon, and a shell keeps the shell icon. One-color marks are
+  in the text color. Claude's orange and Gemini's gradient are their makers'
+  own colors, not theme colors, so they are not held to the contrast
+  minimums; the agent's name and "Agent" are always beside a mark in words.
+  The terminal screen of issue 450 shows the same mark in its header.
+
 ## Losing the desktop
 
 Phones close sockets when the screen locks. Every screen then shows "Not
@@ -386,7 +428,7 @@ what the page holds.
 ## Not yet
 
 Watching and typing in terminals (450), committing (454), new worktrees and
-actions (455), Timber Light (457), and Done and discard (458). Scanning the
-QR code with a real iPhone and Android phone is for a person after merge,
-and is recorded in [what has been verified](verification.md) when it is
-done.
+actions (455), and Done and discard (458). Timber Light and agent marks
+(457) are above. Scanning the QR code with a real iPhone and Android phone
+is for a person after merge, and is recorded in
+[what has been verified](verification.md) when it is done.

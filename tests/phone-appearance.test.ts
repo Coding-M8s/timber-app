@@ -1,0 +1,187 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-themes";
+import { contrastRatio } from "../src/shared/color";
+import { CONTRAST_MINIMUMS, type Theme, type UiColor, UI_COLOR_PROPERTIES, themeVariables } from "../src/shared/theme";
+import {
+	PHONE_APPEARANCES, appearanceLabel, appearanceTheme, nextAppearance, phoneSurface, phoneThemeStyleSheet, readAppearance, themeColor,
+} from "../src/phone/appearance";
+
+describe("the phone's theme choice", () => {
+	test("is System until one is saved, and an unknown saved value reads as System", () => {
+		expect(readAppearance(null)).toBe("system");
+		expect(readAppearance("sepia")).toBe("system");
+		for (const appearance of PHONE_APPEARANCES) expect(readAppearance(appearance)).toBe(appearance);
+	});
+
+	test("the sun button steps through System, Light, and Dark, and its label names the current choice", () => {
+		expect(nextAppearance("system")).toBe("light");
+		expect(nextAppearance("light")).toBe("dark");
+		expect(nextAppearance("dark")).toBe("system");
+		expect(PHONE_APPEARANCES.map(appearanceLabel)).toEqual(["Theme: System", "Theme: Light", "Theme: Dark"]);
+	});
+
+	test("Light and Dark are Timber Light and Timber Dark whatever the phone says, and System follows the phone", () => {
+		for (const dark of [true, false]) {
+			expect(appearanceTheme("light", dark)).toBe(DEFAULT_LIGHT_THEME);
+			expect(appearanceTheme("dark", dark)).toBe(DEFAULT_DARK_THEME);
+		}
+		expect(appearanceTheme("system", true)).toBe(DEFAULT_DARK_THEME);
+		expect(appearanceTheme("system", false)).toBe(DEFAULT_LIGHT_THEME);
+	});
+
+	test("the stylesheet holds the theme's own values: surfaces, tags, statuses, diff tints, and the terminal's colors", () => {
+		for (const [appearance, theme] of [["light", DEFAULT_LIGHT_THEME], ["dark", DEFAULT_DARK_THEME]] as const) {
+			const sheet = phoneThemeStyleSheet(appearance);
+			expect(sheet).not.toContain("@media");
+			for (const [name, value] of Object.entries(themeVariables(theme))) expect(sheet).toContain(`${name}: ${value};`);
+			expect(sheet).toContain(`color-scheme: ${appearance};`);
+		}
+		// The theme's own added-line tint, not the mock's.
+		expect(phoneThemeStyleSheet("light")).toContain(`--diff-added: ${DEFAULT_LIGHT_THEME.ui.diffAdded};`);
+		// In light the header and rows are white bgRaised over bgApp; in dark they are bgApp.
+		expect(phoneThemeStyleSheet("light")).toContain(":root { --surface: var(--bg-raised); }");
+		expect(phoneThemeStyleSheet("dark")).toContain(":root { --surface: var(--bg-app); }");
+	});
+
+	test("System is a media query, so the page changes the moment the phone does", () => {
+		const sheet = phoneThemeStyleSheet("system");
+		// What is outside the media queries is the light theme; what is inside them, the dark one.
+		const queries = [...sheet.matchAll(/@media \(prefers-color-scheme: dark\) \{ (:root \{[^}]*\}) \}/g)].map(match => match[1]!);
+		const outside = sheet.replace(/@media \(prefers-color-scheme: dark\) \{ :root \{[^}]*\} \}/g, "");
+		expect(queries).toHaveLength(2);
+		expect(outside).toContain(`--bg-app: ${DEFAULT_LIGHT_THEME.ui.bgApp};`);
+		expect(outside).toContain("--surface: var(--bg-raised);");
+		expect(outside).not.toContain(`--bg-app: ${DEFAULT_DARK_THEME.ui.bgApp};`);
+		expect(queries.join("\n")).toContain(`--bg-app: ${DEFAULT_DARK_THEME.ui.bgApp};`);
+		expect(queries.join("\n")).toContain("--surface: var(--bg-app);");
+	});
+
+	test("the status bar takes the header's color", () => {
+		expect(themeColor("light", true)).toBe(DEFAULT_LIGHT_THEME.ui.bgRaised);
+		expect(themeColor("dark", false)).toBe(DEFAULT_DARK_THEME.ui.bgApp);
+		expect(themeColor("system", true)).toBe(DEFAULT_DARK_THEME.ui.bgApp);
+		expect(themeColor("system", false)).toBe(DEFAULT_LIGHT_THEME.ui.bgRaised);
+		// Welcome has no header: the status bar takes the screen's own bgApp.
+		expect(themeColor("light", false, false)).toBe(DEFAULT_LIGHT_THEME.ui.bgApp);
+		expect(themeColor("dark", true, false)).toBe(DEFAULT_DARK_THEME.ui.bgApp);
+	});
+});
+
+/**
+ * Where a color is drawn: a theme color, or `surface`, what the header,
+ * tabs, rows, and footer are on (bgApp in dark, bgRaised in light).
+ */
+type Ground = UiColor | "surface";
+
+interface Pair {
+	what: string;
+	color: Ground;
+	on: Ground;
+	/** Text needs 4.5:1; an icon, a dot, or a chevron that carries meaning needs 3:1. */
+	kind: "text" | "meaning";
+}
+
+/**
+ * Every color pair the phone page draws, screen by screen. Not checked: the
+ * 1px `line` and `lineRaised` dividers and field edges, which are
+ * decoration, and the two agent marks in their makers' own colors (Claude's
+ * orange, Gemini's gradient), which are not theme colors; the agent's name
+ * and "Agent" are always beside a mark in words.
+ */
+const PAIRS: readonly Pair[] = [
+	// Welcome, on bgApp, with the field on bgRaised.
+	{ what: "Welcome title, and Try the demo", color: "text", on: "bgApp", kind: "text" },
+	{ what: "Welcome lead, how to pair, and field label", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "the note about the demo", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "pasted link", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "field placeholder", color: "text3", on: "bgRaised", kind: "text" },
+	{ what: "why it did not pair", color: "error", on: "bgApp", kind: "text" },
+	{ what: "Connect label on its fill", color: "surface", on: "text", kind: "text" },
+	{ what: "Connecting… label on its dimmer fill", color: "surface", on: "text2", kind: "text" },
+	// Confirm, on bgApp, with the desktop's details on a bgRaised card.
+	{ what: "the desktop's name, address, and key on the card", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "Desktop, Address, and Key labels on the card", color: "text2", on: "bgRaised", kind: "text" },
+	{ what: "Confirm title, and Cancel", color: "text", on: "bgApp", kind: "text" },
+	{ what: "the note about the key", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "the lock beside the note", color: "untracked", on: "bgApp", kind: "meaning" },
+	// Workspace: header, rows, and footer on the surface, labels and messages on bgApp.
+	{ what: "header title", color: "text", on: "surface", kind: "text" },
+	{ what: "connection words in a header", color: "text2", on: "surface", kind: "text" },
+	{ what: "Connected dot", color: "untracked", on: "surface", kind: "meaning" },
+	{ what: "Not connected dot in a header", color: "text3", on: "surface", kind: "meaning" },
+	{ what: "Demo dot in a header", color: "behind", on: "surface", kind: "meaning" },
+	{ what: "sun button", color: "text2", on: "surface", kind: "meaning" },
+	{ what: "pull to refresh", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "repository label", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "loading, empty, and note", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "a repository's failure", color: "error", on: "bgApp", kind: "text" },
+	{ what: "worktree name", color: "text", on: "surface", kind: "text" },
+	{ what: "branch", color: "text2", on: "surface", kind: "text" },
+	{ what: "ahead", color: "ahead", on: "surface", kind: "text" },
+	{ what: "behind", color: "behind", on: "surface", kind: "text" },
+	{ what: "row chevron", color: "text3", on: "surface", kind: "meaning" },
+	{ what: "footer text", color: "text3", on: "surface", kind: "text" },
+	{ what: "Disconnect", color: "text2", on: "surface", kind: "text" },
+	// Worktree: header and tabs on the surface, sessions in rows.
+	{ what: "back chevron", color: "text", on: "surface", kind: "meaning" },
+	{ what: "repository and sync in the header", color: "text2", on: "surface", kind: "text" },
+	{ what: "selected tab and its underline", color: "text", on: "surface", kind: "text" },
+	{ what: "other tabs", color: "text3", on: "surface", kind: "text" },
+	{ what: "agent mark in the text color", color: "text", on: "surface", kind: "meaning" },
+	{ what: "agent the registry does not know", color: "ahead", on: "surface", kind: "meaning" },
+	{ what: "shell icon", color: "text2", on: "surface", kind: "meaning" },
+	// Changes: group names on bgApp, files in rows on the surface.
+	{ what: "group name", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "file name", color: "text", on: "surface", kind: "text" },
+	{ what: "file folder", color: "text3", on: "surface", kind: "text" },
+	{ what: "modified letter", color: "modified", on: "surface", kind: "text" },
+	{ what: "untracked letter and lines added", color: "untracked", on: "surface", kind: "text" },
+	{ what: "removed letter and lines removed", color: "error", on: "surface", kind: "text" },
+	// Diff: the header on the surface, the lines on bgPane, hunks on bgMain.
+	{ what: "unchanged lines", color: "text2", on: "bgPane", kind: "text" },
+	{ what: "notes in the diff", color: "text3", on: "bgPane", kind: "text" },
+	{ what: "hunk header", color: "text3", on: "bgMain", kind: "text" },
+	{ what: "added line", color: "text", on: "diffAdded", kind: "text" },
+	{ what: "removed line", color: "text", on: "diffRemoved", kind: "text" },
+	{ what: "added words", color: "text", on: "diffAddedWord", kind: "text" },
+	{ what: "removed words", color: "text", on: "diffRemovedWord", kind: "text" },
+];
+
+const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];
+
+describe("every color pair the phone draws", () => {
+	for (const theme of [DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]) {
+		test(`passes the contrast minimums in ${theme.name}`, () => {
+			const failing = PAIRS
+				.map(pair => ({ ...pair, ratio: contrastRatio(resolveGround(theme, pair.color), resolveGround(theme, pair.on), theme.ui.bgApp) }))
+				.filter(pair => pair.ratio < CONTRAST_MINIMUMS[pair.kind])
+				.map(pair => `${pair.what}: ${pair.color} on ${pair.on} is ${pair.ratio.toFixed(2)}`);
+			expect(failing).toEqual([]);
+		});
+	}
+
+	test("the page draws only theme colors, each of them in the list above", () => {
+		const phone = resolve(import.meta.dirname, "../src/phone");
+		const files = [
+			join(phone, "styles.css"), join(phone, "App.tsx"), join(phone, "main.tsx"),
+			...readdirSync(join(phone, "screens")).map(name => join(phone, "screens", name)),
+		];
+		const byProperty = new Map<string, UiColor>(Object.entries(UI_COLOR_PROPERTIES).map(([color, property]) => [property, color as UiColor]));
+		const listed = new Set<string>(PAIRS.flatMap(pair => [pair.color, pair.on]));
+		// Not colors, or decoration: the safe-area insets, the mono stack, and the hairline dividers.
+		const exempt = new Set(["--safe-top", "--safe-bottom", "--safe-left", "--safe-right", "--mono", "--line", "--line-raised"]);
+		const unlisted: string[] = [];
+		for (const file of files) {
+			const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+			expect({ file, literals: code.match(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/gi) ?? [] }).toEqual({ file, literals: [] });
+			for (const [, property] of code.matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+				if (exempt.has(property!)) continue;
+				const color = property === "--surface" ? "surface" : byProperty.get(property!);
+				if (color === undefined || !listed.has(color)) unlisted.push(`${property} in ${file}`);
+			}
+		}
+		expect(unlisted).toEqual([]);
+	});
+});

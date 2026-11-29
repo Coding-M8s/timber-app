@@ -7873,7 +7873,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   in time counts as a desktop that is not there. `ConfirmScreen.tsx` shows
   a scanned code before anything is sent. A pasted link to another desktop
   is only checked, then that desktop's own page is opened; nothing is saved
-  under this page's address.
+  under this page's address. The page's colors come from
+  `src/phone/appearance.ts`: the desktop's `themeStyleSheet` for Timber
+  Light, Timber Dark, or both under a `prefers-color-scheme` query, plus
+  `--surface`, written into the same style element the desktop uses
+  (`THEME_STYLE_ID`) by main.tsx before the first draw and by the page when
+  the sun button changes the choice, which `PhonePlatform.appearance` keeps.
 - **The live page (`src/phone/App.tsx`, `src/phone/workspace-reads.ts`).**
   A `terminalChanged` replaces,
   adds, or removes that session at once (`withTerminalChange`). A

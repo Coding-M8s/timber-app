@@ -8,7 +8,7 @@ import { sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList,
 import { useRead } from "../use-read";
 import { ChangesPanel } from "./ChangesPanel";
 import { DiffScreen } from "./DiffScreen";
-import { AgentIcon, Chevron, ConnectionStatus, Marks, ShellIcon, type Status } from "./parts";
+import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
@@ -97,7 +97,7 @@ function SessionRow({ session }: { session: TerminalSession }) {
 	const status = sessionStatus(session);
 	return (
 		<div className="row session" data-session={session.id}>
-			{session.kind === "agent" ? <AgentIcon /> : <ShellIcon />}
+			<SessionIcon session={session} />
 			<span className="row-text">
 				<span className="row-name">{session.name}</span>
 				{status === null

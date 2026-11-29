@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentIcon } from "../src/mainview/components/AgentIcon";
 import { AGENTS } from "../src/shared/agent-registry";
+import type { TerminalSession } from "../src/shared/terminal";
+import { SessionIcon } from "../src/phone/screens/parts";
 
 describe("an agent's mark", () => {
 	test("every agent of the registry draws its own mark, hidden from assistive technology", () => {
@@ -37,5 +39,33 @@ describe("an agent's mark", () => {
 		for (const id of ids) expect(markup).toContain(`fill="url(#${id})"`);
 		expect(markup).toContain('stop-color="#9168C0"');
 		expect(markup).toContain('gradientUnits="userSpaceOnUse"');
+	});
+});
+
+describe("the phone's session icon", () => {
+	const session = (fields: Partial<TerminalSession>): TerminalSession => ({
+		id: "s1", kind: "agent", name: "Agent", repository: "/r", worktree: "w", path: "/r", shell: "/usr/bin/zsh", command: "", state: { kind: "running" }, status: null, children: [],
+		...fields,
+	} as TerminalSession);
+
+	test("is each agent's mark exactly as the desktop's AgentIcon draws it, at the phone's 20px", () => {
+		for (const agent of AGENTS) {
+			const phone = renderToStaticMarkup(<SessionIcon session={session({ shell: `/usr/local/bin/${agent.executables[0]}` })} />);
+			expect(phone).toBe(renderToStaticMarkup(<AgentIcon brand={agent.id} size={20} />));
+			expect(phone).toContain(`<svg class="agent-icon agent-icon-${agent.id}" aria-hidden="true" width="20" height="20" viewBox="${agent.mark.viewBox}">`);
+			// The same drawing as the desktop's 12px chip, only larger.
+			const desktop = renderToStaticMarkup(<AgentIcon brand={agent.id} />);
+			expect(phone.replace(/width="20" height="20"/, "")).toBe(desktop.replace(/width="12" height="12"/, ""));
+		}
+	});
+
+	test("follows the agent picked in Settings, and a shell an agent left behind keeps its mark, as on the desktop", () => {
+		expect(renderToStaticMarkup(<SessionIcon session={session({ shell: "/usr/local/bin/claude", program: "codex" })} />)).toContain("agent-icon-codex");
+		expect(renderToStaticMarkup(<SessionIcon session={session({ kind: "terminal", endedAgent: { program: "claude" } } as Partial<TerminalSession>)} />)).toContain("agent-icon-claude");
+	});
+
+	test("an agent the registry does not know keeps the generic agent icon, and a shell keeps the shell icon", () => {
+		expect(renderToStaticMarkup(<SessionIcon session={session({ shell: "/usr/bin/bun" })} />)).toContain('class="unbranded-agent-icon"');
+		expect(renderToStaticMarkup(<SessionIcon session={session({ kind: "terminal" })} />)).toContain('class="shell-icon"');
 	});
 });
