@@ -114,6 +114,11 @@ export const samplePullRequests: Readonly<Record<string, PullRequest>> = {
 	"feat/wishlist": pullRequest(65, "storefront", "Save items to a wishlist", { review: "review-required" }),
 };
 
+/** The pull request a mock agent's `gh pr create` opens from a branch: open, with its checks still running. */
+export function agentPullRequest(owner: string, branch: string, number: number): PullRequest {
+	return pullRequest(number, owner, `Work on ${branch}`, { summary: "pending", runs: [run("test", "pending"), run("lint", "passing")] });
+}
+
 /** Where Timber reads each sample repository's pull requests from, by primary checkout. Any other is on GitHub. */
 export const samplePullRequestHosts: Readonly<Record<string, PullRequestHost>> = {
 	"/work/billing": "bitbucket",

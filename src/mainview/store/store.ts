@@ -13,7 +13,8 @@ import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
 import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, ListedBot } from "../../shared/bots";
 import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
-import { shownStatus } from "../../shared/session-status";
+import { agentTurnEnded, shownStatus } from "../../shared/session-status";
+import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import { botFileInCheckout, describeBotFileUnread, describeCannotApprove } from "../bots-format";
@@ -997,6 +998,14 @@ export const BACKUP_READ_SPACING_MS = 15_000;
 /** As `BACKUP_READ_SPACING_MS`, for arenas: listing them asks Git about every attempt. */
 export const ARENA_READ_SPACING_MS = 15_000;
 
+/**
+ * A push seen in a read, or an agent's turn that ended, fetches its
+ * repository, so a new pull request shows soon (issue 495). Such fetches of
+ * one repository are at least this far apart; triggers meanwhile join one
+ * more when the time is up.
+ */
+export const FETCH_TRIGGER_SPACING_MS = 30_000;
+
 /** How often the open file of the File tab that shows is checked on disk, so an agent's edit shows by itself. */
 export const FILE_CHECK_MILLISECONDS = 2000;
 
@@ -1482,6 +1491,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			});
 			const repositories = pendingOrder ? applyOrder(read, pendingOrder) : read;
 			listTicket = ticket;
+			const shownBefore = state.repositories;
 			update({
 				repositories,
 				// With the repositories, so one is never shown without its default agent.
@@ -1498,6 +1508,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpBackups();
 			catchUpArenas();
 			restoreOnce();
+			fetchIfPushed(shownBefore, repositories);
 		} catch (error) {
 			update({ error: { repository: null, message: messageOf(error) } });
 		}
@@ -1586,23 +1597,33 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	});
 
-	/** Repositories whose spacing is running, and whether a read was asked for meanwhile. */
-	const backupSpacing = new Map<string, { asked: boolean }>();
-	function requestBackups(path: string): void {
-		if (state.backups[path]?.state === "unsupported") return;
-		const spacing = backupSpacing.get(path);
-		if (spacing) {
-			spacing.asked = true;
-			return;
-		}
-		const started = { asked: false };
-		backupSpacing.set(path, started);
-		schedule(() => {
-			backupSpacing.delete(path);
-			if (started.asked) requestBackups(path);
-		}, BACKUP_READ_SPACING_MS);
-		void refreshBackups(path);
+	/**
+	 * Asks of one kind, per repository, at least `milliseconds` apart: the
+	 * first runs at once, and those that come meanwhile become one more when
+	 * the time is up. `allowed` is checked for each, the last one too.
+	 */
+	function spacedAsks(milliseconds: number, allowed: (path: string) => boolean, ask: (path: string) => void): (path: string) => void {
+		/** Repositories whose spacing is running, and whether an ask came meanwhile. */
+		const spacing = new Map<string, { asked: boolean }>();
+		const request = (path: string): void => {
+			if (!allowed(path)) return;
+			const running = spacing.get(path);
+			if (running) {
+				running.asked = true;
+				return;
+			}
+			const started = { asked: false };
+			spacing.set(path, started);
+			schedule(() => {
+				spacing.delete(path);
+				if (started.asked) request(path);
+			}, milliseconds);
+			ask(path);
+		};
+		return request;
 	}
+
+	const requestBackups = spacedAsks(BACKUP_READ_SPACING_MS, path => state.backups[path]?.state !== "unsupported", path => void refreshBackups(path));
 
 	/** Read the backups of every repository that has none yet, and forget those of one no longer listed. */
 	function catchUpBackups(): void {
@@ -1625,21 +1646,38 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			update({ arenas: { ...state.arenas, [path]: answer } });
 		});
 	});
-	const arenaSpacing = new Map<string, { asked: boolean }>();
-	function requestArenas(path: string): void {
-		if (state.arenas[path]?.state === "unsupported") return;
-		const spacing = arenaSpacing.get(path);
-		if (spacing) {
-			spacing.asked = true;
-			return;
+	const requestArenas = spacedAsks(ARENA_READ_SPACING_MS, path => state.arenas[path]?.state !== "unsupported", path => void refreshArenas(path));
+
+	/*
+	 * A fetch nobody pressed for, when a read shows a branch pushed or an
+	 * agent's turn ended: the fetch that ends reads the pull requests again,
+	 * as every fetch does. Only while background fetching is on, as the saved
+	 * preferences say (never before they were read), and only for a listed,
+	 * available repository with something to fetch. No toast: the header
+	 * shows it as any fetch. A fetch the person asked for that still runs
+	 * reads them as it ends, so none is added to it. While the latest fetch
+	 * failed, none is tried either: the background fetch, with its backoff,
+	 * tells when the remote answers again. Nothing starts once the store
+	 * stopped, also for a trigger that waited for its window.
+	 */
+	let fetchTriggersOn = false;
+	const requestFetch = spacedAsks(FETCH_TRIGGER_SPACING_MS, path => {
+		const repository = state.repositories.find(candidate => candidate.path === path);
+		return fetchTriggersOn && !state.fetches[path]?.failure && state.preferencesAtStart !== null && state.preferencesProblem === null && state.preferences.fetch.background
+			&& repository !== undefined && repository.available && repository.nothingToFetch !== true;
+	}, path => void fetchNow(path, true));
+
+	/** Fetch the repository of an agent session whose turn ended with this change. */
+	function fetchIfTurnEnded(before: TerminalSession | undefined, after: TerminalSession | null): void {
+		if (before !== undefined && after !== null && agentTurnEnded(before, after)) requestFetch(after.repository);
+	}
+
+	/** Fetch each repository whose read, now on screen, shows a branch pushed since what was on screen before it. */
+	function fetchIfPushed(before: readonly Repository[], after: readonly Repository[]): void {
+		for (const repository of after) {
+			const earlier = before.find(candidate => candidate.path === repository.path);
+			if (earlier !== undefined && pushSeen(earlier, repository)) requestFetch(repository.path);
 		}
-		const started = { asked: false };
-		arenaSpacing.set(path, started);
-		schedule(() => {
-			arenaSpacing.delete(path);
-			if (started.asked) requestArenas(path);
-		}, ARENA_READ_SPACING_MS);
-		void refreshArenas(path);
 	}
 	function catchUpArenas(): void {
 		arenaReads.catchUp(refreshArenas);
@@ -1668,6 +1706,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!repository) throw new Error(`Git could not read ${path}`);
 			if (!state.repositories.some(current => current.path === path)) return;
 			repositoryTickets.set(path, ticket);
+			const shownBefore = state.repositories;
 			const repositories = state.repositories.map(current => current.path === path ? withPendingWorktrees(keepLastGood(current, repository)) : current);
 			update({
 				repositories,
@@ -1680,6 +1719,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			requestBackups(path);
 			requestArenas(path);
+			fetchIfPushed(shownBefore, repositories);
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
 			if (state.chops?.repository === path) void readChops(path);
 			// A pull or a save may have changed a bot file: a list read before is read again, so a changed bot shows needs approval.
@@ -3186,7 +3226,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	async function fetchNow(path: string): Promise<FetchResult | null> {
+	/** `quiet` is for a fetch nobody pressed for: one that worked or found nothing says so in no toast. */
+	async function fetchNow(path: string, quiet = false): Promise<FetchResult | null> {
 		if (state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === path)) return null;
 		let answer!: FetchResult;
 		await track({ kind: "fetch-repository", repository: path }, async () => {
@@ -3200,11 +3241,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		switch (answer.outcome) {
 			case "fetched":
 				showFetch(answer.fetch);
-				showToast(describeFetched(name));
+				if (!quiet) showToast(describeFetched(name));
 				break;
 			case "nothing-to-fetch":
 				showFetch(answer.fetch);
-				showToast(describeNothingFetched(name));
+				if (!quiet) showToast(describeNothingFetched(name));
 				break;
 			case "failed":
 				showFetch(answer.fetch);
@@ -4465,7 +4506,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					// Until the first list answers, changes wait, and are applied on top of it.
 					if (heard !== null) return void heard.push(change);
 					const stopped = timberSessionStopped(state.terminals, change);
-					const promptBefore = state.terminals.find(session => session.id === change.id)?.prompt;
+					const sessionBefore = state.terminals.find(session => session.id === change.id);
+					const promptBefore = sessionBefore?.prompt;
+					fetchIfTurnEnded(sessionBefore, change.session);
 					// A hook is checked again when a session of its agent starts, so Settings never shows an old answer.
 					const isNew = change.session !== null && !state.terminals.some(session => session.id === change.id);
 					if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
@@ -4583,8 +4626,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					void readBotRecords(repository);
 				},
 			});
+			fetchTriggersOn = true;
 			return () => {
 				attending = false;
+				fetchTriggersOn = false;
 				botRunner?.stop();
 				botRunner = null;
 				for (const stop of stops) stop();

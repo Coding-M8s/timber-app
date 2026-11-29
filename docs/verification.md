@@ -6427,3 +6427,56 @@ no install script, so `trustedDependencies` stays empty).
   tests/release-workflow.test.ts`: 15 passed. `bun run test` again: 5335
   passed, 30 skipped, 0 failed, across 314 files.
 - Not run: the CI `fallow` job before this pull request, Windows, and macOS.
+
+## Fetch after a push or an agent's turn (issue 495)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.43:
+
+- `bun run test tests/fetch-triggers.test.ts`: 20 passed, 0 failed. The
+  pure parts: what counts as a push between two reads (published, level
+  after ahead, a commit and its push in one read) and what does not (a
+  pull of a branch seen behind, a fetch, a read recovering from an unknown
+  sync, another branch, a branch still ahead, a new worktree), and what
+  counts as an agent's turn ending (done or needs you, never a shell or
+  working). Against a real temporary repository with a bare remote: a
+  plain `git push` and a `git push --set-upstream` made outside the app
+  each fetch the repository once, with no toast, and the pull requests
+  are read again; reading again with nothing new fetches nothing, and the
+  reads leave the repository's refs as the push left them. The real
+  branch's sync and head come from `readBranchSync` and `git rev-parse`
+  and are put into the mock engine's read of the sample repository, so the
+  real watcher and the real `loadRepository` are not part of this test.
+  Over the mock engine, through the store: an agent going to done, and to
+  needs you, fetches its repository and reads its pull requests again; a
+  shell reporting done and a change to working fetch nothing; five turns
+  inside the window give one fetch, one more when it ends, none after a
+  quiet window, and the next turn fetches at once; with background
+  fetching off neither a turn nor a push fetches; nothing is fetched
+  before the preferences were read, when they could not be read, for a
+  repository with nothing to fetch, while the latest fetch failed, or
+  after the store stopped; a push seen by a full list read fetches and
+  shares the window with a turn's end; a turn during a running Fetch now
+  adds no fetch and that fetch's end reads the pull requests; and a mock
+  agent's `gh pr create` turn shows its new pull request on the row.
+- `bun run test` with the files that drive agent statuses, pull request
+  reads, fetches, backups, and arenas (tests/fetch-triggers.test.ts,
+  tests/fetch-store.test.tsx, tests/store.test.ts, tests/waiting.test.tsx,
+  tests/agent-status.test.tsx, tests/seen-status.test.tsx,
+  tests/chop-run.test.tsx, tests/review-notes.test.tsx,
+  tests/repository-groups-sidebar.test.tsx,
+  tests/pull-request-markers.test.tsx, tests/pull-request-create.test.tsx,
+  tests/pull-requests.test.ts, tests/pull-request-tab.test.tsx,
+  tests/terminals.test.ts, tests/sessions.test.tsx,
+  tests/backups-store.test.tsx, tests/arenas-view.test.tsx,
+  tests/arenas.test.ts, tests/sync-action-ui.test.tsx,
+  tests/status-alerts.test.ts, tests/child-tasks.test.tsx,
+  tests/bot-runner.test.ts, tests/shell.test.ts, tests/feedback.test.tsx):
+  803 passed, 0 failed.
+- `bun run test` (all files), before the last review fixes: 5361 passed,
+  27 failed, all in headless Chrome (tests/settings-buttons-browser.test.ts,
+  tests/text-editor-browser.test.ts, tests/files-panel-browser.test.ts).
+  Those three files run alone: 66 passed, 0 failed.
+- `bun run typecheck`: exited 0.
+- `bunx fallow audit --base origin/main`: exit 0, with warnings inherited
+  from main only.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
