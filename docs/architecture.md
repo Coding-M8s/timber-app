@@ -7566,7 +7566,29 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   handler that is not on the list or that writes, or with a method of the
   list that has no handler, and answers any other method with an error,
   leaving the socket open. Reads asked again while the same read runs share
-  it.
+  it. The bridge counts the reads asked for and not
+  answered yet, shared ones included, over every socket, since a read runs on
+  after its socket closes; one over `MAX_READS_IN_FLIGHT` (8) is answered with an error without calling
+  the handler and the socket stays open.
+- **Changes reads (issue 453).** `readFileChanges` and `readFileDiff` are
+  on the list, both reads. Their `params` in `src/shared/phone/methods.ts`
+  are `readChangesParams` and `readDiffParams` from
+  `src/shared/phone/changes-params.ts`, which accept only the `uncommitted`
+  comparison and the conflicted, staged, unstaged, and untracked areas; a
+  request they refuse is answered `{ id, error }` with their reason, and the
+  handler is never called. `phoneHandlers` (`src/bun/phone-handlers.ts`)
+  runs them through the same `createFileChanges` the window uses, so the
+  answers are the window's. The page asks for them through `SocketEngine`
+  with a 60 second timeout (the window's), keeps the Changes list and the
+  open file in `WorktreeScreen`, reads the list again whenever the
+  workspace's repositories are read again, by a pull or a live update
+  (`reloadTick`), or on a pull of its own,
+  waiting for its own running read first because the bridge shares an
+  identical read in flight (`useRead` in `src/phone/use-read.ts`, which the
+  diff uses too), and draws diffs as plain lines (`DiffScreen`) without
+  CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
+  is worked out in `src/phone/phone-format.ts`, which unit tests run, since
+  Fallow counts code that runs only in Chrome as untested.
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.

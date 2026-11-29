@@ -251,10 +251,10 @@ traffic metadata named above.
 ## Phone methods stay read only
 
 Phone methods are still read only until the issue that needs writes (#450).
-The allowlist holds only `hello`, `listRepositories`, `listTerminals`, and,
-since issue 452, `listSidebarTags`, `listTags`, and `loadRepository`, and
-the bridge still refuses to start with a handler that writes. Nothing a
-phone can call changes anything on the desktop beyond the housekeeping the
+The allowlist holds only `hello`, `listRepositories`, `listTerminals`,
+`listSidebarTags`, `listTags`, and `loadRepository` (issue 452), and
+`readFileChanges` and `readFileDiff` (issue 453), and the bridge still
+refuses to start with a handler that writes. Nothing a phone can call changes anything on the desktop beyond the housekeeping the
 window's own list does: forgetting the tags and saved worktree order of
 worktrees that are no longer listed, and the force-push marks it shows. The
 live events of issue 452 go inside the same encrypted session as every
@@ -290,6 +290,56 @@ the window alone. The Workspace screen says "Live", shows a banner for the
 session that has needed you longest, and each worktree's status and tag; see
 [design](design.md#phone). Push notifications are not part of it.
 
+## Issue 453: changes and read-only diffs
+
+The Worktree screen's Changes tab can now be tapped. It lists the changed
+files of the worktree and opens the diff of one, and writes nothing.
+
+- **Two more calls, both reads.** `readFileChanges` and `readFileDiff` run
+  exactly what the window's Changes view runs (`createFileChanges` in
+  `src/bun/file-changes.ts`, the same `read` and `diff`), so the list and
+  each diff match the desktop's for the same worktree.
+- **Uncommitted only.** A phone may ask for the `uncommitted` comparison, the
+  one `git status` lists, and for the areas that comparison has: conflicted,
+  staged, unstaged, and untracked. The bridge checks each request first
+  (`src/shared/phone/changes-params.ts`, as the methods' `params` in
+  `src/shared/phone/methods.ts`) and refuses any other `compare`, including `base`, and the `base` area, with an
+  error that says why. It never rewrites the request into another one, and
+  the socket stays open.
+- **File names, line counts, and diffs go inside the encrypted session**
+  (issue 451), like the rest of what a phone reads. A diff holds the text of
+  the files an agent changed, so its size still shows on the Wi-Fi.
+- **The diff has no syntax colors.** The desktop draws diffs with CodeMirror;
+  the phone page draws plain lines, which keeps the editor's packages out of
+  the page. Added and removed lines have the theme's tints, the changed words
+  inside a pair of lines a stronger tint (the same `changedWords` the desktop
+  uses), and context lines are in `text2`.
+- **Timeouts.** The two reads wait up to 60 seconds, as the window does; every
+  other call keeps 15 seconds.
+- **A cut-off list does not count what is missing.** The issue asked for how
+  many more files there were. The desktop's answer only says whether there
+  were more (`more: boolean`), and its status can be cut by bytes as well as
+  by the 5,000 files, so a count would sometimes be wrong. A cut-off list says
+  "Changed · 5,000+" and "Only the first 5,000 changed files are listed."
+- **Group titles are the desktop's.** The groups are Merge conflicts, Staged,
+  Unstaged, and Untracked, in that order, as the window's Changes view has
+  them, and not the loose names in the issue, so the phone matches the
+  desktop.
+- **A failed read keeps what is on screen.** A refresh or a diff re-read that
+  fails leaves the list or the diff where it was and says why above it; only a
+  first read that fails shows the problem alone. Back from a diff, the list is
+  scrolled to where it was.
+- **At most 8 reads in flight.** `MAX_READS_IN_FLIGHT` in
+  `src/shared/phone/protocol.ts` caps the phone reads running at once, shared
+  ones counted, over every socket: a read runs on after its socket closes, so
+  a phone that pairs again does not start afresh. A request over the cap is answered with "Timber is busy
+  with this phone's other reads. Try again in a moment." without calling the
+  handler, and the socket stays open; the others are answered as they finish.
+- **No longer changed.** A diff of a file that was put back since the list was
+  read says "No longer changed", and after 1.5 seconds the screen goes back to
+  the list and reads it again. A list is also read again when the phone reloads
+  the workspace and on a pull down.
+
 ## Losing the desktop
 
 Phones close sockets when the screen locks. Every screen then shows "Not
@@ -305,8 +355,7 @@ forgets the desktop, as described under Revoke and Re-pairing.
 
 ## Not yet
 
-Watching and typing in terminals (450), changes and
-diffs (453), committing (454), new worktrees and actions (455), demo mode
+Watching and typing in terminals (450), committing (454), new worktrees and actions (455), demo mode
 (456), Timber Light (457), and Done and discard (458). Scanning the QR code
 with a real iPhone and Android phone is for a person after merge, and is
 recorded in [what has been verified](verification.md) when it is done.

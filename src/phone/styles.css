@@ -593,3 +593,164 @@ button {
 .session svg {
 	flex: none;
 }
+
+/* Changes */
+
+.group-name {
+	padding: 12px 20px 6px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-3);
+}
+
+.file-row {
+	min-height: 52px;
+	padding: 6px 20px;
+}
+
+.file-letter {
+	flex: none;
+	width: 18px;
+	font-family: var(--mono);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.file-letter.modified {
+	color: var(--modified);
+}
+
+.file-letter.untracked {
+	color: var(--untracked);
+}
+
+.file-letter.removed {
+	color: var(--error);
+}
+
+.file-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex-grow: 1;
+	min-width: 0;
+}
+
+.file-name,
+.file-folder {
+	font-family: var(--mono);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.file-name {
+	font-size: 13px;
+}
+
+.file-folder {
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.count-added,
+.count-removed {
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.count-added {
+	color: var(--untracked);
+}
+
+.count-removed {
+	color: var(--error);
+}
+
+/* Diff */
+
+.diff-header {
+	gap: 8px;
+	padding: calc(var(--safe-top) + 32px) 16px 12px 12px;
+}
+
+.diff-header .worktree-title .diff-path {
+	font-family: var(--mono);
+	font-size: 14px;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.diff-header .row-detail {
+	font-family: inherit;
+	color: var(--text-2);
+}
+
+.diff-pane {
+	flex-grow: 1;
+	overflow: auto;
+	background: var(--bg-pane);
+	font-family: var(--mono);
+	font-size: 11.5px;
+	line-height: 1.7;
+}
+
+/* Notice lines take the page's own font, not the pane's mono. */
+.diff-notice {
+	padding: 8px 20px 16px;
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.diff-notice .empty,
+.diff-notice .repository-problem {
+	padding: 0;
+}
+
+.diff-inner {
+	min-width: max-content;
+}
+
+.diff-hunk {
+	padding: 4px 12px;
+	white-space: pre;
+	color: var(--text-3);
+	background: var(--bg-main);
+}
+
+.diff-line {
+	padding: 0 12px;
+	white-space: pre;
+	color: var(--text-2);
+}
+
+.diff-line.added {
+	background: var(--diff-added);
+	color: var(--text);
+}
+
+.diff-line.removed {
+	background: var(--diff-removed);
+	color: var(--text);
+}
+
+.diff-line.note {
+	color: var(--text-3);
+}
+
+/* The changed words, a stronger tint over the line's own, as on the desktop. */
+.diff-word {
+	border-radius: 2px;
+	color: var(--text);
+}
+
+.diff-word.added {
+	background: var(--diff-added-word);
+}
+
+.diff-word.removed {
+	background: var(--diff-removed-word);
+}

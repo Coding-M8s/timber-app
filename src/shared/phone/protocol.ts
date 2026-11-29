@@ -22,6 +22,9 @@ export const HELLO_TIMEOUT_MS = 5000;
 /** The largest message the bridge takes from a phone. A larger one closes the socket. */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 
+/** How many phone reads may run at once, over every socket, since a read runs on after its socket closes. One over it is answered with an error, and the socket stays open. */
+export const MAX_READS_IN_FLIGHT = 8;
+
 /** The path of the WebSocket, beside the page. */
 export const PHONE_SOCKET_PATH = "/ws";
 

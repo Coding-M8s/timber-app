@@ -1,5 +1,7 @@
+import { type DiffSection, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, MAX_LISTED_FILES } from "../shared/file-changes";
 import type { Repository, Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
+import { describeDiffNotice, splitPath } from "../mainview/changes-format";
 import { folderName } from "../mainview/format";
 import { type ShownStatus, type ShownStatusKind, alertStatus, describeShownStatus, hasStatusMark, urgencyRank } from "../shared/session-status";
 import { type SidebarTags, type Tag, tagOf, worktreeTagId } from "../shared/worktree-tags";
@@ -117,4 +119,146 @@ export function worktreeTag(tags: readonly Tag[], sidebarTags: SidebarTags, repo
 export function pullStart(scrollTop: number | undefined, touchY: number | undefined): number | null {
 	if ((scrollTop ?? 0) > 0) return null;
 	return touchY ?? null;
+}
+
+/** The `+n` and `−n` beside a file, each only when it is more than zero. A binary file has none. */
+export function changeCounts(file: Pick<FileChange, "added" | "removed"> | null): { added: string | null; removed: string | null } {
+	return {
+		added: file?.added ? `+${file.added}` : null,
+		removed: file?.removed ? `\u2212${file.removed}` : null,
+	};
+}
+
+/** The list's label: "Changed · 3", or "Changed · 5,000+" when the list is cut off. */
+export function changedLabel(count: number, more: boolean): string {
+	return `Changed \u00b7 ${more ? `${MAX_LISTED_FILES.toLocaleString("en-US")}+` : count}`;
+}
+
+/** The label of one group of the list, such as "Staged · 2". */
+export const groupLabel = (title: string, count: number): string => `${title} \u00b7 ${count}`;
+
+/** Said at the end of a list that was cut off. */
+export const MORE_CHANGED_NOTE = `Only the first ${MAX_LISTED_FILES.toLocaleString("en-US")} changed files are listed.`;
+
+/** The phone's own line for a diff that has no lines to draw, or the desktop's title for an empty file. Null for a diff with lines or one drawn from its header lines. */
+export function diffNotice(result: FileDiffResult, target: FileChangeTarget): string | null {
+	if (result.outcome !== "read") return result.message;
+	const { diff } = result;
+	switch (diff.kind) {
+		case "binary":
+			return "Binary file, not shown";
+		case "too-large":
+			return "Too large to show";
+		case "unchanged":
+			return "No longer changed";
+		case "text": {
+			// The desktop words these from the file's kind; only that and the target's area matter here.
+			const file = result.file ?? { area: target.area, kind: target.area === "untracked" ? "untracked" : "modified", path: target.path, previousPath: target.previousPath, added: null, removed: null, version: "" } satisfies FileChange;
+			return describeDiffNotice(diff, file)?.title ?? null;
+		}
+	}
+}
+
+/** A small colored word beside a title or a file, such as `↑2` or `+3`. */
+export interface Mark {
+	className: string;
+	text: string;
+}
+
+/** `↑n` and `↓n` of a worktree as marks. */
+export function syncMarkList(worktree: Worktree): Mark[] {
+	const { ahead, behind } = syncMarks(worktree);
+	return [
+		...(ahead !== null ? [{ className: "ahead", text: ahead }] : []),
+		...(behind !== null ? [{ className: "behind", text: behind }] : []),
+	];
+}
+
+/** `+n` and `\u2212n` of a file as marks. */
+export function countMarks(file: Pick<FileChange, "added" | "removed"> | null): Mark[] {
+	const { added, removed } = changeCounts(file);
+	return [
+		...(added !== null ? [{ className: "count-added", text: added }] : []),
+		...(removed !== null ? [{ className: "count-removed", text: removed }] : []),
+	];
+}
+
+/** A file row's name, and its folder and the path it was renamed from on one line, or null when it has neither. */
+export function fileRowText(file: Pick<FileChange, "path" | "previousPath">): { name: string; detail: string | null } {
+	const { name, folder } = splitPath(file.path);
+	const parts = [folder, file.previousPath !== null ? `from ${file.previousPath}` : ""].filter(part => part !== "");
+	return { name, detail: parts.length > 0 ? parts.join(" \u00b7 ") : null };
+}
+
+/** What the Changes tab shows from its read: the files if listed, and why not if not. */
+export interface ChangesView {
+	refreshing: boolean;
+	problem: string | null;
+	loading: boolean;
+	files: FileChange[] | null;
+	more: boolean;
+}
+
+export function changesView(read: { result: FileChangesResult | null; problem: string | null; reading: boolean }): ChangesView {
+	const { result } = read;
+	const listed = result !== null && result.outcome === "read" ? result : null;
+	return {
+		refreshing: read.reading && result !== null,
+		problem: read.problem ?? (result !== null && result.outcome !== "read" ? result.message : null),
+		loading: result === null && read.reading,
+		files: listed !== null ? listed.files : null,
+		more: listed !== null && listed.more,
+	};
+}
+
+/** What the diff screen shows from its read. */
+export interface DiffView {
+	/** The file is no longer changed. */
+	gone: boolean;
+	counts: Mark[];
+	/** The one line shown instead of the lines, when there are none. */
+	notice: string | null;
+	/** The notice says what went wrong. */
+	failed: boolean;
+	loading: boolean;
+	/** The diff's lines are drawn. */
+	showing: boolean;
+	/** Why a re-read failed, shown above the diff that stays. */
+	kept: string | null;
+	role: "alert" | "status" | undefined;
+	sections: DiffSection[];
+}
+
+/** The status or alert role of the one line, or none. */
+const noticeRole = (failed: boolean, gone: boolean): "alert" | "status" | undefined => failed ? "alert" : gone ? "status" : undefined;
+
+const sectionsOf = (diff: FileDiff): DiffSection[] => diff.kind === "text" ? diff.sections : [];
+
+export function diffView(result: FileDiffResult | null, problem: string | null, target: FileChangeTarget): DiffView {
+	const read = result !== null && result.outcome === "read" ? result : null;
+	const resultNotice = result !== null ? diffNotice(result, target) : null;
+	const showing = read !== null && resultNotice === null;
+	const failed = problem !== null || (result !== null && result.outcome !== "read");
+	const gone = read !== null && read.diff.kind === "unchanged";
+	return {
+		gone,
+		counts: countMarks(read !== null ? read.file : null),
+		notice: problem ?? resultNotice,
+		failed,
+		loading: result === null && problem === null,
+		showing,
+		kept: showing ? problem : null,
+		role: noticeRole(failed, gone),
+		sections: read !== null ? sectionsOf(read.diff) : [],
+	};
+}
+
+/** How tall the pull-to-refresh strip is: fixed while refreshing, else it follows the pull. */
+export const pullHeight = (refreshing: boolean, pull: number): number => refreshing ? 28 : Math.min(pull / 2, 48);
+
+/** The words in the pull-to-refresh strip. */
+export function pullLabel(refreshing: boolean, pull: number, release: number): string | null {
+	if (refreshing) return "Refreshing\u2026";
+	if (pull >= release) return "Release to refresh";
+	return pull > 0 ? "Pull to refresh" : null;
 }

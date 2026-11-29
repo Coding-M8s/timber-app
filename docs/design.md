@@ -1957,8 +1957,9 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449 and 451, see [docs/phone.md](phone.md)) has four
-screens, in Timber Dark through the desktop's theme variables: `bgApp`
+The phone page (issues 449, 451, and 453, see [docs/phone.md](phone.md))
+has five screens, in Timber Dark through the desktop's theme variables:
+`bgApp`
 behind screens and rows, `bgRaised` for fields, 1px `line` dividers. Geist
 for text and Geist Mono for branches, paths, and commands, and the Timber
 logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
@@ -2008,11 +2009,40 @@ at least 44px, except the 36px Disconnect button the design asks for.
   Pull down to read the list again. The footer is one row: "Updates as you
   work" and Disconnect.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
-  in mono; the Sessions, Changes, and Actions tabs, the last two not yet
-  tappable; a 60px row per session with an agent or shell icon, its name,
+  in mono; the Sessions, Changes, and Actions tabs, Actions not yet
+  tappable; the selected tab has a 2px `text` underline. Sessions has a 60px
+  row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell;
   and "Opening a session is not available yet."
+- **Changes** (issue 453): "Changed · n" as a 12px, weight 600, uppercase
+  label in `text3` with 0.04em letter spacing and padding 16px 20px 8px
+  ("Changed · 5,000+" when the list is cut off, with "Only the first 5,000
+  changed files are listed." at the end), then a smaller label of the same
+  style for each group the desktop has, in its order: "Merge conflicts · n",
+  "Staged · n", "Unstaged · n", "Untracked · n". One row per file, 52px
+  tall at least, padding 6px 20px, a 1px `line` divider, in mono: the status
+  letter (18px wide, 12px, weight 600) in `modified` for edits and renames,
+  `untracked` for new and copied files, `error` for deleted and conflicted
+  ones; the file name at 13px with its folder at 11px in `text3` under it
+  (a renamed file adds "from old/path" there); then `+n` in `untracked` and
+  `−n` in `error`, 12px, each only when more than zero. "Reading changes…"
+  while it loads, "No changes" for a clean worktree, and the message in
+  `error` when the read fails. Pull down to read the list again.
+- **Diff**: a header like the worktree's with a 44px back chevron ("Back to
+  Changes"), the file's path in mono at 14px, weight 500, and under it
+  "Read-only · +n −n" at 12px in `text2` with the counts in `untracked` and
+  `error`, and the connection on the right. The pane is `bgPane`, Geist Mono 11.5px at line height 1.7, and
+  scrolls both ways, so a long line scrolls sideways. A hunk header or a
+  header line such as "rename from a.txt" has padding 4px 12px, `text3` on
+  `bgMain`. A line has padding 0 12px and a marker column: "+ " on the
+  `diffAdded` tint, "− " on `diffRemoved`, both in `text`, and the changed
+  words in a pair of lines on `diffAddedWord` and `diffRemovedWord`;
+  context lines are in `text2` with no syntax colors, and Git's notes such as
+  "No newline at end of file" in `text3`. In place of the diff one line says
+  "Binary file, not shown", "Too large to show", "Empty file", "No line
+  changes", "No longer changed" (then back to Changes after 1.5 seconds), or
+  the error text.
 
 Statuses take the desktop's words and colors: Working and Running in
 `ahead`, Needs you in `behind`, Done in `untracked`, Error and Crashed in

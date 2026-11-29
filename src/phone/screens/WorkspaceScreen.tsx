@@ -1,12 +1,10 @@
-import { type TouchEvent, useRef, useState } from "react";
+import { useRef } from "react";
 import type { Repository } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
-import { branchLabel, pullStart, repositoryProblem, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../phone-format";
-import { ConnectionStatus, logo } from "./parts";
-
-/** How far a pull from the top must go to read the list again. */
-const PULL_TO_REFRESH = 70;
+import { branchLabel, repositoryProblem, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../phone-format";
+import { usePull } from "../use-pull";
+import { ConnectionStatus, PullStrip, logo } from "./parts";
 
 export interface WorkspaceScreenProps {
 	/** Null until the first answer. */
@@ -28,23 +26,9 @@ export interface WorkspaceScreenProps {
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, connected, refreshing, onRefresh, onOpen, onDisconnect } = props;
 	const scroller = useRef<HTMLDivElement>(null);
-	const start = useRef<number | null>(null);
-	const [pull, setPull] = useState(0);
-	const banner = waitingBanner(waitingOrder, sessions, repositories);
-
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
-	const touchStart = (event: TouchEvent) => {
-		start.current = pullStart(scroller.current?.scrollTop, event.touches[0]?.clientY);
-	};
-	const touchMove = (event: TouchEvent) => {
-		if (start.current === null) return;
-		setPull(Math.max(0, (event.touches[0]?.clientY ?? start.current) - start.current));
-	};
-	const touchEnd = () => {
-		if (start.current !== null && pull >= PULL_TO_REFRESH) onRefresh();
-		start.current = null;
-		setPull(0);
-	};
+	const { pull, touch } = usePull(scroller, onRefresh);
+	const banner = waitingBanner(waitingOrder, sessions, repositories);
 
 	return (
 		<main className="screen" data-screen="workspace">
@@ -53,10 +37,8 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<h1>Workspace</h1>
 				<ConnectionStatus connected={connected} />
 			</header>
-			<div ref={scroller} className="scroller" onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
-				<div className="pull" style={{ height: refreshing ? 28 : Math.min(pull / 2, 48) }} aria-live="polite">
-					{pullLabel(refreshing, pull)}
-				</div>
+			<div ref={scroller} className="scroller" {...touch}>
+				<PullStrip refreshing={refreshing} pull={pull} />
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
 				<Repositories repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} onOpen={onOpen} />
@@ -67,13 +49,6 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 			</footer>
 		</main>
 	);
-}
-
-/** What the space above the list says while it is pulled or read again. */
-function pullLabel(refreshing: boolean, pull: number): string | null {
-	if (refreshing) return "Refreshing…";
-	if (pull >= PULL_TO_REFRESH) return "Release to refresh";
-	return pull > 0 ? "Pull to refresh" : null;
 }
 
 /** The session that has waited longest for you, and how many more wait. Open goes to its worktree. */

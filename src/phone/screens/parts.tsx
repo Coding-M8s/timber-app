@@ -1,4 +1,7 @@
+import { Fragment } from "react";
 import logo from "../../mainview/assets/logo.png";
+import { type Mark, pullHeight, pullLabel } from "../phone-format";
+import { PULL_TO_REFRESH } from "../use-pull";
 
 export { logo };
 
@@ -34,4 +37,19 @@ export function ShellIcon() {
 			<path d="M4 17l6-5-6-5M12 19h8" />
 		</svg>
 	);
+}
+
+/** The strip above a pulled list: it grows with the pull and says what releasing does. */
+export function PullStrip({ refreshing, pull }: { refreshing: boolean; pull: number }) {
+	return (
+		<div className="pull" style={{ height: pullHeight(refreshing, pull) }} aria-live="polite">
+			{pullLabel(refreshing, pull, PULL_TO_REFRESH)}
+		</div>
+	);
+}
+
+/** Marks after a title: a dot, then each mark, one space apart. Nothing when there are none. */
+export function Marks({ marks }: { marks: Mark[] }) {
+	if (marks.length === 0) return null;
+	return <>{marks.map((mark, index) => <Fragment key={mark.className}>{index === 0 ? " · " : " "}<span className={mark.className}>{mark.text}</span></Fragment>)}</>;
 }

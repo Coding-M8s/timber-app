@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
 import { type Connection, createSocketEngine } from "../src/phone/socket-engine";
+import type { FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
 import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
 import {
 	type Channel, type HelloInner, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
@@ -36,6 +37,12 @@ const desktop = nacl.box.keyPair();
 const phone = nacl.box.keyPair();
 const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
 const sessions = [{ id: "s1", name: "Terminal 1" }];
+const listed: FileChangesResult = { outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "none" }, hasCommit: true, operation: null, detached: false };
+const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
+/** What the fake desktop answers each method with. */
+const answers: Record<string, unknown> = { listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed };
+/** The params of each request the fake desktop was asked. */
+const asked: unknown[] = [];
 
 /** The fake desktop's answer to a hello: open it, record it, and answer as `outcome` says, signing with `signWith`. */
 function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outcome, signWith: nacl.BoxKeyPair, hellos: HelloInner[]): void {
@@ -65,8 +72,8 @@ function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outc
 	socket.data.channel = createChannel(welcome.session, inner.session, "desktop");
 }
 
-/** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer. */
-function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel): void {
+/** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer, `slowMs` late. */
+function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel, slowMs: number): void {
 	const payload = channel.open(text);
 	if (payload === null) {
 		socket.close(PHONE_CLOSE.badMessage);
@@ -81,12 +88,14 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 		socket.close(PHONE_CLOSE.badMessage);
 		return;
 	}
-	const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : request.method === "loadRepository" ? { asked: request.params } : null;
-	socket.send(channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result }));
+	asked.push(request.params);
+	const result = request.method === "loadRepository" ? { asked: request.params } : answers[request.method] ?? null;
+	const sealed = channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result });
+	setTimeout(() => socket.send(sealed), slowMs);
 }
 
-/** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`. */
-function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fake {
+/** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`, each request `slowMs` late. */
+function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop, slowMs = 0): Fake {
 	const hellos: HelloInner[] = [];
 	const sockets: ServerWebSocket<State>[] = [];
 	const bun = Bun.serve<State>({
@@ -101,7 +110,7 @@ function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fak
 				const text = String(raw);
 				const state = socket.data;
 				if (state.channel === null) answerHello(socket, text, outcome, signWith, hellos);
-				else answerSession(socket, text, state.channel);
+				else answerSession(socket, text, state.channel, slowMs);
 			},
 		},
 	});
@@ -129,6 +138,30 @@ describe("the page's Engine over the secure socket", () => {
 		expect(seen).toEqual(["connecting", "connected"]);
 		expect(fake.hellos).toHaveLength(1);
 		expect(fake.hellos[0]).toMatchObject({ token: "tok1", name: "iPhone", build: "b1" });
+		engine.close();
+	});
+
+	test("the two Changes reads go over the socket and return the handler's answers", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
+		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
+		expect(await engine.readFileChanges(list)).toEqual(listed);
+		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
+		expect(asked).toEqual([list, { ...list, file }]);
+		engine.close();
+	});
+
+	test("the Changes reads wait for readTimeoutMs, past timeoutMs, and the other reads do not", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" } as const;
+		expect(await engine.readFileChanges(list)).toEqual(listed);
+		expect(await engine.readFileDiff({ ...list, file: { area: "unstaged", path: "a.txt", previousPath: null } })).toEqual(diffed);
+		await expect(engine.listTerminals()).rejects.toThrow("Timber did not answer in time.");
 		engine.close();
 	});
 
