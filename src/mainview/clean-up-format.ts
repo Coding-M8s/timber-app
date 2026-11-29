@@ -29,7 +29,6 @@ export const NO_MERGED_REASON = "No linked worktree in this repository has a mer
 export const PULL_REQUESTS_UNREAD_REASON = "The pull requests of this repository have not been read, so none is known to be merged.";
 export const REPOSITORY_UNAVAILABLE_REASON = "The repository's folder is missing, so nothing in it can be removed.";
 export const OVER_LIMIT_REASON = `Only ${CLEAN_UP_LIMIT} worktrees are previewed at a time. Run ${CLEAN_UP_LABEL} again once these are done.`;
-export const SESSIONS_REASON = "A session runs in this worktree, and removing the worktree would end it.";
 export const BEING_REMOVED_ALREADY = "Timber is removing this worktree already.";
 export const LIST_OLDER_REASON = "Its branch is at another commit than the list says, so the list may not show commits that would be lost. Refresh the list and preview again.";
 
@@ -126,5 +125,18 @@ export function describeReadyEffect(worktree: Worktree): string {
 	return `The folder and the local branch ${worktree.branch ?? worktreeLabel(worktree)} are removed.`;
 }
 
-/** Why a queued worktree was not removed: a session started in it after its preview. */
-export const SESSION_STARTED_DIAGNOSTIC = "A session started in this worktree after its preview, so it was not removed. Nothing was run. Open Done for it to look again.";
+/**
+ * What a Ready row says about the sessions that still run in its worktree,
+ * or null when none does. Removing a worktree ends its sessions, as Done
+ * does, once Timber reports it removed.
+ */
+export function describeReadySessions(running: number): string | null {
+	if (running === 0) return null;
+	return running === 1 ? "A session is running in it. Removing it ends the session and everything running in it." : `${running} sessions are running in it. Removing it ends them and everything running in them.`;
+}
+
+/** What the dialog says above Remove about every session Remove ends, or null when none runs in a Ready worktree. */
+export function describeCleanUpSessionsTotal(running: number): string | null {
+	if (running === 0) return null;
+	return `Remove ends ${counted(running, "running session")} in these worktrees, and everything running in ${running === 1 ? "it" : "them"}. A worktree that is not removed keeps its sessions.`;
+}

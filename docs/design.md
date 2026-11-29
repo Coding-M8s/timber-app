@@ -1490,9 +1490,14 @@ logins. The app never reads a tracker login and never signs in.
 - **Clean up merged:** every linked worktree of one repository whose pull
   request merged, previewed with Timber's defaults, as Ready or Skipped with
   the reason. Files or commits that would be lost, except under a deleted
-  upstream, and a live session make a row Skipped, with Open Done for its
-  own dialog. A Ready row with a deleted upstream says that commits only on
-  its branch go with it. One `apply` per Ready row shows before Remove.
+  upstream, make a row Skipped, with Open Done for its own dialog. Running
+  sessions do not: a Ready row with sessions says "A session is running in
+  it. Removing it ends the session and everything running in it." (or "2
+  sessions are running in it. ..."), and above Remove the dialog says
+  "Remove ends 3 running sessions in these worktrees, and everything
+  running in them. A worktree that is not removed keeps its sessions." The
+  sessions close once Timber reports the worktree removed. A Ready row with
+  a deleted upstream says that commits only on its branch go with it. One `apply` per Ready row shows before Remove.
   Remove closes the dialog and the removals run one at a time; queued rows
   say "waiting to be removed", each ends as for Done, and one toast sums
   the run up.

@@ -1,6 +1,6 @@
 import type { TimberFailure, Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, type DonePreview, type DonePreviewRequest, type DonePreviewResult, previewMatchesOptions } from "../../shared/timber-done";
-import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, SESSIONS_REASON, describeReadyWarning, skipReason } from "../clean-up-format";
+import { BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, OVER_LIMIT_REASON, describeReadyWarning, skipReason } from "../clean-up-format";
 import { DONE_EXPIRED_NOTE } from "../done-format";
 import type { Schedule } from "./store";
 
@@ -36,8 +36,6 @@ export interface CleanUpSessionDependencies {
 	preview(request: DonePreviewRequest): Promise<DonePreviewResult>;
 	/** The worktree at this registered path as the list has it now, or null once it left the list. */
 	current(path: string): Worktree | null;
-	/** How many sessions run in the worktree right now. */
-	runningSessions(worktree: Worktree): number;
 	/** Whether a removal of the worktree at this path runs or waits right now. */
 	beingRemoved(path: string): boolean;
 	/** Start the removals, one at a time, in the background (`cleanUpMerged` in ./store.ts). */
@@ -71,8 +69,9 @@ export interface CleanUpSession {
 	refresh(): void;
 	/**
 	 * Start removing every row that is Ready right now, checked once more
-	 * against the clock, the list, and running sessions. False, with nothing
-	 * started, when there is none.
+	 * against the clock and the list. Running sessions never hold a row back:
+	 * a worktree's sessions end once Timber reports it removed. False, with
+	 * nothing started, when there is none.
 	 */
 	remove(): boolean;
 }
@@ -115,7 +114,6 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 	/** Why a worktree is left alone before Timber is even asked, or null. */
 	function blocked(worktree: Worktree): string | null {
 		if (dependencies.beingRemoved(worktree.path)) return BEING_REMOVED_ALREADY;
-		if (dependencies.runningSessions(worktree) > 0) return SESSIONS_REASON;
 		return null;
 	}
 
@@ -182,7 +180,7 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 			const items: CleanUpItem[] = [];
 			const rows = state.rows.map((row): CleanUpRow => {
 				if (row.kind !== "ready") return row;
-				// The timer may be late, for example after the computer slept, and the list and sessions move on meanwhile.
+				// The timer may be late, for example after the computer slept, and the list moves on meanwhile.
 				if (row.preview.expiresAt <= now()) return skipped(row.worktree, DONE_EXPIRED_NOTE);
 				const worktree = dependencies.current(row.worktree.path);
 				if (!worktree) return skipped(row.worktree, GONE_REASON);

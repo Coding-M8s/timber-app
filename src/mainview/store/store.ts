@@ -60,7 +60,7 @@ import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal, describeRestoreFailures, liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed } from "../done-format";
-import { SESSION_STARTED_DIAGNOSTIC, describeCleanUpEnded } from "../clean-up-format";
+import { describeCleanUpEnded } from "../clean-up-format";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
@@ -86,7 +86,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, listedOnly, openFileMode, outsideResult, pathInWorktree, sameFileResult, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, runningSessionCount, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -691,7 +691,8 @@ export interface AppStore {
 	 * the first ended. All of them are queued (`waiting`) at once, so
 	 * their actions are off until their turn. Before each turn the worktree
 	 * is looked up in the list as it is then: one that left it is passed
-	 * over, and one with a running session fails without running anything.
+	 * over. Running sessions do not hold one back: as for Done, they end once
+	 * Timber reports the worktree removed, and a failed removal keeps them.
 	 * A failure stays as that worktree's record, as for Done, and never
 	 * stops the others. One toast says how the run ended. Never throws.
 	 */
@@ -3512,11 +3513,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					continue;
 				}
 				const toast = toastOf(worktree, item.shown);
-				if (runningSessionCount(state, worktree.id) > 0) {
-					recordFailure(repository, worktree, toast, { command: null, diagnostic: SESSION_STARTED_DIAGNOSTIC, output: null });
-					failed++;
-					continue;
-				}
 				const result = await removeWorktree({ repository, worktree, preview: item.preview, toast, announce: false });
 				// Null: a removal of it ran already, which reports for itself.
 				if (result?.outcome === "removed") removed++;
