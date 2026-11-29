@@ -1,6 +1,7 @@
 import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
+import type { IssueUpdate } from "./bots";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
@@ -137,6 +138,15 @@ export type AppRPC = {
 			newArena: { params: NewArenaRequest; response: Answer<"newArena"> };
 			/** Answers only when Timber has archived and removed the other attempts, so the caller must not time it out. */
 			pickArena: { params: PickArenaRequest; response: Answer<"pickArena"> };
+			listBots: { params: { repository: string }; response: Answer<"listBots"> };
+			checkBot: { params: { repository: string; name: string; skip: string[] }; response: Answer<"checkBot"> };
+			/** Waits for the repository's turn, so the caller must not time it out. */
+			takeBot: { params: { repository: string; name: string; key: string }; response: Answer<"takeBot"> };
+			verifyBot: { params: { repository: string; name: string; worktree: string }; response: Answer<"verifyBot"> };
+			updateIssue: { params: { repository: string; key: string; update: IssueUpdate }; response: Answer<"updateIssue"> };
+			newBot: { params: { repository: string; template: string; name: string }; response: Answer<"newBot"> };
+			approveBot: { params: { repository: string; name: string; digest: string; workflowDigest: string }; response: Answer<"approveBot"> };
+			setBotEnabled: { params: { repository: string; name: string; on: boolean }; response: Answer<"setBotEnabled"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };

@@ -6165,3 +6165,37 @@ and headless Chrome:
   typecheck` and `bun run typecheck:desktop`: both exited 0.
 - Not run: the desktop app and its WebKit and WebView2 views, where
   `color-mix()` has not been seen; Windows; and macOS.
+
+## Bots: Timber's bot records, approvals, and mock bots
+
+- The recorded fixtures in `tests/fixtures/timber-app-bot` came from Timber's
+  main branch at 7ea937e, run from source in a new repository with three
+  bot files, an isolated home, and no tracker or GitHub login: `__app-bot
+  list` (exit 0, one invalid file), `list` outside a repository (exit 1),
+  `new` (created, existing, unknown template), `check` (failed,
+  `not-configured`), `verify` (failed, no remote), `take` with all-zero
+  digests (`stale-digest`, exit 0), and `__app-issue-update --status=Done --
+  12` (failed, `not-configured`). The same runs confirmed that options
+  written as `--opt=value` before `--` and operands after it are read as
+  meant. The released 0.2.0 printed `error: unknown command '__app-bot'` and
+  `error: unknown command '__app-issue-update'`, exit 1. Outcomes that need a
+  tracker or GitHub were written by hand to the contract.
+- `bun run test tests/bots.test.ts tests/settings.test.ts
+  tests/settings-parse.test.ts tests/store.test.ts tests/arenas.test.ts
+  tests/arenas-parse.test.ts`: 256 passed, 0 failed. `tests/bots.test.ts`
+  covers each reader accepting each fixture and refusing schema version 2,
+  records whose outcome disagrees with their fields or exit code, an
+  unsupported Timber, `fillPlaceholders`, approvals that stop matching when
+  the workflow digest changes, the limit and the settings file, the
+  arguments and the command shown for an update, a stand-in Timber for
+  each command (an unapproved or switched-off bot's take runs nothing, also
+  when switched off while it waits for the turn; a take runs after an
+  earlier task of the same repository with the approved digests; a take
+  stopped at the limit; incomplete requests and an unlisted repository
+  refused; a stopped update; an old Timber through the commands), and the
+  mock engine's bots and controls (a taken issue claimed in later checks,
+  every take ending, setup skipped, a changed file stale, verify and update
+  answers, the call log). Removing the `on`
+  check from the take made two of those tests fail.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- Not run: the desktop app, a real tracker or GitHub, Windows, and macOS.

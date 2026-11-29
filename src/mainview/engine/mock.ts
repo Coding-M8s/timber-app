@@ -62,6 +62,7 @@ import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
 import { type PullRequestControls, createMockPullRequests } from "./mock-pull-requests";
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
+import { type BotControls, createMockBots } from "./mock-bots";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
 import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar-icons";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
@@ -395,8 +396,8 @@ export const sampleTimberStatuses = {
 
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
-/** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, and for arenas in ./mock-arenas.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, IssueListControls, BackupControls, ArenaControls, ThemeFileControls, ChopsControls, PortControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls {
+/** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, and for bots in ./mock-bots.ts. */
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, IssueListControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1257,11 +1258,29 @@ export function createMockEngine(
 		},
 		delay: () => options.commandMilliseconds ?? 0,
 	});
+	const bots = createMockBots({
+		listed: path => current.find(repository => repository.path === path && repository.available),
+		timber: () => currentTimber(),
+		// As Timber's take would: the taken issue's worktree is listed from now on, in Timber's order.
+		addWorktree: (repositoryPath, path, branch) => {
+			current = current.map(repository => repository.path !== repositoryPath ? repository : {
+				...repository,
+				worktrees: inTimberOrder([...repository.worktrees, {
+					id: worktreeId(`${repositoryPath}/.git`, { path, canonicalPath: path }),
+					path, canonicalPath: path, branch, head: "3333333333333333333333333333333333333333",
+					primary: false, detached: false, locked: false, prunable: false, pathExists: true,
+					changes: { kind: "known", modified: [], untracked: [] }, base: { kind: "unassigned" }, sync: { kind: "unpublished" }, issue: null, baseCounts: null,
+				}]),
+			});
+		},
+		delay: () => options.commandMilliseconds ?? 0,
+	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
 	return {
 		...terminals,
 		...arenas,
+		...bots,
 		...statusHooks,
 		...signIns,
 		...timberConfig,

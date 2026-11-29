@@ -1,0 +1,281 @@
+import {
+	BOT_TEMPLATES, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotTake, type BotVerify,
+	type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botApproval, isBotDigest, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled,
+} from "../../shared/bots";
+import type { Engine } from "../../shared/engine";
+import type { Repository, TimberStatus } from "../../shared/model";
+
+/** The part of the engine about bots. */
+export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled">;
+
+/** How an acted take ends when its bot is approved and on: as Timber would for a free issue, or one of its refusals. */
+export const BOT_TAKE_ENDINGS = ["taken", "already-claimed", "stale-digest", "failed", "stopped"] as const;
+export type BotTakeEnding = typeof BOT_TAKE_ENDINGS[number];
+
+/** One call the mock was asked, oldest first, for tests: the method and what it was given. */
+export interface BotCall {
+	method: keyof BotCapabilities;
+	repository: string;
+	args: unknown[];
+}
+
+export interface BotControls {
+	/** Decide what `timber __app-bot list` answers for a repository from now on, or null for the sample. */
+	setBots(repository: string, list: BotRecordList | null): void;
+	/** The approvals the mock keeps, by repository. */
+	botApprovals(): BotApprovals;
+	/** Decide the open issues a bot's check finds: candidates, or matches for a notify bot. A failed check instead, or null for none. */
+	setBotIssues(repository: string, bot: string, issues: BotIssue[] | Extract<BotCheck, { outcome: "failed" }> | null): void;
+	/** Decide how takes of approved bots end from now on. "taken" at the start. */
+	endBotTakes(ending: BotTakeEnding): void;
+	/** Decide whether a taken worktree has setup hooks the take did not run. False at the start. */
+	setBotSetupSkipped(skipped: boolean): void;
+	/** Decide what verifying a worktree answers, or null for not merged. */
+	setBotVerify(repository: string, worktree: string, result: BotVerify | null): void;
+	/** Decide what issue updates answer from now on, or null for one that worked. */
+	setIssueUpdates(result: IssueUpdateResult | null): void;
+	/** Every bot call asked, oldest first. */
+	botCalls(): BotCall[];
+}
+
+interface MockBotOptions {
+	/** The repository in the list with this primary checkout, there on disk, or undefined. */
+	listed: (path: string) => Repository | undefined;
+	timber: () => TimberStatus;
+	/** Add a taken issue's worktree to the pretend disk, as Timber would. */
+	addWorktree: (repository: string, path: string, branch: string) => void;
+	/** How long a take takes. */
+	delay: () => number;
+}
+
+const noEvent = () => ({ status: null, fields: {}, comment: null });
+const events = () => ({ claimed: noEvent(), pr: noEvent(), done: noEvent() });
+
+/** A bot's settings with Timber's defaults, for the sample and New bot. */
+function settingsOf(name: string, level: BotLevel, trigger: Partial<BotSettings["trigger"]>, instructions: string, change: Partial<BotSettings> = {}): BotSettings {
+	return {
+		name, level, trigger: { label: null, status: null, personField: null, ...trigger },
+		claim: level === "notify" ? { kind: "none" } : { kind: "assignee" },
+		agent: null, workflow: null, cap: 2, everyMs: 300_000, draft: true, tracker: null, events: events(), instructions, ...change,
+	};
+}
+
+/** A pretend digest: the same text gives the same digest, so a sample stays approved across a reload of its list. */
+function digestOf(text: string): string {
+	let hash = 0x811c9dc5;
+	const parts: string[] = [];
+	for (let round = 0; round < 8; round += 1) {
+		for (const character of `${round}:${text}`) hash = Math.imul(hash ^ character.charCodeAt(0), 0x01000193) >>> 0;
+		parts.push(hash.toString(16).padStart(8, "0"));
+	}
+	return parts.join("");
+}
+
+const WORKFLOW_DIGEST = digestOf("workflow");
+
+function entryOf(repository: string, settings: BotSettings): BotEntry {
+	return { name: settings.name, path: `${repository}/.timber/bots/${settings.name}.md`, digest: digestOf(JSON.stringify(settings)), workflowDigest: WORKFLOW_DIGEST, settings, error: null };
+}
+
+/** What each template writes, as Timber's table gives it. */
+const TEMPLATES: Record<string, (name: string) => BotSettings> = {
+	"bug-fixer": name => settingsOf(name, "start", { label: "bot:bug" }, "You fix small bugs. Reproduce with a failing test first, make the smallest fix, and stop if it does not reproduce."),
+	"security-fixer": name => settingsOf(name, "start", { label: "bot:security" }, "Patch the vulnerability or bump to a safe version, test it, and cite the CVE."),
+	"dependency-bump": name => settingsOf(name, "pr", { label: "bot:deps" }, "Bump the dependency, fix what breaks, and run the tests."),
+	"docs-fixer": name => settingsOf(name, "pr", { label: "bot:docs" }, "Fix the docs only. Change no code."),
+	planner: name => settingsOf(name, "stage", { label: "bot:plan" }, "Write PLAN.md in the worktree. Write no code."),
+	"review-watcher": name => settingsOf(name, "notify", { status: "In Review", personField: { name: "Initial Reviewer" } }, ""),
+	"column-picker": name => settingsOf(name, "start", { status: "Ready for dev" }, "You fix small bugs. Reproduce with a failing test first, make the smallest fix, and stop if it does not reproduce."),
+};
+
+/** The sample Timber repository has a valid start bot, a notify bot, and a file Timber refuses. The others have none. */
+export function sampleBots(repository: string): BotRecordList {
+	if (repository !== "/work/timber") return { state: "listed", bots: [] };
+	const broken: BotEntry = {
+		name: "broken", path: `${repository}/.timber/bots/broken.md`, digest: digestOf("broken"), workflowDigest: "", settings: null,
+		error: "Unknown key \"colum\" in the settings. Use level, trigger, claim, agent, workflow, cap, every, draft, tracker, columns, fields, comment.",
+	};
+	const bugFixer = settingsOf("bug-fixer", "start", { label: "bot:bug" }, "You fix small bugs. Reproduce with a failing test first.", {
+		claim: { kind: "label", label: "bot:taken" },
+		events: { claimed: { status: "In Progress", fields: {}, comment: "Picked up by {bot} on {machine}." }, pr: noEvent(), done: { status: "Done", fields: {}, comment: "Merged in {pr.url}." } },
+	});
+	const watcher = settingsOf("review-watcher", "notify", { status: "In Review" }, "", { everyMs: 600_000 });
+	return { state: "listed", bots: [broken, entryOf(repository, bugFixer), entryOf(repository, watcher)] };
+}
+
+/**
+ * Bots acted out in memory, for the browser build and tests. As the main
+ * process does, a repository must be in the list and Timber must be ready,
+ * a take runs only for a bot that is on and approved here, and nothing is
+ * written to a tracker.
+ */
+export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls {
+	const { listed, timber, addWorktree, delay } = options;
+	const lists = new Map<string, BotRecordList>();
+	const issues = new Map<string, BotIssue[] | Extract<BotCheck, { outcome: "failed" }>>();
+	const verifies = new Map<string, BotVerify>();
+	const calls: BotCall[] = [];
+	let approvals: BotApprovals = {};
+	let takeEnding: BotTakeEnding = "taken";
+	let updates: IssueUpdateResult | null = null;
+	let taken = 0;
+	let setupSkipped = false;
+	/** The keys taken, by repository, which a check counts as claimed from then on, as a linked worktree is for Timber. */
+	const claimed = new Map<string, Set<string>>();
+
+	const listOf = (repository: string): BotRecordList => {
+		if (!lists.has(repository)) lists.set(repository, sampleBots(repository));
+		return lists.get(repository)!;
+	};
+	const entryNamed = (repository: string, name: string): BotEntry | null => {
+		const list = listOf(repository);
+		return list.state === "listed" ? list.bots.find(bot => bot.name === name) ?? null : null;
+	};
+	const note = (method: keyof BotCapabilities, repository: string, ...args: unknown[]) => void calls.push({ method, repository, args: structuredClone(args) });
+	const problemOf = (repository: string): { reason: "not-listed" | "timber-not-ready" | "unsupported"; message: string } | null => {
+		if (!listed(repository)) return { reason: "not-listed", message: `${repository} is not a repository in the app's list.` };
+		if (timber().state !== "ready") return { reason: "timber-not-ready", message: "Timber is not ready." };
+		return listOf(repository).state === "unsupported" ? { reason: "unsupported", message: UNSUPPORTED_BOTS_MESSAGE } : null;
+	};
+	const wait = async () => {
+		const milliseconds = delay();
+		if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
+	};
+	const doneUpdate = (key: string): IssueUpdateResult => ({
+		outcome: "updated", key, tracker: "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: "not-asked", fields: [],
+	});
+
+	return {
+		async listBots(repository) {
+			note("listBots", repository);
+			if (!listed(repository)) return { state: "failed", message: `${repository} is not a repository in the app's list.` };
+			if (timber().state !== "ready") return { state: "failed", message: "Timber is not ready." };
+			const list = listOf(repository);
+			if (list.state !== "listed") return structuredClone(list);
+			return { state: "listed", bots: withApprovals(list.bots, approvals, repository) };
+		},
+
+		async checkBot(repository, name, skip) {
+			note("checkBot", repository, name, skip);
+			const problem = problemOf(repository);
+			if (problem) return { outcome: "failed", ...problem };
+			const entry = entryNamed(repository, name);
+			if (entry?.settings == null) return { outcome: "failed", reason: "failed", message: `timber __app-bot check ${name} failed: No valid bot named ${name} is in .timber/bots.` };
+			const found = issues.get(`${repository}\0${name}`) ?? [];
+			if (!Array.isArray(found)) return structuredClone(found);
+			const notify = entry.settings.level === "notify";
+			const taken = claimed.get(repository) ?? new Set<string>();
+			const reasonOf = (key: string) => !notify && taken.has(key) ? "claimed" as const : skip.includes(key) ? "skip-list" as const : null;
+			const open = found.filter(issue => reasonOf(issue.key) === null);
+			return {
+				outcome: open.length > 0 ? "found" : "none", bot: name, digest: entry.digest, workflowDigest: entry.workflowDigest,
+				candidates: notify ? [] : structuredClone(open), matches: notify ? structuredClone(open) : [],
+				skipped: found.flatMap(issue => {
+					const reason = reasonOf(issue.key);
+					return reason === null ? [] : [{ key: issue.key, reason }];
+				}),
+				truncated: false,
+				approval: botApproval(approvals, repository, name, entry.digest, entry.workflowDigest),
+				on: savedBot(approvals, repository, name)?.on ?? false,
+			};
+		},
+
+		async takeBot(repository, name, key): Promise<BotTake> {
+			note("takeBot", repository, name, key);
+			const failed = (reason: Extract<BotTake, { outcome: "failed" }>["reason"], message: string): BotTake => ({ outcome: "failed", reason, message, worktree: null, released: false, update: null });
+			const problem = problemOf(repository);
+			if (problem) return failed(problem.reason, problem.message);
+			const saved = savedBot(approvals, repository, name);
+			if (saved === null || !saved.on || saved.approved === null) return { outcome: "not-approved", message: `${name} is ${saved?.on ? "not approved" : "off"} on this machine. Nothing was run.` };
+			await wait();
+			const entry = entryNamed(repository, name);
+			if (entry?.settings?.level === "notify") return failed("failed", `timber __app-bot take ${name} ${key} failed: A notify bot only alerts; it takes no issue.`);
+			if (entry === null || entry.digest !== saved.approved.digest || entry.workflowDigest !== saved.approved.workflowDigest) {
+				return { outcome: "stale-digest", bot: name, key, message: "The bot file or its workflow settings changed since they were approved; approve them again. Nothing was read or written." };
+			}
+			switch (takeEnding) {
+				case "already-claimed": return { outcome: "already-claimed", bot: name, key };
+				case "stale-digest": return { outcome: "stale-digest", bot: name, key, message: "The bot file or its workflow settings changed since they were approved; approve them again. Nothing was read or written." };
+				case "failed": return { outcome: "failed", reason: "failed", message: `timber __app-bot take ${name} ${key} failed: A branch named ${key}-issue already exists. The claim was removed again.`, worktree: null, released: true, update: null };
+				case "stopped": return failed("stopped", `timber __app-bot take ${name} ${key} in ${repository} was stopped before it finished. The issue may be claimed; put it on the skip list.`);
+				default: {
+					taken += 1;
+					const branch = `${key.toLowerCase()}-issue-${taken}`;
+					const path = `${repository}-worktrees/${branch}`;
+					addWorktree(repository, path, branch);
+					if (!claimed.has(repository)) claimed.set(repository, new Set());
+					claimed.get(repository)!.add(key);
+					return { outcome: "taken", bot: name, key, worktree: { path, branch }, setupSkipped, update: doneUpdate(key) };
+				}
+			}
+		},
+
+		async verifyBot(repository, name, worktree) {
+			note("verifyBot", repository, name, worktree);
+			const problem = problemOf(repository);
+			if (problem) return { outcome: "failed", ...problem, pullRequest: null };
+			return structuredClone(verifies.get(`${repository}\0${worktree}`) ?? { outcome: "not-merged", pullRequest: null });
+		},
+
+		async updateIssue(repository, key, update) {
+			note("updateIssue", repository, key, update);
+			const problem = problemOf(repository);
+			if (problem) return { outcome: "failed", ...problem, detail: null };
+			if (!isIssueUpdate(update)) return { outcome: "failed", reason: "refused", message: "The request to update an issue is not complete. Nothing was written.", detail: null };
+			return structuredClone(updates ?? doneUpdate(key));
+		},
+
+		async newBot(repository, template, name) {
+			note("newBot", repository, template, name);
+			const problem = problemOf(repository);
+			if (problem) return { ok: false, message: problem.message };
+			const make = (BOT_TEMPLATES as readonly string[]).includes(template) ? TEMPLATES[template] : undefined;
+			if (make === undefined) return { ok: false, message: `Unknown bot template. Use ${BOT_TEMPLATES.join(", ")}. No bot was written.` };
+			const list = listOf(repository);
+			if (list.state !== "listed") return { ok: false, message: list.state === "failed" ? list.message : UNSUPPORTED_BOTS_MESSAGE };
+			if (list.bots.some(bot => bot.name.toLowerCase() === name.toLowerCase())) return { ok: false, message: `A bot named ${name} already exists in .timber/bots. No bot was written.` };
+			const entry = entryOf(repository, make(name));
+			lists.set(repository, { state: "listed", bots: [...list.bots, entry].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) });
+			return { ok: true, path: entry.path };
+		},
+
+		async approveBot(repository, name, digest, workflowDigest) {
+			note("approveBot", repository, name, digest, workflowDigest);
+			if (!listed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };
+			if (!isBotDigest(digest) || !isBotDigest(workflowDigest)) return { ok: false, message: `Timber gave no digest to approve for ${name}. Nothing was saved.` };
+			approvals = withBotApproval(approvals, repository, name, { digest, workflowDigest });
+			return { ok: true };
+		},
+
+		async setBotEnabled(repository, name, on) {
+			note("setBotEnabled", repository, name, on);
+			if (!listed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };
+			approvals = withBotEnabled(approvals, repository, name, on);
+			return { ok: true };
+		},
+
+		setBots(repository, list) {
+			if (list === null) lists.delete(repository);
+			else lists.set(repository, structuredClone(list));
+		},
+		botApprovals: () => structuredClone(approvals),
+		setBotIssues(repository, bot, found) {
+			if (found === null) issues.delete(`${repository}\0${bot}`);
+			else issues.set(`${repository}\0${bot}`, structuredClone(found));
+		},
+		endBotTakes(ending) {
+			takeEnding = ending;
+		},
+		setBotSetupSkipped(skipped) {
+			setupSkipped = skipped;
+		},
+		setBotVerify(repository, worktree, result) {
+			if (result === null) verifies.delete(`${repository}\0${worktree}`);
+			else verifies.set(`${repository}\0${worktree}`, structuredClone(result));
+		},
+		setIssueUpdates(result) {
+			updates = structuredClone(result);
+		},
+		botCalls: () => structuredClone(calls),
+	};
+}

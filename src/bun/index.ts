@@ -77,6 +77,8 @@ import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
+import { createSavedBotApprovals } from "./bot-approvals";
+import { createBotCommands } from "./bots";
 import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
@@ -198,6 +200,18 @@ const arenas = createArenaCommands({
 		await Promise.all(inThem().map(session => terminals.close(session.id)));
 		return inThem().filter(session => session.state.kind === "running").map(session => session.name);
 	},
+	turns,
+});
+
+// Bots of a repository (see ./bots.ts), with approvals and the on switch kept in the settings file. A take runs in the
+// repository's turn, as New worktree does, and never for a bot that is off or not approved here.
+const botApprovals = createSavedBotApprovals(settings);
+const bots = createBotCommands({
+	timber: () => timber.current(),
+	isListed: path => repositories.includes(path),
+	approvals: () => botApprovals.load(),
+	approve: (repository, bot, digests) => botApprovals.approve(repository, bot, digests),
+	setEnabled: (repository, bot, on) => botApprovals.setEnabled(repository, bot, on),
 	turns,
 });
 
@@ -677,6 +691,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			newArena: request => arenas.create(request),
 			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
 			pickArena: request => arenas.pick(request),
+			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.
+			listBots: ({ repository }) => bots.list(repository),
+			checkBot: ({ repository, name, skip }) => bots.check(repository, name, skip),
+			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
+			takeBot: ({ repository, name, key }) => bots.take(repository, name, key),
+			verifyBot: ({ repository, name, worktree }) => bots.verify(repository, name, worktree),
+			updateIssue: ({ repository, key, update }) => bots.updateIssue(repository, key, update),
+			newBot: ({ repository, template, name }) => bots.create(repository, template, name),
+			approveBot: ({ repository, name, digest, workflowDigest }) => bots.approve(repository, name, digest, workflowDigest),
+			setBotEnabled: ({ repository, name, on }) => bots.setEnabled(repository, name, on),
 			previewDone: request => done.preview(request),
 			// Removes a worktree. Only ever with a preview that `previewDone` handed out (see ./done.ts).
 			applyDone: request => done.apply(request),

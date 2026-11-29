@@ -3672,6 +3672,92 @@ run from `src/bun/arenas.ts`.
   and inspect leave every file and ref as they were, a pick whose sessions
   did not end changes nothing, and a pick archives the attempt with work.
 
+## Bots
+
+A bot is a file in `.timber/bots/` of a repository that watches its tracker
+and takes issues with a label or in a status (Coding-M8s/timber-app#372).
+Timber owns the file format and every rule in it: which keys a file may
+hold, the ranges of `cap` and `every`, which issues match, what counts as
+claimed, and how a take claims and creates a worktree. The app repeats none
+of them. It uses Timber's bot and issue update records for apps ("Bots for
+app consumers" and "Issue updates for app consumers" in Timber's
+`docs/ide-contract.md`), read in `src/shared/bots.ts`, which is pure, and run
+from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
+`verifyBot`, `updateIssue`, `newBot`, `approveBot`, and `setBotEnabled`;
+the Bots tab and the runner that uses them come later (#374 to #376).
+
+- **Commands.** Each runs Timber once in the primary checkout, as an
+  executable plus an argument array, with standard input closed. Options
+  come first with their value joined by `=`, and every operand (a bot's
+  name, an issue key, a worktree, a template) follows `--`, so a value that
+  starts with `-` never reads as an option: for example `__app-bot take
+  --digest=<hex> --workflow-digest=<hex> -- <name> <key>`. Each waits longer
+  than Timber's own limit (`BOT_TIMEOUTS_MS`: list and new 30 seconds, check
+  and an update 45, take and verify 180), so Timber ends by itself and
+  prints its record instead of being stopped in the middle of a write. The
+  window waits longer still, and for a take without a limit, since a take
+  waits for the repository's turn.
+- **Readers.** Every record has `schemaVersion: 1`; another version is a
+  failure, and unknown fields are ignored. A reader checks the shape the
+  contract gives and that the outcome agrees with the other fields and with
+  how Timber exited, for example a take that says `taken` without a worktree,
+  or a verify that says `mismatch` with no paths, is unreadable, never acted
+  on. Settings are checked for types and words only, apart from a few
+  things the app relies on: `everyMs` and `cap` must be whole numbers above
+  zero, since they will drive a timer and count slots, a trigger has a label
+  or a status, and a valid entry's settings carry its own name.
+  Issue and pull request links must be http or https addresses. The
+  instructions are kept exactly as Timber gave them.
+- **Failure reasons.** A failed check, take, verify, or update has a
+  `reason`: Timber's own (`offline`, `sign-in-needed`, `not-configured`,
+  `not-found`, `forbidden`, `failed`), or the app's: `timber-not-ready`,
+  `unsupported`, `not-listed`, `refused` (an incomplete request),
+  `unreadable`, and `stopped`, when the app stopped Timber at its limit. A
+  stopped take may have left its claim, so its issue goes on the skip list;
+  a stopped update may have written part of it.
+- **A Timber without bots.** Released 0.2.0 has neither `__app-bot` nor
+  `__app-issue-update`. As for arenas, the answer is `unsupported` only when
+  Timber exited with 1, printed nothing, and its standard error says
+  Commander's `unknown command` or `unknown option` for one of them, or
+  Timber's `Unknown __app-bot action` (builds between had fewer actions).
+- **Approval.** A bot runs on a machine only once the person turned it on
+  there and approved the pair of digests Timber lists for it: `digest`, of
+  the file's exact bytes, and `workflowDigest`, of what `.timber.toml` adds
+  when it runs (the workflow's name, the agent it falls back to with its
+  command and arguments, and the repository's and the workflow's
+  `post_create` hooks). Both are opaque. A change to either is another
+  pair, so the bot needs approval again. They are kept in the settings file
+  as `botApprovals`, by primary checkout: one entry per bot with `on` and the
+  pair approved last, the most recently changed last and at most 200 per
+  repository, as for chop approvals. Turning a bot on keeps its approval,
+  and approving keeps whether it is on. `listBots` and `checkBot` say for
+  each bot whether it is `approved`, `needs-approval`, or `cannot-approve`
+  (invalid, or no workflow digest, for a workflow `.timber.toml` lacks), and
+  whether it is on.
+- **Taking an issue.** `takeBot` runs in the repository's turn, shared with
+  New worktree, rebase, and the others. Inside the turn, right before Timber
+  runs, it reads the saved entry: a bot that is off, or was never approved,
+  runs nothing (`not-approved`). Otherwise it passes the approved pair, and
+  Timber refuses (`stale-digest`) when the file or `.timber.toml` changed
+  since, so the app never re-reads the list first.
+- **Issue updates.** `updateIssue` is not tied to a bot, so it is not gated
+  by an approval: a bot's `pr` and `done` text must come only from a bot
+  listed as approved. `fillPlaceholders` fills that text as Timber does, in
+  one pass with Timber's pattern, an unset or unknown placeholder becoming
+  empty; Timber fills the `claimed` event itself during a take, with
+  `{machine}` as the host name. The engine does not give the window the
+  host name yet; the runner that sends `pr` and `done` (#376) needs it. The command
+  shown before an update runs (`issueUpdateCommand`) leaves out comment and
+  field values. Records, instructions, comments, and field values are never
+  logged.
+- **The mock engine.** `/work/timber` has a valid start bot, a notify bot,
+  and a file Timber refuses (`src/mainview/engine/mock-bots.ts`). Its
+  controls decide the list, the issues a check finds, how takes end and
+  whether their setup was skipped, verify and update answers, and log every
+  call. A take of an approved bot that is on adds the worktree to the
+  pretend disk, and later checks count that issue as claimed. A take for a
+  notify bot fails, as Timber's does.
+
 ## Opening a worktree in an editor
 
 The app has no code editor of its own, only the File tab's small text editor
