@@ -2123,18 +2123,37 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   rows nobody touched; with a changed row that cannot be saved, nothing is
   saved until the row is fixed or removed. Shortcuts: every app shortcut
   (`shortcuts`, by id, only a key that differs from the default, as
-  "Ctrl+Shift+L"; see `src/shared/shortcuts.ts`): the palette, the next
+  "Ctrl+Shift+L" or "Ctrl+T"; see `src/shared/shortcuts.ts`): the palette, the next
   session, the session chips, the files, the changes, and the two chop
   shortcuts, which `ShortcutsSection.tsx` leaves out while "Use chops" is
   off. It is the only section that saves `shortcuts`, so two drafts never
-  write over each other. A shortcut is Ctrl+Shift and a letter (either
-  Ctrl or Cmd counts, read by `event.key`), set by pressing it in its
-  field (`ShortcutField`); a key a terminal or the text editor keeps
-  (`RESERVED_SHORTCUTS`: copy and paste, redo, redo a selection, tied by a
-  test to the terminal's keys and CodeMirror's keymaps) or another
-  shortcut's as set is refused with the reason (`shortcutProblem`; a
-  chop shortcut keeps its key with chops off), and never reaches the
-  draft, so Save never holds a clash. Each place that matches or names a
+  write over each other. The module is the one place that describes a
+  chord, matches a press to it (`chordOf`, `matchesChord`, `isShortcut`,
+  `shortcutOf`), and checks it, so a new shortcut is one entry in its
+  tables and a listener. A chord is its saved text, "Ctrl+", "Shift+" or
+  not, and a letter or a digit (`readChord`; Settings saved before, all
+  Ctrl+Shift and a letter, read the same). A letter is read by
+  `event.key`, a digit by `event.code`, so Shift and other layouts still
+  match. With Shift, Ctrl or Cmd counts, as before; without Shift only the
+  platform's own modifier does, so on macOS Cmd+T as set leaves Ctrl+T to
+  a terminal program. The session chips' key follows the same rule, so with
+  Shift it now takes Ctrl or Cmd on macOS too, as the other shortcuts
+  always did. A keypad digit is not a digit key. Matching takes `mac` from the caller
+  (`src/mainview/platform.ts`), so the module stays pure. A key is set by
+  pressing it in its field (`ShortcutField`, `pressedShortcutProblem`); a
+  key a terminal, the text editor, text fields, or zoom keep
+  (`RESERVED_CHORDS`, each with what it does on Linux and Windows and on
+  macOS, tied by a test to the terminal's keys and CodeMirror's keymaps)
+  or another shortcut's as set is refused with the reason
+  (`shortcutProblem`; a chop shortcut keeps its key with chops off), and
+  never reaches the draft, so Save never holds a clash. The window hears
+  every key first, in the capture phase, and a listener that takes a key
+  prevents it, which CodeMirror then leaves alone, so a shortcut wins over
+  the editor's own key; the editor's Ctrl+I, Ctrl+M, and Ctrl+U are left to
+  a shortcut that takes them. Zoom (`ZoomKeys`) gives way to a key that is
+  a shortcut's as set, since on some layouts a digit chord types a zoom
+  key's character, and to a key pressed in a shortcut field, so the field
+  can say why a zoom key is refused. Each place that matches or names a
   key reads it from `preferences.shortcuts` when the key arrives or the
   view draws: the window's listeners, a drawn terminal's
   (`terminalLeavesToApp` and `sessionKey`), the title bar's tooltips, and
@@ -2491,7 +2510,12 @@ three chops and the API server has a damaged file.
 
 How large everything in the window is drawn, as the `zoom` preference
 (`src/shared/zoom.ts`): 1 is the size the window system gives, and it is the
-default.
+default. The zoom keys (`zoomKey`, `ZoomKeys` in `App.tsx`) give way to a
+key that is a shortcut's chord as set and can act (a chop shortcut does not
+while "Use chops" is off), since on some layouts a digit chord types a zoom
+key's character, as Ctrl and the 6 key types Ctrl+- on AZERTY, and to a key
+pressed in a field of Settings, Shortcuts, so the field can say why a zoom
+key cannot be a shortcut.
 
 - **Why.** The window is an X11 window (see
   [display server on Linux](#display-server-on-linux)). On Wayland, where a
@@ -4618,8 +4642,9 @@ edited and saved in a small editor.
   special characters shown, history, search, and the default, history,
   and search keys (`editorKeys`), without the keys the window keeps
   by default (Ctrl+Shift+P, K, J, and G, in any order of the modifiers;
-  the shortcuts set in Settings never take a key the editor binds, see
-  `RESERVED_SHORTCUTS` in `src/shared/shortcuts.ts`) and without
+  a shortcut set in Settings wins over the editor's key, as the window
+  prevents it first, and the editor's main keys are kept from shortcuts,
+  see `RESERVED_CHORDS` in `src/shared/shortcuts.ts`) and without
   going to a line, selecting the next match or every match, block
   comments, and deleting, moving, or copying lines; Ctrl+/ (`toggleComment`)
   stays. `bracketMatching` marks the matching bracket, and `closeBrackets`

@@ -8,87 +8,141 @@ import { isChangesPanelShortcut } from "../src/mainview/changes-panel-format";
 import { isPaletteShortcut } from "../src/mainview/palette";
 import { clipboardKey, sessionKey } from "../src/mainview/terminal-format";
 import { isWaitingShortcut } from "../src/mainview/waiting";
+import { zoomKey } from "../src/mainview/zoom-keys";
 import { applyPreferenceChange, defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
 import {
-	DEFAULT_SHORTCUTS, RESERVED_SHORTCUTS, SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, chordLetterOf, chordText, describeChord, isShortcut, matchesChord, pressedKeyProblem, readChord, readShortcuts,
-	salvageShortcuts, sameShortcuts, shortcutKeys, shortcutLetter, shortcutProblem, withShortcut, writeShortcuts,
+	DEFAULT_SHORTCUTS, RESERVED_CHORDS, SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, chordOf, describeChord, isShortcut, matchesChord, pressedKeyProblem, readChord, readShortcuts,
+	reservedReason, salvageShortcuts, sameShortcuts, shortcutChord, shortcutKeys, shortcutOf, shortcutProblem, withShortcut, writeShortcuts,
 } from "../src/shared/shortcuts";
 
-const key = (key: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>> = {}) =>
-	({ type: "keydown", key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });
+type Modifiers = Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>>;
+const key = (key: string, modifiers: Modifiers = {}, code?: string) =>
+	({ type: "keydown", key, code, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });
 const chord = (letter: string) => key(letter, { ctrlKey: true, shiftKey: true });
+const ctrl = (letter: string) => key(letter, { ctrlKey: true });
+const cmd = (letter: string) => key(letter, { metaKey: true });
+/** A digit key, by its physical key, typing `typed`: the digit, or its symbol with Shift or on AZERTY. */
+const digit = (number: number, typed: string, modifiers: Modifiers) => key(typed, modifiers, `Digit${number}`);
 
 describe("a changeable shortcut's chord", () => {
-	test("is Ctrl+Shift or Cmd+Shift and a letter, read by the character", () => {
-		expect(chordLetterOf(chord("t"))).toBe("T");
-		expect(chordLetterOf(key("T", { metaKey: true, shiftKey: true }))).toBe("T");
-		expect(matchesChord(chord("K"), "K")).toBe(true);
-		expect(matchesChord(chord("K"), "T")).toBe(false);
+	test("is Ctrl and a letter, with or without Shift, read by the character", () => {
+		expect(chordOf(chord("t"), false)).toBe("Ctrl+Shift+T");
+		expect(chordOf(ctrl("t"), false)).toBe("Ctrl+T");
+		expect(chordOf(ctrl("T"), false)).toBe("Ctrl+T");
+		expect(matchesChord(chord("K"), "Ctrl+Shift+K", false)).toBe(true);
+		expect(matchesChord(chord("K"), "Ctrl+K", false)).toBe(false);
+		expect(matchesChord(ctrl("k"), "Ctrl+Shift+K", false)).toBe(false);
 	});
 
-	test("is not a letter alone, Ctrl and a letter, an Alt chord, a digit, another key, or a key let go", () => {
-		expect(chordLetterOf(key("t", { shiftKey: true }))).toBeNull();
-		expect(chordLetterOf(key("t", { ctrlKey: true }))).toBeNull();
-		expect(chordLetterOf(key("T", { ctrlKey: true, shiftKey: true, altKey: true }))).toBeNull();
+	test("is Ctrl and a digit, read by the physical key, so Shift and AZERTY still match", () => {
+		expect(chordOf(digit(5, "5", { ctrlKey: true }), false)).toBe("Ctrl+5");
+		// With Shift on a US keyboard the 5 key types %.
+		expect(chordOf(digit(5, "%", { ctrlKey: true, shiftKey: true }), false)).toBe("Ctrl+Shift+5");
+		// On AZERTY the 1 key types & without Shift.
+		expect(chordOf(digit(1, "&", { ctrlKey: true }), false)).toBe("Ctrl+1");
+		// A digit on the keypad is not a digit key.
+		expect(chordOf(key("5", { ctrlKey: true }, "Numpad5"), false)).toBeNull();
+	});
+
+	test("with Shift takes Ctrl or Cmd on any platform, as before; without Shift only the platform's own", () => {
+		expect(chordOf(key("T", { metaKey: true, shiftKey: true }), false)).toBe("Ctrl+Shift+T");
+		expect(chordOf(key("T", { metaKey: true, shiftKey: true }), true)).toBe("Ctrl+Shift+T");
+		expect(chordOf(chord("T"), true)).toBe("Ctrl+Shift+T");
+		expect(chordOf(cmd("t"), true)).toBe("Ctrl+T");
+		expect(chordOf(digit(5, "5", { metaKey: true }), true)).toBe("Ctrl+5");
+		// On macOS, Ctrl and a letter is the terminal program's and the editor's Emacs keys'.
+		expect(chordOf(ctrl("t"), true)).toBeNull();
+		expect(chordOf(cmd("t"), false)).toBeNull();
+		expect(chordOf(key("t", { ctrlKey: true, metaKey: true }), false)).toBeNull();
+		expect(chordOf(key("t", { ctrlKey: true, metaKey: true }), true)).toBeNull();
+	});
+
+	test("is not a letter alone, an Alt chord, another key, or a key let go", () => {
+		expect(chordOf(key("t", { shiftKey: true }), false)).toBeNull();
+		expect(chordOf(key("t"), false)).toBeNull();
+		expect(chordOf(key("T", { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBeNull();
+		// AltGr reaches the page as Ctrl+Alt on Windows.
+		expect(chordOf(key("t", { ctrlKey: true, altKey: true }), false)).toBeNull();
 		// Option+Shift+T on macOS arrives as the character it types.
-		expect(chordLetterOf(key("ˇ", { altKey: true, shiftKey: true }))).toBeNull();
-		// With Shift, a digit arrives as its symbol.
-		expect(chordLetterOf(chord("!"))).toBeNull();
-		expect(chordLetterOf(chord("F5"))).toBeNull();
-		expect(chordLetterOf({ ...chord("T"), type: "keyup" })).toBeNull();
+		expect(chordOf(key("ˇ", { altKey: true, shiftKey: true }), true)).toBeNull();
+		expect(chordOf(chord("!"), false)).toBeNull();
+		expect(chordOf(chord("F5"), false)).toBeNull();
+		expect(chordOf(ctrl("/"), false)).toBeNull();
+		expect(chordOf({ ...chord("T"), type: "keyup" }, false)).toBeNull();
 	});
 
-	test("is saved as Ctrl+Shift and the letter, and named as this platform names it", () => {
-		expect(chordText("T")).toBe("Ctrl+Shift+T");
-		expect(describeChord("T", false)).toBe("Ctrl+Shift+T");
-		expect(describeChord("T", true)).toBe("Cmd+Shift+T");
-		expect(readChord("Ctrl+Shift+t")).toBe("T");
+	test("is saved as its text, read in any case, and named as this platform names it", () => {
+		expect(readChord("Ctrl+Shift+t")).toBe("Ctrl+Shift+T");
+		expect(readChord("ctrl+t")).toBe("Ctrl+T");
+		expect(readChord(" Ctrl+5 ")).toBe("Ctrl+5");
+		expect(readChord("Ctrl+Shift+1")).toBe("Ctrl+Shift+1");
 		expect(readChord("Alt+Shift+T")).toBeNull();
-		expect(readChord("Ctrl+Shift+1")).toBeNull();
+		expect(readChord("Ctrl+Alt+T")).toBeNull();
+		expect(readChord("Shift+T")).toBeNull();
+		expect(readChord("T")).toBeNull();
 		expect(readChord("Ctrl+Shift+TT")).toBeNull();
+		expect(readChord("Ctrl+/")).toBeNull();
 		expect(readChord(3)).toBeNull();
+		expect(describeChord("Ctrl+Shift+T", false)).toBe("Ctrl+Shift+T");
+		expect(describeChord("Ctrl+Shift+T", true)).toBe("Cmd+Shift+T");
+		expect(describeChord("Ctrl+5", true)).toBe("Cmd+5");
 	});
 
 	test("each defaults to the key it always had", () => {
-		expect(DEFAULT_SHORTCUTS).toEqual({ palette: "P", "next-waiting": "J", "session-chips": "S", "files-panel": "E", "changes-panel": "G", "chops-panel": "K", "run-chop": "T" });
+		expect(DEFAULT_SHORTCUTS).toEqual({
+			palette: "Ctrl+Shift+P", "next-waiting": "Ctrl+Shift+J", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "chops-panel": "Ctrl+Shift+K",
+			"run-chop": "Ctrl+Shift+T",
+		});
 		expect(SHORTCUT_IDS.every(id => SHORTCUT_LABELS[id] !== "" && SHORTCUT_WORDS[id] !== "")).toBe(true);
-		expect(shortcutLetter({}, "run-chop")).toBe("T");
-		expect(shortcutLetter({ "run-chop": "Ctrl+Shift+Y" }, "run-chop")).toBe("Y");
+		expect(shortcutChord({}, "run-chop")).toBe("Ctrl+Shift+T");
+		expect(shortcutChord({ "run-chop": "Ctrl+Shift+Y" }, "run-chop")).toBe("Ctrl+Shift+Y");
+		expect(shortcutChord({ "run-chop": "Ctrl+Y" }, "run-chop")).toBe("Ctrl+Y");
 		// Something that cannot be read is the default.
-		expect(shortcutLetter({ "run-chop": "nonsense" }, "run-chop")).toBe("T");
+		expect(shortcutChord({ "run-chop": "nonsense" }, "run-chop")).toBe("Ctrl+Shift+T");
 	});
 });
 
 describe("the keys a changeable shortcut cannot take", () => {
-	test("the table holds only the terminal's copy and paste and the editor's keys; the app's own are shortcuts", () => {
-		expect(Object.keys(RESERVED_SHORTCUTS).sort()).toEqual(["C", "U", "V", "Z"]);
+	test("the table holds the terminal's, the editor's, text fields', and zoom's keys", () => {
+		expect(Object.keys(RESERVED_CHORDS).sort()).toEqual([
+			"Ctrl+-", "Ctrl+/", "Ctrl+0", "Ctrl+=", "Ctrl+A", "Ctrl+C", "Ctrl+D", "Ctrl+F", "Ctrl+G", "Ctrl+S", "Ctrl+Shift+0", "Ctrl+Shift+C", "Ctrl+Shift+U", "Ctrl+Shift+V", "Ctrl+Shift+Z", "Ctrl+V",
+			"Ctrl+X", "Ctrl+Y", "Ctrl+Z", "Ctrl+\\", "Ctrl+Q", "Ctrl+W", "Ctrl+H", "Ctrl+M", "Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+5",
+		].sort());
+		// Ctrl+Shift and a letter keeps the four it kept before, so settings saved before read the same.
+		expect(Object.keys(RESERVED_CHORDS).filter(kept => /^Ctrl\+Shift\+[A-Z]$/.test(kept)).sort()).toEqual(["Ctrl+Shift+C", "Ctrl+Shift+U", "Ctrl+Shift+V", "Ctrl+Shift+Z"]);
 		expect(clipboardKey(chord("C"), false)).toBe("copy");
 		expect(clipboardKey(chord("V"), false)).toBe("paste");
-		// Every Ctrl+Shift letter the app takes by default is a shortcut's default, or the terminal's copy and paste.
+		expect(clipboardKey(cmd("v"), true)).toBe("paste");
+		// Every zoom key, as a chord where it is one, is kept.
+		for (const [typed, code, shift] of [["0", "Digit0", false], ["0", "Digit0", true]] as const) {
+			const press = key(typed, { ctrlKey: true, shiftKey: shift }, code);
+			expect(zoomKey(press, false)).toBe("reset");
+			expect(Object.keys(RESERVED_CHORDS)).toContain(chordOf(press, false)!);
+		}
 		const defaults = new Set(Object.values(DEFAULT_SHORTCUTS));
 		for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-			const taken = isPaletteShortcut(chord(letter)) || isWaitingShortcut(chord(letter)) || isFilesPanelShortcut(chord(letter)) || isChangesPanelShortcut(chord(letter))
+			const taken = isPaletteShortcut(chord(letter), false) || isWaitingShortcut(chord(letter), false) || isFilesPanelShortcut(chord(letter), false) || isChangesPanelShortcut(chord(letter), false)
 				|| sessionKey(chord(letter), false) !== null;
-			if (taken) expect(defaults.has(letter)).toBe(true);
-			if (clipboardKey(chord(letter), false) !== null) expect(Object.keys(RESERVED_SHORTCUTS)).toContain(letter);
+			if (taken) expect(defaults.has(`Ctrl+Shift+${letter}`)).toBe(true);
+			if (clipboardKey(chord(letter), false) !== null) expect(Object.keys(RESERVED_CHORDS)).toContain(`Ctrl+Shift+${letter}`);
 		}
 		// No default takes a kept key, and no two share one.
 		expect(defaults.size).toBe(SHORTCUT_IDS.length);
 		for (const id of SHORTCUT_IDS) expect(shortcutProblem(id, DEFAULT_SHORTCUTS[id], {})).toBeNull();
 	});
 
-	test("every Shift and Mod letter the text editor binds is in the table", () => {
+	test("every Mod letter or digit the text editor binds is kept, but the few left to shortcuts", () => {
 		const bound = new Set<string>();
-		// On macOS the chord is Cmd+Shift, so the editor's Emacs-style Ctrl keys there are not its.
+		// On macOS the chord is Cmd, so the editor's Emacs-style Ctrl keys there are not its.
 		const note = (spec: string | undefined, shifted: boolean, mac: boolean) => {
 			if (spec === undefined) return;
 			const parts = spec.split("-");
-			const letter = parts.at(-1)!;
+			const last = parts.at(-1)!;
 			const shift = shifted || parts.includes("Shift");
 			const mod = parts.includes("Mod") || parts.includes(mac ? "Cmd" : "Ctrl");
-			if (shift && mod && !parts.includes("Alt") && /^[a-z]$/i.test(letter)) bound.add(letter.toUpperCase());
+			if (mod && !parts.includes("Alt") && /^[a-z0-9]$/i.test(last)) bound.add(`Ctrl+${shift ? "Shift+" : ""}${last.toUpperCase()}`);
 		};
-		const bindings: readonly KeyBinding[] = [...editorKeys(defaultKeymap), ...editorKeys(historyKeymap), ...editorKeys(searchKeymap)];
+		const bindings: readonly KeyBinding[] = [...editorKeys(defaultKeymap), ...editorKeys(historyKeymap), ...editorKeys(searchKeymap), { key: "Mod-s" }];
 		for (const binding of bindings) {
 			for (const spec of [binding.key, binding.mac, binding.linux, binding.win]) {
 				const mac = spec === binding.mac;
@@ -96,100 +150,167 @@ describe("the keys a changeable shortcut cannot take", () => {
 				if (binding.shift) note(spec, true, mac);
 			}
 		}
-		// The window's own keys, as they are by default, are taken out of the editor's (`WINDOW_KEYS`).
-		for (const letter of bound) expect(Object.keys(RESERVED_SHORTCUTS)).toContain(letter);
-		expect([...bound].sort()).toEqual(["U", "Z"]);
+		// A shortcut set to one of these wins over the editor: undo a selection and select the syntax around.
+		const leftToShortcuts = ["Ctrl+I", "Ctrl+U"];
+		for (const taken of bound) if (!leftToShortcuts.includes(taken)) expect(Object.keys(RESERVED_CHORDS)).toContain(taken);
+		expect([...bound].filter(taken => leftToShortcuts.includes(taken)).sort()).toEqual(leftToShortcuts);
 	});
 
-	test("a key a terminal or the editor keeps is refused with what it does", () => {
-		expect(shortcutProblem("palette", "C", {})).toBe("Ctrl+Shift+C copies in a terminal on Linux and Windows, so it cannot be the key that opens the command palette.");
-		expect(shortcutProblem("chops-panel", "V", {})).toBe("Ctrl+Shift+V pastes in a terminal on Linux and Windows, so it cannot be the key that shows or hides the chops panel.");
-		expect(shortcutProblem("run-chop", "Z", {}, { mac: true })).toBe("Cmd+Shift+Z redoes in the text editor, so it cannot be the key that searches and runs a chop.");
-		for (const letter of Object.keys(RESERVED_SHORTCUTS)) {
-			for (const id of SHORTCUT_IDS) expect(shortcutProblem(id, letter, {})).not.toBeNull();
+	test("a key a terminal, the editor, text fields, or zoom keep is refused with what it does", () => {
+		expect(shortcutProblem("palette", "Ctrl+C", {})).toBe("Ctrl+C stops the program in a terminal, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+D", {})).toBe("Ctrl+D ends the input of the program in a terminal, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+Z", {})).toBe("Ctrl+Z suspends the program in a terminal and undoes in the text editor, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+C", {})).toBe("Ctrl+Shift+C copies in a terminal, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("chops-panel", "Ctrl+Shift+V", {})).toBe("Ctrl+Shift+V pastes in a terminal, so it cannot be the key that shows or hides the chops panel.");
+		expect(shortcutProblem("run-chop", "Ctrl+S", {})).toBe("Ctrl+S saves in the text editor, so it cannot be the key that searches and runs a chop.");
+		expect(shortcutProblem("run-chop", "Ctrl+F", {})).toBe("Ctrl+F finds in the text editor, so it cannot be the key that searches and runs a chop.");
+		expect(shortcutProblem("run-chop", "Ctrl+Y", {})).toBe("Ctrl+Y redoes in the text editor, so it cannot be the key that searches and runs a chop.");
+		expect(shortcutProblem("run-chop", "Ctrl+Shift+Z", {})).toBe("Ctrl+Shift+Z redoes in the text editor, so it cannot be the key that searches and runs a chop.");
+		expect(shortcutProblem("run-chop", "Ctrl+0", {})).toBe("Ctrl+0 zooms back to 100%, so it cannot be the key that searches and runs a chop.");
+		for (const kept of Object.keys(RESERVED_CHORDS)) {
+			for (const id of SHORTCUT_IDS) {
+				expect(shortcutProblem(id, kept, {})).not.toBeNull();
+				expect(shortcutProblem(id, kept, {}, { mac: true })).not.toBeNull();
+			}
 		}
 	});
 
+	test("on macOS a refusal says what Cmd and the key does there, or what it does on the others", () => {
+		expect(shortcutProblem("palette", "Ctrl+C", {}, { mac: true })).toBe("Cmd+C copies in a terminal, the text editor, and text fields, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+Z", {}, { mac: true })).toBe("Cmd+Shift+Z redoes in the text editor, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+D", {}, { mac: true })).toBe("Cmd+D is Ctrl+D on Linux and Windows, where it ends the input of the program in a terminal, so it cannot be the key that opens the command palette.");
+		expect(reservedReason("Ctrl+V", true)).toBe("Cmd+V pastes in a terminal, the text editor, and text fields");
+		expect(reservedReason("Ctrl+T", true)).toBeNull();
+		expect(shortcutProblem("palette", "Ctrl+Q", {}, { mac: true })).toBe("Cmd+Q quits the app, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+4", {})).toBe("Ctrl+Shift+4 takes a screenshot on macOS, so it cannot be the key that opens the command palette.");
+	});
+
 	test("another shortcut's key, as set, is refused with what it does", () => {
-		expect(shortcutProblem("run-chop", "P", {})).toBe("Ctrl+Shift+P already opens the command palette. Change that one first.");
-		expect(shortcutProblem("palette", "K", {})).toBe("Ctrl+Shift+K already shows or hides the chops panel. Change that one first.");
-		expect(shortcutProblem("files-panel", "S", {})).toBe("Ctrl+Shift+S already goes to the session chips. Change that one first.");
-		expect(shortcutProblem("chops-panel", "Y", { "run-chop": "Ctrl+Shift+Y" })).toBe("Ctrl+Shift+Y already searches and runs a chop. Change that one first.");
+		expect(shortcutProblem("run-chop", "Ctrl+Shift+P", {})).toBe("Ctrl+Shift+P already opens the command palette. Change that one first.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+K", {})).toBe("Ctrl+Shift+K already shows or hides the chops panel. Change that one first.");
+		expect(shortcutProblem("files-panel", "Ctrl+Shift+S", {})).toBe("Ctrl+Shift+S already goes to the session chips. Change that one first.");
+		expect(shortcutProblem("chops-panel", "Ctrl+T", { "run-chop": "Ctrl+T" })).toBe("Ctrl+T already searches and runs a chop. Change that one first.");
+		expect(shortcutProblem("chops-panel", "Ctrl+5", { "run-chop": "Ctrl+5" }, { mac: true })).toBe("Cmd+5 already searches and runs a chop. Change that one first.");
+		// Ctrl+T and Ctrl+Shift+T are two keys.
+		expect(shortcutProblem("palette", "Ctrl+T", {})).toBeNull();
 		// A default set aside is free for another.
-		expect(shortcutProblem("files-panel", "P", { palette: "Ctrl+Shift+O" })).toBeNull();
+		expect(shortcutProblem("files-panel", "Ctrl+Shift+P", { palette: "Ctrl+Shift+O" })).toBeNull();
 		// A shortcut keeps its own key.
-		expect(shortcutProblem("run-chop", "T", {})).toBeNull();
-		expect(shortcutProblem("run-chop", "R", {})).toBeNull();
+		expect(shortcutProblem("run-chop", "Ctrl+Shift+T", {})).toBeNull();
+		expect(shortcutProblem("run-chop", "Ctrl+N", {})).toBeNull();
 	});
 
 	test("a chop shortcut keeps its key with chops off, and the refusal says how to reach it", () => {
-		expect(shortcutProblem("palette", "K", {}, { useChops: false })).toBe("Ctrl+Shift+K shows or hides the chops panel while Use chops is on. To use it here, turn on Use chops in Settings, Chops, and change that one first.");
-		expect(shortcutProblem("palette", "J", {}, { useChops: false })).toBe("Ctrl+Shift+J already shows the next session that needs you or is done. Change that one first.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+K", {}, { useChops: false })).toBe("Ctrl+Shift+K shows or hides the chops panel while Use chops is on. To use it here, turn on Use chops in Settings, Chops, and change that one first.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+J", {}, { useChops: false })).toBe("Ctrl+Shift+J already shows the next session that needs you or is done. Change that one first.");
 	});
 
-	test("a pressed key that is not a chord says what to press, and Ctrl and a letter says a terminal has it", () => {
+	test("a pressed key that is not a chord says what to press, or what a kept key does", () => {
 		expect(pressedKeyProblem(chord("K"), false)).toBeNull();
-		expect(pressedKeyProblem(key("c", { ctrlKey: true }), false)).toBe("Ctrl+C belongs to the program in a terminal, as Ctrl+C stops it, so a shortcut is Ctrl+Shift and a letter, such as Ctrl+Shift+T.");
-		expect(pressedKeyProblem(key("c", { metaKey: true }), true)).toBe("Cmd+C is kept for the system and the text editor, so a shortcut is Cmd+Shift and a letter, such as Cmd+Shift+T.");
-		expect(pressedKeyProblem(key("F5"), false)).toBe("Press Ctrl+Shift and a letter, such as Ctrl+Shift+T.");
-		expect(pressedKeyProblem(chord("!"), true)).toBe("Press Cmd+Shift and a letter, such as Cmd+Shift+T.");
+		expect(pressedKeyProblem(ctrl("c"), false)).toBeNull();
+		expect(pressedKeyProblem(ctrl("\\"), false)).toBe("Ctrl+\\ quits the program in a terminal, so it cannot be a shortcut.");
+		expect(pressedKeyProblem(ctrl("/"), false)).toBe("Ctrl+/ comments or uncomments a line in the text editor, so it cannot be a shortcut.");
+		expect(pressedKeyProblem(ctrl("="), false)).toBe("Ctrl+= zooms in, so it cannot be a shortcut.");
+		expect(pressedKeyProblem(ctrl("-"), false)).toBe("Ctrl+- zooms out, so it cannot be a shortcut.");
+		expect(pressedKeyProblem(cmd("-"), true)).toBe("Cmd+- zooms out, so it cannot be a shortcut.");
+		expect(pressedKeyProblem(key("F5"), false)).toBe("Press Ctrl and a letter or digit, with or without Shift, such as Ctrl+T or Ctrl+Shift+T.");
+		expect(pressedKeyProblem(key("t", { ctrlKey: true, altKey: true }), false)).toBe("Press Ctrl and a letter or digit, with or without Shift, such as Ctrl+T or Ctrl+Shift+T.");
+		expect(pressedKeyProblem(ctrl("t"), true)).toBe("Press Cmd and a letter or digit, with or without Shift, such as Cmd+T or Cmd+Shift+T.");
 	});
 
 	test("each shortcut's key as set is named and matched", () => {
-		const set = { palette: "Ctrl+Shift+O", "session-chips": "Ctrl+Shift+A" };
-		expect(shortcutKeys(set, "palette", false)).toBe("Ctrl+Shift+O");
-		expect(shortcutKeys(set, "palette", true)).toBe("Cmd+Shift+O");
-		expect(shortcutKeys(set, "files-panel", false)).toBe("Ctrl+Shift+E");
-		expect(isShortcut(chord("o"), set, "palette")).toBe(true);
-		expect(isShortcut(chord("p"), set, "palette")).toBe(false);
-		expect(isPaletteShortcut(chord("O"), "O")).toBe(true);
-		expect(isWaitingShortcut(chord("X"), "X")).toBe(true);
-		expect(isFilesPanelShortcut(chord("E"), "X")).toBe(false);
-		expect(isChangesPanelShortcut(chord("X"), "X")).toBe(true);
-		expect(sessionKey(chord("A"), false, "A")).toBe("chips");
-		expect(sessionKey(chord("S"), false, "A")).toBeNull();
-		expect(sessionKey(key("a", { metaKey: true, shiftKey: true }), true, "A")).toBe("chips");
+		const set = { palette: "Ctrl+O", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+3" };
+		expect(shortcutKeys(set, "palette", false)).toBe("Ctrl+O");
+		expect(shortcutKeys(set, "palette", true)).toBe("Cmd+O");
+		expect(shortcutKeys(set, "changes-panel", false)).toBe("Ctrl+Shift+G");
+		expect(isShortcut(ctrl("o"), set, "palette", false)).toBe(true);
+		expect(isShortcut(cmd("o"), set, "palette", true)).toBe(true);
+		expect(isShortcut(ctrl("o"), set, "palette", true)).toBe(false);
+		expect(isShortcut(chord("o"), set, "palette", false)).toBe(false);
+		expect(isShortcut(chord("p"), set, "palette", false)).toBe(false);
+		expect(isShortcut(digit(3, "#", { ctrlKey: true }), set, "files-panel", false)).toBe(true);
+		expect(shortcutOf(ctrl("o"), set, false)).toBe("palette");
+		expect(shortcutOf(digit(3, "3", { ctrlKey: true }), set, false)).toBe("files-panel");
+		expect(shortcutOf(chord("G"), set, false)).toBe("changes-panel");
+		expect(shortcutOf(ctrl("q"), set, false)).toBeNull();
+		expect(isPaletteShortcut(ctrl("O"), false, "Ctrl+O")).toBe(true);
+		expect(isWaitingShortcut(chord("X"), false, "Ctrl+Shift+X")).toBe(true);
+		expect(isFilesPanelShortcut(chord("E"), false, "Ctrl+Shift+X")).toBe(false);
+		expect(isChangesPanelShortcut(ctrl("X"), false, "Ctrl+X")).toBe(true);
+		expect(sessionKey(chord("A"), false, "Ctrl+Shift+A")).toBe("chips");
+		expect(sessionKey(chord("S"), false, "Ctrl+Shift+A")).toBeNull();
+		expect(sessionKey(key("a", { metaKey: true, shiftKey: true }), true, "Ctrl+Shift+A")).toBe("chips");
+		// A chips key without Shift works on macOS too, where the other session keys need Shift.
+		expect(sessionKey(ctrl("b"), false, "Ctrl+B")).toBe("chips");
+		expect(sessionKey(cmd("b"), true, "Ctrl+B")).toBe("chips");
+		expect(sessionKey(ctrl("b"), true, "Ctrl+B")).toBeNull();
 		// The session keys that are not letters stay as they are.
-		expect(sessionKey(key("PageDown", { ctrlKey: true }), false, "A")).toBe("next");
+		expect(sessionKey(key("PageDown", { ctrlKey: true }), false, "Ctrl+B")).toBe("next");
+		expect(sessionKey(key("]", { metaKey: true, shiftKey: true }), true, "Ctrl+B")).toBe("next");
 	});
 });
 
 describe("the shortcuts as a preference", () => {
 	test("only a key that differs from the default is saved", () => {
-		expect(withShortcut({}, "run-chop", "R")).toEqual({ "run-chop": "Ctrl+Shift+R" });
-		expect(withShortcut({ "run-chop": "Ctrl+Shift+R" }, "run-chop", "T")).toEqual({});
-		expect(writeShortcuts({ "chops-panel": "Ctrl+Shift+L" })).toEqual({ "chops-panel": "Ctrl+Shift+L" });
+		expect(withShortcut({}, "run-chop", "Ctrl+Shift+R")).toEqual({ "run-chop": "Ctrl+Shift+R" });
+		expect(withShortcut({}, "run-chop", "Ctrl+T")).toEqual({ "run-chop": "Ctrl+T" });
+		expect(withShortcut({ "run-chop": "Ctrl+Shift+R" }, "run-chop", "Ctrl+Shift+T")).toEqual({});
+		expect(writeShortcuts({ "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+7" })).toEqual({ "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+7" });
 		expect(sameShortcuts({}, { "run-chop": "Ctrl+Shift+T" })).toBe(true);
 		expect(sameShortcuts({}, { "run-chop": "Ctrl+Shift+R" })).toBe(false);
+		expect(sameShortcuts({ "run-chop": "Ctrl+T" }, { "run-chop": "Ctrl+Shift+T" })).toBe(false);
 	});
 
 	test("are read when each is a chord, none takes a kept key, and no two share one", () => {
 		expect(readShortcuts({})).toEqual({});
 		expect(readShortcuts({ "run-chop": "Ctrl+Shift+R", other: "Ctrl+Shift+Q" })).toEqual({ "run-chop": "Ctrl+Shift+R" });
+		expect(readShortcuts({ "run-chop": "Ctrl+T", palette: "ctrl+5", "files-panel": "Ctrl+Shift+7" })).toEqual({ "run-chop": "Ctrl+T", palette: "Ctrl+5", "files-panel": "Ctrl+Shift+7" });
 		// Every shortcut, moved round so each takes the last one's default.
 		const moved = { palette: "Ctrl+Shift+T", "next-waiting": "Ctrl+Shift+P", "session-chips": "Ctrl+Shift+J", "files-panel": "Ctrl+Shift+S", "changes-panel": "Ctrl+Shift+E", "chops-panel": "Ctrl+Shift+G", "run-chop": "Ctrl+Shift+K" };
 		expect(readShortcuts(moved)).toEqual(moved);
 		expect(readShortcuts({ palette: "Ctrl+Shift+J" })).toBeUndefined();
 		expect(readShortcuts({ "files-panel": "Ctrl+Shift+C" })).toBeUndefined();
+		expect(readShortcuts({ "files-panel": "Ctrl+C" })).toBeUndefined();
+		expect(readShortcuts({ "files-panel": "Ctrl+0" })).toBeUndefined();
+		expect(readShortcuts({ "files-panel": "Ctrl+T", palette: "Ctrl+T" })).toBeUndefined();
 		// Swapped keys are read whole.
 		expect(readShortcuts({ "run-chop": "Ctrl+Shift+K", "chops-panel": "Ctrl+Shift+T" })).toEqual({ "run-chop": "Ctrl+Shift+K", "chops-panel": "Ctrl+Shift+T" });
 		expect(readShortcuts({ "run-chop": "Ctrl+Shift+P" })).toBeUndefined();
 		expect(readShortcuts({ "run-chop": "Ctrl+Shift+K" })).toBeUndefined();
 		expect(readShortcuts({ "run-chop": "Alt+Shift+T" })).toBeUndefined();
+		expect(readShortcuts({ "run-chop": "Ctrl+Alt+T" })).toBeUndefined();
 		expect(readShortcuts(["Ctrl+Shift+T"])).toBeUndefined();
 	});
 
-	test("a save that clashes is refused, so the main process refuses it too", () => {
-		const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), { shortcuts: { "palette": "Ctrl+Shift+V" } });
-		expect(unreadable).toEqual(["shortcuts"]);
-		expect(preferences.shortcuts).toEqual({});
+	test("every key that could be saved before reads the same", () => {
+		// Before, a shortcut was Ctrl+Shift and a letter other than C, V, Z, and U.
+		const before = [..."ABDEFGHIJKLMNOPQRSTWXY"];
+		for (const letter of before) {
+			const saved = { "run-chop": `Ctrl+Shift+${letter}` };
+			const other = SHORTCUT_IDS.find(id => id !== "run-chop" && DEFAULT_SHORTCUTS[id] === saved["run-chop"]);
+			if (other !== undefined) continue;
+			expect(readShortcuts(saved)).toEqual(letter === "T" ? {} : saved);
+			expect(readPreferences({ shortcuts: saved }).shortcuts).toEqual(letter === "T" ? {} : saved);
+		}
+	});
+
+	test("a save that clashes or takes a kept key is refused, so the main process and the mock engine refuse it too", () => {
+		for (const refused of [{ palette: "Ctrl+Shift+V" }, { palette: "Ctrl+C" }, { palette: "Ctrl+Alt+T" }, { palette: "Ctrl+T", "run-chop": "Ctrl+T" }]) {
+			const { preferences, unreadable } = applyPreferenceChange(defaultPreferences(), { shortcuts: refused });
+			expect(unreadable).toEqual(["shortcuts"]);
+			expect(preferences.shortcuts).toEqual({});
+		}
 		expect(applyPreferenceChange(defaultPreferences(), { shortcuts: { "run-chop": "Ctrl+Shift+R" } }).preferences.shortcuts).toEqual({ "run-chop": "Ctrl+Shift+R" });
+		expect(applyPreferenceChange(defaultPreferences(), { shortcuts: { "run-chop": "Ctrl+T", palette: "Ctrl+5" } }).preferences.shortcuts).toEqual({ "run-chop": "Ctrl+T", palette: "Ctrl+5" });
 	});
 
 	test("a settings file edited by hand keeps each key it can, and the rest take their defaults", () => {
 		expect(salvageShortcuts({ "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+L" })).toEqual({ "chops-panel": "Ctrl+Shift+L" });
+		expect(salvageShortcuts({ "chops-panel": "Ctrl+L", "run-chop": "Ctrl+A" })).toEqual({ "chops-panel": "Ctrl+L" });
 		expect(readPreferences({ shortcuts: { "chops-panel": "Ctrl+Shift+P", "run-chop": "Ctrl+Shift+R" } }).shortcuts).toEqual({ "run-chop": "Ctrl+Shift+R" });
 		expect(readPreferences({ shortcuts: "Ctrl+Shift+T" }).shortcuts).toEqual({});
 		expect(readPreferences(writePreferences({ ...defaultPreferences(), shortcuts: { "run-chop": "Ctrl+Shift+Y" } })).shortcuts).toEqual({ "run-chop": "Ctrl+Shift+Y" });
+		expect(readPreferences(writePreferences({ ...defaultPreferences(), shortcuts: { "run-chop": "Ctrl+Y" } })).shortcuts).toEqual({});
+		expect(readPreferences(writePreferences({ ...defaultPreferences(), shortcuts: { "run-chop": "Ctrl+N" } })).shortcuts).toEqual({ "run-chop": "Ctrl+N" });
 	});
 });

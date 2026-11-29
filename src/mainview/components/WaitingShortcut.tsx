@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { useStore } from "../store/react";
 import { isWaitingShortcut } from "../waiting";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, shortcutLetter } from "../../shared/shortcuts";
+import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, shortcutChord } from "../../shared/shortcuts";
+import { isMac } from "../platform";
 
-type WaitingKey = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey" | "repeat" | "preventDefault">;
+type WaitingKey = ChordKeys & Pick<KeyboardEvent, "repeat" | "preventDefault">;
 
 /**
  * What the window does with a key: the chord is always the app's, so it
@@ -11,8 +12,8 @@ type WaitingKey = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | 
  * one session, not one per repeat. Answers whether it was the chord, the
  * one set in Settings, Shortcuts.
  */
-export function handleWaitingKey(event: WaitingKey, jump: () => boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["next-waiting"]): boolean {
-	if (!isWaitingShortcut(event, letter)) return false;
+export function handleWaitingKey(event: WaitingKey, jump: () => boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["next-waiting"]): boolean {
+	if (!isWaitingShortcut(event, mac, chord)) return false;
 	event.preventDefault();
 	if (!event.repeat) jump();
 	return true;
@@ -27,7 +28,7 @@ export function handleWaitingKey(event: WaitingKey, jump: () => boolean, letter:
 export function WaitingShortcut() {
 	const store = useStore();
 	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => void handleWaitingKey(event, () => store.jumpToWaiting(), shortcutLetter(store.getState().preferences.shortcuts, "next-waiting"));
+		const onKeyDown = (event: KeyboardEvent) => void handleWaitingKey(event, () => store.jumpToWaiting(), isMac(), shortcutChord(store.getState().preferences.shortcuts, "next-waiting"));
 		window.addEventListener("keydown", onKeyDown, true);
 		return () => window.removeEventListener("keydown", onKeyDown, true);
 	}, [store]);

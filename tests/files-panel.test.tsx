@@ -69,9 +69,9 @@ describe("the side panel's views", () => {
 	test("the Files shortcut is taken only while the files can be shown", async () => {
 		const { store } = await startedStore();
 		const chord = { type: "keydown", key: "E", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false };
-		expect(takesFilesPanelKey(chord, store.getState())).toBe(true);
+		expect(takesFilesPanelKey(chord, store.getState(), false)).toBe(true);
 		store.openPalette();
-		expect(takesFilesPanelKey(chord, store.getState())).toBe(false);
+		expect(takesFilesPanelKey(chord, store.getState(), false)).toBe(false);
 	});
 
 	test("drawn, the files view has the switch, the ignored toggle, and the tree of the selected worktree", async () => {

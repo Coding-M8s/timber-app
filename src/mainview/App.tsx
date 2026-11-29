@@ -21,13 +21,15 @@ import { ChopsKeeper } from "./components/settings/ChopsSection";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
-import { isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import { chopsEnabled, isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
 import type { AppStore } from "./store/store";
 import { followFocusReturn } from "./focus-return";
 import { wantTerminalFocus } from "./terminal-focus";
 import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
 import { zoomKey } from "./zoom-keys";
+import { isMac } from "./platform";
+import { CHOP_SHORTCUT_IDS, shortcutOf } from "../shared/shortcuts";
 
 function Body() {
 	const store = useStore();
@@ -135,15 +137,24 @@ function FocusReturn() {
 /**
  * The zoom keys, anywhere in the window. The window hears them first, before
  * a terminal or a field, so they always zoom and never reach the program in
- * a terminal. See docs/architecture.md, "Interface zoom".
+ * a terminal. A key that is a shortcut's chord as set is the shortcut's, not
+ * zoom's: on some keyboards a digit chord types a zoom key's character, as
+ * Ctrl and the 6 key types Ctrl+- on AZERTY. A key pressed in a field of
+ * Settings, Shortcuts is that field's, so it says why a zoom key cannot be
+ * a shortcut. See docs/architecture.md, "Interface zoom".
  */
 function ZoomKeys() {
 	const store = useStore();
 	useEffect(() => {
-		const mac = /Mac/.test(navigator.platform);
+		const mac = isMac();
 		const onKey = (event: KeyboardEvent) => {
 			const step = zoomKey(event, mac);
 			if (step === null) return;
+			const state = store.getState();
+			const shortcut = shortcutOf(event, state.preferences.shortcuts, mac);
+			// A chop shortcut takes no key while chops are off, so the key zooms.
+			if (shortcut !== null && (chopsEnabled(state) || !CHOP_SHORTCUT_IDS.includes(shortcut))) return;
+			if (event.target instanceof Element && event.target.closest(".shortcut-field") !== null) return;
 			event.preventDefault();
 			event.stopPropagation();
 			void store.changeZoom(step);

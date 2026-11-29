@@ -1,6 +1,6 @@
 import { alertStatus, shownStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, describeChord, matchesChord } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord } from "../shared/shortcuts";
 
 /**
  * The sessions that need the person, across every repository, then the ones
@@ -111,18 +111,16 @@ export const WAITING_SHORTCUT = "Ctrl+Shift+J";
 export const WAITING_SHORTCUT_MAC = "Cmd+Shift+J";
 
 /** The key as set, for this platform. */
-export function waitingShortcut(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["next-waiting"]): string {
-	return describeChord(letter, mac);
+export function waitingShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["next-waiting"]): string {
+	return describeChord(chord, mac);
 }
 
 /** The title bar item's tooltip, which names the key as set, for this platform. */
-export function waitingHint(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["next-waiting"]): string {
-	return `${WAITING_LABEL} (${waitingShortcut(mac, letter)})`;
+export function waitingHint(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["next-waiting"]): string {
+	return `${WAITING_LABEL} (${waitingShortcut(mac, chord)})`;
 }
 
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
-
-/** Ctrl+Shift and the letter set, Ctrl+Shift+J until another is, or Cmd+Shift on macOS. Either modifier counts, as for the palette's shortcut. */
-export function isWaitingShortcut(event: Keys, letter: ShortcutLetter = DEFAULT_SHORTCUTS["next-waiting"]): boolean {
-	return matchesChord(event, letter);
+/** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+J until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
+export function isWaitingShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["next-waiting"]): boolean {
+	return matchesChord(event, chord, mac);
 }

@@ -1,11 +1,9 @@
-import { isShortcut } from "../shared/shortcuts";
+import { type ChordKeys, isShortcut } from "../shared/shortcuts";
 import { takesChangesPanelKey } from "./changes-panel-format";
 import { takesChopsPanelKey } from "./chops-panel-format";
 import { takesFilesPanelKey } from "./files-panel-format";
 import { takesRunChopKey } from "./run-chop-format";
 import type { AppState } from "./store/state";
-
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
 
 /**
  * Whether a focused terminal leaves this key to the app's window instead of
@@ -17,12 +15,12 @@ type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaK
  * the keys that move between sessions are `sessionKey`'s, which the
  * terminal handles itself.
  */
-export function terminalLeavesToApp(event: Keys, state: AppState): boolean {
+export function terminalLeavesToApp(event: ChordKeys, state: AppState, mac: boolean): boolean {
 	const keys = state.preferences.shortcuts;
-	return isShortcut(event, keys, "palette")
-		|| isShortcut(event, keys, "next-waiting")
-		|| takesChopsPanelKey(event, state)
-		|| takesRunChopKey(event, state)
-		|| takesFilesPanelKey(event, state)
-		|| takesChangesPanelKey(event, state);
+	return isShortcut(event, keys, "palette", mac)
+		|| isShortcut(event, keys, "next-waiting", mac)
+		|| takesChopsPanelKey(event, state, mac)
+		|| takesRunChopKey(event, state, mac)
+		|| takesFilesPanelKey(event, state, mac)
+		|| takesChangesPanelKey(event, state, mac);
 }

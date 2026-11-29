@@ -6092,3 +6092,52 @@ sessions, and end those sessions (issue 289), on 2026-11-29, Linux x64
 - `bun run typecheck`: no errors.
 - Not run: the app itself on any platform, and Windows, where a shell whose
   folder is the worktree may make the removal fail as it can for Done.
+
+Run for shortcuts of Ctrl and a letter or digit, not only Ctrl+Shift and a
+letter (issue 445), on 2026-11-29, Linux x64 (kernel 7.2.15) with Bun 1.4.5
+and headless Chrome:
+
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+- `bun run test tests/shortcuts.test.ts tests/shortcuts-section.test.tsx
+  tests/shortcut-keys-browser.test.ts tests/preferences.test.ts` and the
+  other tests whose helpers changed signature (`tests/changes-panel.test.tsx`,
+  `tests/chops-panel.test.tsx`, `tests/files-panel.test.tsx`,
+  `tests/file-tree.test.ts`, `tests/palette.test.ts`,
+  `tests/review-helpers.test.tsx`, `tests/run-chop.test.tsx`,
+  `tests/sessions.test.tsx`, `tests/waiting.test.tsx`,
+  `tests/text-editor.test.tsx`, `tests/terminal-parse.test.ts`,
+  `tests/shell.test.ts`, `tests/open-in-editor.test.tsx`, `tests/zoom.test.ts`)
+  and the browser tests that press shortcuts (`tests/run-chop-browser.test.ts`,
+  `tests/text-editor-browser.test.ts`, `tests/chops-panel-browser.test.ts`,
+  `tests/focus-return-browser.test.ts`, `tests/review-panel-browser.test.ts`,
+  `tests/settings-buttons-browser.test.ts`,
+  `tests/menu-tooltips-browser.test.ts`): 508 pass, 0 failed, across 25
+  files.
+- They cover: the chord grammar (letters by the character, digits by the
+  physical key with and without Shift and on AZERTY, the platform's own
+  modifier without Shift, Ctrl or Cmd with Shift, Alt and the keypad left
+  out), every kept key refused with its reason on Linux and Windows and on
+  macOS (the keys macOS takes first, Cmd+Q, W, H, M, and Cmd+Shift+3, 4, 5,
+  included), a press of Ctrl+/, Ctrl+\, Ctrl+=, and Ctrl+- saying what it does,
+  a zoom key on AZERTY, a clash, every Ctrl+Shift and a letter that could
+  be saved before reading the same, the main process saving Ctrl+T, Ctrl+5,
+  and Ctrl+Shift+2 across a restart and refusing kept ones without touching
+  the file, the mock engine the same with tooltips and the palette naming
+  the keys, and a focused terminal leaving each key as set to the app and
+  sending it to the program once set aside, on both platforms.
+- In headless Chrome (`tests/shortcut-keys-browser.test.ts`), with keys sent
+  through the debugging protocol: Ctrl+I, Ctrl+5, and Ctrl+Shift+7 set by
+  pressing them in Settings, Shortcuts; Ctrl+C, Ctrl+S, Ctrl+/, Ctrl+0,
+  Ctrl+= (with the zoom left at 100%), and another shortcut's key refused
+  with the reason; the keys saved and named
+  in the title bar's tooltips; Ctrl+I opening and closing the palette from
+  the sidebar while Ctrl+Shift+P, set aside, did nothing; Ctrl+I and Ctrl+5
+  from a focused terminal working while the program got neither, and
+  Ctrl+E, no shortcut, reaching it; and Ctrl+I from the text editor opening
+  the palette with the editor's selection unchanged; and a key event shaped
+  as AZERTY sends Ctrl and the 6 key (key "-", code Digit6) showing the
+  files when Ctrl+6 is their key, without zooming, and zooming out when
+  Ctrl+6 is only a chop shortcut with chops off.
+- Not run: the desktop app, Windows, and macOS. Real keyboards other than
+  US English were not tried; AZERTY was tested with events shaped as it
+  sends them.

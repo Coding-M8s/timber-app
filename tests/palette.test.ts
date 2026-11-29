@@ -419,16 +419,16 @@ describe("the shortcut and the list keys", () => {
 	const key = (init: Partial<KeyboardEvent>) => ({ type: "keydown", key: "P", ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...init });
 
 	test("Ctrl+Shift+P and Cmd+Shift+P open it", () => {
-		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true }))).toBe(true);
-		expect(isPaletteShortcut(key({ metaKey: true, shiftKey: true, key: "p" }))).toBe(true);
+		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true }), false)).toBe(true);
+		expect(isPaletteShortcut(key({ metaKey: true, shiftKey: true, key: "p" }), false)).toBe(true);
 	});
 
 	test("other chords do not", () => {
-		expect(isPaletteShortcut(key({ ctrlKey: true }))).toBe(false);
-		expect(isPaletteShortcut(key({ shiftKey: true }))).toBe(false);
-		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false);
-		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, key: "S" }))).toBe(false);
-		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, type: "keyup" }))).toBe(false);
+		expect(isPaletteShortcut(key({ ctrlKey: true }), false)).toBe(false);
+		expect(isPaletteShortcut(key({ shiftKey: true }), false)).toBe(false);
+		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
+		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, key: "S" }), false)).toBe(false);
+		expect(isPaletteShortcut(key({ ctrlKey: true, shiftKey: true, type: "keyup" }), false)).toBe(false);
 	});
 
 	test("the hint names the shortcut for the platform", () => {

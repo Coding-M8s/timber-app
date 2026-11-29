@@ -191,21 +191,21 @@ describe("the Changes shortcut and palette entry", () => {
 	const chord = { type: "keydown", key: "G", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false };
 
 	test("Ctrl+Shift+G or Cmd+Shift+G, and nothing else, is the shortcut", () => {
-		expect(isChangesPanelShortcut(chord)).toBe(true);
-		expect(isChangesPanelShortcut({ ...chord, ctrlKey: false, metaKey: true, key: "g" })).toBe(true);
-		expect(isChangesPanelShortcut({ ...chord, shiftKey: false })).toBe(false);
-		expect(isChangesPanelShortcut({ ...chord, altKey: true })).toBe(false);
-		expect(isChangesPanelShortcut({ ...chord, type: "keyup" })).toBe(false);
-		expect(isChangesPanelShortcut({ ...chord, key: "E" })).toBe(false);
+		expect(isChangesPanelShortcut(chord, false)).toBe(true);
+		expect(isChangesPanelShortcut({ ...chord, ctrlKey: false, metaKey: true, key: "g" }, false)).toBe(true);
+		expect(isChangesPanelShortcut({ ...chord, shiftKey: false }, false)).toBe(false);
+		expect(isChangesPanelShortcut({ ...chord, altKey: true }, false)).toBe(false);
+		expect(isChangesPanelShortcut({ ...chord, type: "keyup" }, false)).toBe(false);
+		expect(isChangesPanelShortcut({ ...chord, key: "E" }, false)).toBe(false);
 	});
 
 	test("is taken only while the Changes view can be shown or hidden, with chops off too", async () => {
 		const { store } = await startedStore();
-		expect(takesChangesPanelKey(chord, store.getState())).toBe(true);
+		expect(takesChangesPanelKey(chord, store.getState(), false)).toBe(true);
 		await store.savePreferences({ useChops: false });
-		expect(takesChangesPanelKey(chord, store.getState())).toBe(true);
+		expect(takesChangesPanelKey(chord, store.getState(), false)).toBe(true);
 		store.openPalette();
-		expect(takesChangesPanelKey(chord, store.getState())).toBe(false);
+		expect(takesChangesPanelKey(chord, store.getState(), false)).toBe(false);
 	});
 
 	test("the palette's entry shows the Changes view, and then hides it", async () => {

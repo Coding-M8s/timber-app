@@ -1,6 +1,6 @@
 import type { FileChangeTarget } from "../shared/file-changes";
 import { describeNoteCount } from "./review-format";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, describeChord, matchesChord, shortcutLetter } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type AppState, canToggleSidePanel, shownDiffTab } from "./store/state";
 
 /**
@@ -28,25 +28,25 @@ export const CHANGES_PANEL_SHORTCUT = "Ctrl+Shift+G";
 export const CHANGES_PANEL_SHORTCUT_MAC = "Cmd+Shift+G";
 
 /** The key as set in Settings, Shortcuts, Ctrl+Shift+G until another is, for this platform. */
-export function changesPanelShortcut(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["changes-panel"]): string {
-	return describeChord(letter, mac);
+export function changesPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): string {
+	return describeChord(chord, mac);
 }
 
 /** The Changes button's tooltip: what a click does now, and the key as set, for this platform. */
-export function changesButtonHint(open: boolean, mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["changes-panel"]): string {
-	return `${open ? "Hide" : "Show"} changes (${changesPanelShortcut(mac, letter)})`;
+export function changesButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): string {
+	return `${open ? "Hide" : "Show"} changes (${changesPanelShortcut(mac, chord)})`;
 }
 
 type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
 
-/** Ctrl+Shift and the letter set, Ctrl+Shift+G until another is, or Cmd+Shift on macOS. Either modifier counts, as for the other side panel shortcuts. */
-export function isChangesPanelShortcut(event: Keys, letter: ShortcutLetter = DEFAULT_SHORTCUTS["changes-panel"]): boolean {
-	return matchesChord(event, letter);
+/** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+G until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
+export function isChangesPanelShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["changes-panel"]): boolean {
+	return matchesChord(event, chord, mac);
 }
 
 /** Whether the app takes this key from the page, and from a terminal's program, to show or hide the Changes view: the key as set. */
-export function takesChangesPanelKey(event: Keys, state: AppState): boolean {
-	return isChangesPanelShortcut(event, shortcutLetter(state.preferences.shortcuts, "changes-panel")) && canToggleSidePanel(state, "changes");
+export function takesChangesPanelKey(event: ChordKeys, state: AppState, mac: boolean): boolean {
+	return isChangesPanelShortcut(event, mac, shortcutChord(state.preferences.shortcuts, "changes-panel")) && canToggleSidePanel(state, "changes");
 }
 
 /** Alt+Up or Alt+Down alone: the step to the diff tab's previous or next file, or null for any other key. */

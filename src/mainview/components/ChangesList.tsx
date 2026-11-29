@@ -22,6 +22,7 @@ import { CommitBox, CommitFromBase } from "./CommitBox";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
 import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { isMac } from "../platform";
 
 export const FOLDER_MISSING_CHANGES = "The worktree's folder is missing, so there are no changes to read.";
 
@@ -509,7 +510,7 @@ export function ChangesShortcut() {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: globalThis.KeyboardEvent) => {
-			if (!takesChangesPanelKey(event, store.getState())) return;
+			if (!takesChangesPanelKey(event, store.getState(), isMac())) return;
 			event.preventDefault();
 			// A held chord shows or hides the panel once.
 			if (!event.repeat) toggleChangesPanel(store);

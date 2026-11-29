@@ -131,13 +131,13 @@ describe("the waiting order", () => {
 		expect(waitingShortcut(true)).toBe("Cmd+Shift+J");
 		expect(waitingHint(false)).toBe(`${WAITING_LABEL} (Ctrl+Shift+J)`);
 		const key = (change: Partial<KeyboardEvent>) => ({ type: "keydown", key: "J", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false, ...change });
-		expect(isWaitingShortcut(key({}))).toBe(true);
-		expect(isWaitingShortcut(key({ ctrlKey: false, metaKey: true, key: "j" }))).toBe(true);
-		expect(isWaitingShortcut(key({ shiftKey: false, key: "j" }))).toBe(false);
-		expect(isWaitingShortcut(key({ altKey: true }))).toBe(false);
-		expect(isWaitingShortcut(key({ type: "keyup" }))).toBe(false);
-		expect(isWaitingShortcut(key({ key: "K" }))).toBe(false);
-		expect(isWaitingShortcut(key({ ctrlKey: false }))).toBe(false);
+		expect(isWaitingShortcut(key({}), false)).toBe(true);
+		expect(isWaitingShortcut(key({ ctrlKey: false, metaKey: true, key: "j" }), false)).toBe(true);
+		expect(isWaitingShortcut(key({ shiftKey: false, key: "j" }), false)).toBe(false);
+		expect(isWaitingShortcut(key({ altKey: true }), false)).toBe(false);
+		expect(isWaitingShortcut(key({ type: "keyup" }), false)).toBe(false);
+		expect(isWaitingShortcut(key({ key: "K" }), false)).toBe(false);
+		expect(isWaitingShortcut(key({ ctrlKey: false }), false)).toBe(false);
 	});
 });
 
@@ -238,7 +238,7 @@ describe("the next session that needs you, across repositories", () => {
 				type: "keydown", key: "J", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false, repeat: false,
 				preventDefault: () => void (prevented = true), ...change,
 			};
-			const taken = handleWaitingKey(event, () => store.jumpToWaiting());
+			const taken = handleWaitingKey(event, () => store.jumpToWaiting(), false);
 			return { taken, prevented };
 		};
 		// None waiting: nothing happens, but the chord still never reaches the host.

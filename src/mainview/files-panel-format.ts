@@ -1,7 +1,7 @@
 import type { SidePanelView } from "../shared/layout";
 import { hasOpenFolder, treeRows } from "./file-tree";
 import { worktreeLabel } from "./format";
-import { DEFAULT_SHORTCUTS, type ShortcutLetter, describeChord, matchesChord, shortcutLetter } from "../shared/shortcuts";
+import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 
 /**
@@ -39,25 +39,23 @@ export const FILES_PANEL_SHORTCUT = "Ctrl+Shift+E";
 export const FILES_PANEL_SHORTCUT_MAC = "Cmd+Shift+E";
 
 /** The key as set in Settings, Shortcuts, Ctrl+Shift+E until another is, for this platform. */
-export function filesPanelShortcut(mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["files-panel"]): string {
-	return describeChord(letter, mac);
+export function filesPanelShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): string {
+	return describeChord(chord, mac);
 }
 
 /** The Files button's tooltip: what a click does now, and the key as set, for this platform. */
-export function filesButtonHint(open: boolean, mac: boolean, letter: ShortcutLetter = DEFAULT_SHORTCUTS["files-panel"]): string {
-	return `${open ? "Hide" : "Show"} files (${filesPanelShortcut(mac, letter)})`;
+export function filesButtonHint(open: boolean, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): string {
+	return `${open ? "Hide" : "Show"} files (${filesPanelShortcut(mac, chord)})`;
 }
 
-type Keys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey">;
-
-/** Ctrl+Shift and the letter set, Ctrl+Shift+E until another is, or Cmd+Shift on macOS. Either modifier counts, as for the chops panel's shortcut. */
-export function isFilesPanelShortcut(event: Keys, letter: ShortcutLetter = DEFAULT_SHORTCUTS["files-panel"]): boolean {
-	return matchesChord(event, letter);
+/** Whether a key press is the chord set in Settings, Shortcuts, Ctrl+Shift+E until another is, with Cmd for Ctrl on macOS (`matchesChord`). */
+export function isFilesPanelShortcut(event: ChordKeys, mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["files-panel"]): boolean {
+	return matchesChord(event, chord, mac);
 }
 
 /** Whether the app takes this key from the page, and from a terminal's program, to show or hide the file explorer: the key as set. */
-export function takesFilesPanelKey(event: Keys, state: AppState): boolean {
-	return isFilesPanelShortcut(event, shortcutLetter(state.preferences.shortcuts, "files-panel")) && canToggleSidePanel(state, "files");
+export function takesFilesPanelKey(event: ChordKeys, state: AppState, mac: boolean): boolean {
+	return isFilesPanelShortcut(event, mac, shortcutChord(state.preferences.shortcuts, "files-panel")) && canToggleSidePanel(state, "files");
 }
 
 /** What the explorer says in place of the tree, or null when it shows the tree. */

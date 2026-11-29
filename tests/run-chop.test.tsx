@@ -159,17 +159,17 @@ describe("the chop search's shortcut", () => {
 		const { store } = await startedStore();
 		expect(runChopShortcut(store.getState(), false)).toBe("Ctrl+Shift+T");
 		expect(runChopShortcut(store.getState(), true)).toBe("Cmd+Shift+T");
-		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState())).toBe(true);
-		expect(takesRunChopKey(key("t", { ctrlKey: true }), store.getState())).toBe(false);
+		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState(), false)).toBe(true);
+		expect(takesRunChopKey(key("t", { ctrlKey: true }), store.getState(), false)).toBe(false);
 		// Its own dialog open: the key closes it.
 		store.toggleRunChop();
 		expect(store.getState().dialog).toEqual({ kind: "run-chop" });
-		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState())).toBe(true);
+		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState(), false)).toBe(true);
 		store.toggleRunChop();
 		expect(store.getState().dialog).toBeNull();
 		// Another dialog keeps the keyboard, and a terminal program gets the key.
 		store.openDialog({ kind: "settings" });
-		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState())).toBe(false);
+		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState(), false)).toBe(false);
 		store.toggleRunChop();
 		expect(store.getState().dialog).toMatchObject({ kind: "settings" });
 	});
@@ -185,7 +185,7 @@ describe("the chop search's shortcut", () => {
 	test("is gone with Use chops off: not taken, and nothing opens", async () => {
 		const { store } = await startedStore();
 		expect(await store.savePreferences({ useChops: false })).toMatchObject({ outcome: "saved" });
-		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState())).toBe(false);
+		expect(takesRunChopKey(CTRL_SHIFT_T, store.getState(), false)).toBe(false);
 		store.toggleRunChop();
 		expect(store.getState().dialog).toBeNull();
 	});
@@ -194,12 +194,12 @@ describe("the chop search's shortcut", () => {
 		const { store } = await startedStore();
 		expect(await store.savePreferences({ shortcuts: { "run-chop": "Ctrl+Shift+K", "chops-panel": "Ctrl+Shift+L" } })).toMatchObject({ outcome: "saved" });
 		const state = store.getState();
-		expect(takesRunChopKey(CTRL_SHIFT_T, state)).toBe(false);
-		expect(takesRunChopKey(key("K", { ctrlKey: true, shiftKey: true }), state)).toBe(true);
-		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), state)).toBe(false);
-		expect(takesChopsPanelKey(key("L", { ctrlKey: true, shiftKey: true }), state)).toBe(true);
+		expect(takesRunChopKey(CTRL_SHIFT_T, state, false)).toBe(false);
+		expect(takesRunChopKey(key("K", { ctrlKey: true, shiftKey: true }), state, false)).toBe(true);
+		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), state, false)).toBe(false);
+		expect(takesChopsPanelKey(key("L", { ctrlKey: true, shiftKey: true }), state, false)).toBe(true);
 		expect(runChopShortcut(state, false)).toBe("Ctrl+Shift+K");
-		expect(chopsButtonHint(false, false, "L")).toBe("Show chops (Ctrl+Shift+L)");
+		expect(chopsButtonHint(false, false, "Ctrl+Shift+L")).toBe("Show chops (Ctrl+Shift+L)");
 		expect(renderToStaticMarkup(<App store={store} />)).toContain("Show chops (Ctrl+Shift+L)");
 	});
 

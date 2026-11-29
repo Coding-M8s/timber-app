@@ -145,12 +145,12 @@ describe("the files panel's words and shortcut", () => {
 		({ type: "keydown", key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...modifiers });
 
 	test("the shortcut is Ctrl+Shift+E, or Cmd+Shift+E on macOS, and clashes with no other", () => {
-		expect(isFilesPanelShortcut(key("E", { ctrlKey: true, shiftKey: true }))).toBe(true);
-		expect(isFilesPanelShortcut(key("e", { metaKey: true, shiftKey: true }))).toBe(true);
-		expect(isFilesPanelShortcut(key("e", { ctrlKey: true }))).toBe(false);
-		expect(isFilesPanelShortcut(key("E", { ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false);
+		expect(isFilesPanelShortcut(key("E", { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+		expect(isFilesPanelShortcut(key("e", { metaKey: true, shiftKey: true }), false)).toBe(true);
+		expect(isFilesPanelShortcut(key("e", { ctrlKey: true }), false)).toBe(false);
+		expect(isFilesPanelShortcut(key("E", { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
 		const chord = key("E", { ctrlKey: true, shiftKey: true });
-		expect(isPaletteShortcut(chord) || isWaitingShortcut(chord) || isChopsPanelShortcut(chord) || isRunChopShortcut(chord, DEFAULT_SHORTCUTS["run-chop"])).toBe(false);
+		expect(isPaletteShortcut(chord, false) || isWaitingShortcut(chord, false) || isChopsPanelShortcut(chord, false) || isRunChopShortcut(chord, false, DEFAULT_SHORTCUTS["run-chop"])).toBe(false);
 		expect([FILES_PANEL_SHORTCUT, FILES_PANEL_SHORTCUT_MAC]).toEqual(["Ctrl+Shift+E", "Cmd+Shift+E"]);
 		expect(filesButtonHint(false, false)).toBe("Show files (Ctrl+Shift+E)");
 		expect(filesButtonHint(true, true)).toBe("Hide files (Cmd+Shift+E)");

@@ -34,25 +34,25 @@ const chop = { name: "Test", kind: "command" as const, text: "bun test", descrip
 
 describe("the chops panel shortcut", () => {
 	test("is Ctrl+Shift+K, or Cmd+Shift+K on macOS, read by the character", () => {
-		expect(isChopsPanelShortcut(key("K", { ctrlKey: true, shiftKey: true }))).toBe(true);
-		expect(isChopsPanelShortcut(key("k", { metaKey: true, shiftKey: true }))).toBe(true);
+		expect(isChopsPanelShortcut(key("K", { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+		expect(isChopsPanelShortcut(key("k", { metaKey: true, shiftKey: true }), false)).toBe(true);
 		expect(CHOPS_PANEL_SHORTCUT).toBe("Ctrl+Shift+K");
 		expect(CHOPS_PANEL_SHORTCUT_MAC).toBe("Cmd+Shift+K");
 	});
 
 	test("is not Ctrl+K, Ctrl+Alt+K (AltGr on Windows), the mock's Ctrl+Alt+C, or a key let go", () => {
-		expect(isChopsPanelShortcut(key("k", { ctrlKey: true }))).toBe(false);
-		expect(isChopsPanelShortcut(key("K", { ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false);
-		expect(isChopsPanelShortcut(key("c", { ctrlKey: true, altKey: true }))).toBe(false);
-		expect(isChopsPanelShortcut(key("K", { shiftKey: true }))).toBe(false);
-		expect(isChopsPanelShortcut({ ...key("K", { ctrlKey: true, shiftKey: true }), type: "keyup" })).toBe(false);
+		expect(isChopsPanelShortcut(key("k", { ctrlKey: true }), false)).toBe(false);
+		expect(isChopsPanelShortcut(key("K", { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
+		expect(isChopsPanelShortcut(key("c", { ctrlKey: true, altKey: true }), false)).toBe(false);
+		expect(isChopsPanelShortcut(key("K", { shiftKey: true }), false)).toBe(false);
+		expect(isChopsPanelShortcut({ ...key("K", { ctrlKey: true, shiftKey: true }), type: "keyup" }, false)).toBe(false);
 	});
 
 	test("does not clash with the app's other shortcuts", () => {
 		const chord = key("K", { ctrlKey: true, shiftKey: true });
-		expect(isPaletteShortcut(chord)).toBe(false);
-		expect(isWaitingShortcut(chord)).toBe(false);
-		for (const other of ["P", "J", "S", "C", "V"]) expect(isChopsPanelShortcut(key(other, { ctrlKey: true, shiftKey: true }))).toBe(false);
+		expect(isPaletteShortcut(chord, false)).toBe(false);
+		expect(isWaitingShortcut(chord, false)).toBe(false);
+		for (const other of ["P", "J", "S", "C", "V"]) expect(isChopsPanelShortcut(key(other, { ctrlKey: true, shiftKey: true }), false)).toBe(false);
 	});
 
 	test("the button's tooltip says what a click does and names the shortcut", () => {
@@ -107,7 +107,7 @@ describe("the chops panel in the store", () => {
 		expect(canToggleChopsPanel(store.getState())).toBe(false);
 		expect(store.toggleChopsPanel()).toBe(false);
 		expect(store.getState().layout.chopsOpen).toBe(false);
-		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState())).toBe(false);
+		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState(), false)).toBe(false);
 	});
 
 	test("does nothing while Timber is not ready", async () => {
@@ -124,13 +124,13 @@ describe("the chops panel in the store", () => {
 		expect(chopsEnabled(store.getState())).toBe(false);
 		expect(chopsPanelShown(store.getState())).toBe(false);
 		expect(store.toggleChopsPanel()).toBe(false);
-		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState())).toBe(false);
+		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState(), false)).toBe(false);
 		expect((await engine.loadPreferences()).chops).toEqual([chop]);
 		// On again, the chops and the panel come back as they were.
 		await store.savePreferences({ useChops: true });
 		expect(store.getState().preferences.chops).toEqual([chop]);
 		expect(chopsPanelShown(store.getState())).toBe(true);
-		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState())).toBe(true);
+		expect(takesChopsPanelKey(key("K", { ctrlKey: true, shiftKey: true }), store.getState(), false)).toBe(true);
 	});
 });
 

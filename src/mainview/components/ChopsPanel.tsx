@@ -22,6 +22,7 @@ import { ChopFormView, DeleteChopView, FileChopView } from "./ChopEditor";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { WorktreeMenu } from "./WorktreeMenu";
 import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
+import { isMac } from "../platform";
 
 function panelElement(): HTMLElement | null {
 	return document.getElementById(CHOPS_PANEL_ID);
@@ -836,7 +837,7 @@ export function ChopsShortcut() {
 	const store = useStore();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!takesChopsPanelKey(event, store.getState())) return;
+			if (!takesChopsPanelKey(event, store.getState(), isMac())) return;
 			event.preventDefault();
 			// A held chord shows or hides the panel once.
 			if (!event.repeat) toggleChopsPanel(store);
