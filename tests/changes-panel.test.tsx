@@ -58,19 +58,19 @@ describe("the side panel's Changes view", () => {
 		expect(changesPanelShown(store.getState())).toBe(true);
 	});
 
-	test("the switch offers Chops, Files, and Changes, or Files and Changes with chops off, which keeps Changes", async () => {
+	test("the switch offers Chops, Files, Changes, and Bots, or Files, Changes, and Bots with chops off, which keeps Changes", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("changes");
 		await settle();
 		const views = (markup: string) => [...markup.matchAll(/class="side-panel-view" aria-pressed="(true|false)">([A-Za-z]+)/g)].map(match => `${match[2]}${match[1] === "true" ? "*" : ""}`);
-		expect(views(render(store))).toEqual(["Chops", "Files", "Changes*"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual(["chops", "files", "changes"]);
+		expect(views(render(store))).toEqual(["Chops", "Files", "Changes*", "Bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["chops", "files", "changes", "bots"]);
 		await store.savePreferences({ useChops: false });
-		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "bots"]);
 		expect(changesPanelShown(store.getState())).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "changes")).toBe(true);
 		expect(canToggleSidePanel(store.getState(), "chops")).toBe(false);
-		expect(views(render(store))).toEqual(["Files", "Changes*"]);
+		expect(views(render(store))).toEqual(["Files", "Changes*", "Bots"]);
 	});
 
 	test("drawn, it holds Compare with, the base, the counts and Refresh, the files, and the Review section, and reads the changes", async () => {

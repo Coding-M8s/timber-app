@@ -1,6 +1,8 @@
 import { useAppState } from "../store/react";
 import { SETTINGS_SECTIONS, timberReady } from "../store/state";
+import { ApproveBotDialog } from "./ApproveBotDialog";
 import { ApproveChopDialog } from "./ApproveChopDialog";
+import { NewBotDialog } from "./NewBotDialog";
 import { CheckOutPullRequestDialog } from "./CheckOutPullRequestDialog";
 import { CleanUpMergedDialog } from "./CleanUpMergedDialog";
 import { ArenaCompareDialog } from "./ArenaCompareDialog";
@@ -93,6 +95,14 @@ export function Dialogs() {
 		case "approve-chop":
 			// A key per chop text, so a changed text is a new question.
 			return <ApproveChopDialog key={`${dialog.repository}\n${dialog.chop.name}\n${dialog.chop.text}`} request={dialog} />;
+		case "new-bot": {
+			// Timber writes the file in the repository's folder, so the repository has to be listed and there.
+			const repository = state.repositories.find(candidate => candidate.path === dialog.repository && candidate.available);
+			return repository ? <NewBotDialog key={repository.path} repository={repository.path} /> : null;
+		}
+		case "approve-bot":
+			// A key per pair of digests, so a changed file is a new question.
+			return <ApproveBotDialog key={`${dialog.repository}\n${dialog.bot.name}\n${dialog.bot.digest}\n${dialog.bot.workflowDigest}`} request={dialog} />;
 		case "send-prompt":
 			// A key per chop and worktree, so another prompt starts from nothing.
 			return <SendPromptDialog key={`${dialog.worktree}\n${dialog.chop}`} request={dialog} />;

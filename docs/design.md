@@ -48,19 +48,24 @@ change them here first when they change.
   the title bar shows nothing. The command palette has "Show next session
   that needs you or is done", with the shortcut beside it.
 - The side panel sits on the workspace's right, wherever the sidebar is,
-  and shows the chops, the selected worktree's files, or its changes. A
-  switch in its header, Chops, Files, and Changes, swaps between them, and
-  the panel remembers which one showed. Chops on the switch, the panel's
+  and shows the chops, the selected worktree's files, its changes, or its
+  repository's bots. A switch in its header, Chops, Files, Changes, and
+  Bots, swaps between them, and the panel remembers which one showed. Chops on the switch, the panel's
   title, says what a chop is in its tooltip: "Chops are saved commands and
   agent prompts to run in a worktree." Changes on the switch counts the
-  worktree's review notes. The title bar's Files button, or Ctrl+Shift+E
+  worktree's review notes, and Bots the bot items of the selected
+  worktree's repository that need you ("Bots 2"); other repositories'
+  items are not counted there. The title bar's Files button, or Ctrl+Shift+E
   (Cmd+Shift+E on macOS), shows or hides the files from any focus, as the
   Chops button and its shortcut do for the chops; pressed while the panel
   shows another view, it switches. The Changes button and Ctrl+Shift+G
   (Cmd+Shift+G on macOS) do the same for the changes (see Workspace). The
-  command palette has "Show chops", "Show files", and "Show changes", each
-  "Hide" while it shows. With "Use chops" off, the switch
-  offers Files and Changes. The files are a tree of the
+  command palette has "Show chops", "Show files", "Show changes", and
+  "Show bots", each "Hide" while it shows. The bots have no title bar
+  button or shortcut of their own; hidden while the Bots view has the
+  keyboard and nothing else can take it, the keyboard goes to the Files
+  button. With "Use chops" off, the switch
+  offers Files, Changes, and Bots. The files are a tree of the
   worktree's folders, folders first, `.git` left out. A click or Enter on a
   file opens it in the File tab, and its row stays marked while it is
   open; a click, Enter, or the Right and Left arrows open and close a
@@ -111,6 +116,44 @@ change them here first when they change.
   `.github/FUNDING.yml`, are not used: a row matches by its own name. The
   icons are SVG files that ship with the app, each loaded only when a row
   shows it, and screen readers skip them; the name says what the row is.
+- **Bots.** The side panel's Bots view lists the bots in `.timber/bots/` of
+  the selected worktree's repository, as Timber reads them (see
+  docs/architecture.md, "Bots"). At the top, under "Needs you", are the
+  bot items that need you and have no session: a staged worktree, a notify
+  match, a pull request with no commits, a merge that does not hold every
+  change, a pull request closed without merging, or a take that failed.
+  Each has Open issue and Dismiss, and a staged one Start agent, which
+  starts the bot's agent (the one it names, or the default agent) in the
+  staged worktree and selects it; a named agent that is not in Settings,
+  Agents starts nothing and says so. Below is one row per bot: its name,
+  its state, and its on switch, then its level, trigger, cap, and
+  interval ("Start · label bot:bug · cap 2 · every 5m"), and its last log
+  line. The state is Invalid, with Timber's error, for a file Timber
+  refused; Cannot run, with why, for a bot whose workflow `.timber.toml`
+  lacks; Needs approval for a bot that is on but whose file or workflow
+  settings changed since it was approved (it does not run until approved
+  again, with Approve on the row); On; or Off. Neither an invalid bot nor
+  one that cannot run has a switch, unless it is still on, so it can be
+  turned off. If the file changes while the approval is open, the bot
+  still needs approval after "Approve and turn on", and the app says so. Edit opens the bot's file, an invalid
+  one too, in the File tab of the primary checkout, where the approval is
+  read from. Turning a bot on that was approved for its file as it is
+  turns it on at once. Otherwise the approval dialog shows the file
+  exactly as read, and says that approving also covers what `.timber.toml`
+  adds when it runs: the workflow, the agent with its command and
+  arguments, and the setup hooks. Cancel has the keyboard, Enter does not
+  approve, and "Approve and turn on" saves the approval and turns the bot
+  on. A file that cannot be read, is binary or too large, or is not right
+  in `.timber/bots/` cannot be approved. Turning a bot off keeps its
+  approval. Each row's Log, folded, holds its latest 50 lines, newest
+  first, and under it the skip list, the issues its checks leave out, with
+  Retry on each. The "+" (New bot) opens a dialog with the seven
+  templates, Bug fixer, Security fixer, Dependency bump, Docs fixer,
+  Planner, Review watcher, and Column picker, each with what it does, and
+  a name; it shows the `timber __app-bot new` command, and once Timber
+  wrote the file it opens in the primary checkout's File tab. A new bot is
+  off. With a Timber that has no bots for apps the view says so, and New
+  bot is dimmed with the reason.
 - The chops panel is the side panel's other view.
   The title bar's Chops button, or Ctrl+Shift+K (Cmd+Shift+K on macOS,
   or the key set in Settings, Shortcuts; the button's tooltip names the key

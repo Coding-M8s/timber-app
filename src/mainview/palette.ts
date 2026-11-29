@@ -11,7 +11,7 @@ import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { RUN_CHOP_LABEL, runChopShortcut } from "./run-chop-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
-import { type AppState, type DialogRequest, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
+import { type AppState, type DialogRequest, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
@@ -56,7 +56,7 @@ export type PaletteSection = "worktree" | "repository" | "worktrees" | "app";
 /** The picture beside an entry's label. */
 export type PaletteIcon =
 	| "terminal" | "agent" | "rebase" | "done" | "editor" | "new" | "branch" | "arena" | "fetch" | "push" | "clean-up"
-	| "worktree" | "next" | "settings" | "add-repository" | "changes" | "files" | "chops" | "search" | "collapse" | "tag";
+	| "worktree" | "next" | "settings" | "add-repository" | "changes" | "files" | "chops" | "bots" | "search" | "collapse" | "tag";
 
 export interface PaletteEntry {
 	/** Unique in the list, so rows have a stable key. */
@@ -333,6 +333,9 @@ function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	add(inApp("changes"), "changes", changesShown ? "Hide changes" : "Show changes",
 		changesShown ? "Hides the Changes view of the side panel." : "Shows the selected worktree's changes and review in the side panel.", null,
 		{ kind: "side-panel", view: "changes" }, ["diff", "review", "git status", "side panel", "files changed"], "", shortcutKeys(state.preferences.shortcuts, "changes-panel", mac));
+	const botsShown = botsPanelShown(state);
+	add(inApp("bots"), "bots", botsShown ? "Hide bots" : "Show bots", botsShown ? "Hides the Bots view of the side panel." : "Shows the selected worktree's repository's bots in the side panel.", null,
+		{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], "");
 	add(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"]);
 	add(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 		{ kind: "add-repository" }, ["folder", "project"]);

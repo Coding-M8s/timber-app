@@ -159,15 +159,17 @@ describe("the chops panel as drawn", () => {
 		expect(markup).toContain('aria-label="Hide the chops panel"');
 	});
 
-	test("the switch's Chops button, the panel's title, says what a chop is in its tooltip, in every view, and Files and Changes have none", async () => {
+	test("the switch's Chops button, the panel's title, says what a chop is in its tooltip, in every view, and Files, Changes, and Bots have none", async () => {
 		const { store } = await startedStore();
 		const switchButtons = (markup: string) => [...markup.matchAll(/<button id="side-panel-view-([a-z]+)" type="button"( title="[^"]*")? class="side-panel-view"/g)].map(match => [match[1], match[2] ?? null]);
-		const expected = [["chops", ` title="${CHOPS_DEFINITION}"`], ["files", null], ["changes", null]];
+		const expected = [["chops", ` title="${CHOPS_DEFINITION}"`], ["files", null], ["changes", null], ["bots", null]];
 		store.toggleChopsPanel();
 		expect(switchButtons(render(store))).toEqual(expected);
 		store.toggleSidePanel("files");
 		expect(switchButtons(render(store))).toEqual(expected);
 		store.toggleSidePanel("changes");
+		expect(switchButtons(render(store))).toEqual(expected);
+		store.toggleSidePanel("bots");
 		expect(switchButtons(render(store))).toEqual(expected);
 	});
 

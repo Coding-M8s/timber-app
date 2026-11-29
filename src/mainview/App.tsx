@@ -18,6 +18,7 @@ import { sameThemeChoice } from "../shared/theme";
 import { TitleBar } from "./components/TitleBar";
 import { TerminalPathDrops, TerminalViewKeeper } from "./components/TerminalPanel";
 import { ChopsKeeper } from "./components/settings/ChopsSection";
+import { BotsPanel } from "./components/BotsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
@@ -62,7 +63,10 @@ function Body() {
 	// Keys keep each part mounted when the side changes, with whatever it holds, such as the filter.
 	// The side panel, with the chops, the files, or the changes, is always on the workspace's right, wherever the sidebar is.
 	const view = sidePanelView(state);
-	const panel = view === "files" ? <FilesPanel key="files" /> : view === "changes" ? <ChangesList key="changes" /> : <ChopsPanel key="chops" />;
+	const panel = view === "files" ? <FilesPanel key="files" />
+		: view === "changes" ? <ChangesList key="changes" />
+		: view === "bots" ? <BotsPanel key="bots" />
+		: <ChopsPanel key="chops" />;
 	const chops = shown ? [<SidePanelResizer key="chops-resizer" />, panel] : [];
 	const sidebar = [<Sidebar key="sidebar" />, <SidebarResizer key="resizer" />];
 	const main = [<Workspace key="workspace" />, ...chops];

@@ -46,6 +46,8 @@ interface MockBotOptions {
 	addWorktree: (repository: string, path: string, branch: string) => void;
 	/** How long a take takes. */
 	delay: () => number;
+	/** Put a bot's file on the pretend disk of the primary checkout, by its path relative to it, so the File tab and the approval can read it. */
+	putFile?: (repository: string, path: string, text: string) => void;
 }
 
 const noEvent = () => ({ status: null, fields: {}, comment: null });
@@ -72,6 +74,25 @@ function digestOf(text: string): string {
 }
 
 const WORKFLOW_DIGEST = digestOf("workflow");
+
+/** A bot's file as Timber's templates write one: settings in front matter, then the instructions. */
+export function botFileText(settings: BotSettings): string {
+	const lines = ["---", `level: ${settings.level}`, "trigger:"];
+	if (settings.trigger.label !== null) lines.push(`  label: ${settings.trigger.label}`);
+	if (settings.trigger.status !== null) lines.push(`  column: ${settings.trigger.status}`);
+	if (settings.trigger.personField !== null) lines.push(`  field: { ${settings.trigger.personField.name}: me }`);
+	const claim = settings.claim;
+	lines.push(`claim: ${claim.kind === "label" ? `{ label: ${claim.label} }` : claim.kind === "field" ? `{ field: ${claim.field} }` : claim.kind}`);
+	if (settings.agent !== null) lines.push(`agent: ${settings.agent}`);
+	if (settings.workflow !== null) lines.push(`workflow: ${settings.workflow}`);
+	lines.push(`cap: ${settings.cap}`, `every: ${settings.everyMs / 60_000}m`);
+	if (settings.level === "pr") lines.push(`draft: ${settings.draft}`);
+	lines.push("---", settings.instructions, "");
+	return lines.join("\n");
+}
+
+/** The sample's invalid file, with the misspelled key Timber names in its error. */
+const BROKEN_TEXT = "---\nlevel: start\ntrigger:\n  label: bot:docs\ncolum: Ready\n---\nFix the docs.\n";
 
 function entryOf(repository: string, settings: BotSettings): BotEntry {
 	return { name: settings.name, path: `${repository}/.timber/bots/${settings.name}.md`, digest: digestOf(JSON.stringify(settings)), workflowDigest: WORKFLOW_DIGEST, settings, error: null };
@@ -123,8 +144,20 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	/** The keys taken, by repository, which a check counts as claimed from then on, as a linked worktree is for Timber. */
 	const claimed = new Map<string, Set<string>>();
 
+	/** Put each listed bot's file on the pretend disk, as it would be in the primary checkout. */
+	const putFiles = (repository: string, list: BotRecordList) => {
+		if (list.state !== "listed" || options.putFile === undefined) return;
+		for (const bot of list.bots) {
+			if (!bot.path.startsWith(`${repository}/`)) continue;
+			options.putFile(repository, bot.path.slice(repository.length + 1), bot.settings === null ? (bot.name === "broken" ? BROKEN_TEXT : "---\nlevel: start\n---\n") : botFileText(bot.settings));
+		}
+	};
 	const listOf = (repository: string): BotRecordList => {
-		if (!lists.has(repository)) lists.set(repository, sampleBots(repository));
+		if (!lists.has(repository)) {
+			const sample = sampleBots(repository);
+			lists.set(repository, sample);
+			putFiles(repository, sample);
+		}
 		return lists.get(repository)!;
 	};
 	const entryNamed = (repository: string, name: string): BotEntry | null => {
@@ -236,6 +269,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			if (list.bots.some(bot => bot.name.toLowerCase() === name.toLowerCase())) return { ok: false, message: `A bot named ${name} already exists in .timber/bots. No bot was written.` };
 			const entry = entryOf(repository, make(name));
 			lists.set(repository, { state: "listed", bots: [...list.bots, entry].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) });
+			putFiles(repository, { state: "listed", bots: [entry] });
 			return { ok: true, path: entry.path };
 		},
 
@@ -256,7 +290,10 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 
 		setBots(repository, list) {
 			if (list === null) lists.delete(repository);
-			else lists.set(repository, structuredClone(list));
+			else {
+				lists.set(repository, structuredClone(list));
+				putFiles(repository, list);
+			}
 		},
 		botApprovals: () => structuredClone(approvals),
 		setBotIssues(repository, bot, found) {

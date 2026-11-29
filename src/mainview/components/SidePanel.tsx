@@ -3,6 +3,7 @@ import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../../shar
 import { CHOPS_BUTTON_ID, CHOPS_DEFINITION, CHOPS_PANEL_ID, CHOPS_WIDTH_LABEL } from "../chops-panel-format";
 import { FILES_BUTTON_ID, SIDE_PANEL_SWITCH_LABEL, SIDE_PANEL_VIEW_LABELS, sidePanelViewButtonId } from "../files-panel-format";
 import { CHANGES_BUTTON_ID, describeChangesViewNotes } from "../changes-panel-format";
+import { describeBotsViewCount } from "../bots-format";
 import { chopsWidthAfterDrag, chopsWidthAfterKey } from "../shell";
 import { useAppState, useStore } from "../store/react";
 import { offeredSidePanelViews, selectedWorktree, sidePanelShown, sidePanelView } from "../store/state";
@@ -42,11 +43,15 @@ export function useSidePanelFocus(view: SidePanelView): void {
 	useEffect(() => takeSidePanelFocus(view), [view]);
 }
 
-/** The title bar button of each view, where focus goes back when nothing else can take it. */
-const VIEW_BUTTON_IDS: Readonly<Record<SidePanelView, string>> = { chops: CHOPS_BUTTON_ID, files: FILES_BUTTON_ID, changes: CHANGES_BUTTON_ID };
+/**
+ * The title bar button of each view, where focus goes back when nothing else
+ * can take it. The bots have no button of their own, so the Files button,
+ * always there, takes it.
+ */
+const VIEW_BUTTON_IDS: Readonly<Record<SidePanelView, string>> = { chops: CHOPS_BUTTON_ID, files: FILES_BUTTON_ID, changes: CHANGES_BUTTON_ID, bots: FILES_BUTTON_ID };
 
 /** How the resizer names the panel, for each view. */
-const VIEW_WIDTH_NAMES: Readonly<Record<SidePanelView, string>> = { chops: "chops", files: "files", changes: "changes" };
+const VIEW_WIDTH_NAMES: Readonly<Record<SidePanelView, string>> = { chops: "chops", files: "files", changes: "changes", bots: "bots" };
 
 function giveFocusBack(view: SidePanelView): void {
 	const target = returnTo !== null && returnTo.isConnected ? returnTo : document.getElementById(VIEW_BUTTON_IDS[view]);
@@ -193,14 +198,16 @@ export function SidePanelResizer() {
 
 /**
  * The panel's title, and the switch between its views: the chops, the
- * files, and the changes, or only the last two with chops off. Changes
- * counts the review notes of the selected worktree.
+ * files, the changes, and the bots, or the last three with chops off.
+ * Changes counts the review notes of the selected worktree, and Bots the
+ * bot items of its repository that need the person.
  */
 export function SidePanelTitle({ view, titleId, title }: { view: SidePanelView; titleId: string; title: string }) {
 	const store = useStore();
 	const state = useAppState();
 	const selected = selectedWorktree(state);
 	const notes = selected === null ? 0 : state.reviews[selected.worktree.id]?.length ?? 0;
+	const botItems = selected === null ? 0 : state.bots[selected.repository.path]?.needsYou.length ?? 0;
 	return (
 		<>
 			<h2 id={titleId} className="visually-hidden">{title}</h2>
@@ -220,6 +227,12 @@ export function SidePanelTitle({ view, titleId, title }: { view: SidePanelView; 
 							<>
 								<span className="tab-count" aria-hidden="true">{notes}</span>
 								<span className="visually-hidden">{describeChangesViewNotes(notes)}</span>
+							</>
+						)}
+						{option === "bots" && botItems > 0 && (
+							<>
+								<span className="tab-count" aria-hidden="true">{botItems}</span>
+								<span className="visually-hidden">{describeBotsViewCount(botItems)}</span>
 							</>
 						)}
 					</button>
