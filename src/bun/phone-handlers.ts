@@ -1,5 +1,6 @@
 import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
+import type { FileChanges } from "./file-changes";
 import type { PhoneHandlers } from "./phone-bridge";
 
 /**
@@ -13,6 +14,8 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	includes(path: string): Promise<boolean>;
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
+	/** The window's own Changes reads. */
+	fileChanges: Pick<FileChanges, "read" | "diff">;
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -23,5 +26,8 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listTags: () => sources.listTags(),
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.
 		loadRepository: async path => await sources.includes(path) ? sources.loadRepository(path) : null,
+		// The bridge checked the request already (readChangesParams, readDiffParams): uncommitted only.
+		readFileChanges: request => sources.fileChanges.read(request),
+		readFileDiff: request => sources.fileChanges.diff(request),
 	};
 }

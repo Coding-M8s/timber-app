@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
+import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
+import { PHONE_METHODS } from "../src/shared/phone/methods";
 import { readOffer } from "../src/shared/phone/offer";
 import { otherReads } from "./support/phone";
-import { MAX_MESSAGE_BYTES, PHONE_CLOSE } from "../src/shared/phone/protocol";
+import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
 /*
@@ -219,6 +221,11 @@ describe("choosing the address and the handlers", () => {
 		expect(() => checkHandlers({ ...handlers, addRepository: async () => null } as unknown as PhoneHandlers)).toThrow("addRepository is not on the phone allowlist");
 		expect(() => checkHandlers(handlers, { hello: { writes: false }, listRepositories: { writes: true }, listTerminals: { writes: false } })).toThrow("listRepositories writes");
 		expect(() => start({ handlers: { ...handlers, removeRepository: async () => null } as unknown as PhoneHandlers }).bridge).toThrow();
+	});
+
+	test("the two Changes reads are on the allowlist and write nothing", () => {
+		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
+		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 	});
 
 	test("refuses a handler table that leaves out a method of the allowlist", () => {
@@ -512,6 +519,77 @@ describe("the encrypted session", () => {
 		expect(calls).toBe(1);
 		await client.ask("listRepositories");
 		expect(calls).toBe(2);
+	});
+
+	test("the Changes reads answer through the handlers, and a refused shape answers an error and keeps the socket", async () => {
+		const seen: unknown[] = [];
+		const table = phoneHandlers({
+			listRepositories: async () => [],
+			listTerminals: async () => [],
+			listSidebarTags: () => otherReads.listSidebarTags(undefined),
+			listTags: () => otherReads.listTags(undefined),
+			includes: async () => false,
+			loadRepository: async () => null,
+			fileChanges: {
+				read: async request => {
+					seen.push(request);
+					return { outcome: "not-listed", message: "none" };
+				},
+				diff: async request => {
+					seen.push(request);
+					return { outcome: "failed", message: "none" };
+				},
+			},
+		});
+		const { client } = await paired({ handlers: table });
+		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" };
+		expect(await client.ask("readFileChanges", list)).toMatchObject({ result: { outcome: "not-listed", message: "none" } });
+		const file = { area: "staged", path: "a.txt", previousPath: null };
+		expect(await client.ask("readFileDiff", { ...list, file })).toMatchObject({ result: { outcome: "failed" } });
+		expect(seen).toEqual([list, { ...list, file }]);
+		expect(await client.ask("readFileChanges", { ...list, compare: "base" })).toMatchObject({ error: expect.stringContaining("uncommitted") });
+		expect(await client.ask("readFileDiff", { ...list, file: { ...file, area: "base" } })).toMatchObject({ error: expect.stringContaining("area") });
+		expect(await client.ask("readFileChanges", "nope")).toMatchObject({ error: expect.any(String) });
+		expect(seen).toHaveLength(2);
+		expect(client.closed()).toBeNull();
+		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
+	});
+
+	test("a phone with too many reads running is told to wait, the handler is not called, and the socket stays, also after it connects again", async () => {
+		const calls: unknown[] = [];
+		const releases: Array<() => void> = [];
+		// Each in a worktree of its own, so no two share one read.
+		const changesOf = (index: number) => ({ repository: "/r", worktree: `/w/${index}`, compare: "uncommitted" });
+		const started = start({
+			handlers: {
+				...handlers,
+				readFileChanges: params => {
+					calls.push(params);
+					return new Promise(resolve => releases.push(() => resolve({ outcome: "failed", message: "done" })));
+				},
+			},
+		});
+		const held = scan(started);
+		const first = await connect(started.socketUrl, held);
+		// The replaced socket never hears these answers; its asks end unanswered.
+		const asked = Array.from({ length: MAX_READS_IN_FLIGHT }, (_, index) => first.ask("readFileChanges", changesOf(index)).catch(() => null));
+		await Bun.sleep(50);
+		// Connecting again does not start afresh: the reads of the socket it replaced still run.
+		const client = await connect(started.socketUrl, held);
+		await Bun.sleep(50);
+		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT);
+		expect(await client.ask("readFileChanges", changesOf(99))).toMatchObject({ error: "Timber is busy with this phone's other reads. Try again in a moment." });
+		expect(await client.ask("listTerminals")).toMatchObject({ error: expect.stringContaining("busy") });
+		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT);
+		expect(client.closed()).toBeNull();
+		for (const release of releases) release();
+		await Bun.sleep(50);
+		const again = client.ask("readFileChanges", changesOf(100));
+		await Bun.sleep(50);
+		expect(calls).toHaveLength(MAX_READS_IN_FLIGHT + 1);
+		releases.at(-1)?.();
+		expect(await again).toMatchObject({ result: { outcome: "failed" } });
+		await Promise.all(asked);
 	});
 
 	test("a message over the size limit closes the socket", async () => {

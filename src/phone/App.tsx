@@ -80,7 +80,10 @@ function usePhoneState() {
 	const screenName = useRef(screen.name);
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, engine, screenName };
+	/** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
+	const [reloadTick, setReloadTick] = useState(0);
+	useEffect(() => setReloadTick(tick => tick + 1), [workspace.repositories]);
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, reloadTick, engine, screenName };
 }
 
 type PhoneState = ReturnType<typeof usePhoneState>;
@@ -270,9 +273,10 @@ function screenOf(view: ScreenView) {
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
 function worktreeScreen({ phone }: ScreenView, screen: Screen) {
 	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
-	if (found === null) return null;
-	const { workspace, connection, setScreen } = phone;
-	return <WorktreeScreen repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} connected={connection.state === "connected"} onBack={() => setScreen({ name: "workspace" })} />;
+	const engine = phone.engine.current;
+	if (found === null || engine === null) return null;
+	const { workspace, connection, setScreen, reloadTick } = phone;
+	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} connected={connection.state === "connected"} onBack={() => setScreen({ name: "workspace" })} />;
 }
 
 function confirmScreen({ phone, platform, connect }: ScreenView, screen: Offered & { reason: string | null }) {

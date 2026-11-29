@@ -8,7 +8,7 @@ import { messageOf } from "../shared/error-message";
 import { PHONE_METHODS, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, isPhoneMethod } from "../shared/phone/methods";
 import { offerLink } from "../shared/phone/offer";
 import {
-	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
+	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
 } from "../shared/phone/protocol";
 import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
@@ -30,7 +30,7 @@ import type { PhonePairing } from "./phone-pairing";
  * allowlist (src/shared/phone/methods.ts) is refused.
  */
 
-/** The main process's handler for each phone method, called with the request's params. */
+/** The main process's handler for each phone method, called with the request's params, already checked (src/shared/phone/methods.ts). */
 export type PhoneHandlers = {
 	[Method in PhoneEngineMethod]: (params: Parameters<Engine[Method]>[0]) => Promise<Awaited<ReturnType<Engine[Method]>>>;
 };
@@ -217,6 +217,9 @@ interface SocketState {
 
 type Socket = ServerWebSocket<SocketState>;
 
+/** Why a request's params were refused: the reader's own reason, or a plain one. */
+const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
+
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange } = options;
 	checkHandlers(handlers);
@@ -228,6 +231,11 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	let stopped = false;
 	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. */
 	const inFlight = new Map<string, Promise<unknown>>();
+	/**
+	 * Reads asked for and not answered yet, shared ones included, over every socket: a handler runs on after its
+	 * socket closes, so a phone that pairs again does not start afresh.
+	 */
+	let reads = 0;
 
 	const changed = () => {
 		if (!stopped) onChange?.();
@@ -335,13 +343,20 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		}
 		const params = PHONE_METHODS[method].params(request.params);
 		if (!params.ok) {
-			reply({ id: request.id, error: `${method} was asked with what it does not take.` });
+			reply({ id: request.id, error: refusal(params, method) });
 			return;
 		}
+		if (reads >= MAX_READS_IN_FLIGHT) {
+			reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
+			return;
+		}
+		reads += 1;
 		try {
 			reply({ id: request.id, result: await call(method, params.value) });
 		} catch (error) {
 			reply({ id: request.id, error: messageOf(error) });
+		} finally {
+			reads -= 1;
 		}
 	}
 

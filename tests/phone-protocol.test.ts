@@ -28,7 +28,7 @@ describe("the messages between the phone and the desktop", () => {
 
 describe("the allowlist", () => {
 	test("holds hello and the reads, and none of them writes", () => {
-		expect(Object.keys(PHONE_METHODS).sort()).toEqual(["hello", "listRepositories", "listSidebarTags", "listTags", "listTerminals", "loadRepository"]);
+		expect(Object.keys(PHONE_METHODS).sort()).toEqual(["hello", "listRepositories", "listSidebarTags", "listTags", "listTerminals", "loadRepository", "readFileChanges", "readFileDiff"]);
 		expect(Object.values(PHONE_METHODS).every(method => !method.writes)).toBe(true);
 	});
 

@@ -989,6 +989,7 @@ function startPhoneBridgeNow(): void {
 			listTags: async () => (await preferences.load()).tags,
 			includes: path => repositories.includes(path),
 			loadRepository: path => loadMarkedRepository(path),
+			fileChanges,
 		}),
 		log: text => console.log(text),
 		pairing: phonePairing,

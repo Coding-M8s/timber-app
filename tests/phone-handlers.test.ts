@@ -7,6 +7,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 describe("the phone's handlers", () => {
 	const listed: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [] };
 	const loaded: string[] = [];
+	const changesAsked: unknown[] = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -14,6 +15,10 @@ describe("the phone's handlers", () => {
 		listTags: async () => [...DEFAULT_TAGS],
 		includes: async path => path === listed.path,
 		loadRepository: async path => (loaded.push(path), listed),
+		fileChanges: {
+			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
+			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
+		},
 	});
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
@@ -27,5 +32,13 @@ describe("the phone's handlers", () => {
 		expect(await handlers.listRepositories(undefined)).toEqual([listed]);
 		expect(await handlers.listTerminals(undefined)).toEqual([]);
 		expect(await handlers.listTags(undefined)).toEqual([...DEFAULT_TAGS]);
+	});
+
+	test("the Changes reads run the window's own reads with the request as checked", async () => {
+		const list = { repository: "/work/sample", worktree: "/work/sample", compare: "uncommitted" } as const;
+		const file = { area: "staged", path: "a.txt", previousPath: null } as const;
+		expect(await handlers.readFileChanges(list)).toEqual({ outcome: "not-listed", message: "none" });
+		expect(await handlers.readFileDiff({ ...list, file })).toEqual({ outcome: "failed", message: "none" });
+		expect(changesAsked).toEqual([list, { ...list, file }]);
 	});
 });

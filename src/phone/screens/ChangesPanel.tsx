@@ -1,0 +1,77 @@
+import { useLayoutEffect, useRef } from "react";
+import type { FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
+import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "../../mainview/changes-format";
+import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, groupLabel } from "../phone-format";
+import type { Read } from "../use-read";
+import { usePull } from "../use-pull";
+import { PullStrip } from "./parts";
+
+/**
+ * What the Changes tab has read: the desktop's last answer, if any, why the
+ * latest read failed, if it did, and whether one is running. A failed read
+ * keeps the list already on screen.
+ */
+export type ChangesRead = Read<FileChangesResult>;
+
+export interface ChangesPanelProps {
+	read: ChangesRead;
+	onRefresh: () => void;
+	onOpen: (file: FileChangeTarget) => void;
+	/** Where the list is scrolled to, kept as it scrolls and put back when it shows again after a diff. */
+	scrollTop: { current: number };
+}
+
+/** The changed files of a worktree, grouped as on the desktop, one row each. */
+export function ChangesPanel({ read, onRefresh, onOpen, scrollTop }: ChangesPanelProps) {
+	const scroller = useRef<HTMLDivElement>(null);
+	const { pull, touch } = usePull(scroller, onRefresh);
+	const view = changesView(read);
+	// The list is on screen again, as after a diff: back to where it was.
+	useLayoutEffect(() => {
+		if (scroller.current) scroller.current.scrollTop = scrollTop.current;
+	}, [scrollTop]);
+	return (
+		<div ref={scroller} className="scroller" role="tabpanel" data-panel="changes" onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }} {...touch}>
+			<PullStrip refreshing={view.refreshing} pull={pull} />
+			{view.problem !== null && <p className="repository-problem" role="alert">{view.problem}</p>}
+			{view.loading && <p className="empty" data-loading="true">Reading changes…</p>}
+			{view.files !== null && <Files files={view.files} more={view.more} onOpen={onOpen} />}
+		</div>
+	);
+}
+
+function Files({ files, more, onOpen }: { files: FileChange[]; more: boolean; onOpen: (file: FileChangeTarget) => void }) {
+	if (files.length === 0) return <p className="empty">No changes</p>;
+	return (
+		<>
+			<div className="repository-name" data-label="changed">{changedLabel(files.length, more)}</div>
+			{groupFileChanges(files).map(group => (
+				<section key={group.area} data-area={group.area}>
+					<div className="group-name">{groupLabel(AREA_TITLES[group.area], group.files.length)}</div>
+					{group.files.map(file => <FileRow key={fileKey(file)} file={file} onOpen={onOpen} />)}
+				</section>
+			))}
+			{more && <p className="note">{MORE_CHANGED_NOTE}</p>}
+		</>
+	);
+}
+
+function FileRow({ file, onOpen }: { file: FileChange; onOpen: (file: FileChangeTarget) => void }) {
+	const { name, detail } = fileRowText(file);
+	return (
+		<button
+			type="button"
+			className="row file-row"
+			data-file-area={file.area}
+			data-file-path={file.path}
+			onClick={() => onOpen({ area: file.area, path: file.path, previousPath: file.previousPath })}
+		>
+			<span className={`file-letter ${kindTone(file.kind)}`}>{KIND_LETTERS[file.kind]}</span>
+			<span className="file-text">
+				<span className="file-name">{name}</span>
+				{detail !== null && <span className="file-folder">{detail}</span>}
+			</span>
+			{countMarks(file).map(mark => <span key={mark.className} className={mark.className}>{mark.text}</span>)}
+		</button>
+	);
+}

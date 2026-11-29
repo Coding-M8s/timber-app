@@ -57,6 +57,8 @@ export interface SocketEngineOptions {
 	build: string;
 	/** How long a request, or the desktop's answers while connecting, may take. */
 	timeoutMs?: number;
+	/** How long the Changes reads may wait, as long as the window gives them. */
+	readTimeoutMs?: number;
 }
 
 export const NOT_CONNECTED = "Not connected to Timber.";
@@ -71,7 +73,7 @@ interface Waiting {
 }
 
 export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
-	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000 } = options;
+	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000 } = options;
 	const socketUrl = `${origin.replace(/^http/, "ws")}${PHONE_SOCKET_PATH}`;
 	let connection: Connection = { state: "lost", replaced: false };
 	let socket: WebSocket | null = null;
@@ -109,22 +111,22 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		}
 	}
 
-	function send(on: WebSocket, sealed: Channel, method: string, params?: unknown): Promise<unknown> {
+	function send(on: WebSocket, sealed: Channel, method: string, params?: unknown, waitMs = timeoutMs): Promise<unknown> {
 		lastId += 1;
 		const id = lastId;
 		return new Promise((done, failed) => {
 			const timer = setTimeout(() => {
 				waiting.delete(id);
 				failed(new TimedOut("Timber did not answer in time."));
-			}, timeoutMs);
+			}, waitMs);
 			waiting.set(id, { done, failed, timer });
 			on.send(sealed.seal({ id, method, params }));
 		});
 	}
 
-	function call(method: PhoneEngineMethod, params?: unknown): Promise<unknown> {
+	function call(method: PhoneEngineMethod, params?: unknown, waitMs?: number): Promise<unknown> {
 		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
-		return send(socket, channel, method, params);
+		return send(socket, channel, method, params, waitMs);
 	}
 
 	function connect(): Promise<Connection> {
@@ -274,6 +276,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		loadRepository: path => call("loadRepository", path) as ReturnType<PhoneEngine["loadRepository"]>,
 		onTerminalChanged: listener => listen("terminalChanged", listener),
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
+		readFileChanges: request => call("readFileChanges", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileChanges"]>,
+		readFileDiff: request => call("readFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileDiff"]>,
 	};
 }
 

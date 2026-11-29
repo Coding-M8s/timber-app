@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { FileChange, FileChangeTarget, FileChangesResult, FileDiff, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { branchLabel, phoneName, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, branchLabel, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, groupLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, statusWord, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../src/phone/phone-format";
 import { withTerminalChange } from "../src/phone/workspace-reads";
 import { withWaitingOrder } from "../src/mainview/waiting";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -173,5 +174,104 @@ describe("a pull to refresh's start", () => {
 		expect(pullStart(undefined, 80)).toBe(80);
 		expect(pullStart(4, 120)).toBeNull();
 		expect(pullStart(0, undefined)).toBeNull();
+	});
+});
+
+describe("the Changes tab's words", () => {
+	test("counts show only what is more than zero, with a true minus sign", () => {
+		expect(changeCounts({ added: 3, removed: 2 })).toEqual({ added: "+3", removed: "−2" });
+		expect(changeCounts({ added: 4, removed: 0 })).toEqual({ added: "+4", removed: null });
+		expect(changeCounts({ added: 0, removed: 7 })).toEqual({ added: null, removed: "−7" });
+		expect(changeCounts({ added: null, removed: null })).toEqual({ added: null, removed: null });
+		expect(changeCounts(null)).toEqual({ added: null, removed: null });
+	});
+
+	test("the label counts the entries, and says 5,000+ when the list is cut off", () => {
+		expect(changedLabel(3, false)).toBe("Changed · 3");
+		expect(changedLabel(5000, true)).toBe("Changed · 5,000+");
+		expect(groupLabel("Staged", 2)).toBe("Staged · 2");
+		expect(MORE_CHANGED_NOTE).toBe("Only the first 5,000 changed files are listed.");
+	});
+
+	const target: FileChangeTarget = { area: "unstaged", path: "a.txt", previousPath: null };
+	const change = (kind: FileChange["kind"]): FileChange => ({ area: "unstaged", kind, path: "a.txt", previousPath: null, added: 1, removed: 0, version: "v" });
+	const read = (diff: FileDiff, file: FileChange | null = change("modified")): FileDiffResult => ({ outcome: "read", file, diff });
+	const hunk = { header: "@@ -1 +1 @@", lines: [] };
+
+	test("each answer that has no lines to draw gets its line", () => {
+		expect(diffNotice(read({ kind: "binary" }), target)).toBe("Binary file, not shown");
+		expect(diffNotice(read({ kind: "too-large", lines: 9000 }), target)).toBe("Too large to show");
+		expect(diffNotice(read({ kind: "too-large", lines: null }), target)).toBe("Too large to show");
+		expect(diffNotice(read({ kind: "unchanged" }, null), target)).toBe("No longer changed");
+		expect(diffNotice({ outcome: "failed", message: "git broke" }, target)).toBe("git broke");
+		expect(diffNotice({ outcome: "not-listed", message: "gone" }, target)).toBe("gone");
+	});
+
+	test("a text diff with no hunks is an empty file, no line changes, or drawn from its header lines", () => {
+		expect(diffNotice(read({ kind: "text", sections: [{ header: ["new file mode 100644"], hunks: [] }] }, change("untracked")), target)).toBe("Empty file");
+		expect(diffNotice(read({ kind: "text", sections: [{ header: [], hunks: [] }] }), target)).toBe("No line changes");
+		expect(diffNotice(read({ kind: "text", sections: [{ header: ["rename from a.txt", "rename to b.txt"], hunks: [] }] }, change("renamed")), target)).toBeNull();
+	});
+
+	test("a text diff with lines has no notice", () => {
+		expect(diffNotice(read({ kind: "text", sections: [{ header: [], hunks: [hunk] }] }), target)).toBeNull();
+	});
+});
+
+describe("marks and rows", () => {
+	test("sync and count marks list only what is shown", () => {
+		expect(syncMarkList(worktree({ sync: tracking(2, 3) }))).toEqual([{ className: "ahead", text: "↑2" }, { className: "behind", text: "↓3" }]);
+		expect(syncMarkList(worktree({ sync: tracking(0, 3) }))).toEqual([{ className: "behind", text: "↓3" }]);
+		expect(syncMarkList(worktree())).toEqual([]);
+		expect(countMarks({ added: 3, removed: 2 })).toEqual([{ className: "count-added", text: "+3" }, { className: "count-removed", text: "−2" }]);
+		expect(countMarks({ added: 0, removed: 2 })).toEqual([{ className: "count-removed", text: "−2" }]);
+		expect(countMarks(null)).toEqual([]);
+	});
+
+	test("a file row has its name, and a detail only for a folder or a rename", () => {
+		expect(fileRowText({ path: "a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: null });
+		expect(fileRowText({ path: "src/a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: "src" });
+		expect(fileRowText({ path: "a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "from b.txt" });
+		expect(fileRowText({ path: "src/a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "src · from b.txt" });
+	});
+});
+
+describe("what the screens show from a read", () => {
+	const file: FileChange = { area: "unstaged", kind: "modified", path: "a.txt", previousPath: null, added: 1, removed: 0, version: "v" };
+	const target: FileChangeTarget = { area: "unstaged", path: "a.txt", previousPath: null };
+
+	const listed = (files: FileChange[], more: boolean) => ({ outcome: "read", files, more } as unknown as FileChangesResult);
+
+	test("the Changes tab", () => {
+		expect(changesView({ result: null, problem: null, reading: true })).toEqual({ refreshing: false, problem: null, loading: true, files: null, more: false });
+		expect(changesView({ result: listed([file], true), problem: null, reading: true })).toEqual({ refreshing: true, problem: null, loading: false, files: [file], more: true });
+		expect(changesView({ result: { outcome: "failed", message: "git broke" }, problem: null, reading: false })).toMatchObject({ problem: "git broke", files: null });
+		expect(changesView({ result: listed([], false), problem: "offline", reading: false }).problem).toBe("offline");
+		expect(changesView({ result: null, problem: "offline", reading: false }).loading).toBe(false);
+	});
+
+	test("the diff screen", () => {
+		const loading = diffView(null, null, target);
+		expect(loading).toMatchObject({ loading: true, showing: false, failed: false, role: undefined, kept: null, counts: [] });
+		const lines = diffView({ outcome: "read", file, diff: { kind: "text", sections: [{ header: [], hunks: [{ header: "@@", lines: [] }] }] } }, null, target);
+		expect(lines).toMatchObject({ showing: true, notice: null, gone: false, counts: [{ className: "count-added", text: "+1" }] });
+		expect(lines.sections).toHaveLength(1);
+		expect(diffView({ outcome: "read", file, diff: { kind: "text", sections: [{ header: [], hunks: [{ header: "@@", lines: [] }] }] } }, "offline", target)).toMatchObject({ showing: true, kept: "offline", notice: "offline", failed: true, role: "alert" });
+		expect(diffView({ outcome: "read", file: null, diff: { kind: "unchanged" } }, null, target)).toMatchObject({ gone: true, showing: false, role: "status", notice: "No longer changed", failed: false });
+		expect(diffView({ outcome: "read", file, diff: { kind: "binary" } }, null, target)).toMatchObject({ showing: false, notice: "Binary file, not shown", sections: [], role: undefined });
+		expect(diffView({ outcome: "failed", message: "git broke" }, null, target)).toMatchObject({ failed: true, role: "alert", notice: "git broke" });
+		expect(diffView(null, "offline", target)).toMatchObject({ loading: false, failed: true, notice: "offline" });
+	});
+});
+
+describe("pull to refresh", () => {
+	test("the strip grows with the pull, and says what releasing does", () => {
+		expect(pullHeight(true, 100)).toBe(28);
+		expect(pullHeight(false, 40)).toBe(20);
+		expect(pullHeight(false, 400)).toBe(48);
+		expect(pullLabel(true, 0, 70)).toBe("Refreshing…");
+		expect(pullLabel(false, 70, 70)).toBe("Release to refresh");
+		expect(pullLabel(false, 10, 70)).toBe("Pull to refresh");
+		expect(pullLabel(false, 0, 70)).toBeNull();
 	});
 });

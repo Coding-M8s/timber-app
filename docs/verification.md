@@ -7642,3 +7642,78 @@ is not a factory closure or a test's describe callback or fixture.
   one with an assistant's Co-Authored-By line: exit 0 and exit 1, as
   before.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+Run for the phone's Changes tab and read-only diffs (issue 453), on
+2026-11-28, Linux x64 (Fedora, kernel 7.3.3-200.fc44) with Bun 1.4.2, Git
+2.56.1, Timber 0.2.0 at `~/.local/bin/timber`, and Google Chrome 157.0.8103.78
+at `/usr/bin/google-chrome`:
+
+- `bun run typecheck`: exited 0.
+- `bun run build:phone`: built; the page's script is 252330 bytes (79.75 kB
+  gzipped), 242358 before, and holds no CodeMirror.
+- `bun run test tests/phone-format.test.ts tests/phone-protocol.test.ts
+  tests/phone-changes-params.test.ts tests/phone-bridge.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-page-browser.test.ts
+  tests/file-changes.test.ts`: 95 passed, 0 failed, 7 files, after the
+  review fixes (a cap of 8 phone reads in flight over every socket, a failed refresh or
+  diff re-read keeping what is shown, the list's scroll position kept across
+  a diff). The new tests: the bridge answers a ninth read of one phone with
+  "Timber is busy with this phone's other reads. Try again in a moment."
+  without calling the handler and keeps the socket, also on a socket that
+  paired again while the first one's reads still run, and answers again once
+  the reads end; the socket engine's two Changes reads wait past `timeoutMs`
+  while `listTerminals` times out at 100 ms; in Chrome, a worktree with a real
+  merge conflict lists "Merge conflicts" first with `!` and opens its diff,
+  a refresh whose handler throws keeps the list and shows the error, and a
+  rejected diff read shows its error, each with `fingerprint` unchanged.
+- `tests/phone-page-browser.test.ts` builds the phone page as it ships and
+  opens it in headless Chrome at 390x844 with touch and a mobile user agent.
+  The new tests make worktrees of a real temporary repository holding a
+  staged change, an unstaged change of a staged file (listed twice), a
+  deletion, a staged rename, an untracked file, a binary file, an empty new
+  file, a 400-character line, and a file of more than 5000 lines. They check
+  that the groups, rows, letters, counts, and the old path of the rename equal
+  what the desktop's `read` answers, and that the path and area pairs equal an
+  independent `git status --porcelain=v2 -z` parse; that each text diff's lines
+  equal the desktop's `diff` line for line, with "Read-only" and the counts in
+  the header; the tints, markers, changed words, and letter colors against the
+  theme variables; "Binary file, not shown", "Empty file", and "Too large to
+  show"; sideways scrolling of a long line; "No longer changed" and the
+  return to the list by itself, then a pull down that shows a new change;
+  "No changes"; the message of a failed list and of a failed diff; and a list
+  of 5,100 files cut to "Changed · 5,000+" with its note. `fingerprint` of
+  the primary checkout and of the worktree (files, refs, worktree list,
+  status, index) is equal before and after opening the list and every diff.
+- `tests/phone-bridge.test.ts` also checks that both new methods are on the
+  allowlist, write nothing, answer through `phoneHandlers`, and that a request
+  with `compare: "base"`, the `base` area, or no object answers an error with
+  the socket still open and the handler not called.
+- After rebasing onto main on 2026-11-29 (Bun 1.4.5), with the screens split
+  for Fallow's complexity and duplication limits (`useRead`, `changesView`,
+  `diffView`, `closeVerdict`, `PullStrip`, `Marks`) and the new helpers unit
+  tested in `tests/phone-format.test.ts`: `bun run typecheck` and
+  `bun run typecheck:desktop` exited 0; the seven files above, 102 passed,
+  0 failed; `bun run test --coverage --coverage-reporter=lcov
+  --coverage-dir=coverage`, 6,197 passed, 19 skipped, 0 failed, with
+  Timber 0.3.0 on PATH; then
+  `bun scripts/lcov-to-istanbul.ts coverage/lcov.info`,
+  `bunx fallow audit --base origin/main --coverage coverage/coverage-final.json`
+  exited 0 (left: the test file's `porcelainPairs`, not gated, and the
+  inherited `readJson` clone), and `bun run check:fallow` found no issues.
+  The Changes tab test waits up to 20 seconds for the worktree's row, since
+  the real Timber's listing took longer than `until`'s few seconds on a busy
+  machine; it then passed five runs in a row, three of them at once.
+- After rebasing on 2026-11-30 onto secure pairing (issue 451) and the live
+  workspace (issue 452): the Changes reads' checks are now their `params` in
+  `src/shared/phone/methods.ts`, so a refused request never reaches a
+  handler and is answered with the reason; the Changes list reads again
+  whenever the workspace's repositories are read again, live updates
+  included. `bun run typecheck` and `bun run typecheck:desktop` exited 0;
+  every `tests/phone-*.test.ts*` file and `tests/file-changes.test.ts` with
+  Timber 0.3.0 on PATH and lcov coverage: 236 passed, 0 failed, 19 files;
+  the Fallow audit with that coverage exited 0 (left: the test files'
+  `porcelainPairs` and the fake desktop's `message`, not gated, and the
+  inherited `readJson` clone); `bun run check:fallow`: no issues;
+  `bun run build:phone`: built.
+- Not run: the app with Let phones connect on (Settings, Phone) and a real
+  iPhone for this issue, which are for a person; Windows; macOS.

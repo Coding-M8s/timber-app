@@ -1,5 +1,6 @@
 import type { Engine } from "../engine";
 import type { TerminalChange } from "../terminal";
+import { readChangesParams, readDiffParams } from "./changes-params";
 
 /**
  * Everything a phone may ask the desktop, as data. The bridge refuses any
@@ -10,8 +11,20 @@ import type { TerminalChange } from "../terminal";
  * `params` reads what a request carries: the one argument of the Engine call,
  * or undefined for a call that takes none. A request whose params it does not
  * take is answered with an error, and its handler is never called.
+ *
+ * readFileChanges and readFileDiff are the window's own Changes reads, for
+ * the uncommitted comparison only (see ./changes-params.ts). Their params
+ * say why a request was refused.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
+/** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
+function checked<T>(read: (params: unknown) => T, params: unknown): { ok: true; value: T } | { ok: false; reason: string } {
+	try {
+		return { ok: true, value: read(params) };
+	} catch (error) {
+		return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+	}
+}
 const path = (params: unknown): { ok: true; value: string } | { ok: false } =>
 	typeof params === "string" && params !== "" ? { ok: true, value: params } : { ok: false };
 
@@ -23,7 +36,9 @@ export const PHONE_METHODS = {
 	listSidebarTags: { writes: false, params: none },
 	listTags: { writes: false, params: none },
 	loadRepository: { writes: false, params: path },
-} as const satisfies Record<string, { writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false } }>;
+	readFileChanges: { writes: false, params: (params: unknown) => checked(readChangesParams, params) },
+	readFileDiff: { writes: false, params: (params: unknown) => checked(readDiffParams, params) },
+} as const satisfies Record<string, { writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
 
