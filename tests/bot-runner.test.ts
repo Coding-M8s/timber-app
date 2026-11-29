@@ -78,6 +78,7 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 		items: (_repository, added) => void items.push(...added.map(item => `${item.kind} ${item.bot} ${item.key}`)),
 		taken: async (_repository, bot, result) => void took.push(`${bot.name} ${result.key}`),
 		failed: (_repository, bot, issue) => void failed.push(`${bot} ${issue.key}`),
+		advance: async () => {},
 	};
 	const runner = startBotRunner(deps);
 	const settle = async () => {

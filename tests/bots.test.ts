@@ -6,8 +6,9 @@ import { createBotCommands } from "../src/bun/bots";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import {
 	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
-	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeStarted, withoutBotSkip,
+	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone, withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../src/shared/bots";
+import type { CreatePullRequestRequest, CreatePullRequestResult } from "../src/shared/timber-pr";
 import { parseSettings, serializeSettings } from "../src/shared/settings";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { bunStandIn, readyAt } from "./support/timber";
@@ -439,6 +440,8 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 				link: async (repository: string, link: BotWorktree) => void (links = withBotWorktree(links, repository, link)),
 				started: async (repository: string, worktree: string) => void (links = withBotWorktreeStarted(links, repository, worktree)),
 				skip: async (repository: string, skip: { bot: string; key: string }, skipped: boolean) => void (skips = skipped ? withBotSkip(skips, repository, skip) : withoutBotSkip(skips, repository, skip)),
+				pulled: async (repository: string, worktree: string, url: string) => void (links = withBotWorktreePullRequest(links, repository, worktree, url)),
+				done: async (repository: string, worktree: string) => void (links = withBotWorktreeDone(links, repository, worktree)),
 			},
 			links: () => links[folder] ?? [],
 			skips: () => skips[folder] ?? [],
@@ -532,6 +535,157 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		expect(await commands.approve(elsewhere, "bug-fixer", DIGEST, WORKFLOW)).toMatchObject({ ok: false });
 		expect(await commands.setEnabled(elsewhere, "bug-fixer", true)).toMatchObject({ ok: false });
 		expect(approvals()).toEqual({});
+	});
+
+	/** The list with bug-fixer at the pr level and a pr event; the digests stay Timber's, so the approval holds. */
+	const prList = () => {
+		const list = JSON.parse(fixture("list.json"));
+		for (const bot of list.bots) {
+			if (bot.name !== "bug-fixer") continue;
+			bot.settings.level = "pr";
+			bot.settings.events.pr = { status: "In Review", fields: { Notes: "{bot} on {machine}" }, comment: "Draft PR {pr.url}" };
+		}
+		return JSON.stringify(list);
+	};
+
+	/** A pr bot's worktree, linked as a take keeps it, with a folder on disk and the commits ahead its listing gives. */
+	function prBotWorktree(ahead: number | null, change: Partial<BotWorktree> = {}) {
+		const worktree = join(root, `pr-worktree-${made += 1}`);
+		mkdirSync(worktree);
+		const saved = savedRecords();
+		void saved.records.link(folder, { worktree, branch: "12-wrong-total", bot: "bug-fixer", key: "12", title: "Wrong total", url: "https://github.com/example/repo/issues/12", started: true, ...change });
+		const repository = { path: folder, available: true, failure: null, worktrees: [{ path: worktree, baseCounts: ahead === null ? null : { kind: "counted", ahead, behind: 0 } }] };
+		const asked: CreatePullRequestRequest[] = [];
+		let answer: CreatePullRequestResult = { outcome: "created", number: 40, url: "https://github.com/example/repo/pull/40", base: "main", published: true, reviewers: [] };
+		const extra = {
+			records: saved.records,
+			findRepository: async () => repository as never,
+			pullRequest: async (request: CreatePullRequestRequest) => {
+				asked.push(request);
+				return answer;
+			},
+			machine: () => "my-laptop",
+		};
+		return { worktree, saved, asked, extra, answerWith: (next: CreatePullRequestResult) => void (answer = next) };
+	}
+
+	test("a pr bot's pull request is titled with the issue, links it, names the bot, is a draft, and its pr event follows", async () => {
+		const timber = standIn({ list: { stdout: prList() }, update: { stdout: fixture("issue-update-updated.json") } });
+		const { worktree, saved, asked, extra } = prBotWorktree(2);
+		const { commands } = commandsWith(timber.path, approvedHere(), extra);
+		expect(await commands.openPullRequest({ repository: folder, worktree })).toMatchObject({ outcome: "opened", pullRequest: { number: 40, url: "https://github.com/example/repo/pull/40" }, created: true, update: { outcome: "updated" } });
+		expect(asked).toEqual([{
+			repository: folder, worktree, title: "12: Wrong total", base: null, draft: true, reviewers: [],
+			body: "Issue 12: https://github.com/example/repo/issues/12\n\nOpened by the Timber bot bug-fixer.",
+		}]);
+		expect(timber.runs().map(run => run.arguments)).toEqual([
+			["__app-bot", "list"],
+			["__app-issue-update", "--status=In Review", "--field=Notes=bug-fixer on my-laptop", "--comment=Draft PR https://github.com/example/repo/pull/40", "--", "12"],
+		]);
+		expect(saved.links()[0]!.pullRequest).toBe("https://github.com/example/repo/pull/40");
+		// Once kept, it is never opened again.
+		expect(await commands.openPullRequest({ repository: folder, worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("already has the pull request") });
+		expect(asked).toHaveLength(1);
+	});
+
+	test("with no commits ahead no pull request is asked for; a bot that is off, or not a pr bot, opens none", async () => {
+		const timber = standIn({ list: { stdout: prList() } });
+		const none = prBotWorktree(0);
+		const { commands } = commandsWith(timber.path, approvedHere(), none.extra);
+		expect(await commands.openPullRequest({ repository: folder, worktree: none.worktree })).toEqual({ outcome: "no-commits", message: "12-wrong-total has no commits ahead of its base, so no pull request was opened." });
+		expect(none.asked).toEqual([]);
+		const off = prBotWorktree(2);
+		const offCommands = commandsWith(timber.path, withBotEnabled(approvedHere(), folder, "bug-fixer", false), off.extra).commands;
+		expect(await offCommands.openPullRequest({ repository: folder, worktree: off.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("is off on this machine") });
+		const start = prBotWorktree(2);
+		const startCommands = commandsWith(standIn({ list: { stdout: fixture("list.json") } }).path, approvedHere(), start.extra).commands;
+		expect(await startCommands.openPullRequest({ repository: folder, worktree: start.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("is a start bot") });
+		expect([...off.asked, ...start.asked]).toEqual([]);
+		expect(off.saved.links()[0]!.pullRequest).toBeUndefined();
+	});
+
+	test("a pull request Timber refuses is a failure, and nothing is kept or sent", async () => {
+		const timber = standIn({ list: { stdout: prList() } });
+		const refused = prBotWorktree(null);
+		refused.answerWith({ outcome: "refused", failure: { command: null, diagnostic: "The remote branch moved on.", output: null } });
+		const { commands } = commandsWith(timber.path, approvedHere(), refused.extra);
+		expect(await commands.openPullRequest({ repository: folder, worktree: refused.worktree })).toEqual({ outcome: "failed", message: "The remote branch moved on." });
+		expect(refused.saved.links()[0]!.pullRequest).toBeUndefined();
+		expect(timber.runs().map(run => run.arguments[0])).toEqual(["__app-bot"]);
+	});
+
+	test("a verified merge sends the done event, which closes a GitHub issue, and is kept as done", async () => {
+		const timber = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-verified.json") }, update: { stdout: fixture("issue-update-updated.json") } });
+		const done = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/40" });
+		const { commands } = commandsWith(timber.path, approvedHere(), done.extra);
+		expect(await commands.finish({ repository: folder, worktree: done.worktree })).toMatchObject({ outcome: "done", pullRequest: { number: 40 }, update: { outcome: "updated" } });
+		expect(timber.runs().map(run => run.arguments)).toEqual([
+			["__app-bot", "list"],
+			["__app-bot", "verify", "--", "bug-fixer", done.worktree],
+			["__app-issue-update", "--status=Done", "--close", "--comment=Merged in https://github.com/example/repo/pull/40.", "--", "12"],
+		]);
+		expect(done.saved.links()[0]!.done).toBe(true);
+		expect(await commands.finish({ repository: folder, worktree: done.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("already done") });
+	});
+
+	test("a mismatch, or another pull request than the one kept, writes nothing", async () => {
+		const mismatch = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-mismatch.json") } });
+		const one = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/40" });
+		const first = commandsWith(mismatch.path, approvedHere(), one.extra).commands;
+		expect(await first.finish({ repository: folder, worktree: one.worktree })).toMatchObject({ outcome: "mismatch", mismatched: [{ path: "src/a.ts", expected: "content" }, { path: "src/old.ts", expected: "deleted" }] });
+		expect(mismatch.runs().map(run => run.arguments[0])).toEqual(["__app-bot", "__app-bot"]);
+		expect(one.saved.links()[0]!.done).toBeUndefined();
+		const other = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-verified.json") } });
+		const older = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/7" });
+		const second = commandsWith(other.path, approvedHere(), older.extra).commands;
+		expect(await second.finish({ repository: folder, worktree: older.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("not https://github.com/example/repo/pull/7") });
+		expect(other.runs().map(run => run.arguments[0])).toEqual(["__app-bot", "__app-bot"]);
+	});
+
+	test("finish refuses a worktree with no pull request kept, a bot not approved, and an incomplete request, running no verify", async () => {
+		const timber = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-verified.json") } });
+		const none = prBotWorktree(2);
+		const { commands } = commandsWith(timber.path, approvedHere(), none.extra);
+		expect(await commands.finish({ repository: folder, worktree: none.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("has no pull request kept") });
+		const unapproved = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/40" });
+		const onOnly = commandsWith(timber.path, withBotEnabled({}, folder, "bug-fixer", true), unapproved.extra).commands;
+		expect(await onOnly.finish({ repository: folder, worktree: unapproved.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("changed since it was approved") });
+		expect(await commands.finish({ repository: folder } as never)).toMatchObject({ outcome: "failed", message: expect.stringContaining("not complete") });
+		expect(await commands.openPullRequest(null as never)).toMatchObject({ outcome: "failed", message: expect.stringContaining("not complete") });
+		expect(timber.runs().map(run => run.arguments[1])).not.toContain("verify");
+	});
+
+	test("a pull request that could not be kept sends no pr event; one for a bot turned off meanwhile sends none either", async () => {
+		const timber = standIn({ list: { stdout: prList() }, update: { stdout: fixture("issue-update-updated.json") } });
+		const unsaved = prBotWorktree(2);
+		const broken = { ...unsaved.extra, records: { ...unsaved.saved.records, pulled: async () => { throw new Error("disk full"); } } };
+		const first = commandsWith(timber.path, approvedHere(), broken).commands;
+		expect(await first.openPullRequest({ repository: folder, worktree: unsaved.worktree })).toMatchObject({ outcome: "failed", message: expect.stringContaining("could not be saved: disk full") });
+		const turnedOff = prBotWorktree(2);
+		let approvals = approvedHere();
+		const second = commandsWith(timber.path, approvals, {
+			...turnedOff.extra,
+			approvals: async () => approvals,
+			pullRequest: async request => {
+				turnedOff.asked.push(request);
+				approvals = withBotEnabled(approvals, folder, "bug-fixer", false);
+				return { outcome: "created", number: 41, url: "https://github.com/example/repo/pull/41", base: "main", published: true, reviewers: [] };
+			},
+		}).commands;
+		expect(await second.openPullRequest({ repository: folder, worktree: turnedOff.worktree })).toMatchObject({ outcome: "opened", update: { outcome: "failed", message: expect.stringContaining("so its pr event was not sent") } });
+		expect(timber.runs().map(run => run.arguments[0])).not.toContain("__app-issue-update");
+	});
+
+	test("a done event that failed is kept as done once a part of it ran, and not when nothing was written", async () => {
+		const partly = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-verified.json") }, update: { stdout: fixture("issue-update-failed.json"), exitCode: 1 } });
+		const moved = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/40" });
+		expect(await commandsWith(partly.path, approvedHere(), moved.extra).commands.finish({ repository: folder, worktree: moved.worktree })).toMatchObject({ outcome: "done", update: { outcome: "failed" } });
+		expect(moved.saved.links()[0]!.done).toBe(true);
+		const nothing = JSON.stringify({ ...JSON.parse(fixture("issue-update-failed.json")), status: { outcome: "not-attempted", name: "Done" }, labels: { added: [], removed: [] } });
+		const clean = standIn({ list: { stdout: prList() }, verify: { stdout: fixture("verify-verified.json") }, update: { stdout: nothing, exitCode: 1 } });
+		const untouched = prBotWorktree(2, { pullRequest: "https://github.com/example/repo/pull/40" });
+		expect(await commandsWith(clean.path, approvedHere(), untouched.extra).commands.finish({ repository: folder, worktree: untouched.worktree })).toMatchObject({ outcome: "done", update: { outcome: "failed" } });
+		expect(untouched.saved.links()[0]!.done).toBeUndefined();
 	});
 });
 

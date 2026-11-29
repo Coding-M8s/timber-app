@@ -3774,10 +3774,11 @@ app consumers" and "Issue updates for app consumers" in Timber's
 `docs/ide-contract.md`), read in `src/shared/bots.ts`, which is pure, and run
 from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
 `verifyBot`, `updateIssue`, `newBot`, `approveBot`, `setBotEnabled`,
-`botRecords`, `retryBotKey`, `startBotAgent`, and `notifyBot`.
-The side panel's Bots view (#374) shows and controls them, and the runner
-(#375) checks and takes on a timer; the `pr` level's pull request and
-done (#376) come later.
+`botRecords`, `retryBotKey`, `startBotAgent`, `notifyBot`,
+`openBotPullRequest`, and `finishBot`.
+The side panel's Bots view (#374) shows and controls them, the runner
+(#375) checks and takes on a timer, and a `pr` bot opens its pull request,
+checks the merge, and marks the issue done (#376).
 
 - **Commands.** Each runs Timber once in the primary checkout, as an
   executable plus an argument array, with standard input closed. Options
@@ -3838,10 +3839,10 @@ done (#376) come later.
   listed as approved. `fillPlaceholders` fills that text as Timber does, in
   one pass with Timber's pattern, an unset or unknown placeholder becoming
   empty; Timber fills the `claimed` event itself during a take, with
-  `{machine}` as the host name. The engine does not give the window the
-  host name yet; sending `pr` and `done` (#376) needs it. The command
-  shown before an update runs (`issueUpdateCommand`) leaves out comment and
-  field values. Records, instructions, comments, and field values are never
+  `{machine}` as the host name. The main process fills the `pr` and `done`
+  events (`botEventUpdate`) with its own host name, so the window never
+  needs it. The command shown before an update runs (`issueUpdateCommand`)
+  leaves out comment and field values. Records, instructions, comments, and field values are never
   logged.
 - **The mock engine.** `/work/timber` has a valid start bot, a notify bot,
   and a file Timber refuses (`src/mainview/engine/mock-bots.ts`). Its
@@ -3957,12 +3958,79 @@ done (#376) come later.
   it is listed and its agent is not finished: done status, the agent
   ended, or its session gone, whichever comes first, remembered for the
   window's life. After a restart no agent is known, so a bot worktree
-  counts until it is removed (#376 adds "or its pull request is open"),
-  and each listed worktree whose agent never started gets its staged item
+  counts until it is removed or a pull request is open for it (a merged
+  or closed one found for its branch may be older than the work, so it
+  does not count), and each listed worktree whose agent never started gets its staged item
   back, also one dismissed before. The notify memory and the log start
   empty, so each match alerts once more after a restart. The runner never
   selects a worktree or takes the keyboard. It runs while the window is
   hidden, by due times, which a throttled hidden page only delays.
+- **Pull requests and done.** At the `pr` level a bot takes each of its
+  worktrees further after the agent finished
+  (`src/mainview/store/bot-lifecycle.ts`), at the start of each of the
+  bot's checks, while it is on and approved, and at once the first time a
+  session change finds the agent finished. The step is `nextBotStep`'s:
+  with no pull request kept, the pull request opens once the agent
+  finished, or as soon as Timber lists one open or draft for the worktree
+  while no agent is known (after a restart, such as one the person
+  opened), which is adopted;
+  with one kept, its merge is checked once Timber lists it merged, and an
+  item is raised once it is closed. Only the pull request kept for the worktree counts,
+  by its link, since a branch used again can list an older one. Before
+  each check whose bot has a kept pull request that is not done, the
+  repository's pull requests are read again, since background fetches may
+  be off. Each command is logged before it runs (`timber pr`, then the
+  event's `__app-issue-update`; `__app-bot verify`, then the `done`
+  update). A failure is logged once while it stays the same, and the step
+  is tried again at a later check: after each failure in a row twice as
+  many checks pass first, at most 32. Each item is raised once:
+  `no-commits` per commit of the worktree (a new commit looks again),
+  `mismatch` per pull request, whose merge is then not checked again,
+  `pr-closed` per pull request, for the window's life, so a restart
+  raises a mismatch or a closed pull request once more. The bot's items
+  for the issue go once the pull request opened, and once it is done.
+  - `openBotPullRequest` (`openPullRequest` in `src/bun/bots.ts`) needs
+    the link, the bot on and approved as listed now, at the `pr` level,
+    and no pull request kept. A worktree whose commits ahead of its base
+    were counted as none is `no-commits` without running Timber; counts
+    that are unknown are Timber's to judge. It runs `timber pr` through
+    the worktree commands (`pullRequest`, in the repository's turn), with
+    `botPullRequestRequest`: title `<key>: <title>` (the key alone with no
+    title kept), body `Issue <key>: <link>` and `Opened by the Timber bot
+    <name>.`, draft as the bot says, the saved base, no reviewers. The
+    body does not close the issue on merge, since a mismatch must write
+    nothing. `created` or `exists` keeps the link (`pullRequest` on the
+    bot worktree record), then the `pr` event is sent, only when the bot
+    is still on with the pair it was listed with, since `timber pr`
+    waited for the repository's turn. A link that could not be saved
+    sends no event, so the next try finds the pull request open and sends
+    it once. A failed `pr` event is logged only, as a failed claimed
+    event is.
+  - `finishBot` (`finish`) needs the same, a pull request kept, and work
+    not done yet. It runs `verify`; a pull request other than the one
+    kept is refused. A
+    mismatch writes nothing. Verified sends the `done` event, with
+    `--close` when it has a status, which closes a GitHub issue (Jira and
+    Linear ignore it); a GitHub bot whose `done` event has no status never
+    closes its issue. The work is kept as done (`done` on the record)
+    once the event changed nothing, worked, was stopped, wrote a part, or
+    stopped answering (`offline`) once the issue was read (`botEventSent`),
+    so its comment is not sent twice (a comment-only event that went
+    offline is tried again), and in memory too, so a record that
+    could not be saved does not send it again; a failure before any write
+    is tried again. A status already
+    further along is logged, never an item.
+  - Two calls for one worktree never run at once in the main process.
+    Timber verifies merges on github.com only, so on Bitbucket the
+    window logs once that the work is not marked done and runs nothing.
+  - Not done: `done` at the `start` level for a pull request the person
+    opened (the spec allows it; nothing is kept there to tell an older
+    pull request of a reused branch from the new one), and the spec's
+    "the log says it was already done" for a mismatch on a done issue,
+    which would need the issue read. After a restart no agent is known,
+    so a started worktree with no pull request gets none from the app;
+    one the person opens is adopted, and its merge is then checked. A
+    worktree removed before its merge was seen is never marked done.
 
 ## Opening a worktree in an editor
 

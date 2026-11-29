@@ -6480,3 +6480,44 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43:
 - `bunx fallow audit --base origin/main`: exit 0, with warnings inherited
   from main only.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+## Bots: a pr bot's pull request, merge check, and done (issue 376)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/bot-lifecycle.test.ts tests/bot-runner.test.ts
+  tests/bots.test.ts tests/bots-panel.test.tsx tests/store.test.ts
+  tests/feedback.test.tsx tests/shell.test.ts
+  tests/pull-request-create.test.tsx tests/pull-requests.test.ts
+  tests/settings.test.ts tests/bot-runner-browser.test.ts
+  tests/bots-browser.test.ts`: 398 passed, 0 failed.
+  `tests/bot-lifecycle.test.ts` covers the pure parts (the next step, what
+  counts against the cap, the pull request's title and body, the events'
+  updates and when `done` counts as sent, the log words, and old and new
+  bot worktree records) and, through the store over the mock engine: the
+  pull request opening once the agent reports done, and once it ends
+  without a status, with the `timber pr` and update commands logged
+  first and the `pr` event sent; no commits ahead giving a `no-commits`
+  item and no pull request; a merged pull request verified and the
+  `done` event sent with `--close`, once; a mismatch item with the paths,
+  nothing written, and the merge not checked again; a closed pull request
+  giving `pr-closed`; an issue already further along logged, not an
+  item; a failing pull request tried again less often and logged once;
+  and after a restart a bot worktree counting against the cap until a
+  pull request is open for it. `tests/bots.test.ts` adds the main
+  process with a stand-in Timber: the `timber pr` request and the `pr`
+  update's arguments with the host name, no commits, an off or start
+  bot, a refused pull request, a pull request that could not be kept, a
+  bot turned off while it opened, the `done` update with `--close`, a
+  mismatch and another pull request writing nothing, no pull request
+  kept, an unapproved bot, an incomplete request, and when a failed
+  `done` event counts as sent.
+- `bun run typecheck`: exited 0.
+- `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main`: exit 0, with warnings: two
+  inherited functions slightly more complex (the store's terminal change
+  handler and the runner's `run`) and a five-line clone between the main
+  process's and the mock's event sending.
+- Not run: the desktop app, `bun run dev:web` by hand, a real tracker or
+  GitHub, Windows, and macOS.

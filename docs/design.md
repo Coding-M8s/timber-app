@@ -179,6 +179,21 @@ change them here first when they change.
   changed pauses as Needs approval; a bot turned off stops. A restart keeps
   the badges, the skip lists, what counts against each cap, and a staged
   worktree's item.
+- **A pr bot's pull request and done.** When a `pr` bot's agent reports
+  done, or ends, the app opens a pull request for its worktree, titled
+  "<key>: <title>", a draft unless the bot says `draft: false`, with the
+  issue's link and the bot's name in its body, and moves the issue as the
+  bot's `pr` event says. A worktree with no commits ahead of its base gets
+  a Needs you item instead ("<branch> has no commits ahead of its base, so
+  no pull request was opened."), which goes once it has a commit and the
+  pull request opened. Once the pull request merged, Timber checks that
+  every changed file landed, and the issue is marked done as the bot's
+  `done` event says, closing a GitHub issue. A merge that does not hold
+  every change gives an item listing the paths and writes nothing; a pull
+  request closed without merging gives an item, and the issue is not
+  marked done. An issue already further along is said in the log and left
+  where it is. The log shows each Timber command before it runs. A
+  worktree stops counting against the cap once its pull request is open.
 - The chops panel is the side panel's other view.
   The title bar's Chops button, or Ctrl+Shift+K (Cmd+Shift+K on macOS,
   or the key set in Settings, Shortcuts; the button's tooltip names the key

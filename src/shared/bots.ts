@@ -1,6 +1,7 @@
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { describeFailedRun, displayText, readEnvelope } from "./timber-record";
 import { type AgentSetting, findAgent } from "./agent";
+import type { CreatePullRequestRequest } from "./timber-pr";
 import { type AgentLocation, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "./agent-lookup";
 
 /**
@@ -357,6 +358,90 @@ export function botPrompt(settings: Pick<BotSettings, "level" | "instructions">,
 }
 
 // ---------------------------------------------------------------------------
+// Pull requests and done
+
+/**
+ * The pull request a `pr` bot opens for a worktree with `timber pr`: titled
+ * `<key>: <title>` (the key alone when no title was kept), its body linking
+ * the issue and naming the bot, draft as the bot says, into the base Timber
+ * saved, with no reviewers. The body does not close the issue on merge: the
+ * `done` event does, and only once the merge is verified.
+ */
+export function botPullRequestRequest(repository: string, link: Pick<BotWorktree, "worktree" | "bot" | "key" | "title" | "url">, settings: Pick<BotSettings, "draft">): CreatePullRequestRequest {
+	const title = link.title.trim() === "" ? link.key : `${link.key}: ${link.title}`;
+	const issue = link.url === "" ? `Issue ${link.key}.` : `Issue ${link.key}: ${link.url}`;
+	return { repository, worktree: link.worktree, title, body: `${issue}\n\nOpened by the Timber bot ${link.bot}.`, base: null, draft: settings.draft, reviewers: [] };
+}
+
+/**
+ * The issue update a bot's `pr` or `done` event sends, with its placeholders
+ * filled, or null when the event changes nothing. At `done` a status also
+ * closes a GitHub issue (`--close`), which Jira and Linear ignore, since
+ * their done statuses close it.
+ */
+export function botEventUpdate(settings: Pick<BotSettings, "tracker" | "events">, link: Pick<BotWorktree, "bot" | "key" | "branch">, event: "pr" | "done", filled: { prUrl: string | null; machine: string }): IssueUpdate | null {
+	const values: PlaceholderValues = { bot: link.bot, issueKey: link.key, branch: link.branch, ...filled };
+	const { status, fields, comment } = settings.events[event];
+	const names = Object.keys(fields);
+	if (status === null && comment === null && names.length === 0) return null;
+	return {
+		tracker: settings.tracker,
+		...(status === null ? {} : { status }),
+		...(event === "done" && status !== null ? { close: true } : {}),
+		...(names.length === 0 ? {} : { fields: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, fillPlaceholders(value, values)])) }),
+		...(comment === null ? {} : { comment: fillPlaceholders(comment, values) }),
+	};
+}
+
+/**
+ * Whether the `done` event counts as sent, so it is never sent again: it
+ * changed nothing, it worked, the app stopped it, a part of it ran, or the
+ * tracker stopped answering after the status was read, when a write may
+ * have landed. Only a failure before any write is tried again, which never
+ * adds the comment twice, since Timber writes it last and stops at the
+ * first failure. An event with a comment and no status that went offline
+ * cannot tell, and is tried again: a comment twice is better than a done
+ * issue never marked.
+ */
+export function botEventSent(update: IssueUpdateResult | null): boolean {
+	if (update === null || update.outcome === "updated" || update.reason === "stopped") return true;
+	const detail = update.detail;
+	if (detail === null) return false;
+	if (update.reason === "offline" && ["moved", "already-there", "already-further"].includes(detail.status.outcome)) return true;
+	return detail.status.outcome === "moved" || detail.labels.added.length > 0 || detail.labels.removed.length > 0 || detail.comment === "added" || detail.fields.some(field => field.outcome === "set");
+}
+
+/** A worktree a bot took, by its registered path, in a repository from the list. */
+export interface BotWorktreeRequest {
+	repository: string;
+	worktree: string;
+}
+
+/**
+ * What opening a `pr` bot's pull request came to. `opened`: Timber created
+ * it, or one from the branch into the same base was open already
+ * (`created` false), and `update` is how the `pr` event went, or null when
+ * the event changes nothing. `no-commits`: the worktree has no commits
+ * ahead of its base, so Timber was not run.
+ */
+export type BotPullRequestResult =
+	| { outcome: "opened"; pullRequest: { number: number; url: string }; created: boolean; update: IssueUpdateResult | null }
+	| { outcome: "no-commits"; message: string }
+	| { outcome: "failed"; message: string };
+
+/**
+ * What checking a `pr` bot's merge came to. `done`: verified, and `update`
+ * is how the `done` event went, or null when it changes nothing.
+ * `mismatch`: merged without every change; nothing was written.
+ * `not-merged`: ask again later.
+ */
+export type BotFinishResult =
+	| { outcome: "done"; pullRequest: BotPullRequest; update: IssueUpdateResult | null }
+	| { outcome: "mismatch"; pullRequest: BotPullRequest; mismatched: { path: string; expected: "content" | "deleted" }[] }
+	| { outcome: "not-merged" }
+	| { outcome: "failed"; message: string };
+
+// ---------------------------------------------------------------------------
 // Approvals
 
 /** The approved pair of digests of a bot. */
@@ -483,6 +568,14 @@ export interface BotWorktree {
 	title: string;
 	url: string;
 	started: boolean;
+	/**
+	 * At the `pr` level, the link of the pull request the app opened, or
+	 * found open, for the worktree. Absent until then, and in records saved
+	 * before the app opened pull requests.
+	 */
+	pullRequest?: string;
+	/** The merge of that pull request was verified and the `done` event was sent, or may have been in part. Absent until then. */
+	done?: true;
 }
 
 /**
@@ -510,21 +603,36 @@ export function withBotWorktree(links: BotWorktrees, repository: string, link: B
 
 /** The links with a worktree's agent marked as started. Unchanged when the worktree has no link. */
 export function withBotWorktreeStarted(links: BotWorktrees, repository: string, worktree: string): Record<string, BotWorktree[]> {
+	return withBotWorktreeChange(links, repository, worktree, { started: true });
+}
+
+/** The links with a field of one worktree's link changed. Unchanged when the worktree has no link. */
+function withBotWorktreeChange(links: BotWorktrees, repository: string, worktree: string, change: Partial<BotWorktree>): Record<string, BotWorktree[]> {
 	const next = cloneRecord(links);
 	const kept = next[repository];
-	if (kept !== undefined) next[repository] = kept.map(entry => entry.worktree === worktree ? { ...entry, started: true } : entry);
+	if (kept !== undefined) next[repository] = kept.map(entry => entry.worktree === worktree ? { ...entry, ...change } : entry);
 	return next;
 }
 
+/** The links with the pull request a worktree's bot opened, or found open. */
+export const withBotWorktreePullRequest = (links: BotWorktrees, repository: string, worktree: string, url: string) => withBotWorktreeChange(links, repository, worktree, { pullRequest: url });
+
+/** The links with a worktree's work marked done: its merge verified and the `done` event sent. */
+export const withBotWorktreeDone = (links: BotWorktrees, repository: string, worktree: string) => withBotWorktreeChange(links, repository, worktree, { done: true });
+
 const botWorktreeOf = (link: BotWorktree): BotWorktree => ({
 	worktree: link.worktree, branch: link.branch, bot: link.bot, key: link.key, title: link.title, url: link.url, started: link.started,
+	...(typeof link.pullRequest === "string" ? { pullRequest: link.pullRequest } : {}),
+	...(link.done === true ? { done: true as const } : {}),
 });
 
 function readBotWorktree(entry: unknown): BotWorktree | null {
 	if (!isFields(entry) || !isBotOperand(entry.worktree) || !isBotOperand(entry.branch) || !isBotOperand(entry.bot) || !isBotOperand(entry.key)) return null;
-	const { title, url, started } = entry;
+	const { title, url, started, pullRequest, done } = entry;
 	if (typeof title !== "string" || typeof url !== "string" || typeof started !== "boolean") return null;
-	return { worktree: entry.worktree, branch: entry.branch, bot: entry.bot, key: entry.key, title, url, started };
+	// Both are absent in records saved before the app opened pull requests; another value is not one the app wrote.
+	if (!(pullRequest === undefined || isWebAddress(pullRequest)) || !(done === undefined || done === true)) return null;
+	return botWorktreeOf({ worktree: entry.worktree, branch: entry.branch, bot: entry.bot, key: entry.key, title, url, started, ...(pullRequest === undefined ? {} : { pullRequest }), ...(done === undefined ? {} : { done }) });
 }
 
 /** The links from a settings file. An entry that cannot be read is dropped on its own; a worktree kept twice keeps the later one. */

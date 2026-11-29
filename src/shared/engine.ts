@@ -3,7 +3,7 @@ import type { AgentSignIn } from "./agent-sign-in";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
-import type { BotCheck, BotList, BotNewResult, BotRecords, BotSettingResult, BotTake, BotVerify, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
+import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
@@ -732,6 +732,28 @@ export interface Engine {
 	 * forward.
 	 */
 	notifyBot(notice: BotNotice): Promise<void>;
+	/**
+	 * Open the pull request of a worktree a `pr` bot took, once its agent
+	 * finished, with `timber pr` (`botPullRequestRequest` in ./bots.ts),
+	 * then send the bot's `pr` event with `timber __app-issue-update`
+	 * (`botEventUpdate`). Everything sent is read here: the bot as listed
+	 * now, which must be on and approved, and the issue as the take's check
+	 * read it. A worktree with no commits ahead of its base runs nothing
+	 * (`no-commits`). One already open from the branch into the same base is
+	 * taken as the bot's. The link is kept in `botRecords`, and a worktree
+	 * that has one is refused.
+	 */
+	openBotPullRequest(request: BotWorktreeRequest): Promise<BotPullRequestResult>;
+	/**
+	 * Check the merge of a `pr` bot's pull request with `timber __app-bot
+	 * verify`, and when every change landed send the bot's `done` event,
+	 * which also closes a GitHub issue. A mismatch writes nothing. The bot
+	 * must be on and approved as listed now; a pull request other than the
+	 * one kept for the worktree, or work already done, is refused. Done is
+	 * kept in `botRecords` once the event was sent or may have been in part
+	 * (`botEventSent`), so it is never sent twice.
+	 */
+	finishBot(request: BotWorktreeRequest): Promise<BotFinishResult>;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the
