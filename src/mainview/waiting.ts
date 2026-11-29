@@ -106,10 +106,6 @@ export function describeToVisit(waiting: number, finished: number): string {
 export const WAITING_LABEL = "Show next session that needs you or is done";
 export const NONE_WAITING = "No session needs you or is done.";
 
-/** The shortcut that shows the next session that needs you or is done, until another is set in Settings, Shortcuts. */
-export const WAITING_SHORTCUT = "Ctrl+Shift+J";
-export const WAITING_SHORTCUT_MAC = "Cmd+Shift+J";
-
 /** The key as set, for this platform. */
 export function waitingShortcut(mac: boolean, chord: Chord = DEFAULT_SHORTCUTS["next-waiting"]): string {
 	return describeChord(chord, mac);

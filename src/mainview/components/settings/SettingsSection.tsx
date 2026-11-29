@@ -1,8 +1,9 @@
-import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import type { RepositoryAgentChange } from "../../../shared/repository-agents";
 import { type Preferences, restartNeededFor } from "../../../shared/preferences";
 import { useStore } from "../../store/react";
 import { RestartPrompt } from "./RestartPrompt";
+import { SettingsSavingContext } from "./settings-saving";
 
 /**
  * Where saving a section stands. A failure keeps what was chosen on screen,
@@ -14,9 +15,6 @@ export type SectionSave =
 	| { state: "saving" }
 	| { state: "saved"; restart: boolean }
 	| { state: "failed"; message: string };
-
-/** How a section tells the dialog that it is saving, so the dialog keeps itself open until the answer is in. */
-export const SettingsSavingContext = createContext<{ reportSaving(started: boolean): void }>({ reportSaving: () => {} });
 
 /**
  * Saving one section's preferences through the store: only the preferences

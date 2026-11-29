@@ -12,7 +12,7 @@ import { PullSection } from "./settings/PullSection";
 import { NotificationsSection } from "./settings/NotificationsSection";
 import { LayoutSection } from "./settings/LayoutSection";
 import { TagsSection } from "./settings/TagsSection";
-import { SettingsSavingContext } from "./settings/SettingsSection";
+import { SettingsSavingContext } from "./settings/settings-saving";
 import { CloseIcon, SettingsSectionIcon } from "./settings/SettingsIcons";
 import { RenderingSection } from "./settings/RenderingSection";
 import { MachineSection, RepositorySection } from "./settings/TimberSections";

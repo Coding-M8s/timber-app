@@ -1,0 +1,44 @@
+{
+  // This file is JSONC: fallow reads these comments; generic JSON tools may not.
+  "$schema": "./node_modules/fallow/schema.json",
+  // Every file that starts a program or that a tool loads by path. The tests
+  // are entries too, so an export used only by a test counts as used.
+  "entry": [
+    "src/bun/index.ts",
+    "src/mainview/main.tsx",
+    "src/phone/main.tsx",
+    "scripts/*.ts",
+    "tests/**/*.{ts,tsx}",
+    "electrobun.config.ts",
+    "vite*.config.ts"
+  ],
+  // Downloaded or built files, which exist only after a fetch or a build
+  // (dist/ and build/ are ignored by fallow already). On a clean checkout
+  // fallow notes that these excluded nothing; that is expected.
+  "ignorePatterns": ["vendor/**", "dist-phone/**", "artifacts/**"],
+  // An export used in its own file is live code; only its export keyword is
+  // more than it needs. An export that nothing uses at all, in its file or
+  // elsewhere, is still reported.
+  "ignoreExportsUsedInFile": true,
+  // Fallow reads `bun run test --shard=${{ matrix.shard }}/3` in
+  // .github/workflows/ci.yml as a test path and warns that `}}/3/**` is a bad
+  // glob. The entries above already name every file a bun command runs.
+  "ignoreCommandEntries": ["bun"],
+  // setsid is the operating system's (tests/ports.test.ts), not a package's.
+  "ignoreBinaries": ["setsid"],
+  // The npm package electrobun is only the CLI that fetches the Hutch devkit;
+  // its own exports throw. electrobun/main and electrobun/view resolve to
+  // .hutch/devkit (tsconfig.desktop.json paths, the vite alias), and the
+  // build bundles them, so it belongs in devDependencies.
+  "ignoreDependencies": ["electrobun"],
+  "ignoreExports": [
+    // The browser build's stand-in for electrobun/view, reached through the
+    // alias in vite.config.ts, which fallow does not follow.
+    { "file": "src/mainview/engine/electrobun-view.stub.ts", "exports": ["Electroview"] }
+  ],
+  "rules": {
+    // No architecture boundaries or rule packs are set up for this repository.
+    "boundary-violation": "off",
+    "policy-violation": "off"
+  }
+}

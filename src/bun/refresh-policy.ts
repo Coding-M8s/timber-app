@@ -1,5 +1,5 @@
 import { type Attention, type AttendedWorktree, assumedAttention, sameAttention } from "../shared/attention";
-import { type Schedule, scheduleWithTimer } from "./repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 import type { ReadStamp } from "./worktree-stamp";
 
 /** How often the selected worktree is checked for edits that leave Git's own files alone. */

@@ -41,9 +41,6 @@ export const COMPARISON_LABELS: Record<Comparison, string> = {
 	uncommitted: "Uncommitted",
 };
 
-/** A commit as the list's header and the commands show it. */
-export { shortCommit };
-
 /**
  * What the list's header says is compared, such as `origin/main @ a1b2c3d`,
  * with a sentence for its tooltip. `compared` is the comparison the files

@@ -3,7 +3,7 @@ import { type ArenaInspection, type InspectedAttempt, type PickedAttempt, arenaI
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import {
-	ARENA_BETA_NOTE, BETA, PICK_NOTE, describeAttemptSession, describeAttemptState, describeAttemptTool, describeComparison, describePickOutcome, describePicked, pickCommandFor,
+	ARENA_BETA_NOTE, BETA, PICK_NOTE, describeAttemptSession, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
 } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import { sessionsOf } from "../store/state";
@@ -79,7 +79,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 						{rows.map(row => {
 							const { attempt, worktree, outcome } = row;
 							const session = describeAttemptSession(row.sessions);
-							const counts = attempt.comparison ? describeComparison(attempt.comparison) : null;
+							const counts = attempt.comparison ? describeAttemptComparison(attempt.comparison) : null;
 							const usable = worktree !== null && !attempt.removed;
 							return (
 								<tr key={attempt.label} className={attempt.label === choosing ? "chosen" : undefined}>

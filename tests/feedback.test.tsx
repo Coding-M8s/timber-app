@@ -6,7 +6,8 @@ import { TimberFailureDetails } from "../src/mainview/components/TimberFailureDe
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { OUTPUT_PRIVACY_NOTE } from "../src/mainview/format";
 import { TOAST_MILLISECONDS } from "../src/mainview/store/state";
-import { type Schedule, createAppStore } from "../src/mainview/store/store";
+import { createAppStore } from "../src/mainview/store/store";
+import type { Schedule } from "../src/shared/schedule";
 import { type SubmissionOutcome, createSubmission } from "../src/mainview/store/submission";
 import type { TimberFailure } from "../src/shared/model";
 

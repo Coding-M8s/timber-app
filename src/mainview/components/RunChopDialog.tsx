@@ -2,8 +2,9 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, us
 import { CHOP_TEXT_LIMIT } from "../../shared/chops";
 import { pointerMoved, rowAfterKey, type PointerAt } from "../palette";
 import { runChopIn } from "../palette-run";
+import { RUN_CHOP_LABEL } from "../chop-format";
 import {
-	RUN_CHOP_EDIT_LABEL, RUN_CHOP_LABEL, RUN_CHOP_PLACEHOLDER, type RunChopFilter, type RunChopRow, describeEditStep, describeRunChopFilter, describeRunChopRow, runChopEditKeys,
+	RUN_CHOP_EDIT_LABEL, RUN_CHOP_PLACEHOLDER, type RunChopFilter, type RunChopRow, describeEditStep, describeRunChopFilter, describeRunChopRow, runChopEditKeys,
 	runChopFilterAfter, runChopFilterLabel, runChopKeys, runChopListKey, runChopModel, runsEditedText, takesRunChopKey,
 } from "../run-chop-format";
 import { useAppState, useStore } from "../store/react";

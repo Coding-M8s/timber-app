@@ -87,19 +87,14 @@ export function tagOfMenuItem(id: string): string | null {
  * The entries of a repository's menu. Clean up merged is offered only when
  * at least one linked worktree of the repository has a merged pull request.
  */
-export function repositoryMenuItems(repository: Repository, pullRequests: PullRequestList | undefined): WorktreeMenuItem[] {
+export function cleanUpMenuItems(repository: Repository, pullRequests: PullRequestList | undefined): WorktreeMenuItem[] {
 	const reason = cleanUpUnavailableReason(repository, pullRequests);
 	return [{ id: "clean-up-merged", label: CLEAN_UP_LABEL, disabled: reason !== null, note: reason, description: reason === null ? CLEAN_UP_TITLE : null }];
 }
 
-/** The name of a repository's menu, for assistive technology. */
-export function describeRepositoryMenu(repository: Pick<Repository, "name">): string {
-	return `Actions for ${repository.name}`;
-}
-
 /** The dialog choosing an entry of a repository's menu opens. Null for a disabled entry, which does nothing. */
 export function repositoryMenuChoice(repository: Repository, pullRequests: PullRequestList | undefined, id: WorktreeMenuItemId): DialogRequest | null {
-	const item = repositoryMenuItems(repository, pullRequests).find(candidate => candidate.id === id);
+	const item = cleanUpMenuItems(repository, pullRequests).find(candidate => candidate.id === id);
 	if (!item || item.disabled) return null;
 	return { kind: "clean-up-merged", repository: repository.path };
 }

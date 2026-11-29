@@ -3,7 +3,7 @@ import {
 	DEFAULT_DONE_OPTIONS, type DoneApplyRequest, type DoneApplyResult, type DoneOptions, type DonePreview,
 	type DonePreviewRequest, type DonePreviewResult, previewMatchesOptions,
 } from "../../shared/timber-done";
-import type { Schedule } from "./store";
+import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** The preview part of the Done dialog. It is always about the options on screen, or on its way. */
 export type DonePreviewState =
@@ -83,11 +83,6 @@ export interface DoneSession {
 	 */
 	remove(): Promise<DoneApplyResult | null>;
 }
-
-const scheduleWithTimer: Schedule = (task, milliseconds) => {
-	const timer = setTimeout(task, milliseconds);
-	return () => clearTimeout(timer);
-};
 
 /** Whether Remove may be pressed: only for a current preview that is for the options on screen. */
 export function canRemove(state: DoneSessionState): boolean {

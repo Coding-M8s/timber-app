@@ -2,6 +2,7 @@ import { watch } from "node:fs";
 import { basename, join } from "node:path";
 import { type WatchedArea, isRelevantChange } from "../shared/git-watch";
 import { messageOf } from "../shared/error-message";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 
 /** A repository to watch: its primary checkout, which names it, and its common Git directory. */
 export interface WatchTarget {
@@ -25,14 +26,6 @@ export type WatchDirectory = (
 	onEvent: (name: string | null) => void,
 	onError: (error: unknown) => void,
 ) => DirectoryWatch;
-
-/** Run `task` after `milliseconds`. Returns a function that calls it off. */
-export type Schedule = (task: () => void, milliseconds: number) => () => void;
-
-export const scheduleWithTimer: Schedule = (task, milliseconds) => {
-	const timer = setTimeout(task, milliseconds);
-	return () => clearTimeout(timer);
-};
 
 /** The watch of the running app, from Node's `fs.watch`, which Bun backs with inotify on Linux. */
 export const watchWithNode: WatchDirectory = (folder, recursive, onEvent, onError) => {

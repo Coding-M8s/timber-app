@@ -6,7 +6,6 @@
  * their own, never a tag. Everything is kept in the app's settings, never in
  * Timber's metadata. Everything here is pure.
  */
-import type { UiColor } from "./theme";
 
 /** One of the theme's five tag colors, `--tag-1` to `--tag-5`. */
 export type TagColor = 1 | 2 | 3 | 4 | 5;
@@ -34,9 +33,6 @@ export const MAX_TAGS = 20;
 export const MAX_TAG_NAME = 40;
 
 export const isTagColor = (value: unknown): value is TagColor => typeof value === "number" && (TAG_COLOR_NUMBERS as readonly number[]).includes(value);
-
-/** The theme color a tag color is drawn in. */
-export const tagUiColor = (color: TagColor): UiColor => `tag${color}`;
 
 /** The custom property a tag color is drawn with. */
 export const tagColorVariable = (color: TagColor) => `var(--tag-${color})`;

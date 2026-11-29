@@ -8,7 +8,8 @@ import {
 } from "../src/mainview/done-format";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { type DoneSessionDependencies, type DoneSessionState, canRemove, createDoneSession } from "../src/mainview/store/done-session";
-import { type Schedule, createAppStore } from "../src/mainview/store/store";
+import { createAppStore } from "../src/mainview/store/store";
+import type { Schedule } from "../src/shared/schedule";
 import type { SubmissionState } from "../src/mainview/store/submission";
 import type { SyncState, TimberFailure, TimberStatus, Worktree } from "../src/shared/model";
 import {

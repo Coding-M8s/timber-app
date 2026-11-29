@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { messageOf } from "../shared/error-message";
-import { type DirectoryWatch, QUIET_MILLISECONDS, type Schedule, type WatchDirectory, scheduleWithTimer, watchWithNode } from "./repository-watcher";
+import { type DirectoryWatch, QUIET_MILLISECONDS, type WatchDirectory, watchWithNode } from "./repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 
 export interface ChopsWatcherOptions {
 	/** Called with a repository's primary checkout, once per burst of changes to its chops file. */

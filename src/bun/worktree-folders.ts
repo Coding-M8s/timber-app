@@ -7,7 +7,8 @@ import {
 } from "../shared/worktree-folders";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { readGit } from "./read-git";
-import { type DirectoryWatch, MOST_MILLISECONDS, QUIET_MILLISECONDS, type Schedule, type WatchDirectory, scheduleWithTimer, watchWithNode } from "./repository-watcher";
+import { type DirectoryWatch, MOST_MILLISECONDS, QUIET_MILLISECONDS, type WatchDirectory, watchWithNode } from "./repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 
 const NOT_LISTED = "The folder was not listed.";
 /** Git is stopped after this long, and the folder is not listed. */

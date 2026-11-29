@@ -12,8 +12,6 @@ export type TimberChoice =
 	| { kind: "path" }
 	| { kind: "file"; path: string };
 
-export const TIMBER_CHOICE_KINDS = ["bundled", "path", "file"] as const;
-
 export function defaultTimberChoice(): TimberChoice {
 	return { kind: "bundled" };
 }

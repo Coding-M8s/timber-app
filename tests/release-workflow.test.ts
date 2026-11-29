@@ -146,7 +146,7 @@ test("CI and the release test with the Timber the app bundles", () => {
 	}
 });
 
-test("CI runs the tests in three parallel shards with Timber installed, and check passes only when every shard and the build did", () => {
+test("CI runs the tests in three parallel shards with Timber installed, and check passes only when every shard, the build, and Fallow did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts.test).toBe("bun test --parallel=4 --timeout=30000 --timings tests/timings.json");
@@ -164,11 +164,29 @@ test("CI runs the tests in three parallel shards with Timber installed, and chec
 	// The main ruleset requires "check" and "typecheck-desktop" by name.
 	expect(ci.jobs["typecheck-desktop"]).toBeDefined();
 	const check = ci.jobs.check!;
-	expect(check.needs).toEqual(["test", "build"]);
+	expect(check.needs).toEqual(["test", "build", "fallow"]);
 	expect(check.if).toBe("always()");
 	expect(check.steps[0]!.env).toEqual({ RESULTS: "${{ join(needs.*.result, ' ') }}" });
 	expect(check.steps[0]!.run).toContain('test "$result" = success || { echo "A required CI job finished with: $result" >&2; exit 1; }');
 	expect(runs(ci.jobs["test-windows"]!)).toContain("bun run test");
+});
+
+test("CI's fallow job audits a pull request against main and checks all of main on a push, with the pinned Fallow", () => {
+	const ci = workflow("ci.yml");
+	const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
+	expect(manifest.scripts["check:fallow"]).toBe("fallow --skip health,dupes --fail-on-issues");
+	expect(manifest.devDependencies.fallow).toMatch(/^\d+\.\d+\.\d+$/);
+
+	const job = ci.jobs.fallow!;
+	// The audit compares with origin/main, so the checkout needs the history.
+	expect(job.steps[0]!.uses).toStartWith("actions/checkout@");
+	expect(job.steps[0]!.with).toEqual({ "fetch-depth": 0 });
+	const step = (run: string) => job.steps.find(candidate => candidate.run?.trim() === run);
+	expect(runs(job)[0]).toBe("bun install --frozen-lockfile");
+	expect(step("bunx --no-install fallow audit --base origin/main")?.if).toBe("github.event_name == 'pull_request'");
+	expect(step("bun run check:fallow")?.if).toBe("github.event_name == 'push'");
+	// Every action is pinned by its commit, as in the other jobs.
+	for (const uses of job.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 });
 
 test("every desktop build fetches and checks the pinned Timber before it builds", () => {

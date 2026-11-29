@@ -6,6 +6,8 @@ import { type ChopArrangement, type ChopRename, arrangeChops } from "../shared/c
 import { type NoDefaultAgent, describeMissingPick } from "../shared/agent-lookup";
 import type { SoundChoice } from "../shared/sound-setting";
 import { cleanSessionName } from "../shared/terminal";
+import { describeChord, shortcutChord } from "../shared/shortcuts";
+import type { AppState } from "./store/state";
 import type { WorktreeMenuItem, WorktreeMenuItemId } from "./worktree-menu-format";
 
 /**
@@ -275,6 +277,14 @@ export type ChopAction = "run" | "send" | "copy";
 export function chopAction(kind: ChopKind, agentsSaved: number): ChopAction {
 	if (kind === "command") return "run";
 	return agentsSaved > 0 ? "send" : "copy";
+}
+
+/** The palette's entry and the chop search's name. */
+export const RUN_CHOP_LABEL = "Run a chop";
+
+/** The chop search's shortcut for this platform: the key set in Settings, Shortcuts, or Ctrl+Shift+T (Cmd+Shift+T on macOS). */
+export function runChopShortcut(state: Pick<AppState, "preferences">, mac: boolean): string {
+	return describeChord(shortcutChord(state.preferences.shortcuts, "run-chop"), mac);
 }
 
 /** The label of a chop's palette entry. */

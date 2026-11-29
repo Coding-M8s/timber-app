@@ -16,7 +16,7 @@ import {
 	uninstallRemovals,
 	uninstallRunOf,
 } from "../../uninstall-format";
-import { SettingsSavingContext } from "./SettingsSection";
+import { SettingsSavingContext } from "./settings-saving";
 
 export interface UninstallPanelViewProps {
 	/** Undefined while the main process is asked. */

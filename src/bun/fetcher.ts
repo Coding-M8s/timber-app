@@ -4,7 +4,8 @@ import {
 	type StaleMark, type TrackedBranch, parseRemoteRefs, parseTrackedBranches, readFetchFailure, remoteTrackingRefspecs, trackedRemotes,
 } from "../shared/git-fetch";
 import { type GitRun, type RunGit, batchSshCommand } from "./fetch-git";
-import { type Schedule, type WatchTarget, scheduleWithTimer } from "./repository-watcher";
+import type { WatchTarget } from "./repository-watcher";
+import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 import { messageOf } from "../shared/error-message";
 
 /** The first background fetch of a repository waits this long after the app starts or the repository is added. */

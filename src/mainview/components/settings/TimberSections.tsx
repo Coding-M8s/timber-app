@@ -7,17 +7,17 @@ import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
-	type TrackingDraft, AGENT_PRESETS, DRAWN_PATHS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
+	type TrackingDraft, LAUNCHER_AGENT_PRESETS, DRAWN_PATHS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
 	credentialsToCheck, credentialsToSave, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
 	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
-	type SprintSource,
+	type JiraSprintSource,
 } from "../../timber-settings-format";
 import {
 	type WorkflowFields, type WorkflowsDraft, machineWorkflows, newWorkflowFields, rebasedWorkflows, settledWorkflows, undrawnWorkflowMessages, valuesWithWorkflows, withHidden,
 	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
 } from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
-import { SettingsSavingContext } from "./SettingsSection";
+import { SettingsSavingContext } from "./settings-saving";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
 interface CheckTarget {
@@ -272,7 +272,7 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 			/>
 			{draft.mode === "set" && (
 				<>
-					<Presets presets={kind === "editor" ? EDITOR_PRESETS : AGENT_PRESETS} onPick={preset => onChange(withPreset(draft, preset))} />
+					<Presets presets={kind === "editor" ? EDITOR_PRESETS : LAUNCHER_AGENT_PRESETS} onPick={preset => onChange(withPreset(draft, preset))} />
 					<TextField
 						label="Program"
 						value={draft.command}
@@ -378,7 +378,7 @@ function ConnectionTest({ integration, scope, outcome, onCheck, busy }: { integr
 	);
 }
 
-const SPRINT_SOURCES: readonly { value: SprintSource; label: string; hint: string }[] = [
+const SPRINT_SOURCES: readonly { value: JiraSprintSource; label: string; hint: string }[] = [
 	{ value: "none", label: "Not set", hint: "The Issues board has no Current sprint for Jira." },
 	{ value: "board", label: "Scrum board", hint: "The board's active sprint." },
 	{ value: "jql", label: "JQL", hint: "The issues a JQL query finds." },

@@ -3,8 +3,6 @@ import { dirname, join, win32 } from "node:path";
 import { type BundledSound, type ChooseSoundResult, type SoundChoice, type SoundOutcome, isSoundPath, soundFileName, soundFileType } from "../shared/sound-setting";
 import { toneWav } from "../shared/tones";
 
-export type { SoundOutcome };
-
 /** What a started player looks like to this module. Tests pass their own. */
 export interface SoundProcess {
 	/** Its exit code once it ended, or null when a signal ended it. */

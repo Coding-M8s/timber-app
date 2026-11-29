@@ -12,7 +12,7 @@ import { paletteEntries } from "../src/mainview/palette";
 import { type CleanUpItem, type CleanUpSession, createCleanUpSession, readyRows } from "../src/mainview/store/clean-up-session";
 import { type AppStore, createAppStore } from "../src/mainview/store/store";
 import { isBeingRemoved, runningSessionCount } from "../src/mainview/store/state";
-import { repositoryMenuChoice, repositoryMenuItems } from "../src/mainview/worktree-menu-format";
+import { repositoryMenuChoice, cleanUpMenuItems } from "../src/mainview/worktree-menu-format";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { DEFAULT_DONE_OPTIONS, type DonePreview, describeDoneApply } from "../src/shared/timber-done";
@@ -122,10 +122,10 @@ describe("which worktrees Clean up merged is about", () => {
 	test("the repository's menu has it, enabled only when it can run, and it opens the dialog for that repository", async () => {
 		const { store } = await startedStore();
 		const { pullRequests } = store.getState();
-		expect(repositoryMenuItems(storefront(store), pullRequests[STOREFRONT])).toMatchObject([{ id: "clean-up-merged", label: "Clean up merged", disabled: false, note: null }]);
+		expect(cleanUpMenuItems(storefront(store), pullRequests[STOREFRONT])).toMatchObject([{ id: "clean-up-merged", label: "Clean up merged", disabled: false, note: null }]);
 		expect(repositoryMenuChoice(storefront(store), pullRequests[STOREFRONT], "clean-up-merged")).toEqual({ kind: "clean-up-merged", repository: STOREFRONT });
 		const timber = store.getState().repositories.find(repository => repository.path === "/work/timber")!;
-		expect(repositoryMenuItems(timber, pullRequests[timber.path])).toMatchObject([{ disabled: true, note: NO_MERGED_REASON }]);
+		expect(cleanUpMenuItems(timber, pullRequests[timber.path])).toMatchObject([{ disabled: true, note: NO_MERGED_REASON }]);
 		expect(repositoryMenuChoice(timber, pullRequests[timber.path], "clean-up-merged")).toBeNull();
 	});
 
