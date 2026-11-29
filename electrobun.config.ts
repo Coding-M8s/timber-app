@@ -55,7 +55,7 @@ export default {
 		copy: {
 			"dist/index.html": "views/mainview/index.html",
 			"dist/assets": "views/mainview/assets",
-			// The phone page, which the phone bridge serves when TIMBER_PHONE_BRIDGE=1 (see docs/phone.md).
+			// The phone page, which the phone bridge serves when Let phones connect is on (see docs/phone.md).
 			"dist-phone": "views/phone",
 			// The licenses of the bundled fonts and of the logo travel with every build.
 			licenses: "licenses",

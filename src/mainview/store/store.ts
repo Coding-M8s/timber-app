@@ -6,6 +6,7 @@ import type { IssueList, IssueListResult } from "../../shared/issue-lists";
 import type { IssueTracker } from "../../shared/model";
 import { type IssueBoard, boardKey, boardView, emptyBoard, listsToRead, withRead, withReading } from "./issue-board";
 import { type Attention, sameAttention } from "../../shared/attention";
+import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
 import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
@@ -958,6 +959,18 @@ export interface AppStore {
 	playSound(choice: SoundChoice): Promise<SoundOutcome>;
 	/** Whether this copy of the app can uninstall itself, and what that would do. A failed read says why in `reason`. */
 	uninstallPlan(): Promise<UninstallPlan>;
+	/** Where the phone bridge stands. A failed read says why in `problem`. Never throws. */
+	phoneBridgeStatus(): Promise<PhoneBridgeStatus>;
+	/** Let phones connect or not, at once. Answers with the status after. A failure to ask says why in `problem`. */
+	setPhoneBridge(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
+	/** A new one-time pairing link. Throws when the bridge is not running. */
+	newPhoneOffer(): Promise<PhoneOffer>;
+	/** The paired phones. A failed read answers none. */
+	listPhones(): Promise<PairedPhone[]>;
+	/** Remove a phone. Answers with the phones left. */
+	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
+	/** Hear the paired phones each time they change. Returns a function that stops listening. */
+	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
 	/** Remove the app from this computer. The app quits right after a good answer, unless the answer has something to tell. */
 	uninstall(request: UninstallRequest): Promise<UninstallResult>;
 	/** Whether this copy of the app can restart itself. A failed read says why in `reason`. Never throws. */
@@ -5497,6 +5510,30 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return { available: false, reason: `Could not check whether this copy can be uninstalled: ${messageOf(error)}` };
 			}
 		},
+		async phoneBridgeStatus() {
+			try {
+				return await engine.phoneBridgeStatus();
+			} catch (error) {
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null };
+			}
+		},
+		async setPhoneBridge(request) {
+			try {
+				return await engine.setPhoneBridge(request);
+			} catch (error) {
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null };
+			}
+		},
+		newPhoneOffer: () => engine.newPhoneOffer(),
+		async listPhones() {
+			try {
+				return await engine.listPhones();
+			} catch {
+				return [];
+			}
+		},
+		revokePhone: request => engine.revokePhone(request),
+		onPhonesChanged: listener => engine.onPhonesChanged(listener),
 		async uninstall(request) {
 			try {
 				return await engine.uninstall(request);

@@ -3,6 +3,7 @@ import { Electroview } from "electrobun/view";
 import type { Engine } from "../../shared/engine";
 import type { AppUpdateState } from "../../shared/app-update";
 import type { RepositoryFetch } from "../../shared/git-fetch";
+import type { PairedPhone } from "../../shared/phone/settings";
 import type { AppRPC } from "../../shared/rpc";
 import type { TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
@@ -31,6 +32,7 @@ export function createDesktopEngine(): Engine {
 	const fetches = listeners<RepositoryFetch>();
 	const timberChanges = listeners<void>();
 	const appUpdates = listeners<AppUpdateState>();
+	const phoneChanges = listeners<PairedPhone[]>();
 	const shownSessions = listeners<string>();
 	const handoffs = listeners<WorktreeHandoff>();
 	const chopChanges = listeners<string>();
@@ -57,6 +59,7 @@ export function createDesktopEngine(): Engine {
 				fetchChanged: status => fetches.call(status),
 				timberChanged: () => timberChanges.call(),
 				appUpdateChanged: state => appUpdates.call(state),
+				phonesChanged: ({ phones }) => phoneChanges.call(phones),
 			},
 		},
 	});
@@ -238,5 +241,11 @@ export function createDesktopEngine(): Engine {
 		onAppUpdateChanged: appUpdates.add,
 		// Ending every session can take a moment, like restart, and the app quits right after.
 		installAppUpdate: request => rpc.request.installAppUpdate(request, { maxRequestTime: 30_000 }),
+		phoneBridgeStatus: () => rpc.request.phoneBridgeStatus({}),
+		setPhoneBridge: request => rpc.request.setPhoneBridge(request),
+		newPhoneOffer: () => rpc.request.newPhoneOffer({}),
+		listPhones: () => rpc.request.listPhones({}),
+		revokePhone: request => rpc.request.revokePhone(request),
+		onPhonesChanged: phoneChanges.add,
 	};
 }

@@ -376,6 +376,22 @@ change them here first when they change.
   page and the program as if the app had none. Below them the section
   lists the keys that stay as they are: moving between sessions, copy and
   paste in a terminal, and zoom.
+- Settings, Phone, after Shortcuts, is the phone section. Its intro is
+  "Watch and control worktrees, sessions, and agents from your phone on the
+  same Wi-Fi." A "Let phones connect" checkbox (16px, in the ahead color)
+  sits under it, with the address in mono text 3 while the bridge runs. It is
+  off by default and takes effect at once, with no Save. A problem the bridge
+  has, such as a port in use, shows under it in the error color. While the
+  bridge runs, "Pair a phone" has a 168px white QR tile with a 10px radius,
+  drawn from the pairing link, beside the text "Open Timber on the phone and
+  scan this code. It holds this desktop's key, so the phone only talks to
+  this desktop. A new code is made for each phone." Below it come "This
+  desktop's key" and the fingerprint in mono, and two 30px buttons on
+  bgRaised, "Copy link" and "New code". A new code is asked for when the
+  bridge starts, when the last one runs out, and when a phone pairs. "Paired
+  phones" lists each phone's name, then "connected now" or "last seen" and
+  how long ago, with a 28px Revoke button outlined in the error color.
+  "No phones paired yet." shows when the list is empty.
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository or group header) has no tooltip while the menu is open, and
@@ -1940,7 +1956,7 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issue 449, see [docs/phone.md](phone.md)) has three
+The phone page (issues 449 and 451, see [docs/phone.md](phone.md)) has four
 screens, in Timber Dark through the desktop's theme variables: `bgApp`
 behind screens and rows, `bgRaised` for fields, 1px `line` dividers. Geist
 for text and Geist Mono for branches, paths, and commands, and the Timber
@@ -1948,13 +1964,30 @@ logo. The page fills the screen (`viewport-fit=cover`) and keeps clear of
 the status bar and home indicator with the safe-area insets. Tap targets are
 at least 44px, except the 36px Disconnect button the design asks for.
 
-- **Pair**, while no token is saved: the 40px logo, "Pair with Timber" and
-  "Same Wi-Fi as your desktop", the hint naming the command, a field "Or
+- **Pair**, while no phone is paired on this page: the 40px logo, "Pair
+  with Timber" and "Same Wi-Fi as your desktop", the hint "Scan the code in
+  Settings, Phone on the desktop with your phone's camera.", a field "Or
   paste the pairing link" with a 48px Connect button, and "Not connected" at
-  the foot. A bad link, a refused token, and a desktop that cannot be
-  reached each say why under the field.
+  the foot. A pasted link that is not one Timber made says why under the
+  field.
+- **Confirm**, for a scanned or pasted code, before anything goes over the
+  network: the 56px logo, "Pair with this desktop?" in 22px semibold, and a
+  card of three rows divided by the line color: Desktop (the desktop's
+  name), Address (its `host:port` in mono), and Key (the fingerprint in
+  mono). Under the card, an 18px lock in the untracked color and "Everything
+  between this phone and the desktop is encrypted with the key from the QR
+  code. Check the key matches Settings, Phone on the desktop." Pair is the
+  filled button and Cancel the outlined one; Cancel goes back to Pair and
+  saves nothing. A refused pairing says why above the buttons.
+- Pairing messages, in plain words under the field or the Confirm card:
+  "This code was used or is too old. Press New code in Settings, Phone on
+  the desktop and scan again." for a refused code, "This phone was removed
+  on the desktop." for a removed one, which also sends the page back to Pair,
+  and "Could not reach Timber at <host>. Check that Let phones connect is on
+  in Settings, Phone and that this phone is on the same Wi-Fi." when the
+  desktop does not answer. A bare close never shows the first two.
 - **Workspace**: the 28px logo, "Workspace", and the connection on the
-  right. Each repository's name as a small uppercase label, then a 56px row
+  right: "Encrypted" when connected, "Not connected" otherwise. Each repository's name as a small uppercase label, then a 56px row
   per worktree: its folder name, its branch in mono (or "detached"), `↑n`
   in the ahead color and `↓n` in the behind color while it tracks an
   upstream, and a chevron. "Loading your workspace…", "No repositories", and

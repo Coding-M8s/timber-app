@@ -1,34 +1,55 @@
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Repository } from "../shared/model";
-import { readPairingLink } from "../shared/phone/pairing-link";
+import { fingerprint } from "../shared/phone/fingerprint";
+import type { OfferData } from "../shared/phone/offer";
 import type { TerminalSession } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
 import type { PhonePlatform } from "./platform";
+import { phoneName } from "./phone-format";
+import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { answersWithin, comeBackStep, findWorktree, forgetReload, keptProblem, pastPairing, probeOutcome, reloadsOnce, settleStep, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem } from "./app-parts";
+import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { PairScreen } from "./screens/PairScreen";
 import { WorkspaceScreen } from "./screens/WorkspaceScreen";
 import { WorktreeScreen } from "./screens/WorktreeScreen";
 
 /**
- * The phone page: Pair until a token is saved, then Workspace and Worktree
+ * The phone page: Pair until a desktop is saved, then Workspace and Worktree
  * over the desktop's Engine (see docs/phone.md). The QR link opens the page
- * with the token after #, which pairs at once and is cleared from the
- * address bar.
+ * with the desktop's offer after #, which goes to Confirm without any network
+ * and is cleared from the address bar. Pair on Confirm saves the desktop, then
+ * connects.
  */
 
-export const REFUSED_REASON = "This link is no longer valid. Scan the new code Timber printed.";
+export const USED_REASON = "This code was used or is too old. Press New code in Settings, Phone on the desktop and scan again.";
+export const REMOVED_REASON = "This phone was removed on the desktop.";
+export const UNKNOWN_REASON = "This desktop no longer knows this phone. Press New code in Settings, Phone on the desktop and scan again.";
 export const STALE_REASON = "This page is older than Timber on your desktop. Close this tab and open the link again.";
 export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
 /** How long a phone back at the front waits for an answer before it takes the socket for dead. */
 const PROBE_MS = 3000;
 const unreachableReason = (origin: string) =>
-	`Could not reach Timber at ${new URL(origin).host}. Check that the phone bridge is on and that this phone is on the same Wi-Fi.`;
-/** Why a connection failed, as the Pair screen or the workspace says it. */
-const failureReason = (state: Connection["state"], origin: string) =>
-	state === "refused" ? REFUSED_REASON : state === "busy" ? BUSY_REASON : unreachableReason(origin);
+	`Could not reach Timber at ${new URL(origin).host}. Check that Let phones connect is on in Settings, Phone and that this phone is on the same Wi-Fi.`;
+/** What the page says for a connection that did not open and proves nothing about the pairing. */
+function failureReason(result: Connection, origin: string): string {
+	if (result.state === "busy") return BUSY_REASON;
+	if (result.state === "lost" && result.replaced) return TAKEN_OVER_REASON;
+	return unreachableReason(origin);
+}
+/** Why the page forgets the saved desktop, for each answer that makes it. */
+const FORGET_REASONS = { removed: REMOVED_REASON, used: USED_REASON, unknown: UNKNOWN_REASON, stale: STALE_REASON };
 
-type Screen = { name: "pair"; reason: string | null } | { name: "workspace" } | { name: "worktree"; id: string };
+interface Offered {
+	origin: string;
+	offer: OfferData & { endpoint: string };
+}
+
+type Screen =
+	| { name: "pair"; reason: string | null }
+	| ({ name: "confirm"; reason: string | null } & Offered)
+	| { name: "workspace" }
+	| { name: "worktree"; id: string };
 
 interface Workspace {
 	repositories: Repository[] | null;
@@ -47,10 +68,10 @@ export interface AppProps {
 export function App({ platform, build }: AppProps) {
 	const phone = usePhoneState();
 	const { load, connect } = useConnection(phone, platform, build);
-	useOpening(phone, platform, connect);
-	const pairElsewhere = usePairElsewhere(phone, build);
+	const openLink = useLink(phone);
+	useOpening(phone, platform, connect, openLink);
 	useComeBack(phone, platform, connect, load);
-	return screenOf({ phone, platform, load, connect, pairElsewhere });
+	return screenOf({ phone, platform, load, connect, openLink });
 }
 
 /** The page's state: the screen, the connection, the workspace, whether it waits, and the engine. */
@@ -60,101 +81,139 @@ function usePhoneState() {
 	const [workspace, setWorkspace] = useState<Workspace>(EMPTY);
 	const [busy, setBusy] = useState(false);
 	const engine = useRef<SocketEngine | null>(null);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, engine };
+	const screenName = useRef(screen.name);
+	screenName.current = screen.name;
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, engine, screenName };
 }
 
 type PhoneState = ReturnType<typeof usePhoneState>;
-type Connect = (origin: string, token: string, fromPaste: boolean) => Promise<void>;
+/** Connect to a saved desktop; `pairing` is the Confirm screen it came from, if any. */
+type Connect = (saved: SavedDesktop, pairing: Offered | null) => Promise<void>;
 
-/** Reading the workspace, and connecting to the desktop with a token. */
+/** The saved desktop, or null. */
+const savedDesktop = (platform: PhonePlatform): SavedDesktop | null => parseSavedDesktop(platform.secret.get());
+
+/** Reading the workspace, and connecting to the saved desktop. */
 function useConnection(phone: PhoneState, platform: PhonePlatform, build: string) {
-	const { setScreen, setConnection, setWorkspace, setBusy, engine } = phone;
+	const { setScreen, setBusy, engine } = phone;
 
 	const load = useCallback(async () => {
 		const current = engine.current;
 		if (current === null) return;
-		setWorkspace(before => ({ ...before, refreshing: before.repositories !== null }));
+		phone.setWorkspace(before => ({ ...before, refreshing: before.repositories !== null }));
 		try {
 			const [repositories, sessions] = await Promise.all([current.listRepositories(), current.listTerminals()]);
-			setWorkspace({ repositories, sessions, problem: null, refreshing: false });
+			phone.setWorkspace({ repositories, sessions, problem: null, refreshing: false });
 		} catch (error) {
-			setWorkspace(before => ({ ...before, problem: messageOf(error), refreshing: false }));
+			phone.setWorkspace(before => ({ ...before, problem: messageOf(error), refreshing: false }));
 		}
 	}, []);
 
 	/** What to do with how a connection went. Answers whether it is connected. */
-	const settle = useCallback((result: Connection, origin: string, fromPaste: boolean): boolean => {
-		const step = settleStep(result, fromPaste);
-		if (step === "refused") forgetRefused(phone, platform);
-		else if (result.state === "stale") reloadOrSayStale(setScreen, result.build);
-		else if (step !== "connected") sayFailure(phone, step === "pair", failureReason(result.state, origin));
+	const settle = useCallback((result: Connection, saved: SavedDesktop, pairing: Offered | null): boolean => {
+		const step = settleStep(result, pairing !== null);
+		if (result.state === "stale") reloadOrSayStale(phone, result.build);
+		else if (step === "failed") sayFailure(phone, pairing, failureReason(result, saved.origin));
+		else if (step !== "connected") forgetDesktop(phone, platform, FORGET_REASONS[step]);
 		return step === "connected";
 	}, [platform]);
 
-	const connect: Connect = useCallback(async (origin: string, token: string, fromPaste: boolean) => {
+	const connect: Connect = useCallback(async (saved, pairing) => {
 		engine.current?.close();
-		const next = createSocketEngine({ origin, token, build });
-		engine.current = next;
-		next.onChange(change => {
-			if (engine.current === next) setConnection(change);
+		const next = createSocketEngine({
+			origin: saved.origin,
+			...engineKeys(saved),
+			deviceId: saved.deviceId,
+			token: saved.deviceToken,
+			name: phoneName(navigator.userAgent),
+			build,
 		});
+		engine.current = next;
+		watchConnection(phone, platform, next);
 		setBusy(true);
 		const result = await next.connect();
 		setBusy(false);
-		if (engine.current !== next || !settle(result, origin, fromPaste)) return;
+		if (engine.current !== next || !settle(result, saved, pairing)) return;
 		forgetReload(() => sessionStorage);
-		platform.secret.set(token);
-		setScreen(pastPairing);
+		setScreen(before => connectedScreen(before, pairing !== null));
 		await load();
 	}, [build, load, platform, settle]);
 
 	return { load, connect };
 }
 
-/** A refused token is forgotten, with the engine and the workspace, and Pair says why. */
-function forgetRefused({ setScreen, setWorkspace, engine }: PhoneState, platform: PhonePlatform) {
-	platform.secret.clear();
+/** Follows the engine's connection, and forgets the desktop when it says in an encrypted frame that this phone was removed. */
+function watchConnection(phone: PhoneState, platform: PhonePlatform, next: SocketEngine) {
+	next.onChange(change => {
+		if (phone.engine.current !== next) return;
+		phone.setConnection(change);
+		if (change.state === "revoked") forgetDesktop(phone, platform, REMOVED_REASON);
+	});
+}
+
+/** Closes the engine and empties the page's view of the desktop. */
+function dropEngine({ engine, setConnection, setWorkspace }: PhoneState) {
 	engine.current?.close();
 	engine.current = null;
+	setConnection({ state: "lost", replaced: false });
 	setWorkspace(EMPTY);
-	setScreen({ name: "pair", reason: REFUSED_REASON });
 }
 
-/** A stale page reloads once for the desktop's build; still stale after that, Pair says so. */
-function reloadOrSayStale(setScreen: Dispatch<SetStateAction<Screen>>, build: string) {
-	if (reloadsOnce(() => sessionStorage, build)) location.reload();
-	else setScreen({ name: "pair", reason: STALE_REASON });
+/** Forget the saved desktop and go to Pair, saying why. */
+function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: string | null) {
+	platform.secret.clear();
+	dropEngine(phone);
+	phone.setScreen({ name: "pair", reason });
 }
 
-/** Why a connection failed: on Pair after a pasted link, else as the workspace's problem. */
-function sayFailure({ setScreen, setWorkspace }: PhoneState, onPair: boolean, reason: string) {
-	if (onPair) setScreen({ name: "pair", reason });
+/**
+ * A stale page reloads once for the desktop's build; still stale after that, Pair says so. The saved desktop
+ * stays: a close with no answer proves nothing, and a stale page is not a refusal.
+ */
+function reloadOrSayStale(phone: PhoneState, build: string) {
+	if (reloadsOnce(() => sessionStorage, build)) return location.reload();
+	dropEngine(phone);
+	phone.setScreen({ name: "pair", reason: STALE_REASON });
+}
+
+/**
+ * Why a connection failed: on Confirm while pairing (the record stays, since the desktop may have taken the code
+ * already, and Pair again tries with the same keys), else as the workspace's problem.
+ */
+function sayFailure({ setScreen, setWorkspace }: PhoneState, pairing: Offered | null, reason: string) {
+	if (pairing !== null) setScreen({ name: "confirm", reason, ...pairing });
 	else setWorkspace(before => keptProblem(before, reason));
 }
 
-/** On open: a link pairs; else a saved token connects; else Pair. A link opened while the page is open pairs too. */
-function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect: Connect) {
-	/** A token in the address bar pairs at once, and is cleared from it. Answers whether there was one. */
+/**
+ * A link, from the address bar or pasted: show Confirm for it, with no network, since a connection would spend
+ * the one-time offer. A link to another desktop opens that desktop's own page, which does the same.
+ */
+function useLink({ setScreen }: PhoneState) {
+	return useCallback((text: string, fromAddress: boolean) => {
+		const step = linkStep(text, location.origin);
+		if ("elsewhere" in step) return location.assign(step.elsewhere);
+		if (fromAddress) history.replaceState(null, "", `${location.pathname}${location.search}`);
+		if ("reason" in step) return setScreen({ name: "pair", reason: step.reason });
+		setScreen({ name: "confirm", reason: null, ...step });
+	}, []);
+}
+
+/** On open: a link goes to Confirm; else a saved desktop connects; else Pair. A link opened while the page is open too. */
+function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect: Connect, openLink: OpenLink) {
+	/** A link in the address bar goes to Confirm. Answers whether there was one. */
 	const pairFromAddress = useCallback((): boolean => {
 		if (location.hash.length <= 1) return false;
-		const read = readPairingLink(location.href);
-		history.replaceState(null, "", `${location.pathname}${location.search}`);
-		if (!read.ok) {
-			setScreen({ name: "pair", reason: read.reason });
-			return true;
-		}
-		platform.secret.set(read.token);
-		setScreen({ name: "workspace" });
-		void connect(location.origin, read.token, false);
+		openLink(location.href, true);
 		return true;
-	}, [connect, platform]);
+	}, [openLink]);
 
 	useEffect(() => {
 		if (!pairFromAddress()) {
-			const saved = platform.secret.get();
-			if (saved !== null) {
+			const keep = savedDesktop(platform);
+			if (keep !== null) {
 				setScreen({ name: "workspace" });
-				void connect(location.origin, saved, false);
+				void connect(keep, null);
 			}
 		}
 		const opened = () => void pairFromAddress();
@@ -163,43 +222,27 @@ function useOpening({ setScreen }: PhoneState, platform: PhonePlatform, connect:
 	}, [connect, pairFromAddress, platform]);
 }
 
-/**
- * A link to another desktop: check that it is there, then open that desktop's own page, which pairs from the
- * link. Nothing is saved under this page's address, and a build of that desktop that differs from this page's
- * does not matter, since its own page is opened.
- */
-function usePairElsewhere({ setScreen, setBusy }: PhoneState, build: string) {
-	return useCallback(async (origin: string, token: string) => {
-		const probe = createSocketEngine({ origin, token, build });
-		setBusy(true);
-		const result = await probe.connect();
-		probe.close();
-		setBusy(false);
-		if (result.state === "connected" || result.state === "stale") location.assign(`${origin}/#${token}`);
-		else setScreen({ name: "pair", reason: failureReason(result.state, origin) });
-	}, [build]);
-}
+type OpenLink = (text: string, fromAddress: boolean) => void;
 
 /*
  * Phones close sockets when the screen locks, so the page connects again when it comes back to the front. A
  * socket that still looks open may be dead after a lock: one quick read finds out, and rereads the list.
  */
-function useComeBack({ engine }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
+function useComeBack({ engine, screenName }: PhoneState, platform: PhonePlatform, connect: Connect, load: () => Promise<void>) {
 	useEffect(() => {
-		const reread = async (current: SocketEngine, saved: string) => {
+		const reread = async (current: SocketEngine, saved: SavedDesktop) => {
 			const alive = await answersWithin(current, PROBE_MS);
 			const outcome = probeOutcome(alive, engine.current === current);
 			if (outcome === "alive") return void load();
-			if (outcome === "dead") void connect(location.origin, saved, false);
+			if (outcome === "dead") void connect(saved, null);
 		};
 		const visible = async () => {
 			if (document.visibilityState !== "visible") return;
 			const current = engine.current;
-			const state = current?.connection().state;
-			const saved = platform.secret.get();
-			const step = comeBackStep(saved, state);
+			const saved = savedDesktop(platform);
+			const step = comeBackStep(saved, current?.connection().state, screenName.current === "confirm");
 			if (step === "probe") return reread(current!, saved!);
-			if (step === "connect") void connect(location.origin, saved!, false);
+			if (step === "connect") void connect(saved!, null);
 		};
 		const onVisible = () => void visible();
 		document.addEventListener("visibilitychange", onVisible);
@@ -212,46 +255,64 @@ interface ScreenView {
 	platform: PhonePlatform;
 	load: () => Promise<void>;
 	connect: Connect;
-	pairElsewhere: (origin: string, token: string) => Promise<void>;
+	openLink: OpenLink;
 }
 
 /** The screen the page shows. */
 function screenOf(view: ScreenView) {
-	const { screen, workspace, connection, setScreen } = view.phone;
-	if (screen.name === "pair") return pairScreen(view, screen.reason);
-	const found = screen.name === "worktree" ? findWorktree(workspace.repositories, screen.id) : null;
-	if (found) {
-		return <WorktreeScreen repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} connected={connection.state === "connected"} onBack={() => setScreen({ name: "workspace" })} />;
-	}
-	return workspaceScreen(view);
+	const { screen } = view.phone;
+	if (screen.name === "pair") return <PairScreen reason={screen.reason} busy={view.phone.busy} onConnect={link => view.openLink(link, false)} />;
+	if (screen.name === "confirm") return confirmScreen(view, screen);
+	return worktreeScreen(view, screen) ?? workspaceScreen(view);
 }
 
-function pairScreen({ phone, connect, pairElsewhere }: ScreenView, reason: string | null) {
+/** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
+function worktreeScreen({ phone }: ScreenView, screen: Screen) {
+	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
+	if (found === null) return null;
+	const { workspace, connection, setScreen } = phone;
+	return <WorktreeScreen repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} connected={connection.state === "connected"} onBack={() => setScreen({ name: "workspace" })} />;
+}
+
+function confirmScreen({ phone, platform, connect }: ScreenView, screen: Offered & { reason: string | null }) {
+	const { origin, offer } = screen;
 	return (
-		<PairScreen
-			reason={reason}
+		<ConfirmScreen
+			desktopName={offer.desktopName}
+			address={offer.endpoint}
+			fingerprint={fingerprint(offer.publicKey)}
 			busy={phone.busy}
-			onConnect={link => {
-				const read = readPairingLink(link);
-				if (!read.ok) phone.setScreen({ name: "pair", reason: read.reason });
-				else if (read.origin !== location.origin) void pairElsewhere(read.origin, read.token);
-				else void connect(read.origin, read.token, true);
-			}}
+			reason={screen.reason}
+			onPair={() => pairWith(platform, connect, { origin, offer })}
+			onCancel={() => cancelPairing(phone, platform, offer)}
 		/>
 	);
+}
+
+/**
+ * Saved before the network, so a reload in the middle of pairing still has its keys. Pair again after a failed
+ * try keeps the same keys, which the desktop may have taken with the code.
+ */
+function pairWith(platform: PhonePlatform, connect: Connect, offered: Offered) {
+	const kept = savedDesktop(platform);
+	const same = kept !== null && kept.deviceId === offered.offer.deviceId && kept.origin === offered.origin;
+	const record = same ? kept : newSavedDesktop(offered.origin, offered.offer);
+	platform.secret.set(serializeSavedDesktop(record));
+	void connect(record, offered);
+}
+
+/** Only a record this offer made goes. A paired phone that cancels another link keeps its desktop. */
+function cancelPairing({ engine, setBusy, setScreen }: PhoneState, platform: PhonePlatform, offer: OfferData) {
+	engine.current?.close();
+	engine.current = null;
+	if (savedDesktop(platform)?.deviceId === offer.deviceId) platform.secret.clear();
+	setBusy(false);
+	setScreen({ name: "pair", reason: null });
 }
 
 function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 	const { workspace, connection, setScreen } = phone;
 	const connected = connection.state === "connected";
-	const disconnect = () => {
-		phone.engine.current?.close();
-		phone.engine.current = null;
-		platform.secret.clear();
-		phone.setConnection({ state: "lost", replaced: false });
-		phone.setWorkspace(EMPTY);
-		setScreen({ name: "pair", reason: null });
-	};
 	return (
 		<WorkspaceScreen
 			repositories={workspace.repositories}
@@ -261,12 +322,12 @@ function workspaceScreen({ phone, platform, load, connect }: ScreenView) {
 			onRefresh={() => {
 				if (connected) void load();
 				else {
-					const saved = platform.secret.get();
-					if (saved !== null) void connect(location.origin, saved, false);
+					const keep = savedDesktop(platform);
+					if (keep !== null) void connect(keep, null);
 				}
 			}}
 			onOpen={id => setScreen({ name: "worktree", id })}
-			onDisconnect={disconnect}
+			onDisconnect={() => forgetDesktop(phone, platform, null)}
 		/>
 	);
 }

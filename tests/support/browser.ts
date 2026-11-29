@@ -402,7 +402,11 @@ export async function openPhonePage(url: string): Promise<PhonePage> {
 	await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 	await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
 	await send("Page.addScriptToEvaluateOnNewDocument", {
-		source: "delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;",
+		// Also keeps every text frame the page sends on a WebSocket, in window.sentFrames, for tests of what crosses the wire.
+		source: `delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;
+			window.sentFrames = [];
+			const realSend = WebSocket.prototype.send;
+			WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };`,
 	});
 
 	async function open(address: string): Promise<void> {

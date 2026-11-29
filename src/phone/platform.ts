@@ -1,5 +1,5 @@
 /**
- * What the phone page needs of the phone itself: keep the pairing secret,
+ * What the phone page needs of the phone itself: keep the saved desktop (its keys and token, as JSON),
  * notify, and vibrate. The page fills it with browser code now; a native
  * shell can fill it later without touching the screens (see docs/phone.md).
  */
@@ -13,7 +13,9 @@ export interface PhonePlatform {
 	vibrate(milliseconds: number): void;
 }
 
-const SECRET_KEY = "timber-phone-token";
+const SECRET_KEY = "timber-phone-desktop";
+/** Before secure pairing the page kept the pairing token here. It is removed on load. */
+const OLD_SECRET_KEY = "timber-phone-token";
 
 /** The browser's: the secret in localStorage, which can be missing or refuse, as in a private tab. */
 export function browserPlatform(): PhonePlatform {
@@ -24,6 +26,11 @@ export function browserPlatform(): PhonePlatform {
 			return null;
 		}
 	};
+	try {
+		storage()?.removeItem(OLD_SECRET_KEY);
+	} catch {
+		// Nothing was kept.
+	}
 	return {
 		secret: {
 			get() {

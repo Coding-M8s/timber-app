@@ -6,6 +6,7 @@ import { AboutSection } from "./settings/AboutSection";
 import { AgentsSection } from "./settings/AgentsSection";
 import { ChopsSection } from "./settings/ChopsSection";
 import { EditorSection } from "./settings/EditorSection";
+import { PhoneSection } from "./settings/PhoneSection";
 import { ShortcutsSection } from "./settings/ShortcutsSection";
 import { FetchSection } from "./settings/FetchSection";
 import { PullSection } from "./settings/PullSection";
@@ -35,6 +36,7 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	agents: AgentsSection,
 	chops: ChopsSection,
 	shortcuts: ShortcutsSection,
+	phone: PhoneSection,
 	notifications: NotificationsSection,
 	fetch: FetchSection,
 	pull: PullSection,

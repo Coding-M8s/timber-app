@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
+import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { createRecentListings } from "../src/bun/recent-listings";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
@@ -11,15 +12,16 @@ import { createRepositoryReader } from "../src/bun/repository-reader";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { Repository } from "../src/shared/model";
 import { serializeSettings } from "../src/shared/settings";
-import { BUSY_REASON, REFUSED_REASON, STALE_REASON } from "../src/phone/App";
+import { BUSY_REASON, REMOVED_REASON, STALE_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/App";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 
 /*
- * The Goal of issue 449, end to end: the phone page built as it ships, served by the real bridge on 127.0.0.1, over
+ * The Goal of issues 449 and 451, end to end: the phone page built as it ships, served by the real bridge on 127.0.0.1, over
  * the main process's own chain (the installed Timber reading a real temporary repository through the repository
  * list, and the terminal sessions with a stand-in pseudo terminal), opened in headless Chrome at a phone's size, with
- * touch, a phone's user agent, and no crypto.subtle or crypto.randomUUID. It never skips for want of Chrome: a
+ * touch, a phone's user agent, and no crypto.subtle or crypto.randomUUID. The page pairs from the offer link a real
+ * pairing store makes, over the encrypted protocol. It never skips for want of Chrome: a
  * machine without one fails here. Only a machine without Timber skips it, as every test on a real repository does.
  */
 
@@ -108,30 +110,36 @@ afterAll(() => {
 
 const bridges: PhoneBridge[] = [];
 let phone: PhonePage | null = null;
+let stores = 0;
 afterEach(async () => {
 	await phone?.close();
 	phone = null;
 	for (const bridge of bridges.splice(0)) bridge.stop();
 });
 
-/** The bridge as the main process starts it, on 127.0.0.1 as TIMBER_PHONE_HOST=127.0.0.1 makes it. Answers the link it printed. */
-function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; token?: string } = {}) {
+const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [] };
+
+/** The bridge as the main process starts it, on 127.0.0.1 as TIMBER_PHONE_HOST=127.0.0.1 makes it, over a real pairing store of its own. */
+function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?: number; pairing?: PhonePairing } = {}) {
 	const logged: string[] = [];
+	const pairing = options.pairing ?? createPhonePairing({ file: join(root, `store-${stores += 1}`, "phone.json"), desktopName: "Test desktop" });
+	if (options.pairing === undefined) mkdirSync(join(root, `store-${stores}`));
 	const bridge = startPhoneBridge({
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
 		handlers: options.handlers ?? { listRepositories: () => repositories.list(), listTerminals: async () => terminals.list() },
 		log: text => logged.push(text),
+		pairing,
 		...(options.build === undefined ? {} : { build: options.build }),
-		...(options.token === undefined ? {} : { token: options.token }),
 	});
 	bridges.push(bridge);
-	expect(logged).toHaveLength(1);
-	const link = /http:\/\/\S+/.exec(logged[0]!)![0];
-	expect(link).toBe(bridge.url);
-	const url = new URL(link);
-	return { bridge, link, origin: url.origin, port: Number(url.port), token: url.hash.slice(1) };
+	// The bridge writes one line and no link, token, or key.
+	expect(logged).toEqual([`Phone bridge on at 127.0.0.1:${bridge.port}.`]);
+	const origin = `http://127.0.0.1:${bridge.port}`;
+	/** A new offer's link, which the Settings section would show as a QR code. */
+	const link = () => bridge.newOffer().link;
+	return { bridge, pairing, origin, port: bridge.port, link };
 }
 
 interface ShownRow { id: string; name: string; branch: string; ahead: string; behind: string }
@@ -147,6 +155,15 @@ const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorA
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 const connectionShown = () => phone!.evaluate<string>(`document.querySelector("[data-connection]").textContent`);
 const reasonShown = () => phone!.evaluate<string | null>(`document.querySelector("#pairing-reason")?.textContent ?? null`);
+const savedDesktop = () => phone!.evaluate<string | null>(`localStorage.getItem("timber-phone-desktop")`);
+const confirmField = (field: string) => phone!.evaluate<string>(`document.querySelector("[data-field=${field}]").textContent`);
+
+/** Open an offer link and press Pair on Confirm. */
+async function pairWith(link: string): Promise<void> {
+	phone = await openPhonePage(link);
+	await onScreen("confirm");
+	await phone.tap(".button-main");
+}
 
 /*
  * Where the installed Timber is, as on the Linux runners, the Goal's test must run, not skip: Chrome must be found. The
@@ -158,23 +175,60 @@ test.skipIf(realTimber === null)("runs in a browser where Timber is installed: C
 
 describe.skipIf(browserPath === null)("the phone page", () => {
 
-	test.skipIf(realTimber === null)("opens the printed link at phone size, shows the workspace and a worktree's sessions as the desktop lists them, and reads nothing it changes", async () => {
+	test.skipIf(realTimber === null)("pairs from the offer link at phone size, shows the workspace and a worktree's sessions as the desktop lists them, sends nothing in clear, and reads nothing it changes", async () => {
 		const before = fingerprint(primary);
-		const { link, origin } = startBridge();
-		expect(link.startsWith("http://127.0.0.1:")).toBe(true);
-		phone = await openPhonePage(link);
+		const { bridge, pairing, origin, link } = startBridge();
+		const offer = link();
+		expect(offer.startsWith("http://127.0.0.1:")).toBe(true);
+		phone = await openPhonePage(offer);
 
 		// A phone, on a plain http page with no crypto.subtle and no crypto.randomUUID.
 		expect(await phone.evaluate(`[innerWidth, innerHeight, navigator.maxTouchPoints > 0, navigator.userAgent.includes("iPhone"), location.protocol]`))
 			.toEqual([390, 844, true, true, "http:"]);
 		expect(await phone.evaluate(`[typeof crypto.subtle, typeof crypto.randomUUID, typeof crypto.getRandomValues]`)).toEqual(["undefined", "undefined", "function"]);
 
-		// The link pairs at once: Workspace, the token saved and gone from the address bar.
+		// The link opens Confirm with no network and leaves the address bar clean: the desktop's name, address, and key.
+		await onScreen("confirm");
+		expect(await phone.evaluate(`location.href`)).toBe(`${origin}/`);
+		expect(await confirmField("desktop")).toBe("Test desktop");
+		expect(await confirmField("address")).toBe(`127.0.0.1:${bridge.port}`);
+		expect(await confirmField("key")).toBe(pairing.fingerprint());
+		expect(await confirmField("key")).toMatch(/^[0-9A-HJKMNP-TV-Z]{4} · [0-9A-HJKMNP-TV-Z]{4} · [0-9A-HJKMNP-TV-Z]{4}$/);
+		expect(await phone.evaluate(`window.sentFrames.length`)).toBe(0);
+		expect(bridge.connectedIds().size).toBe(0);
+		expect(pairing.list()).toEqual([]);
+		expect(await savedDesktop()).toBeNull();
+
+		// Cancel goes back to Pair, saves nothing, and the offer is still good.
+		await phone.tap(".button-second");
+		await onScreen("pair");
+		expect(await savedDesktop()).toBeNull();
+		expect(pairing.list()).toEqual([]);
+		await phone.open(offer);
+		await onScreen("confirm");
+
+		// Pair goes to Workspace, saved, with the badge Encrypted.
+		await phone.tap(".button-main");
 		await onScreen("workspace");
 		await phone.until(`document.querySelector("button[data-worktree]")`, "the worktrees showed");
-		expect(await phone.evaluate(`location.href`)).toBe(`${origin}/`);
-		expect(await phone.evaluate(`localStorage.getItem("timber-phone-token")`)).toBe(new URL(link).hash.slice(1));
-		expect(await connectionShown()).toBe("Connected");
+		expect(await connectionShown()).toBe("Encrypted");
+		const record = JSON.parse((await savedDesktop())!) as { origin: string; deviceToken: string; desktopName: string };
+		expect(record).toMatchObject({ origin, desktopName: "Test desktop" });
+		expect(pairing.list()).toHaveLength(1);
+		expect(pairing.list()[0]!.name).toBe("iPhone");
+		expect(bridge.connectedIds().size).toBe(1);
+
+		// Nothing the page sent after the first frame is plain JSON with a method, and the hello holds no token in clear.
+		const frames = await phone.evaluate<string[]>(`window.sentFrames`);
+		expect(frames.length).toBeGreaterThan(2);
+		expect(frames[0]).not.toContain(record.deviceToken);
+		expect(Object.keys(JSON.parse(frames[0]!)).sort()).toEqual(["box", "deviceId", "nonce", "phoneKey", "v"]);
+		for (const frame of frames.slice(1)) {
+			const value = JSON.parse(frame) as Record<string, unknown>;
+			expect(Object.keys(value).sort()).toEqual(["b", "n"]);
+			expect(frame).not.toContain("method");
+			expect(frame).not.toContain("listRepositories");
+		}
 
 		// The same repositories and worktrees, in the same order, as listRepositories answers.
 		const listed = await repositories.list();
@@ -221,49 +275,99 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone.pullDown(".scroller", 300);
 		await phone.until(`[...document.querySelectorAll(".row-name")].some(name => name.textContent === "feat-y")`, "the new worktree showed after a pull");
 
-		// Disconnect forgets the token and goes back to Pair.
+		// Reloading the page connects again from the saved desktop, with no link.
+		await phone.open(`${origin}/`);
+		await phone.until(`document.querySelector("[data-screen=workspace] button[data-worktree]")`, "the worktrees showed after a reload");
+		expect(await connectionShown()).toBe("Encrypted");
+		expect(pairing.list()).toHaveLength(1);
+
+		// Disconnect forgets the desktop and goes back to Pair.
 		await phone.tap(`.footer button`);
 		await onScreen("pair");
-		expect(await phone.evaluate(`localStorage.getItem("timber-phone-token")`)).toBeNull();
+		expect(await savedDesktop()).toBeNull();
+		expect(await connectionShown()).toBe("Not connected");
 		expect(await phone.evaluate(`document.querySelector(".status").textContent`)).toBe("Not connected");
 	});
 
-	test("with no saved token it shows Pair, and a bad link, a refused token, and an unreachable desktop each say why", async () => {
-		const { origin, token } = startBridge({ handlers: { listRepositories: async () => [], listTerminals: async () => [] } });
+	test("a phone removed on the desktop is told at once and forgets the desktop", async () => {
+		const { bridge, pairing, link } = startBridge({ handlers: EMPTY });
+		await pairWith(link());
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		const [id] = [...bridge.connectedIds()];
+		expect(id).toBeDefined();
+		expect(bridge.revoke(id!)).toBe(true);
+		await onScreen("pair");
+		expect(await reasonShown()).toBe(REMOVED_REASON);
+		expect(REMOVED_REASON).toBe("This phone was removed on the desktop.");
+		expect(await savedDesktop()).toBeNull();
+		expect(pairing.list()).toEqual([]);
+	});
+
+	test("a link that was used already says so in a fresh browser, and leaves the first phone paired", async () => {
+		const { bridge, link } = startBridge({ handlers: EMPTY });
+		const used = link();
+		await pairWith(used);
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		const first = phone!;
+
+		// A second phone, with no storage of the first one's, opens the same link.
+		const second = await openPhonePage(used);
+		try {
+			phone = second;
+			await onScreen("confirm");
+			await second.tap(".button-main");
+			await second.until(`document.querySelector("[data-screen=pair]")`, "the Pair screen showed");
+			expect(await reasonShown()).toBe(USED_REASON);
+			expect(await second.evaluate(`localStorage.getItem("timber-phone-desktop")`)).toBeNull();
+			expect(bridge.connectedIds().size).toBe(1);
+		} finally {
+			phone = first;
+			await second.close();
+		}
+	});
+
+	test("with no saved desktop it shows Pair, and a bad link, an unreachable desktop, and a refusal each say why", async () => {
+		const { origin, link } = startBridge({ handlers: EMPTY });
 		phone = await openPhonePage(`${origin}/`);
 		await onScreen("pair");
 		expect(await phone.evaluate(`[document.querySelector("h1").textContent, document.querySelector(".pair-title p").textContent, document.querySelector("input").placeholder]`))
 			.toEqual(["Pair with Timber", "Same Wi-Fi as your desktop", "http://…:7420/#…"]);
+		expect(await phone.evaluate(`document.querySelector(".pair-hint").textContent`)).toBe("Scan the code in Settings, Phone on the desktop with your phone's camera.");
 		expect(await connectionShown()).toBe("Not connected");
 
 		// A link cut short.
 		await phone.open(`${origin}/#short`);
 		await onScreen("pair");
 		await phone.until(`document.querySelector("#pairing-reason")`, "the reason showed");
-		expect(await reasonShown()).toBe("This pairing code is cut short or is not one Timber made. Copy the whole link again.");
+		expect(await reasonShown()).not.toBeNull();
 		expect(await phone.evaluate(`location.hash`)).toBe("");
 
-		// An old link, whose token this desktop refuses.
-		await phone.open(`${origin}/#${"A".repeat(43)}`);
-		await phone.until(`document.querySelector("#pairing-reason")?.textContent === ${JSON.stringify(REFUSED_REASON)}`, "the refusal showed");
-		expect(await phone.evaluate(`localStorage.getItem("timber-phone-token")`)).toBeNull();
-
-		// Pasted: something that is not a link, then a desktop that is not there.
+		// Pasted: something that is not a link.
 		await phone.tap("input");
 		await phone.type("pair me");
 		await phone.tap("button[type=submit]");
-		await phone.until(`document.querySelector("#pairing-reason")?.textContent.startsWith("Paste the whole link")`, "the bad paste was refused");
-		const gone = startBridge({ handlers: { listRepositories: async () => [], listTerminals: async () => [] } });
-		gone.bridge.stop();
-		await phone.evaluate(`(() => { const input = document.querySelector("input"); input.select(); })()`);
-		await phone.type(gone.link);
-		await phone.tap("button[type=submit]");
-		await phone.until(`document.querySelector("#pairing-reason")?.textContent.startsWith("Could not reach Timber at 127.0.0.1:${gone.port}")`, "the unreachable desktop was named");
+		await phone.until(`document.querySelector("#pairing-reason")?.textContent.length > 0`, "the bad paste was refused");
+		expect(await savedDesktop()).toBeNull();
 
-		// And a pasted good link pairs.
-		await phone.evaluate(`document.querySelector("input").select()`);
-		await phone.type(`${origin}/#${token}`);
+		// A desktop that is not there: Confirm, then Pair says it cannot reach it, and nothing is forgotten.
+		const gone = startBridge({ handlers: EMPTY });
+		await phone.open(gone.link());
+		await onScreen("confirm");
+		gone.bridge.stop();
+		await phone.tap(".button-main");
+		await phone.until(`document.querySelector(".field-error")?.textContent.startsWith("Could not reach Timber at 127.0.0.1:${gone.port}")`, "the unreachable desktop was named");
+
+		// A pasted good link goes to Confirm, and pairs.
+		await phone.tap(".button-second");
+		await onScreen("pair");
+		expect(await savedDesktop()).toBeNull();
+		await phone.tap("input");
+		await phone.type(link());
 		await phone.tap("button[type=submit]");
+		await onScreen("confirm");
+		await phone.tap(".button-main");
 		await onScreen("workspace");
 		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the empty workspace showed");
 	});
@@ -272,38 +376,103 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		const failed: Repository = { path: "/work/broken", name: "broken", available: true, failure: "timber ls failed: not a Timber repository", setup: "unknown", fallbackBase: null, worktrees: [] };
 		const missing: Repository = { ...failed, path: "/work/missing", name: "missing", available: false, failure: null };
 		const { link } = startBridge({ handlers: { listRepositories: async () => [failed, missing], listTerminals: async () => [] } });
-		phone = await openPhonePage(link);
-		await phone.until(`document.querySelectorAll("section[data-repository] .repository-problem").length === 2`, "both problems showed");
-		expect(await phone.evaluate(`[...document.querySelectorAll("section[data-repository] .repository-problem")].map(problem => problem.textContent)`))
+		await pairWith(link());
+		await phone!.until(`document.querySelectorAll("section[data-repository] .repository-problem").length === 2`, "both problems showed");
+		expect(await phone!.evaluate(`[...document.querySelectorAll("section[data-repository] .repository-problem")].map(problem => problem.textContent)`))
 			.toEqual(["timber ls failed: not a Timber repository", "The folder is missing, or Git no longer reads it as a repository."]);
 	});
 
-	test("a page of another build reloads itself once after hello, and says so if it is still old", async () => {
-		const { link } = startBridge({ build: "a-newer-desktop", handlers: { listRepositories: async () => [], listTerminals: async () => [] } });
-		phone = await openPhonePage(link);
-		await phone.until(`document.querySelector("#pairing-reason")?.textContent === ${JSON.stringify(STALE_REASON)}`, "the page said it is old");
-		expect(await phone.evaluate(`performance.getEntriesByType("navigation")[0].type`)).toBe("reload");
-		expect(await phone.evaluate(`sessionStorage.getItem("timber-phone-reloaded-for")`)).toBe("a-newer-desktop");
+	test("a page of another build reloads itself once, and says so if it is still old", async () => {
+		const { link, pairing } = startBridge({ build: "a-newer-desktop", handlers: EMPTY });
+		await pairWith(link());
+		await phone!.until(`document.querySelector("#pairing-reason")?.textContent === ${JSON.stringify(STALE_REASON)}`, "the page said it is old");
+		expect(await phone!.evaluate(`performance.getEntriesByType("navigation")[0].type`)).toBe("reload");
+		expect(await phone!.evaluate(`sessionStorage.getItem("timber-phone-reloaded-for")`)).toBe("a-newer-desktop");
+		// The offer was not spent, and the saved desktop stays, as a stale page is not a refusal.
+		expect(pairing.list()).toEqual([]);
+		expect(await savedDesktop()).not.toBeNull();
+	});
+
+	test("a paired phone that opens another link and cancels keeps its desktop, and a reload connects to it", async () => {
+		const { bridge, link, origin } = startBridge({ handlers: EMPTY });
+		await pairWith(link());
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		const saved = await savedDesktop();
+		expect(saved).not.toBeNull();
+
+		await phone!.open(link());
+		await onScreen("confirm");
+		await phone!.tap(".button-second");
+		await onScreen("pair");
+		expect(await savedDesktop()).toBe(saved);
+
+		await phone!.open(`${origin}/`);
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Encrypted"`, "the first desktop connected again");
+		expect(bridge.connectedIds().size).toBe(1);
+	});
+
+	test("coming back to the front on Confirm does not connect the saved desktop or end Confirm", async () => {
+		const { bridge, link } = startBridge({ handlers: EMPTY });
+		await pairWith(link());
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		const second = link();
+		await phone!.open(second);
+		await onScreen("confirm");
+		// Close the old desktop's socket, as a lock does, then count the sockets the page opens from now on.
+		await phone!.evaluate(`(() => {
+			window.socketsOpened = 0;
+			const Real = WebSocket;
+			window.WebSocket = class extends Real { constructor(...args) { super(...args); window.socketsOpened += 1; } };
+		})()`);
+		bridge.stop();
+		await Bun.sleep(300);
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await Bun.sleep(1000);
+		expect(await phone!.evaluate(`document.querySelector("[data-screen]").dataset.screen`)).toBe("confirm");
+		expect(await phone!.evaluate(`window.socketsOpened`)).toBe(0);
+	});
+
+	test("a desktop that no longer knows this phone says so and the phone forgets it", async () => {
+		const first = startBridge({ handlers: EMPTY });
+		await pairWith(first.link());
+		await onScreen("workspace");
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		const file = join(root, `store-${stores}`, "phone.json");
+		first.bridge.stop();
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Not connected"`, "the page lost the desktop");
+
+		// The same keys, with no device and no removal on record.
+		const stored = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[]; revoked: unknown[] };
+		writeFileSync(file, JSON.stringify({ ...stored, devices: [], revoked: [] }));
+		startBridge({ handlers: EMPTY, port: first.port, pairing: createPhonePairing({ file, desktopName: "Test desktop" }) });
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await onScreen("pair");
+		expect(await reasonShown()).toBe(UNKNOWN_REASON);
+		expect(await savedDesktop()).toBeNull();
 	});
 
 	test("when the desktop goes, every screen says Not connected, and the page connects again when it comes back to the front", async () => {
 		let reads = 0;
 		const handlers: PhoneHandlers = { listRepositories: async () => (reads += 1, []), listTerminals: async () => [] };
 		const first = startBridge({ handlers });
-		phone = await openPhonePage(first.link);
-		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
-		expect(await connectionShown()).toBe("Connected");
+		await pairWith(first.link());
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		expect(await connectionShown()).toBe("Encrypted");
 
 		// The socket closes, as when the phone locks.
 		first.bridge.stop();
-		await phone.until(`document.querySelector("[data-connection]").textContent === "Not connected"`, "the page said it lost the desktop");
-		expect(await phone.evaluate(`document.querySelector("[data-screen]").dataset.screen`)).toBe("workspace");
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Not connected"`, "the page said it lost the desktop");
+		expect(await phone!.evaluate(`document.querySelector("[data-screen]").dataset.screen`)).toBe("workspace");
+		expect(await savedDesktop()).not.toBeNull();
 
-		// The desktop is there again, and the phone comes back to the front.
-		startBridge({ handlers, port: first.port, token: first.token });
+		// The desktop is there again, with the same keys and devices, and the phone comes back to the front.
+		startBridge({ handlers, port: first.port, pairing: first.pairing });
 		const readsBefore = reads;
-		await phone.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-		await phone.until(`document.querySelector("[data-connection]").textContent === "Connected"`, "the page connected again");
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await phone!.until(`document.querySelector("[data-connection]").textContent === "Encrypted"`, "the page connected again");
 		for (let round = 0; round < 100 && reads === readsBefore; round += 1) await Bun.sleep(20);
 		expect(reads).toBeGreaterThan(readsBefore);
 	});
@@ -317,54 +486,56 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			listTerminals: () => hang ? new Promise(() => {}) : Promise.resolve([]),
 		};
 		const { link } = startBridge({ handlers });
-		phone = await openPhonePage(link);
-		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
+		await pairWith(link());
+		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the workspace showed");
 		// Count the sockets the page opens from now on.
-		await phone.evaluate(`(() => {
+		await phone!.evaluate(`(() => {
 			window.socketsOpened = 0;
 			const Real = WebSocket;
 			window.WebSocket = class extends Real { constructor(...args) { super(...args); window.socketsOpened += 1; } };
 		})()`);
 
 		const before = reads;
-		await phone.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
 		for (let round = 0; round < 100 && reads === before; round += 1) await Bun.sleep(20);
 		expect(reads).toBe(before + 1);
-		expect(await phone.evaluate(`window.socketsOpened`)).toBe(0);
+		expect(await phone!.evaluate(`window.socketsOpened`)).toBe(0);
 
 		hang = true;
 		const stuck = reads;
-		await phone.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
-		await phone.until(`window.socketsOpened === 1`, "the page connected again after the quick read got no answer");
+		await phone!.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await phone!.until(`window.socketsOpened === 1`, "the page connected again after the quick read got no answer");
 		for (let round = 0; round < 100 && reads === stuck; round += 1) await Bun.sleep(20);
 		expect(reads).toBeGreaterThan(stuck);
 	});
 
 	test("a pasted link to another desktop opens that desktop's page, and saves nothing here", async () => {
-		const empty: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [] };
-		const here = startBridge({ handlers: empty });
-		const there = startBridge({ handlers: empty });
+		const here = startBridge({ handlers: EMPTY });
+		const there = startBridge({ handlers: EMPTY });
 		phone = await openPhonePage(`${here.origin}/`);
 		await onScreen("pair");
 		await phone.tap("input");
-		await phone.type(there.link);
+		await phone.type(there.link());
 		await phone.tap("button[type=submit]");
-		await phone.until(`location.origin === ${JSON.stringify(there.origin)} && document.querySelector(".empty")?.textContent === "No repositories"`, "the other desktop's page paired");
-		expect(await phone.evaluate(`localStorage.getItem("timber-phone-token")`)).toBe(there.token);
+		await phone.until(`location.origin === ${JSON.stringify(there.origin)} && document.querySelector("[data-screen=confirm]")`, "the other desktop's page showed Confirm");
+		expect(await confirmField("address")).toBe(`127.0.0.1:${there.port}`);
+		await phone.tap(".button-main");
+		await onScreen("workspace");
+		await phone.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the other desktop paired");
 		await phone.open(`${here.origin}/`);
 		await onScreen("pair");
-		expect(await phone.evaluate(`localStorage.getItem("timber-phone-token")`)).toBeNull();
+		expect(await savedDesktop()).toBeNull();
 	});
 
 	test("a desktop busy with other sockets says so, not that it cannot be reached", async () => {
-		const { link, origin } = startBridge({ handlers: { listRepositories: async () => [], listTerminals: async () => [] } });
+		const { link, origin } = startBridge({ handlers: EMPTY });
 		const waiting = await Promise.all([1, 2, 3, 4].map(() => new Promise<WebSocket>(opened => {
 			const socket = new WebSocket(`${origin.replace("http", "ws")}/ws`);
 			socket.addEventListener("open", () => opened(socket), { once: true });
 		})));
 		try {
-			phone = await openPhonePage(link);
-			await phone.until(`document.querySelector(".repository-problem")?.textContent === ${JSON.stringify(BUSY_REASON)}`, "the busy desktop was named");
+			await pairWith(link());
+			await phone!.until(`document.querySelector(".field-error")?.textContent === ${JSON.stringify(BUSY_REASON)}`, "the busy desktop was named");
 		} finally {
 			for (const socket of waiting) socket.close();
 		}

@@ -38,6 +38,7 @@ import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSetting
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
 import type { UninstallRequest } from "./uninstall";
 import type { AppUpdateInstallRequest, AppUpdateState } from "./app-update";
+import type { PairedPhone } from "./phone/settings";
 
 /** What the engine answers for a request, so the bridge and the contract cannot drift apart. */
 type Answer<Name extends keyof Engine> = Awaited<ReturnType<Engine[Name]>>;
@@ -207,6 +208,11 @@ export type AppRPC = {
 			checkForAppUpdate: { params: {}; response: Answer<"checkForAppUpdate"> };
 			/** Ending every session can take a moment, so the caller allows longer. When it works, the app quits before it answers. */
 			installAppUpdate: { params: AppUpdateInstallRequest; response: Answer<"installAppUpdate"> };
+			phoneBridgeStatus: { params: {}; response: Answer<"phoneBridgeStatus"> };
+			setPhoneBridge: { params: { enabled: boolean }; response: Answer<"setPhoneBridge"> };
+			newPhoneOffer: { params: {}; response: Answer<"newPhoneOffer"> };
+			listPhones: { params: {}; response: Answer<"listPhones"> };
+			revokePhone: { params: { id: string }; response: Answer<"revokePhone"> };
 		};
 		messages: {
 			/** Typed or pasted text for a session. */
@@ -251,6 +257,8 @@ export type AppRPC = {
 			timberChanged: {};
 			/** Where updating the app stands changed. */
 			appUpdateChanged: AppUpdateState;
+			/** A phone paired, connected, disconnected, or was removed. */
+			phonesChanged: { phones: PairedPhone[] };
 		};
 	}>;
 };

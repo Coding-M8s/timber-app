@@ -7227,3 +7227,71 @@ Bun 1.4.2, on 2026-11-27:
   audit --base origin/main`: all exited 0, with no function worse than on
   main once the rule of `considerPrompt` moved into `waitsForReport`.
 - Not run: the desktop app, Windows, macOS, and a screen reader.
+
+Run for secure phone pairing (issue 451), on 2026-11-28:
+
+- `bun add --exact tweetnacl@1.0.3`: installed; `package.json` pins `1.0.3`;
+  the notice is in `licenses/tweetnacl.txt`.
+- `bun run test tests/phone-secure-channel.test.ts tests/phone-offer.test.ts tests/phone-fingerprint.test.ts tests/phone-protocol.test.ts`:
+  passed (35 tests at first run).
+- `bun run test` over every `tests/phone-*.test.ts(x)` file plus
+  `tests/settings-nav.test.ts`, `tests/shortcuts-section.test.tsx`,
+  `tests/store.test.ts`, `tests/worktree-order-mock.test.ts`, and
+  `tests/settings-buttons-browser.test.ts`: 271 passed, 0 failed, 18 files.
+  Chrome and the installed Timber were found, so the phone browser tests ran
+  and none was skipped.
+- `bun run typecheck`: no errors.
+- `bun run build:phone`: built.
+- Looked at by eye in headless Chromium through the Playwright browser:
+  Settings, Phone in the browser build (`bun run dev:web`, mock engine) at
+  1280x800 with the bridge turned on and two mock phones, and the built
+  phone page's Confirm screen at 390x844 from a generated offer link. Both
+  were compared with the mock stills "3 · Desktop: Settings, Phone" and
+  "3 · Phone: confirm pairing". Cancel was bold and was set to regular
+  weight after.
+- Not run: the app started with the bridge on (`bun run start`); a real
+  iPhone or Android phone; Windows; macOS. These are for a person after
+  merge.
+
+Final review fixes: a separate review found no blockers and three things to
+fix, all fixed with tests: Cancel on Confirm cleared an existing pairing (it
+now clears only the record made for that code); a bare close 4426 could make
+the phone forget its saved desktop after its one reload (it now keeps it);
+and returning to the front on Confirm reconnected the old desktop and left
+Confirm (it now stays). Also fixed: the text for a desktop that no longer
+knows the phone, last seen when the bridge stops, a failed save while a phone
+pairs (the code stays unspent), a problem shown twice in Settings, Phone,
+stale close-code comments, the mock's bridge-off event and error text, and
+the Windows note on the key file's mode. After the fixes the same
+`bun run test` command: 278 passed, 0 failed, 18 files; `bun run typecheck`:
+no errors; `bun run build:phone`: built.
+
+After the rebase onto main (873ff25), on 2026-11-29, so that CI's Fallow
+audit passes: the QR tile's white moved from the stylesheet onto the tile in
+`PhoneSection.tsx`, beside the code's black, since the theme test refuses a
+color of the stylesheet's own; `src/phone/App.tsx` follows main's split into
+hooks with its decisions in `src/phone/app-parts.ts`; `parseFile`,
+`readOffer`, the phone socket's message listener, and the bridge status and
+start in `src/bun/index.ts` were split into smaller functions; the JSON
+object reader is shared from `src/shared/phone/protocol.ts`; and the phone
+name is cleaned by character code, with no lint suppression.
+
+- `bun run test --coverage --coverage-reporter=lcov --coverage-dir=coverage`:
+  6198 passed, 2 failed, both in `tests/text-editor-browser.test.ts` with the
+  machine at a load average of 56; that file alone afterwards: 22 passed,
+  0 failed. This change touches no editor file.
+- `bun scripts/lcov-to-istanbul.ts coverage/lcov.info`, then
+  `bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json`:
+  exit 0.
+- `bun run check:fallow`: no issues.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun test` over every `tests/phone-*.test.ts(x)` file plus
+  `tests/theme.test.ts tests/store.test.ts tests/settings-nav.test.ts tests/shortcuts-section.test.tsx tests/settings-buttons-browser.test.ts`:
+  333 passed, 0 failed, 19 files.
+- `bun run build:phone`: built.
+
+Again after the rebase onto main (eba8e54), on 2026-11-30, with the machine at a
+load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-dir=coverage`:
+6254 passed, 0 failed, 409 files; the Fallow audit with that coverage: exit
+0; `bun run check:fallow`: no issues; `bun run typecheck` and
+`bun run typecheck:desktop`: exited 0; `bun run build:phone`: built.

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { branchLabel, repositoryProblem, sessionKindLabel, sessionsIn, syncMarks, worktreeName } from "../src/phone/phone-format";
+import { branchLabel, repositoryProblem, sessionKindLabel, phoneName, sessionsIn, syncMarks, worktreeName } from "../src/phone/phone-format";
 
 const worktree = (change: Partial<Worktree> = {}): Worktree => ({
 	id: "id:/work/sample-worktrees/feat-x", path: "/work/sample-worktrees/feat-x", canonicalPath: "/work/sample-worktrees/feat-x", branch: "feat/x", head: "abc",
@@ -51,5 +51,15 @@ describe("a session row", () => {
 		const one = session({ id: "a", worktree: worktree().id });
 		const other = session({ id: "b" });
 		expect(sessionsIn([one, other], worktree())).toEqual([one]);
+	});
+});
+
+describe("the phone's name", () => {
+	test("comes from the user agent", () => {
+		expect(phoneName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("iPhone");
+		expect(phoneName("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)")).toBe("iPad");
+		expect(phoneName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120 Mobile")).toBe("Android phone");
+		expect(phoneName("Mozilla/5.0 (X11; Linux x86_64) Chrome/120")).toBe("Phone");
+		expect(phoneName("")).toBe("Phone");
 	});
 });

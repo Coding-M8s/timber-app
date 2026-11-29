@@ -1,4 +1,5 @@
 import type { Repository, Worktree } from "../shared/model";
+import { type OfferData, readOffer } from "../shared/phone/offer";
 import type { Connection, SocketEngine } from "./socket-engine";
 
 /**
@@ -6,20 +7,24 @@ import type { Connection, SocketEngine } from "./socket-engine";
  * markup so they are tested without a browser.
  */
 
+/** What the page says when the same phone paired again in another tab. */
+export const TAKEN_OVER_REASON = "Timber is open in another tab on this phone. Come back to this tab to take over again.";
+
 /** Set before the one reload a stale page does, so a page that is still stale after it does not reload again. */
 const RELOADED_KEY = "timber-phone-reloaded-for";
 
 /**
  * What a connection's result asks of the page: nothing more when it is
- * connected, to forget the pairing when refused, to reload when stale, and
- * otherwise to say why on the Pair screen after a pasted link (`pair`) or as
- * the workspace's problem (`problem`).
+ * connected, to reload when stale, to forget the desktop when it refused
+ * (`removed` when the desktop says the phone was removed, `used` when the
+ * code was spent or is old, which it can only be while pairing, else
+ * `unknown`), and otherwise that it failed without proving anything.
  */
-export function settleStep(result: Connection, fromPaste: boolean): "connected" | "refused" | "stale" | "pair" | "problem" {
-	if (result.state === "connected") return "connected";
-	if (result.state === "refused") return "refused";
-	if (result.state === "stale") return "stale";
-	return fromPaste ? "pair" : "problem";
+export function settleStep(result: Connection, pairing: boolean): "connected" | "stale" | "removed" | "used" | "unknown" | "failed" {
+	if (result.state === "connected" || result.state === "stale") return result.state;
+	if (result.state === "revoked" || (result.state === "refused" && result.revoked)) return "removed";
+	if (result.state === "refused") return pairing ? "used" : "unknown";
+	return "failed";
 }
 
 /**
@@ -53,18 +58,24 @@ export function keptProblem<T extends { repositories: unknown[] | null; problem:
 	return { ...before, problem: before.repositories === null ? reason : before.problem };
 }
 
-/** The screen once paired: the Workspace in place of Pair, any other screen as it is. */
-export function pastPairing<T extends { name: string }>(before: T): T | { name: "workspace" } {
-	return before.name === "pair" ? { name: "workspace" } : before;
+/**
+ * The screen once connected: the Workspace in place of Pair, and in place of
+ * Confirm only when the connection came from Confirm (`fromConfirm`). A
+ * connection that is not from Confirm never takes Confirm away: it may hold
+ * an offer not yet scanned in. Any other screen stays.
+ */
+export function connectedScreen<T extends { name: string }>(before: T, fromConfirm: boolean): T | { name: "workspace" } {
+	return before.name === "pair" || (before.name === "confirm" && fromConfirm) ? { name: "workspace" } : before;
 }
 
 /**
- * What a page back at the front does: nothing without a saved token or
- * while it connects, a quick read to check a socket that looks connected,
- * else connect again.
+ * What a page back at the front does: nothing without a saved desktop, while
+ * it connects, or on Confirm (the saved desktop is not the one being paired,
+ * and connecting it would end Confirm), a quick read to check a socket that
+ * looks connected, else connect again.
  */
-export function comeBackStep(saved: string | null, state: Connection["state"] | undefined): "stay" | "probe" | "connect" {
-	if (saved === null || state === "connecting") return "stay";
+export function comeBackStep(saved: object | null, state: Connection["state"] | undefined, confirming: boolean): "stay" | "probe" | "connect" {
+	if (saved === null || confirming || state === "connecting") return "stay";
 	return state === "connected" ? "probe" : "connect";
 }
 
@@ -93,5 +104,17 @@ export function findWorktree(repositories: readonly Repository[] | null, id: str
 
 /** What the Workspace screen says is wrong: the workspace's problem, else that another phone took over. */
 export function workspaceProblem(problem: string | null, connection: Connection): string | null {
-	return problem ?? (connection.state === "lost" && connection.replaced ? "Another phone paired with Timber. Come back to this tab to take over again." : null);
+	return problem ?? (connection.state === "lost" && connection.replaced ? TAKEN_OVER_REASON : null);
+}
+
+/**
+ * What a link asks of the page at `origin`: to open another desktop's own page
+ * (`elsewhere`, the address to go to, which keeps the link's `#` part), to say
+ * why it cannot be read on Pair (`reason`), or to show Confirm for its offer.
+ */
+export function linkStep(text: string, origin: string): { elsewhere: string } | { reason: string } | { origin: string; offer: OfferData & { endpoint: string } } {
+	const read = readOffer(text);
+	if (!read.ok) return { reason: read.reason };
+	if (read.origin !== origin) return { elsewhere: `${read.origin}/${new URL(text.trim()).hash}` };
+	return { origin: read.origin, offer: read.offer };
 }
