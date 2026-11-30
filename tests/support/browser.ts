@@ -69,6 +69,7 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 	"9": { code: "Digit9", keyCode: 57 },
 	"/": { code: "Slash", keyCode: 191, text: "/" },
 	"=": { code: "Equal", keyCode: 187, text: "=" },
+	",": { code: "Comma", keyCode: 188, text: "," },
 	Home: { code: "Home", keyCode: 36 },
 	End: { code: "End", keyCode: 35 },
 	F10: { code: "F10", keyCode: 121 },

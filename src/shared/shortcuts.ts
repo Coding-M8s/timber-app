@@ -6,13 +6,18 @@
  * it, and checks it, so a new shortcut is one entry in the tables below
  * and a listener that asks `isShortcut`.
  *
- * A chord is Ctrl and a letter or a digit, with or without Shift: Cmd for
- * Ctrl on macOS. It is saved as its text off macOS, such as "Ctrl+T" or
- * "Ctrl+Shift+K", the same on every computer. Letters are read by the
- * character, so other Latin layouts work; digits by the physical key
- * (`event.code`), because with Shift, or on a keyboard such as AZERTY, a
- * digit key types its symbol. Alt chords are left out: AltGr reaches the
- * page as Ctrl+Alt on Windows, and Option types characters on macOS.
+ * A chord is Ctrl and a letter or a digit, with or without Shift, or Ctrl
+ * and a comma: Cmd for Ctrl on macOS. It is saved as its text off macOS,
+ * such as "Ctrl+T", "Ctrl+Shift+K", or "Ctrl+,", the same on every
+ * computer. Letters and the comma are read by the character, so other
+ * Latin layouts work; digits by the physical key (`event.code`), because
+ * with Shift, or on a keyboard such as AZERTY, a digit key types its
+ * symbol. The comma goes without Shift, since with Shift no layout types
+ * one. Alt chords are left out: AltGr reaches the page as Ctrl+Alt on
+ * Windows, and Option types characters on macOS.
+ *
+ * A shortcut can have no key by default (`DEFAULT_SHORTCUTS` null): it
+ * takes none until one is set, and Reset gives it none again.
  *
  * A chord with Shift takes Ctrl or Cmd on any platform, as it always did,
  * since a terminal program cannot tell Ctrl+Shift and a letter from Ctrl
@@ -32,13 +37,16 @@
  */
 
 /** The shortcuts, by id, in the order Settings lists them. */
-export const SHORTCUT_IDS = ["palette", "next-waiting", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop"] as const;
+export const SHORTCUT_IDS = [
+	"palette", "next-waiting", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop",
+	"new-worktree", "new-terminal", "new-agent-session", "settings",
+] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
 
 /** The shortcuts that are gone with "Use chops" off: Settings does not list them, and they take no key. */
 export const CHOP_SHORTCUT_IDS: readonly ShortcutId[] = ["chops-panel", "run-chop"];
 
-/** A chord as it is saved and shown off macOS: "Ctrl+", "Shift+" or not, and an upper case letter or a digit, such as "Ctrl+Shift+K" or "Ctrl+5". */
+/** A chord as it is saved and shown off macOS: "Ctrl+", "Shift+" or not, and an upper case letter or a digit, such as "Ctrl+Shift+K" or "Ctrl+5", or "Ctrl+,". */
 export type Chord = string;
 
 /** The keys set in Settings, by id, as chords. Only the ones that differ from the default. */
@@ -47,8 +55,8 @@ export type ShortcutSettings = Partial<Record<ShortcutId, Chord>>;
 /** The parts of a key press a chord is read from. `code` is the physical key, which digits are read by. */
 export type ChordKeys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftKey" | "metaKey" | "altKey"> & { code?: string | undefined };
 
-/** The chord each shortcut has until another is set. */
-export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutId, Chord>> = {
+/** The chord each shortcut has until another is set, or null for one with no key until one is set. */
+export const DEFAULT_SHORTCUTS = {
 	palette: "Ctrl+Shift+P",
 	"next-waiting": "Ctrl+Shift+J",
 	"session-chips": "Ctrl+Shift+S",
@@ -56,7 +64,20 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutId, Chord>> = {
 	"changes-panel": "Ctrl+Shift+G",
 	"chops-panel": "Ctrl+Shift+K",
 	"run-chop": "Ctrl+Shift+T",
-};
+	// Taken from shells and agents on purpose: Ctrl+N recalls the next command, and Ctrl+T swaps two characters.
+	"new-worktree": "Ctrl+N",
+	"new-terminal": "Ctrl+T",
+	"new-agent-session": null,
+	settings: "Ctrl+,",
+} as const satisfies Readonly<Record<ShortcutId, Chord | null>>;
+
+/** The shortcuts that have a key by default, so always have one. */
+export type KeyedShortcutId = { [Id in ShortcutId]: typeof DEFAULT_SHORTCUTS[Id] extends null ? never : Id }[ShortcutId];
+
+/** A shortcut's default key, or null when it has none until one is set. */
+export function defaultChord(id: ShortcutId): Chord | null {
+	return DEFAULT_SHORTCUTS[id];
+}
 
 /** Each shortcut's field label in Settings, Shortcuts. */
 export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
@@ -67,6 +88,10 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	"changes-panel": "Show or hide the changes",
 	"chops-panel": "Show or hide the chops panel",
 	"run-chop": "Search and run a chop",
+	"new-worktree": "New worktree in the selected worktree's repository",
+	"new-terminal": "New terminal session in the selected worktree",
+	"new-agent-session": "New agent session in the selected worktree, with the default agent",
+	settings: "Open Settings",
 };
 
 /** What each shortcut does, as a clash names it. */
@@ -78,6 +103,10 @@ export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	"changes-panel": "shows or hides the changes",
 	"chops-panel": "shows or hides the chops panel",
 	"run-chop": "searches and runs a chop",
+	"new-worktree": "opens New worktree",
+	"new-terminal": "opens a new terminal session",
+	"new-agent-session": "starts a new agent session",
+	settings: "opens Settings",
 };
 
 /**
@@ -147,9 +176,10 @@ export function describeChord(chord: Chord, mac: boolean): string {
 	return mac ? chord.replace(/^Ctrl\+/, "Cmd+") : chord;
 }
 
-/** A saved chord in its own spelling, or null when it is not Ctrl, maybe Shift, and one letter or digit. */
+/** A saved chord in its own spelling, or null when it is not Ctrl, maybe Shift, and one letter or digit, or Ctrl and a comma. */
 export function readChord(value: unknown): Chord | null {
 	if (typeof value !== "string") return null;
+	if (/^ctrl\+,$/i.test(value.trim())) return "Ctrl+,";
 	const found = /^ctrl\+(shift\+)?([a-z0-9])$/i.exec(value.trim());
 	if (!found) return null;
 	return `Ctrl+${found[1] ? "Shift+" : ""}${found[2]!.toUpperCase()}`;
@@ -162,21 +192,25 @@ function chordModifiers(event: ChordKeys, mac: boolean): boolean {
 	return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
-/** The chord a key press is, or null for any other press: a letter by its character, a digit by its key. */
+/** The chord a key press is, or null for any other press: a letter or the comma by its character, a digit by its key. */
 export function chordOf(event: ChordKeys, mac: boolean): Chord | null {
 	if (!chordModifiers(event, mac)) return null;
+	// The keypad's decimal key types a comma on some layouts, and is no comma key, as a keypad digit is no digit key.
+	if (event.key === "," && !event.shiftKey && !(event.code ?? "").startsWith("Numpad")) return "Ctrl+,";
 	const digit = /^Digit([0-9])$/.exec(event.code ?? "");
 	const key = /^[a-z]$/i.test(event.key) ? event.key.toUpperCase() : digit ? digit[1]! : null;
 	return key === null ? null : `Ctrl+${event.shiftKey ? "Shift+" : ""}${key}`;
 }
 
-/** Whether a key press is this chord. */
-export function matchesChord(event: ChordKeys, chord: Chord, mac: boolean): boolean {
-	return chordOf(event, mac) === chord;
+/** Whether a key press is this chord. No chord is never pressed. */
+export function matchesChord(event: ChordKeys, chord: Chord | null, mac: boolean): boolean {
+	return chord !== null && chordOf(event, mac) === chord;
 }
 
-/** The chord a shortcut has now: the one set, or its default. */
-export function shortcutChord(settings: ShortcutSettings, id: ShortcutId): Chord {
+/** The chord a shortcut has now: the one set, or its default, which only a shortcut with no default key lacks. */
+export function shortcutChord(settings: ShortcutSettings, id: KeyedShortcutId): Chord;
+export function shortcutChord(settings: ShortcutSettings, id: ShortcutId): Chord | null;
+export function shortcutChord(settings: ShortcutSettings, id: ShortcutId): Chord | null {
 	return readChord(settings[id]) ?? DEFAULT_SHORTCUTS[id];
 }
 
@@ -219,12 +253,15 @@ export function pressedKeyProblem(event: ChordKeys, mac: boolean): string | null
 		const kept = reservedReason(`Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key}`, mac);
 		if (kept !== null) return `${kept}, so it cannot be a shortcut.`;
 	}
-	return `Press ${modifier} and a letter or digit, with or without Shift, such as ${modifier}+T or ${modifier}+Shift+T.`;
+	return `Press ${modifier} and a letter or digit, with or without Shift, or ${modifier} and a comma, such as ${modifier}+T, ${modifier}+Shift+T, or ${modifier}+,.`;
 }
 
-/** A shortcut's key as set, as this platform names it, such as "Ctrl+Shift+P". */
-export function shortcutKeys(settings: ShortcutSettings, id: ShortcutId, mac: boolean): string {
-	return describeChord(shortcutChord(settings, id), mac);
+/** A shortcut's key as set, as this platform names it, such as "Ctrl+Shift+P". Undefined for one with no key. */
+export function shortcutKeys(settings: ShortcutSettings, id: KeyedShortcutId, mac: boolean): string;
+export function shortcutKeys(settings: ShortcutSettings, id: ShortcutId, mac: boolean): string | undefined;
+export function shortcutKeys(settings: ShortcutSettings, id: ShortcutId, mac: boolean): string | undefined {
+	const chord = shortcutChord(settings, id);
+	return chord === null ? undefined : describeChord(chord, mac);
 }
 
 /** Whether a key press is a shortcut's chord as set. */
@@ -239,6 +276,13 @@ export function shortcutOf(event: ChordKeys, settings: ShortcutSettings, mac: bo
 	return SHORTCUT_IDS.find(id => shortcutChord(settings, id) === chord) ?? null;
 }
 
+/** The settings with one shortcut back to its default, which is saved as nothing: no key for one without a default. */
+export function resetShortcut(settings: ShortcutSettings, id: ShortcutId): ShortcutSettings {
+	const next: ShortcutSettings = { ...settings };
+	delete next[id];
+	return next;
+}
+
 /** The settings with one shortcut set to a chord; its default is saved as nothing. */
 export function withShortcut(settings: ShortcutSettings, id: ShortcutId, chord: Chord): ShortcutSettings {
 	const next: ShortcutSettings = { ...settings };
@@ -251,9 +295,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether no two shortcuts have the same chord and none takes a kept one. */
+/** Whether no two shortcuts have the same chord and none takes a kept one. One with no key clashes with nothing. */
 function usable(settings: ShortcutSettings): boolean {
-	return SHORTCUT_IDS.every(id => shortcutProblem(id, shortcutChord(settings, id), settings) === null);
+	return SHORTCUT_IDS.every(id => {
+		const chord = shortcutChord(settings, id);
+		return chord === null || shortcutProblem(id, chord, settings) === null;
+	});
 }
 
 /**

@@ -4,6 +4,7 @@ import { ChangesList, ChangesReader, ChangesShortcut } from "./components/Change
 import { SidePanelResizer } from "./components/SidePanel";
 import { Dialogs } from "./components/Dialogs";
 import { PaletteShortcut } from "./components/PaletteShortcut";
+import { WorkspaceShortcuts } from "./components/WorkspaceShortcuts";
 import { RunChopShortcut } from "./components/RunChopDialog";
 import { WaitingShortcut } from "./components/WaitingShortcut";
 import { QuitDialog } from "./components/QuitDialog";
@@ -194,6 +195,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<RunChopShortcut />
 				<FilesShortcut />
 				<ChangesShortcut />
+				<WorkspaceShortcuts />
 				<ChangesReader />
 				{children}
 				{/* Over any other dialog: the app is about to quit. */}

@@ -148,10 +148,11 @@ describe("sidebar", () => {
 	test("every available repository has a + for a new worktree, and an unavailable one has none", async () => {
 		const { store } = await startedStore(createMockEngine([...sampleRepositories, sampleUnavailableRepository]));
 		const markup = render(store);
-		for (const name of ["timber", "api-server"]) {
+		// Only the selected worktree's repository's names the key, which opens New worktree for it.
+		for (const [name, title] of [["timber", "New worktree in timber (Ctrl+N)"], ["api-server", "New worktree in api-server"]] as const) {
 			const button = tagOf(groupOf(markup, name), "icon-button group-new");
 			expect(button).toContain(`aria-label="New in ${name}"`);
-			expect(button).toContain(`title="New worktree in ${name}"`);
+			expect(button).toContain(`title="${title}"`);
 			expect(button).toContain(`aria-haspopup="dialog"`);
 		}
 		expect(groupOf(markup, "old-prototype")).not.toContain("group-new");

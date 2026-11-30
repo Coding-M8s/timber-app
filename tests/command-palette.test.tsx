@@ -81,7 +81,8 @@ describe("the command palette", () => {
 		for (const [label, letter] of [["Show changes", "G"], ["Show files", "E"], ["Show chops", "K"], ["Run a chop", "T"]] as const) {
 			expect(row(label)).toMatch(new RegExp(`<kbd class="palette-shortcut">(Ctrl|Cmd)\\+Shift\\+${letter}</kbd>`));
 		}
-		expect(row("Settings")).not.toContain("<kbd");
+		expect(row("Settings")).toMatch(/<kbd class="palette-shortcut">(Ctrl|Cmd)\+,<\/kbd>/);
+		expect(row("Open existing branch")).not.toContain("<kbd");
 		expect(markup).toContain('title="timber / main. Search every repository (Backspace)"');
 	});
 

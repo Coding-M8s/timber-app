@@ -193,7 +193,7 @@ describe("the saved preferences in the main process", () => {
 	});
 
 	test("keep Ctrl and a letter or a digit as set across a restart, refuse a kept one, and read a file saved before as it was", async () => {
-		const moved = { palette: "Ctrl+T", "files-panel": "Ctrl+5", "run-chop": "Ctrl+Shift+2" };
+		const moved = { palette: "Ctrl+R", "files-panel": "Ctrl+5", "run-chop": "Ctrl+Shift+2" };
 		expect(await appOn().preferences.save({ shortcuts: moved })).toMatchObject({ outcome: "saved", preferences: { shortcuts: moved } });
 		expect(onDisk().preferences.shortcuts).toEqual(moved);
 		expect((await appOn().preferences.load()).shortcuts).toEqual(moved);

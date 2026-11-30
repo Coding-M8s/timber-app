@@ -3,7 +3,9 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import { type ChopEntry, chopEntries, emptyPaneChops } from "../chop-format";
 import { listedChopArrangement } from "../chops-panel-format";
-import { type AppState, offeredChops } from "../store/state";
+import { defaultAgent } from "../../shared/agent-lookup";
+import { type AppState, offeredChops, repositoryPick } from "../store/state";
+import { sessionKeys, withKeys } from "../workspace-keys";
 import { describeSessionChip } from "../terminal-format";
 
 /**
@@ -24,9 +26,18 @@ export interface TerminalPanelLook {
 	chops: ChopEntry[];
 	/** The few the empty pane offers, in the chops panel's order, and whether there are more. */
 	pane: { chops: ChopEntry[]; more: boolean };
+	/** The keys for a new session as set, for this platform, and the agent the agent session's key starts, or null for none. */
+	keys: SessionKeys;
 }
 
-export function describeTerminalPanel(state: AppState, repository: Pick<Repository, "path">, worktree: Pick<Worktree, "id">): TerminalPanelLook {
+/** The keys for a new terminal and agent session as set, undefined for one with no key, and the default agent's name, or null for none. */
+export interface SessionKeys {
+	terminal: string | undefined;
+	agent: string | undefined;
+	defaultAgent: string | null;
+}
+
+export function describeTerminalPanel(state: AppState, repository: Pick<Repository, "path">, worktree: Pick<Worktree, "id">, mac = false): TerminalPanelLook {
 	const startingOperation = state.operations.find(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
 	const offered = offeredChops(state);
 	const ownList = offered?.repository === repository.path ? offered.list : null;
@@ -38,13 +49,28 @@ export function describeTerminalPanel(state: AppState, repository: Pick<Reposito
 		chops: chopEntries(ownList),
 		// The empty pane offers a few, in the chops panel's order: favorites first. The "+" menu keeps them all.
 		pane: emptyPaneChops(ownList, listedChopArrangement(state, repository.path, ownList)),
+		keys: { ...sessionKeys(state, mac), defaultAgent: defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repository.path))?.name ?? null },
 	};
 }
 
-/** The tooltip of "+": why nothing can start, what is starting, or where a new session starts. */
-export function newSessionTitle(unavailable: string | null, startingAgent: string | null | undefined, worktreePath: string): string {
+/**
+ * The tooltip of "+": why nothing can start, what is starting, or where a
+ * new session starts, with the keys that start one without the menu.
+ */
+export function newSessionTitle(unavailable: string | null, startingAgent: string | null | undefined, worktreePath: string, keys?: SessionKeys): string {
 	if (unavailable !== null) return unavailable;
-	return startingAgent !== undefined ? describeStarting(startingAgent) : `New session in ${worktreePath}`;
+	if (startingAgent !== undefined) return describeStarting(startingAgent);
+	const named = [
+		keys?.terminal === undefined ? null : `${keys.terminal} for a terminal`,
+		keys?.agent === undefined || keys.defaultAgent === null ? null : `${keys.agent} for ${keys.defaultAgent}`,
+	].filter(part => part !== null);
+	return named.length === 0 ? `New session in ${worktreePath}` : `New session in ${worktreePath} (${named.join(", ")})`;
+}
+
+/** The tooltip of the empty pane's button that starts the shell, or an agent: where, with the key that does the same. */
+export function startButtonTitle(text: string, agent: string | null, keys: SessionKeys): string {
+	if (agent === null) return withKeys(text, keys.terminal);
+	return agent === keys.defaultAgent ? withKeys(text, keys.agent) : text;
 }
 
 /** A chip's classes: chosen, running or exited, unseen, and closing. */

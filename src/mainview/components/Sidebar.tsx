@@ -21,6 +21,9 @@ import { SidebarIconView } from "./SidebarIcon";
 import { groupIcon } from "../../shared/sidebar-icons";
 import { headerColor, tagColorVariable } from "../../shared/worktree-tags";
 import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
+import { isMac } from "../platform";
+import { withKeys } from "../workspace-keys";
+import { shortcutKeys } from "../../shared/shortcuts";
 
 /** Where a menu is asked to be. */
 type MenuPlace = { left: number; top: number };
@@ -640,7 +643,7 @@ function sidebarBottom({ state, store }: SidebarView) {
 				type="button"
 				className="icon-button sidebar-settings"
 				aria-label={SETTINGS_LABEL}
-				title={SETTINGS_LABEL}
+				title={withKeys(SETTINGS_LABEL, shortcutKeys(state.preferences.shortcuts, "settings", isMac()))}
 				aria-haspopup="dialog"
 				onClick={() => store.openDialog({ kind: "settings" })}
 			>

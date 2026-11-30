@@ -6892,3 +6892,46 @@ factory closures left as they are by choice (below).
 - `bun run check:fallow`, and the same with `--coverage
   coverage/coverage-final.json`: "No issues found", exit 0.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+## Shortcuts for New worktree, new sessions, and Settings (issue 446)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
+
+- `bun run test tests/shortcuts.test.ts tests/shortcuts-section.test.tsx
+  tests/palette.test.ts tests/workspace-keys.test.ts
+  tests/workspace-keys-browser.test.ts tests/shortcut-keys-browser.test.ts
+  tests/terminal-panel-parts.test.ts tests/command-palette.test.tsx
+  tests/app-shell.test.tsx tests/new-worktree-dialog.test.tsx
+  tests/terminal-store.test.tsx tests/waiting.test.tsx
+  tests/chops-panel.test.tsx tests/run-chop.test.tsx tests/chop-run.test.tsx
+  tests/agents.test.tsx tests/files-panel.test.tsx tests/changes-panel.test.tsx
+  tests/settings-buttons-browser.test.ts tests/worktree-menu.test.tsx
+  tests/worktree-order-browser.test.ts tests/run-chop-browser.test.ts`: 452
+  passed, 0 failed. New tests cover the four defaults and the agent
+  session's lack of one, the comma chord (not with Shift, not the keypad's
+  decimal key), Reset back to no key, saved keys that clash with a new
+  default being dropped, which press each key is and when the window takes
+  it (no quit question, no dialog but its own), what each runs and every
+  case where it does nothing (no worktree selected, no repository, Timber
+  not ready, a missing or removed folder, a session already starting, no
+  default agent), the palette rows and tooltips naming the keys as set,
+  and, in headless Chrome, Ctrl+N and Ctrl+, from the sidebar, Ctrl+T from
+  the sidebar and from a focused terminal starting a terminal that takes
+  the keyboard without the program getting the key, a held Ctrl+T starting
+  nothing more, and the agent session's key once set starting the default
+  agent and doing nothing with no agent saved.
+- `bun run test`: 5739 passed, 0 failed, across 356 files. CI first
+  found `tests/preferences.test.ts` saving the palette on Ctrl+T, now a
+  default; it saves Ctrl+R instead.
+- `bun run typecheck`: exited 0.
+- `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bun run coverage`, then `bunx fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`, as CI runs it: exit 0, with warnings:
+  inherited complexity findings only, `actionEntries` in
+  `src/mainview/palette.ts` slightly less complex than on main. CI first
+  failed it on the shortcut field's key handler, which moved and had no
+  coverage; it is now `pressedShortcutChange` and `resetShortcutChange`,
+  pure and tested.
+- Not run: the desktop app (so whether its webview hands
+  Ctrl+N and Ctrl+T to the page is not checked), Windows, and macOS.
