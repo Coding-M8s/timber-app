@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -15,10 +15,24 @@ const withChops = (useChops: boolean, of = repository.path, names = ["One", "Two
 	chops: { repository: of, list: listed(names.map(chop)) },
 });
 
+describe("the empty pane's start buttons", () => {
+	test("name the key that does the same: the shell's, and the default agent's only", () => {
+		const keys = { terminal: "Ctrl+T", agent: "Ctrl+Shift+A", defaultAgent: "Codex" };
+		expect(startButtonTitle("/work/app", null, keys)).toBe("/work/app (Ctrl+T)");
+		expect(startButtonTitle("Start Codex: codex", "Codex", keys)).toBe("Start Codex: codex (Ctrl+Shift+A)");
+		expect(startButtonTitle("Start Claude: claude", "Claude", keys)).toBe("Start Claude: claude");
+		expect(startButtonTitle("Start Codex: codex", "Codex", { ...keys, agent: undefined })).toBe("Start Codex: codex");
+	});
+});
+
 describe("what the Workspace tab works out for a worktree", () => {
 	test("with nothing going on, nothing closes or starts, and no chops are offered", () => {
 		const look = describeTerminalPanel(state(), repository, worktree);
-		expect(look).toEqual({ closingIds: [], starting: false, startingAgent: undefined, offered: null, chops: [], pane: { chops: [], more: false } });
+		expect(look).toEqual({
+			closingIds: [], starting: false, startingAgent: undefined, offered: null, chops: [], pane: { chops: [], more: false },
+			// No agent is saved, and the agent session's key has none until one is set.
+			keys: { terminal: "Ctrl+T", agent: undefined, defaultAgent: null },
+		});
 	});
 
 	test("lists the sessions being closed, and what is starting in this worktree only", () => {
@@ -58,6 +72,11 @@ describe("the tooltip of +", () => {
 		expect(newSessionTitle("The folder is missing.", "codex", "/work/app")).toBe("The folder is missing.");
 		expect(newSessionTitle(null, undefined, "/work/app")).toBe("New session in /work/app");
 		expect(newSessionTitle(null, null, "/work/app")).not.toBe("New session in /work/app");
+		// With the keys as set: the shell's, and the default agent's while it has a key.
+		expect(newSessionTitle(null, undefined, "/work/app", { terminal: "Ctrl+T", agent: undefined, defaultAgent: "Codex" })).toBe("New session in /work/app (Ctrl+T for a terminal)");
+		expect(newSessionTitle(null, undefined, "/work/app", { terminal: "Cmd+T", agent: "Cmd+Shift+A", defaultAgent: "Codex" })).toBe("New session in /work/app (Cmd+T for a terminal, Cmd+Shift+A for Codex)");
+		expect(newSessionTitle(null, undefined, "/work/app", { terminal: "Ctrl+T", agent: "Ctrl+Shift+A", defaultAgent: null })).toBe("New session in /work/app (Ctrl+T for a terminal)");
+		expect(newSessionTitle("The folder is missing.", undefined, "/work/app", { terminal: "Ctrl+T", agent: undefined, defaultAgent: null })).toBe("The folder is missing.");
 	});
 });
 

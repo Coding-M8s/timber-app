@@ -14,12 +14,13 @@ import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
 import { type AppState, chopsEnabled, isBeingRemoved, sessionsOf, shownSession } from "../store/state";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, startButtonTitle } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
 import { WorktreeMenu } from "./WorktreeMenu";
 import { BEING_REMOVED_REASON } from "../done-format";
+import { isMac } from "../platform";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
 	chipAfterClose, chipAfterKey, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit,
@@ -730,10 +731,10 @@ function panelActions(store: AppStore, repository: Repository, worktree: Worktre
 }
 
 /** The empty pane's buttons that start the shell or an agent. */
-function emptyStartButtons({ worktree, look: { starting, startingAgent }, unavailable, agents, start }: PanelParts) {
+function emptyStartButtons({ worktree, look: { starting, startingAgent, keys }, unavailable, agents, start }: PanelParts) {
 	return (
 		<>
-			<button type="button" className="button" id={ADD_SESSION_ID} disabled={starting || unavailable !== null} title={unavailable !== null ? unavailable : worktree.path} onClick={() => start()}>
+			<button type="button" className="button" id={ADD_SESSION_ID} disabled={starting || unavailable !== null} title={unavailable !== null ? unavailable : startButtonTitle(worktree.path, null, keys)} onClick={() => start()}>
 				{startingAgent === null ? "Starting" : "Open terminal"}
 			</button>
 			{sessionMenuItems(agents).slice(1).map(item => (
@@ -742,7 +743,7 @@ function emptyStartButtons({ worktree, look: { starting, startingAgent }, unavai
 					type="button"
 					className="button quiet"
 					disabled={starting || unavailable !== null}
-					title={unavailable !== null ? unavailable : `Start ${item.label}: ${item.detail}`}
+					title={unavailable !== null ? unavailable : startButtonTitle(`Start ${item.label}: ${item.detail}`, item.agent, keys)}
 					onClick={() => start(item.agent)}
 				>
 					{startingAgent === item.agent ? `Starting ${item.label}` : `Start ${item.label}`}
@@ -805,7 +806,7 @@ function emptyPanel(parts: PanelParts) {
 
 /** The Workspace tab with sessions: their chips, "+", the shown one's controls and its terminal. */
 function sessionsPanel(parts: PanelParts, sessions: TerminalSession[], shown: TerminalSession, renaming: string | null, setRenaming: (id: string | null) => void) {
-	const { state, worktree, panel, look: { closingIds, starting, startingAgent, offered, chops }, unavailable, agents, start, setUpAgents, runChop } = parts;
+	const { state, worktree, panel, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, start, setUpAgents, runChop } = parts;
 	const ids = sessions.map(session => session.id);
 	return (
 		<div className="sessions" ref={panel}>
@@ -831,7 +832,7 @@ function sessionsPanel(parts: PanelParts, sessions: TerminalSession[], shown: Te
 						),
 					)}
 				</div>
-				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
+				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
 				<SessionControls key={shown.id} session={shown} onRename={() => setRenaming(shown.id)} />
 			</div>
 			<TerminalProblemNote worktree={worktree} />
@@ -852,7 +853,7 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const sessions = sessionsOf(state, worktree.id);
 	const shown = shownSession(state, worktree.id);
-	const look = describeTerminalPanel(state, repository, worktree);
+	const look = describeTerminalPanel(state, repository, worktree, isMac());
 	usePanelFocus(worktree.id, sessions.length, shown, look.starting, panel);
 	const parts: PanelParts = {
 		store, state, repository, worktree, panel, look,

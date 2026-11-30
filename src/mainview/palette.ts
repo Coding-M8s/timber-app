@@ -10,7 +10,8 @@ import { tagOf, worktreeTagId } from "../shared/worktree-tags";
 import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
-import { type AppState, type DialogRequest, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
+import { defaultAgent } from "../shared/agent-lookup";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
@@ -225,7 +226,7 @@ export function actionEntry(owner: Owner, id: string, label: string, hint: strin
 function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const selection = selectedWorktree(state);
 	return [
-		...(selection ? selectedEntries(state, selection) : idleEntries(state)),
+		...(selection ? selectedEntries(state, selection, mac) : idleEntries(state, mac)),
 		...cleanUpEntries(state),
 		...appEntries(state, mac),
 	];
@@ -235,12 +236,12 @@ function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 const chopIcon = (chop: ChopEntry): PaletteIcon => (chop.kind === "prompt" ? "agent" : "terminal");
 
 /** The worktree and repository actions with no worktree selected: listed, so they can be found, and each says why it cannot run. */
-function idleEntries(state: AppState): PaletteEntry[] {
+function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const none = NO_WORKTREE_SELECTED;
 	// Without a selection none of these can run, so they share a placeholder action that is never taken.
 	const idle: PaletteAction = { kind: "dialog", request: { kind: "settings" } };
 	const entries: PaletteEntry[] = [];
-	entries.push(actionEntry(inWorktree("terminal", null), "terminal", "Open terminal", "", none, idle, ["shell", "session"]));
+	entries.push(actionEntry(inWorktree("terminal", null), "terminal", "Open terminal", "", none, idle, ["shell", "session"], "", shortcutKeys(state.preferences.shortcuts, "new-terminal", mac)));
 	for (const agent of state.preferences.agents) entries.push(actionEntry(inWorktree("agent", null), `agent:${agent.name}`, `Start ${agent.name}`, "", none, idle, ["agent", "session"]));
 	entries.push(actionEntry(inWorktree("rebase", null), "rebase", "Rebase", "", none, idle));
 	entries.push(actionEntry(inWorktree("editor", null), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]));
@@ -251,7 +252,7 @@ function idleEntries(state: AppState): PaletteEntry[] {
 	for (const chop of chopEntries(offeredChops(state)?.list)) {
 		entries.push(actionEntry(inWorktree(chopIcon(chop), null), `chop:${chop.name}`, runChopLabel(chop.name, chopAction(chop.kind, state.preferences.agents.length)), "", none, idle, [chop.title, "chop", chop.kind]));
 	}
-	entries.push(actionEntry(inRepository("new", null), "new", "New worktree", "", none, idle, ["create", "branch"]));
+	entries.push(actionEntry(inRepository("new", null), "new", "New worktree", "", none, idle, ["create", "branch"], "", shortcutKeys(state.preferences.shortcuts, "new-worktree", mac)));
 	entries.push(actionEntry(inRepository("branch", null), "open", "Open existing branch", "", none, idle, ["worktree", "checkout"]));
 	entries.push(actionEntry(inRepository("arena", null), "arena", NEW_ARENA_LABEL, "", none, idle, ["attempts", "agents", "compare"]));
 	entries.push(actionEntry(inRepository("fetch", null), "fetch", "Fetch now", "", none, idle, ["pull", "remote"]));
@@ -259,30 +260,34 @@ function idleEntries(state: AppState): PaletteEntry[] {
 }
 
 /** The worktree and repository actions for the selected worktree, in the order the palette lists them. */
-function selectedEntries(state: AppState, selection: Selection): PaletteEntry[] {
+function selectedEntries(state: AppState, selection: Selection, mac: boolean): PaletteEntry[] {
 	return [
-		...sessionEntries(state, selection),
+		...sessionEntries(state, selection, mac),
 		...chopRunEntries(state, selection),
 		...syncEntries(state, selection),
 		...worktreeToolEntries(state, selection),
-		...repositoryActionEntries(state, selection),
+		...repositoryActionEntries(state, selection, mac),
 	];
 }
 
-/** Why a new session cannot start in the worktree, or null when it can. */
-export function sessionBlockedReason(pathExists: boolean, starting: boolean): string | null {
+/** Why a new session cannot start in the worktree, or null when it can. Nothing starts in a folder Timber is deleting, as the Workspace tab's buttons say. */
+export function sessionBlockedReason(pathExists: boolean, starting: boolean, removing = false): string | null {
 	if (!pathExists) return FOLDER_MISSING_FOR_SESSION;
-	return starting ? STARTING_SESSION : null;
+	if (starting) return STARTING_SESSION;
+	return removing ? BEING_REMOVED_REASON : null;
 }
 
-/** Open terminal, then a Start entry for each saved agent. */
-function sessionEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+/** Open terminal, then a Start entry for each saved agent. The new agent session's key starts the default agent, so its entry names the key. */
+function sessionEntries(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry[] {
 	const starting = state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
-	const sessionReason = sessionBlockedReason(worktree.pathExists, starting);
+	const sessionReason = sessionBlockedReason(worktree.pathExists, starting, isBeingRemoved(state, repository.path, worktree.path));
+	const keys = state.preferences.shortcuts;
+	const fallback = defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repository.path))?.name;
 	const session = (agent: string | null): PaletteAction => ({ kind: "terminal", repository: repository.path, worktree: worktree.id, path: worktree.path, agent });
-	const entries = [actionEntry(inWorktree("terminal", repository), "terminal", "Open terminal", `Starts a shell in ${worktree.path}.`, sessionReason, session(null), ["shell", "session"])];
+	const entries = [actionEntry(inWorktree("terminal", repository), "terminal", "Open terminal", `Starts a shell in ${worktree.path}.`, sessionReason, session(null), ["shell", "session"], "", shortcutKeys(keys, "new-terminal", mac))];
 	for (const agent of state.preferences.agents) {
-		entries.push(actionEntry(inWorktree("agent", repository), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"]));
+		entries.push(actionEntry(inWorktree("agent", repository), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"], "",
+			agent.name === fallback ? shortcutKeys(keys, "new-agent-session", mac) : undefined));
 	}
 	return entries;
 }
@@ -381,10 +386,10 @@ function isFetching(state: AppState, repository: string): boolean {
 }
 
 /** New worktree, Open existing branch, New arena and Fetch now, for the selected worktree's repository. */
-function repositoryActionEntries(state: AppState, { repository }: Selection): PaletteEntry[] {
+function repositoryActionEntries(state: AppState, { repository }: Selection, mac: boolean): PaletteEntry[] {
 	return [
 		actionEntry(inRepository("new", repository), "new", "New worktree", `Opens New worktree for ${repository.name}.`, null,
-			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "new" } }, ["create", "branch"]),
+			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "new" } }, ["create", "branch"], "", shortcutKeys(state.preferences.shortcuts, "new-worktree", mac)),
 		actionEntry(inRepository("branch", repository), "open", "Open existing branch", `Opens a worktree for a branch ${repository.name} already has.`, null,
 			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "existing" } }, ["worktree", "checkout"]),
 		actionEntry(inRepository("arena", repository), "arena", NEW_ARENA_LABEL, `Opens New worktree for ${repository.name} on its Arena mode.`, arenasUnavailable(state.arenas[repository.path]),
@@ -413,7 +418,7 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 			{ kind: "next-waiting" }, ["needs you", "waiting", "done", "finished", "agent", "jump", "attention"], describeToVisit(waiting, finished), shortcutKeys(state.preferences.shortcuts, "next-waiting", mac)),
 		...chopsAppEntries(state, mac),
 		...sidePanelEntries(state, mac),
-		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"]),
+		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"], "", shortcutKeys(state.preferences.shortcuts, "settings", mac)),
 		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 			{ kind: "add-repository" }, ["folder", "project"]),
 	];

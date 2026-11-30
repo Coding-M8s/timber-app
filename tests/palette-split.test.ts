@@ -27,6 +27,8 @@ describe("sessionBlockedReason", () => {
 		expect(sessionBlockedReason(false, true)).toBe(FOLDER_MISSING_FOR_SESSION);
 		expect(sessionBlockedReason(true, true)).toBe(STARTING_SESSION);
 		expect(sessionBlockedReason(true, false)).toBeNull();
+		expect(sessionBlockedReason(true, false, true)).toBe(BEING_REMOVED_REASON);
+		expect(sessionBlockedReason(true, true, true)).toBe(STARTING_SESSION);
 	});
 });
 

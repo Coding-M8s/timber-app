@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import {
-	CHOP_SHORTCUT_IDS, DEFAULT_SHORTCUTS, SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, describeChord, pressedKeyProblem,
-	reservedReason, sameShortcuts, shortcutChord, shortcutProblem, withShortcut,
+	CHOP_SHORTCUT_IDS, SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, type Chord, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, defaultChord, describeChord,
+	pressedKeyProblem, reservedReason, resetShortcut, sameShortcuts, shortcutChord, shortcutProblem, withShortcut,
 } from "../../../shared/shortcuts";
 import type { ZoomStep } from "../../../shared/zoom";
 import { isMac } from "../../platform";
@@ -11,6 +11,16 @@ import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSe
 
 /** What each field says under its key: a shortcut is taken from a program in a terminal too. */
 export const TERMINAL_NOTE = "It works in a terminal too, so the program there does not get it.";
+
+/** What a field shows for a shortcut with no key. */
+export const NO_KEY = "None";
+
+/** What a field says under its key about the default: that it is the default, or what the default is. */
+export function defaultNote(chord: Chord | null, id: ShortcutId, mac: boolean): string {
+	const fallback = defaultChord(id);
+	if (chord === fallback) return fallback === null ? "No key by default. Press one to set it." : "The default.";
+	return fallback === null ? "The default is no key." : `The default is ${describeChord(fallback, mac)}.`;
+}
 
 /** The modifier keys, which a shortcut field lets pass while the chord is being pressed. */
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "OS"]);
@@ -40,6 +50,32 @@ export function pressedShortcutProblem(event: ChordKeys, id: ShortcutId, setting
 	return zoom === null ? null : `On this keyboard ${describeChord(pressed, mac)} ${ZOOM_WORDS[zoom]}, so it cannot be the key that ${SHORTCUT_WORDS[id]}.`;
 }
 
+/** What a press or a Reset in a shortcut field does: the problem it says, or null, and the settings to change to, or null for none. */
+export interface ShortcutChange {
+	problem: string | null;
+	next: ShortcutSettings | null;
+}
+
+/**
+ * What a key pressed in a shortcut field does, or null for a key the field
+ * lets pass: Tab, Escape, and the modifiers alone. A key refused says why;
+ * a new key that can be the shortcut's is set.
+ */
+export function pressedShortcutChange(event: ChordKeys, id: ShortcutId, settings: ShortcutSettings, context: ShortcutContext): ShortcutChange | null {
+	if (event.key === "Tab" || event.key === "Escape" || MODIFIER_KEYS.has(event.key)) return null;
+	const problem = pressedShortcutProblem(event, id, settings, context);
+	const pressed = chordOf(event, context.mac ?? false);
+	const changes = problem === null && pressed !== null && pressed !== shortcutChord(settings, id);
+	return { problem, next: changes ? withShortcut(settings, id, pressed) : null };
+}
+
+/** What Reset does: back to the default, or why not when another shortcut has it now. Going back to no key clashes with nothing. */
+export function resetShortcutChange(id: ShortcutId, settings: ShortcutSettings, context: ShortcutContext): ShortcutChange {
+	const fallback = defaultChord(id);
+	const problem = fallback === null ? null : shortcutProblem(id, fallback, settings, context);
+	return { problem, next: problem === null ? resetShortcut(settings, id) : null };
+}
+
 /** The shortcuts Settings lists: every one, without the chop shortcuts while "Use chops" is off. */
 export function listedShortcuts(useChops: boolean): ShortcutId[] {
 	return SHORTCUT_IDS.filter(id => useChops || !CHOP_SHORTCUT_IDS.includes(id));
@@ -61,9 +97,9 @@ export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
 }
 
 /**
- * One shortcut, set by pressing it: the field shows the key as set, and
- * takes the next Ctrl and a letter or digit, with or without Shift (Cmd on
- * macOS), pressed in it. A key that is taken, by a terminal, the text
+ * One shortcut, set by pressing it: the field shows the key as set, or
+ * None, and takes the next Ctrl and a letter or digit, with or without
+ * Shift, or Ctrl and a comma (Cmd on macOS), pressed in it. A key that is taken, by a terminal, the text
  * editor, text fields, zoom, or another shortcut, is refused with the
  * reason, and the key shown stays. Tab and
  * Escape do what they always do. Reset goes back to the default.
@@ -74,7 +110,8 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 	const mac = context.mac ?? false;
 	const label = SHORTCUT_LABELS[id];
 	const chord = shortcutChord(settings, id);
-	const isDefault = chord === DEFAULT_SHORTCUTS[id];
+	const fallback = defaultChord(id);
+	const isDefault = chord === fallback;
 	return (
 		<div className="field shortcut-field" data-shortcut={id}>
 			<label className="field-label" htmlFor={fieldId}>{label}</label>
@@ -84,16 +121,15 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 					className="field-input mono"
 					type="text"
 					readOnly
-					value={describeChord(chord, mac)}
+					value={chord === null ? NO_KEY : describeChord(chord, mac)}
 					aria-describedby={`${fieldId}-hint`}
 					aria-invalid={problem !== null}
 					onKeyDown={event => {
-						if (event.key === "Tab" || event.key === "Escape" || MODIFIER_KEYS.has(event.key)) return;
+						const change = pressedShortcutChange(event.nativeEvent, id, settings, context);
+						if (change === null) return;
 						event.preventDefault();
-						const refused = pressedShortcutProblem(event.nativeEvent, id, settings, context);
-						setProblem(refused);
-						const pressed = chordOf(event.nativeEvent, mac);
-						if (refused === null && pressed !== null && pressed !== chord) onChange(withShortcut(settings, id, pressed));
+						setProblem(change.problem);
+						if (change.next !== null) onChange(change.next);
 					}}
 					onBlur={event => {
 						// The error stays while the keyboard goes to Reset, which may say its own.
@@ -104,11 +140,11 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 					<button
 						type="button"
 						className="button quiet"
-						aria-label={`Reset ${label} to ${describeChord(DEFAULT_SHORTCUTS[id], mac)}`}
+						aria-label={`Reset ${label} to ${fallback === null ? "no key" : describeChord(fallback, mac)}`}
 						onClick={() => {
-							const refused = shortcutProblem(id, DEFAULT_SHORTCUTS[id], settings, context);
-							setProblem(refused);
-							if (refused === null) onChange(withShortcut(settings, id, DEFAULT_SHORTCUTS[id]));
+							const change = resetShortcutChange(id, settings, context);
+							setProblem(change.problem);
+							if (change.next !== null) onChange(change.next);
 						}}
 					>
 						Reset
@@ -116,7 +152,7 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 				)}
 			</div>
 			{problem === null
-				? <span id={`${fieldId}-hint`} className="field-hint">{isDefault ? "The default." : `The default is ${describeChord(DEFAULT_SHORTCUTS[id], mac)}.`}{id === "session-chips" ? "" : ` ${TERMINAL_NOTE}`}</span>
+				? <span id={`${fieldId}-hint`} className="field-hint">{defaultNote(chord, id, mac)}{id === "session-chips" ? "" : ` ${TERMINAL_NOTE}`}</span>
 				: <span id={`${fieldId}-hint`} className="field-error" role="alert">{problem}</span>}
 		</div>
 	);
@@ -143,7 +179,7 @@ export function ShortcutsSectionView({ mac = false, shortcuts, useChops, canSave
 	return (
 		<SettingsSection
 			title="Shortcuts"
-			description={`The app's keys, each ${modifier} and a letter or digit, with or without Shift. They work anywhere in the window, a terminal included. To change one, focus its field and press the new key. A key that a terminal, the text editor, text fields, or zoom keep, or that another shortcut has, is refused with the reason. They are kept in the app's settings file.`}
+			description={`The app's keys, each ${modifier} and a letter or digit, with or without Shift, or ${modifier} and a comma. They work anywhere in the window, a terminal included. To change one, focus its field and press the new key. A key that a terminal, the text editor, text fields, or zoom keep, or that another shortcut has, is refused with the reason. They are kept in the app's settings file.`}
 			save={save}
 			canSave={canSave}
 			onSave={onSave}

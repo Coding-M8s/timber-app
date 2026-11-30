@@ -22,6 +22,8 @@ import { WORKTREE_MENU_SHORTCUTS, tagOfMenuItem, worktreeMenuChoice } from "../w
 import { tagColorVariable, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
 import { type SectionHeadLook, describeSectionHead, sectionHeaderTitle } from "./repository-section-parts";
+import { isMac } from "../platform";
+import { newWorktreeTitle } from "../workspace-keys";
 
 export interface RepositorySectionProps {
 	state: AppState;
@@ -136,7 +138,7 @@ function cleanUpButton({ store, repository }: RepositorySectionProps, cleanUpCou
 }
 
 /** Fetch now and New, for a repository that is there. */
-function fetchAndNew({ store, repository }: RepositorySectionProps, { fetching, fetchLabel, nothingToFetch }: SectionHeadLook) {
+function fetchAndNew({ state, store, repository }: RepositorySectionProps, { fetching, fetchLabel, nothingToFetch }: SectionHeadLook) {
 	if (!repository.available) return false;
 	return (
 		<>
@@ -160,7 +162,7 @@ function fetchAndNew({ store, repository }: RepositorySectionProps, { fetching, 
 				type="button"
 				className="icon-button group-new"
 				aria-label={`New in ${repository.name}`}
-				title={`New worktree in ${repository.name}`}
+				title={newWorktreeTitle(state, repository, isMac())}
 				aria-haspopup="dialog"
 				onClick={() => store.openDialog({ kind: "new-worktree", repository: repository.path })}
 			>

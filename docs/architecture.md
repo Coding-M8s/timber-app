@@ -2223,14 +2223,30 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   saved until the row is fixed or removed. Shortcuts: every app shortcut
   (`shortcuts`, by id, only a key that differs from the default, as
   "Ctrl+Shift+L" or "Ctrl+T"; see `src/shared/shortcuts.ts`): the palette, the next
-  session, the session chips, the files, the changes, and the two chop
+  session, the session chips, the files, the changes, the two chop
   shortcuts, which `ShortcutsSection.tsx` leaves out while "Use chops" is
-  off. It is the only section that saves `shortcuts`, so two drafts never
+  off, and New worktree, a new terminal session, a new agent session, and
+  Settings (issue 446). A shortcut can have no default key
+  (`DEFAULT_SHORTCUTS` null, the agent session's): `shortcutChord` and
+  `shortcutKeys` then give null or undefined, overloaded so a shortcut
+  with a default still gives a chord, and `resetShortcut` gives it none
+  again. A chord can also be Ctrl and a comma, read by `event.key` without
+  Shift. The four new keys live in `src/mainview/workspace-keys.ts`:
+  `workspaceShortcutOf` says which a press is and whether the window takes
+  it (no quit question, and no dialog open but the one the key opens), and
+  `workspaceShortcutEntry` finds the palette row it runs, or none when it
+  cannot run now, so the key does what the row does through
+  `runPaletteEntry`. A key taken is always prevented, and
+  `terminalLeavesToApp` keeps it from the program even when it can do
+  nothing, since the state it reads may already say a session is starting
+  or the dialog is open. The palette's session rows say a worktree Timber
+  is removing cannot start one, as the Workspace tab does. Settings,
+  Shortcuts is the only section that saves `shortcuts`, so two drafts never
   write over each other. The module is the one place that describes a
   chord, matches a press to it (`chordOf`, `matchesChord`, `isShortcut`,
   `shortcutOf`), and checks it, so a new shortcut is one entry in its
   tables and a listener. A chord is its saved text, "Ctrl+", "Shift+" or
-  not, and a letter or a digit (`readChord`; Settings saved before, all
+  not, and a letter or a digit, or "Ctrl+," (`readChord`; Settings saved before, all
   Ctrl+Shift and a letter, read the same). A letter is read by
   `event.key`, a digit by `event.code`, so Shift and other layouts still
   match. With Shift, Ctrl or Cmd counts, as before; without Shift only the

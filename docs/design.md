@@ -320,11 +320,33 @@ change them here first when they change.
   (Ctrl+Shift+P), the next session that needs you (Ctrl+Shift+J), the
   session chips from a terminal (Ctrl+Shift+S), show or hide the files
   (Ctrl+Shift+E) and the changes (Ctrl+Shift+G), and, while "Use chops" is
-  on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T).
-  These are the defaults; every key this document names is one of them,
-  and each can be set to another. A key is set by pressing it in the
-  field: Ctrl and a letter or a digit, with or without Shift, such as
-  Ctrl+T, Ctrl+5, or Ctrl+Shift+K (Cmd on macOS). Alt chords are left out,
+  on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T),
+  then New worktree for the selected worktree's repository (Ctrl+N), a new
+  terminal session in the selected worktree (Ctrl+T), a new agent session
+  there with the default agent (no key until one is set), and Settings
+  (Ctrl+,). These are the defaults; every key this document names is one
+  of them, and each can be set to another. A key is set by pressing it in
+  the field: Ctrl and a letter or a digit, with or without Shift, or Ctrl
+  and a comma, such as Ctrl+T, Ctrl+5, Ctrl+Shift+K, or Ctrl+, (Cmd on
+  macOS). The agent session's field shows None until a key is set, and its
+  Reset gives it none again. Ctrl+N and Ctrl+T are taken from shells and
+  agents on purpose: in a shell Ctrl+N recalls the next command and Ctrl+T
+  swaps two characters; anyone who wants those back sets another key.
+  Each of the four runs what its palette row does. With no worktree
+  selected, no repository, no default agent to start, or a session already
+  starting there, a key that needs one does nothing, and it never reaches
+  the program in a terminal either; with another dialog open the key is
+  that dialog's, so a shortcut field in Settings can take Ctrl+N or
+  Ctrl+T. A new session shows in the Workspace tab and takes the keyboard.
+  The palette names each key on its row (the agent session's on the
+  default agent's Start row), and so do the tooltips: Settings at the foot
+  of the sidebar, the selected worktree's repository's New worktree "+",
+  the Workspace tab's "+" and its empty pane's Open terminal and default
+  agent's Start buttons. A browser tab keeps Ctrl+N and Ctrl+T for itself;
+  the desktop window has not been checked yet. A key saved before these
+  shortcuts that is now one of their defaults, such as a palette moved to
+  Ctrl+T, is dropped when the settings are read, and the new shortcut keeps
+  its default. Alt chords are left out,
   since AltGr reaches the page as Ctrl+Alt on Windows and Option types
   characters on macOS. Every shortcut works anywhere in the window, a
   focused terminal and the text editor included, so each field says the

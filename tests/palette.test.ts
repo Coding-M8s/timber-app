@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
+import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
 import {
 	ADDING_REPOSITORY, FETCHING_NOW, FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, OTHER_REPOSITORIES, STARTING_SESSION, describeHighlighted, describeScopeChip, describeUnavailable,
 	isPaletteShortcut, matchEntries, paletteEntries, paletteHint, paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget,
@@ -31,9 +31,11 @@ describe("palette shortcuts", () => {
 		const { state } = await sampleState();
 		expect(keys(state, false)).toEqual({
 			"action:next-waiting": "Ctrl+Shift+J", "action:chops": "Ctrl+Shift+K", "action:run-chop": "Ctrl+Shift+T", "action:files": "Ctrl+Shift+E", "action:changes": "Ctrl+Shift+G",
+			"action:new": "Ctrl+N", "action:terminal": "Ctrl+T", "action:settings": "Ctrl+,",
 		});
 		expect(keys(state, true)).toEqual({
 			"action:next-waiting": "Cmd+Shift+J", "action:chops": "Cmd+Shift+K", "action:run-chop": "Cmd+Shift+T", "action:files": "Cmd+Shift+E", "action:changes": "Cmd+Shift+G",
+			"action:new": "Cmd+N", "action:terminal": "Cmd+T", "action:settings": "Cmd+,",
 		});
 	});
 
@@ -43,7 +45,7 @@ describe("palette shortcuts", () => {
 		await store.readChops(TIMBER);
 		const entries = paletteEntries(store.getState());
 		expect(entries.some(entry => entry.label.startsWith("Run chop: "))).toBe(true);
-		for (const entry of entries.filter(candidate => candidate.kind === "worktree" || candidate.label.startsWith("Run chop: ") || candidate.label === "Settings")) {
+		for (const entry of entries.filter(candidate => candidate.kind === "worktree" || candidate.label.startsWith("Run chop: ") || candidate.label === "Rebase" || candidate.label.startsWith("Start "))) {
 			expect(entry.shortcut).toBeUndefined();
 		}
 	});
@@ -53,6 +55,30 @@ describe("palette shortcuts", () => {
 		await store.savePreferences({ shortcuts: { "next-waiting": "Ctrl+Shift+N", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+E" } });
 		expect(keys(store.getState(), false)).toMatchObject({ "action:next-waiting": "Ctrl+Shift+N", "action:files": "Ctrl+Shift+X", "action:changes": "Ctrl+Shift+E" });
 		expect(keys(store.getState(), true)).toMatchObject({ "action:next-waiting": "Cmd+Shift+N", "action:files": "Cmd+Shift+X", "action:changes": "Cmd+Shift+E" });
+	});
+
+	test("the new session, New worktree, and Settings keys read as set, and the agent session's names the default agent's row", async () => {
+		const { store } = await sampleState();
+		await store.savePreferences({ shortcuts: { "new-worktree": "Ctrl+Shift+W", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+Shift+A", settings: "Ctrl+U" } });
+		const state = store.getState();
+		expect(keys(state, false)).toMatchObject({ "action:new": "Ctrl+Shift+W", "action:terminal": "Ctrl+3", "action:agent:Claude Code": "Ctrl+Shift+A", "action:settings": "Ctrl+U" });
+		// Only the default agent's row: the first saved agent found, as the repository names none.
+		expect(keys(state, false)["action:agent:Codex"]).toBeUndefined();
+		// The repository's own default agent is the one the key starts.
+		const picked = { ...state, repositoryAgents: { [state.selection!.repository]: "Codex" } } as AppState;
+		expect(keys(picked, true)).toMatchObject({ "action:agent:Codex": "Cmd+Shift+A" });
+		expect(keys(picked, true)["action:agent:Claude Code"]).toBeUndefined();
+		// With no worktree selected the rows still name their keys.
+		const none = { ...state, selection: null } as AppState;
+		expect(keys(none, false)).toMatchObject({ "action:new": "Ctrl+Shift+W", "action:terminal": "Ctrl+3", "action:settings": "Ctrl+U" });
+	});
+
+	test("no session starts from the palette in a worktree Timber is removing, as the Workspace tab's buttons say", async () => {
+		const { store } = await sampleState();
+		const state = store.getState();
+		const selected = state.repositories[0]!.worktrees.find(worktree => worktree.id === state.selection!.worktree)!;
+		const removing: AppState = { ...state, removals: [{ repository: state.selection!.repository, worktree: selected, toast: "", status: { kind: "running" } }] };
+		expect(paletteEntries(removing).find(entry => entry.id === "action:terminal")!.disabledReason).toBe(BEING_REMOVED_REASON);
 	});
 
 	test("the chop keys read as set in Settings", async () => {
