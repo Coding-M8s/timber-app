@@ -207,6 +207,11 @@ function botFields(value: Partial<Record<"botApprovals" | "botWorktrees" | "botS
 	return fields;
 }
 
+/** A list of paths or ids under its name, only when it holds any, so a file written before it stays as it was. */
+function listWhenAny<Name extends string>(name: Name, list: readonly string[]): Partial<Record<Name, string[]>> {
+	return list.length > 0 ? { [name]: [...list] } as Record<Name, string[]> : {};
+}
+
 /** The text of a settings file, readable and stable enough to edit by hand. */
 export function serializeSettings(settings: Settings): string {
 	const repositories = settings.repositories.map(({ path, commonDir, group, agent, worktreeTags, color, worktreeOrder }) => ({
@@ -228,7 +233,9 @@ export function serializeSettings(settings: Settings): string {
 		uncommittedChanges: [...settings.layout.uncommittedChanges],
 		issueLists: { ...settings.layout.issueLists },
 		// Written only once a group is folded, so a file without groups stays as it was.
-		...(settings.layout.collapsedGroups.length > 0 ? { collapsedGroups: [...settings.layout.collapsedGroups] } : {}),
+		...listWhenAny("collapsedGroups", settings.layout.collapsedGroups),
+		// Written only once a list of agent worktrees was opened, so an older file stays as it was.
+		...listWhenAny("openAgentLists", settings.layout.openAgentLists),
 		// Written only once the chops panel was shown or resized, so an older file stays as it was until then.
 		...(settings.layout.chopsOpen ? { chopsOpen: true } : {}),
 		...(settings.layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: settings.layout.chopsWidth } : {}),

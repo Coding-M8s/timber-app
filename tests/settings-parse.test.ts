@@ -123,9 +123,13 @@ describe("repository groups", () => {
 	});
 
 	test("the folded groups round-trip in the layout", () => {
-		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, collapsedGroups: [work.id], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const } };
+		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, collapsedGroups: [work.id], openAgentLists: [] as string[], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const } };
 		expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 		expect(JSON.parse(serializeSettings(settings)).layout.collapsedGroups).toEqual([work.id]);
+		// No list of agent worktrees is open, so the file says nothing of them.
+		expect(JSON.parse(serializeSettings(settings)).layout.openAgentLists).toBeUndefined();
+		const opened = { ...settings, layout: { ...settings.layout, openAgentLists: ["/work/timber-worktrees/feature"] } };
+		expect(parseSettings(serializeSettings(opened))).toEqual(opened);
 	});
 });
 

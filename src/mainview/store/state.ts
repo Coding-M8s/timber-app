@@ -24,6 +24,7 @@ import type { IssueLookup } from "../../shared/issues";
 import type { IssueBoard } from "./issue-board";
 import type { IssueTracker } from "../../shared/model";
 import type { Backup, BackupList } from "../../shared/backups";
+import type { AgentWorktreeParents } from "../../shared/agent-worktrees";
 import type { ArenaList } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../shared/model";
@@ -739,6 +740,13 @@ export interface AppState {
 	 */
 	arenas: Readonly<Record<string, ArenaList>>;
 	/**
+	 * Which worktrees an agent made, and from which worktree, by repository
+	 * path, as the engine's `agentWorktreeParents` last answered (issue 503).
+	 * A repository missing here was not read yet, and its rows all show at
+	 * the top level. Read after every listing of the repository.
+	 */
+	agentParents: Readonly<Record<string, AgentWorktreeParents>>;
+	/**
 	 * The live state of each linked issue, by worktree id, as `timber
 	 * __app-issue` last answered, with the saved link it was read for. A
 	 * worktree with a linked issue that is missing here was not read yet.
@@ -863,6 +871,7 @@ export const initialState: AppState = {
 	issueBoards: {},
 	backups: {},
 	arenas: {},
+	agentParents: {},
 	pullRequestForms: {},
 };
 

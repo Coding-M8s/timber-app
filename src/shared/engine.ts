@@ -2,6 +2,7 @@ import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
+import type { AgentWorktreeParents } from "./agent-worktrees";
 import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
@@ -600,6 +601,19 @@ export interface Engine {
 	 * changes. Safe to call again.
 	 */
 	listArenas(repository: string): Promise<ArenaList>;
+	/**
+	 * Which worktrees of a repository in the list an agent made, and from
+	 * which of its worktrees (issue 503): for each worktree a Claude Code
+	 * subagent transcript names as its folder, the worktree that holds the
+	 * folder its parent session ran in, as the parent's own transcript says.
+	 * Both are paths of the repository's latest listing. A worktree with no
+	 * such transcript is not a key. Read from Claude Code's configuration
+	 * folder (`CLAUDE_CONFIG_DIR` or `~/.claude`), only the start of each
+	 * transcript, and again only when it changed. Read-only: nothing is
+	 * written. Never fails: a repository not in the list, a failed listing, or
+	 * a transcript that cannot be read names nothing. Safe to call again.
+	 */
+	agentWorktreeParents(repository: string): Promise<AgentWorktreeParents>;
 	/**
 	 * The saved arena presets of a repository in the list, by name and tool,
 	 * read with `timber __app-config read --scope repository`, merged by

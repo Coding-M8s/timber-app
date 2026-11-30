@@ -129,6 +129,8 @@ export type AppRPC = {
 			deleteBackup: { params: BackupDeleteRequest; response: Answer<"deleteBackup"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listArenas: { params: { repository: string }; response: Answer<"listArenas"> };
+			/** Reads only the start of changed transcripts, after the latest listing, which may run `timber ls`. */
+			agentWorktreeParents: { params: { repository: string }; response: Answer<"agentWorktreeParents"> };
 			/** As `listArenas`. */
 			listArenaPresets: { params: { repository: string }; response: Answer<"listArenaPresets"> };
 			/** As `listArenas`. */

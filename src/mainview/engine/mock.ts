@@ -287,8 +287,55 @@ export const sampleUnavailableRepository: Repository = {
 	worktrees: [],
 };
 
-/** What `bun run dev:web` lists: every row state, and a repository that is unavailable. */
-export const browserSampleRepositories: Repository[] = [...sampleRepositories, sampleStatesRepository, sampleMergedRepository, sampleUnavailableRepository];
+/** A worktree a Claude Code subagent made for itself, where Claude Code puts it: under the primary checkout, on a branch of its own. */
+function agentWorktree(repository: string, agent: string, overrides: SampleOverrides = {}): Worktree {
+	const sample = worktree(repository, `worktree-agent-${agent}`, { base: { kind: "unassigned" }, sync: { kind: "unpublished" }, ...overrides });
+	const path = `/work/${repository}/.claude/worktrees/agent-${agent}`;
+	const canonicalPath = sample.canonicalPath === null ? null : path;
+	return { ...sample, path, canonicalPath, id: worktreeId(`/work/${repository}/.git`, { path, canonicalPath }) };
+}
+
+/**
+ * A repository where a Claude Code session in one worktree started three
+ * subagents with worktrees of their own, and one in the primary checkout
+ * started one (issue 503). `sampleAgentWorktreeParents` says which made
+ * which, as the transcripts would. The browser build lists it; most tests
+ * do not.
+ */
+export const sampleAgentsRepository: Repository = {
+	path: "/work/docs-site",
+	name: "docs-site",
+	available: true,
+	failure: null,
+	setup: "repository",
+	fallbackBase: "refs/remotes/origin/main",
+	worktrees: [
+		worktree("docs-site", "main", { primary: true }),
+		agentWorktree("docs-site", "a1b2c3d4e5f60718"),
+		worktree("docs-site", "feat/search-page", { changes: sampleChanges(2, 0), sync: { kind: "tracking", upstream: "origin/feat/search-page", ahead: 2, behind: 0 } }),
+		agentWorktree("docs-site", "b7e09f1233aa4c21", { changes: sampleChanges(1, 1) }),
+		agentWorktree("docs-site", "c40d5a8812ef9b30"),
+		agentWorktree("docs-site", "d91f3e0745bc6a12", { sync: { kind: "unpublished", unpushed: 1 } }),
+		worktree("docs-site", "fix/broken-links"),
+	],
+};
+
+/** Which worktree's session made each agent worktree of the sample, by path, as Claude Code's transcripts would say it. */
+export const sampleAgentWorktreeParents: Readonly<Record<string, string>> = {
+	"/work/docs-site/.claude/worktrees/agent-a1b2c3d4e5f60718": "/work/docs-site",
+	"/work/docs-site/.claude/worktrees/agent-b7e09f1233aa4c21": "/work/docs-site-worktrees/feat-search-page",
+	"/work/docs-site/.claude/worktrees/agent-c40d5a8812ef9b30": "/work/docs-site-worktrees/feat-search-page",
+	"/work/docs-site/.claude/worktrees/agent-d91f3e0745bc6a12": "/work/docs-site-worktrees/feat-search-page",
+};
+
+/** The sample's parents among these worktree paths: both the agent worktree and its parent must be listed. */
+export function sampleParentsAmong(paths: readonly string[]): Record<string, string> {
+	const listed = new Set(paths);
+	return Object.fromEntries(Object.entries(sampleAgentWorktreeParents).filter(([child, parent]) => listed.has(child) && listed.has(parent)));
+}
+
+/** What `bun run dev:web` lists: every row state, agent worktrees under their session's worktree, and a repository that is unavailable. */
+export const browserSampleRepositories: Repository[] = [...sampleRepositories, sampleStatesRepository, sampleMergedRepository, sampleAgentsRepository, sampleUnavailableRepository];
 
 /**
  * A repository on the pretend disk that is not in the list yet. The mock's
@@ -1329,6 +1376,11 @@ export function createMockEngine(
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
 	const engine: MockEngine = {
+		// As the main process does, from the latest listing: what the transcripts of the sample would say.
+		agentWorktreeParents: async repository => {
+			const listed = current.find(candidate => candidate.path === repository);
+			return listed?.available ? sampleParentsAmong(listed.worktrees.map(worktree => worktree.path)) : {};
+		},
 		...terminals,
 		...arenas,
 		...bots,

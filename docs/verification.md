@@ -6935,3 +6935,48 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
   pure and tested.
 - Not run: the desktop app (so whether its webview hands
   Ctrl+N and Ctrl+T to the page is not checked), Windows, and macOS.
+
+## Agent worktrees under the worktree of the session that made them (issue 503)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
+
+- `bun run test tests/agent-worktrees-read.test.ts tests/agent-worktrees.test.ts
+  tests/agent-worktree-rows.test.tsx tests/agent-worktrees-store.test.tsx
+  tests/layout.test.ts tests/settings-parse.test.ts tests/saved-layout.test.ts
+  tests/window-memory.test.ts tests/shell.test.ts tests/preferences.test.ts
+  tests/repository-list.test.ts tests/force-pushes.test.ts tests/store.test.ts`:
+  351 passed, 0 failed. New tests read transcripts laid out as Claude Code
+  writes them in real temporary folders: a subagent and its parent
+  session, a parent named by its transcript where the folder name would
+  decode to another path, a session in a folder inside a worktree, a
+  missing parent transcript and one with no `cwd`, a malformed line, a
+  record not marked as a subagent's, a record across the 64 KB pieces and
+  one past the 256 KB limit, two sessions naming one worktree (the newer
+  wins), a worktree listed through a link, `CLAUDE_CONFIG_DIR`, a changed
+  file read again and an unchanged one not, two repositories whose folder
+  names start the same not making each other read again, and nothing in
+  the folder changed by a read. Others cover the nesting rule (one level
+  deep, loops, a parent not listed, an arena's attempt), the rows that show
+  with and without a filter, the toggle line's words, description, and
+  markup, the saved open lists, the sidebar over the mock engine (collapsed
+  by default, opened and kept across a restart, opened by a selection,
+  rows that never move, a parent that moves with its list), and the main
+  process's answer for a repository not listed, a failed listing, and one
+  that throws.
+- `bun run test`: 6112 passed, 1 failed, 19 skipped, across 396 files.
+  The failure is `tests/worktree-pr.test.ts` ("a refusal pushes nothing"),
+  which fails the same way on origin/main here: the installed Timber is
+  0.3.0, whose refusal is worded differently. The skipped ones are the
+  browser tests, as no browser is installed.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run build:web`: built.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main --coverage coverage/coverage-final.json`,
+  with the coverage of a full run as CI makes it: exit 0, no introduced
+  issues in 32 changed files.
+- Real transcripts on this machine (read-only): every subagent transcript's
+  first record has `cwd` and `"isSidechain": true`; those of agents with
+  worktrees name the agent worktree, and their parent session's first
+  `cwd`, within the first 8 lines and 6 KB, names the session's worktree.
+- Not run: `bun run dev:web` in a browser, the desktop app, Windows, and
+  macOS.

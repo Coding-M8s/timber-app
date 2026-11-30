@@ -29,7 +29,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, relativePathProblem, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, sameLayout, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -39,7 +39,7 @@ import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestore
 import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
-import { groupArenaRows } from "../arena-format";
+import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTagsResult, type TagColor, WORK_TAG_ID, describeTagsProblem } from "../../shared/worktree-tags";
 import { type RepositoryGroups, emptyGroups, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
@@ -100,7 +100,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -221,6 +221,8 @@ export interface AppStore {
 	stepRepository(path: string, step: -1 | 1): Promise<void>;
 	/** Fold or open a repository group, named by its id, and remember it. */
 	toggleRepositoryGroup(id: string): void;
+	/** Open or collapse the list of agent worktrees under a worktree, named by its path, and remember it. */
+	toggleAgentList(worktree: string): void;
 	/** Put away the note about a group name, as when the person types again. */
 	clearGroupNameProblem(): void;
 	/** Put away the note about the latest add or remove. */
@@ -1545,6 +1547,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpPullRequests();
 			catchUpBackups();
 			catchUpArenas();
+			catchUpAgentParents();
 			restoreOnce();
 			fetchIfPushed(shownBefore, repositories);
 		} catch (error) {
@@ -1721,6 +1724,44 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		arenaReads.catchUp(refreshArenas);
 	}
 
+	/*
+	 * Which worktrees an agent made (issue 503) are read after every listing
+	 * of a repository: the main process reads only the transcripts that
+	 * changed, so it is cheap. A read that fails keeps the answer before it,
+	 * so rows do not jump out of their list and back. When the selected
+	 * worktree turns out to sit in a list, as at startup, its list opens.
+	 */
+	const refreshAgentParents = mergeOverlapping<string>(async path => {
+		if (!state.repositories.some(repository => repository.path === path && repository.available)) return;
+		let answer: Awaited<ReturnType<Engine["agentWorktreeParents"]>>;
+		try {
+			answer = await engine.agentWorktreeParents(path);
+		} catch {
+			return;
+		}
+		if (!state.repositories.some(repository => repository.path === path)) return;
+		const selection = state.selection?.repository === path ? state.selection : null;
+		const before = selection && agentListHolding(state, path, selection.worktree);
+		update({ agentParents: { ...state.agentParents, [path]: answer } });
+		if (selection && before === null && state.selection === selection) openAgentListOf(selection);
+	});
+
+	/** Read every listed repository's agent worktrees again, and forget those of repositories no longer listed. */
+	function catchUpAgentParents(): void {
+		const listed = new Set(state.repositories.map(repository => repository.path));
+		const kept = keepEntries(state.agentParents, path => listed.has(path));
+		if (kept !== state.agentParents) update({ agentParents: kept });
+		for (const repository of state.repositories) if (repository.available) void refreshAgentParents(repository.path);
+	}
+
+	/** Open the list of agent worktrees that holds the selected worktree, so it is in sight, and remember it. */
+	function openAgentListOf(selection: Selection): void {
+		const parent = agentListHolding(state, selection.repository, selection.worktree);
+		if (parent === null || state.layout.openAgentLists.includes(parent)) return;
+		changeLayout(toggleAgentList(state.layout, parent));
+		void saveLayout("layout");
+	}
+
 	/** Refresh: every repository's backups, at once, also where Timber had no backup list. */
 	async function refresh(): Promise<void> {
 		await reloadAll("all");
@@ -1757,6 +1798,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			requestBackups(path);
 			requestArenas(path);
+			void refreshAgentParents(path);
 			fetchIfPushed(shownBefore, repositories);
 			// The main checkout's file may have changed with its branch: read the chops on screen again.
 			if (state.chops?.repository === path) void readChops(path);
@@ -3564,13 +3606,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return order ? showPlaced(path, group, order) : Promise.resolve();
 	}
 
-	/** The rows of a repository that move among each other, as the sidebar draws them: every worktree but an arena's attempts. */
+	/** The rows of a repository that move among each other, as the sidebar draws them: every worktree but an arena's attempts and agent worktrees. */
 	function movableWorktrees(repository: Repository): string[] {
-		return groupArenaRows(repository.worktrees, state.arenas[repository.path]).plain.map(worktree => worktree.path);
+		// An agent worktree moves with the row it sits under, never on its own (issue 503).
+		return nestedRowsOf(state, repository).top.map(worktree => worktree.path);
 	}
 
 	function showWorktreeOrder(repository: Repository, moved: string[]): Promise<void> {
-		// The rows moved among, then the rest (an arena's attempts) as they were.
+		// The rows moved among, then the rest (an arena's attempts and agent worktrees) as they were, in their order.
 		const order = orderWithShown(repository.worktrees.map(worktree => worktree.path), moved);
 		if (order.every((path, at) => path === repository.worktrees[at]?.path)) return Promise.resolve();
 		const ticket = ++worktreeTicket;
@@ -3714,6 +3757,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// Choosing a worktree puts the issues board away, even the worktree that was selected under it.
 		if (selection.worktree !== state.selection?.worktree) update({ selection, board: null, noteInView: null });
 		else if (state.board !== null) update({ board: null });
+		openAgentListOf(selection);
 	}
 
 	const boardOf = (repository: string): IssueBoard => state.issueBoards[repository] ?? emptyBoard();
@@ -4503,6 +4547,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wantTerminalFocus(session.worktree);
 		// Showing a session puts any issues board away, so the session is what shows.
 		update({ selection, board: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id } });
+		openAgentListOf(selection);
 	}
 
 	function jumpToWaiting(): boolean {
@@ -4849,6 +4894,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		stepWorktree,
 		toggleRepositoryGroup(id) {
 			changeLayout(toggleGroupCollapsed(state.layout, id));
+			void saveLayout("layout");
+		},
+		toggleAgentList(worktree) {
+			changeLayout(toggleAgentList(state.layout, worktree));
 			void saveLayout("layout");
 		},
 		clearGroupNameProblem() {
