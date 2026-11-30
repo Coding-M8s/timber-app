@@ -2018,8 +2018,9 @@ Tag colors are the one exception to color as meaning: they tell kinds of
 worktrees apart and carry no status. Each theme has five, `--tag-1` to
 `--tag-5`, none of them one of its status colors, and like them each
 passes 3:1 on every surface. In Timber Dark and Timber Light they are
-blue, hot pink, yellow, lime green, and purple, near neon in Timber Dark and as
-saturated as 3:1 allows in Timber Light, since the first set (sky blue,
+blue, hot pink, yellow, lime green, and purple, bright in Timber Dark, with
+the yellow, green, and pink turned down from neon so the stripes and
+borders do not glare, and as saturated as 3:1 allows in Timber Light, since the first set (sky blue,
 pink, orange, green, and deep purple, after the Okabe-Ito palette) was too
 close and too dull to tell apart in a 3px stripe. The other built-in
 themes take the same five: the dark ones with a lighter blue, pink, and
@@ -2045,9 +2046,9 @@ A tagged row, and a colored header, is tinted with its tag color as well
 as its stripe. The tint is as strong as the theme allows, up to 16%: the
 strongest, in steps of 1%, at which every word and mark on every tag's
 tint over the sidebar keeps 4.5:1 and 3:1 (`tagTintStrength`, given to
-the page as `--tag-tint`). In the built-in themes that is 10% in Timber
-Dark and Gruvbox Dark, 5% in Timber Light, 12% in Nord, 8% in Solarized
-Dark, 6% in Solarized Light, and 16% in Catppuccin Mocha; a theme whose
+the page as `--tag-tint`). In the built-in themes that is 12% in Timber
+Dark, 13% in Gruvbox Dark, 5% in Timber Light, 14% in Nord, 10% in
+Solarized Dark, 6% in Solarized Light, and 16% in Catppuccin Mocha; a theme whose
 words fail even at 4% gets 4%, and its contrast check names each tint.
 Hover and selection draw their fills over the tint, and the worktree on
 screen keeps its tint under the selected fill.

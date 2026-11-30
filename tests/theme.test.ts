@@ -135,7 +135,7 @@ describe("contrastWarnings", () => {
 
 	test("tint tagged rows as strongly as each theme's words, and a merged name, allow, up to 16%", () => {
 		const strengths = Object.fromEntries(BUILT_IN_THEMES.map(theme => [theme.id, tagTintStrength(theme.ui)]));
-		expect(strengths).toEqual({ "timber-dark": 0.1, "timber-light": 0.05, "catppuccin-mocha": 0.16, "gruvbox-dark": 0.1, nord: 0.12, "solarized-dark": 0.08, "solarized-light": 0.06 });
+		expect(strengths).toEqual({ "timber-dark": 0.12, "timber-light": 0.05, "catppuccin-mocha": 0.16, "gruvbox-dark": 0.13, nord: 0.14, "solarized-dark": 0.1, "solarized-light": 0.06 });
 		for (const theme of BUILT_IN_THEMES) expect(themeVariables(theme)[TAG_TINT_PROPERTY]).toBe(`${Math.round(strengths[theme.id]! * 100)}%`);
 		// A theme whose words fail even on the faintest tint gets it, and the check names each tint.
 		const faint = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, text3: "#3a3a40" } };
