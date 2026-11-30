@@ -7355,3 +7355,13 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   stripe, tint, and mark, the worktree on screen, hover, focus, and a
   colored header's tint and stripe.
 - Not run: the desktop app, Windows, and macOS.
+- The stripes and borders glared, so the dark themes' brightest tag colors
+  are turned down: yellow #ffe600 to #dcc232, green #4cff00 to #55c91c, and
+  pink #ff3fa4 to #f0509f in Timber Dark (#ff5cb3 to #f06aac in the other
+  dark themes). Yellow goes from 13.40:1 to 9.55:1 and green from 12.63:1
+  to 7.89:1 on Timber Dark's ground; the lowest is still 3.53 in Nord. A
+  plain blend of every color toward the ground was tried first and
+  dropped: at 80% the blue and purple already fell under 3:1. The tint
+  strengths rise with it: Timber Dark 12%, Gruvbox Dark 13%, Nord 14%,
+  Solarized Dark 10%. The same tag and theme test files: 98 passed, 0
+  failed; `bun run typecheck` and `bun run check:fallow` passed.
