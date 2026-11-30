@@ -1,23 +1,26 @@
-import { type ReactNode, type SubmitEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, type SubmitEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import {
-	type Integration, type TimberConfigScope, type TimberSettingsReadResult, type TimberSettingsRequest,
+	type Integration, type TimberConfigScope, type TimberSettingsReadResult, type TimberSettingsRequest, type TimberSettingsSaveRequest,
 	type TimberSettingsSnapshot, type TimberValues, REPOSITORY_CONFIG_FILE, invalidFieldPath, shownApplyArguments, shownCheckArguments,
 } from "../../../shared/timber-config";
+import type { TimberFailure } from "../../../shared/model";
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
+import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
-	type TrackingDraft, LAUNCHER_AGENT_PRESETS, DRAWN_PATHS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
-	credentialsToCheck, credentialsToSave, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
+	type TrackingDraft, LAUNCHER_AGENT_PRESETS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
+	credentialsToCheck, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
 	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
 	type JiraSprintSource,
 } from "../../timber-settings-format";
 import {
-	type WorkflowFields, type WorkflowsDraft, machineWorkflows, newWorkflowFields, rebasedWorkflows, settledWorkflows, undrawnWorkflowMessages, valuesWithWorkflows, withHidden,
+	type WorkflowFields, type WorkflowsDraft, newWorkflowFields, settledWorkflows, undrawnWorkflowMessages, valuesWithWorkflows, withHidden,
 	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
 } from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./settings-saving";
+import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
 interface CheckTarget {
@@ -111,21 +114,20 @@ function TextField({ label, value, onChange, messages, placeholder, hint, mono =
 	const id = useId();
 	const hintId = useId();
 	const errorId = useId();
-	const invalid = problem !== null || messages.length > 0;
-	const described = [hint ? hintId : null, invalid ? errorId : null].filter(Boolean).join(" ") || undefined;
+	const look = textFieldLook({ hint, problem, messages, mono, kind }, hintId, errorId);
 	return (
 		<div className="field">
 			<label className="field-label" htmlFor={id}>{label}</label>
 			<input
 				id={id}
-				className={mono ? "field-input mono" : "field-input"}
-				type={kind === "secret" ? "password" : kind}
+				className={look.className}
+				type={look.type}
 				spellCheck={false}
-				autoComplete={kind === "secret" ? "new-password" : "off"}
+				autoComplete={look.autoComplete}
 				placeholder={placeholder}
 				inputMode={inputMode}
-				aria-invalid={invalid}
-				aria-describedby={described}
+				aria-invalid={look.invalid}
+				aria-describedby={look.described}
 				value={value}
 				onChange={event => onChange(event.target.value)}
 			/>
@@ -414,23 +416,30 @@ function JiraSprintFields({ draft, set, at }: { draft: TrackingDraft; set: (chan
 	);
 }
 
-/** The default tracker, the Jira site and sprint, GitHub's and Linear's scope, the logins, and their checks. A login is typed only to save or check it. */
-export function TrackingFields({ draft, onChange, scope, machine, messages, values, credentials, checks, onCheck, busy }: TrackingFieldsProps) {
-	const { at } = groupMessages(messages, []);
-	const trackerId = useId();
-	const tokenProblem = jiraTokenProblem(draft, machine);
-	const set = (change: Partial<TrackingDraft>) => onChange({ ...draft, ...change });
+/** What the tracking group's pieces draw from: its props, its messages by path, and a change to its draft. */
+interface TrackingParts extends TrackingFieldsProps {
+	at: (path: string) => string[];
+	set: (change: Partial<TrackingDraft>) => void;
+	/** What is wrong with the Jira API token as typed, or null. */
+	tokenProblem: string | null;
+}
+
+function trackerField({ draft, scope, machine, at, set }: TrackingParts, trackerId: string) {
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={trackerId}>Default issue tracker</label>
+			<select id={trackerId} className="field-input" value={draft.tracker} aria-invalid={at("default_tracker").length > 0} onChange={event => set({ tracker: event.target.value as TrackingDraft["tracker"] })}>
+				<option value="">{trackerPlaceholder(scope, machine)}</option>
+				{TRACKER_CHOICES.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+			</select>
+			<FieldMessages messages={at("default_tracker")} />
+		</div>
+	);
+}
+
+function githubFields({ draft, scope, machine, values, checks, onCheck, busy, at, set }: TrackingParts) {
 	return (
 		<>
-			<div className="field">
-				<label className="field-label" htmlFor={trackerId}>Default issue tracker</label>
-				<select id={trackerId} className="field-input" value={draft.tracker} aria-invalid={at("default_tracker").length > 0} onChange={event => set({ tracker: event.target.value as TrackingDraft["tracker"] })}>
-					<option value="">{trackerPlaceholder(scope, machine)}</option>
-					{TRACKER_CHOICES.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-				</select>
-				<FieldMessages messages={at("default_tracker")} />
-			</div>
-
 			<h5 className="timber-subtitle">GitHub</h5>
 			<TextField
 				label="Project"
@@ -451,7 +460,13 @@ export function TrackingFields({ draft, onChange, scope, machine, messages, valu
 			/>
 			<p className="field-hint">Timber uses the GitHub CLI login, or GH_TOKEN or GITHUB_TOKEN. It stores no GitHub token. Sign in with gh auth login.</p>
 			<ConnectionTest integration="github" scope={scope} outcome={checks.github} onCheck={() => onCheck("github")} busy={busy} />
+		</>
+	);
+}
 
+function jiraFields({ draft, onChange, scope, machine, credentials, checks, onCheck, busy, at, set, tokenProblem }: TrackingParts) {
+	return (
+		<>
 			<h5 className="timber-subtitle">Jira</h5>
 			<ModeChoice legend="Jira site" mode={draft.jiraMode} onChange={jiraMode => onChange(withJiraMode(draft, jiraMode, scope, machine))} scope={scope} setLabel="This site" inherited={jiraDefault(scope, machine)} />
 			{draft.jiraMode === "set" && (
@@ -472,7 +487,13 @@ export function TrackingFields({ draft, onChange, scope, machine, messages, valu
 				</label>
 			)}
 			<ConnectionTest integration="jira" scope={scope} outcome={checks.jira} onCheck={() => onCheck("jira")} busy={busy || tokenProblem !== null} />
+		</>
+	);
+}
 
+function linearFields({ draft, scope, machine, values, credentials, checks, onCheck, busy, at, set }: TrackingParts) {
+	return (
+		<>
 			<h5 className="timber-subtitle">Linear</h5>
 			<TextField
 				label="Team"
@@ -491,6 +512,27 @@ export function TrackingFields({ draft, onChange, scope, machine, messages, valu
 				</label>
 			)}
 			<ConnectionTest integration="linear" scope={scope} outcome={checks.linear} onCheck={() => onCheck("linear")} busy={busy} />
+		</>
+	);
+}
+
+/** The default tracker, the Jira site and sprint, GitHub's and Linear's scope, the logins, and their checks. A login is typed only to save or check it. */
+export function TrackingFields(props: TrackingFieldsProps) {
+	const { draft, onChange, machine, messages } = props;
+	const { at } = groupMessages(messages, []);
+	const trackerId = useId();
+	const tokenProblem = jiraTokenProblem(draft, machine);
+	const set = (change: Partial<TrackingDraft>) => onChange({ ...draft, ...change });
+	const parts: TrackingParts = { ...props, at, set, tokenProblem };
+	return (
+		<>
+			{trackerField(parts, trackerId)}
+
+			{githubFields(parts)}
+
+			{jiraFields(parts)}
+
+			{linearFields(parts)}
 		</>
 	);
 }
@@ -561,79 +603,113 @@ function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }:
 	);
 }
 
+type WorkflowRow =ReturnType<typeof workflowRows>["rows"][number];
+
+/** What the workflows group's pieces draw from: its props, Timber's messages by workflow, and whether the form is open. */
+interface WorkflowsParts extends WorkflowsFieldsProps {
+	of: (name: string) => readonly string[];
+	open: boolean;
+}
+
+/** What a workflow's row says about it: where it comes from, what it does, and whether Timber refused it. */
+function workflowRowText(row: WorkflowRow, refused: boolean) {
+	const described = row.kind === "own" || row.kind === "inherited";
+	return (
+		<div className="workflow-row-text">
+			<span className="workflow-name mono">{row.name}</span>
+			{row.kind === "inherited" && <span className="workflow-tag">From the machine</span>}
+			{row.kind === "hidden" && <span className="workflow-tag">Hidden here</span>}
+			{row.kind === "off" && <span className="workflow-tag">Off</span>}
+			{row.kind === "own" && !row.editable && <span className="workflow-tag">Not editable here</span>}
+			{described && row.description !== null && <span className="workflow-description">{row.description}</span>}
+			{described && <span className="workflow-details">{row.details.join(" · ")}</span>}
+			{refused && <span className="field-error" role="alert">Timber refused a field of this workflow. Edit it to see which.</span>}
+		</div>
+	);
+}
+
+/** A workflow row's buttons: edit or remove one of the scope's own, hide an inherited one, or show a hidden one again. */
+function workflowRowActions(row: WorkflowRow, { draft, onChange, onForm, open }: WorkflowsParts) {
+	return (
+		<div className="workflow-row-actions">
+			{row.kind === "own" && row.editable && (
+				<button type="button" className="button quiet" aria-label={`Edit ${row.name}`} disabled={open} onClick={() => onForm({ original: row.name, fields: workflowFieldsOf(row.name, (draft as Record<string, unknown>)[row.name]) })}>Edit</button>
+			)}
+			{(row.kind === "own" || row.kind === "off") && (
+				<button type="button" className="button quiet" aria-label={`Remove ${row.name}`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Remove</button>
+			)}
+			{row.kind === "inherited" && (
+				<button type="button" className="button quiet" aria-label={`Hide ${row.name}`} disabled={open} onClick={() => onChange(withHidden(draft, row.name))}>Hide</button>
+			)}
+			{row.kind === "hidden" && (
+				<button type="button" className="button quiet" aria-label={`Show ${row.name} again`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Show again</button>
+			)}
+		</div>
+	);
+}
+
+function workflowRowItem(row: WorkflowRow, parts: WorkflowsParts) {
+	const refused = parts.of(row.name).length > 0;
+	return (
+		<li key={row.name} className={refused ? "workflow-row refused" : "workflow-row"}>
+			{workflowRowText(row, refused)}
+			{workflowRowActions(row, parts)}
+		</li>
+	);
+}
+
+/** New workflow, or the form for the workflow being added or edited. */
+function workflowFormBox(parts: WorkflowsParts, allHidden: boolean) {
+	const { scope, draft, onChange, inherited, form, onForm, of } = parts;
+	if (form === null) {
+		return <div><button type="button" className="button quiet" disabled={allHidden} onClick={() => onForm({ original: null, fields: newWorkflowFields() })}>New workflow</button></div>;
+	}
+	const problem = workflowNameProblem(form.fields.name, form.original, draft);
+	const done = () => {
+		if (problem !== null) return;
+		onChange(withWorkflow(draft, form.original, form.fields));
+		onForm(null);
+	};
+	const adding = form.original === null;
+	return (
+		<fieldset className="workflow-form">
+			<legend className="field-label">{adding ? "New workflow" : `Edit ${form.original}`}</legend>
+			<WorkflowFormFields scope={scope} draft={draft} inherited={inherited} form={form} onForm={onForm} messages={form.original === null ? [] : of(form.original)} />
+			<div className="workflow-form-actions">
+				<button type="button" className="button quiet" onClick={() => onForm(null)}>Cancel</button>
+				<button type="button" className="button" aria-disabled={problem !== null} onClick={done}>{adding ? "Add workflow" : "Keep changes"}</button>
+			</div>
+			<p className="field-hint">The workflow is saved with the group's Save below.</p>
+		</fieldset>
+	);
+}
+
 /**
  * The named workflows of one scope: the list, with what each does, and the
  * form for a new one or one being edited. Every change goes into the group's
  * draft, saved with the group's Save. In a repository, a machine workflow is
  * listed as inherited and can be hidden here.
  */
-export function WorkflowsFields({ scope, draft, onChange, inherited, form, onForm, messages }: WorkflowsFieldsProps) {
+export function WorkflowsFields(props: WorkflowsFieldsProps) {
+	const { scope, draft, onChange, inherited, form, messages } = props;
 	const { rows, allHidden } = workflowRows(scope, draft, inherited);
 	const { of } = workflowMessages(messages, rows.map(row => row.name));
-	const open = form !== null;
-	const problem = form === null ? null : workflowNameProblem(form.fields.name, form.original, draft);
-	const done = () => {
-		if (form === null || problem !== null) return;
-		onChange(withWorkflow(draft, form.original, form.fields));
-		onForm(null);
-	};
+	const parts: WorkflowsParts = { ...props, of, open: form !== null };
 	return (
 		<>
 			{allHidden && (
 				<div className="sidebar-error info" role="status">
 					<p className="sidebar-error-text">This repository hides every machine workflow (workflows = false), and sets none of its own.</p>
-					<div><button type="button" className="button quiet" disabled={open} onClick={() => onChange({})}>Show the machine's workflows again</button></div>
+					<div><button type="button" className="button quiet" disabled={parts.open} onClick={() => onChange({})}>Show the machine's workflows again</button></div>
 				</div>
 			)}
 			{rows.length === 0 && !allHidden && <p className="dialog-note">No named workflows{scope === "repository" ? " here or on this machine" : ""}. New worktree offers each one in its Workflow field.</p>}
 			{rows.length > 0 && (
 				<ul className="workflow-list" aria-label="Named workflows">
-					{rows.map(row => {
-						const refused = of(row.name).length > 0;
-						return (
-							<li key={row.name} className={refused ? "workflow-row refused" : "workflow-row"}>
-								<div className="workflow-row-text">
-									<span className="workflow-name mono">{row.name}</span>
-									{row.kind === "inherited" && <span className="workflow-tag">From the machine</span>}
-									{row.kind === "hidden" && <span className="workflow-tag">Hidden here</span>}
-									{row.kind === "off" && <span className="workflow-tag">Off</span>}
-									{row.kind === "own" && !row.editable && <span className="workflow-tag">Not editable here</span>}
-									{(row.kind === "own" || row.kind === "inherited") && row.description !== null && <span className="workflow-description">{row.description}</span>}
-									{(row.kind === "own" || row.kind === "inherited") && <span className="workflow-details">{row.details.join(" · ")}</span>}
-									{refused && <span className="field-error" role="alert">Timber refused a field of this workflow. Edit it to see which.</span>}
-								</div>
-								<div className="workflow-row-actions">
-									{row.kind === "own" && row.editable && (
-										<button type="button" className="button quiet" aria-label={`Edit ${row.name}`} disabled={open} onClick={() => onForm({ original: row.name, fields: workflowFieldsOf(row.name, (draft as Record<string, unknown>)[row.name]) })}>Edit</button>
-									)}
-									{(row.kind === "own" || row.kind === "off") && (
-										<button type="button" className="button quiet" aria-label={`Remove ${row.name}`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Remove</button>
-									)}
-									{row.kind === "inherited" && (
-										<button type="button" className="button quiet" aria-label={`Hide ${row.name}`} disabled={open} onClick={() => onChange(withHidden(draft, row.name))}>Hide</button>
-									)}
-									{row.kind === "hidden" && (
-										<button type="button" className="button quiet" aria-label={`Show ${row.name} again`} disabled={open} onClick={() => onChange(withoutWorkflow(draft, row.name))}>Show again</button>
-									)}
-								</div>
-							</li>
-						);
-					})}
+					{rows.map(row => workflowRowItem(row, parts))}
 				</ul>
 			)}
-			{form === null ? (
-				<div><button type="button" className="button quiet" disabled={allHidden} onClick={() => onForm({ original: null, fields: newWorkflowFields() })}>New workflow</button></div>
-			) : (
-				<fieldset className="workflow-form">
-					<legend className="field-label">{form.original === null ? "New workflow" : `Edit ${form.original}`}</legend>
-					<WorkflowFormFields scope={scope} draft={draft} inherited={inherited} form={form} onForm={onForm} messages={form.original === null ? [] : of(form.original)} />
-					<div className="workflow-form-actions">
-						<button type="button" className="button quiet" onClick={() => onForm(null)}>Cancel</button>
-						<button type="button" className="button" aria-disabled={problem !== null} onClick={done}>{form.original === null ? "Add workflow" : "Keep changes"}</button>
-					</div>
-					<p className="field-hint">The workflow is saved with the group's Save below.</p>
-				</fieldset>
-			)}
+			{workflowFormBox(parts, allHidden)}
 		</>
 	);
 }
@@ -696,11 +772,12 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 	const titleId = useId();
 	const blockedId = useId();
 	const saving = outcome.state === "saving";
+	const held = saving || !canSave || blocked !== null;
 	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (!saving && canSave && blocked === null) onSave();
+		if (!held) onSave();
 	};
-	const rest = outcome.state !== "invalid" ? [] : givenRest ?? (group === "workflows" ? outcome.fields : groupMessages(outcome.fields, DRAWN_PATHS[group]).rest);
+	const rest = groupRest(group, outcome, givenRest);
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
 		<form className="timber-group" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit} noValidate>
@@ -711,14 +788,24 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 				<span className="field-label">Save runs</span>
 				<pre className="dialog-command" aria-label={`${SETTINGS_GROUP_TITLES[group]} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
 			</div>
+			{saveFoot(outcome, held, blocked, blockedId)}
+		</form>
+	);
+}
+
+/** Why Save is held back, when it is, and the group's Save with what came of the last one. */
+function saveFoot(outcome: GroupOutcome, held: boolean, blocked: string | null, blockedId: string) {
+	const saving = outcome.state === "saving";
+	return (
+		<>
 			{blocked !== null && <p id={blockedId} className="dialog-note">{blocked}</p>}
 			<div className="settings-section-foot">
 				<p className="settings-section-status" role="status">{outcome.state === "saved" ? "Saved" : ""}</p>
-				<button type="submit" className="button primary" data-reserve="Saving" aria-disabled={saving || !canSave || blocked !== null} aria-describedby={blocked !== null ? blockedId : undefined}>
+				<button type="submit" className="button primary" data-reserve="Saving" aria-disabled={held} aria-describedby={blocked !== null ? blockedId : undefined}>
 					{saving ? "Saving" : "Save"}
 				</button>
 			</div>
-		</form>
+		</>
 	);
 }
 
@@ -727,6 +814,297 @@ function FileNote({ settings }: { settings: TimberSettingsSnapshot }) {
 	return settings.exists
 		? <p className="settings-section-text">From <span className="mono">{settings.path}</span></p>
 		: <p className="settings-section-text">No file yet. Saving creates <span className="mono">{settings.path}</span>.</p>;
+}
+
+/** The named workflows as edited, and the read the edits started from. */
+type WorkflowsEdit = { value: WorkflowsDraft; base: WorkflowsDraft };
+
+/** Everything the groups of one scope draw from and act on, for one render of `TimberScopeSettings`. */
+interface ScopeParts {
+	store: AppStore;
+	scope: TimberConfigScope;
+	repository: string | null;
+	settings: TimberSettingsSnapshot;
+	/** The machine defaults, for what a repository inherits. Null for the machine scope, or when they could not be read. */
+	machine: TimberValues | null;
+	drafts: GroupDrafts;
+	drafting: ReturnType<typeof useTimberDrafts>;
+	outcomes: Partial<Record<SettingsGroup, GroupOutcome>>;
+	setOutcome: (group: SettingsGroup, outcome: GroupOutcome) => void;
+	editTracked: boolean;
+	setEditTracked: (editTracked: boolean) => void;
+	/** The next save changes the tracked file: it is tracked, and the person agreed. */
+	editingTracked: boolean;
+	/** The file is tracked, and the person has not agreed to change it. */
+	needsTracked: boolean;
+	anySaving: boolean;
+	reading: boolean;
+	readAgain: () => Promise<void>;
+	trackedId: string;
+	running: RefObject<boolean>;
+	reportSaving: (started: boolean) => void;
+	readWorkflows: WorkflowsDraft;
+	workflowsDraft: WorkflowsDraft;
+	inheritedWorkflows: Record<string, unknown>;
+	workflowForm: WorkflowForm | null;
+	setWorkflowForm: (form: WorkflowForm | null) => void;
+	setEditedWorkflows: (edit: WorkflowsEdit | null) => void;
+	groupTitles: RefObject<Partial<Record<SettingsGroup, HTMLHeadingElement | null>>>;
+}
+
+/** Once, when the settings first show: the group asked for scrolls into view and takes the focus on its title. Answers where the titles are kept. */
+function useFocusGroupOnce(focusGroup: TimberGroup | null, readOk: boolean) {
+	const focused = useRef(false);
+	const groupTitles = useRef<Partial<Record<SettingsGroup, HTMLHeadingElement | null>>>({});
+	useEffect(() => {
+		if (focusGroup === null || focused.current || !readOk) return;
+		const title = groupTitles.current[focusGroup];
+		if (!title) return;
+		focused.current = true;
+		title.scrollIntoView?.({ block: "start" });
+		title.focus();
+	}, [focusGroup, readOk]);
+	return groupTitles;
+}
+
+function readFailure(failure: TimberFailure, reading: boolean, readAgain: () => Promise<void>) {
+	return (
+		<>
+			<TimberFailureDetails title="Could not read these settings" failure={failure} />
+			<p className="dialog-note">Nothing can be changed here until Timber can read them. A file Timber cannot read is fixed in an editor.</p>
+			<div><button type="button" className="button quiet" data-reserve="Read again" disabled={reading} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button></div>
+		</>
+	);
+}
+
+/** Where the file is, Read again, and the say-so a file that Git tracks needs. */
+function scopeHead({ settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts) {
+	return (
+		<>
+			<div className="timber-head">
+				<FileNote settings={settings} />
+				<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
+			</div>
+			{settings.tracked && (
+				<div className="sidebar-error info" role="status">
+					<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
+					<p className="sidebar-error-text">
+						Saving changes the file in the working tree, so the change shows in Git status for everyone's next commit. The index is left alone.
+					</p>
+					<label className="check">
+						<input id={trackedId} type="checkbox" checked={editTracked} disabled={anySaving} onChange={event => setEditTracked(event.target.checked)} />
+						<span className="check-text">Change the tracked file with the next save</span>
+					</label>
+				</div>
+			)}
+		</>
+	);
+}
+
+/**
+ * Save one group through Timber. Once saved, `saved` runs first, the
+ * tracked file needs the say-so again, the scope is read again, and then
+ * `afterRead` runs.
+ */
+async function runSave(parts: ScopeParts, group: SettingsGroup, request: TimberSettingsSaveRequest, afterRead: () => void, saved = () => {}) {
+	parts.running.current = true;
+	// Told at once, not after a render, so an Escape right after Save cannot close the dialog in between.
+	parts.reportSaving(true);
+	parts.setOutcome(group, { state: "saving" });
+	try {
+		const answer = await parts.store.saveTimberSettings(request);
+		if (answer.outcome === "saved") {
+			saved();
+			// Asked each time: the next save of a tracked file needs the say-so again.
+			parts.setEditTracked(false);
+			await parts.readAgain();
+			afterRead();
+		}
+		parts.setOutcome(group, outcomeOfSave(answer));
+	} finally {
+		parts.running.current = false;
+		parts.reportSaving(false);
+	}
+}
+
+async function saveWorkflows(parts: ScopeParts) {
+	if (parts.running.current) return;
+	const { scope, repository, settings } = parts;
+	await runSave(parts, "workflows", {
+		scope,
+		repository,
+		revision: settings.revision,
+		values: valuesWithWorkflows(parts.workflowsDraft, settings.values),
+		editTracked: parts.editingTracked,
+		saveWorkflows: true,
+	}, () => parts.setEditedWorkflows(null));
+}
+
+async function saveGroup(parts: ScopeParts, group: TimberGroup) {
+	if (parts.running.current) return;
+	const { scope, repository, settings, drafting: { setEdited } } = parts;
+	const draft = parts.drafts[group];
+	const logins = loginsToSave(group, draft, parts.machine);
+	// The field says why. Nothing is sent, and the save never starts.
+	if ("refused" in logins) return;
+	const request = { scope, repository, revision: settings.revision, values: valuesWith(group, draft, settings.values), ...logins, editTracked: parts.editingTracked };
+	const forget = () => setEdited(previous => {
+		const { [group]: _saved, ...rest } = previous;
+		return rest;
+	});
+	await runSave(parts, group, request, forget, () => {
+		// A login is never shown again once it was sent.
+		if (group === "tracking") setEdited(previous => ({ ...previous, tracking: { ...(draft as TrackingDraft), jiraEmail: "", jiraToken: "", linearKey: "", removeJira: false, removeLinear: false } }));
+	});
+}
+
+function changeWorkflows(parts: ScopeParts, value: WorkflowsDraft) {
+	parts.setEditedWorkflows({ value: settledWorkflows(value, parts.readWorkflows), base: structuredClone(parts.readWorkflows) });
+	const outcome = parts.outcomes.workflows;
+	if (outcome && typingPutsAway(outcome)) parts.setOutcome("workflows", IDLE);
+}
+
+function readAgainFor(parts: ScopeParts, group: SettingsGroup) {
+	void parts.readAgain().then(() => parts.setOutcome(group, IDLE));
+}
+
+/** The props every group's fields take: its draft, a change to it, and Timber's messages about it. */
+function groupProps<Group extends TimberGroup>(parts: ScopeParts, group: Group) {
+	const outcome = parts.outcomes[group] ?? IDLE;
+	return {
+		draft: parts.drafts[group],
+		onChange: (draft: GroupDrafts[Group]) => parts.drafting.change(group, draft, parts.outcomes[group], () => parts.setOutcome(group, IDLE)),
+		scope: parts.scope,
+		machine: parts.machine,
+		messages: outcome.state === "invalid" ? outcome.fields : [],
+	};
+}
+
+/** What holds the group's Save back besides its own fields. */
+function waitsFor(parts: ScopeParts, outcome: GroupOutcome) {
+	return { needsTracked: parts.needsTracked, anySaving: parts.anySaving, saving: outcome.state === "saving" };
+}
+
+/** Keeps the group's title, which can take the focus. */
+function titleRefFor(parts: ScopeParts, group: SettingsGroup) {
+	return (element: HTMLHeadingElement | null) => {
+		parts.groupTitles.current[group] = element;
+	};
+}
+
+function workflowsGroup(parts: ScopeParts) {
+	const { scope, workflowsDraft, inheritedWorkflows, workflowForm } = parts;
+	const group = "workflows";
+	const outcome = parts.outcomes.workflows ?? IDLE;
+	const changed = !sameValue(workflowsDraft, parts.readWorkflows);
+	const messages = outcome.state === "invalid" ? outcome.fields : [];
+	const names = workflowRows(scope, workflowsDraft, inheritedWorkflows).rows.map(row => row.name);
+	return (
+		<TimberGroupForm
+			key={group}
+			group={group}
+			scope={scope}
+			outcome={outcome}
+			canSave={changed || workflowForm !== null}
+			blocked={workflowsBlocked(workflowForm !== null, changed, waitsFor(parts, outcome))}
+			editTracked={parts.editingTracked}
+			onSave={() => void saveWorkflows(parts)}
+			onReadAgain={() => readAgainFor(parts, group)}
+			rest={workflowMessages(messages, names).rest}
+			marked="The workflows it named are marked in the list."
+			titleRef={titleRefFor(parts, group)}
+		>
+			<WorkflowsFields
+				scope={scope}
+				draft={workflowsDraft}
+				onChange={value => changeWorkflows(parts, value)}
+				inherited={inheritedWorkflows}
+				form={workflowForm}
+				onForm={parts.setWorkflowForm}
+				messages={messages}
+			/>
+		</TimberGroupForm>
+	);
+}
+
+function trackingFields(parts: ScopeParts) {
+	const { scope, repository, settings, machine, drafts, drafting: { checks, check } } = parts;
+	return (
+		<TrackingFields {...groupProps(parts, "tracking")} values={settings.values} credentials={settings.credentials} checks={checks} onCheck={integration => void check(integration, { scope, repository, tracking: drafts.tracking, values: settings.values, machine })} busy={parts.anySaving} />
+	);
+}
+
+/** The fields of each of Timber's own groups, by group. */
+const GROUP_FIELDS: Record<TimberGroup, (parts: ScopeParts) => ReactNode> = {
+	editor: parts => <LauncherFields kind="editor" {...groupProps(parts, "editor")} />,
+	agent: parts => <LauncherFields kind="agent" {...groupProps(parts, "agent")} />,
+	git: parts => <GitFields {...groupProps(parts, "git")} />,
+	scripts: parts => <ScriptsFields {...groupProps(parts, "scripts")} />,
+	tracking: trackingFields,
+};
+
+/** The fields of one of Timber's own groups. */
+function groupFields(parts: ScopeParts, group: TimberGroup) {
+	return GROUP_FIELDS[group](parts);
+}
+
+function timberGroup(parts: ScopeParts, group: TimberGroup) {
+	const outcome = parts.outcomes[group] ?? IDLE;
+	const changed = groupChanged(group, parts.drafts[group], parts.settings.values);
+	const jiraTokenWrong = group === "tracking" && jiraTokenProblem(parts.drafts.tracking, parts.machine) !== null;
+	return (
+		<TimberGroupForm
+			key={group}
+			group={group}
+			scope={parts.scope}
+			outcome={outcome}
+			canSave={changed}
+			blocked={groupBlocked(changed, jiraTokenWrong, waitsFor(parts, outcome))}
+			editTracked={parts.editingTracked}
+			onSave={() => void saveGroup(parts, group)}
+			onReadAgain={() => readAgainFor(parts, group)}
+			titleRef={titleRefFor(parts, group)}
+		>
+			{groupFields(parts, group)}
+		</TimberGroupForm>
+	);
+}
+
+/** What a scope keeps while it shows: what was typed, the outcomes of saves, the say-so for a tracked file, and the titles that can take the focus. */
+function useScopeEditing(focusGroup: TimberGroup | null, readOk: boolean) {
+	const drafting = useTimberDrafts();
+	// The named workflows as edited, kept until saved as the other groups' fields are, and the workflow form, which is not.
+	// `base` is the read the edits started from, so they can be put back onto a newer read by name.
+	const [editedWorkflows, setEditedWorkflows] = useState<WorkflowsEdit | null>(null);
+	const [workflowForm, setWorkflowForm] = useState<WorkflowForm | null>(null);
+	const [outcomes, setOutcomes] = useState<Partial<Record<SettingsGroup, GroupOutcome>>>({});
+	const [editTracked, setEditTracked] = useState(false);
+	const trackedId = useId();
+	// A ref, not the state: a second Enter can arrive before the next render.
+	const running = useRef(false);
+	const groupTitles = useFocusGroupOnce(focusGroup, readOk);
+	return { drafting, editedWorkflows, setEditedWorkflows, workflowForm, setWorkflowForm, outcomes, setOutcomes, editTracked, setEditTracked, trackedId, running, groupTitles };
+}
+
+/** Everything the groups draw from, once the scope was read. */
+function scopeParts(
+	base: Pick<ScopeParts, "store" | "scope" | "repository" | "settings" | "reading" | "readAgain" | "reportSaving">,
+	machineRead: TimberSettingsReadResult | null,
+	{ editedWorkflows, outcomes, setOutcomes, editTracked, ...editing }: ReturnType<typeof useScopeEditing>,
+): ScopeParts {
+	const { scope, settings } = base;
+	return {
+		...base,
+		...editing,
+		...scopeWorkflows(scope, settings, machineRead, editedWorkflows),
+		drafts: { ...draftsOf(settings.values), ...editing.drafting.edited },
+		outcomes,
+		setOutcome: (group, outcome) => setOutcomes(previous => ({ ...previous, [group]: outcome })),
+		editTracked,
+		editingTracked: settings.tracked && editTracked,
+		needsTracked: settings.tracked && !editTracked,
+		anySaving: Object.values(outcomes).some(outcome => outcome?.state === "saving"),
+	};
 }
 
 /**
@@ -745,221 +1123,17 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	const key = `${scope}:${repository ?? ""}`;
 	const [read, readAgain] = useTimberRead({ scope, repository }, key);
 	const [machineRead] = useTimberRead(scope === "repository" ? { scope: "machine", repository: null } : null, key);
-	const { edited, setEdited, checks, change, check } = useTimberDrafts();
-	// The named workflows as edited, kept until saved as the other groups' fields are, and the workflow form, which is not.
-	// `base` is the read the edits started from, so they can be put back onto a newer read by name.
-	const [editedWorkflows, setEditedWorkflows] = useState<{ value: WorkflowsDraft; base: WorkflowsDraft } | null>(null);
-	const [workflowForm, setWorkflowForm] = useState<WorkflowForm | null>(null);
-	const [outcomes, setOutcomes] = useState<Partial<Record<SettingsGroup, GroupOutcome>>>({});
-	const [editTracked, setEditTracked] = useState(false);
-	const trackedId = useId();
-	// A ref, not the state: a second Enter can arrive before the next render.
-	const running = useRef(false);
-	const focused = useRef(false);
-	const groupTitles = useRef<Partial<Record<SettingsGroup, HTMLHeadingElement | null>>>({});
-	const readOk = read.result?.outcome === "read";
-	// Once, when the settings first show: the group asked for scrolls into view and takes the focus on its title.
-	useEffect(() => {
-		if (focusGroup === null || focused.current || !readOk) return;
-		const title = groupTitles.current[focusGroup];
-		if (!title) return;
-		focused.current = true;
-		title.scrollIntoView?.({ block: "start" });
-		title.focus();
-	}, [focusGroup, readOk]);
+	const editing = useScopeEditing(focusGroup, read.result?.outcome === "read");
 
 	const result = read.result;
 	if (result === null) return <p className="settings-section-text" role="status">Reading</p>;
-	if (result.outcome === "failed") {
-		return (
-			<>
-				<TimberFailureDetails title="Could not read these settings" failure={result.failure} />
-				<p className="dialog-note">Nothing can be changed here until Timber can read them. A file Timber cannot read is fixed in an editor.</p>
-				<div><button type="button" className="button quiet" data-reserve="Read again" disabled={read.reading} onClick={() => void readAgain()}>{read.reading ? "Reading" : "Read again"}</button></div>
-			</>
-		);
-	}
-	const settings = result.settings;
-	const machine = scope === "repository" && machineRead.result?.outcome === "read" ? machineRead.result.settings.values : null;
-	const drafts: GroupDrafts = { ...draftsOf(settings.values), ...edited };
-	const anySaving = Object.values(outcomes).some(outcome => outcome?.state === "saving");
-	const needsTracked = settings.tracked && !editTracked;
-
-	const readWorkflows = settings.values.workflows as WorkflowsDraft;
-	const workflowsDraft = editedWorkflows === null ? readWorkflows : settledWorkflows(rebasedWorkflows(editedWorkflows.base, editedWorkflows.value, readWorkflows), readWorkflows);
-	const inheritedWorkflows = scope === "repository" ? machineWorkflows(machineRead.result?.outcome === "read" ? machineRead.result.settings.values : null, settings.effective, workflowsDraft) : {};
-
-	const setOutcome = (group: SettingsGroup, outcome: GroupOutcome) => setOutcomes(previous => ({ ...previous, [group]: outcome }));
-
-	const changeWorkflows = (value: WorkflowsDraft) => {
-		setEditedWorkflows({ value: settledWorkflows(value, readWorkflows), base: structuredClone(readWorkflows) });
-		const outcome = outcomes.workflows;
-		if (outcome && typingPutsAway(outcome)) setOutcome("workflows", IDLE);
-	};
-
-	const saveWorkflows = async () => {
-		if (running.current) return;
-		running.current = true;
-		reportSaving(true);
-		setOutcome("workflows", { state: "saving" });
-		try {
-			const answer = await store.saveTimberSettings({
-				scope,
-				repository,
-				revision: settings.revision,
-				values: valuesWithWorkflows(workflowsDraft, settings.values),
-				editTracked: settings.tracked && editTracked,
-				saveWorkflows: true,
-			});
-			if (answer.outcome === "saved") {
-				setEditTracked(false);
-				await readAgain();
-				setEditedWorkflows(null);
-			}
-			setOutcome("workflows", outcomeOfSave(answer));
-		} finally {
-			running.current = false;
-			reportSaving(false);
-		}
-	};
-
-	const save = async (group: TimberGroup) => {
-		if (running.current) return;
-		const draft = drafts[group];
-		const logins = group === "tracking" ? credentialsToSave(draft as TrackingDraft, machine) : {};
-		// The field says why. Nothing is sent, and the save never starts.
-		if ("refused" in logins) return;
-		running.current = true;
-		// Told at once, not after a render, so an Escape right after Save cannot close the dialog in between.
-		reportSaving(true);
-		setOutcome(group, { state: "saving" });
-		try {
-			const answer = await store.saveTimberSettings({
-				scope,
-				repository,
-				revision: settings.revision,
-				values: valuesWith(group, draft, settings.values),
-				...logins,
-				editTracked: settings.tracked && editTracked,
-			});
-			if (answer.outcome === "saved") {
-				// A login is never shown again once it was sent.
-				if (group === "tracking") setEdited(previous => ({ ...previous, tracking: { ...(draft as TrackingDraft), jiraEmail: "", jiraToken: "", linearKey: "", removeJira: false, removeLinear: false } }));
-				// Asked each time: the next save of a tracked file needs the say-so again.
-				setEditTracked(false);
-				await readAgain();
-				setEdited(previous => {
-					const { [group]: _saved, ...rest } = previous;
-					return rest;
-				});
-			}
-			setOutcome(group, outcomeOfSave(answer));
-		} finally {
-			running.current = false;
-			reportSaving(false);
-		}
-	};
-
-	const readAgainFor = (group: SettingsGroup) => {
-		void readAgain().then(() => setOutcome(group, IDLE));
-	};
-
-	const groupProps = <Group extends TimberGroup>(group: Group) => {
-		const outcome = outcomes[group] ?? IDLE;
-		return {
-			draft: drafts[group],
-			onChange: (draft: GroupDrafts[Group]) => change(group, draft, outcomes[group], () => setOutcome(group, IDLE)),
-			scope,
-			machine,
-			messages: outcome.state === "invalid" ? outcome.fields : [],
-		};
-	};
+	if (result.outcome === "failed") return readFailure(result.failure, read.reading, readAgain);
+	const parts = scopeParts({ store, scope, repository, settings: result.settings, reading: read.reading, readAgain, reportSaving }, machineRead.result, editing);
 
 	return (
 		<>
-			<div className="timber-head">
-				<FileNote settings={settings} />
-				<button type="button" className="button quiet" data-reserve="Read again" disabled={read.reading || anySaving} onClick={() => void readAgain()}>{read.reading ? "Reading" : "Read again"}</button>
-			</div>
-			{settings.tracked && (
-				<div className="sidebar-error info" role="status">
-					<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
-					<p className="sidebar-error-text">
-						Saving changes the file in the working tree, so the change shows in Git status for everyone's next commit. The index is left alone.
-					</p>
-					<label className="check">
-						<input id={trackedId} type="checkbox" checked={editTracked} disabled={anySaving} onChange={event => setEditTracked(event.target.checked)} />
-						<span className="check-text">Change the tracked file with the next save</span>
-					</label>
-				</div>
-			)}
-			{SETTINGS_GROUPS.map(group => {
-				const outcome = outcomes[group] ?? IDLE;
-				if (group === "workflows") {
-					const changed = !sameValue(workflowsDraft, readWorkflows);
-					const blocked = workflowForm !== null ? "Add or cancel the workflow above to save."
-						: !changed ? null
-						: needsTracked ? "Tick \"Change the tracked file\" above to save." : anySaving && outcome.state !== "saving" ? "Another group is saving." : null;
-					const messages = outcome.state === "invalid" ? outcome.fields : [];
-					const names = workflowRows(scope, workflowsDraft, inheritedWorkflows).rows.map(row => row.name);
-					return (
-						<TimberGroupForm
-							key={group}
-							group={group}
-							scope={scope}
-							outcome={outcome}
-							canSave={changed || workflowForm !== null}
-							blocked={blocked}
-							editTracked={settings.tracked && editTracked}
-							onSave={() => void saveWorkflows()}
-							onReadAgain={() => readAgainFor(group)}
-							rest={workflowMessages(messages, names).rest}
-							marked="The workflows it named are marked in the list."
-							titleRef={element => {
-								groupTitles.current[group] = element;
-							}}
-						>
-							<WorkflowsFields
-								scope={scope}
-								draft={workflowsDraft}
-								onChange={changeWorkflows}
-								inherited={inheritedWorkflows}
-								form={workflowForm}
-								onForm={setWorkflowForm}
-								messages={messages}
-							/>
-						</TimberGroupForm>
-					);
-				}
-				const changed = groupChanged(group, drafts[group], settings.values);
-				const blocked = !changed ? null
-					: group === "tracking" && jiraTokenProblem(drafts.tracking, machine) !== null ? "Correct the Jira API token above to save."
-					: needsTracked ? "Tick \"Change the tracked file\" above to save." : anySaving && outcome.state !== "saving" ? "Another group is saving." : null;
-				return (
-					<TimberGroupForm
-						key={group}
-						group={group}
-						scope={scope}
-						outcome={outcome}
-						canSave={changed}
-						blocked={blocked}
-						editTracked={settings.tracked && editTracked}
-						onSave={() => void save(group)}
-						onReadAgain={() => readAgainFor(group)}
-						titleRef={element => {
-							groupTitles.current[group] = element;
-						}}
-					>
-						{group === "editor" && <LauncherFields kind="editor" {...groupProps("editor")} />}
-						{group === "agent" && <LauncherFields kind="agent" {...groupProps("agent")} />}
-						{group === "git" && <GitFields {...groupProps("git")} />}
-						{group === "scripts" && <ScriptsFields {...groupProps("scripts")} />}
-						{group === "tracking" && (
-							<TrackingFields {...groupProps("tracking")} values={settings.values} credentials={settings.credentials} checks={checks} onCheck={integration => void check(integration, { scope, repository, tracking: drafts.tracking, values: settings.values, machine })} busy={anySaving} />
-						)}
-					</TimberGroupForm>
-				);
-			})}
+			{scopeHead(parts)}
+			{SETTINGS_GROUPS.map(group => group === "workflows" ? workflowsGroup(parts) : timberGroup(parts, group))}
 			<p className="dialog-note">Arena presets are not edited here. Saving keeps them as they are.</p>
 		</>
 	);

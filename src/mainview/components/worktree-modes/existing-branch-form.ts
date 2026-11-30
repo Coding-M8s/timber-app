@@ -127,44 +127,71 @@ export function createExistingBranchForm(
 		setSetup: setup => edit({ setup }),
 		setWorkflow: workflow => edit({ workflow }),
 		readBranches,
-		async run(workflow = null, tag) {
-			// An edit puts `kept` away, so it is set here only while the fields still name that worktree.
-			const before = state.kept;
-			const editsBefore = edits;
-			update({ kept: null });
-			const result = await store.openWorktree(openRequest(repository, state, workflow), tag);
-			// A run that names no worktree tells nothing new about the kept one. While the fields still name it, it stays kept.
-			const keepBefore = () => {
-				if (before !== null && edits === editsBefore) update({ kept: before });
-			};
-			if (result.outcome === "cancelled") {
-				keepBefore();
-				void readBranches();
-				return {
-					outcome: { ok: false, failure: { command: null, diagnostic: "timber open was cancelled before anything was changed.", output: null } },
-					created: null,
-					setup: null,
-				};
-			}
-			// Opening again a worktree an earlier run of this dialog created finishes that creation, though Timber now finds it there.
-			const finishing = before !== null && before.created && result.worktree !== null && sameReported(before.worktree, result.worktree);
-			const created = result.created || finishing;
-			if (result.outcome === "succeeded") {
-				const setup = result.setupSkipped || state.setup ? result.worktree : null;
-				const toast = describeOpened(result.worktree, result.created);
-				// Finishing a worktree this dialog created: the toast says setup started, once it has.
-				const startedToast = created && !result.created && setup ? `Setup started in ${reportedLabel(result.worktree)}` : undefined;
-				return { outcome: { ok: true, toast }, created: created ? result.worktree : null, setup, workflow, ...(startedToast === undefined ? {} : { startedToast }) };
-			}
-			// The command may have made a branch, and the dialog stays open.
-			void readBranches();
-			if (result.worktree) {
-				// The worktree is there. The fields now name exactly it, so the next run cannot make another one.
-				update({ kept: { worktree: result.worktree, created, workflow }, selector: result.worktree.path, setup: true });
-			} else {
-				keepBefore();
-			}
-			return { outcome: { ok: false, failure: result.failure }, created: null, setup: null };
+		run(workflow = null, tag) {
+			return runOpen({ store, repository, getState: () => state, update, edits: () => edits, readBranches }, workflow, tag);
 		},
 	};
+}
+
+/** What `run` needs of the form it runs for. */
+interface RunContext {
+	store: Pick<AppStore, "openWorktree">;
+	repository: string;
+	getState(): ExistingBranchFormState;
+	update(change: Partial<ExistingBranchFormState>): void;
+	/** How many edits the form has had. */
+	edits(): number;
+	readBranches(): Promise<void>;
+}
+
+/** What a run reports when the person closed Timber's own chooser. */
+const cancelledRun = (): ModeRun => ({
+	outcome: { ok: false, failure: { command: null, diagnostic: "timber open was cancelled before anything was changed.", output: null } },
+	created: null,
+	setup: null,
+});
+
+/** Opening again a worktree an earlier run of this dialog created finishes that creation, though Timber now finds it there. */
+export function finishesCreation(before: KeptWorktree | null, reported: ReportedWorktree | null): boolean {
+	return before !== null && before.created && reported !== null && sameReported(before.worktree, reported);
+}
+
+/**
+ * What a run that worked reports. `opened` is Timber's report, `created`
+ * whether this dialog made the worktree (Timber now, or an earlier run), and
+ * `setup` the worktree when its setup is to run.
+ */
+export function succeededRun(opened: { worktree: ReportedWorktree; created: boolean }, created: boolean, setup: ReportedWorktree | null, workflow: string | null): ModeRun {
+	const toast = describeOpened(opened.worktree, opened.created);
+	// Finishing a worktree this dialog created: the toast says setup started, once it has.
+	const startedToast = created && !opened.created && setup ? `Setup started in ${reportedLabel(opened.worktree)}` : undefined;
+	return { outcome: { ok: true, toast }, created: created ? opened.worktree : null, setup, workflow, ...(startedToast === undefined ? {} : { startedToast }) };
+}
+
+async function runOpen(form: RunContext, workflow: string | null, tag: string | undefined): Promise<ModeRun> {
+	// An edit puts `kept` away, so it is set here only while the fields still name that worktree.
+	const before = form.getState().kept;
+	const editsBefore = form.edits();
+	form.update({ kept: null });
+	const result = await form.store.openWorktree(openRequest(form.repository, form.getState(), workflow), tag);
+	// A run that names no worktree tells nothing new about the kept one. While the fields still name it, it stays kept.
+	const keepBefore = () => {
+		if (before !== null && form.edits() === editsBefore) form.update({ kept: before });
+	};
+	if (result.outcome === "cancelled") {
+		keepBefore();
+		void form.readBranches();
+		return cancelledRun();
+	}
+	const created = result.created || finishesCreation(before, result.worktree);
+	if (result.outcome === "succeeded") return succeededRun(result, created, result.setupSkipped || form.getState().setup ? result.worktree : null, workflow);
+	// The command may have made a branch, and the dialog stays open.
+	void form.readBranches();
+	if (result.worktree) {
+		// The worktree is there. The fields now name exactly it, so the next run cannot make another one.
+		form.update({ kept: { worktree: result.worktree, created, workflow }, selector: result.worktree.path, setup: true });
+	} else {
+		keepBefore();
+	}
+	return { outcome: { ok: false, failure: result.failure }, created: null, setup: null };
 }

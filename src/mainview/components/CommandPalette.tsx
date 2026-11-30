@@ -1,11 +1,14 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-	NOTHING_MATCHES, PALETTE_LABEL, PALETTE_PLACEHOLDER, type PaletteIcon, type PaletteMatch, describeHighlighted, describeScopeChip, paletteEntries,
-	paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget, type PointerAt,
+	NOTHING_MATCHES, PALETTE_LABEL, PALETTE_PLACEHOLDER, type PaletteEntry, type PaletteIcon, type PaletteMatch, type PaletteScope, type PaletteView, describeHighlighted, describeScopeChip, paletteEntries,
+	paletteScope, paletteView, rowTarget, type PointerAt,
 } from "../palette";
 import { runPaletteEntry } from "../palette-run";
 import { useAppState, useStore } from "../store/react";
-import { repositoryIcon } from "../../shared/sidebar-icons";
+import type { AppState } from "../store/state";
+import type { AppStore } from "../store/store";
+import { type SidebarIcons, repositoryIcon } from "../../shared/sidebar-icons";
+import { followPointer, groupStarts, paletteKeyAction, paletteRowLook } from "./command-palette-parts";
 import { SidebarIconView } from "./SidebarIcon";
 import { StatusGlyph } from "./StatusGlyph";
 import { estimateTerminalSize } from "./TerminalPanel";
@@ -56,6 +59,224 @@ function Icon({ icon, current }: { icon: PaletteIcon; current: boolean }) {
 	);
 }
 
+/** What the palette's pieces need from it: its scope, its list, and the handlers that change them. */
+interface PaletteParts {
+	icons: SidebarIcons;
+	id: string;
+	context: PaletteScope | null;
+	scoped: boolean;
+	view: PaletteView;
+	current: number;
+	query: string;
+	input: RefObject<HTMLInputElement | null>;
+	pointer: RefObject<PointerAt | null>;
+	rowId: (index: number) => string;
+	widen: () => void;
+	choose: (match: PaletteMatch | undefined) => void;
+	setActive: (index: number) => void;
+	onQuery: (query: string) => void;
+	onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+}
+
+/** The chip in the box that names the scope, and widens it when pressed. */
+function scopeChip({ icons, context, widen }: { icons: SidebarIcons; context: PaletteScope; widen: () => void }) {
+	return (
+		<button
+			type="button"
+			className="palette-scope"
+			title={describeScopeChip(context)}
+			aria-label={`Searching ${context.repositoryName} only. Search every repository`}
+			onClick={widen}
+		>
+			<SidebarIconView icon={repositoryIcon(icons, context.repository)} className="palette-repository-icon" size={12} />
+			<span>{context.repositoryName}</span>
+			<span className="palette-scope-slash" aria-hidden="true">/</span>
+			<span className="palette-scope-worktree">{context.worktreeName}</span>
+			<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+		</button>
+	);
+}
+
+/** The box to type in, with the scope chip before it while the palette is scoped. */
+function searchBox({ icons, id, context, scoped, view, current, query, input, rowId, widen, onQuery, onKeyDown }: PaletteParts) {
+	return (
+		<div className="palette-search">
+			{scoped && context && scopeChip({ icons, context, widen })}
+			<input
+				ref={input}
+				className="palette-input"
+				type="text"
+				role="combobox"
+				aria-expanded="true"
+				aria-controls={`${id}-list`}
+				aria-activedescendant={view.options.length > 0 ? rowId(current) : undefined}
+				aria-describedby={`${id}-hint`}
+				aria-autocomplete="list"
+				aria-label={PALETTE_LABEL}
+				placeholder={PALETTE_PLACEHOLDER}
+				autoFocus
+				autoComplete="off"
+				spellCheck={false}
+				value={query}
+				onChange={event => onQuery(event.target.value)}
+				onKeyDown={onKeyDown}
+			/>
+		</div>
+	);
+}
+
+/** A worktree row's session marks, when it has sessions. */
+function rowSessions(entry: PaletteEntry) {
+	return entry.sessions && entry.sessions.length > 0 && (
+		<span className="palette-sessions" title={entry.sessionWords}>
+			{entry.sessions.map(mark => <StatusGlyph key={mark.id} status={mark.status} seen={mark.seen} />)}
+		</span>
+	);
+}
+
+/** The repository a row belongs to, with its icon, when the row names one. */
+function rowRepository(entry: PaletteEntry, target: string | null, icons: SidebarIcons) {
+	return target !== null && (
+		<span className="palette-repository">
+			{entry.repository !== null && <SidebarIconView icon={repositoryIcon(icons, entry.repository)} className="palette-repository-icon" size={12} />}
+			{target}
+		</span>
+	);
+}
+
+/** The end of a row: Current, its detail, and its shortcut, each when it has one. */
+function rowDetails(entry: PaletteEntry) {
+	return (
+		<>
+			{entry.current && <span className="palette-detail">Current</span>}
+			{entry.detail !== "" && <span className="palette-detail">{entry.detail}</span>}
+			{entry.shortcut !== undefined && <kbd className="palette-shortcut">{entry.shortcut}</kbd>}
+		</>
+	);
+}
+
+/** One option of the list, numbered `index` across the headings. */
+function paletteRow(parts: PaletteParts, match: PaletteMatch, index: number, headed: boolean) {
+	const { icons, context, scoped, current, pointer, rowId, choose, setActive } = parts;
+	const { entry } = match;
+	const look = paletteRowLook(entry, index === current);
+	const target = rowTarget(entry, context, scoped, headed);
+	return (
+		<li
+			key={entry.id}
+			id={rowId(index)}
+			role="option"
+			aria-selected={index === current}
+			aria-disabled={look.disabled}
+			className={look.className}
+			onMouseMove={event => {
+				if (followPointer(pointer, event)) setActive(index);
+			}}
+			onClick={() => choose(match)}
+		>
+			<Icon icon={entry.icon} current={entry.current === true} />
+			<span className={look.labelClassName}><Label match={match} /></span>
+			{rowSessions(entry)}
+			{rowRepository(entry, target, icons)}
+			{rowDetails(entry)}
+		</li>
+	);
+}
+
+/** The list of results in its sections, or why there are none, and the line naming what was left out. */
+function resultsList(parts: PaletteParts) {
+	const { id, view } = parts;
+	const starts = groupStarts(view.groups);
+	return (
+		<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Results">
+			{view.groups.map((group, groupIndex) => (
+				<li key={groupIndex} role="presentation" className="palette-group">
+					{group.heading !== null && <div className="palette-heading" aria-hidden="true">{group.heading}</div>}
+					<ul role="group" aria-label={group.heading ?? "Results"} className="palette-group-list">
+						{group.matches.map((match, matchIndex) => paletteRow(parts, match, starts[groupIndex]! + matchIndex, group.heading !== null))}
+					</ul>
+				</li>
+			))}
+			{view.options.length === 0 && <li className="palette-empty" role="presentation">{NOTHING_MATCHES}</li>}
+			{view.unavailable !== null && <li className="palette-unavailable" role="presentation">{view.unavailable}</li>}
+		</ul>
+	);
+}
+
+/** The line under the list: what the highlighted entry does, or why it cannot run. */
+function paletteFooter({ id, scoped, view, current }: PaletteParts) {
+	const highlighted = view.options[current]?.entry;
+	return (
+		<div className={`palette-footer${highlighted?.disabledReason ? " reason" : ""}`}>
+			<span className="palette-hint" id={`${id}-hint`}>{describeHighlighted(highlighted)}</span>
+			{scoped && <span className="palette-keys">Backspace: all repositories</span>}
+		</div>
+	);
+}
+
+/** Opened as a modal, so the rest of the window is inert and focus stays inside. */
+function useModalPalette(dialog: RefObject<HTMLDialogElement | null>, input: RefObject<HTMLInputElement | null>) {
+	useEffect(() => {
+		const element = dialog.current;
+		if (element && !element.open) element.showModal();
+		// showModal focuses the first control, which is the scope chip, so the box takes focus back.
+		input.current?.focus();
+		return () => element?.close();
+	}, []);
+}
+
+/** The palette's scope and what it lists for the query: the selected worktree's repository until the scope is widened. */
+function usePaletteView(state: AppState, query: string, widened: boolean) {
+	const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+	const context = useMemo(() => paletteScope(state), [state]);
+	const scoped = context !== null && !widened;
+	const entries = useMemo(() => paletteEntries(state, mac), [state, mac]);
+	const view = useMemo(() => paletteView(entries, query, context, scoped), [entries, query, context, scoped]);
+	return { context, scoped, view };
+}
+
+/** The highlighted row stays in view as the arrows move it. Headings sit between rows, so rows are found by id. */
+function useRowInView(current: number, rowId: (index: number) => string) {
+	useEffect(() => {
+		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
+	}, [current]);
+}
+
+/** What the palette's controls do: widen the scope, run an entry, follow the keys in the box, and take what is typed. */
+function paletteHandlers({ store, input, options, current, query, scoped, setQuery, setActive, setWidened }: {
+	store: AppStore;
+	input: RefObject<HTMLInputElement | null>;
+	options: PaletteMatch[];
+	current: number;
+	query: string;
+	scoped: boolean;
+	setQuery: (query: string) => void;
+	setActive: (index: number) => void;
+	setWidened: (widened: boolean) => void;
+}) {
+	const widen = () => {
+		setWidened(true);
+		setActive(0);
+		input.current?.focus();
+	};
+	const choose = (match: PaletteMatch | undefined) => {
+		if (match) runPaletteEntry(store, match.entry, () => estimateTerminalSize(document.getElementById("workspace-panel")));
+	};
+	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+		const action = paletteKeyAction(event.key, { query, scoped, rows: options.length, current });
+		if (action === null) return;
+		event.preventDefault();
+		if (action.kind === "choose") choose(options[current]);
+		else if (action.kind === "widen") widen();
+		else setActive(action.next);
+	};
+	const onQuery = (next: string) => {
+		setQuery(next);
+		setActive(0);
+	};
+	return { widen, choose, onKeyDown, onQuery };
+}
+
 /**
  * The command palette: one box to type in, and under it the worktrees and
  * actions the typing finds, in sections. With a worktree selected it is
@@ -75,58 +296,16 @@ export function CommandPalette() {
 	const [active, setActive] = useState(0);
 	const [widened, setWidened] = useState(false);
 	const id = useId();
-	const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
-	const context = useMemo(() => paletteScope(state), [state]);
-	const scoped = context !== null && !widened;
-	const entries = useMemo(() => paletteEntries(state, mac), [state, mac]);
-	const view = useMemo(() => paletteView(entries, query, context, scoped), [entries, query, context, scoped]);
+	const { context, scoped, view } = usePaletteView(state, query, widened);
 	const { options } = view;
 	const current = Math.min(active, options.length - 1);
 	const rowId = (index: number) => `${id}-row-${index}`;
 
-	// Opened as a modal, so the rest of the window is inert and focus stays inside.
-	useEffect(() => {
-		const element = dialog.current;
-		if (element && !element.open) element.showModal();
-		// showModal focuses the first control, which is the scope chip, so the box takes focus back.
-		input.current?.focus();
-		return () => element?.close();
-	}, []);
+	useModalPalette(dialog, input);
+	useRowInView(current, rowId);
 
-	// The highlighted row stays in view as the arrows move it. Headings sit between rows, so rows are found by id.
-	useEffect(() => {
-		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
-	}, [current]);
-
-	const widen = () => {
-		setWidened(true);
-		setActive(0);
-		input.current?.focus();
-	};
-	const choose = (match: PaletteMatch | undefined) => {
-		if (match) runPaletteEntry(store, match.entry, () => estimateTerminalSize(document.getElementById("workspace-panel")));
-	};
-	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (event.key === "Enter") {
-			event.preventDefault();
-			choose(options[current]);
-			return;
-		}
-		if (event.key === "Backspace" && query === "" && scoped) {
-			event.preventDefault();
-			widen();
-			return;
-		}
-		// Home and End move the caret in the box until the box is empty, then they move the list.
-		if ((event.key === "Home" || event.key === "End") && query !== "") return;
-		const next = rowAfterKey(options.length, current, event.key);
-		if (next === null) return;
-		event.preventDefault();
-		setActive(next);
-	};
-
-	let position = -1;
-	const highlighted = options[current]?.entry;
+	const { widen, choose, onKeyDown, onQuery } = paletteHandlers({ store, input, options, current, query, scoped, setQuery, setActive, setWidened });
+	const parts: PaletteParts = { icons: state.sidebarIcons, id, context, scoped, view, current, query, input, pointer, rowId, widen, choose, setActive, onQuery, onKeyDown };
 	return (
 		<dialog
 			ref={dialog}
@@ -141,101 +320,9 @@ export function CommandPalette() {
 				if (event.target === dialog.current) store.closeDialog();
 			}}
 		>
-			<div className="palette-search">
-				{scoped && context && (
-					<button
-						type="button"
-						className="palette-scope"
-						title={describeScopeChip(context)}
-						aria-label={`Searching ${context.repositoryName} only. Search every repository`}
-						onClick={widen}
-					>
-						<SidebarIconView icon={repositoryIcon(state.sidebarIcons, context.repository)} className="palette-repository-icon" size={12} />
-						<span>{context.repositoryName}</span>
-						<span className="palette-scope-slash" aria-hidden="true">/</span>
-						<span className="palette-scope-worktree">{context.worktreeName}</span>
-						<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
-					</button>
-				)}
-				<input
-					ref={input}
-					className="palette-input"
-					type="text"
-					role="combobox"
-					aria-expanded="true"
-					aria-controls={`${id}-list`}
-					aria-activedescendant={options.length > 0 ? rowId(current) : undefined}
-					aria-describedby={`${id}-hint`}
-					aria-autocomplete="list"
-					aria-label={PALETTE_LABEL}
-					placeholder={PALETTE_PLACEHOLDER}
-					autoFocus
-					autoComplete="off"
-					spellCheck={false}
-					value={query}
-					onChange={event => {
-						setQuery(event.target.value);
-						setActive(0);
-					}}
-					onKeyDown={onKeyDown}
-				/>
-			</div>
-			<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Results">
-				{view.groups.map((group, groupIndex) => (
-					<li key={groupIndex} role="presentation" className="palette-group">
-						{group.heading !== null && <div className="palette-heading" aria-hidden="true">{group.heading}</div>}
-						<ul role="group" aria-label={group.heading ?? "Results"} className="palette-group-list">
-							{group.matches.map(match => {
-								position += 1;
-								const index = position;
-								const { entry } = match;
-								const reason = entry.disabledReason;
-								const target = rowTarget(entry, context, scoped, group.heading !== null);
-								return (
-									<li
-										key={entry.id}
-										id={rowId(index)}
-										role="option"
-										aria-selected={index === current}
-										aria-disabled={reason === null ? undefined : true}
-										className={`palette-row${index === current ? " active" : ""}${reason === null ? "" : " disabled"}`}
-										onMouseMove={event => {
-											const next = { x: event.screenX, y: event.screenY };
-											const moved = pointerMoved(pointer.current, next);
-											pointer.current = next;
-											if (moved) setActive(index);
-										}}
-										onClick={() => choose(match)}
-									>
-										<Icon icon={entry.icon} current={entry.current === true} />
-										<span className={`palette-label${entry.kind === "worktree" ? " worktree" : ""}`}><Label match={match} /></span>
-										{entry.sessions && entry.sessions.length > 0 && (
-											<span className="palette-sessions" title={entry.sessionWords}>
-												{entry.sessions.map(mark => <StatusGlyph key={mark.id} status={mark.status} seen={mark.seen} />)}
-											</span>
-										)}
-										{target !== null && (
-											<span className="palette-repository">
-												{entry.repository !== null && <SidebarIconView icon={repositoryIcon(state.sidebarIcons, entry.repository)} className="palette-repository-icon" size={12} />}
-												{target}
-											</span>
-										)}
-										{entry.current && <span className="palette-detail">Current</span>}
-										{entry.detail !== "" && <span className="palette-detail">{entry.detail}</span>}
-										{entry.shortcut !== undefined && <kbd className="palette-shortcut">{entry.shortcut}</kbd>}
-									</li>
-								);
-							})}
-						</ul>
-					</li>
-				))}
-				{options.length === 0 && <li className="palette-empty" role="presentation">{NOTHING_MATCHES}</li>}
-				{view.unavailable !== null && <li className="palette-unavailable" role="presentation">{view.unavailable}</li>}
-			</ul>
-			<div className={`palette-footer${highlighted?.disabledReason ? " reason" : ""}`}>
-				<span className="palette-hint" id={`${id}-hint`}>{describeHighlighted(highlighted)}</span>
-				{scoped && <span className="palette-keys">Backspace: all repositories</span>}
-			</div>
+			{searchBox(parts)}
+			{resultsList(parts)}
+			{paletteFooter(parts)}
 		</dialog>
 	);
 }

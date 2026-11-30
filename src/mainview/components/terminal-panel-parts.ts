@@ -1,0 +1,81 @@
+import { describeStarting } from "../agent-format";
+import type { Repository, Worktree } from "../../shared/model";
+import type { TerminalSession } from "../../shared/terminal";
+import { type ChopEntry, chopEntries, emptyPaneChops } from "../chop-format";
+import { listedChopArrangement } from "../chops-panel-format";
+import { type AppState, offeredChops } from "../store/state";
+import { describeSessionChip } from "../terminal-format";
+
+/**
+ * What the Workspace tab works out from the state for one worktree: which
+ * sessions are closing, what is starting, and the chops it offers. Pure, so
+ * the tab's choices can be tested without a window.
+ */
+export interface TerminalPanelLook {
+	/** Sessions being closed, never picked to show next. */
+	closingIds: string[];
+	/** A session is starting in this worktree. */
+	starting: boolean;
+	/** The agent starting, null for the shell, or undefined when nothing starts. */
+	startingAgent: string | null | undefined;
+	/** The chops as last read, for whichever repository they are of. */
+	offered: AppState["chops"];
+	/** This repository's chops, for the "+" menu. */
+	chops: ChopEntry[];
+	/** The few the empty pane offers, in the chops panel's order, and whether there are more. */
+	pane: { chops: ChopEntry[]; more: boolean };
+}
+
+export function describeTerminalPanel(state: AppState, repository: Pick<Repository, "path">, worktree: Pick<Worktree, "id">): TerminalPanelLook {
+	const startingOperation = state.operations.find(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
+	const offered = offeredChops(state);
+	const ownList = offered?.repository === repository.path ? offered.list : null;
+	return {
+		closingIds: state.operations.flatMap(operation => operation.kind === "close-terminal" ? [operation.session] : []),
+		starting: startingOperation !== undefined,
+		startingAgent: startingOperation?.kind === "open-terminal" ? startingOperation.agent : undefined,
+		offered,
+		chops: chopEntries(ownList),
+		// The empty pane offers a few, in the chops panel's order: favorites first. The "+" menu keeps them all.
+		pane: emptyPaneChops(ownList, listedChopArrangement(state, repository.path, ownList)),
+	};
+}
+
+/** The tooltip of "+": why nothing can start, what is starting, or where a new session starts. */
+export function newSessionTitle(unavailable: string | null, startingAgent: string | null | undefined, worktreePath: string): string {
+	if (unavailable !== null) return unavailable;
+	return startingAgent !== undefined ? describeStarting(startingAgent) : `New session in ${worktreePath}`;
+}
+
+/** A chip's classes: chosen, running or exited, unseen, and closing. */
+export function chipClassName({ selected, running, unseen, closing }: { selected: boolean; running: boolean; unseen: boolean; closing: boolean }): string {
+	return ["session-chip", selected ? "selected" : "", running ? "running" : "exited", unseen ? "unseen" : "", closing ? "closing" : ""].filter(Boolean).join(" ");
+}
+
+/** What a chip's description says, ending in "Closing" while it closes. */
+export function chipDescription(session: TerminalSession, unseen: boolean, seen: boolean, closing: boolean): string {
+	return closing ? `${describeSessionChip(session, unseen, seen)}. Closing` : describeSessionChip(session, unseen, seen);
+}
+
+/** A chip tab's tooltip, none while its menu is open: it would cover the menu. */
+export function chipTabTitle(description: string, menuOpen: boolean): string | undefined {
+	return menuOpen ? undefined : `${description}. Double-click or F2 renames, Delete closes, a right-click inserts a chop.`;
+}
+
+/** Where the keyboard is while the last session may have gone: the focused element, the page's body, and the panel. */
+export interface PanelKeyboard {
+	active: Element | null;
+	body: Element;
+	panel: Pick<Element, "contains"> | null;
+}
+
+/**
+ * Whether the keyboard goes to the button that starts a session: the last
+ * session of the worktree went, and the keyboard was in the panel or nowhere.
+ */
+export function refocusesNewSession(before: { worktree: string; had: boolean }, now: { worktree: string; sessionCount: number }, keyboard: PanelKeyboard): boolean {
+	// Only the sessions of this worktree going counts, not a switch to a worktree with none.
+	if (before.worktree !== now.worktree || !before.had || now.sessionCount > 0) return false;
+	const { active, body, panel } = keyboard;
+	return active === null || active === body || panel?.contains(active) === true;
+}

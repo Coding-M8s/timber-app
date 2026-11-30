@@ -118,128 +118,169 @@ function lasting(result: IssueSearchResult): boolean {
 
 const EMPTY: SuggestionsState = { issues: [], open: false, highlighted: -1, searching: false, hint: null };
 
+/** A search: which tracker, and the text. */
+interface Query { tracker: IssueTracker; text: string }
+
+/** What one set of suggestions holds while the dialog is open. */
+interface Suggesting {
+	search: SuggestionsOptions["search"];
+	repository: string;
+	schedule: Schedule;
+	debounceMs: number;
+	listeners: Set<() => void>;
+	/** Answers by tracker and text, for the dialog's life. Only lists are kept, so a passing failure is asked again. */
+	answers: Map<string, Extract<IssueSearchResult, { ok: true; outcome: "found" }>>;
+	/** A failure that will not change, by tracker, or under "*" for a Timber without the command. */
+	stopped: Map<string, string>;
+	state: SuggestionsState;
+	/** What the field asks for now, or null for nothing. */
+	wanted: Query | null;
+	cancelWait: (() => void) | null;
+	running: boolean;
+	/** The latest text waiting for the running search to end. */
+	queued: Query | null;
+}
+
+const keyOf = (query: Query) => `${query.tracker}\n${query.text}`;
+const isWanted = (s: Suggesting, query: Query) => s.wanted !== null && keyOf(s.wanted) === keyOf(query);
+
+/**
+ * Where an arrow key moves the highlight in a list of `count` issues, from
+ * `from` (-1 for none): Down from none goes to the first, Up to the last, and
+ * either wraps around at the ends.
+ */
+export function arrowTarget(count: number, from: number, step: 1 | -1): number {
+	if (from === -1) return step === 1 ? 0 : count - 1;
+	return (from + step + count) % count;
+}
+
+function update(s: Suggesting, change: Partial<SuggestionsState>): void {
+	s.state = { ...s.state, ...change };
+	for (const listener of [...s.listeners]) listener();
+}
+
+/** Show what is known for the wanted text: a kept list, a lasting failure, or wait for a search. */
+function show(s: Suggesting): boolean {
+	if (s.wanted === null) return true;
+	const reason = s.stopped.get("*") ?? s.stopped.get(s.wanted.tracker);
+	if (reason !== undefined) {
+		update(s, { ...EMPTY, hint: reason });
+		return true;
+	}
+	const kept = s.answers.get(keyOf(s.wanted));
+	if (kept) {
+		update(s, { issues: kept.issues, open: kept.issues.length > 0, highlighted: -1, searching: false, hint: null });
+		return true;
+	}
+	return false;
+}
+
+async function run(s: Suggesting, query: Query): Promise<void> {
+	s.running = true;
+	let result: IssueSearchResult;
+	try {
+		result = await s.search({ repository: s.repository, ...query });
+	} catch {
+		result = { ok: false, unsupported: false, message: "The search did not answer." };
+	}
+	s.running = false;
+	if (result.ok && result.outcome === "found") s.answers.set(keyOf(query), result);
+	else if (lasting(result)) s.stopped.set(!result.ok ? "*" : query.tracker, suggestionHint(query.tracker, result)!);
+	if (isWanted(s, query)) {
+		if (!show(s)) update(s, { ...EMPTY, hint: suggestionHint(query.tracker, result) });
+	}
+	const next = s.queued;
+	s.queued = null;
+	if (next !== null && isWanted(s, next) && !show(s)) void run(s, next);
+}
+
+function start(s: Suggesting, query: Query): void {
+	s.cancelWait = null;
+	if (!isWanted(s, query) || show(s)) return;
+	if (s.running) s.queued = query;
+	else void run(s, query);
+}
+
+function stopWaiting(s: Suggesting): void {
+	s.cancelWait?.();
+	s.cancelWait = null;
+}
+
+/** The Name or the tracker changed. */
+function typeName(s: Suggesting, name: string, tracker: IssueTracker | null): void {
+	stopWaiting(s);
+	const text = searchText(name);
+	if (tracker === null || text === null) {
+		s.wanted = null;
+		s.queued = null;
+		if (s.state !== EMPTY) update(s, EMPTY);
+		return;
+	}
+	const query = { tracker, text };
+	if (s.wanted !== null && keyOf(s.wanted) === keyOf(query)) return;
+	const sameTracker = s.wanted?.tracker === tracker;
+	s.wanted = query;
+	if (show(s)) return;
+	// The old list stays while the next is found, so the field does not jump, but nothing in it is highlighted.
+	// Another tracker's list is dropped: those issues are not what a pick would now mean.
+	update(s, { ...(sameTracker ? {} : { issues: [], open: false }), highlighted: -1, searching: true, hint: null });
+	s.cancelWait = s.schedule(() => start(s, query), s.debounceMs);
+}
+
+/** Closes the list, if it is open; true when it was. */
+function closeList(s: Suggesting): boolean {
+	if (!s.state.open) return false;
+	update(s, { open: false, highlighted: -1 });
+	return true;
+}
+
+/** An arrow key opens the list and moves the highlight; false while there is nothing to move through. */
+function moveHighlight(s: Suggesting, step: 1 | -1): boolean {
+	const { issues, open, highlighted, searching } = s.state;
+	if (issues.length === 0 || searching) return false;
+	update(s, { open: true, highlighted: arrowTarget(issues.length, open ? highlighted : -1, step) });
+	return true;
+}
+
+function pressKey(s: Suggesting, key: string): SuggestedIssue | boolean {
+	const { issues, open, highlighted } = s.state;
+	if (key === "Escape") return closeList(s);
+	if (key === "ArrowDown" || key === "ArrowUp") return moveHighlight(s, key === "ArrowDown" ? 1 : -1);
+	if (key === "Enter" && open && highlighted >= 0) return issues[highlighted] ?? false;
+	return false;
+}
+
 export function createIssueSuggestions(options: SuggestionsOptions): IssueSuggestions {
 	const { search, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
-	const listeners = new Set<() => void>();
-	/** Answers by tracker and text, for the dialog's life. Only lists are kept, so a passing failure is asked again. */
-	const answers = new Map<string, Extract<IssueSearchResult, { ok: true; outcome: "found" }>>();
-	/** A failure that will not change, by tracker, or under "*" for a Timber without the command. */
-	const stopped = new Map<string, string>();
-	let state: SuggestionsState = EMPTY;
-	/** What the field asks for now, or null for nothing. */
-	let wanted: { tracker: IssueTracker; text: string } | null = null;
-	let cancelWait: (() => void) | null = null;
-	let running = false;
-	/** The latest text waiting for the running search to end. */
-	let queued: { tracker: IssueTracker; text: string } | null = null;
-
-	const keyOf = (query: { tracker: IssueTracker; text: string }) => `${query.tracker}\n${query.text}`;
-	const isWanted = (query: { tracker: IssueTracker; text: string }) => wanted !== null && keyOf(wanted) === keyOf(query);
-
-	function update(change: Partial<SuggestionsState>): void {
-		state = { ...state, ...change };
-		for (const listener of [...listeners]) listener();
-	}
-
-	/** Show what is known for the wanted text: a kept list, a lasting failure, or wait for a search. */
-	function show(): boolean {
-		if (wanted === null) return true;
-		const reason = stopped.get("*") ?? stopped.get(wanted.tracker);
-		if (reason !== undefined) {
-			update({ ...EMPTY, hint: reason });
-			return true;
-		}
-		const kept = answers.get(keyOf(wanted));
-		if (kept) {
-			update({ issues: kept.issues, open: kept.issues.length > 0, highlighted: -1, searching: false, hint: null });
-			return true;
-		}
-		return false;
-	}
-
-	async function run(query: { tracker: IssueTracker; text: string }): Promise<void> {
-		running = true;
-		let result: IssueSearchResult;
-		try {
-			result = await search({ repository, ...query });
-		} catch {
-			result = { ok: false, unsupported: false, message: "The search did not answer." };
-		}
-		running = false;
-		if (result.ok && result.outcome === "found") answers.set(keyOf(query), result);
-		else if (lasting(result)) stopped.set(!result.ok ? "*" : query.tracker, suggestionHint(query.tracker, result)!);
-		if (isWanted(query)) {
-			if (!show()) update({ ...EMPTY, hint: suggestionHint(query.tracker, result) });
-		}
-		const next = queued;
-		queued = null;
-		if (next !== null && isWanted(next) && !show()) void run(next);
-	}
-
-	function start(query: { tracker: IssueTracker; text: string }): void {
-		cancelWait = null;
-		if (!isWanted(query) || show()) return;
-		if (running) queued = query;
-		else void run(query);
-	}
-
+	const s: Suggesting = {
+		search, repository, schedule, debounceMs,
+		listeners: new Set(), answers: new Map(), stopped: new Map(),
+		state: EMPTY, wanted: null, cancelWait: null, running: false, queued: null,
+	};
 	return {
-		getState: () => state,
+		getState: () => s.state,
 		subscribe(listener) {
-			listeners.add(listener);
-			return () => void listeners.delete(listener);
+			s.listeners.add(listener);
+			return () => void s.listeners.delete(listener);
 		},
 		type(name, tracker) {
-			cancelWait?.();
-			cancelWait = null;
-			const text = searchText(name);
-			if (tracker === null || text === null) {
-				wanted = null;
-				queued = null;
-				if (state !== EMPTY) update(EMPTY);
-				return;
-			}
-			const query = { tracker, text };
-			if (wanted !== null && keyOf(wanted) === keyOf(query)) return;
-			const sameTracker = wanted?.tracker === tracker;
-			wanted = query;
-			if (show()) return;
-			// The old list stays while the next is found, so the field does not jump, but nothing in it is highlighted.
-			// Another tracker's list is dropped: those issues are not what a pick would now mean.
-			update({ ...(sameTracker ? {} : { issues: [], open: false }), highlighted: -1, searching: true, hint: null });
-			cancelWait = schedule(() => start(query), debounceMs);
+			typeName(s, name, tracker);
 		},
 		key(key) {
-			const { issues, open, highlighted } = state;
-			if (key === "Escape") {
-				if (!open) return false;
-				update({ open: false, highlighted: -1 });
-				return true;
-			}
-			if (key === "ArrowDown" || key === "ArrowUp") {
-				if (issues.length === 0 || state.searching) return false;
-				const step = key === "ArrowDown" ? 1 : -1;
-				const from = open ? highlighted : -1;
-				const next = from === -1 ? (step === 1 ? 0 : issues.length - 1) : (from + step + issues.length) % issues.length;
-				update({ open: true, highlighted: next });
-				return true;
-			}
-			if (key === "Enter" && open && highlighted >= 0) return issues[highlighted] ?? false;
-			return false;
+			return pressKey(s, key);
 		},
 		blur() {
-			if (state.open) update({ open: false, highlighted: -1 });
+			closeList(s);
 		},
 		pick(issue) {
-			update({ ...EMPTY });
+			update(s, { ...EMPTY });
 			return pickedName(issue);
 		},
 		pause() {
-			cancelWait?.();
-			cancelWait = null;
-			queued = null;
-			wanted = null;
-			state = EMPTY;
+			stopWaiting(s);
+			s.queued = null;
+			s.wanted = null;
+			s.state = EMPTY;
 		},
 	};
 }

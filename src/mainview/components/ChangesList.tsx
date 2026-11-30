@@ -1,21 +1,20 @@
-import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
-	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_KEY, INDEX_KEY_NAME, INDEX_WRITE_FAILED, KIND_LABELS, MORE_FILES_NOTE, NO_REFRESH, REFRESHING_CHANGES, type RefreshSpan, baseUnavailable,
-	describeComparison, describeFileCounts, describeFilterResult, describeIndexCommand, describeLineCounts, describeNoChanges, fileAfterKey, fileIndexAction, filterFiles, groupFileChanges,
-	groupIndexAction, listedOrder, movedEntry, nextRefreshSpan, speakLineCounts, splitPath, totalLineCounts,
+	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_WRITE_FAILED, MORE_FILES_NOTE, NO_REFRESH, type RefreshSpan, describeIndexCommand, describeLineCounts, describeNoChanges, fileAfterKey,
+	groupFileChanges, groupIndexAction, listedOrder, movedEntry, nextRefreshSpan, speakLineCounts,
 } from "../changes-format";
 import { type IndexAction, indexCommand } from "../../shared/index-writes";
 import { discardCommand, fileDiscardable } from "../../shared/discard-files";
-import { DISCARD_ALL_LABEL, DISCARD_KEY, DISCARD_KEY_NAME, DISCARD_LABEL } from "../discard-format";
+import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
 import { CHANGES_CLOSE_LABEL, CHANGES_PANEL_TITLE, describeChangesPanelEmpty, takesChangesPanelKey } from "../changes-panel-format";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
-import { chosenComparison } from "../../shared/layout";
 import { BASE_ACTION_TITLE, describeBaseAction } from "../base-change-format";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import { useAppState, useStore } from "../store/react";
-import { type ChangesView, changesBusy, changesWanted, fileViewed, selectedWorktree, writesWait } from "../store/state";
+import { type AppState, type ChangesView, changesBusy, changesWanted, fileViewed, selectedWorktree, writesWait } from "../store/state";
+import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, changeRowKey, describeChangeRow, describeWorktreeChanges, filesIn } from "./changes-list-parts";
 import type { AppStore } from "../store/store";
 import { StatusGlyph } from "./StatusGlyph";
 import { CommitBox, CommitFromBase } from "./CommitBox";
@@ -82,47 +81,28 @@ function ViewedMark() {
 	);
 }
 
-/**
- * The list of changed files, grouped as `git status` groups them, through
- * the filter. Choosing one opens its diff in the diff tab, which marks it
- * here. One file is a tab stop; the arrows move the keyboard to the others
- * without opening them. A file marked Viewed is dimmed and checked.
- *
- * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
- * hover and keyboard focus, and Space on the file does the same; each group
- * has Stage all, Unstage all, or Mark all resolved, for the files it shows.
- * Each button's tooltip is the command it runs. Afterwards the keyboard
- * stays on the file, in its new group. Each file of Unstaged, Staged (once
- * there is a commit), and Untracked also has Discard, and Delete on the file
- * does the same; each of those groups has Discard all. They open a dialog
- * that asks first; afterwards the keyboard goes to the file that took the
- * discarded one's place.
- */
-function FileList({ view, dimmed }: { view: ChangesView & { files: readonly FileChange[] }; dimmed: string }) {
-	const store = useStore();
-	const state = useAppState();
-	const buttons = useRef(new Map<string, HTMLButtonElement>());
-	const order = listedOrder(view.files);
-	const [focused, setFocused] = useState<string | null>(null);
-	// The file the keyboard follows after a stage or unstage, by path, and where it was in the list.
-	const following = useRef<{ path: string; index: number; settled: number } | null>(null);
-	const focusedFile = focused === null ? undefined : order.find(file => fileKey(file) === focused);
-	// The file the keyboard was on, else the open one, else the first, takes the tab stop.
-	const tabStop = focusedFile ?? (view.selected === null ? undefined : order.find(file => sameFileChange(file, view.selected!))) ?? order[0] ?? null;
-	const writable = view.compared === "uncommitted";
+type ListedView = ChangesView & { files: readonly FileChange[] };
+type FileGroup = ReturnType<typeof groupFileChanges>[number];
 
-	useEffect(() => {
-		const follow = following.current;
-		// Only once the list was read again after the write ended, and the Discard dialog has closed.
-		if (follow === null || view.settledWrites === follow.settled || state.dialog !== null) return;
-		following.current = null;
-		// The file in its new group, else whatever took its place.
-		const next = movedEntry(view.files, follow.path) ?? order[Math.min(follow.index, order.length - 1)];
-		if (!next) return;
-		setFocused(fileKey(next));
-		buttons.current.get(fileKey(next))?.focus();
-	});
+/** What the list keeps from render to render, and what it worked out this render. */
+interface FileListState {
+	store: AppStore;
+	state: AppState;
+	view: ListedView;
+	buttons: RefObject<Map<string, HTMLButtonElement>>;
+	following: RefObject<{ path: string; index: number; settled: number } | null>;
+	order: readonly FileChange[];
+	tabStop: FileChange | null;
+	setFocused: (key: string | null) => void;
+	writable: boolean;
+}
 
+interface FileListParts extends FileListState {
+	actions: ReturnType<typeof fileListActions>;
+}
+
+/** Stage, unstage, and discard from the list, with the keyboard following the file; and the list's own keys. */
+function fileListActions({ store, state, view, buttons, following, order, tabStop, setFocused }: FileListState) {
 	const write = (action: IndexAction, files: readonly FileChange[], follow: FileChange) => {
 		if (writesWait(state, view)) return;
 		following.current = { path: follow.path, index: Math.max(0, order.findIndex(file => sameFileChange(file, follow))), settled: view.settledWrites };
@@ -152,131 +132,397 @@ function FileList({ view, dimmed }: { view: ChangesView & { files: readonly File
 		setFocused(fileKey(next));
 		buttons.current.get(fileKey(next))?.focus();
 	};
+	return { write, discard, discardTitle, onKey };
+}
 
+/** Delete asks to discard, as the row's Discard does; Space stages or unstages, where Enter opens the diff. */
+function onRowKey({ actions }: FileListParts, row: ChangeRow, file: FileChange, event: KeyboardEvent<HTMLButtonElement>) {
+	const action = changeRowKey(event, row);
+	if (action === null) return;
+	event.preventDefault();
+	if (event.repeat) return;
+	if (action === "discard") actions.discard([file], file);
+	else actions.write(row.own!.action, [file], file);
+}
+
+function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
+	const { store, buttons, setFocused } = parts;
+	const { key } = row;
 	return (
-		<div className={`change-groups${dimmed}`} onKeyDown={onKey}>
-			{groupFileChanges(view.files).map(group => {
-				const all = writable ? groupIndexAction(group.area) : null;
-				const discardable = writable ? group.files.filter(file => fileDiscardable(file, view.hasCommit)) : [];
-				return (
-					<section key={group.area} className="change-group" aria-label={AREA_TITLES[group.area]}>
-						<div className="change-group-head">
-							<h3 className="change-group-title">
-								{AREA_TITLES[group.area]}
-								<span className="change-group-count">{group.files.length}</span>
-							</h3>
-							{discardable.length > 0 && (
-								<button
-									type="button"
-									className="change-group-action discard"
-									title={discardTitle(discardable)}
-									aria-label={`${DISCARD_ALL_LABEL}: ${discardable.length} ${discardable.length === 1 ? "file" : "files"} in ${AREA_TITLES[group.area]}`}
-									aria-haspopup="dialog"
-									aria-disabled={writesWait(state, view) || undefined}
-									onClick={() => discard(discardable, discardable[0]!)}
-								>
-									{DISCARD_ALL_LABEL}
-								</button>
-							)}
-							{all !== null && (
-								<button
-									type="button"
-									className="change-group-action"
-									title={describeIndexCommand(indexCommand(all.action, group.files, view.hasCommit))}
-									aria-label={`${all.label}: ${group.files.length} ${group.files.length === 1 ? "file" : "files"} in ${AREA_TITLES[group.area]}`}
-									aria-disabled={writesWait(state, view) || undefined}
-									onClick={() => write(all.action, group.files, group.files[0]!)}
-								>
-									{all.label}
-								</button>
-							)}
-						</div>
-						<ul className="change-files">
-							{group.files.map(file => {
-								const key = fileKey(file);
-								const own = writable ? fileIndexAction(file) : null;
-								const discards = writable && fileDiscardable(file, view.hasCommit);
-								const isTabStop = tabStop !== null && sameFileChange(tabStop, file);
-								const selected = view.selected !== null && sameFileChange(view.selected, file);
-								const viewed = fileViewed(state, view.worktree, view.compared, file);
-								const { name, folder } = splitPath(file.path);
-								const counts = speakLineCounts(file);
-								return (
-									<li key={key} className={`change-row${own === null && !discards ? "" : " writable"}`}>
-										<button
-											type="button"
-											className={`change-file${selected ? " selected" : ""}${viewed ? " viewed" : ""}`}
-											aria-current={selected ? "true" : undefined}
-											aria-label={`${file.path}, ${KIND_LABELS[file.kind]}${file.previousPath === null ? "" : ` from ${file.previousPath}`}${AREA_TITLES[file.area] === KIND_LABELS[file.kind] ? "" : `, ${AREA_TITLES[file.area]}`}${counts === "" ? "" : `, ${counts}`}${viewed ? ", viewed" : ""}`}
-											aria-keyshortcuts={[own === null ? null : INDEX_KEY_NAME, discards ? DISCARD_KEY_NAME : null].filter(Boolean).join(" ") || undefined}
-											title={file.previousPath === null ? file.path : `${file.previousPath} → ${file.path}`}
-											tabIndex={isTabStop ? 0 : -1}
-											ref={element => {
-												if (element) buttons.current.set(key, element);
-												else buttons.current.delete(key);
-											}}
-											onFocus={() => setFocused(key)}
-											onClick={() => void store.selectChangedFile(file)}
-											onKeyDown={event => {
-												if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-												if (discards && event.key === DISCARD_KEY) {
-													// Delete asks to discard, as the row's Discard does.
-													event.preventDefault();
-													if (!event.repeat) discard([file], file);
-													return;
-												}
-												if (own === null || event.key !== INDEX_KEY) return;
-												// Space stages or unstages, where Enter opens the diff.
-												event.preventDefault();
-												if (!event.repeat) write(own.action, [file], file);
-											}}
-										>
-											<span className="change-file-name">{name}</span>
-											{folder !== "" && <span className="change-file-folder">{folder}</span>}
-											{viewed && <ViewedMark />}
-											<LineCounts file={file} />
-											<KindLetter file={file} />
-										</button>
-										{(own !== null || discards) && (
-											<span className="change-file-actions">
-												{own !== null && (
-													<button
-														type="button"
-														className="change-file-action"
-														title={describeIndexCommand(indexCommand(own.action, [file], view.hasCommit))}
-														aria-label={`${own.label} ${file.path}`}
-														aria-disabled={writesWait(state, view) || undefined}
-														tabIndex={isTabStop ? 0 : -1}
-														onFocus={() => setFocused(key)}
-														onClick={() => write(own.action, [file], file)}
-													>
-														{own.label}
-													</button>
-												)}
-												{discards && (
-													<button
-														type="button"
-														className="change-file-action discard"
-														title={discardTitle([file])}
-														aria-label={`${DISCARD_LABEL} ${file.path}`}
-														aria-haspopup="dialog"
-														aria-disabled={writesWait(state, view) || undefined}
-														tabIndex={isTabStop ? 0 : -1}
-														onFocus={() => setFocused(key)}
-														onClick={() => discard([file], file)}
-													>
-														{DISCARD_LABEL}
-													</button>
-												)}
-											</span>
-										)}
-									</li>
-								);
-							})}
-						</ul>
-					</section>
-				);
-			})}
+		<button
+			type="button"
+			className={row.fileClass}
+			aria-current={row.current}
+			aria-label={row.label}
+			aria-keyshortcuts={row.keyShortcuts}
+			title={row.title}
+			tabIndex={row.tabIndex}
+			ref={element => {
+				if (element) buttons.current.set(key, element);
+				else buttons.current.delete(key);
+			}}
+			onFocus={() => setFocused(key)}
+			onClick={() => void store.selectChangedFile(file)}
+			onKeyDown={event => onRowKey(parts, row, file, event)}
+		>
+			<span className="change-file-name">{row.name}</span>
+			{row.folder !== "" && <span className="change-file-folder">{row.folder}</span>}
+			{row.viewed && <ViewedMark />}
+			<LineCounts file={file} />
+			<KindLetter file={file} />
+		</button>
+	);
+}
+
+function stageButton({ state, view, setFocused, actions }: FileListParts, row: ChangeRow, file: FileChange) {
+	const { own } = row;
+	return own !== null && (
+		<button
+			type="button"
+			className="change-file-action"
+			title={describeIndexCommand(indexCommand(own.action, [file], view.hasCommit))}
+			aria-label={`${own.label} ${file.path}`}
+			aria-disabled={writesWait(state, view) || undefined}
+			tabIndex={row.tabIndex}
+			onFocus={() => setFocused(row.key)}
+			onClick={() => actions.write(own.action, [file], file)}
+		>
+			{own.label}
+		</button>
+	);
+}
+
+function discardButton({ state, view, setFocused, actions }: FileListParts, row: ChangeRow, file: FileChange) {
+	return row.discards && (
+		<button
+			type="button"
+			className="change-file-action discard"
+			title={actions.discardTitle([file])}
+			aria-label={`${DISCARD_LABEL} ${file.path}`}
+			aria-haspopup="dialog"
+			aria-disabled={writesWait(state, view) || undefined}
+			tabIndex={row.tabIndex}
+			onFocus={() => setFocused(row.key)}
+			onClick={() => actions.discard([file], file)}
+		>
+			{DISCARD_LABEL}
+		</button>
+	);
+}
+
+function fileRow(parts: FileListParts, file: FileChange) {
+	const { state, view, writable, tabStop } = parts;
+	const viewed = fileViewed(state, view.worktree, view.compared, file);
+	const row = describeChangeRow(file, { writable, hasCommit: view.hasCommit, tabStop, selected: view.selected, viewed });
+	return (
+		<li key={row.key} className={row.rowClass}>
+			{fileButton(parts, row, file)}
+			{(row.own !== null || row.discards) && (
+				<span className="change-file-actions">
+					{stageButton(parts, row, file)}
+					{discardButton(parts, row, file)}
+				</span>
+			)}
+		</li>
+	);
+}
+
+function discardAllButton({ state, view, actions }: FileListParts, group: FileGroup, discardable: readonly FileChange[]) {
+	return discardable.length > 0 && (
+		<button
+			type="button"
+			className="change-group-action discard"
+			title={actions.discardTitle(discardable)}
+			aria-label={`${DISCARD_ALL_LABEL}: ${filesIn(discardable.length, group.area)}`}
+			aria-haspopup="dialog"
+			aria-disabled={writesWait(state, view) || undefined}
+			onClick={() => actions.discard(discardable, discardable[0]!)}
+		>
+			{DISCARD_ALL_LABEL}
+		</button>
+	);
+}
+
+function groupIndexButton({ state, view, actions }: FileListParts, group: FileGroup, all: ReturnType<typeof groupIndexAction>) {
+	return all !== null && (
+		<button
+			type="button"
+			className="change-group-action"
+			title={describeIndexCommand(indexCommand(all.action, group.files, view.hasCommit))}
+			aria-label={`${all.label}: ${filesIn(group.files.length, group.area)}`}
+			aria-disabled={writesWait(state, view) || undefined}
+			onClick={() => actions.write(all.action, group.files, group.files[0]!)}
+		>
+			{all.label}
+		</button>
+	);
+}
+
+function changeGroup(parts: FileListParts, group: FileGroup) {
+	const { view, writable } = parts;
+	const all = writable ? groupIndexAction(group.area) : null;
+	const discardable = writable ? group.files.filter(file => fileDiscardable(file, view.hasCommit)) : [];
+	return (
+		<section key={group.area} className="change-group" aria-label={AREA_TITLES[group.area]}>
+			<div className="change-group-head">
+				<h3 className="change-group-title">
+					{AREA_TITLES[group.area]}
+					<span className="change-group-count">{group.files.length}</span>
+				</h3>
+				{discardAllButton(parts, group, discardable)}
+				{groupIndexButton(parts, group, all)}
+			</div>
+			<ul className="change-files">
+				{group.files.map(file => fileRow(parts, file))}
+			</ul>
+		</section>
+	);
+}
+
+/**
+ * The list of changed files, grouped as `git status` groups them, through
+ * the filter. Choosing one opens its diff in the diff tab, which marks it
+ * here. One file is a tab stop; the arrows move the keyboard to the others
+ * without opening them. A file marked Viewed is dimmed and checked.
+ *
+ * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
+ * hover and keyboard focus, and Space on the file does the same; each group
+ * has Stage all, Unstage all, or Mark all resolved, for the files it shows.
+ * Each button's tooltip is the command it runs. Afterwards the keyboard
+ * stays on the file, in its new group. Each file of Unstaged, Staged (once
+ * there is a commit), and Untracked also has Discard, and Delete on the file
+ * does the same; each of those groups has Discard all. They open a dialog
+ * that asks first; afterwards the keyboard goes to the file that took the
+ * discarded one's place.
+ */
+function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
+	const store = useStore();
+	const state = useAppState();
+	const buttons = useRef(new Map<string, HTMLButtonElement>());
+	const order = listedOrder(view.files);
+	const [focused, setFocused] = useState<string | null>(null);
+	// The file the keyboard follows after a stage or unstage, by path, and where it was in the list.
+	const following = useRef<{ path: string; index: number; settled: number } | null>(null);
+	const focusedFile = focused === null ? undefined : order.find(file => fileKey(file) === focused);
+	// The file the keyboard was on, else the open one, else the first, takes the tab stop.
+	const tabStop = focusedFile ?? (view.selected === null ? undefined : order.find(file => sameFileChange(file, view.selected!))) ?? order[0] ?? null;
+	const writable = view.compared === "uncommitted";
+
+	useEffect(() => {
+		const follow = following.current;
+		// Only once the list was read again after the write ended, and the Discard dialog has closed.
+		if (follow === null || view.settledWrites === follow.settled || state.dialog !== null) return;
+		following.current = null;
+		// The file in its new group, else whatever took its place.
+		const next = movedEntry(view.files, follow.path) ?? order[Math.min(follow.index, order.length - 1)];
+		if (!next) return;
+		setFocused(fileKey(next));
+		buttons.current.get(fileKey(next))?.focus();
+	});
+
+	const listState: FileListState = { store, state, view, buttons, following, order, tabStop, setFocused, writable };
+	const parts: FileListParts = { ...listState, actions: fileListActions(listState) };
+	return (
+		<div className={`change-groups${dimmed}`} onKeyDown={parts.actions.onKey}>
+			{groupFileChanges(view.files).map(group => changeGroup(parts, group))}
+		</div>
+	);
+}
+
+/** What the pieces of a worktree's Changes view share. */
+interface ChangesParts {
+	store: AppStore;
+	repository: Repository;
+	worktree: Worktree;
+	ids: { baseNote: string; filterId: string };
+	list: RefObject<HTMLDivElement | null>;
+	refreshing: boolean;
+	overList: boolean;
+	commit: ReturnType<typeof useCommitFocus>;
+	look: WorktreeChangesLook;
+}
+
+/** Base's Commit… asks for the message box, which takes the keyboard once Uncommitted shows. */
+function useCommitFocus() {
+	const [wanted, setWanted] = useState(false);
+	const focused = useCallback(() => setWanted(false), []);
+	return { wanted, setWanted, focused };
+}
+
+function useChangesIds() {
+	return { baseNote: useId(), filterId: useId() };
+}
+
+function missingFolder() {
+	return (
+		<div className="empty">
+			<p className="empty-title">No changes to show</p>
+			<p className="empty-text">{FOLDER_MISSING_CHANGES}</p>
+		</div>
+	);
+}
+
+function compareSwitch({ store, ids, look }: ChangesParts) {
+	const { compared, unavailable } = look;
+	return (
+		<div className="changes-compare">
+			<span className="changes-compare-label" aria-hidden="true">Compare with</span>
+			<ModeSwitch
+				label="Compare with"
+				labels={COMPARISONS.map(choice => COMPARISON_LABELS[choice])}
+				selected={COMPARISONS.indexOf(compared)}
+				disabled={false}
+				unavailable={COMPARISONS.map(choice => choice === "base" && unavailable !== null)}
+				{...(unavailable === null ? {} : { describedBy: ids.baseNote })}
+				onSelect={index => void store.compareChanges(COMPARISONS[index]!)}
+			/>
+		</div>
+	);
+}
+
+function comparedLine({ store, repository, worktree, look }: ChangesParts) {
+	return (
+		<div className="changes-compare">
+			{look.comparedShows && <span className="changes-compared" title={look.shown.title}>{look.shown.text}</span>}
+			<button
+				type="button"
+				className="text-button changes-base-action"
+				title={BASE_ACTION_TITLE}
+				aria-haspopup="dialog"
+				onClick={() => store.openDialog({ kind: "set-base", repository: repository.path, worktree: worktree.id })}
+			>
+				{describeBaseAction(worktree.base)}
+			</button>
+		</div>
+	);
+}
+
+function commitArea({ store, repository, worktree, commit, look }: ChangesParts) {
+	const { view, files } = look;
+	return look.commitShows && (view!.compared === "uncommitted"
+		? <CommitBox repository={repository} worktree={worktree} view={{ ...view!, files: files! }} focusWanted={commit.wanted} onFocused={commit.focused} />
+		: (
+			<CommitFromBase
+				onChoose={() => {
+					commit.setWanted(true);
+					void store.compareChanges("uncommitted");
+				}}
+			/>
+		));
+}
+
+function filterBox({ store, worktree, ids, list, look }: ChangesParts) {
+	const { files, filter } = look;
+	return files !== null && files.length > 0 && (
+		<div className="changes-filter">
+			<label htmlFor={ids.filterId} className="visually-hidden">Filter changed files</label>
+			<svg className="changes-filter-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+				<circle cx="11" cy="11" r="7" />
+				<path d="m20 20-3.5-3.5" />
+			</svg>
+			<input
+				id={ids.filterId}
+				type="text"
+				className="changes-filter-input"
+				placeholder="Filter files"
+				value={filter}
+				spellCheck={false}
+				autoComplete="off"
+				onChange={event => store.setChangesFilter(worktree.id, event.target.value)}
+				onKeyDown={event => {
+					if (event.key === "Escape" && filter !== "") {
+						event.preventDefault();
+						event.stopPropagation();
+						store.setChangesFilter(worktree.id, "");
+					} else if (event.key === "ArrowDown") {
+						// Down goes into the list, to the file that takes its tab stop.
+						const target = list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]');
+						if (target) {
+							event.preventDefault();
+							target.focus();
+						}
+					}
+				}}
+			/>
+			{/* Always there, so a screen reader hears how many files match as the filter changes. */}
+			<span className="visually-hidden" role="status">{look.filterResult}</span>
+		</div>
+	);
+}
+
+function changesBar({ store, repository, refreshing, look }: ChangesParts) {
+	const { totals } = look;
+	return (
+		<div className="changes-bar">
+			<span className="changes-state">
+				{refreshing && <span className="changes-spinner"><StatusGlyph status={{ kind: "working", progress: null }} /></span>}
+				<span className="changes-count" role="status">
+					{look.countText}
+					{totals !== null && <span className="visually-hidden">, {speakLineCounts(totals)}</span>}
+				</span>
+				{totals !== null && <LineCounts file={totals} />}
+			</span>
+			{/* Always there, so it speaks once when a refresh starts; "Reading changes" already speaks for an empty list. */}
+			<span className="visually-hidden" role="status">{look.refreshNote}</span>
+			<button
+				type="button"
+				className="text-button"
+				disabled={refreshing}
+				title="Read this repository's worktrees and their changes again"
+				onClick={() => void store.reloadRepository(repository.path)}
+			>
+				Refresh
+			</button>
+		</div>
+	);
+}
+
+function readProblem({ look }: ChangesParts) {
+	const problem = look.view?.problem;
+	return problem != null && (
+		<div className="sidebar-error" role="alert">
+			<p className="sidebar-error-title">Could not read the changes</p>
+			<p className="sidebar-error-text">{problem}</p>
+		</div>
+	);
+}
+
+function writeProblem({ look }: ChangesParts) {
+	const problem = look.view?.writeProblem;
+	return problem != null && (
+		<div className="sidebar-error" role="alert">
+			<p className="sidebar-error-title">{INDEX_WRITE_FAILED[problem.action]}</p>
+			{problem.command !== null && <p className="sidebar-error-text"><code>{problem.command}</code></p>}
+			<p className="sidebar-error-text">{problem.message}</p>
+		</div>
+	);
+}
+
+const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook) => ReactNode> = {
+	clean: look => (
+		<div className={`changes-clean${look.dimmed}`}>
+			<p className="empty-title">No changes</p>
+			<p className="empty-text">{describeNoChanges(look.compared, look.base)}</p>
+		</div>
+	),
+	"no-match": look => <p className="empty-text changes-no-match">{look.filterResult}</p>,
+	files: look => <FileList view={{ ...look.view!, files: look.shownFiles! }} dimmed={look.dimmed} />,
+};
+
+function changesFiles(parts: ChangesParts) {
+	const { ids, list, look } = parts;
+	return (
+		<div className="changes-files" ref={list}>
+			{compareSwitch(parts)}
+			{comparedLine(parts)}
+			{look.unavailable !== null && <p className="changes-base-note" id={ids.baseNote}>{look.unavailable}</p>}
+			{commitArea(parts)}
+			{filterBox(parts)}
+			{changesBar(parts)}
+			{readProblem(parts)}
+			{writeProblem(parts)}
+			{look.listing !== null && LISTINGS[look.listing](look)}
+			{look.more && <p className="changes-more">{MORE_FILES_NOTE}</p>}
 		</div>
 	);
 }
@@ -285,158 +531,21 @@ function FileList({ view, dimmed }: { view: ChangesView & { files: readonly File
 function WorktreeChanges({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
 	const store = useStore();
 	const state = useAppState();
-	const baseNote = useId();
-	const filterId = useId();
+	const ids = useChangesIds();
 	const busy = changesBusy(state, repository.path, worktree.id);
 	const refreshing = useHeld(busy, REFRESH_HOLD_MS);
 	const listed = state.changes?.worktree === worktree.id && state.changes.files !== null;
 	const overList = useRefreshSpan(worktree.id, refreshing, listed).overList;
 	const list = useRef<HTMLDivElement>(null);
-	// Base's Commit… asks for the message box, which takes the keyboard once Uncommitted shows.
-	const [commitFocus, setCommitFocus] = useState(false);
-	const commitFocused = useCallback(() => setCommitFocus(false), []);
+	const commit = useCommitFocus();
 
-	if (!worktree.pathExists) {
-		return (
-			<div className="empty">
-				<p className="empty-title">No changes to show</p>
-				<p className="empty-text">{FOLDER_MISSING_CHANGES}</p>
-			</div>
-		);
-	}
+	if (!worktree.pathExists) return missingFolder();
 
-	const view = state.changes?.worktree === worktree.id ? state.changes : null;
-	const compared = view?.compared ?? chosenComparison(state.layout, worktree.id);
-	const base = view?.base ?? null;
-	const unavailable = baseUnavailable(base);
-	const shown = describeComparison(compared, base);
-	const files = view?.files ?? null;
-	// The list on screen stays while it is read again, dimmed, so nothing jumps.
-	const dimmed = overList ? " refreshing" : "";
-	const filter = state.changeFilters[worktree.id] ?? "";
-	const shownFiles = files === null ? null : filterFiles(files, filter);
-	const totals = files === null ? null : totalLineCounts(files);
-	const filterResult = files === null ? "" : describeFilterResult(shownFiles!.length, files.length, filter);
-
+	const look = describeWorktreeChanges(state, worktree, overList);
+	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look };
 	return (
 		<div className="changes">
-			<div className="changes-files" ref={list}>
-				<div className="changes-compare">
-					<span className="changes-compare-label" aria-hidden="true">Compare with</span>
-					<ModeSwitch
-						label="Compare with"
-						labels={COMPARISONS.map(choice => COMPARISON_LABELS[choice])}
-						selected={COMPARISONS.indexOf(compared)}
-						disabled={false}
-						unavailable={COMPARISONS.map(choice => choice === "base" && unavailable !== null)}
-						{...(unavailable === null ? {} : { describedBy: baseNote })}
-						onSelect={index => void store.compareChanges(COMPARISONS[index]!)}
-					/>
-				</div>
-				<div className="changes-compare">
-					{view?.compared != null && <span className="changes-compared" title={shown.title}>{shown.text}</span>}
-					<button
-						type="button"
-						className="text-button changes-base-action"
-						title={BASE_ACTION_TITLE}
-						aria-haspopup="dialog"
-						onClick={() => store.openDialog({ kind: "set-base", repository: repository.path, worktree: worktree.id })}
-					>
-						{describeBaseAction(worktree.base)}
-					</button>
-				</div>
-				{unavailable !== null && <p className="changes-base-note" id={baseNote}>{unavailable}</p>}
-				{view?.compared != null && files !== null && (view.compared === "uncommitted"
-					? <CommitBox repository={repository} worktree={worktree} view={{ ...view, files }} focusWanted={commitFocus} onFocused={commitFocused} />
-					: (
-						<CommitFromBase
-							onChoose={() => {
-								setCommitFocus(true);
-								void store.compareChanges("uncommitted");
-							}}
-						/>
-					))}
-				{files !== null && files.length > 0 && (
-					<div className="changes-filter">
-						<label htmlFor={filterId} className="visually-hidden">Filter changed files</label>
-						<svg className="changes-filter-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-							<circle cx="11" cy="11" r="7" />
-							<path d="m20 20-3.5-3.5" />
-						</svg>
-						<input
-							id={filterId}
-							type="text"
-							className="changes-filter-input"
-							placeholder="Filter files"
-							value={filter}
-							spellCheck={false}
-							autoComplete="off"
-							onChange={event => store.setChangesFilter(worktree.id, event.target.value)}
-							onKeyDown={event => {
-								if (event.key === "Escape" && filter !== "") {
-									event.preventDefault();
-									event.stopPropagation();
-									store.setChangesFilter(worktree.id, "");
-								} else if (event.key === "ArrowDown") {
-									// Down goes into the list, to the file that takes its tab stop.
-									const target = list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]');
-									if (target) {
-										event.preventDefault();
-										target.focus();
-									}
-								}
-							}}
-						/>
-						{/* Always there, so a screen reader hears how many files match as the filter changes. */}
-						<span className="visually-hidden" role="status">{filterResult}</span>
-					</div>
-				)}
-				<div className="changes-bar">
-					<span className="changes-state">
-						{refreshing && <span className="changes-spinner"><StatusGlyph status={{ kind: "working", progress: null }} /></span>}
-						<span className="changes-count" role="status">
-							{files === null ? "Reading changes" : describeFileCounts(files, view?.more ?? false)}
-							{totals !== null && files!.length > 0 && <span className="visually-hidden">, {speakLineCounts(totals)}</span>}
-						</span>
-						{totals !== null && files!.length > 0 && <LineCounts file={totals} />}
-					</span>
-					{/* Always there, so it speaks once when a refresh starts; "Reading changes" already speaks for an empty list. */}
-					<span className="visually-hidden" role="status">{overList ? REFRESHING_CHANGES : ""}</span>
-					<button
-						type="button"
-						className="text-button"
-						disabled={refreshing}
-						title="Read this repository's worktrees and their changes again"
-						onClick={() => void store.reloadRepository(repository.path)}
-					>
-						Refresh
-					</button>
-				</div>
-				{view?.problem != null && (
-					<div className="sidebar-error" role="alert">
-						<p className="sidebar-error-title">Could not read the changes</p>
-						<p className="sidebar-error-text">{view.problem}</p>
-					</div>
-				)}
-				{view?.writeProblem != null && (
-					<div className="sidebar-error" role="alert">
-						<p className="sidebar-error-title">{INDEX_WRITE_FAILED[view.writeProblem.action]}</p>
-						{view.writeProblem.command !== null && <p className="sidebar-error-text"><code>{view.writeProblem.command}</code></p>}
-						<p className="sidebar-error-text">{view.writeProblem.message}</p>
-					</div>
-				)}
-				{view !== null && files !== null && (files.length === 0
-					? (
-						<div className={`changes-clean${dimmed}`}>
-							<p className="empty-title">No changes</p>
-							<p className="empty-text">{describeNoChanges(compared, base)}</p>
-						</div>
-					)
-					: shownFiles!.length === 0
-						? <p className="empty-text changes-no-match">{filterResult}</p>
-						: <FileList view={{ ...view, files: shownFiles! }} dimmed={dimmed} />)}
-				{view?.more === true && <p className="changes-more">{MORE_FILES_NOTE}</p>}
-			</div>
+			{changesFiles(parts)}
 			<ReviewSection
 				key={worktree.id}
 				worktree={worktree.id}

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { groupLabel } from "../../shared/repository-groups";
-import { BUNDLED_ICONS, type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIcon, describeRemoteIconAction, groupIcon, repositoryIcon } from "../../shared/sidebar-icons";
+import { BUNDLED_ICONS, type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIcon, type SidebarIconResult, describeRemoteIconAction, groupIcon, repositoryIcon } from "../../shared/sidebar-icons";
 import { ICON_FILE_HINT, ICON_FILE_LABEL, ICON_REMOTE_HINT, ICON_SETTINGS_NOTE, NO_REMOTE_ICON, REMOVE_ICON_LABEL, describeCurrentIcon, describeIconDialogTitle } from "../sidebar-icon-format";
 import { useAppState, useStore } from "../store/react";
 import { BundledGlyph, GLYPH_NAMES, SidebarIconView } from "./SidebarIcon";
@@ -21,12 +21,78 @@ export interface SidebarIconDialogViewProps {
 	onClose: () => void;
 }
 
+/** The ids that tie the dialog's buttons to their hints. */
+interface IconDialogIds {
+	hintId: string;
+	remoteHintId: string;
+}
+
+/** The bundled icons, the one in use pressed. */
+function bundledGrid({ icon, busy, onChoose }: SidebarIconDialogViewProps) {
+	const waiting = busy !== null;
+	return (
+		<div className="sidebar-icon-grid" role="group" aria-label="Bundled icons">
+			{BUNDLED_ICONS.map(glyph => (
+				<button
+					key={glyph}
+					type="button"
+					className="icon-button sidebar-icon-choice"
+					aria-label={GLYPH_NAMES[glyph]}
+					title={GLYPH_NAMES[glyph]}
+					aria-pressed={icon?.kind === "bundled" && icon.name === glyph}
+					disabled={waiting}
+					onClick={() => onChoose({ kind: "bundled", name: glyph })}
+				>
+					<BundledGlyph name={glyph} size={18} />
+				</button>
+			))}
+		</div>
+	);
+}
+
+/** The label of the remote icon's button: what it is fetching while it waits. */
+function remoteLabel(remote: RemoteIconSource, icon: SidebarIcon | null, busy: Busy): string {
+	if (busy !== "remote") return describeRemoteIconAction(remote, icon);
+	return `Fetching from ${remote.host === "github" ? "GitHub" : "Bitbucket"}`;
+}
+
+/** An image file, and a repository's remote icon when it has one. */
+function sourceActions({ kind, icon, remote, busy, onChoose }: SidebarIconDialogViewProps, { hintId, remoteHintId }: IconDialogIds) {
+	const waiting = busy !== null;
+	return (
+		<div className="sidebar-icon-actions">
+			<button type="button" className="button" aria-describedby={hintId} disabled={waiting} onClick={() => onChoose({ kind: "file" })}>
+				{busy === "file" ? "Waiting for the file" : ICON_FILE_LABEL}
+			</button>
+			{kind === "repository" && remote && (
+				<button type="button" className="button" aria-describedby={remoteHintId} disabled={waiting} onClick={() => onChoose({ kind: "remote" })}>
+					{remoteLabel(remote, icon, busy)}
+				</button>
+			)}
+		</div>
+	);
+}
+
+/** The hints under the buttons, and why the last choice was not saved. */
+function sourceNotes({ kind, remote, problem }: SidebarIconDialogViewProps, { hintId, remoteHintId }: IconDialogIds) {
+	return (
+		<>
+			<p id={hintId} className="dialog-note">{ICON_FILE_HINT}</p>
+			{kind === "repository" && remote && <p id={remoteHintId} className="dialog-note">{ICON_REMOTE_HINT}</p>}
+			{kind === "repository" && remote === null && <p className="dialog-note">{NO_REMOTE_ICON}</p>}
+			{problem && <p className="dialog-note sidebar-icon-problem" role="alert">{problem}</p>}
+		</>
+	);
+}
+
 /** What the icon dialog shows for a given state. It holds no state of its own (see `SidebarIconDialog` below). */
-export function SidebarIconDialogView({ kind, name, icon, remote, busy, problem, onChoose, onClose }: SidebarIconDialogViewProps) {
+export function SidebarIconDialogView(props: SidebarIconDialogViewProps) {
+	const { kind, name, icon, busy, onChoose, onClose } = props;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const hintId = useId();
 	const remoteHintId = useId();
+	const ids: IconDialogIds = { hintId, remoteHintId };
 
 	useEffect(() => {
 		const element = dialog.current;
@@ -53,36 +119,9 @@ export function SidebarIconDialogView({ kind, name, icon, remote, busy, problem,
 					<SidebarIconView icon={icon} className="sidebar-icon-preview" size={24} />
 					<span>{describeCurrentIcon(icon, glyph => GLYPH_NAMES[glyph.name])}</span>
 				</p>
-				<div className="sidebar-icon-grid" role="group" aria-label="Bundled icons">
-					{BUNDLED_ICONS.map(glyph => (
-						<button
-							key={glyph}
-							type="button"
-							className="icon-button sidebar-icon-choice"
-							aria-label={GLYPH_NAMES[glyph]}
-							title={GLYPH_NAMES[glyph]}
-							aria-pressed={icon?.kind === "bundled" && icon.name === glyph}
-							disabled={waiting}
-							onClick={() => onChoose({ kind: "bundled", name: glyph })}
-						>
-							<BundledGlyph name={glyph} size={18} />
-						</button>
-					))}
-				</div>
-				<div className="sidebar-icon-actions">
-					<button type="button" className="button" aria-describedby={hintId} disabled={waiting} onClick={() => onChoose({ kind: "file" })}>
-						{busy === "file" ? "Waiting for the file" : ICON_FILE_LABEL}
-					</button>
-					{kind === "repository" && remote && (
-						<button type="button" className="button" aria-describedby={remoteHintId} disabled={waiting} onClick={() => onChoose({ kind: "remote" })}>
-							{busy === "remote" ? `Fetching from ${remote.host === "github" ? "GitHub" : "Bitbucket"}` : describeRemoteIconAction(remote, icon)}
-						</button>
-					)}
-				</div>
-				<p id={hintId} className="dialog-note">{ICON_FILE_HINT}</p>
-				{kind === "repository" && remote && <p id={remoteHintId} className="dialog-note">{ICON_REMOTE_HINT}</p>}
-				{kind === "repository" && remote === null && <p className="dialog-note">{NO_REMOTE_ICON}</p>}
-				{problem && <p className="dialog-note sidebar-icon-problem" role="alert">{problem}</p>}
+				{bundledGrid(props)}
+				{sourceActions(props, ids)}
+				{sourceNotes(props, ids)}
 				<p className="dialog-note">{ICON_SETTINGS_NOTE}</p>
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
@@ -93,6 +132,17 @@ export function SidebarIconDialogView({ kind, name, icon, remote, busy, problem,
 			</div>
 		</dialog>
 	);
+}
+
+/**
+ * What the dialog does once a choice came back: says why it was not saved,
+ * closes because its repository or group is gone, or, when it was saved or
+ * the file picker was closed, null, as it stays.
+ */
+export function afterIconChoice(result: SidebarIconResult): { problem: string } | "close" | null {
+	if (result.outcome === "refused" || result.outcome === "failed") return { problem: result.message };
+	if (result.outcome === "overridden") return { problem: "The repositories come from TIMBER_APP_REPOS, so no icon is saved." };
+	return result.outcome === "unknown" ? "close" : null;
 }
 
 /**
@@ -138,9 +188,9 @@ export function SidebarIconDialog({ target }: { target: IconTarget }) {
 		setProblem(null);
 		void store.setSidebarIcon(target, choice).then(result => {
 			setBusy(null);
-			if (result.outcome === "refused" || result.outcome === "failed") setProblem(result.message);
-			else if (result.outcome === "overridden") setProblem("The repositories come from TIMBER_APP_REPOS, so no icon is saved.");
-			else if (result.outcome === "unknown") store.closeDialog();
+			const next = afterIconChoice(result);
+			if (next === "close") store.closeDialog();
+			else if (next !== null) setProblem(next.problem);
 		});
 	};
 

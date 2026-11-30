@@ -51,35 +51,54 @@ export interface ChopFormViewProps {
 	onDelete?: (() => void) | undefined;
 }
 
-/** The form that makes a chop, or changes one of the person's own. */
-export function ChopFormView({
-	idBase, mode, form, scopeOptions, agents, problem, tried, notes, failure, blocked, saving, soundProblem, customSoundPath, nameRef, onChange, onChooseSoundFile, onPlaySound, onSave, onCancel, onDelete,
-}: ChopFormViewProps) {
-	const id = (part: string) => `${idBase}-${part}`;
-	const blank = form.name.trim() === "" && form.text.trim() === "";
-	const submit = (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		if (!saving && blocked === null) onSave();
-	};
-	const title = mode === "new" ? `New ${form.kind === "command" ? "command" : "prompt"}` : `Edit ${form.name.trim() === "" ? "chop" : form.name.trim()}`;
-	const unavailable = saving || blocked !== null;
+/** The chop's name as the form shows it: "chop" until one is typed. */
+export function chopFormName(form: Pick<ChopForm, "name">): string {
+	const name = form.name.trim();
+	return name === "" ? "chop" : name;
+}
+
+/** The form's heading: what is made, or which chop is changed. */
+export function chopFormTitle(mode: ChopFormViewProps["mode"], form: Pick<ChopForm, "kind" | "name">): string {
+	if (mode === "new") return `New ${form.kind === "command" ? "command" : "prompt"}`;
+	return `Edit ${chopFormName(form)}`;
+}
+
+/** The value of a select whose empty value means none. */
+const noneIfEmpty = (value: string): string | null => value === "" ? null : value;
+
+/** The form's field ids, each from its part. */
+type FieldId = (part: string) => string;
+
+/** A chop's Kind field, as the form and Settings, Chops both draw it. `className` is the field's. */
+export function chopKindField(className: string, id: FieldId, kind: ChopKind, onKind: (kind: ChopKind) => void) {
 	return (
-		<form className="chop-editor" aria-labelledby={id("title")} onSubmit={submit} onKeyDown={cancelOnEscape(onCancel)} noValidate>
-			<h3 id={id("title")} className="chop-editor-title">{title}</h3>
-			<div className="chop-editor-pair">
-				<div className="field">
-					<label className="field-label" htmlFor={id("kind")}>Kind</label>
-					<select id={id("kind")} className="field-input" value={form.kind} onChange={event => onChange({ kind: event.target.value as ChopKind })}>
-						{CHOP_KINDS.map(kind => <option key={kind} value={kind}>{chopKindWord(kind)}</option>)}
-					</select>
-				</div>
-				<div className="field">
-					<label className="field-label" htmlFor={id("scope")}>For</label>
-					<select id={id("scope")} className="field-input" value={form.repository ?? ""} onChange={event => onChange({ repository: event.target.value === "" ? null : event.target.value })}>
-						{scopeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-					</select>
-				</div>
+		<div className={className}>
+			<label className="field-label" htmlFor={id("kind")}>Kind</label>
+			<select id={id("kind")} className="field-input" value={kind} onChange={event => onKind(event.target.value as ChopKind)}>
+				{CHOP_KINDS.map(choice => <option key={choice} value={choice}>{chopKindWord(choice)}</option>)}
+			</select>
+		</div>
+	);
+}
+
+function kindAndScope({ form, scopeOptions, onChange }: ChopFormViewProps, id: FieldId) {
+	return (
+		<div className="chop-editor-pair">
+			{chopKindField("field", id, form.kind, kind => onChange({ kind }))}
+			<div className="field">
+				<label className="field-label" htmlFor={id("scope")}>For</label>
+				<select id={id("scope")} className="field-input" value={form.repository ?? ""} onChange={event => onChange({ repository: noneIfEmpty(event.target.value) })}>
+					{scopeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+				</select>
 			</div>
+		</div>
+	);
+}
+
+function nameAndText({ form, problem, tried, nameRef, onChange }: ChopFormViewProps, id: FieldId) {
+	const invalid = tried && problem !== null;
+	return (
+		<>
 			<div className="field">
 				<label className="field-label" htmlFor={id("name")}>Name</label>
 				<input
@@ -90,7 +109,7 @@ export function ChopFormView({
 					autoComplete="off"
 					maxLength={SESSION_NAME_LIMIT}
 					value={form.name}
-					aria-invalid={tried && problem !== null}
+					aria-invalid={invalid}
 					onChange={event => onChange({ name: event.target.value })}
 				/>
 			</div>
@@ -103,14 +122,21 @@ export function ChopFormView({
 					spellCheck={form.kind === "prompt"}
 					maxLength={CHOP_TEXT_LIMIT}
 					value={form.text}
-					aria-invalid={tried && problem !== null}
+					aria-invalid={invalid}
 					onChange={event => onChange({ text: event.target.value })}
 				/>
 			</div>
+		</>
+	);
+}
+
+function agentAndDescription({ form, agents, onChange }: ChopFormViewProps, id: FieldId) {
+	return (
+		<>
 			{form.kind === "prompt" && (
 				<div className="field">
 					<label className="field-label" htmlFor={id("agent")}>Agent</label>
-					<select id={id("agent")} className="field-input" value={form.agent ?? ""} onChange={event => onChange({ agent: event.target.value === "" ? null : event.target.value })}>
+					<select id={id("agent")} className="field-input" value={form.agent ?? ""} onChange={event => onChange({ agent: noneIfEmpty(event.target.value) })}>
 						{chopAgentOptions(agents, form.agent).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
 					</select>
 				</div>
@@ -127,34 +153,75 @@ export function ChopFormView({
 					onChange={event => onChange({ description: event.target.value })}
 				/>
 			</div>
-			<div className="field">
-				<label className="field-label" htmlFor={id("sound")}>Sound</label>
-				<div className="chop-editor-sound">
-					<SoundPicker
-						id={id("sound")}
-						label={form.name.trim() === "" ? "chop" : form.name.trim()}
-						sound={form.sound}
-						customPath={customSoundPath}
-						disabled={saving}
-						onPick={sound => onChange({ sound })}
-						onChooseFile={onChooseSoundFile}
-						onPlay={onPlaySound}
-					/>
-				</div>
-				<span className="field-hint">{CHOP_SOUND_HINT}</span>
-				{soundProblem !== null && <p className="field-error" role="alert">{soundProblem}</p>}
+		</>
+	);
+}
+
+function soundField({ form, saving, soundProblem, customSoundPath, onChange, onChooseSoundFile, onPlaySound }: ChopFormViewProps, id: FieldId) {
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={id("sound")}>Sound</label>
+			<div className="chop-editor-sound">
+				<SoundPicker
+					id={id("sound")}
+					label={chopFormName(form)}
+					sound={form.sound}
+					customPath={customSoundPath}
+					disabled={saving}
+					onPick={sound => onChange({ sound })}
+					onChooseFile={onChooseSoundFile}
+					onPlay={onPlaySound}
+				/>
 			</div>
+			<span className="field-hint">{CHOP_SOUND_HINT}</span>
+			{soundProblem !== null && <p className="field-error" role="alert">{soundProblem}</p>}
+		</div>
+	);
+}
+
+/** What the form says under its fields: notes, what it needs, and why it cannot be or was not saved. */
+function formMessages({ form, problem, tried, notes, failure, blocked }: ChopFormViewProps) {
+	const blank = form.name.trim() === "" && form.text.trim() === "";
+	return (
+		<>
 			{notes.map(note => <p key={note} className="field-hint">{note}</p>)}
 			{problem !== null && !tried && blank && <p className="field-hint">Type a name and a {form.kind}.</p>}
 			{problem !== null && !tried && !blank && <p className="field-error">{problem}</p>}
 			{problem !== null && tried && <p className="field-error" role="alert">{problem}</p>}
 			{blocked !== null && <p className="field-error">{blocked}</p>}
 			{failure !== null && <p className="field-error" role="alert">Not saved: {failure}</p>}
-			<div className="chop-editor-actions">
-				{onDelete && <button type="button" className="text-button chop-editor-delete" aria-disabled={unavailable} title={blocked ?? undefined} onClick={() => !unavailable && onDelete()}>Delete</button>}
-				<button type="button" className="button quiet" onClick={onCancel}>Cancel</button>
-				<button type="submit" className="button primary" aria-disabled={unavailable} title={blocked ?? undefined}>{saving ? "Saving" : "Save"}</button>
-			</div>
+		</>
+	);
+}
+
+function formActions({ blocked, saving, onCancel, onDelete }: ChopFormViewProps) {
+	const unavailable = saving || blocked !== null;
+	return (
+		<div className="chop-editor-actions">
+			{onDelete && <button type="button" className="text-button chop-editor-delete" aria-disabled={unavailable} title={blocked ?? undefined} onClick={() => !unavailable && onDelete()}>Delete</button>}
+			<button type="button" className="button quiet" onClick={onCancel}>Cancel</button>
+			<button type="submit" className="button primary" aria-disabled={unavailable} title={blocked ?? undefined}>{saving ? "Saving" : "Save"}</button>
+		</div>
+	);
+}
+
+/** The form that makes a chop, or changes one of the person's own. */
+export function ChopFormView(props: ChopFormViewProps) {
+	const { idBase, mode, form, blocked, saving, onSave, onCancel } = props;
+	const id = (part: string) => `${idBase}-${part}`;
+	const submit = (event: FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		if (!saving && blocked === null) onSave();
+	};
+	return (
+		<form className="chop-editor" aria-labelledby={id("title")} onSubmit={submit} onKeyDown={cancelOnEscape(onCancel)} noValidate>
+			<h3 id={id("title")} className="chop-editor-title">{chopFormTitle(mode, form)}</h3>
+			{kindAndScope(props, id)}
+			{nameAndText(props, id)}
+			{agentAndDescription(props, id)}
+			{soundField(props, id)}
+			{formMessages(props)}
+			{formActions(props)}
 		</form>
 	);
 }

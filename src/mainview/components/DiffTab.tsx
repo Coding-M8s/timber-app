@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type Comparison, type FileChange, sameFileChange } from "../../shared/file-changes";
+import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import { NEXT_FILE, PREVIOUS_FILE, describeSteppedTo, filterFiles, listedOrder } from "../changes-format";
 import { reviewButtonLabel, takesFileStepKey } from "../changes-panel-format";
@@ -72,8 +72,52 @@ function ViewedBox({ worktree, file, compared, onToggle }: { worktree: string; f
 	);
 }
 
+/** The diff tab's body before a file's diff can show: the problem reading the changes, or that they are being read. */
+function notReady(problem: string | null | undefined) {
+	if (problem != null) {
+		return (
+			<div className="sidebar-error diff-problem" role="alert">
+				<p className="sidebar-error-title">Could not read the changes</p>
+				<p className="sidebar-error-text">{problem}</p>
+			</div>
+		);
+	}
+	return <p className="diff-reading" role="status">Reading the diff</p>;
+}
+
+/** The title line's Review button, while the Changes view is not on screen and the worktree has review notes. */
+function reviewButton(store: AppStore, notes: number, panelShown: boolean) {
+	if (notes === 0 || panelShown) return null;
+	return (
+		<button type="button" className="button quiet review-toggle" aria-label={reviewButtonLabel(notes)} title="Show the review in the Changes view" onClick={() => void toggleSidePanel(store, "changes")}>
+			Review
+			<span className="change-group-count" aria-hidden="true">{notes}</span>
+		</button>
+	);
+}
+
+/** The previous and next file buttons, usable only while the list shows more than one file. */
+function stepButtons(several: boolean, onStep: (by: 1 | -1) => void) {
+	return (
+		<span className="diff-steps">
+			<button type="button" className="icon-button" aria-label={PREVIOUS_FILE} title={`${PREVIOUS_FILE} (Alt+Up)`} aria-keyshortcuts="Alt+ArrowUp" disabled={!several} onClick={() => onStep(-1)}>
+				<StepIcon up />
+			</button>
+			<button type="button" className="icon-button" aria-label={NEXT_FILE} title={`${NEXT_FILE} (Alt+Down)`} aria-keyshortcuts="Alt+ArrowDown" disabled={!several} onClick={() => onStep(1)}>
+				<StepIcon up={false} />
+			</button>
+		</span>
+	);
+}
+
+/** The changed file the diff tab shows, when the Changes view still lists it. */
+function shownFile(tab: { file: FileChangeTarget } | undefined, files: readonly FileChange[] | null | undefined): FileChange | undefined {
+	if (!tab) return undefined;
+	return files?.find(candidate => sameFileChange(candidate, tab.file));
+}
+
 /**
- * A worktree's diff tab: the diff of the changed file chosen in the side
+ * A worktree's diff tab:the diff of the changed file chosen in the side
  * panel's Changes view, as the File tab shows a file. While the Changes
  * view is not on screen and the worktree has review notes, its title line
  * has a Review button with their count, which shows the Changes view. Its
@@ -85,9 +129,7 @@ export function DiffTab({ repository, worktree }: { repository: Repository; work
 	const state = useAppState();
 	const [stepped, setStepped] = useState("");
 	const [onStep] = useState(() => (by: 1 | -1) => void step(store, by).then(setStepped));
-	const tab = state.diffs[worktree.id];
 	const view = state.changes?.worktree === worktree.id ? state.changes : null;
-	const notes = state.reviews[worktree.id]?.length ?? 0;
 
 	if (!worktree.pathExists) {
 		return (
@@ -97,37 +139,11 @@ export function DiffTab({ repository, worktree }: { repository: Repository; work
 			</div>
 		);
 	}
-	const file = tab && view?.files?.find(candidate => sameFileChange(candidate, tab.file));
-	if (!view || !file) {
-		if (view?.problem != null) {
-			return (
-				<div className="sidebar-error diff-problem" role="alert">
-					<p className="sidebar-error-title">Could not read the changes</p>
-					<p className="sidebar-error-text">{view.problem}</p>
-				</div>
-			);
-		}
-		return <p className="diff-reading" role="status">Reading the diff</p>;
-	}
-	const review = notes > 0 && !changesPanelShown(state)
-		? (
-			<button type="button" className="button quiet review-toggle" aria-label={reviewButtonLabel(notes)} title="Show the review in the Changes view" onClick={() => void toggleSidePanel(store, "changes")}>
-				Review
-				<span className="change-group-count" aria-hidden="true">{notes}</span>
-			</button>
-		)
-		: null;
+	const file = shownFile(state.diffs[worktree.id], view?.files);
+	if (!view || !file) return notReady(view?.problem);
+	const review = reviewButton(store, state.reviews[worktree.id]?.length ?? 0, changesPanelShown(state));
 	const several = filterFiles(view.files ?? [], state.changeFilters[worktree.id] ?? "").length > 1;
-	const steps = (
-		<span className="diff-steps">
-			<button type="button" className="icon-button" aria-label={PREVIOUS_FILE} title={`${PREVIOUS_FILE} (Alt+Up)`} aria-keyshortcuts="Alt+ArrowUp" disabled={!several} onClick={() => onStep(-1)}>
-				<StepIcon up />
-			</button>
-			<button type="button" className="icon-button" aria-label={NEXT_FILE} title={`${NEXT_FILE} (Alt+Down)`} aria-keyshortcuts="Alt+ArrowDown" disabled={!several} onClick={() => onStep(1)}>
-				<StepIcon up={false} />
-			</button>
-		</span>
-	);
+	const steps = stepButtons(several, onStep);
 	return (
 		<>
 			<FileStepShortcut onStep={onStep} />

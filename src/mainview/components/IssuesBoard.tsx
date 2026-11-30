@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
-import { type IssueList, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
+import { type ReactNode, useEffect, useState } from "react";
+import { type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
 import type { SuggestedIssue } from "../../shared/issue-search";
-import type { IssueTracker } from "../../shared/model";
+import type { IssueTracker, Repository } from "../../shared/model";
 import { CHECK_OUT_LABEL, allRefused, checkOutChoice } from "../check-out-format";
 import { describeAgo } from "../fetch-format";
 import { TRACKER_NAMES, describeOpenIssue, issueKeyLabel } from "../issue-format";
 import {
-	ISSUES_ROW_LABEL, LIST_NOT_READ, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
+	ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeHiddenList, describeListFailure,
-	describeListSummary, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
+	describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
 import { OPEN_WORKTREE_LABEL, START_WORK_LABEL, startWorkChoice } from "../start-work-format";
-import { type BoardView, boardToggles, boardView, emptyBoard, hiddenDiagnostic } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, hiddenDiagnostic } from "../store/issue-board";
 import { useAppState, useStore } from "../store/react";
+import type { AppState } from "../store/state";
+import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
+import { boardSummary, boardWord } from "./issues-board-parts";
 
 /** The view of one repository's board, as the store holds it now. */
 function useBoard(repository: string): BoardView {
@@ -177,158 +180,215 @@ function Columns({ issues, list, tracker, truncated, partial, onOpen, onJump, on
 	);
 }
 
+/** What the board's parts are drawn from. */
+interface BoardParts {
+	store: AppStore;
+	state: AppState;
+	repository: string;
+	view: BoardView;
+	board: IssueBoard;
+	now: number;
+	listed: Repository | undefined;
+	githubRepository: string | null;
+	openTrackingSettings: () => void;
+}
+
+function boardParts(store: AppStore, state: AppState, repository: string, view: BoardView, now: number): BoardParts {
+	const board = state.issueBoards[repository] ?? emptyBoard();
+	const trackers = board.trackers;
+	return {
+		store, state, repository, view, board, now,
+		listed: state.repositories.find(candidate => candidate.path === repository),
+		githubRepository: trackers?.ok ? trackers.githubRepository : null,
+		openTrackingSettings: () => store.openDialog({ kind: "settings", section: "repository", repository, group: "tracking" }),
+	};
+}
+
+function issueWorktree(listed: Repository | undefined, issue: SuggestedIssue) {
+	const path = issue.worktree?.path;
+	return path === undefined ? undefined : listed?.worktrees.find(candidate => candidate.path === path);
+}
+
+function jumpTo({ store, state, listed }: BoardParts, issue: SuggestedIssue): (() => void) | null {
+	const worktree = issueWorktree(listed, issue);
+	return worktree ? () => {
+		// Choosing a worktree from the board puts the keyboard in its shown session, as its row does.
+		if (state.tab === "workspace") wantTerminalFocus(worktree.id);
+		store.select(worktree.id);
+	} : null;
+}
+
+function checkOut({ store, repository, githubRepository }: BoardParts, issue: SuggestedIssue): CardAction | null {
+	const choice = checkOutChoice(issue, githubRepository);
+	if (choice === null) return null;
+	const title = allRefused(choice) ? "Its pull requests cannot be opened here: see why" : "Open the pull request's branch in a new worktree";
+	return { open: () => store.openDialog({ kind: "check-out-pull-request", repository, issue }), title };
+}
+
+function startWork({ store, repository, githubRepository }: BoardParts, issue: SuggestedIssue): CardAction | null {
+	const choice = startWorkChoice(issue, githubRepository);
+	if (choice === null) return null;
+	if (!choice.ok) return { open: null, title: choice.reason };
+	return { open: () => store.openDialog({ kind: "start-work", repository, issue }), title: "Create a worktree for this issue, linked to it, and assign it to you" };
+}
+
+/** The board's body while no tracker applies: the trackers are read, could not be, or none is set up. */
+function noTrackerBody({ board, openTrackingSettings }: BoardParts) {
+	const { trackers } = board;
+	if (trackers === undefined) return <BoardLoading />;
+	if (!trackers.ok) return <Quiet title="The issue trackers could not be read." detail={trackers.message} />;
+	return <Quiet title={NO_TRACKER.title} text={NO_TRACKER.text} onSettings={openTrackingSettings} />;
+}
+
+function unsupportedBody({ state }: BoardParts) {
+	const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
+	return <Quiet title="The issues board needs a Timber built from its main branch." text={version === null ? undefined : `This Timber is ${version}. No Timber release has timber __app-issues yet.`} />;
+}
+
+function noListBody({ view, openTrackingSettings }: BoardParts, tracker: IssueTracker) {
+	const { latest } = view;
+	const reason = latest?.result.ok && latest.result.outcome === "failed" ? latest.result.diagnostic : null;
+	return <Quiet title={`No list is set up for ${TRACKER_NAMES[tracker]}.`} detail={reason} onSettings={openTrackingSettings} />;
+}
+
+/** The board's body for the last good list: its columns, or why it is empty. */
+function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
+	if (good.result.outcome === "none") {
+		return isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
+	}
+	if (good.result.issues.length === 0) {
+		const empty = describeEmptyList(list, tracker);
+		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
+		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
+	}
+	return (
+		<Columns
+			issues={good.result.issues} list={list} tracker={tracker} truncated={good.result.truncated} partial={good.result.partial === true}
+			onOpen={issue => void parts.store.openLink(issue.url)}
+			onJump={issue => jumpTo(parts, issue)}
+			onCheckOut={issue => checkOut(parts, issue)}
+			onStart={issue => startWork(parts, issue)}
+		/>
+	);
+}
+
+function failedBody({ openTrackingSettings }: BoardParts, result: Extract<IssueListResult, { ok: true; outcome: "failed" }>, tracker: IssueTracker) {
+	const failure = describeListFailure(result.reason, tracker);
+	const links = offersTrackingSettings(result.reason);
+	const body = <Quiet title={failure.title} text={failure.text} detail={result.diagnostic} command={failure.command} onSettings={links ? openTrackingSettings : null} />;
+	return { body, bodyLinks: links };
+}
+
+/** The board's body, and whether it offers Issue tracking itself, so the hints do not offer it a second time. */
+function boardBody(parts: BoardParts): { body: ReactNode; bodyLinks: boolean } {
+	const { tracker, list, latest, good } = parts.view;
+	if (tracker === null) return { body: noTrackerBody(parts), bodyLinks: false };
+	if (latest !== null && !latest.result.ok && latest.result.unsupported) return { body: unsupportedBody(parts), bodyLinks: false };
+	if (list === null) return { body: noListBody(parts, tracker), bodyLinks: true };
+	if (good !== null) return { body: goodBody(parts, good, list, tracker), bodyLinks: false };
+	if (latest !== null && latest.result.ok && latest.result.outcome === "failed") return failedBody(parts, latest.result, tracker);
+	if (latest !== null && !latest.result.ok) return { body: <Quiet title="Timber could not list the issues." detail={latest.result.message} />, bodyLinks: false };
+	return { body: <BoardLoading />, bodyLinks: false };
+}
+
+/** A hint per list that is not set up. */
+interface BoardHint { list: IssueList; id: string; text: string }
+
+/** Each list that is not set up, in Timber's words on what adds it. The sprint's hint stands for both sprint lists. */
+function boardHints({ view, board }: BoardParts): BoardHint[] {
+	const { tracker, hidden } = view;
+	if (tracker === null) return [];
+	return hidden.filter(one => one !== "my-sprint").map(one => ({
+		list: one,
+		id: `board-hint-${one}`,
+		text: describeHiddenList(one, tracker, hiddenDiagnostic(board, tracker, one)),
+	}));
+}
+
+function boardTitleLine({ store, repository, view, now }: BoardParts) {
+	const { latest, reading } = view;
+	const word = boardWord(view);
+	return (
+		<div className="board-title-line">
+			<h1 className="workspace-title">{ISSUES_ROW_LABEL}</h1>
+			{word && <span className="board-word" title={word.title}>{word.text}</span>}
+			<span className="board-read">{reading ? "Reading" : latest !== null ? `Read ${describeAgo(latest.at, now)}` : ""}</span>
+			<button type="button" className="button quiet board-refresh" disabled={reading} title="Read the list again" onClick={() => void store.refreshBoard(repository)}>Refresh</button>
+		</div>
+	);
+}
+
+function flip({ store, repository, view }: BoardParts, which: "sprint" | "assigned") {
+	if (view.list === null) return;
+	const now = togglesOf(view.list);
+	void store.pickBoardList(repository, listOf({ ...now, [which]: !now[which] }));
+}
+
+function boardToggle(parts: BoardParts, hints: readonly BoardHint[], tracker: IssueTracker, toggle: BoardToggle, which: "sprint" | "assigned") {
+	const blocked = parts.view.list === null || toggle.blockedBy !== null;
+	const why = toggle.blockedBy !== null ? describeBlockedToggle(toggle.on, toggle.blockedBy, tracker) : undefined;
+	const hintOf = (one: IssueList) => hints.find(hint => hint.list === (isSprintList(one) ? "sprint" : one))?.id;
+	return (
+		<button
+			key={which}
+			type="button"
+			className={toggle.on ? "board-toggle on" : "board-toggle"}
+			aria-pressed={toggle.on}
+			disabled={blocked}
+			title={why}
+			aria-describedby={toggle.blockedBy !== null ? hintOf(toggle.blockedBy) : undefined}
+			onClick={() => flip(parts, which)}
+		>
+			<svg className="board-toggle-mark" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3">
+				<rect x="1" y="1" width="10" height="10" rx="2.5" />
+				{toggle.on && <path d="M3.5 6.2l1.8 1.8 3.2-3.6" strokeLinecap="round" strokeLinejoin="round" />}
+			</svg>
+			{TOGGLE_LABELS[which]}
+		</button>
+	);
+}
+
+/** The toggles show the list shown, or, when none is set up, the remembered one. One that would show a list that is not set up is disabled, and points at that list's hint. */
+function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: IssueTracker) {
+	const { store, state, repository, view, board } = parts;
+	const toggles = boardToggles(view.list ?? shownList(state.layout.issueLists[repository], []) ?? "sprint", view.hidden);
+	const choices = boardTrackerChoices(board.trackers);
+	return (
+		<div className="board-pickers">
+			<div className="board-toggles" role="group" aria-label="Filter">
+				{(["sprint", "assigned"] as const).map(which => boardToggle(parts, hints, tracker, toggles[which], which))}
+			</div>
+			{choices.length > 0 && (
+				<label className="board-tracker">
+					<span>Tracker</span>
+					<select className="field-input" value={tracker} onChange={event => void store.pickBoardTracker(repository, event.target.value as IssueTracker)}>
+						{choices.map(choice => <option key={choice} value={choice}>{boardTrackerOption(board.trackers, choice)}</option>)}
+					</select>
+				</label>
+			)}
+		</div>
+	);
+}
+
 /** The issues board of one repository, in place of the workspace. */
 export function IssuesBoard({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();
 	const view = useBoard(repository);
-	const board = state.issueBoards[repository] ?? emptyBoard();
 	const now = useNow();
-	const listed = state.repositories.find(candidate => candidate.path === repository);
-	const { tracker, list, latest, good, reading, hidden } = view;
-	const trackers = board.trackers;
-	const choices = boardTrackerChoices(trackers);
-
-	const jumpTo = (issue: SuggestedIssue) => {
-		const path = issue.worktree?.path;
-		const worktree = path === undefined ? undefined : listed?.worktrees.find(candidate => candidate.path === path);
-		return worktree ? () => {
-			// Choosing a worktree from the board puts the keyboard in its shown session, as its row does.
-			if (state.tab === "workspace") wantTerminalFocus(worktree.id);
-			store.select(worktree.id);
-		} : null;
-	};
-	const openIssue = (issue: SuggestedIssue) => void store.openLink(issue.url);
-	const githubRepository = trackers?.ok ? trackers.githubRepository : null;
-	const checkOut = (issue: SuggestedIssue) => {
-		const choice = checkOutChoice(issue, githubRepository);
-		if (choice === null) return null;
-		const title = allRefused(choice) ? "Its pull requests cannot be opened here: see why" : "Open the pull request's branch in a new worktree";
-		return { open: () => store.openDialog({ kind: "check-out-pull-request", repository, issue }), title };
-	};
-	const startWork = (issue: SuggestedIssue): CardAction | null => {
-		const choice = startWorkChoice(issue, githubRepository);
-		if (choice === null) return null;
-		if (!choice.ok) return { open: null, title: choice.reason };
-		return { open: () => store.openDialog({ kind: "start-work", repository, issue }), title: "Create a worktree for this issue, linked to it, and assign it to you" };
-	};
-
-	const openTrackingSettings = () => store.openDialog({ kind: "settings", section: "repository", repository, group: "tracking" });
-
-	// The quiet word beside the title: the latest read failed, and the last good list stays on screen.
-	let word: { text: string; title: string } | null = null;
-	if (good !== null && latest !== null && latest !== good && tracker !== null) {
-		if (latest.result.ok && latest.result.outcome === "failed") word = { text: describeListFailure(latest.result.reason, tracker).word, title: latest.result.diagnostic };
-		else if (!latest.result.ok) word = { text: LIST_NOT_READ, title: latest.result.message };
-	}
-
-	let summary: string | null = null;
-	if (good !== null && tracker !== null && list !== null) {
-		summary = good.result.outcome === "found"
-			? describeListSummary(list, tracker, good.result.sprint, good.result.issues.length, good.result.truncated, good.result.partial === true)
-			: isSprintList(list) ? `No current sprint in ${TRACKER_NAMES[tracker]}` : describeListSummary(list, tracker, null, 0, false);
-	}
-
-	let body;
-	// Whether the body offers Issue tracking itself, so the hints do not offer it a second time.
-	let bodyLinks = false;
-	if (tracker === null) {
-		if (trackers === undefined) body = <BoardLoading />;
-		else if (!trackers.ok) body = <Quiet title="The issue trackers could not be read." detail={trackers.message} />;
-		else body = <Quiet title={NO_TRACKER.title} text={NO_TRACKER.text} onSettings={openTrackingSettings} />;
-	} else if (latest !== null && !latest.result.ok && latest.result.unsupported) {
-		const version = state.timber?.known && state.timber.status.state === "ready" ? state.timber.status.version : null;
-		body = <Quiet title="The issues board needs a Timber built from its main branch." text={version === null ? undefined : `This Timber is ${version}. No Timber release has timber __app-issues yet.`} />;
-	} else if (list === null) {
-		const reason = latest?.result.ok && latest.result.outcome === "failed" ? latest.result.diagnostic : null;
-		body = <Quiet title={`No list is set up for ${TRACKER_NAMES[tracker]}.`} detail={reason} onSettings={openTrackingSettings} />;
-		bodyLinks = true;
-	} else if (good !== null) {
-		if (good.result.outcome === "none") {
-			body = isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
-		} else if (good.result.issues.length === 0) {
-			const empty = describeEmptyList(list, tracker);
-			// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
-			body = <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
-		} else {
-			body = <Columns issues={good.result.issues} list={list} tracker={tracker} truncated={good.result.truncated} partial={good.result.partial === true} onOpen={openIssue} onJump={jumpTo} onCheckOut={checkOut} onStart={startWork} />;
-		}
-	} else if (latest !== null && latest.result.ok && latest.result.outcome === "failed") {
-		const failure = describeListFailure(latest.result.reason, tracker);
-		bodyLinks = offersTrackingSettings(latest.result.reason);
-		body = <Quiet title={failure.title} text={failure.text} detail={latest.result.diagnostic} command={failure.command} onSettings={bodyLinks ? openTrackingSettings : null} />;
-	} else if (latest !== null && !latest.result.ok) {
-		body = <Quiet title="Timber could not list the issues." detail={latest.result.message} />;
-	} else {
-		body = <BoardLoading />;
-	}
-
-	// Each list that is not set up, in Timber's words on what adds it. The sprint's hint stands for both sprint lists.
-	const hints = tracker === null ? [] : hidden.filter(one => one !== "my-sprint").map(one => ({
-		list: one,
-		id: `board-hint-${one}`,
-		text: describeHiddenList(one, tracker, hiddenDiagnostic(board, tracker, one)),
-	}));
-	// The toggles show the list shown, or, when none is set up, the remembered one. One that would show a list that is not set up is disabled, and points at that list's hint.
-	const toggles = tracker === null ? null : boardToggles(list ?? shownList(state.layout.issueLists[repository], []) ?? "sprint", hidden);
-	const hintOf = (blocked: IssueList) => hints.find(hint => hint.list === (isSprintList(blocked) ? "sprint" : blocked))?.id;
-	const flip = (which: "sprint" | "assigned") => {
-		if (list === null) return;
-		const now = togglesOf(list);
-		void store.pickBoardList(repository, listOf({ ...now, [which]: !now[which] }));
-	};
+	const parts = boardParts(store, state, repository, view, now);
+	const { body, bodyLinks } = boardBody(parts);
+	const hints = boardHints(parts);
+	const summary = boardSummary(view);
 	return (
-		<main className="workspace issues-board" aria-label={`Issues of ${listed?.name ?? repository}`}>
+		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
 			<header className="board-header">
-				<div className="board-title-line">
-					<h1 className="workspace-title">{ISSUES_ROW_LABEL}</h1>
-					{word && <span className="board-word" title={word.title}>{word.text}</span>}
-					<span className="board-read">{reading ? "Reading" : latest !== null ? `Read ${describeAgo(latest.at, now)}` : ""}</span>
-					<button type="button" className="button quiet board-refresh" disabled={reading} title="Read the list again" onClick={() => void store.refreshBoard(repository)}>Refresh</button>
-				</div>
+				{boardTitleLine(parts)}
 				{summary !== null && <p className="board-summary">{summary}</p>}
-				{tracker !== null && (
-					<div className="board-pickers">
-						{toggles !== null && (
-							<div className="board-toggles" role="group" aria-label="Filter">
-								{(["sprint", "assigned"] as const).map(which => {
-									const toggle = toggles[which];
-									const blocked = list === null || toggle.blockedBy !== null;
-									const why = toggle.blockedBy !== null ? describeBlockedToggle(toggle.on, toggle.blockedBy, tracker!) : undefined;
-									return (
-										<button
-											key={which}
-											type="button"
-											className={toggle.on ? "board-toggle on" : "board-toggle"}
-											aria-pressed={toggle.on}
-											disabled={blocked}
-											title={why}
-											aria-describedby={toggle.blockedBy !== null ? hintOf(toggle.blockedBy) : undefined}
-											onClick={() => flip(which)}
-										>
-											<svg className="board-toggle-mark" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3">
-												<rect x="1" y="1" width="10" height="10" rx="2.5" />
-												{toggle.on && <path d="M3.5 6.2l1.8 1.8 3.2-3.6" strokeLinecap="round" strokeLinejoin="round" />}
-											</svg>
-											{TOGGLE_LABELS[which]}
-										</button>
-									);
-								})}
-							</div>
-						)}
-						{choices.length > 0 && (
-							<label className="board-tracker">
-								<span>Tracker</span>
-								<select className="field-input" value={tracker} onChange={event => void store.pickBoardTracker(repository, event.target.value as IssueTracker)}>
-									{choices.map(choice => <option key={choice} value={choice}>{boardTrackerOption(trackers, choice)}</option>)}
-								</select>
-							</label>
-						)}
-					</div>
-				)}
+				{view.tracker !== null && boardPickers(parts, hints, view.tracker)}
 				{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
 				{hints.length > 0 && !bodyLinks && (
-					<div><button type="button" className="button quiet board-settings" onClick={openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
+					<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
 				)}
 			</header>
 			<div className="board-body">{body}</div>

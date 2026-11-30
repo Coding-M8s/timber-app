@@ -1,5 +1,5 @@
 import { type AgentSetting, agentCommand, describeAgentCommand, findAgent } from "../../../shared/agent";
-import { type AgentLocation, type RepositoryPick, agentFound, agentMark, agentsLocated, defaultAgent, describeMissingPick, isFullPath, lookupOf, whyNoDefaultAgent } from "../../../shared/agent-lookup";
+import { type AgentLocation, type AgentLookup, type MissingPick, type RepositoryPick, agentFound, agentMark, agentsLocated, defaultAgent, describeMissingPick, isFullPath, lookupOf, whyNoDefaultAgent } from "../../../shared/agent-lookup";
 import { type AgentSignIn, isSignedOut } from "../../../shared/agent-sign-in";
 import { describeCommandLine } from "../../../shared/command-line";
 import type { ReportedWorktree } from "../../../shared/model";
@@ -93,37 +93,47 @@ export function agentOptionLabel(agent: AgentSetting, locations: readonly AgentL
 export function agentPickHint(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, plan: Extract<AgentPlan, { source: "pick" }>, repositoryAgent: RepositoryPick, signIns: readonly AgentSignIn[] | null = null): string {
 	if (agents.length === 0) return "No agents are set up. Add one in Settings, Agents.";
 	const chosen = plan.agent;
-	if (chosen === null) {
-		const why = whyNoDefaultAgent(agents, locations, repositoryAgent);
-		if (typeof why === "object") {
-			const missing = describeMissingPick(why);
-			if (why.state === "not-saved") return `${missing}, so none is picked. Choose another there.`;
-			if (why.state === "unusable") return `${missing}, so none is picked. Settings, Agents says why.`;
-			const command = agentCommand(findAgent(agents, why.name)!);
-			if (command.ok && isFullPath(command.executable)) return `${missing} at ${command.executable}, so none is picked. Change its command in Settings, Agents.`;
-			return `${missing} on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents. ${PATH_RESTART}`;
-		}
-		if (agents.some(agent => agentFound(locations, agent))) return "No agent starts. Start one later from the worktree.";
-		if (agentsLocated(locations, agents)) {
-			if (agents.every(agent => lookupOf(locations, agent)?.state === "not-found")) {
-				return `None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents. ${PATH_RESTART}`;
-			}
-			return "None of the agents can start, so none is picked. Settings, Agents says why for each.";
-		}
-		return "The app has not found out yet which agents are installed, so none is picked. Pick one to start it.";
-	}
+	if (chosen === null) return noAgentHint(agents, locations, repositoryAgent);
+	const blocked = blockedAgentHint(chosen, lookupOf(locations, chosen));
+	if (blocked !== null) return blocked;
 	const own = chosen.name === repositoryAgent ? "This repository's default agent. " : "";
-	const lookup = lookupOf(locations, chosen);
+	// It may still be started: its own screen is where a person signs in.
+	const signedOut = isSignedOut(signIns, chosen) ? `${chosen.name} says it is signed out. ` : "";
+	if (plan.unread && plan.workflow !== null) return `${own}${signedOut}The ${plan.workflow} workflow could not be read yet. If it sets an agent, that one starts instead, once this dialog has created the worktree.`;
+	return `${own}${signedOut}Starts in the worktree once this dialog has created it, never in one that was already there.`;
+}
+
+/** The pick hint when no agent is chosen: why the default agent cannot be used, or why none of the agents can. */
+function noAgentHint(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, repositoryAgent: RepositoryPick): string {
+	const why = whyNoDefaultAgent(agents, locations, repositoryAgent);
+	if (typeof why === "object") return missingDefaultHint(agents, why);
+	if (agents.some(agent => agentFound(locations, agent))) return "No agent starts. Start one later from the worktree.";
+	if (!agentsLocated(locations, agents)) return "The app has not found out yet which agents are installed, so none is picked. Pick one to start it.";
+	if (agents.every(agent => lookupOf(locations, agent)?.state === "not-found")) {
+		return `None of the agents was found on the PATH the app was started with, so none is picked. Install one, or give its full path in Settings, Agents. ${PATH_RESTART}`;
+	}
+	return "None of the agents can start, so none is picked. Settings, Agents says why for each.";
+}
+
+/** The pick hint when the repository's default agent is missing, cannot start, or was not found. */
+function missingDefaultHint(agents: readonly AgentSetting[], why: MissingPick): string {
+	const missing = describeMissingPick(why);
+	if (why.state === "not-saved") return `${missing}, so none is picked. Choose another there.`;
+	if (why.state === "unusable") return `${missing}, so none is picked. Settings, Agents says why.`;
+	const command = agentCommand(findAgent(agents, why.name)!);
+	if (command.ok && isFullPath(command.executable)) return `${missing} at ${command.executable}, so none is picked. Change its command in Settings, Agents.`;
+	return `${missing} on the PATH the app was started with, so none is picked. Install it, or give its full path in Settings, Agents. ${PATH_RESTART}`;
+}
+
+/** The pick hint when the chosen agent was not found or cannot start, or null when it can start. */
+function blockedAgentHint(chosen: AgentSetting, lookup: AgentLookup | null): string | null {
 	if (lookup?.state === "not-found") {
 		const command = agentCommand(chosen);
 		if (command.ok && isFullPath(command.executable)) return `There is no executable file at ${command.executable}, so ${chosen.name} will not start. Change its command in Settings, Agents.`;
 		return `${chosen.name} was not found on the PATH the app was started with, so it will not start. Install it, or give its full path in Settings, Agents. ${PATH_RESTART}`;
 	}
 	if (lookup?.state === "unusable") return `${chosen.name} cannot start: ${lookup.message}`;
-	// It may still be started: its own screen is where a person signs in.
-	const signedOut = isSignedOut(signIns, chosen) ? `${chosen.name} says it is signed out. ` : "";
-	if (plan.unread && plan.workflow !== null) return `${own}${signedOut}The ${plan.workflow} workflow could not be read yet. If it sets an agent, that one starts instead, once this dialog has created the worktree.`;
-	return `${own}${signedOut}Starts in the worktree once this dialog has created it, never in one that was already there.`;
+	return null;
 }
 
 /** The agent that starts: what to call it in the footer and toasts, its command for showing, and what the request names. */

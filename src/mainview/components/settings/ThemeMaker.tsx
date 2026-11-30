@@ -67,24 +67,121 @@ export interface ThemeMakerViewProps {
 	onCancel: () => void;
 }
 
+type DraftModel = ReturnType<typeof draftModel>;
+type ColorGroup = (typeof COLOR_GROUPS)[number];
+
+/** What the theme maker's pieces share: its props, the model worked out from the draft, and the ids it made. */
+interface ThemeMakerParts extends ThemeMakerViewProps {
+	model: DraftModel;
+	ids: { name: string; nameHint: string; level: string; appearance: string };
+}
+
+function nameField({ draft, model, ids, onEdit }: ThemeMakerParts) {
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={ids.name}>Name</label>
+			<input
+				id={ids.name}
+				className="field-input"
+				type="text"
+				autoComplete="off"
+				maxLength={120}
+				aria-invalid={model.nameError !== null}
+				aria-describedby={model.nameError !== null ? ids.nameHint : undefined}
+				value={draft.name}
+				onChange={event => onEdit({ ...draft, name: event.target.value })}
+			/>
+			{model.nameError !== null && <span id={ids.nameHint} className="field-hint error">{model.nameError}</span>}
+		</div>
+	);
+}
+
+function appearanceField({ draft, ids, onEdit }: ThemeMakerParts) {
+	return (
+		<fieldset className="settings-choice inline">
+			<legend className="field-label">This theme is</legend>
+			{APPEARANCES.map(appearance => (
+				<label key={appearance} className="check">
+					<input type="radio" name={ids.appearance} value={appearance} checked={draft.appearance === appearance} onChange={() => onEdit({ ...draft, appearance })} />
+					<span className="check-text">{APPEARANCE_LABELS[appearance]}</span>
+				</label>
+			))}
+		</fieldset>
+	);
+}
+
+function levelField({ level, ids, onLevel }: ThemeMakerParts) {
+	return (
+		<div className="field">
+			<label className="field-label" htmlFor={ids.level}>Check contrast against</label>
+			<select id={ids.level} className="field-input" value={level} onChange={event => onLevel(event.target.value as ContrastLevel)}>
+				{(Object.keys(CONTRAST_LEVELS) as ContrastLevel[]).map(key => <option key={key} value={key}>{CONTRAST_LEVELS[key].label}</option>)}
+			</select>
+		</div>
+	);
+}
+
+function contrastCheck({ model }: ThemeMakerParts) {
+	if (model.warnings.length === 0) {
+		return <p className="theme-check clear" role="status">Every text and meaning color stands out enough from the surfaces it is drawn on.</p>;
+	}
+	return (
+		<div className="theme-check" role="status">
+			<p className="theme-check-title">
+				{model.warnings.length === 1 ? "1 color is" : `${model.warnings.length} colors are`} too close to what {model.warnings.length === 1 ? "it is" : "they are"} drawn on
+			</p>
+			<p className="theme-check-text">Color carries meaning in the app, so these can be hard to see. The theme can still be saved.</p>
+			<ul className="theme-check-list">
+				{model.warnings.map(warning => <li key={`${warning.color}-${warning.on}`}>{describeWarning(warning)}</li>)}
+			</ul>
+		</div>
+	);
+}
+
+/** Every warning about one color, one to a line, or null when it has none. */
+function warningFor(model: DraftModel, key: string): string | null {
+	const found = model.warnings.filter(warning => warning.color === key);
+	return found.length === 0 ? null : found.map(describeWarning).join("\n");
+}
+
+function setColor({ draft, onEdit }: ThemeMakerParts, part: "ui" | "terminal", key: UiColor | TerminalColor, value: string) {
+	onEdit(part === "ui" ? { ...draft, ui: { ...draft.ui, [key]: value } } : { ...draft, terminal: { ...draft.terminal, [key]: value } });
+}
+
+function colorGroup(parts: ThemeMakerParts, group: ColorGroup) {
+	const { draft, model } = parts;
+	return (
+		<fieldset key={group.title} className="theme-colors">
+			<legend className="field-label">{group.title}</legend>
+			{group.keys.map(key => {
+				const value = group.part === "ui" ? draft.ui[key as UiColor] : draft.terminal[key as TerminalColor];
+				const label = group.part === "ui" ? UI_COLOR_LABELS[key as UiColor] : TERMINAL_COLOR_LABELS[key as TerminalColor];
+				return (
+					<ColorRow
+						key={key}
+						label={label}
+						value={value}
+						warned={warningFor(model, group.part === "ui" ? key : `terminal.${key}`)}
+						invalid={model.unreadable.includes(`${group.part}.${key}`)}
+						onChange={next => setColor(parts, group.part, key, next)}
+					/>
+				);
+			})}
+		</fieldset>
+	);
+}
+
 /**
  * The theme maker, as drawn from its data so it can be tested without a
  * window: the name, whether the theme is dark or light, every color, the
  * contrast check, and previews of the interface and of a terminal that
  * change as the colors do.
  */
-export function ThemeMakerView({ draft, start, themes, level, save, onEdit, onLevel, onSave, onCancel }: ThemeMakerViewProps) {
-	const nameId = useId();
-	const nameHintId = useId();
-	const levelId = useId();
-	const appearanceName = useId();
+export function ThemeMakerView(props: ThemeMakerViewProps) {
+	const { draft, start, themes, level, save, onSave, onCancel } = props;
+	const ids = { name: useId(), nameHint: useId(), level: useId(), appearance: useId() };
 	const model = draftModel(draft, start, themes, level);
-	const warningFor = (key: string) => {
-		const found = model.warnings.filter(warning => warning.color === key);
-		return found.length === 0 ? null : found.map(describeWarning).join("\n");
-	};
-	const setColor = (part: "ui" | "terminal", key: UiColor | TerminalColor, value: string) =>
-		onEdit(part === "ui" ? { ...draft, ui: { ...draft.ui, [key]: value } } : { ...draft, terminal: { ...draft.terminal, [key]: value } });
+	const parts: ThemeMakerParts = { ...props, model, ids };
 
 	return (
 		<SettingsSection
@@ -99,68 +196,11 @@ export function ThemeMakerView({ draft, start, themes, level, save, onEdit, onLe
 		>
 			<div className="theme-maker">
 				<div className="theme-maker-fields">
-					<div className="field">
-						<label className="field-label" htmlFor={nameId}>Name</label>
-						<input
-							id={nameId}
-							className="field-input"
-							type="text"
-							autoComplete="off"
-							maxLength={120}
-							aria-invalid={model.nameError !== null}
-							aria-describedby={model.nameError !== null ? nameHintId : undefined}
-							value={draft.name}
-							onChange={event => onEdit({ ...draft, name: event.target.value })}
-						/>
-						{model.nameError !== null && <span id={nameHintId} className="field-hint error">{model.nameError}</span>}
-					</div>
-					<fieldset className="settings-choice inline">
-						<legend className="field-label">This theme is</legend>
-						{APPEARANCES.map(appearance => (
-							<label key={appearance} className="check">
-								<input type="radio" name={appearanceName} value={appearance} checked={draft.appearance === appearance} onChange={() => onEdit({ ...draft, appearance })} />
-								<span className="check-text">{APPEARANCE_LABELS[appearance]}</span>
-							</label>
-						))}
-					</fieldset>
-					<div className="field">
-						<label className="field-label" htmlFor={levelId}>Check contrast against</label>
-						<select id={levelId} className="field-input" value={level} onChange={event => onLevel(event.target.value as ContrastLevel)}>
-							{(Object.keys(CONTRAST_LEVELS) as ContrastLevel[]).map(key => <option key={key} value={key}>{CONTRAST_LEVELS[key].label}</option>)}
-						</select>
-					</div>
-					{model.warnings.length === 0 ? (
-						<p className="theme-check clear" role="status">Every text and meaning color stands out enough from the surfaces it is drawn on.</p>
-					) : (
-						<div className="theme-check" role="status">
-							<p className="theme-check-title">
-								{model.warnings.length === 1 ? "1 color is" : `${model.warnings.length} colors are`} too close to what {model.warnings.length === 1 ? "it is" : "they are"} drawn on
-							</p>
-							<p className="theme-check-text">Color carries meaning in the app, so these can be hard to see. The theme can still be saved.</p>
-							<ul className="theme-check-list">
-								{model.warnings.map(warning => <li key={`${warning.color}-${warning.on}`}>{describeWarning(warning)}</li>)}
-							</ul>
-						</div>
-					)}
-					{COLOR_GROUPS.map(group => (
-						<fieldset key={group.title} className="theme-colors">
-							<legend className="field-label">{group.title}</legend>
-							{group.keys.map(key => {
-								const value = group.part === "ui" ? draft.ui[key as UiColor] : draft.terminal[key as TerminalColor];
-								const label = group.part === "ui" ? UI_COLOR_LABELS[key as UiColor] : TERMINAL_COLOR_LABELS[key as TerminalColor];
-								return (
-									<ColorRow
-										key={key}
-										label={label}
-										value={value}
-										warned={warningFor(group.part === "ui" ? key : `terminal.${key}`)}
-										invalid={model.unreadable.includes(`${group.part}.${key}`)}
-										onChange={next => setColor(group.part, key, next)}
-									/>
-								);
-							})}
-						</fieldset>
-					))}
+					{nameField(parts)}
+					{appearanceField(parts)}
+					{levelField(parts)}
+					{contrastCheck(parts)}
+					{COLOR_GROUPS.map(group => colorGroup(parts, group))}
 				</div>
 				<div className="theme-maker-preview">
 					<ThemeSample theme={model.preview} />

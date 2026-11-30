@@ -1,18 +1,112 @@
-import { useEffect, useId, useRef } from "react";
-import { commitBlocker } from "../../shared/commit-staged";
+import { type RefObject, useEffect, useId, useRef } from "react";
 import type { FileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
-	COMMITTING, COMMIT_BUTTON, COMMIT_FAILED, COMMIT_FROM_BASE_BUTTON, COMMIT_FROM_BASE_TITLE, COMMIT_MESSAGE_LABEL, COMMIT_MESSAGE_PLACEHOLDER,
-	commitStateOf, describeCommitButton, describeCommitted, isCommitKey,
+	COMMIT_BUTTON, COMMIT_FAILED, COMMIT_FROM_BASE_BUTTON, COMMIT_FROM_BASE_TITLE, COMMIT_MESSAGE_LABEL, COMMIT_MESSAGE_PLACEHOLDER,
+	describeCommitButton, describeCommitted, isCommitKey,
 } from "../commit-format";
-import { CREATE_PULL_BUTTON, commitBlockerOf, describeGenerated, describeGenerating, generateTitle, generatorOf, pullRequestBlockerOf } from "../generate-format";
-import { describeSyncControls } from "../sync-action-format";
+import { CREATE_PULL_BUTTON, describeGenerating, generateTitle } from "../generate-format";
 import { useAppState, useStore } from "../store/react";
+import type { AppStore } from "../store/store";
 import { GenerateButton, GenerationOutcome, SparkIcon } from "./GenerateText";
-import { type ChangesView, syncOptionsOf, writesWait } from "../store/state";
+import type { ChangesView, CommitRun } from "../store/state";
+import { type CommitBoxLook, commitBoxLook } from "./commit-box-parts";
 
 const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
+
+/** What the commit box's pieces draw from. */
+interface CommitBoxParts {
+	store: AppStore;
+	repository: Repository;
+	worktree: Worktree;
+	look: CommitBoxLook;
+	boxId: string;
+	noteId: string;
+	box: RefObject<HTMLTextAreaElement | null>;
+	commit: () => void;
+}
+
+function createPullButton({ store, repository, worktree, look: { generator, pullBlocker } }: CommitBoxParts) {
+	return (
+		<div className="commit-top">
+			<button
+				type="button"
+				className="text-button spark-button commit-create-pull"
+				title={generateTitle(generator, "pull-request", pullBlocker, true)}
+				aria-haspopup="dialog"
+				aria-disabled={pullBlocker !== null}
+				onClick={() => {
+					if (pullBlocker === null) store.openDialog({ kind: "generate-pull-request", repository: repository.path, worktree: worktree.id });
+				}}
+			>
+				<SparkIcon />{CREATE_PULL_BUTTON}
+			</button>
+		</div>
+	);
+}
+
+/** The message box, with Generate in its corner. */
+function messageBox({ store, worktree, look, boxId, noteId, box, commit }: CommitBoxParts) {
+	return (
+		<div className="generate-box">
+			<textarea
+				id={boxId}
+				ref={box}
+				className="commit-message"
+				rows={3}
+				placeholder={COMMIT_MESSAGE_PLACEHOLDER}
+				value={look.message}
+				readOnly={look.running}
+				spellCheck={true}
+				aria-describedby={noteId}
+				onChange={event => store.setCommitMessage(worktree.id, event.target.value)}
+				onKeyDown={event => {
+					if (!isCommitKey(event)) return;
+					event.preventDefault();
+					commit();
+				}}
+			/>
+			<GenerateButton
+				run={look.generation}
+				title={generateTitle(look.generator, "commit", look.generateBlocker)}
+				blocked={look.generateBlocker !== null}
+				onGenerate={() => void store.generateCommitMessage()}
+				onStop={() => store.stopGenerating(worktree.id, "commit")}
+			/>
+		</div>
+	);
+}
+
+/** The commit just made, with the row's Push when the row offers one. */
+function commitDone({ store, repository, worktree, look: { committed, push } }: CommitBoxParts) {
+	return committed !== null && (
+		<div className="commit-done">
+			<span role="status">{describeCommitted(committed.short)}</span>
+			{push && (
+				<button
+					type="button"
+					className="text-button"
+					title={push.title}
+					aria-haspopup="dialog"
+					onClick={() => store.openDialog({ kind: "sync-action", action: "push", repository: repository.path, worktree: worktree.id })}
+				>
+					Push
+				</button>
+			)}
+		</div>
+	);
+}
+
+/** What Git and the hooks printed when no commit was made. */
+function commitProblem(problem: CommitRun["problem"]) {
+	return problem !== null && (
+		<div className="sidebar-error" role="alert">
+			<p className="sidebar-error-title">{COMMIT_FAILED}</p>
+			{problem.command !== null && <p className="sidebar-error-text"><code>{problem.command}</code></p>}
+			<pre className="commit-output">{problem.message}</pre>
+		</div>
+	);
+}
 
 /**
  * The top of the Changes view in Uncommitted: the commit message box and
@@ -43,19 +137,7 @@ export function CommitBox({ repository, worktree, view, focusWanted, onFocused }
 	const boxId = useId();
 	const noteId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
-	const message = state.commitMessages[worktree.id] ?? "";
-	const blocker = commitBlocker(commitStateOf(view, message));
-	const run = state.commitRuns[worktree.id];
-	const running = run?.running === true;
-	const disabled = blocker !== null || writesWait(state, view);
-	const committed = run?.committed ?? null;
-	const problem = run?.problem ?? null;
-	const generator = generatorOf(state);
-	const generation = state.generations[worktree.id]?.commit;
-	const generateBlocker = commitBlockerOf(generator, commitStateOf(view, ""), running);
-	const pullBlocker = pullRequestBlockerOf(generator, worktree, state.pullRequests[repository.path], state.pullRequestForms[worktree.id], state.generations[worktree.id]?.["pull-request"]?.running);
-	const note = running ? COMMITTING : generation?.running ? describeGenerating(generation.by, "commit") : blocker ?? (generation?.filled ? describeGenerated(generation) : "");
-	const push = committed === null ? undefined : describeSyncControls(worktree, syncOptionsOf(state, repository.path, worktree.path)).find(control => control.action === "push");
+	const look = commitBoxLook(state, repository, worktree, view);
 
 	// Looked for once, so Generate knows which agents are there. Nothing starts.
 	const unknown = state.agentLocations === null;
@@ -70,83 +152,25 @@ export function CommitBox({ repository, worktree, view, focusWanted, onFocused }
 	}, [focusWanted, onFocused]);
 
 	const commit = () => {
-		if (!disabled) void store.commitStaged();
+		if (!look.disabled) void store.commitStaged();
 	};
+	const parts: CommitBoxParts = { store, repository, worktree, look, boxId, noteId, box, commit };
 
 	return (
 		<div className="commit-box">
-			<div className="commit-top">
-				<button
-					type="button"
-					className="text-button spark-button commit-create-pull"
-					title={generateTitle(generator, "pull-request", pullBlocker, true)}
-					aria-haspopup="dialog"
-					aria-disabled={pullBlocker !== null}
-					onClick={() => {
-						if (pullBlocker === null) store.openDialog({ kind: "generate-pull-request", repository: repository.path, worktree: worktree.id });
-					}}
-				>
-					<SparkIcon />{CREATE_PULL_BUTTON}
-				</button>
-			</div>
+			{createPullButton(parts)}
 			<label htmlFor={boxId} className="visually-hidden">{COMMIT_MESSAGE_LABEL}</label>
-			<div className="generate-box">
-				<textarea
-					id={boxId}
-					ref={box}
-					className="commit-message"
-					rows={3}
-					placeholder={COMMIT_MESSAGE_PLACEHOLDER}
-					value={message}
-					readOnly={running}
-					spellCheck={true}
-					aria-describedby={noteId}
-					onChange={event => store.setCommitMessage(worktree.id, event.target.value)}
-					onKeyDown={event => {
-						if (!isCommitKey(event)) return;
-						event.preventDefault();
-						commit();
-					}}
-				/>
-				<GenerateButton
-					run={generation}
-					title={generateTitle(generator, "commit", generateBlocker)}
-					blocked={generateBlocker !== null}
-					onGenerate={() => void store.generateCommitMessage()}
-					onStop={() => store.stopGenerating(worktree.id, "commit")}
-				/>
-			</div>
-			{generation?.running && <div className="progress" role="progressbar" aria-label={describeGenerating(generation.by, "commit")} />}
-			<GenerationOutcome worktree={worktree.id} kind="commit" run={generation} what="box" />
+			{messageBox(parts)}
+			{look.generation?.running && <div className="progress" role="progressbar" aria-label={describeGenerating(look.generation.by, "commit")} />}
+			<GenerationOutcome worktree={worktree.id} kind="commit" run={look.generation} what="box" />
 			<div className="commit-actions">
-				<p className="commit-note" id={noteId} role="status">{note}</p>
-				<button type="button" className="button primary commit-button" disabled={disabled} title={describeCommitButton(mac)} aria-describedby={noteId} onClick={commit}>
+				<p className="commit-note" id={noteId} role="status">{look.note}</p>
+				<button type="button" className="button primary commit-button" disabled={look.disabled} title={describeCommitButton(mac)} aria-describedby={noteId} onClick={commit}>
 					{COMMIT_BUTTON}
 				</button>
 			</div>
-			{committed !== null && (
-				<div className="commit-done">
-					<span role="status">{describeCommitted(committed.short)}</span>
-					{push && (
-						<button
-							type="button"
-							className="text-button"
-							title={push.title}
-							aria-haspopup="dialog"
-							onClick={() => store.openDialog({ kind: "sync-action", action: "push", repository: repository.path, worktree: worktree.id })}
-						>
-							Push
-						</button>
-					)}
-				</div>
-			)}
-			{problem !== null && (
-				<div className="sidebar-error" role="alert">
-					<p className="sidebar-error-title">{COMMIT_FAILED}</p>
-					{problem.command !== null && <p className="sidebar-error-text"><code>{problem.command}</code></p>}
-					<pre className="commit-output">{problem.message}</pre>
-				</div>
-			)}
+			{commitDone(parts)}
+			{commitProblem(look.problem)}
 		</div>
 	);
 }

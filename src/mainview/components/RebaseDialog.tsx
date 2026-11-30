@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import type { BranchSuggestion, Worktree } from "../../shared/model";
+import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
 import { initialOnto, ontoFromText, rebaseBases } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import { describeRebaseBase } from "../base-format";
 import { worktreeLabel } from "../format";
 import {
-	type RebaseConflicts, type RebaseFailureKind, REBASE_DIRTY_NOTE, REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_NOT_RUN_TITLE, REBASE_ONTO_HINT, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, REBASE_REPORTS_RESULT,
+	type RebaseConflicts, type RebaseFailureKind, REBASE_DIRTY_NOTE, REBASE_ONTO_HINT, REBASE_REPORTS_RESULT,
 	REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { DialogRequest } from "../store/state";
+import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
+import { rebaseFailureWords } from "./rebase-dialog-parts";
 
 /**
  * The command the dialog shows when Timber reports through a result file,
@@ -57,10 +59,9 @@ export interface RebaseDialogViewProps {
 export function RebaseDialogView(props: RebaseDialogViewProps) {
 	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
-	const savedBase = worktree ? describeRebaseBase(worktree.base) : null;
 	if (conflicts) return <RebaseConflictsView label={conflictsLabel ?? label} conflicts={conflicts} onOpenTerminal={onOpenTerminal} onClose={onClose} />;
 	const target = worktree?.path ?? path;
-	const refused = failureKind === "refused";
+	const failure = rebaseFailureWords(failureKind);
 	return (
 		<OperationDialog
 			title={worktree ? `Rebase ${label}` : `${label} is no longer in the list`}
@@ -68,29 +69,37 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 			submission={submission}
 			submitLabel="Rebase"
 			runningLabel="Rebasing"
-			failureTitle={refused ? REBASE_REFUSED_TITLE : failureKind === "not-run" ? REBASE_NOT_RUN_TITLE : REBASE_FAILED_TITLE}
-			failureNote={failureKind !== null && failureKind !== "not-run"
-				? <p className="dialog-note">{refused ? REBASE_REFUSED_NOTE : REBASE_FAILED_NOTE}</p>
-				: undefined}
+			failureTitle={failure.title}
+			failureNote={failure.note === null ? undefined : <p className="dialog-note">{failure.note}</p>}
 			canSubmit={worktree !== null}
 			cancelLabel={worktree ? "Cancel" : "Close"}
 			onSubmit={onSubmit}
 			onClose={onClose}
 		>
-			{worktree ? (
-				<>
-					<p className="dialog-note">{REBASE_REPORTS_RESULT}</p>
-					{savedBase && <p className={savedBase.warning ? "dialog-note saved-base-warning" : "dialog-note"} role={savedBase.warning ? "note" : undefined}>{savedBase.text}</p>}
-					<BranchField label="Onto" value={onto} branches={bases} disabled={submission.running} onChange={onOnto} />
-					<p className="dialog-note">{REBASE_ONTO_HINT}</p>
-					<p className="dialog-note">{REBASE_REWRITES}</p>
-					{hasLocalChanges(worktree) && <p className="dialog-note" role="note">{REBASE_DIRTY_NOTE}</p>}
-				</>
-			) : (
+			{worktree ? rebaseFields({ worktree, bases, onto, onOnto, submission }) : (
 				<p className="dialog-note">This worktree left the list while the dialog was open, so there is nothing to rebase here. Nothing was run.</p>
 			)}
 		</OperationDialog>
 	);
+}
+
+/** The Rebase dialog's fields while its worktree is in the list: the saved base, Onto, and what a rebase does. */
+function rebaseFields({ worktree, bases, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "bases" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
+	const savedBase = describeRebaseBase(worktree.base);
+	return (
+		<>
+			<p className="dialog-note">{REBASE_REPORTS_RESULT}</p>
+			{savedBase && savedBaseNote(savedBase)}
+			<BranchField label="Onto" value={onto} branches={bases} disabled={submission.running} onChange={onOnto} />
+			<p className="dialog-note">{REBASE_ONTO_HINT}</p>
+			<p className="dialog-note">{REBASE_REWRITES}</p>
+			{hasLocalChanges(worktree) && <p className="dialog-note" role="note">{REBASE_DIRTY_NOTE}</p>}
+		</>
+	);
+}
+
+function savedBaseNote(savedBase: { text: string; warning: boolean }) {
+	return <p className={savedBase.warning ? "dialog-note saved-base-warning" : "dialog-note"} role={savedBase.warning ? "note" : undefined}>{savedBase.text}</p>;
 }
 
 interface RebaseConflictsViewProps {
@@ -170,7 +179,6 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	const [failureKind, setFailureKind] = useState<RebaseFailureKind | null>(null);
 	const [conflicts, setConflicts] = useState<RebaseConflicts | null>(null);
 	const [conflictsLabel, setConflictsLabel] = useState<string | null>(null);
-	const [bases, setBases] = useState<BranchSuggestion[] | null | undefined>(undefined);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
 
 	useEffect(() => {
@@ -178,16 +186,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 		if (!worktree && path === "") store.closeDialog();
 	}, [worktree, path, store]);
 
-	// Read when the dialog opens, and again whenever the repository was read again.
-	useEffect(() => {
-		let gone = false;
-		void store.listBranches(request.repository).then(branches => {
-			if (!gone) setBases(branches && rebaseBases(branches));
-		});
-		return () => {
-			gone = true;
-		};
-	}, [store, request.repository, repository]);
+	const bases = useRebaseBases(store, request.repository, repository);
 
 	if (!worktree && path === "") return null;
 
@@ -210,16 +209,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			failureKind={failureKind}
 			conflicts={conflicts}
 			conflictsLabel={conflictsLabel}
-			onOpenTerminal={() => {
-				const worktreePath = worktree?.path ?? path;
-				store.closeDialog();
-				// Closing the dialog hands the focus back to the Rebase control, where a typed space would open it again.
-				// Let it go first, so the new terminal takes the keyboard when it shows, as a session started from "+" does.
-				setTimeout(() => {
-					if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-					store.openTerminalIn(request.repository, worktreePath);
-				}, 0);
-			}}
+			onOpenTerminal={() => openTerminalAfterClose(store, request.repository, worktree?.path ?? path)}
 			worktree={worktree}
 			path={path}
 			bases={bases}
@@ -233,4 +223,30 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			onClose={() => store.closeDialog()}
 		/>
 	);
+}
+
+/** The bases the Onto field offers: read when the dialog opens, and again whenever the repository was read again. */
+function useRebaseBases(store: AppStore, repositoryPath: string, repository: Repository | undefined): BranchSuggestion[] | null | undefined {
+	const [bases, setBases] = useState<BranchSuggestion[] | null | undefined>(undefined);
+	useEffect(() => {
+		let gone = false;
+		void store.listBranches(repositoryPath).then(branches => {
+			if (!gone) setBases(branches && rebaseBases(branches));
+		});
+		return () => {
+			gone = true;
+		};
+	}, [store, repositoryPath, repository]);
+	return bases;
+}
+
+/** Closes the dialog, then starts a terminal session in the worktree. */
+function openTerminalAfterClose(store: AppStore, repository: string, worktreePath: string): void {
+	store.closeDialog();
+	// Closing the dialog hands the focus back to the Rebase control, where a typed space would open it again.
+	// Let it go first, so the new terminal takes the keyboard when it shows, as a session started from "+" does.
+	setTimeout(() => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		store.openTerminalIn(repository, worktreePath);
+	}, 0);
 }

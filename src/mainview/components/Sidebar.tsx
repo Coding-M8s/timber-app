@@ -1,31 +1,35 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
-import { DRAG_THRESHOLD, type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
-import { describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
+import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dragsNow, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
+import { type GroupMenuChoice, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
-import { ancestorsOf } from "../../shared/repository-groups";
+import { type RepositoryGroup, ancestorsOf } from "../../shared/repository-groups";
 import { opensWorktreeMenu, cleanUpMenuItems } from "../worktree-menu-format";
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
-import { isRunning } from "../store/state";
+import { type AppState, isRunning } from "../store/state";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
 import { unseenStatuses } from "../seen-status";
 import type { Repository, Worktree } from "../../shared/model";
 import { SIDEBAR_ID } from "./SidebarResizer";
-import { RepositorySection } from "./RepositorySection";
+import { RepositorySection, type RepositorySectionProps } from "./RepositorySection";
 import { MoreIcon } from "./MoreIcon";
 import { RepositoryMenu } from "./RepositoryMenu";
 import { RepositoryGroupName } from "./RepositoryGroupName";
 import { SidebarIconView } from "./SidebarIcon";
 import { groupIcon } from "../../shared/sidebar-icons";
 import { headerColor, tagColorVariable } from "../../shared/worktree-tags";
+import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
 
-/** The name field in the sidebar: for a new group, maybe with a repository to put in it or a group to make it inside, or to rename a group. */
-type Naming = { kind: "new"; repository?: string; parent?: string } | { kind: "rename"; id: string };
+/** Where a menu is asked to be. */
+type MenuPlace = { left: number; top: number };
 
 /** An open menu: of a repository header, or of a group header, and where it was asked to be. */
-type OpenMenu = { kind: "repository"; path: string; at: { left: number; top: number } } | { kind: "group"; id: string; at: { left: number; top: number } };
+type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace };
+
+/** A repository's row in the list: the repository, and its worktrees that match the filter. */
+type Row = { repository: Repository; matches: Worktree[] };
 
 /** Where a menu opened from the keyboard goes: under the control that has the keyboard. */
 const underneath = (element: Element) => {
@@ -33,29 +37,8 @@ const underneath = (element: Element) => {
 	return { left: box.left, top: box.bottom };
 };
 
-export function Sidebar() {
-	const store = useStore();
-	const state = useAppState();
-	// Rows that share a host port with another worktree get a warning (see ../ports-format.ts).
-	const clashMarks = useMemo(() => clashMarksOf(state.portClashes, state.repositories), [state.portClashes, state.repositories]);
-	const { repositories, loaded, repositoryGroups } = state;
-	// While an issues board shows, no worktree row is the one shown.
-	const selectedId = state.board === null ? state.selection?.worktree ?? null : null;
-	const refreshing = isRunning(state, "reload-all");
-	const failure = state.error && describeReloadError(state.error, repositories);
-	const notice = state.notice && describeListNotice(state.notice, repositories);
-	const adding = isRunning(state, "add-repository");
-	const removing = (path: string) => state.operations.some(operation => operation.kind === "remove-repository" && operation.repository === path);
-	const [filter, setFilter] = useState("");
-	const idBase = useId();
-	// Which repositories and groups are collapsed is part of the layout the store holds, so it is remembered between runs.
-	const { collapsed, collapsedGroups } = state.layout;
-	const layoutProblem = state.layoutProblem && describeLayoutProblem(state.layoutProblem);
-	const query = filter.trim().toLowerCase();
-	const now = Date.now();
-	const fetchAsked = (path: string) => state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === path);
-	const groupCount = repositoryGroups.groups.length;
-
+/** The presses on headers that may become drags, and the drags they became. */
+function useSidebarDrags() {
 	// A press on a header that has not moved far enough to be a drag yet, or the drag it became.
 	const press = useRef<{ path: string; pointerId: number; startY: number; dragging: boolean } | null>(null);
 	const [drag, setDrag] = useState<{ path: string; place: { group: string | null; before: string | null } } | null>(null);
@@ -64,6 +47,11 @@ export function Sidebar() {
 	const [groupDrag, setGroupDrag] = useState<{ id: string; place: GroupDropPlace } | null>(null);
 	// The click that ends a drag must not also open or close the group.
 	const dragEnded = useRef(false);
+	return { press, drag, setDrag, groupPress, groupDrag, setGroupDrag, dragEnded };
+}
+
+/** The drawn sections and headers the sidebar finds again, its name field, and its open menu. */
+function useSidebarControls() {
 	const groupElements = useRef(new Map<string, HTMLElement>());
 	const headerButtons = useRef(new Map<string, HTMLButtonElement>());
 	const repositoryGroupHeads = useRef(new Map<string, HTMLElement>());
@@ -73,541 +61,621 @@ export function Sidebar() {
 	const [menu, setMenu] = useState<OpenMenu | null>(null);
 	// A browser may follow Shift+F10 with a contextmenu event; the menu the key opened stays where it is (see WorktreeRow).
 	const menuByKey = useRef(false);
+	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, newGroupButton, naming, setNaming, menu, setMenu, menuByKey };
+}
 
-	/**
-	 * A drag just ended. The click that follows it is swallowed, and only that one: a header that moved into or out of
-	 * a group is drawn anew, so its click may never come, and the next real click must not be lost instead.
-	 */
-	const endDrag = () => {
-		dragEnded.current = true;
-		setTimeout(() => {
-			dragEnded.current = false;
-		}, 0);
-	};
+/** Everything the sidebar keeps between draws: what the store holds, and its own filter, presses, drags, fields, menus, and controls. */
+function useSidebarHooks() {
+	const store = useStore();
+	const state = useAppState();
+	// Rows that share a host port with another worktree get a warning (see ../ports-format.ts).
+	const clashMarks = useMemo(() => clashMarksOf(state.portClashes, state.repositories), [state.portClashes, state.repositories]);
+	const [filter, setFilter] = useState("");
+	const idBase = useId();
+	return { store, state, clashMarks, filter, setFilter, idBase, ...useSidebarDrags(), ...useSidebarControls() };
+}
 
-	/** Give the keyboard to a control once the page has drawn it where it now is. */
-	const focusLater = (target: () => HTMLElement | null | undefined) => requestAnimationFrame(() => target()?.focus());
-
-	/** The identity the list has now for the worktree at this path, which is what the Done dialog is opened with. */
-	const listedIdAt = (repositoryPath: string, path: string) =>
-		repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(worktree => worktree.path === path)?.id ?? null;
-
-	const rows: { repository: Repository; matches: Worktree[] }[] = repositories.map(repository => ({
+/** What the sidebar draws from: what it keeps, and what is worked out from that anew on each draw. */
+function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
+	const { state, drag, groupDrag } = hooks;
+	const { repositories, repositoryGroups } = state;
+	// Which repositories and groups are collapsed is part of the layout the store holds, so it is remembered between runs.
+	const { collapsed, collapsedGroups } = state.layout;
+	const query = hooks.filter.trim().toLowerCase();
+	const rows: Row[] = repositories.map(repository => ({
 		repository,
 		matches: repository.worktrees.filter(worktree => !query || worktreeLabel(worktree).toLowerCase().includes(query)),
 	}));
-	const nothingMatches = query !== "" && rows.every(row => row.matches.length === 0);
 	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query);
-
-	const boxOf = (name: string) => {
-		const element = name.startsWith("group:") ? repositoryGroupHeads.current.get(name.slice("group:".length)) : groupElements.current.get(name);
-		return element?.getBoundingClientRect();
+	return {
+		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, arranged,
+		// While an issues board shows, no worktree row is the one shown.
+		selectedId: state.board === null ? state.selection?.worktree ?? null : null,
+		failure: state.error && describeReloadError(state.error, repositories),
+		now: Date.now(),
+		groupCount: repositoryGroups.groups.length,
+		nothingMatches: query !== "" && rows.every(row => row.matches.length === 0),
+		// Where the line that shows a repository's drop goes. Nothing while it would land where it is.
+		dropMark: drag ? repositoryDropMark(arranged, drag.path, drag.place) : null,
+		// The same for a group: a line beside the group it lands next to, or around the one it goes inside or cannot go to.
+		groupMark: groupDrag ? groupDropMark(repositoryGroups.groups, groupDrag.id, groupDrag.place) : null,
 	};
-	const placeAt = (path: string, y: number) => dropPlace(dropSlotsOf(arranged, path, boxOf), y);
-	const groupPlaceAt = (y: number) => groupDropPlace(groupDropSlotsOf(arranged.grouped, boxOf), y);
+}
 
-	/** The header of a group, or while it is not drawn, as inside a folded group, the nearest one around it that is. */
-	const headerOrAround = (id: string) => () => {
-		const groups = store.getState().repositoryGroups.groups;
-		for (const candidate of [id, ...ancestorsOf(groups, id).map(group => group.id)]) {
-			const header = repositoryGroupHeaders.current.get(candidate);
-			if (header) return header;
-		}
-		return null;
-	};
+type SidebarView = ReturnType<typeof sidebarView>;
 
-	function startNaming(next: Naming) {
-		store.clearGroupNameProblem();
-		setMenu(null);
-		setNaming(next);
+const removing = (state: AppState, path: string) => state.operations.some(operation => operation.kind === "remove-repository" && operation.repository === path);
+const fetchAsked = (state: AppState, path: string) => state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === path);
+
+/** A ref that keeps the element drawn for `key` in `map`, and forgets it once it is gone. */
+const keep = <E,>(map: Map<string, E>, key: string) => (element: E | null) => {
+	if (element) map.set(key, element);
+	else map.delete(key);
+};
+
+/**
+ * A drag just ended. The click that follows it is swallowed, and only that one: a header that moved into or out of
+ * a group is drawn anew, so its click may never come, and the next real click must not be lost instead.
+ */
+function endDrag(view: SidebarView) {
+	view.dragEnded.current = true;
+	setTimeout(() => {
+		view.dragEnded.current = false;
+	}, 0);
+}
+
+/** A header's click, which does what it does unless it is the click that ends a drag. */
+function clickUnlessDragged(view: SidebarView, act: () => void) {
+	if (view.dragEnded.current) {
+		view.dragEnded.current = false;
+		return;
 	}
+	act();
+}
 
-	/** Put the name field away, and give the keyboard back to where naming started. */
-	function stopNaming(focus: () => HTMLElement | null | undefined) {
-		const was = naming;
-		setNaming(null);
-		store.clearGroupNameProblem();
-		if (was) focusLater(focus);
+/** Give the keyboard to a control once the page has drawn it where it now is. */
+const focusLater = (target: () => HTMLElement | null | undefined) => requestAnimationFrame(() => target()?.focus());
+
+/** The identity the list has now for the worktree at this path, which is what the Done dialog is opened with. */
+const listedIdAt = (view: SidebarView, repositoryPath: string, path: string) =>
+	view.repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(worktree => worktree.path === path)?.id ?? null;
+
+const boxOf = (view: SidebarView, name: string) => {
+	const element = name.startsWith("group:") ? view.repositoryGroupHeads.current.get(name.slice("group:".length)) : view.groupElements.current.get(name);
+	return element?.getBoundingClientRect();
+};
+const placeAt = (view: SidebarView, path: string, y: number) => dropPlace(dropSlotsOf(view.arranged, path, name => boxOf(view, name)), y);
+const groupPlaceAt = (view: SidebarView, y: number) => groupDropPlace(groupDropSlotsOf(view.arranged.grouped, name => boxOf(view, name)), y);
+
+/** The header of a group, or while it is not drawn, as inside a folded group, the nearest one around it that is. */
+const headerOrAround = (view: SidebarView, id: string) => () => {
+	const groups = view.store.getState().repositoryGroups.groups;
+	for (const candidate of [id, ...ancestorsOf(groups, id).map(group => group.id)]) {
+		const header = view.repositoryGroupHeaders.current.get(candidate);
+		if (header) return header;
 	}
+	return null;
+};
 
-	const namingOpener = (was: Naming | null) => () => {
-		if (was?.kind === "rename") return repositoryGroupHeaders.current.get(was.id);
-		if (was?.kind === "new" && was.repository !== undefined) return headerButtons.current.get(was.repository);
-		if (was?.kind === "new" && was.parent !== undefined) return headerOrAround(was.parent)();
-		return newGroupButton.current;
-	};
+function startNaming(view: SidebarView, next: Naming) {
+	view.store.clearGroupNameProblem();
+	view.setMenu(null);
+	view.setNaming(next);
+}
 
-	async function submitName(name: string) {
-		const was = naming;
-		if (!was) return;
-		const known = new Set(store.getState().repositoryGroups.groups.map(group => group.id));
-		const saved = was.kind === "new" ? await store.createGroup(name, was.repository, was.parent) : await store.renameGroup(was.id, name);
-		// A name that is empty or taken keeps the field, with the reason under it.
-		if (!saved && store.getState().groupNameProblem) return;
-		if (saved && was.kind === "new") {
-			// The group made is the one that was not there before. None was made when its parent went meanwhile.
-			const made = store.getState().repositoryGroups.groups.find(group => !known.has(group.id))?.id;
-			stopNaming(made === undefined ? namingOpener(was) : () => repositoryGroupHeaders.current.get(made));
-			return;
-		}
-		stopNaming(namingOpener(was));
+/** Put the name field away, and give the keyboard back to where naming started. */
+function stopNaming(view: SidebarView, focus: () => HTMLElement | null | undefined) {
+	const was = view.naming;
+	view.setNaming(null);
+	view.store.clearGroupNameProblem();
+	if (was) focusLater(focus);
+}
+
+/** Finds again each place naming can start from, by the key of its kind. */
+const NAMING_OPENERS: Record<NamingOpener["kind"], (view: SidebarView, key: string) => HTMLElement | null | undefined> = {
+	group: (view, id) => view.repositoryGroupHeaders.current.get(id),
+	repository: (view, path) => view.headerButtons.current.get(path),
+	around: (view, id) => headerOrAround(view, id)(),
+	"new-group": view => view.newGroupButton.current,
+};
+
+const namingOpener = (view: SidebarView, was: Naming | null) => () => {
+	const { kind, key } = namingOpenerOf(was);
+	return NAMING_OPENERS[kind](view, key);
+};
+
+async function submitName(view: SidebarView, name: string) {
+	const { store } = view;
+	const was = view.naming;
+	if (!was) return;
+	const known = new Set(store.getState().repositoryGroups.groups.map(group => group.id));
+	const saved = was.kind === "new" ? await store.createGroup(name, was.repository, was.parent) : await store.renameGroup(was.id, name);
+	// A name that is empty or taken keeps the field, with the reason under it.
+	if (!saved && store.getState().groupNameProblem) return;
+	if (saved && was.kind === "new") {
+		// The group made is the one that was not there before. None was made when its parent went meanwhile.
+		const made = store.getState().repositoryGroups.groups.find(group => !known.has(group.id))?.id;
+		stopNaming(view, made === undefined ? namingOpener(view, was) : () => view.repositoryGroupHeaders.current.get(made));
+		return;
 	}
+	stopNaming(view, namingOpener(view, was));
+}
 
-	function onHeaderPointerDown(path: string, event: PointerEvent<HTMLButtonElement>) {
-		if (event.button !== 0 || !canDragRepositories(repositories.length, groupCount)) return;
-		press.current = { path, pointerId: event.pointerId, startY: event.clientY, dragging: false };
-	}
+function onHeaderPointerDown(view: SidebarView, path: string, event: PointerEvent<HTMLButtonElement>) {
+	if (event.button !== 0 || !canDragRepositories(view.repositories.length, view.groupCount)) return;
+	view.press.current = { path, pointerId: event.pointerId, startY: event.clientY, dragging: false };
+}
 
-	function onHeaderPointerMove(event: PointerEvent<HTMLButtonElement>) {
-		const current = press.current;
-		if (!current || current.pointerId !== event.pointerId) return;
-		if (!current.dragging) {
-			if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD) return;
-			current.dragging = true;
-			event.currentTarget.setPointerCapture(event.pointerId);
-		}
-		const place = placeAt(current.path, event.clientY);
-		if (drag?.path !== current.path || drag.place.group !== place.group || drag.place.before !== place.before) setDrag({ path: current.path, place });
-	}
+function onHeaderPointerMove(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
+	const { drag } = view;
+	const current = view.press.current;
+	if (!current || current.pointerId !== event.pointerId || !dragsNow(current, event)) return;
+	const place = placeAt(view, current.path, event.clientY);
+	if (drag?.path !== current.path || drag.place.group !== place.group || drag.place.before !== place.before) view.setDrag({ path: current.path, place });
+}
 
-	function onHeaderPointerUp(event: PointerEvent<HTMLButtonElement>) {
-		const current = press.current;
-		if (!current || current.pointerId !== event.pointerId) return;
-		press.current = null;
-		setDrag(null);
-		if (!current.dragging) return;
-		endDrag();
-		const place = placeAt(current.path, event.clientY);
-		void store.placeRepository(current.path, place.group, place.before);
-	}
+function onHeaderPointerUp(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
+	const current = view.press.current;
+	if (!current || current.pointerId !== event.pointerId) return;
+	view.press.current = null;
+	view.setDrag(null);
+	if (!current.dragging) return;
+	endDrag(view);
+	const place = placeAt(view, current.path, event.clientY);
+	void view.store.placeRepository(current.path, place.group, place.before);
+}
 
-	function onHeaderPointerCancel() {
-		press.current = null;
-		setDrag(null);
-	}
+function onHeaderPointerCancel(view: SidebarView) {
+	view.press.current = null;
+	view.setDrag(null);
+}
 
-	function onRepositoryHeaderKeyDown(path: string, event: KeyboardEvent<HTMLButtonElement>) {
-		if (opensWorktreeMenu(event)) {
-			event.preventDefault();
-			menuByKey.current = true;
-			setMenu({ kind: "repository", path, at: underneath(event.currentTarget) });
-			return;
-		}
-		const step = moveStep(event);
-		if (step === 0) return;
+function onRepositoryHeaderKeyDown(view: SidebarView, path: string, event: KeyboardEvent<HTMLButtonElement>) {
+	if (opensWorktreeMenu(event)) {
 		event.preventDefault();
-		void store.stepRepository(path, step);
-		// The header was moved in the page, so give it the focus back.
-		focusLater(() => headerButtons.current.get(path));
+		view.menuByKey.current = true;
+		view.setMenu({ kind: "repository", path, at: underneath(event.currentTarget) });
+		return;
 	}
+	const step = moveStep(event);
+	if (step === 0) return;
+	event.preventDefault();
+	void view.store.stepRepository(path, step);
+	// The header was moved in the page, so give it the focus back.
+	focusLater(() => view.headerButtons.current.get(path));
+}
 
-	function onGroupPointerDown(id: string, event: PointerEvent<HTMLButtonElement>) {
-		if (event.button !== 0 || groupCount < 2) return;
-		groupPress.current = { id, pointerId: event.pointerId, startY: event.clientY, dragging: false };
-	}
+function onGroupPointerDown(view: SidebarView, id: string, event: PointerEvent<HTMLButtonElement>) {
+	if (event.button !== 0 || view.groupCount < 2) return;
+	view.groupPress.current = { id, pointerId: event.pointerId, startY: event.clientY, dragging: false };
+}
 
-	function onGroupPointerMove(event: PointerEvent<HTMLButtonElement>) {
-		const current = groupPress.current;
-		if (!current || current.pointerId !== event.pointerId) return;
-		if (!current.dragging) {
-			if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD) return;
-			current.dragging = true;
-			event.currentTarget.setPointerCapture(event.pointerId);
-		}
-		const place = groupPlaceAt(event.clientY);
-		const same = groupDrag?.id === current.id && groupDrag.place.kind === place.kind && (place.kind === "end" || (groupDrag.place.kind !== "end" && groupDrag.place.id === place.id));
-		if (!same) setGroupDrag({ id: current.id, place });
-	}
+function onGroupPointerMove(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
+	const { groupDrag } = view;
+	const current = view.groupPress.current;
+	if (!current || current.pointerId !== event.pointerId || !dragsNow(current, event)) return;
+	const place = groupPlaceAt(view, event.clientY);
+	const same = groupDrag?.id === current.id && groupDrag.place.kind === place.kind && (place.kind === "end" || (groupDrag.place.kind !== "end" && groupDrag.place.id === place.id));
+	if (!same) view.setGroupDrag({ id: current.id, place });
+}
 
-	function onGroupPointerUp(event: PointerEvent<HTMLButtonElement>) {
-		const current = groupPress.current;
-		if (!current || current.pointerId !== event.pointerId) return;
-		groupPress.current = null;
-		setGroupDrag(null);
-		if (!current.dragging) return;
-		endDrag();
-		const target = groupDropTarget(repositoryGroups.groups, current.id, groupPlaceAt(event.clientY));
-		if (target) void store.moveGroup(current.id, target.parent, target.before);
-	}
+function onGroupPointerUp(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
+	const current = view.groupPress.current;
+	if (!current || current.pointerId !== event.pointerId) return;
+	view.groupPress.current = null;
+	view.setGroupDrag(null);
+	if (!current.dragging) return;
+	endDrag(view);
+	const target = groupDropTarget(view.repositoryGroups.groups, current.id, groupPlaceAt(view, event.clientY));
+	if (target) void view.store.moveGroup(current.id, target.parent, target.before);
+}
 
-	function onGroupPointerCancel() {
-		groupPress.current = null;
-		setGroupDrag(null);
-	}
+function onGroupPointerCancel(view: SidebarView) {
+	view.groupPress.current = null;
+	view.setGroupDrag(null);
+}
 
-	function onGroupHeaderKeyDown(id: string, event: KeyboardEvent<HTMLButtonElement>) {
-		if (opensWorktreeMenu(event)) {
-			event.preventDefault();
-			menuByKey.current = true;
-			setMenu({ kind: "group", id, at: underneath(event.currentTarget) });
-			return;
-		}
-		const step = moveStep(event);
-		if (step === 0) return;
+function onGroupHeaderKeyDown(view: SidebarView, id: string, event: KeyboardEvent<HTMLButtonElement>) {
+	if (opensWorktreeMenu(event)) {
 		event.preventDefault();
-		void store.stepGroup(id, step);
-		focusLater(() => repositoryGroupHeaders.current.get(id));
+		view.menuByKey.current = true;
+		view.setMenu({ kind: "group", id, at: underneath(event.currentTarget) });
+		return;
 	}
+	const step = moveStep(event);
+	if (step === 0) return;
+	event.preventDefault();
+	void view.store.stepGroup(id, step);
+	focusLater(() => view.repositoryGroupHeaders.current.get(id));
+}
 
-	function openMenuAt(next: OpenMenu, event: MouseEvent<HTMLElement>) {
-		event.preventDefault();
-		if (menuByKey.current && menu !== null) return;
-		menuByKey.current = false;
-		setMenu(next);
-	}
+function openMenuAt(view: SidebarView, next: OpenMenu, event: MouseEvent<HTMLElement>) {
+	event.preventDefault();
+	if (view.menuByKey.current && view.menu !== null) return;
+	view.menuByKey.current = false;
+	view.setMenu(next);
+}
 
-	function closeMenu(backToOpener: boolean) {
-		const was = menu;
-		menuByKey.current = false;
-		setMenu(null);
-		if (!backToOpener || !was) return;
-		if (was.kind === "repository") headerButtons.current.get(was.path)?.focus();
-		else repositoryGroupHeaders.current.get(was.id)?.focus();
-	}
+function closeMenu(view: SidebarView, backToOpener: boolean) {
+	const was = view.menu;
+	view.menuByKey.current = false;
+	view.setMenu(null);
+	if (!backToOpener || !was) return;
+	if (was.kind === "repository") view.headerButtons.current.get(was.path)?.focus();
+	else view.repositoryGroupHeaders.current.get(was.id)?.focus();
+}
 
-	// Where the line that shows a repository's drop goes. Nothing while it would land where it is.
-	const dropMark = drag ? repositoryDropMark(arranged, drag.path, drag.place) : null;
+/** The More button of a repository's or a group's header, which opens its menu under the button. */
+function moreButton(view: SidebarView, { className, label, open, menu }: { className: string; label: string; open: boolean; menu: (at: MenuPlace) => OpenMenu }) {
+	return (
+		<button
+			type="button"
+			className={className}
+			aria-label={label}
+			title={open ? undefined : label}
+			aria-haspopup="menu"
+			aria-expanded={open}
+			onClick={event => {
+				view.menuByKey.current = false;
+				view.setMenu(menu(underneath(event.currentTarget)));
+			}}
+		>
+			<MoreIcon />
+		</button>
+	);
+}
 
-	// The same for a group: a line beside the group it lands next to, or around the one it goes inside or cannot go to.
-	const groupMark = groupDrag ? groupDropMark(repositoryGroups.groups, groupDrag.id, groupDrag.place) : null;
-
-	const section = ({ repository, matches }: { repository: Repository; matches: Worktree[] }) => {
-		const index = repositories.indexOf(repository);
-		const open = query ? matches.length > 0 : !collapsed.includes(repository.path);
-		// Whatever opened a menu has no tooltip while it is open: the tooltip would cover the menu.
-		const menuOpen = menu?.kind === "repository" && menu.path === repository.path;
-		return (
-			<Fragment key={repository.path}>
-				{RepositorySection({
-					state, store, repository, matches, query, now, idBase, index, selectedId, open,
-					marks: [
-						drag?.path === repository.path ? "dragging" : "",
-						dropMark?.kind === "repository" && dropMark.path === repository.path ? `drop-${dropMark.side}` : "",
-					].filter(Boolean),
-					sectionRef: element => {
-						if (element) groupElements.current.set(repository.path, element);
-						else groupElements.current.delete(repository.path);
-					},
-					movable: repositories.length > 1,
-					header: {
-						ref: element => {
-							if (element) headerButtons.current.set(repository.path, element);
-							else headerButtons.current.delete(repository.path);
-						},
-						onPointerDown: event => onHeaderPointerDown(repository.path, event),
-						onPointerMove: onHeaderPointerMove,
-						onPointerUp: onHeaderPointerUp,
-						onPointerCancel: onHeaderPointerCancel,
-						onKeyDown: event => onRepositoryHeaderKeyDown(repository.path, event),
-						onClick: () => {
-							if (dragEnded.current) {
-								dragEnded.current = false;
-								return;
-							}
-							store.toggleGroup(repository.path);
-						},
-					},
-					fetchAsked: fetchAsked(repository.path),
-					clashMarks,
-					removing: removing(repository.path),
-					menuOpen,
-					more: (
-						<button
-							type="button"
-							className="icon-button group-more"
-							aria-label={`More for ${repository.name}`}
-							title={menuOpen ? undefined : `More for ${repository.name}`}
-							aria-haspopup="menu"
-							aria-expanded={menuOpen}
-							onClick={event => {
-								menuByKey.current = false;
-								setMenu({ kind: "repository", path: repository.path, at: underneath(event.currentTarget) });
-							}}
-						>
-							<MoreIcon />
-						</button>
-					),
-					onHeadContextMenu: event => openMenuAt({ kind: "repository", path: repository.path, at: { left: event.clientX, top: event.clientY } }, event),
-					listedIdAt: path => listedIdAt(repository.path, path),
-				})}
-				{menuOpen && (
-					<RepositoryMenu
-						label={describeRepositoryMenu(repository.name)}
-						items={repositoryMenuItems(repositoryGroups, repository.path, cleanUpMenuItems(repository, state.pullRequests[repository.path])[0], { name: repository.name, current: headerColor(state.sidebarTags, { kind: "repository", path: repository.path }) })}
-						at={menu.at}
-						onClose={closeMenu}
-						onChoose={choice => {
-							chooseFromRepositoryMenu(store, repository.path, choice, path => startNaming({ kind: "new", repository: path }));
-							// Going into or out of a group moves the header in the page, so give it the focus back.
-							if (choice.kind === "place" || choice.kind === "take-out") focusLater(() => headerButtons.current.get(repository.path));
-						}}
-					/>
-				)}
-			</Fragment>
-		);
+/** A repository's header button: its ref, its drag, its keys, and the click that opens or closes it. */
+function repositoryHeader(view: SidebarView, path: string): RepositorySectionProps["header"] {
+	return {
+		ref: keep(view.headerButtons.current, path),
+		onPointerDown: event => onHeaderPointerDown(view, path, event),
+		onPointerMove: event => onHeaderPointerMove(view, event),
+		onPointerUp: event => onHeaderPointerUp(view, event),
+		onPointerCancel: () => onHeaderPointerCancel(view),
+		onKeyDown: event => onRepositoryHeaderKeyDown(view, path, event),
+		onClick: () => clickUnlessDragged(view, () => view.store.toggleGroup(path)),
 	};
+}
 
-	const nameField = (label: string, initial: string) => (
+function repositoryMenu(view: SidebarView, repository: Repository, at: MenuPlace) {
+	const { state, store } = view;
+	return (
+		<RepositoryMenu
+			label={describeRepositoryMenu(repository.name)}
+			items={repositoryMenuItems(view.repositoryGroups, repository.path, cleanUpMenuItems(repository, state.pullRequests[repository.path])[0], { name: repository.name, current: headerColor(state.sidebarTags, { kind: "repository", path: repository.path }) })}
+			at={at}
+			onClose={backToOpener => closeMenu(view, backToOpener)}
+			onChoose={choice => {
+				chooseFromRepositoryMenu(store, repository.path, choice, path => startNaming(view, { kind: "new", repository: path }));
+				// Going into or out of a group moves the header in the page, so give it the focus back.
+				if (choice.kind === "place" || choice.kind === "take-out") focusLater(() => view.headerButtons.current.get(repository.path));
+			}}
+		/>
+	);
+}
+
+function section(view: SidebarView, { repository, matches }: Row) {
+	const { state, store, repositories, query, menu } = view;
+	const index = repositories.indexOf(repository);
+	const open = query ? matches.length > 0 : !view.collapsed.includes(repository.path);
+	// Whatever opened a menu has no tooltip while it is open: the tooltip would cover the menu.
+	const menuAt = menu?.kind === "repository" && menu.path === repository.path ? menu.at : null;
+	const menuOpen = menuAt !== null;
+	return (
+		<Fragment key={repository.path}>
+			{RepositorySection({
+				state, store, repository, matches, query, now: view.now, idBase: view.idBase, index, selectedId: view.selectedId, open,
+				marks: repositoryMarks(repository.path, view.drag, view.dropMark),
+				sectionRef: keep(view.groupElements.current, repository.path),
+				movable: repositories.length > 1,
+				header: repositoryHeader(view, repository.path),
+				fetchAsked: fetchAsked(state, repository.path),
+				clashMarks: view.clashMarks,
+				removing: removing(state, repository.path),
+				menuOpen,
+				more: moreButton(view, { className: "icon-button group-more", label: `More for ${repository.name}`, open: menuOpen, menu: at => ({ kind: "repository", path: repository.path, at }) }),
+				onHeadContextMenu: event => openMenuAt(view, { kind: "repository", path: repository.path, at: { left: event.clientX, top: event.clientY } }, event),
+				listedIdAt: path => listedIdAt(view, repository.path, path),
+			})}
+			{menuAt && repositoryMenu(view, repository, menuAt)}
+		</Fragment>
+	);
+}
+
+function nameField(view: SidebarView, label: string, initial: string) {
+	const { state, store } = view;
+	return (
 		<RepositoryGroupName
 			label={label}
 			initial={initial}
 			problem={state.groupNameProblem && describeGroupNameProblem(state.groupNameProblem)}
-			onSubmit={name => void submitName(name)}
-			onCancel={() => stopNaming(namingOpener(naming))}
+			onSubmit={name => void submitName(view, name)}
+			onCancel={() => stopNaming(view, namingOpener(view, view.naming))}
 			onEdit={() => store.clearGroupNameProblem()}
 		/>
 	);
+}
 
-	const pendingGroup = (label: string) => (
-		// A group not saved yet: only its name field, at the end where the group will be.
-		<section className="repository-group pending" aria-label="Unsaved group">
-			<div className="repository-group-head">{nameField(label, "")}</div>
+const pendingGroup = (view: SidebarView, label: string) => (
+	// A group not saved yet: only its name field, at the end where the group will be.
+	<section className="repository-group pending" aria-label="Unsaved group">
+		<div className="repository-group-head">{nameField(view, label, "")}</div>
+	</section>
+);
+
+/** What a group's section shows besides its name: the summary and flag of a folded group, its name field, its menu, and its color. */
+function groupLook(view: SidebarView, { group, items, children, open, paths }: ShownGroup<Row>) {
+	const { state, idBase, naming, menu } = view;
+	const folded = !open;
+	// Only while the group is folded, what its repositories would show is summed up on its header. Seen ones are left out.
+	const statuses = folded ? unseenStatuses(state.terminals.filter(session => paths.includes(session.repository)), state.seenStatuses) : [];
+	const summary = summarizeStatuses(statuses);
+	const summaryId = `${idBase}-group-summary-${group.id}`;
+	const needsLook = folded && groupNeedsLook(state, paths);
+	const needsLookId = `${idBase}-group-check-${group.id}`;
+	const pendingHere = naming?.kind === "new" && naming.parent === group.id;
+	// Whatever opened a menu has no tooltip while it is open: the tooltip would cover the menu.
+	const menuAt = menu?.kind === "group" && menu.id === group.id ? menu.at : null;
+	return {
+		statuses, summary, summaryId, needsLook, needsLookId, pendingHere, menuAt,
+		describedBy: [summary ? summaryId : "", needsLook ? needsLookId : ""].filter(Boolean).join(" "),
+		renaming: naming?.kind === "rename" && naming.id === group.id,
+		menuOpen: menuAt !== null,
+		color: headerColor(state.sidebarTags, { kind: "group", id: group.id }),
+		members: open && (items.length > 0 || children.length > 0 || pendingHere),
+	};
+}
+
+type GroupLook = ReturnType<typeof groupLook>;
+
+function groupHeaderButton(view: SidebarView, { group, open, paths }: ShownGroup<Row>, look: GroupLook) {
+	const { groupCount } = view;
+	return (
+		<button
+			type="button"
+			className="repository-group-header"
+			aria-expanded={open}
+			aria-describedby={look.describedBy === "" ? undefined : look.describedBy}
+			aria-keyshortcuts={groupCount > 1 ? MOVE_REPOSITORY_SHORTCUTS : undefined}
+			title={look.menuOpen ? undefined : groupCount > 1 ? `${group.name}. ${MOVE_GROUP_HINT}` : group.name}
+			ref={keep(view.repositoryGroupHeaders.current, group.id)}
+			onPointerDown={event => onGroupPointerDown(view, group.id, event)}
+			onPointerMove={event => onGroupPointerMove(view, event)}
+			onPointerUp={event => onGroupPointerUp(view, event)}
+			onPointerCancel={() => onGroupPointerCancel(view)}
+			onKeyDown={event => onGroupHeaderKeyDown(view, group.id, event)}
+			onClick={() => clickUnlessDragged(view, () => view.store.toggleRepositoryGroup(group.id))}
+		>
+			<svg className={open ? "chevron open" : "chevron"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M3.5 2 6.5 5 3.5 8" />
+			</svg>
+			<SidebarIconView icon={groupIcon(view.state.sidebarIcons, group.id)} />
+			<span className="repository-group-name">{group.name}</span>
+			{look.summary && (
+				// Its words are the button's description too.
+				<span className={`group-status repository-group-status status-${mostUrgent(look.statuses)}`} aria-hidden="true">{look.summary}</span>
+			)}
+			{look.needsLook && <span className="group-flag repository-group-check" title={GROUP_NEEDS_LOOK_TITLE} aria-hidden="true">check</span>}
+			<span className="repository-group-count">{paths.length}</span>
+		</button>
+	);
+}
+
+/** What each entry of a group's menu does, for the group it is the menu of. */
+const GROUP_MENU_CHOICES: { [Kind in GroupMenuChoice["kind"]]: (view: SidebarView, group: RepositoryGroup, choice: Extract<GroupMenuChoice, { kind: Kind }>) => void } = {
+	rename(view, group) {
+		startNaming(view, { kind: "rename", id: group.id });
+	},
+	icon(view, group) {
+		view.store.openDialog({ kind: "sidebar-icon", target: { kind: "group", id: group.id } });
+	},
+	color(view, group, choice) {
+		void view.store.setHeaderColor({ kind: "group", id: group.id }, choice.color);
+	},
+	"new-subgroup"(view, group) {
+		// The field goes at the end of the group, so a folded one opens.
+		if (view.collapsedGroups.includes(group.id)) view.store.toggleRepositoryGroup(group.id);
+		startNaming(view, { kind: "new", parent: group.id });
+	},
+	step(view, group, choice) {
+		void view.store.stepGroup(group.id, choice.step).then(() => focusLater(headerOrAround(view, group.id)));
+	},
+	move(view, group, choice) {
+		// Its header is drawn anew where it went, or not at all inside a folded group.
+		void view.store.moveGroup(group.id, choice.parent, null).then(() => focusLater(headerOrAround(view, group.id)));
+	},
+	delete(view, group) {
+		// Its header goes with it, so the keyboard goes to New group.
+		void view.store.deleteGroup(group.id).then(() => focusLater(() => view.newGroupButton.current));
+	},
+};
+
+function chooseFromGroupMenu(view: SidebarView, group: RepositoryGroup, choice: GroupMenuChoice) {
+	const choose = GROUP_MENU_CHOICES[choice.kind] as (view: SidebarView, group: RepositoryGroup, choice: GroupMenuChoice) => void;
+	choose(view, group, choice);
+}
+
+function groupMenu(view: SidebarView, group: RepositoryGroup, at: MenuPlace) {
+	return (
+		<RepositoryMenu
+			label={describeGroupMenu(group.name)}
+			items={groupMenuItems(view.repositoryGroups.groups, group.id, headerColor(view.state.sidebarTags, { kind: "group", id: group.id }))}
+			at={at}
+			onClose={backToOpener => closeMenu(view, backToOpener)}
+			onChoose={choice => chooseFromGroupMenu(view, group, choice)}
+		/>
+	);
+}
+
+function groupHead(view: SidebarView, shown: ShownGroup<Row>, look: GroupLook) {
+	const { group } = shown;
+	return (
+		<div
+			className={look.color !== null ? "repository-group-head colored" : "repository-group-head"}
+			style={look.color === null ? undefined : { "--tag": tagColorVariable(look.color) } as CSSProperties}
+			ref={keep(view.repositoryGroupHeads.current, group.id)}
+			onContextMenu={event => openMenuAt(view, { kind: "group", id: group.id, at: { left: event.clientX, top: event.clientY } }, event)}
+		>
+			{look.renaming ? nameField(view, `New name for ${group.name}`, group.name) : groupHeaderButton(view, shown, look)}
+			{look.summary && <span id={look.summaryId} hidden>{`Agents: ${look.summary}.`}</span>}
+			{look.needsLook && <span id={look.needsLookId} hidden>{GROUP_NEEDS_LOOK_TITLE}</span>}
+			{moreButton(view, { className: "icon-button repository-group-more", label: `More for group ${group.name}`, open: look.menuOpen, menu: at => ({ kind: "group", id: group.id, at }) })}
+			{look.menuAt && groupMenu(view, group, look.menuAt)}
+		</div>
+	);
+}
+
+/** A group, its repositories, and its subgroups, each drawn the same way. */
+function groupSection(view: SidebarView, shown: ShownGroup<Row>): ReactNode {
+	const { group, items, children } = shown;
+	const look = groupLook(view, shown);
+	return (
+		<section
+			key={group.id}
+			className={groupSectionClass(group.id, view.groupDrag, view.groupMark, view.dropMark)}
+			aria-label={`Group ${group.name}`}
+			data-group={group.id}
+		>
+			{groupHead(view, shown, look)}
+			{look.members && (
+				<div className="repository-group-members">
+					{items.map(row => section(view, row))}
+					{children.map(child => groupSection(view, child))}
+					{look.pendingHere && pendingGroup(view, `Name of the new group in ${group.name}`)}
+				</div>
+			)}
 		</section>
 	);
+}
 
-	/** A group, its repositories, and its subgroups, each drawn the same way. */
-	const groupSection = (shown: ShownGroup<{ repository: Repository; matches: Worktree[] }>): ReactNode => {
-		const { group, items, children, open, paths } = shown;
-		const folded = !open;
-		// Only while the group is folded, what its repositories would show is summed up on its header. Seen ones are left out.
-		const statuses = folded ? unseenStatuses(state.terminals.filter(session => paths.includes(session.repository)), state.seenStatuses) : [];
-		const summary = summarizeStatuses(statuses);
-		const summaryId = `${idBase}-group-summary-${group.id}`;
-		const needsLook = folded && groupNeedsLook(state, paths);
-		const needsLookId = `${idBase}-group-check-${group.id}`;
-		const describedBy = [summary ? summaryId : "", needsLook ? needsLookId : ""].filter(Boolean).join(" ");
-		const renaming = naming?.kind === "rename" && naming.id === group.id;
-		const pendingHere = naming?.kind === "new" && naming.parent === group.id;
-		// Whatever opened a menu has no tooltip while it is open: the tooltip would cover the menu.
-		const groupMenuOpen = menu?.kind === "group" && menu.id === group.id;
-		const groupColor = headerColor(state.sidebarTags, { kind: "group", id: group.id });
-		return (
-			<section
-				key={group.id}
-				className={[
-					"repository-group",
-					groupDrag?.id === group.id ? "dragging" : "",
-					groupMark?.kind === "line" && groupMark.id === group.id ? `drop-${groupMark.side}` : "",
-					groupMark?.kind === "into" && groupMark.id === group.id ? "drop-into" : "",
-					groupMark?.kind === "refused" && groupMark.id === group.id ? "drop-refused" : "",
-					dropMark?.kind === "into" && dropMark.group === group.id ? "drop-into" : "",
-					dropMark?.kind === "above-group" && dropMark.group === group.id ? "drop-before" : "",
-				].filter(Boolean).join(" ")}
-				aria-label={`Group ${group.name}`}
-				data-group={group.id}
+function sidebarTools(view: SidebarView) {
+	const { store } = view;
+	return (
+		<div className="sidebar-tools">
+			<input
+				className="filter"
+				type="search"
+				aria-label="Filter worktrees"
+				placeholder="Filter worktrees"
+				value={view.filter}
+				onChange={event => view.setFilter(event.target.value)}
+			/>
+			<button
+				type="button"
+				className="icon-button"
+				aria-label="Refresh worktrees"
+				title="Refresh worktrees"
+				disabled={isRunning(view.state, "reload-all")}
+				onClick={() => void store.refresh()}
 			>
-				<div
-					className={groupColor !== null ? "repository-group-head colored" : "repository-group-head"}
-					style={groupColor === null ? undefined : { "--tag": tagColorVariable(groupColor) } as CSSProperties}
-					ref={element => {
-						if (element) repositoryGroupHeads.current.set(group.id, element);
-						else repositoryGroupHeads.current.delete(group.id);
-					}}
-					onContextMenu={event => openMenuAt({ kind: "group", id: group.id, at: { left: event.clientX, top: event.clientY } }, event)}
-				>
-					{renaming ? nameField(`New name for ${group.name}`, group.name) : (
-						<button
-							type="button"
-							className="repository-group-header"
-							aria-expanded={open}
-							aria-describedby={describedBy === "" ? undefined : describedBy}
-							aria-keyshortcuts={groupCount > 1 ? MOVE_REPOSITORY_SHORTCUTS : undefined}
-							title={groupMenuOpen ? undefined : groupCount > 1 ? `${group.name}. ${MOVE_GROUP_HINT}` : group.name}
-							ref={element => {
-								if (element) repositoryGroupHeaders.current.set(group.id, element);
-								else repositoryGroupHeaders.current.delete(group.id);
-							}}
-							onPointerDown={event => onGroupPointerDown(group.id, event)}
-							onPointerMove={onGroupPointerMove}
-							onPointerUp={onGroupPointerUp}
-							onPointerCancel={onGroupPointerCancel}
-							onKeyDown={event => onGroupHeaderKeyDown(group.id, event)}
-							onClick={() => {
-								if (dragEnded.current) {
-									dragEnded.current = false;
-									return;
-								}
-								store.toggleRepositoryGroup(group.id);
-							}}
-						>
-							<svg className={open ? "chevron open" : "chevron"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-								<path d="M3.5 2 6.5 5 3.5 8" />
-							</svg>
-							<SidebarIconView icon={groupIcon(state.sidebarIcons, group.id)} />
-							<span className="repository-group-name">{group.name}</span>
-							{summary && (
-								// Its words are the button's description too.
-								<span className={`group-status repository-group-status status-${mostUrgent(statuses)}`} aria-hidden="true">{summary}</span>
-							)}
-							{needsLook && <span className="group-flag repository-group-check" title={GROUP_NEEDS_LOOK_TITLE} aria-hidden="true">check</span>}
-							<span className="repository-group-count">{paths.length}</span>
-						</button>
-					)}
-					{summary && <span id={summaryId} hidden>{`Agents: ${summary}.`}</span>}
-					{needsLook && <span id={needsLookId} hidden>{GROUP_NEEDS_LOOK_TITLE}</span>}
-					<button
-						type="button"
-						className="icon-button repository-group-more"
-						aria-label={`More for group ${group.name}`}
-						title={groupMenuOpen ? undefined : `More for group ${group.name}`}
-						aria-haspopup="menu"
-						aria-expanded={groupMenuOpen}
-						onClick={event => {
-							menuByKey.current = false;
-							setMenu({ kind: "group", id: group.id, at: underneath(event.currentTarget) });
-						}}
-					>
-						<MoreIcon />
-					</button>
-					{groupMenuOpen && (
-						<RepositoryMenu
-							label={describeGroupMenu(group.name)}
-							items={groupMenuItems(repositoryGroups.groups, group.id, headerColor(state.sidebarTags, { kind: "group", id: group.id }))}
-							at={menu.at}
-							onClose={closeMenu}
-							onChoose={choice => {
-								switch (choice.kind) {
-									case "rename":
-										startNaming({ kind: "rename", id: group.id });
-										return;
-									case "icon":
-										store.openDialog({ kind: "sidebar-icon", target: { kind: "group", id: group.id } });
-										return;
-									case "color":
-										void store.setHeaderColor({ kind: "group", id: group.id }, choice.color);
-										return;
-									case "new-subgroup":
-										// The field goes at the end of the group, so a folded one opens.
-										if (collapsedGroups.includes(group.id)) store.toggleRepositoryGroup(group.id);
-										startNaming({ kind: "new", parent: group.id });
-										return;
-									case "step":
-										void store.stepGroup(group.id, choice.step).then(() => focusLater(headerOrAround(group.id)));
-										return;
-									case "move":
-										// Its header is drawn anew where it went, or not at all inside a folded group.
-										void store.moveGroup(group.id, choice.parent, null).then(() => focusLater(headerOrAround(group.id)));
-										return;
-									case "delete":
-										// Its header goes with it, so the keyboard goes to New group.
-										void store.deleteGroup(group.id).then(() => focusLater(() => newGroupButton.current));
-										return;
-								}
-							}}
-						/>
-					)}
-				</div>
-				{open && (items.length > 0 || children.length > 0 || pendingHere) && (
-					<div className="repository-group-members">
-						{items.map(section)}
-						{children.map(groupSection)}
-						{pendingHere && pendingGroup(`Name of the new group in ${group.name}`)}
-					</div>
-				)}
-			</section>
-		);
-	};
+				<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+					<path d="M13 8a5 5 0 1 1-1.5-3.6" />
+					<path d="M13 2.6v2.9h-2.9" />
+				</svg>
+			</button>
+			<button
+				ref={view.newGroupButton}
+				type="button"
+				className="icon-button new-group"
+				aria-label="New group"
+				title="New group"
+				disabled={view.naming?.kind === "new"}
+				onClick={() => startNaming(view, { kind: "new" })}
+			>
+				<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+					<path d="M1.5 4.5v8h13v-7H8L6.5 3.5h-5z" />
+					<path d="M8 7.5v4M6 9.5h4" />
+				</svg>
+			</button>
+		</div>
+	);
+}
 
+function failureNote({ failure, state }: SidebarView) {
+	return failure && (
+		<div className="sidebar-error" role="alert">
+			<p className="sidebar-error-title">{failure.title}</p>
+			<p className="sidebar-error-text">{failure.text}</p>
+			{state.loaded && <p className="sidebar-error-text">Showing what was read last.</p>}
+		</div>
+	);
+}
+
+function sidebarFoot({ state, store, repositories }: SidebarView) {
+	const notice = state.notice && describeListNotice(state.notice, repositories);
+	const adding = isRunning(state, "add-repository");
+	return state.loaded && (
+		<div className="sidebar-foot">
+			{notice && (
+				<div className={notice.problem ? "sidebar-error" : "sidebar-error info"} role={notice.problem ? "alert" : "status"}>
+					<p className="sidebar-error-title">{notice.title}</p>
+					<p className="sidebar-error-text">{notice.text}</p>
+					<button type="button" className="text-button" onClick={() => store.dismissNotice()}>Dismiss</button>
+				</div>
+			)}
+			<button type="button" className="add-repository" disabled={adding} onClick={() => void store.addRepository()}>
+				<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+					<path d="M5.5 1.5v8M1.5 5.5h8" />
+				</svg>
+				{adding ? "Choosing a folder" : "Add repository"}
+			</button>
+		</div>
+	);
+}
+
+function sidebarBottom({ state, store }: SidebarView) {
+	const layoutProblem = state.layoutProblem && describeLayoutProblem(state.layoutProblem);
+	return (
+		<div className="sidebar-bottom">
+			{layoutProblem && (
+				<div className="sidebar-error layout-problem" role="alert">
+					<p className="sidebar-error-title">{layoutProblem.title}</p>
+					<p className="sidebar-error-text">{layoutProblem.text}</p>
+					<p className="sidebar-error-text">{layoutProblem.consequence}</p>
+					<button type="button" className="text-button" onClick={() => store.dismissLayoutProblem()}>Dismiss</button>
+				</div>
+			)}
+			<button
+				type="button"
+				className="icon-button sidebar-settings"
+				aria-label={SETTINGS_LABEL}
+				title={SETTINGS_LABEL}
+				aria-haspopup="dialog"
+				onClick={() => store.openDialog({ kind: "settings" })}
+			>
+				<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+					<circle cx="8" cy="8" r="4.3" />
+					<circle cx="8" cy="8" r="1.5" />
+					<path strokeWidth="2.2" d="M8 1.3v2.4M8 12.3v2.4M1.3 8h2.4M12.3 8h2.4M3.26 3.26l1.7 1.7M11.04 11.04l1.7 1.7M12.74 3.26l-1.7 1.7M4.96 11.04l-1.7 1.7" />
+				</svg>
+			</button>
+		</div>
+	);
+}
+
+export function Sidebar() {
+	const view = sidebarView(useSidebarHooks());
+	const { arranged, naming } = view;
 	return (
 		<aside id={SIDEBAR_ID} className="sidebar" aria-label="Worktrees">
-			<div className="sidebar-tools">
-				<input
-					className="filter"
-					type="search"
-					aria-label="Filter worktrees"
-					placeholder="Filter worktrees"
-					value={filter}
-					onChange={event => setFilter(event.target.value)}
-				/>
-				<button
-					type="button"
-					className="icon-button"
-					aria-label="Refresh worktrees"
-					title="Refresh worktrees"
-					disabled={refreshing}
-					onClick={() => void store.refresh()}
-				>
-					<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-						<path d="M13 8a5 5 0 1 1-1.5-3.6" />
-						<path d="M13 2.6v2.9h-2.9" />
-					</svg>
-				</button>
-				<button
-					ref={newGroupButton}
-					type="button"
-					className="icon-button new-group"
-					aria-label="New group"
-					title="New group"
-					disabled={naming?.kind === "new"}
-					onClick={() => startNaming({ kind: "new" })}
-				>
-					<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-						<path d="M1.5 4.5v8h13v-7H8L6.5 3.5h-5z" />
-						<path d="M8 7.5v4M6 9.5h4" />
-					</svg>
-				</button>
-			</div>
+			{sidebarTools(view)}
 
-			{!loaded && !failure && <p className="sidebar-note">Reading worktrees</p>}
-			{failure && (
-				<div className="sidebar-error" role="alert">
-					<p className="sidebar-error-title">{failure.title}</p>
-					<p className="sidebar-error-text">{failure.text}</p>
-					{loaded && <p className="sidebar-error-text">Showing what was read last.</p>}
-				</div>
-			)}
+			{!view.state.loaded && !view.failure && <p className="sidebar-note">Reading worktrees</p>}
+			{failureNote(view)}
 
 			<div className="groups">
-				{arranged.loose.map(section)}
-				{arranged.grouped.map(groupSection)}
-				{naming?.kind === "new" && naming.parent === undefined && pendingGroup("Name of the new group")}
+				{arranged.loose.map(row => section(view, row))}
+				{arranged.grouped.map(shown => groupSection(view, shown))}
+				{naming?.kind === "new" && naming.parent === undefined && pendingGroup(view, "Name of the new group")}
 			</div>
 
-			{nothingMatches && <p className="sidebar-note">No worktree matches that filter.</p>}
+			{view.nothingMatches && <p className="sidebar-note">No worktree matches that filter.</p>}
 
-			{loaded && (
-				<div className="sidebar-foot">
-					{notice && (
-						<div className={notice.problem ? "sidebar-error" : "sidebar-error info"} role={notice.problem ? "alert" : "status"}>
-							<p className="sidebar-error-title">{notice.title}</p>
-							<p className="sidebar-error-text">{notice.text}</p>
-							<button type="button" className="text-button" onClick={() => store.dismissNotice()}>Dismiss</button>
-						</div>
-					)}
-					<button type="button" className="add-repository" disabled={adding} onClick={() => void store.addRepository()}>
-						<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-							<path d="M5.5 1.5v8M1.5 5.5h8" />
-						</svg>
-						{adding ? "Choosing a folder" : "Add repository"}
-					</button>
-				</div>
-			)}
+			{sidebarFoot(view)}
 
 			{/* Fixed at the bottom, whatever the list above holds. */}
-			<div className="sidebar-bottom">
-				{layoutProblem && (
-					<div className="sidebar-error layout-problem" role="alert">
-						<p className="sidebar-error-title">{layoutProblem.title}</p>
-						<p className="sidebar-error-text">{layoutProblem.text}</p>
-						<p className="sidebar-error-text">{layoutProblem.consequence}</p>
-						<button type="button" className="text-button" onClick={() => store.dismissLayoutProblem()}>Dismiss</button>
-					</div>
-				)}
-				<button
-					type="button"
-					className="icon-button sidebar-settings"
-					aria-label={SETTINGS_LABEL}
-					title={SETTINGS_LABEL}
-					aria-haspopup="dialog"
-					onClick={() => store.openDialog({ kind: "settings" })}
-				>
-					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-						<circle cx="8" cy="8" r="4.3" />
-						<circle cx="8" cy="8" r="1.5" />
-						<path strokeWidth="2.2" d="M8 1.3v2.4M8 12.3v2.4M1.3 8h2.4M12.3 8h2.4M3.26 3.26l1.7 1.7M11.04 11.04l1.7 1.7M12.74 3.26l-1.7 1.7M4.96 11.04l-1.7 1.7" />
-					</svg>
-				</button>
-			</div>
+			{sidebarBottom(view)}
 		</aside>
 	);
 }

@@ -6733,3 +6733,64 @@ marks the 7 Fallow could not match):
 | `tests/file-changes.test.ts:116` | `statusEntries` | 16 | 71.3 | partial (estimated) | cognitive_crap |
 | `tests/shortcuts.test.ts:106` | `test("the table holds the terminal's, the edit...")` | 10 | 31.6 | partial (estimated) | CRAP |
 | `tests/support/timber.ts:440` | `privateFolder` | 7 | 30.1 | partial | CRAP |
+
+## Split the complex functions in src/mainview/components (issue 487)
+
+Run on Linux x64 with Bun 1.4.5, Git 2.43, and Fallow 3.51.0.
+
+Scope: every cyclomatic (over 20), cognitive (over 15), and large-function
+(over 60 lines) finding in the 41 files the issue lists. The issue counted 55
+functions, the cyclomatic and cognitive findings only; Fallow found 56, and 16
+more in the same files over 60 lines only, so 72 functions were split. Long
+functions in other component files are not part of this issue.
+
+- Before, on main at f251f00, `bunx --no-install fallow health
+  src/mainview/components --complexity --format json`: in the 41 files, 56
+  cyclomatic or cognitive findings and 59 functions over 60 lines, 72
+  functions in all. In the whole folder: 86 findings (30 over CRAP alone)
+  and 81 functions over 60 lines, 38.5 per thousand functions. With measured
+  coverage (`bun run coverage`, then the same command with `--coverage
+  coverage/coverage-final.json`): 148 findings, 56 of them cyclomatic or
+  cognitive and 92 over CRAP alone.
+- After: in the 41 files, no cyclomatic, cognitive, or large-function finding.
+  In the whole folder, with measured coverage: 62 findings, all over CRAP
+  alone (issue 491's), and 8.1 functions over 60 lines per thousand.
+  `settings/ChopsSection.tsx`, not in the list, changed to share code with
+  the split files; its `ChopsSectionView` and one arrow are still over 60
+  lines, both shorter than on main.
+- How it was checked: Fallow leaves out the `large_functions` table when few
+  functions are long, so each file was run alone (`fallow health <file>
+  --complexity --format json`) and had to report no cyclomatic or cognitive
+  finding and `vital_signs.unit_size_profile.very_high_risk` of 0, which is
+  the share of functions over 60 lines. The 41 files and every new or changed
+  file under src/mainview/components (66 files): all pass.
+- No limit was raised, `.fallowrc.json` is unchanged, and no
+  `fallow-ignore` comment or baseline was added.
+- The splits move markup into plain render functions and the decisions into
+  pure helpers in new `*-parts.ts` modules (24) beside their components, with
+  tests in 34 new `tests/*-parts.test.ts(x)` files. Hooks stay in their
+  components, or in custom hooks called at the same place every render.
+  Existing test files are unchanged (`git diff --name-only -- tests` lists
+  none). Two components were rendered to static markup in many states before
+  and after (ChopsPanel in 7, the ChangesList, Workspace, MarkdownView, and
+  setup wizard batch in about 100): the markup was byte for byte the same.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run test` after the last fixes: 5705 passed, 30 skipped, 0 failed
+  across 354 files. `bun run coverage`: the same counts, and "Wrote
+  coverage/coverage-final.json: 467 files." An
+  earlier coverage run had one headless Chrome failure in
+  `tests/text-editor-browser.test.ts` ("Never happened: the click gave the
+  editor the keyboard"), the same one issue 486 saw in CI; that file alone
+  then passed, 22 of 22.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: exit 0, no introduced complexity finding and
+  no introduced clone group. The first run exited 1: 13 handlers and effects
+  moved during the split counted as new, each over CRAP with no Bun test
+  running it, and 4 new clone groups. The handlers' decisions moved into
+  tested pure helpers, which left each handler at cyclomatic 4 or less, and
+  the clones became shared functions. One inherited finding is worse, a
+  warning only: the note-in-view effect in `DiffView.tsx`, unchanged code
+  that moved into `useNotesHere`, CRAP 49.5 to 131.7.
+- `bun run check:fallow`, and the same with `--coverage
+  coverage/coverage-final.json`: "No issues found", exit 0.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

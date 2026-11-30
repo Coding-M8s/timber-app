@@ -1,5 +1,5 @@
-import { Fragment, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
-import { type SessionMenuItem, describeSessionProblemTitle, describeStarting, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
+import { Fragment, type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
 import { estimateTerminalCells } from "../../shared/terminal-appearance";
@@ -12,9 +12,9 @@ import { terminalAppearance } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { chopsEnabled, isBeingRemoved, offeredChops, sessionsOf, shownSession } from "../store/state";
-import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopEntries, chopTitle, describeSessionChipMenu, emptyPaneChops, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { listedChopArrangement } from "../chops-panel-format";
+import { type AppState, chopsEnabled, isBeingRemoved, sessionsOf, shownSession } from "../store/state";
+import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
@@ -22,7 +22,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
-	chipAfterClose, chipAfterKey, chipButtonCommand, chipCommand, closeTerminalLabel, describeSessionChip, describeTerminalState, sessionChipId, shellName, shortExit,
+	chipAfterClose, chipAfterKey, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit,
 } from "../terminal-format";
 
 /** The drawn terminals load with xterm.js, the first time one shows, and stay loaded. */
@@ -262,16 +262,12 @@ interface ChipProps {
 	onRename: () => void;
 }
 
-/**
- * One session's chip: a tab of the sessions tablist. The close control sits
- * beside the tab, not inside it, and is for the pointer; on the keyboard,
- * Delete closes and F2 renames, and the row of chips has both as buttons.
- */
-function Chip({ session, selected, unseen, seen, ids, shownId, closing, closingIds, chops, onRename }: ChipProps) {
-	const store = useStore();
-	const descriptionId = useId();
+type MenuAt = { left: number; top: number };
+
+/** A chip's menu: where it was asked to be, or null while it is closed, and how it opens and closes. */
+function useChipMenu(session: TerminalSession) {
 	// Where its menu was asked to be, or null while it is closed. As for a worktree row, Shift+F10 may be followed by a contextmenu event.
-	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(null);
+	const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
 	const openedByKey = useRef(false);
 	const closeMenu = (backToChip: boolean) => {
 		openedByKey.current = false;
@@ -283,11 +279,11 @@ function Chip({ session, selected, unseen, seen, ids, shownId, closing, closingI
 		if (openedByKey.current && menuAt !== null) return;
 		setMenuAt({ left: event.clientX, top: event.clientY });
 	};
-	const running = session.state.kind === "running";
-	const exit = shortExit(session.state, session.endedAgent);
-	const badge = childBadge(session);
-	const description = closing ? `${describeSessionChip(session, unseen, seen)}. Closing` : describeSessionChip(session, unseen, seen);
+	return { menuAt, setMenuAt, openedByKey, closeMenu, onContextMenu };
+}
 
+/** What a chip does when it is closed, and with the keys on its tab. */
+function chipHandlers(store: AppStore, { session, ids, shownId, closing, closingIds, onRename }: ChipProps, { openedByKey, setMenuAt }: ReturnType<typeof useChipMenu>) {
 	const close = () => {
 		// Closing the chosen chip shows the one beside it, which takes the focus, or "+" when it was the last one.
 		const after = chipAfterClose(ids, session.id, { shownId, closing, closingIds });
@@ -318,11 +314,121 @@ function Chip({ session, selected, unseen, seen, ids, shownId, closing, closingI
 		if (command === "close") close();
 		else onRename();
 	};
+	return { close, onKeyDown };
+}
 
-	const className = ["session-chip", selected ? "selected" : "", running ? "running" : "exited", unseen ? "unseen" : "", closing ? "closing" : ""].filter(Boolean).join(" ");
+/** A chip's status mark: an agent's status, or a program's that reported one, else a dot. */
+function chipMark(session: TerminalSession, seen: boolean) {
+	return hasStatusMark(session)
+		// An agent's status, or a program's that reported one, as a shape and a color. The words are in its description.
+		? <StatusGlyph status={shownStatus(session)} seen={seen} />
+		// A filled dot while it runs, a hollow one once it ended: the shape says it, not only the color.
+		: <span className="session-dot" aria-hidden="true" />;
+}
+
+/** What kind of session a chip is: its agent's icon, or a mark for an agent or a shell. */
+function chipKind(session: TerminalSession) {
+	return agentBrand(session) !== null
+		? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={agentBrand(session)!} /></span>
+		: <span className="session-kind" aria-hidden="true">{session.kind === "agent" ? "\u2726" : ">_"}</span>;
+}
+
+/** What a chip's tab shows, and its description for assistive technology. */
+function chipTabContent({ session, seen, unseen, descriptionId, description }: { session: TerminalSession; seen: boolean; unseen: boolean; descriptionId: string; description: string }) {
+	const exit = shortExit(session.state, session.endedAgent);
+	const badge = childBadge(session);
+	return (
+		<>
+			{chipMark(session, seen)}
+			{badge !== null && <ChildBadge badge={badge} />}
+			{chipKind(session)}
+			<span className="session-name">{session.name}</span>
+			{exit !== null && <span className="session-exit" aria-hidden="true">{exit}</span>}
+			{unseen && <span className="session-unseen" aria-hidden="true" />}
+			<span id={descriptionId} hidden>{description}</span>
+		</>
+	);
+}
+
+/** A chip's tab: chosen or reached by the arrows, it shows its session or hands the keyboard to it. */
+function chipTab({ store, props, menuOpen, descriptionId, description, onKeyDown }: {
+	store: AppStore;
+	props: ChipProps;
+	menuOpen: boolean;
+	descriptionId: string;
+	description: string;
+	onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+}) {
+	const { session, selected, unseen, seen, closing, onRename } = props;
+	return (
+		<button
+			type="button"
+			role="tab"
+			id={sessionChipId(session.id)}
+			className="session-chip-tab"
+			aria-selected={selected}
+			aria-controls={selected ? SESSION_PANEL_ID : undefined}
+			aria-describedby={descriptionId}
+			aria-busy={closing || undefined}
+			aria-keyshortcuts={`Delete F2 ${WORKTREE_MENU_SHORTCUTS}`}
+			aria-haspopup="menu"
+			// Only the chosen chip is a tab stop. The arrows reach the others.
+			tabIndex={selected ? 0 : -1}
+			// No tooltip while its menu is open: it would cover the menu.
+			title={chipTabTitle(description, menuOpen)}
+			onClick={() => {
+				// The chip that shows already has its terminal on screen: hand it the keyboard now.
+				if (selected) views?.terminalView(store, session.id).focus();
+				else {
+					wantTerminalFocus(session.worktree);
+					store.showSession(session.id);
+				}
+			}}
+			onDoubleClick={onRename}
+			onKeyDown={onKeyDown}
+		>
+			{chipTabContent({ session, seen, unseen, descriptionId, description })}
+		</button>
+	);
+}
+
+/** A chip's menu, which inserts a chop into its terminal. */
+function chipMenu(store: AppStore, { session, selected, chops }: ChipProps, at: MenuAt, closeMenu: (backToChip: boolean) => void) {
+	return (
+		<WorktreeMenu
+			label={describeSessionChipMenu(session.name)}
+			items={sessionChipMenuItems(session.state.kind === "running", chops)}
+			at={at}
+			onClose={closeMenu}
+			onChoose={id => {
+				const chop = sessionChipMenuChop(id);
+				if (chop === null) return;
+				// The text goes into the terminal, which takes the keyboard so it can be edited at once.
+				if (!selected) store.showSession(session.id);
+				wantTerminalFocus(session.worktree);
+				void store.insertChop(session.id, chop).then(() => views?.terminalView(store, session.id).focus());
+			}}
+		/>
+	);
+}
+
+/**
+ * One session's chip: a tab of the sessions tablist. The close control sits
+ * beside the tab, not inside it, and is for the pointer; on the keyboard,
+ * Delete closes and F2 renames, and the row of chips has both as buttons.
+ */
+function Chip(props: ChipProps) {
+	const { session, selected, unseen, seen, closing } = props;
+	const store = useStore();
+	const descriptionId = useId();
+	const menu = useChipMenu(session);
+	const { close, onKeyDown } = chipHandlers(store, props, menu);
+	const running = session.state.kind === "running";
+	const description = chipDescription(session, unseen, seen, closing);
+
 	return (
 		<span
-			className={className}
+			className={chipClassName({ selected, running, unseen, closing })}
 			role="presentation"
 			// A middle click closes the chip, as for tabs in a browser. Its press must not start autoscroll or paste the primary selection on Linux.
 			onMouseDown={event => {
@@ -333,67 +439,13 @@ function Chip({ session, selected, unseen, seen, ids, shownId, closing, closingI
 				event.preventDefault();
 				close();
 			}}
-			onContextMenu={onContextMenu}
+			onContextMenu={menu.onContextMenu}
 		>
-			<button
-				type="button"
-				role="tab"
-				id={sessionChipId(session.id)}
-				className="session-chip-tab"
-				aria-selected={selected}
-				aria-controls={selected ? SESSION_PANEL_ID : undefined}
-				aria-describedby={descriptionId}
-				aria-busy={closing || undefined}
-				aria-keyshortcuts={`Delete F2 ${WORKTREE_MENU_SHORTCUTS}`}
-				aria-haspopup="menu"
-				// Only the chosen chip is a tab stop. The arrows reach the others.
-				tabIndex={selected ? 0 : -1}
-				// No tooltip while its menu is open: it would cover the menu.
-				title={menuAt !== null ? undefined : `${description}. Double-click or F2 renames, Delete closes, a right-click inserts a chop.`}
-				onClick={() => {
-					// The chip that shows already has its terminal on screen: hand it the keyboard now.
-					if (selected) views?.terminalView(store, session.id).focus();
-					else {
-						wantTerminalFocus(session.worktree);
-						store.showSession(session.id);
-					}
-				}}
-				onDoubleClick={onRename}
-				onKeyDown={onKeyDown}
-			>
-				{hasStatusMark(session)
-					// An agent's status, or a program's that reported one, as a shape and a color. The words are in its description.
-					? <StatusGlyph status={shownStatus(session)} seen={seen} />
-					// A filled dot while it runs, a hollow one once it ended: the shape says it, not only the color.
-					: <span className="session-dot" aria-hidden="true" />}
-				{badge !== null && <ChildBadge badge={badge} />}
-				{agentBrand(session) !== null
-					? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={agentBrand(session)!} /></span>
-					: <span className="session-kind" aria-hidden="true">{session.kind === "agent" ? "\u2726" : ">_"}</span>}
-				<span className="session-name">{session.name}</span>
-				{exit !== null && <span className="session-exit" aria-hidden="true">{exit}</span>}
-				{unseen && <span className="session-unseen" aria-hidden="true" />}
-				<span id={descriptionId} hidden>{description}</span>
-			</button>
+			{chipTab({ store, props, menuOpen: menu.menuAt !== null, descriptionId, description, onKeyDown })}
 			<button type="button" className="session-chip-close" tabIndex={-1} aria-label={closeTerminalLabel(session)} title={closeTerminalLabel(session)} disabled={closing} onClick={close}>
 				<span aria-hidden="true">×</span>
 			</button>
-			{menuAt !== null && (
-				<WorktreeMenu
-					label={describeSessionChipMenu(session.name)}
-					items={sessionChipMenuItems(running, chops)}
-					at={menuAt}
-					onClose={closeMenu}
-					onChoose={id => {
-						const chop = sessionChipMenuChop(id);
-						if (chop === null) return;
-						// The text goes into the terminal, which takes the keyboard so it can be edited at once.
-						if (!selected) store.showSession(session.id);
-						wantTerminalFocus(session.worktree);
-						void store.insertChop(session.id, chop).then(() => views?.terminalView(store, session.id).focus());
-					}}
-				/>
-			)}
+			{menu.menuAt !== null && chipMenu(store, props, menu.menuAt, menu.closeMenu)}
 		</span>
 	);
 }
@@ -431,35 +483,8 @@ interface SessionMenuProps {
 	onSetUp: () => void;
 }
 
-/**
- * "+" at the end of the chips: a menu of what can start, the shell and every
- * agent from Settings, each with what it runs, then the repository's command
- * chops by name, each in a new session named after it, then a way to
- * Settings, Agents. The arrows, Home, and End move through it and wrap; Escape closes
- * it and Tab or a click elsewhere puts it away. Choosing an entry gives the
- * keyboard back to "+", so the new session's terminal takes it.
- */
-function SessionMenu({ items, chops, agentsSaved, disabled, title, onStart, onRunChop, onSetUp }: SessionMenuProps) {
-	const menuId = useId();
-	const [open, setOpen] = useState(false);
-	// "+" follows the last chip, so near the window's right edge the menu hangs to the left of it instead.
-	const [alignEnd, setAlignEnd] = useState(false);
-	const button = useRef<HTMLButtonElement>(null);
-	const menu = useRef<HTMLDivElement>(null);
-	const entries = items.length + chops.length + 1;
-	const itemId = (index: number) => `${menuId}-item-${index}`;
-
-	const show = (index: number) => {
-		const left = button.current?.getBoundingClientRect().left ?? 0;
-		setAlignEnd(typeof window !== "undefined" && left + MENU_WIDTH > window.innerWidth - 8);
-		setOpen(true);
-		focusSoon(itemId(index));
-	};
-	const close = (backToButton: boolean) => {
-		setOpen(false);
-		if (backToButton) button.current?.focus();
-	};
-
+/** The "+" menu closes on a press outside it and "+", and when nothing can start. */
+function useSessionMenuClosing(open: boolean, disabled: boolean, menu: RefObject<HTMLDivElement | null>, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
 	useEffect(() => {
 		if (!open) return;
 		const away = (event: PointerEvent) => {
@@ -472,6 +497,28 @@ function SessionMenu({ items, chops, agentsSaved, disabled, title, onStart, onRu
 	useEffect(() => {
 		if (disabled) setOpen(false);
 	}, [disabled]);
+}
+
+/** What the "+" menu does: open at an entry, close, run the chosen entry, and follow the keys on "+" and in the menu. */
+function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlignEnd }: {
+	props: SessionMenuProps;
+	entries: number;
+	itemId: (index: number) => string;
+	button: RefObject<HTMLButtonElement | null>;
+	setOpen: (open: boolean) => void;
+	setAlignEnd: (alignEnd: boolean) => void;
+}) {
+	const { items, chops, onStart, onRunChop, onSetUp } = props;
+	const show = (index: number) => {
+		const left = button.current?.getBoundingClientRect().left ?? 0;
+		setAlignEnd(typeof window !== "undefined" && left + MENU_WIDTH > window.innerWidth - 8);
+		setOpen(true);
+		focusSoon(itemId(index));
+	};
+	const close = (backToButton: boolean) => {
+		setOpen(false);
+		if (backToButton) button.current?.focus();
+	};
 
 	const choose = (index: number) => {
 		const choice = sessionMenuChoice(items, index, chops);
@@ -508,6 +555,103 @@ function SessionMenu({ items, chops, agentsSaved, disabled, title, onStart, onRu
 			setOpen(false);
 		}
 	};
+	return { show, close, choose, onButtonKey, onMenuKey };
+}
+
+interface SessionMenuListProps {
+	menu: RefObject<HTMLDivElement | null>;
+	menuId: string;
+	alignEnd: boolean;
+	items: readonly SessionMenuItem[];
+	chops: readonly ChopEntry[];
+	agentsSaved: number;
+	itemId: (index: number) => string;
+	choose: (index: number) => void;
+	onMenuKey: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+/** The menu's chops, each in a new session named after it, after the agents. */
+function sessionMenuChops({ items, chops, agentsSaved, itemId, choose }: SessionMenuListProps) {
+	return (
+		<div role="group" aria-label="Chops">
+			<div className="session-menu-separator" role="separator" />
+			<p className="session-menu-heading" aria-hidden="true">Chops</p>
+			{chops.map((chop, offset) => {
+				const id = itemId(items.length + offset);
+				const action = chopAction(chop.kind, agentsSaved);
+				return (
+					<Fragment key={`chop:${chop.name}`}>
+						<button
+							type="button"
+							role="menuitem"
+							id={id}
+							className="session-menu-item"
+							tabIndex={-1}
+							// No tooltip: it would cover the menu. What the chop does is its description.
+							aria-describedby={`${id}-description`}
+							onClick={() => choose(items.length + offset)}
+						>
+							<span className="session-kind" aria-hidden="true">{"\u25B8"}</span>
+							<span className="session-menu-label">{chop.name}</span>
+							{chop.kind === "prompt" && <span className="session-menu-detail">{action === "copy" ? "Copy prompt" : "Prompt"}</span>}
+						</button>
+						<span id={`${id}-description`} hidden>{chopTitle(chop, action)}</span>
+					</Fragment>
+				);
+			})}
+		</div>
+	);
+}
+
+/** The open "+" menu: the shell and every agent, the chops, and a way to Settings, Agents. */
+function sessionMenuList(props: SessionMenuListProps) {
+	const { menu, menuId, alignEnd, items, chops, itemId, choose, onMenuKey } = props;
+	return (
+		<div ref={menu} className={alignEnd ? "session-menu end" : "session-menu"} role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
+			{items.map((item, index) => (
+				<button
+					key={item.agent ?? ""}
+					type="button"
+					role="menuitem"
+					id={itemId(index)}
+					className="session-menu-item"
+					tabIndex={-1}
+					onClick={() => choose(index)}
+				>
+					<span className="session-kind" aria-hidden="true">{item.agent === null ? ">_" : "\u2726"}</span>
+					<span className="session-menu-label">{item.label}</span>
+					<span className={item.agent === null ? "session-menu-detail" : "session-menu-detail mono"}>{item.detail}</span>
+				</button>
+			))}
+			{chops.length > 0 && sessionMenuChops(props)}
+			<div className="session-menu-separator" role="separator" />
+			<button type="button" role="menuitem" id={itemId(items.length + chops.length)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length)}>
+				<span className="session-menu-label">{SET_UP_AGENTS}</span>
+			</button>
+		</div>
+	);
+}
+
+/**
+ * "+" at the end of the chips: a menu of what can start, the shell and every
+ * agent from Settings, each with what it runs, then the repository's command
+ * chops by name, each in a new session named after it, then a way to
+ * Settings, Agents. The arrows, Home, and End move through it and wrap; Escape closes
+ * it and Tab or a click elsewhere puts it away. Choosing an entry gives the
+ * keyboard back to "+", so the new session's terminal takes it.
+ */
+function SessionMenu(props: SessionMenuProps) {
+	const { items, chops, agentsSaved, disabled, title } = props;
+	const menuId = useId();
+	const [open, setOpen] = useState(false);
+	// "+" follows the last chip, so near the window's right edge the menu hangs to the left of it instead.
+	const [alignEnd, setAlignEnd] = useState(false);
+	const button = useRef<HTMLButtonElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	const entries = items.length + chops.length + 1;
+	const itemId = (index: number) => `${menuId}-item-${index}`;
+	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlignEnd });
+	useSessionMenuClosing(open, disabled, menu, button, setOpen);
 
 	return (
 		<div className="session-menu-anchor">
@@ -528,173 +672,141 @@ function SessionMenu({ items, chops, agentsSaved, disabled, title, onStart, onRu
 			>
 				<span aria-hidden="true">+</span>
 			</button>
-			{open && (
-				<div ref={menu} className={alignEnd ? "session-menu end" : "session-menu"} role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
-					{items.map((item, index) => (
-						<button
-							key={item.agent ?? ""}
-							type="button"
-							role="menuitem"
-							id={itemId(index)}
-							className="session-menu-item"
-							tabIndex={-1}
-							onClick={() => choose(index)}
-						>
-							<span className="session-kind" aria-hidden="true">{item.agent === null ? ">_" : "\u2726"}</span>
-							<span className="session-menu-label">{item.label}</span>
-							<span className={item.agent === null ? "session-menu-detail" : "session-menu-detail mono"}>{item.detail}</span>
-						</button>
-					))}
-					{chops.length > 0 && (
-						<div role="group" aria-label="Chops">
-							<div className="session-menu-separator" role="separator" />
-							<p className="session-menu-heading" aria-hidden="true">Chops</p>
-							{chops.map((chop, offset) => {
-								const id = itemId(items.length + offset);
-								const action = chopAction(chop.kind, agentsSaved);
-								return (
-									<Fragment key={`chop:${chop.name}`}>
-										<button
-											type="button"
-											role="menuitem"
-											id={id}
-											className="session-menu-item"
-											tabIndex={-1}
-											// No tooltip: it would cover the menu. What the chop does is its description.
-											aria-describedby={`${id}-description`}
-											onClick={() => choose(items.length + offset)}
-										>
-											<span className="session-kind" aria-hidden="true">{"\u25B8"}</span>
-											<span className="session-menu-label">{chop.name}</span>
-											{chop.kind === "prompt" && <span className="session-menu-detail">{action === "copy" ? "Copy prompt" : "Prompt"}</span>}
-										</button>
-										<span id={`${id}-description`} hidden>{chopTitle(chop, action)}</span>
-									</Fragment>
-								);
-							})}
-						</div>
-					)}
-					<div className="session-menu-separator" role="separator" />
-					<button type="button" role="menuitem" id={itemId(items.length + chops.length)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length)}>
-						<span className="session-menu-label">{SET_UP_AGENTS}</span>
-					</button>
-				</div>
-			)}
+			{open && sessionMenuList({ menu, menuId, alignEnd, items, chops, agentsSaved, itemId, choose, onMenuKey })}
 		</div>
 	);
 }
 
-/**
- * The Workspace tab: a chip for each of the worktree's sessions, the chosen
- * one's terminal below them, and "+" to start another. Every session keeps
- * running while another shows. With no session yet, a way to start one.
- */
-export function TerminalPanel({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
-	const store = useStore();
-	const state = useAppState();
-	const panel = useRef<HTMLDivElement>(null);
-	const [renaming, setRenaming] = useState<string | null>(null);
-	const sessions = sessionsOf(state, worktree.id);
-	const shown = shownSession(state, worktree.id);
-	const closingIds = state.operations.flatMap(operation => operation.kind === "close-terminal" ? [operation.session] : []);
+/** Nothing starts in a folder that is missing, or that Timber is deleting. Why, or null when a session can start. */
+function panelUnavailable(state: AppState, repository: Repository, worktree: Worktree): string | null {
+	return !worktree.pathExists ? FOLDER_MISSING_TERMINAL : isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : null;
+}
 
+/** Where the keyboard goes in the Workspace tab as its sessions come and go, and the shown chip stays in view. */
+function usePanelFocus(worktreeId: string, sessionCount: number, shown: TerminalSession | null, starting: boolean, panel: RefObject<HTMLDivElement | null>) {
 	// When the last session goes, its controls go with it. Keep the keyboard in the panel, on the button that starts one.
-	const hadSessions = useRef({ worktree: worktree.id, had: sessions.length > 0 });
+	const hadSessions = useRef({ worktree: worktreeId, had: sessionCount > 0 });
 	useEffect(() => {
 		const before = hadSessions.current;
-		hadSessions.current = { worktree: worktree.id, had: sessions.length > 0 };
-		// Only the sessions of this worktree going counts, not a switch to a worktree with none.
-		if (before.worktree !== worktree.id || !before.had || sessions.length > 0) return;
-		const active = document.activeElement;
-		if (active === null || active === document.body || panel.current?.contains(active)) document.getElementById(ADD_SESSION_ID)?.focus();
-	}, [worktree.id, sessions.length]);
-	const startingOperation = state.operations.find(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
-	const starting = startingOperation !== undefined;
+		hadSessions.current = { worktree: worktreeId, had: sessionCount > 0 };
+		const keyboard = { active: document.activeElement, body: document.body, panel: panel.current };
+		if (refocusesNewSession(before, { worktree: worktreeId, sessionCount }, keyboard)) document.getElementById(ADD_SESSION_ID)?.focus();
+	}, [worktreeId, sessionCount]);
 	// Nothing shows here and nothing is starting, so no terminal will take the keyboard that was asked for.
 	useEffect(() => {
-		if (!shown && !starting) dropTerminalFocus(worktree.id);
-	}, [worktree.id, shown, starting]);
+		if (!shown && !starting) dropTerminalFocus(worktreeId);
+	}, [worktreeId, shown, starting]);
 	// The chips scroll sideways once they fill the row. The shown one stays in view however it was chosen: a click, the keyboard, or the sidebar.
 	const shownId = shown?.id;
 	useEffect(() => {
 		// The whole chip, its close control too, not only its tab.
 		if (shownId !== undefined) document.getElementById(sessionChipId(shownId))?.closest(".session-chip")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 	}, [shownId]);
-	const startingAgent = startingOperation?.kind === "open-terminal" ? startingOperation.agent : undefined;
-	// Nothing starts in a folder that is missing, or that Timber is deleting.
-	const unavailable = !worktree.pathExists ? FOLDER_MISSING_TERMINAL : isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : null;
-	const agents = state.preferences.agents;
+}
+
+/** What the Workspace tab's pieces need: the worktree, the state worked out for it, and what its buttons do. */
+interface PanelParts {
+	store: AppStore;
+	state: AppState;
+	repository: Repository;
+	worktree: Worktree;
+	panel: RefObject<HTMLDivElement | null>;
+	look: TerminalPanelLook;
+	unavailable: string | null;
+	agents: AppState["preferences"]["agents"];
+	start: (agent?: string | null) => void;
+	setUpAgents: () => void;
+	runChop: (name: string) => void;
+}
+
+/** What the Workspace tab's buttons start: a session of the shell or an agent, Settings, Agents, or a chop. */
+function panelActions(store: AppStore, repository: Repository, worktree: Worktree, panel: RefObject<HTMLDivElement | null>) {
 	// A guess at the pane's size, so the first prompt fits. The pane fits it exactly as soon as it shows.
 	const start = (agent: string | null = null) =>
 		void store.openTerminal({ repository: repository.path, worktree: worktree.path, ...estimateTerminalSize(panel.current), ...(agent === null ? {} : { agent }) });
 	const setUpAgents = () => store.openDialog({ kind: "settings", section: "agents" });
-	const offered = offeredChops(state);
-	const ownList = offered?.repository === repository.path ? offered.list : null;
-	const chops = chopEntries(ownList);
-	// The empty pane offers a few, in the chops panel's order: favorites first. The "+" menu keeps them all.
-	const pane = emptyPaneChops(ownList, listedChopArrangement(state, repository.path, ownList));
 	const runChop = (name: string) => void store.runChop(repository.path, worktree.id, name, estimateTerminalSize(panel.current));
+	return { start, setUpAgents, runChop };
+}
 
-	if (!shown) {
-		return (
-			<div className="empty" ref={panel}>
-				<p className="empty-title">No session here yet</p>
-				<p className="empty-text">
-					Start your shell or a coding agent in this worktree's folder. It keeps running while you look at other worktrees, until you close it or quit the app.
-				</p>
-				<div className="empty-actions">
-					<button type="button" className="button" id={ADD_SESSION_ID} disabled={starting || unavailable !== null} title={unavailable !== null ? unavailable : worktree.path} onClick={() => start()}>
-						{startingAgent === null ? "Starting" : "Open terminal"}
+/** The empty pane's buttons that start the shell or an agent. */
+function emptyStartButtons({ worktree, look: { starting, startingAgent }, unavailable, agents, start }: PanelParts) {
+	return (
+		<>
+			<button type="button" className="button" id={ADD_SESSION_ID} disabled={starting || unavailable !== null} title={unavailable !== null ? unavailable : worktree.path} onClick={() => start()}>
+				{startingAgent === null ? "Starting" : "Open terminal"}
+			</button>
+			{sessionMenuItems(agents).slice(1).map(item => (
+				<button
+					key={item.agent!}
+					type="button"
+					className="button quiet"
+					disabled={starting || unavailable !== null}
+					title={unavailable !== null ? unavailable : `Start ${item.label}: ${item.detail}`}
+					onClick={() => start(item.agent)}
+				>
+					{startingAgent === item.agent ? `Starting ${item.label}` : `Start ${item.label}`}
+				</button>
+			))}
+		</>
+	);
+}
+
+/** The empty pane's chops, and a way to all of them while the chops panel can show. */
+function emptyChopButtons({ store, state, look: { starting, startingAgent, pane }, unavailable, agents, runChop }: PanelParts) {
+	return (
+		<div className="empty-actions" role="group" aria-label="Chops">
+			{pane.chops.map(chop => {
+				const action = chopAction(chop.kind, agents.length);
+				// Copying needs no session to start, nor the folder.
+				const blocked = action === "copy" ? null : unavailable;
+				return (
+					<button
+						key={chop.name}
+						type="button"
+						className="button quiet"
+						disabled={(action !== "copy" && starting) || blocked !== null}
+						title={blocked !== null ? blocked : chopTitle(chop, action)}
+						onClick={() => runChop(chop.name)}
+					>
+						{startingAgent === chop.name ? `Starting ${chop.name}` : chopButtonLabel(chop.name, action)}
 					</button>
-					{sessionMenuItems(agents).slice(1).map(item => (
-						<button
-							key={item.agent!}
-							type="button"
-							className="button quiet"
-							disabled={starting || unavailable !== null}
-							title={unavailable !== null ? unavailable : `Start ${item.label}: ${item.detail}`}
-							onClick={() => start(item.agent)}
-						>
-							{startingAgent === item.agent ? `Starting ${item.label}` : `Start ${item.label}`}
-						</button>
-					))}
-				</div>
-				{pane.chops.length > 0 && (
-					<div className="empty-actions" role="group" aria-label="Chops">
-						{pane.chops.map(chop => {
-							const action = chopAction(chop.kind, agents.length);
-							// Copying needs no session to start, nor the folder.
-							const blocked = action === "copy" ? null : unavailable;
-							return (
-								<button
-									key={chop.name}
-									type="button"
-									className="button quiet"
-									disabled={(action !== "copy" && starting) || blocked !== null}
-									title={blocked !== null ? blocked : chopTitle(chop, action)}
-									onClick={() => runChop(chop.name)}
-								>
-									{startingAgent === chop.name ? `Starting ${chop.name}` : chopButtonLabel(chop.name, action)}
-								</button>
-							);
-						})}
-						{/* Opens a panel and starts nothing, so it is never blocked. Only while the panel can show. */}
-						{pane.more && chopsEnabled(state) && (
-							<button type="button" className="button quiet" title={ALL_CHOPS_HINT} onClick={() => void showSidePanel(store, "chops")}>
-								{ALL_CHOPS_LABEL}
-							</button>
-						)}
-					</div>
-				)}
-				<button type="button" className="text-button" onClick={setUpAgents}>{SET_UP_AGENTS}</button>
-				{unavailable !== null && <p className="empty-text">{unavailable}</p>}
-				<TerminalProblemNote worktree={worktree} />
-			</div>
-		);
-	}
+				);
+			})}
+			{/* Opens a panel and starts nothing, so it is never blocked. Only while the panel can show. */}
+			{pane.more && chopsEnabled(state) && (
+				<button type="button" className="button quiet" title={ALL_CHOPS_HINT} onClick={() => void showSidePanel(store, "chops")}>
+					{ALL_CHOPS_LABEL}
+				</button>
+			)}
+		</div>
+	);
+}
 
+/** The Workspace tab with no session yet: ways to start one. */
+function emptyPanel(parts: PanelParts) {
+	const { worktree, panel, look, unavailable, setUpAgents } = parts;
+	return (
+		<div className="empty" ref={panel}>
+			<p className="empty-title">No session here yet</p>
+			<p className="empty-text">
+				Start your shell or a coding agent in this worktree's folder. It keeps running while you look at other worktrees, until you close it or quit the app.
+			</p>
+			<div className="empty-actions">
+				{emptyStartButtons(parts)}
+			</div>
+			{look.pane.chops.length > 0 && emptyChopButtons(parts)}
+			<button type="button" className="text-button" onClick={setUpAgents}>{SET_UP_AGENTS}</button>
+			{unavailable !== null && <p className="empty-text">{unavailable}</p>}
+			<TerminalProblemNote worktree={worktree} />
+		</div>
+	);
+}
+
+/** The Workspace tab with sessions: their chips, "+", the shown one's controls and its terminal. */
+function sessionsPanel(parts: PanelParts, sessions: TerminalSession[], shown: TerminalSession, renaming: string | null, setRenaming: (id: string | null) => void) {
+	const { state, worktree, panel, look: { closingIds, starting, startingAgent, offered, chops }, unavailable, agents, start, setUpAgents, runChop } = parts;
 	const ids = sessions.map(session => session.id);
-	const newTitle = unavailable !== null ? unavailable : startingAgent !== undefined ? describeStarting(startingAgent) : `New session in ${worktree.path}`;
 	return (
 		<div className="sessions" ref={panel}>
 			<div className="session-strip">
@@ -719,11 +831,35 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 						),
 					)}
 				</div>
-				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newTitle} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
+				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
 				<SessionControls key={shown.id} session={shown} onRename={() => setRenaming(shown.id)} />
 			</div>
 			<TerminalProblemNote worktree={worktree} />
 			<Session key={shown.id} session={shown} renaming={renaming === shown.id} />
 		</div>
 	);
+}
+
+/**
+ * The Workspace tab: a chip for each of the worktree's sessions, the chosen
+ * one's terminal below them, and "+" to start another. Every session keeps
+ * running while another shows. With no session yet, a way to start one.
+ */
+export function TerminalPanel({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
+	const store = useStore();
+	const state = useAppState();
+	const panel = useRef<HTMLDivElement>(null);
+	const [renaming, setRenaming] = useState<string | null>(null);
+	const sessions = sessionsOf(state, worktree.id);
+	const shown = shownSession(state, worktree.id);
+	const look = describeTerminalPanel(state, repository, worktree);
+	usePanelFocus(worktree.id, sessions.length, shown, look.starting, panel);
+	const parts: PanelParts = {
+		store, state, repository, worktree, panel, look,
+		unavailable: panelUnavailable(state, repository, worktree),
+		agents: state.preferences.agents,
+		...panelActions(store, repository, worktree, panel),
+	};
+	if (!shown) return emptyPanel(parts);
+	return sessionsPanel(parts, sessions, shown, renaming, setRenaming);
 }

@@ -1,13 +1,10 @@
-import { alsoUnstaged, discardCommand, discardPaths } from "../../shared/discard-files";
-import { type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
-import { describeGitCommand } from "../../shared/index-writes";
+import type { FileChangeTarget } from "../../shared/file-changes";
 import {
-	DISCARD_LIST_CHANGED, describeAlsoUnstaged, describeDiscardEffect, describeDiscardTitle, describeDiscarded, describeUnsavedDiscard, discardFailureTitle, discardRunningLabel,
-	discardSubmitLabel,
+	DISCARD_LIST_CHANGED, describeDiscardEffect, describeDiscardTitle, describeDiscarded, describeUnsavedDiscard, discardFailureTitle, discardRunningLabel, discardSubmitLabel,
 } from "../discard-format";
-import { hasUnsavedEdits } from "../file-view-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { SubmissionOutcome } from "../store/submission";
+import { type DiscardDialogLook, describeDiscardDialog, discardFileLabel } from "./discard-files-dialog-parts";
 import { OperationDialog } from "./OperationDialog";
 
 export interface DiscardFilesRequest {
@@ -17,6 +14,26 @@ export interface DiscardFilesRequest {
 	worktree: string;
 	/** The files as the list showed them when Discard was pressed, all of one group. */
 	files: readonly FileChangeTarget[];
+}
+
+/** What the dialog says: why nothing can run, or the files, what happens to them, and what else is lost. */
+function discardBody(files: readonly FileChangeTarget[], look: DiscardDialogLook) {
+	const { area, planned, also, unsaved } = look;
+	if (look.blocked) return <p className="dialog-note">{planned.ok ? DISCARD_LIST_CHANGED : planned.message}</p>;
+	return (
+		<>
+			<ul className="discard-files" aria-label="Files">
+				{files.map(file => (
+					<li key={`${file.previousPath ?? ""}\0${file.path}`}>
+						{discardFileLabel(file)}
+					</li>
+				))}
+			</ul>
+			<p className="dialog-note">{describeDiscardEffect(area, files.length)}</p>
+			{also !== null && <p className="dialog-note">{also}</p>}
+			{unsaved !== null && <p className="dialog-note">{describeUnsavedDiscard(unsaved)}</p>}
+		</>
+	);
 }
 
 /**
@@ -31,16 +48,8 @@ export function DiscardFilesDialog({ request }: { request: DiscardFilesRequest }
 	const state = useAppState();
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
 	const { files } = request;
-	const area = files[0]?.area ?? "unstaged";
-	const view = state.changes?.worktree === request.worktree && state.changes.compared === "uncommitted" ? state.changes : null;
-	const listed = view?.files ?? null;
-	const still = listed !== null && files.every(file => listed.some(candidate => sameFileChange(candidate, file)));
-	const planned = discardCommand(files, view?.hasCommit ?? true);
-	const blocked = !submissionState.running && (!still || !planned.ok);
-	const command = planned.ok ? describeGitCommand(planned.command) : "";
-	const open = state.files[request.worktree];
-	const unsaved = open && hasUnsavedEdits(open) && discardPaths(files).includes(open.path) ? open.path : null;
-	const also = listed === null ? null : describeAlsoUnstaged(alsoUnstaged(files, listed));
+	const look = describeDiscardDialog(request, state, submissionState.running);
+	const { area, blocked, command } = look;
 
 	const run = () => {
 		void submission.submit(async (): Promise<SubmissionOutcome> => {
@@ -65,22 +74,7 @@ export function DiscardFilesDialog({ request }: { request: DiscardFilesRequest }
 			onSubmit={run}
 			onClose={() => store.closeDialog()}
 		>
-			{blocked ? (
-				<p className="dialog-note">{planned.ok ? DISCARD_LIST_CHANGED : planned.message}</p>
-			) : (
-				<>
-					<ul className="discard-files" aria-label="Files">
-						{files.map(file => (
-							<li key={`${file.previousPath ?? ""}\0${file.path}`}>
-								{file.previousPath === null ? file.path : `${file.previousPath} → ${file.path}`}
-							</li>
-						))}
-					</ul>
-					<p className="dialog-note">{describeDiscardEffect(area, files.length)}</p>
-					{also !== null && <p className="dialog-note">{also}</p>}
-					{unsaved !== null && <p className="dialog-note">{describeUnsavedDiscard(unsaved)}</p>}
-				</>
-			)}
+			{discardBody(files, look)}
 		</OperationDialog>
 	);
 }

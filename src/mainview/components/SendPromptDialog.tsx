@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { findAgent } from "../../shared/agent";
-import { defaultAgent, defaultAgentName, whyNoDefaultAgent } from "../../shared/agent-lookup";
-import { findListedChop, listedChops } from "../../shared/chops";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type ListedChop, findListedChop, listedChops } from "../../shared/chops";
+import type { TerminalSession } from "../../shared/terminal";
 import { runningAgents, waitsOnPerson } from "../agent-sessions";
-import { PROMPT_WAITS_WARNING, describeNewAgentChoice, noNewPromptAgent } from "../chop-format";
+import { PROMPT_WAITS_WARNING, describeNewAgentChoice } from "../chop-format";
 import { repositoryPick } from "../store/state";
 import { useAppState, useStore } from "../store/react";
+import type { AppStore } from "../store/store";
 import { AgentChoices } from "./AgentChoices";
 import { estimateTerminalSize } from "./TerminalPanel";
+import { type NewPromptAgent, newPromptAgent } from "./send-prompt-dialog-parts";
 
 /** The radio value of the "new agent" choice; session ids never take this form. */
 const NEW_AGENT = "\0new";
@@ -20,7 +21,7 @@ const NEW_AGENT = "\0new";
  * edited it for this run in the chop search, which is then what is sent;
  * otherwise the main process sends the text it reads, never this one.
  */
-export function SendPromptDialog({ request }: { request: { repository: string; worktree: string; chop: string; text?: string } }) {
+export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 	const store = useStore();
 	const state = useAppState();
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -29,13 +30,8 @@ export function SendPromptDialog({ request }: { request: { repository: string; w
 	const sessions = runningAgents(state.terminals, request.worktree);
 	const list = state.chops?.repository === request.repository ? state.chops.list : null;
 	const chop = findListedChop(listedChops(list), request.chop);
-	const agents = state.preferences.agents;
-	const pick = repositoryPick(state, request.repository);
 	// The chop's agent, found or not, or the default agent: the repository's, or the first saved one found.
-	const newAgent = chop?.agent ? findAgent(agents, chop.agent) : defaultAgent(agents, state.agentLocations, pick);
-	// While the app does not know which agents are installed, a new agent can still be picked: the main process looks, and decides.
-	const why = whyNoDefaultAgent(agents, state.agentLocations, pick);
-	const newReason = newAgent === null && (chop?.agent || why !== "not-known") ? noNewPromptAgent(chop?.agent || null, why) : null;
+	const newAgent = newPromptAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, request.repository), chop?.agent);
 	const chosen = sessions.find(session => session.id === picked) ?? null;
 
 	// A new agent that names none is the default one: look again for which agents are installed.
@@ -43,23 +39,9 @@ export function SendPromptDialog({ request }: { request: { repository: string; w
 		void store.locateAgents();
 	}, [store]);
 
-	useEffect(() => {
-		const element = dialog.current;
-		const opener = document.activeElement;
-		if (element && !element.open) element.showModal();
-		return () => {
-			element?.close();
-			const lost = document.activeElement === null || document.activeElement === document.body;
-			if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-		};
-	}, []);
+	useShownModal(dialog);
 
-	const send = () => {
-		if (picked === null) return;
-		store.closeDialog();
-		const target = picked === NEW_AGENT ? { session: null } : { session: picked };
-		void store.runChop(request.repository, request.worktree, request.chop, estimateTerminalSize(document.getElementById("workspace-panel")), { target, ...(request.text === undefined ? {} : { text: request.text }) });
-	};
+	const send = () => sendPrompt(store, request, picked);
 
 	return (
 		<dialog
@@ -77,16 +59,10 @@ export function SendPromptDialog({ request }: { request: { repository: string; w
 				</header>
 				<div className="dialog-fields">
 					<AgentChoices sessions={sessions} picked={picked} onPick={setPicked} name="prompt-agent" legend="Send to" disabled={false}>
-						<label className="review-agent" title={newReason ?? undefined}>
-							<input type="radio" name="prompt-agent" checked={picked === NEW_AGENT} disabled={newReason !== null} onChange={() => setPicked(NEW_AGENT)} />
-							<span className="review-agent-name">{describeNewAgentChoice(newAgent?.name ?? chop?.agent ?? defaultAgentName(agents, state.agentLocations, pick))}</span>
-							<span className="review-agent-state">{newReason ?? "Starts it here, then sends the prompt once it is ready"}</span>
-						</label>
+						{newAgentOption({ picked, setPicked, newAgent })}
 					</AgentChoices>
-					{chosen !== null && waitsOnPerson(chosen) && <p className="review-warning" role="alert">{PROMPT_WAITS_WARNING}</p>}
-					{request.text !== undefined
-						? <pre className="review-preview" tabIndex={0} aria-label="The prompt, as you edited it for this run">{request.text}</pre>
-						: chop !== null && <pre className="review-preview" tabIndex={0} aria-label="The prompt, as listed">{chop.text}</pre>}
+					{promptWarning(chosen)}
+					{promptPreview(request.text, chop)}
 					<p className="dialog-note">The prompt goes as one paste, then Enter, so its line breaks do not send it early. An agent that is busy gets it as typed input.</p>
 				</div>
 				<footer className="dialog-foot">
@@ -98,4 +74,50 @@ export function SendPromptDialog({ request }: { request: { repository: string; w
 			</div>
 		</dialog>
 	);
+}
+
+type SendPromptRequest = { repository: string; worktree: string; chop: string; text?: string };
+
+/** Opens the dialog as a modal, and on closing gives the keyboard back to what opened it, when that is still there. */
+function useShownModal(dialog: RefObject<HTMLDialogElement | null>): void {
+	useEffect(() => {
+		const element = dialog.current;
+		const opener = document.activeElement;
+		if (element && !element.open) element.showModal();
+		return () => {
+			element?.close();
+			const lost = document.activeElement === null || document.activeElement === document.body;
+			if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+		};
+	}, []);
+}
+
+/** Closes the dialog and runs the chop for the picked session or a new agent. Nothing while none is picked. */
+function sendPrompt(store: AppStore, request: SendPromptRequest, picked: string | null): void {
+	if (picked === null) return;
+	store.closeDialog();
+	const target = picked === NEW_AGENT ? { session: null } : { session: picked };
+	void store.runChop(request.repository, request.worktree, request.chop, estimateTerminalSize(document.getElementById("workspace-panel")), { target, ...(request.text === undefined ? {} : { text: request.text }) });
+}
+
+/** The "new agent" choice: disabled, saying why, when no new agent can start. */
+function newAgentOption({ picked, setPicked, newAgent }: { picked: string | null; setPicked: (pick: string) => void; newAgent: NewPromptAgent }) {
+	return (
+		<label className="review-agent" title={newAgent.reason ?? undefined}>
+			<input type="radio" name="prompt-agent" checked={picked === NEW_AGENT} disabled={newAgent.reason !== null} onChange={() => setPicked(NEW_AGENT)} />
+			<span className="review-agent-name">{describeNewAgentChoice(newAgent.name)}</span>
+			<span className="review-agent-state">{newAgent.reason ?? "Starts it here, then sends the prompt once it is ready"}</span>
+		</label>
+	);
+}
+
+function promptWarning(chosen: TerminalSession | null) {
+	return chosen !== null && waitsOnPerson(chosen) && <p className="review-warning" role="alert">{PROMPT_WAITS_WARNING}</p>;
+}
+
+/** The prompt as the person edited it for this run, or else as listed. */
+function promptPreview(text: string | undefined, chop: ListedChop | null) {
+	return text !== undefined
+		? <pre className="review-preview" tabIndex={0} aria-label="The prompt, as you edited it for this run">{text}</pre>
+		: chop !== null && <pre className="review-preview" tabIndex={0} aria-label="The prompt, as listed">{chop.text}</pre>;
 }
