@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { bigSprint } from "../src/mainview/engine/mock-issue-lists";
+import { bigSprint, sampleIssueList } from "../src/mainview/engine/mock-issue-lists";
 import {
 	boardColumns, boardTracker, boardTrackerChoices, describeBlockedToggle, describeEmptyList, describeHiddenList, describeListFailure,
 	describeListSummary, describePartial, describeTruncated, offersTrackingSettings, shownList,
@@ -44,7 +44,7 @@ function toggleIn(markup: string, label: "Current sprint" | "Assigned to me") {
 }
 
 const card = (key: string, category: "open" | "in-progress" | "closed", name: string, tracker: SuggestedIssue["tracker"] = "jira"): SuggestedIssue => ({
-	tracker, key, url: `https://example.atlassian.net/browse/${key}`, title: key, status: { name, category }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false,
+	tracker, key, url: `https://example.atlassian.net/browse/${key}`, title: key, status: { name, category }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false,
 });
 
 describe("boardColumns", () => {
@@ -260,6 +260,87 @@ describe("the remembered list in the layout", () => {
 	});
 });
 
+/** A card as drawn, by its key label: its Blocked mark's hover, and whether Start work is disabled and why. */
+function cardIn(markup: string, label: string) {
+	const card = [...markup.matchAll(/<li class="issue-card">(?:(?!<\/li>).)*<\/li>/g)].map(match => match[0]).find(one => one.includes(`<span class="issue-card-key">${label}</span>`));
+	if (card === undefined) return null;
+	const start = /<button type="button" class="issue-card-start issue-card-start-work"([^>]*)>/.exec(card)?.[1] ?? "";
+	return {
+		mark: /<span class="issue-card-blocked" title="([^"]*)">Blocked<\/span>/.exec(card)?.[1] ?? null,
+		startDisabled: start.includes('disabled=""'),
+		startTitle: /title="([^"]*)"/.exec(start)?.[1] ?? null,
+	};
+}
+
+describe("blocked issues on the board", () => {
+	const LABELED = "Labeled blocked. Remove the label to start work.";
+	test("a link-blocked or label-blocked card shows the mark, and its Start work is disabled and says why", async () => {
+		const { store } = await startedStore();
+		store.openBoard(TIMBER);
+		await settle();
+		await store.pickBoardList(TIMBER, "open");
+		await settle();
+		let markup = render(store);
+		expect(cardIn(markup, "#46")).toEqual({ mark: "Blocked by #42", startDisabled: true, startTitle: "Blocked by #42. Finish it first." });
+		// 45's links could not be read, so only the label can block it, and the words name both.
+		expect(cardIn(markup, "#45")).toEqual({ mark: "Blocked in GitHub", startDisabled: true, startTitle: "Blocked in GitHub. Remove the blocked label or finish its blockers to start work." });
+		// The blocker itself is not blocked, and keeps Start work.
+		expect(cardIn(markup, "#42")).toMatchObject({ mark: null, startDisabled: false });
+
+		await store.pickBoardTracker(TIMBER, "jira");
+		await settle();
+		markup = render(store);
+		expect(cardIn(markup, "TIM-96")).toEqual({ mark: "Blocked by TIM-91", startDisabled: true, startTitle: "Blocked by TIM-91. Finish it first." });
+		expect(cardIn(markup, "TIM-95")).toMatchObject({ mark: "Blocked in Jira", startDisabled: true });
+		expect(cardIn(markup, "TIM-91")).toMatchObject({ mark: null, startDisabled: false });
+	});
+
+	test("Linear's cards block the same way, by a link or the label", async () => {
+		const engine = createMockEngine();
+		engine.setTimberConfig(API, { default_tracker: "linear", linear: { team: "api" } });
+		const { store } = await startedStore(engine);
+		store.openBoard(API);
+		await settle();
+		await store.pickBoardList(API, "open");
+		await settle();
+		const markup = render(store);
+		expect(cardIn(markup, "API-22")).toEqual({ mark: "Blocked by API-19", startDisabled: true, startTitle: "Blocked by API-19. Finish it first." });
+		expect(cardIn(markup, "API-23")).toEqual({ mark: "Labeled blocked", startDisabled: true, startTitle: LABELED });
+		expect(cardIn(markup, "API-21")).toMatchObject({ mark: null, startDisabled: false });
+	});
+
+	test("an older Timber, which says nothing of blocks, keeps Start work on every card", async () => {
+		const { store, engine } = await startedStore();
+		engine.setAssignedOption(false);
+		store.openBoard(TIMBER);
+		await settle();
+		await store.pickBoardList(TIMBER, "open");
+		await settle();
+		const markup = render(store);
+		expect(markup).not.toContain('class="issue-card-blocked"');
+		expect(cardIn(markup, "#46")).toMatchObject({ mark: null, startDisabled: false });
+	});
+
+	test("the mock has a link-blocked and a label-blocked issue for each tracker, by Timber's rule", () => {
+		const team = { linear: { team: "api" } };
+		const issues = (["github", "jira", "linear"] as const).flatMap(tracker => {
+			const result = sampleIssueList("open", tracker, tracker === "linear" ? team : null);
+			return result.ok && result.outcome === "found" ? result.issues : [];
+		});
+		const blocked = issues.filter(issue => issue.blocked === true);
+		for (const tracker of ["github", "jira", "linear"] as const) {
+			expect(blocked.some(issue => issue.tracker === tracker && (issue.blockedBy?.length ?? 0) > 0)).toBe(true);
+			expect(blocked.some(issue => issue.tracker === tracker && (issue.blockedBy?.length ?? 0) === 0)).toBe(true);
+		}
+		for (const issue of issues) {
+			if (issue.blockedBy !== null && issue.blockedBy.length > 0) expect(issue.blocked).toBe(true);
+			// A blocker is an open issue the tracker lists.
+			for (const blocker of issue.blockedBy ?? []) expect(issues.find(one => one.tracker === issue.tracker && one.key === blocker.key)?.status.category).not.toBe("closed");
+		}
+		expect(issues.find(issue => issue.key === "API-21")).toMatchObject({ blockedBy: [], blocked: false });
+	});
+});
+
 describe("the board in the window", () => {
 	test("an Issues row comes first in each repository, and nothing is read until a board opens", async () => {
 		const { store, engine } = await startedStore();
@@ -305,7 +386,7 @@ describe("the board in the window", () => {
 		expect(toggleIn(markup, "Assigned to me")?.on).toBe(true);
 		await store.pickBoardList(TIMBER, "open");
 		markup = render(store);
-		expect(markup).toContain("Open issues in GitHub, 4 issues");
+		expect(markup).toContain("Open issues in GitHub, 5 issues");
 		expect(toggleIn(markup, "Current sprint")?.on).toBe(false);
 		expect(toggleIn(markup, "Assigned to me")?.on).toBe(false);
 		expect(engine.issueListReads().map(read => read.list)).toEqual(["sprint", "assigned", "open"]);

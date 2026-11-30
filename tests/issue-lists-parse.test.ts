@@ -100,7 +100,7 @@ describe("readIssueListRecord for my issues in the sprint", () => {
 describe("intersectMySprint, for a Timber without --assigned", () => {
 	const issue = (key: string, assignedToMe: boolean | null, category: "open" | "closed" = "open", repository = "timber"): SuggestedIssue => ({
 		tracker: "github", key, url: `https://github.com/example/${repository}/issues/${key}`, title: `Issue ${key}`,
-		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe,
+		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false,
 	});
 	const sprint = (issues: SuggestedIssue[], truncated = false): IssueListResult => ({ ok: true, outcome: "found", issues, truncated, sprint: { name: "v0.3", source: "github-milestone" } });
 	const assigned = (issues: SuggestedIssue[]): IssueListResult => ({ ok: true, outcome: "found", issues, truncated: false, sprint: null });
@@ -155,6 +155,27 @@ describe("readIssueListRecord, on what Timber printed", () => {
 			worktree: { path: "/work/timber-app-worktrees/GH-155-issues-board-sprint-assigned-to-me-and-open-issues", branch: "GH-155-issues-board-sprint-assigned-to-me-and-open-issues" },
 		});
 		expect(result.issues[1]!.worktree).toBeNull();
+	});
+
+	test("blocks: open blockers, the blocked label, and unknown, without failing the list", () => {
+		const result = readIssueListRecord(fixture("open-blocked.json"), "", 0, "open", "github");
+		if (!result.ok || result.outcome !== "found") throw new Error("not found");
+		const byKey = (key: string) => result.issues.find(issue => issue.key === key)!;
+		expect(byKey("46")).toMatchObject({
+			blocked: true,
+			blockedBy: [
+				{ key: "42", title: "Show the linked issue in the header", url: "https://github.com/example/timber/issues/42" },
+				{ key: "3", title: "Read issue links", url: "https://github.com/example/lib/issues/3" },
+			],
+		});
+		// The label, with the links read or not.
+		expect(byKey("45")).toMatchObject({ blocked: true, blockedBy: [] });
+		expect(byKey("44")).toMatchObject({ blocked: true, blockedBy: null, pullRequests: null });
+		expect(byKey("42")).toMatchObject({ blocked: false, blockedBy: [] });
+		expect(byKey("41")).toMatchObject({ blocked: null, blockedBy: [] });
+		// A record from a Timber older than the fields reads them as unknown.
+		const older = readIssueListRecord(fixture("assigned.json"), "", 0, "assigned", "github");
+		expect(older.ok && older.outcome === "found" && older.issues.every(issue => issue.blocked === null && issue.blockedBy === null)).toBe(true);
 	});
 
 	test("truncated is passed on", () => {

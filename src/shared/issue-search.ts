@@ -52,17 +52,37 @@ export interface LinkedPullRequest {
 }
 
 /**
+ * An open issue the tracker links as blocking a listed one. `key` is a
+ * GitHub number without `#`, or a Jira or Linear key; on GitHub the `url`
+ * says which repository holds it. All three are untrusted text from the
+ * tracker, shown through `displayText`.
+ */
+export interface Blocker {
+	key: string;
+	title: string;
+	url: string;
+}
+
+/**
  * One issue Timber found, the worktree already linked to it, if any, and the
  * open pull requests the tracker links to it. `pullRequests` is null when
  * they could not be read, including from a Timber older than the field.
  * `assignedToMe` says whether the issue is assigned to the signed-in
  * account of its tracker: false also when it is unassigned, null when
  * Timber could not tell or is older than the field.
+ *
+ * `blockedBy` holds the open issues the tracker links as blocking it, `[]`
+ * when none, null when the links could not be read. `blocked` is true when
+ * an open issue blocks it or it has a label named `blocked`, false when
+ * neither, and null when Timber could not tell or is older than the field.
+ * So `blocked: true` with no blocker listed means the label.
  */
 export interface SuggestedIssue extends Issue {
 	worktree: { path: string; branch: string | null } | null;
 	pullRequests: LinkedPullRequest[] | null;
 	assignedToMe: boolean | null;
+	blockedBy: Blocker[] | null;
+	blocked: boolean | null;
 }
 
 /** What to search: a repository in the app's list, by its primary checkout, one tracker, and the typed text. */
@@ -106,18 +126,26 @@ function readLinkedPullRequest(value: unknown): LinkedPullRequest | null {
 	return { number, url, branch, fromFork, draft };
 }
 
+function readBlocker(value: unknown): Blocker | null {
+	if (!isFields(value)) return null;
+	const { key, title, url } = value;
+	if (typeof key !== "string" || key.trim() === "" || typeof title !== "string") return null;
+	if (typeof url !== "string" || !isHttpsLink(url)) return null;
+	return { key, title, url };
+}
+
 /**
- * The open pull requests the tracker links to an issue, or null when they
- * could not be read. This is the one lenient read in the record: Timber
- * never fails a list over its links and an older Timber leaves the field
- * out, so a field that is missing or cannot be read leaves only this issue
- * without links, never the list unread. Within the field it is strict: one
- * entry that cannot be read makes the whole field null, never a partial list.
+ * A list of links read leniently, as the pull requests and the blockers
+ * are: Timber never fails a list over its links and an older Timber leaves
+ * the field out, so a field that is missing or cannot be read leaves only
+ * this issue without links, never the list unread. Within the field it is
+ * strict: one entry that cannot be read makes the whole field null, never a
+ * partial list.
  */
-function readLinkedPullRequests(value: unknown): LinkedPullRequest[] | null {
+function readLinks<Link>(value: unknown, readOne: (entry: unknown) => Link | null): Link[] | null {
 	if (!Array.isArray(value)) return null;
-	const read = value.map(readLinkedPullRequest);
-	return read.some(entry => entry === null) ? null : read as LinkedPullRequest[];
+	const read = value.map(readOne);
+	return read.some(entry => entry === null) ? null : read as Link[];
 }
 
 /** Null when the value is not one listed issue. Shared with the board's lists (./issue-lists.ts). */
@@ -125,13 +153,17 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 	const issue = readIssueValue(value);
 	if (issue === null || !isFields(value)) return null;
 	const { worktree } = value;
-	const pullRequests = readLinkedPullRequests(value.pullRequests);
 	// Additive like the links: missing or unreadable is unknown, never a list that cannot be read.
-	const assignedToMe = typeof value.assignedToMe === "boolean" ? value.assignedToMe : null;
-	if (worktree === null) return { ...issue, worktree: null, pullRequests, assignedToMe };
+	const additive = {
+		pullRequests: readLinks(value.pullRequests, readLinkedPullRequest),
+		assignedToMe: typeof value.assignedToMe === "boolean" ? value.assignedToMe : null,
+		blockedBy: readLinks(value.blockedBy, readBlocker),
+		blocked: typeof value.blocked === "boolean" ? value.blocked : null,
+	};
+	if (worktree === null) return { ...issue, worktree: null, ...additive };
 	if (!isFields(worktree) || typeof worktree.path !== "string" || worktree.path === "") return null;
 	if (worktree.branch !== null && typeof worktree.branch !== "string") return null;
-	return { ...issue, worktree: { path: worktree.path, branch: worktree.branch }, pullRequests, assignedToMe };
+	return { ...issue, worktree: { path: worktree.path, branch: worktree.branch }, ...additive };
 }
 
 /**

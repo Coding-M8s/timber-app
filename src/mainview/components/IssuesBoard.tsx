@@ -10,7 +10,7 @@ import {
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeHiddenList, describeListFailure,
 	describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
-import { OPEN_WORKTREE_LABEL, START_WORK_LABEL, startWorkChoice } from "../start-work-format";
+import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock, startWorkChoice } from "../start-work-format";
 import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, hiddenDiagnostic } from "../store/issue-board";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
@@ -76,10 +76,12 @@ function IssueCard({ issue, onOpen, onJump, onCheckOut, onStart }: {
 	onStart: CardAction | null;
 }) {
 	const unassigned = issue.assignee === null;
+	const block = describeBlock(issue);
 	return (
 		<li className="issue-card">
 			<div className="issue-card-line">
 				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
+				{block !== null && <span className="issue-card-blocked" title={block.mark}>{BLOCKED_MARK}</span>}
 				<span className={`issue-card-status ${issue.status.category}`}>{issue.status.name}</span>
 				<button type="button" className="icon-button issue-card-open" aria-label={describeOpenIssue(issue.tracker, issue.key)} title={describeOpenIssue(issue.tracker, issue.key)} onClick={onOpen}>
 					<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">

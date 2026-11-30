@@ -6794,3 +6794,34 @@ functions in other component files are not part of this issue.
 - `bun run check:fallow`, and the same with `--coverage
   coverage/coverage-final.json`: "No issues found", exit 0.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+## Blocked issues on the issues board (issue 499)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
+
+- `bun run test tests/issue-board.test.tsx tests/start-work.test.tsx
+  tests/issue-lists-parse.test.ts tests/issue-search-parse.test.ts
+  tests/issue-lists.test.ts tests/check-out-pull-request.test.tsx
+  tests/palette.test.ts tests/issue-suggestions.test.ts
+  tests/issue-search.test.ts tests/new-worktree-suggestions.test.ts`: 261
+  passed, 0 failed. New tests cover reading `blockedBy` and `blocked`
+  (given, left out by an older Timber, and one blocker that cannot be
+  read leaving the field unknown and the issue read), the words for a
+  link-blocked issue (one, several, a GitHub blocker in another
+  repository, more than five), a label-blocked issue, and one whose links
+  are unknown, Start work refused for each while not blocked and unknown
+  keep it, the lasting refusals said before the block, the drawn cards of
+  GitHub, Jira, and Linear with their Blocked mark and disabled Start work,
+  an older Timber keeping Start work everywhere, and the mock's samples
+  following Timber's rule. `tests/fixtures/timber-app-issue-lists/open-blocked.json`
+  is written by hand to the contract's shape (Coding-M8s/timber#253), not
+  captured: no issue of this repository is blocked now.
+- `bun run test`: 5456 passed, 0 failed, across 320 files.
+- `bun run typecheck`: exited 0.
+- `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main`: exit 0, with warnings: the card
+  (`IssueCard`) slightly more complex by the Blocked mark, and inherited
+  findings only.
+- Not run: the desktop app, `bun run dev:web` by hand, a real tracker,
+  Windows, and macOS.

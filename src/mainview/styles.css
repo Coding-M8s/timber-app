@@ -8109,6 +8109,18 @@ pre:focus-visible {
 	color: var(--text-2);
 }
 
+/* Beside the key, so the status keeps the line's free space. The word carries the state, not only the color. */
+.issue-card-blocked {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid currentColor;
+	border-radius: 8px;
+	font-size: 11px;
+	line-height: 16px;
+	color: var(--behind);
+	cursor: default;
+}
+
 .issue-card-status {
 	flex: 0 1 auto;
 	min-width: 0;

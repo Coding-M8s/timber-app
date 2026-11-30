@@ -757,7 +757,16 @@ logins. The app never reads a tracker login and never signs in.
   status falls elsewhere still gets its column; none is ever left out.
 - Each card shows the key, the tracker's status (blue while in progress,
   always with its words), a control that opens the issue in the browser,
-  the title, and the assignee, or "Unassigned". A card whose issue has a
+  the title, and the assignee, or "Unassigned". A card whose issue is
+  blocked, by an open issue the tracker links as blocking it or by a
+  `blocked` label, has a Blocked mark beside its key, in words and not only
+  color, whose tooltip names the open blockers' keys or says "Labeled
+  blocked". Its Start work is disabled, and its tooltip says why: "Blocked
+  by #12, PROJ-4. Finish those first." or "Labeled blocked. Remove the
+  label to start work." When the blockers could not be read it says
+  "Blocked in GitHub. Remove the blocked label or finish its blockers to
+  start work." A card whose blocks Timber cannot tell keeps Start
+  work. A card whose issue has a
   worktree has an Open worktree pill that shows that worktree, with its
   branch in the tooltip. Every other card has Start work (below), and one
   whose issue has an open pull request also has Check out PR (below); a
