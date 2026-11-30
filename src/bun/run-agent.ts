@@ -96,7 +96,7 @@ export function agentRunEnvironment(environment: Record<string, string | undefin
 	delete env[HANDOFF_VARIABLE];
 	delete env[STATUS_VARIABLE];
 	const kept = conversationsOf(agent);
-	const own = kept === null ? null : expandConfigFolder(configFolder, environment.HOME || homedir());
-	if (kept !== null && own !== null) env[kept.folderVariable] = own;
+	const own = kept === null || kept.folderVariable === null ? null : expandConfigFolder(configFolder, environment.HOME || homedir());
+	if (kept?.folderVariable && own !== null) env[kept.folderVariable] = own;
 	return env;
 }

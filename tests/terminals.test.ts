@@ -1424,15 +1424,16 @@ sleep 5
 		const NEW = "aaaaaaaa-0000-4000-8000-000000000001";
 		const OLD = "bbbbbbbb-0000-4000-8000-000000000002";
 		const GONE = "cccccccc-0000-4000-8000-000000000003";
+		const SES = "ses_dd5046e40ffe49qTfvkIcYRRNk";
 		const NOTE = "The saved conversation was not found, so";
 		/** Which agent each layout of conversation folders is, as the checks are written down. */
-		const STORE_AGENT: Record<ConversationStore, string> = { "claude-projects": "claude", "codex-sessions": "codex", "grok-sessions": "grok", "cursor-chats": "cursor" };
+		const STORE_AGENT: Record<ConversationStore, string> = { "claude-projects": "claude", "codex-sessions": "codex", "grok-sessions": "grok", "cursor-chats": "cursor", "opencode-sessions": "opencode" };
 
-		/** Pretend `claude`, `codex`, `grok`, `cursor-agent`, and `timber` that print their arguments, then wait as a shell. */
+		/** Pretend `claude`, `codex`, `grok`, `cursor-agent`, `opencode`, and `timber` that print their arguments, then wait as a shell. */
 		function resumeBin(): string {
 			const bin = join(root, "resume bin");
 			mkdirSync(bin, { recursive: true });
-			for (const name of ["claude", "codex", "grok", "cursor-agent", "timber"]) {
+			for (const name of ["claude", "codex", "grok", "cursor-agent", "opencode", "timber"]) {
 				writeFileSync(join(bin, name), `#!/bin/sh\necho "ARGS:$*"\nexec /bin/sh\n`);
 				chmodSync(join(bin, name), 0o755);
 			}
@@ -1441,7 +1442,7 @@ sleep 5
 
 		function startResumable(agents = [{ name: "Claude Code", command: "claude --model opus" }, { name: "Codex", command: "codex" }, { name: "Aider", command: "/bin/sh" }]) {
 			const bin = resumeBin();
-			const existing = new Set([OLD]);
+			const existing = new Set([OLD, SES]);
 			const asked: string[] = [];
 			start({
 				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
@@ -1541,6 +1542,24 @@ sleep 5
 				["cursor", "cursor", OLD], ["cursor", "cursor", null], ["cursor", "cursor", null], [null, "cursor", null],
 			]);
 			expect(asked).toEqual([`cursor:${OLD}`, `cursor:${GONE}`]);
+		});
+
+		test("OpenCode goes back with --session and an id of its own form, and starts as typed otherwise", async () => {
+			const { asked } = startResumable([{ name: "OpenCode", command: "opencode --model x" }, { name: "OpenCode pinned", command: "opencode -c" }]);
+			const resumed = await openWith({ agent: "OpenCode", resume: SES });
+			await shows(resumed.id, `ARGS:--session ${SES} --model x`);
+			const plain = await openWith({ agent: "OpenCode" });
+			await shows(plain.id, "ARGS:--model x\r\n");
+			const gone = await openWith({ agent: "OpenCode", resume: "ses_aaaaaaaaaaaaaaaaaaaaaaaaaa" });
+			await shows(gone.id, "ARGS:--model x\r\n");
+			expect(printed(gone.id)).toContain("The saved conversation was not found, so OpenCode started fresh.");
+			const typed = await openWith({ agent: "OpenCode pinned" });
+			await shows(typed.id, "ARGS:-c\r\n");
+			expect(sessions.running().map(session => [session.resumable, session.program, session.conversation, session.conversationFolder])).toEqual([
+				["opencode", "opencode", SES, join(root, ".local/share/opencode")], ["opencode", "opencode", null, join(root, ".local/share/opencode")],
+				["opencode", "opencode", null, join(root, ".local/share/opencode")], [null, "opencode", null, join(root, ".local/share/opencode")],
+			]);
+			expect(asked).toEqual([`opencode:${SES}`, "opencode:ses_aaaaaaaaaaaaaaaaaaaaaaaaaa"]);
 		});
 
 		test("an agent the app cannot resume starts as typed, and says so when a conversation was asked for", async () => {

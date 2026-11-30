@@ -1054,7 +1054,7 @@ export interface Engine {
 	 * the attempt's own worktree, and nothing starts for a manual attempt.
 	 * With `resume`, an agent goes back to that conversation of its own when
 	 * it can and it is still there, and otherwise starts fresh and says so in
-	 * its terminal; only a UUID is read. With `name`, the session gets that
+	 * its terminal; only a UUID or an OpenCode id is read. With `name`, the session gets that
 	 * name, cleaned, in place of the default. With `restore`, the session is
 	 * the saved one at that worktree id and index, so the save at quit does
 	 * not keep that saved one as well. All three are for opening a saved

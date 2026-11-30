@@ -354,7 +354,7 @@ export function notStartedWords(
 }
 
 /**
- * As the main process reads them: a conversation only as a UUID and for an
+ * As the main process reads them: a conversation only as a UUID or an OpenCode id and for an
  * agent from Settings, a name only cleaned, and neither for a Timber command,
  * an arena attempt, or a workflow's own agent.
  */
@@ -429,7 +429,7 @@ export function agentStartOf(
 	const resumable = resumableAgent(launch.executable, launch.arguments, null, agent.agent);
 	if (resumable === null) return { resumable, conversation: null, args };
 	if (resume !== null && !gone.includes(resume)) return { resumable, conversation: resume, args: agentStartArguments(resumable, args, { resume }) };
-	// A fresh Codex or Cursor CLI has no id of the app's choosing; this one stands in for what the main process reads from its files at quit.
+	// A fresh Codex, Cursor CLI, or OpenCode has no id of the app's choosing; this one stands in for what the main process reads from its files at quit.
 	const conversation = crypto.randomUUID();
 	return { resumable, conversation, args: agentStartArguments(resumable, args, { fresh: conversation }) };
 }

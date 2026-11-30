@@ -1,18 +1,25 @@
+import { Database, constants } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { type AgentResume, type ConversationStore, agentById } from "../shared/agent-registry";
-import { isConversationId } from "../shared/saved-sessions";
+import { isOpenCodeId, isUuid } from "../shared/saved-sessions";
+
 
 /**
  * Where the agents of the registry keep their own conversations, read only
  * to know whether one is still there and, for an agent that cannot be given
- * the id of a new one (Codex, Cursor CLI), which one a session is in.
- * Nothing here writes to an agent's folders. Of a conversation nothing is
+ * the id of a new one (Codex, Cursor CLI, OpenCode), which one a session is in.
+ * Nothing here writes to an agent's folders, but for one thing: reading
+ * OpenCode's database while OpenCode runs changes the bytes of its `-shm`
+ * lock file, as any SQLite reader does. Of a conversation nothing is
  * read but the first line of a Codex session file, which names its id and
- * folder, and a Cursor chat's small `meta.json`, which names its folder,
- * start, and whether it has a message; a chat's title in it is never kept
- * or logged (see docs/architecture.md, "Going back to a conversation").
+ * folder, a Cursor chat's small `meta.json`, which names its folder,
+ * start, and whether it has a message, and, of OpenCode's database, the
+ * `id`, `parent_id`, `directory`, `time_created`, and `time_archived` of
+ * its `session` table, opened read only; a title is never kept or logged
+ * (see docs/architecture.md, "Going back to a conversation").
  *
  * Everything is synchronous: an existence check runs once per agent that is
  * opened again, and a search runs once per worktree at quit, within a time
@@ -25,13 +32,15 @@ type Environment = Record<string, string | undefined>;
  * Where an agent keeps its conversations, from its `resume` in the agent
  * registry: its folder variable when that is a full path, else its
  * `xdgFolder` in `XDG_CONFIG_HOME` when it has one and that is a full path,
- * else its folder in the home folder.
+ * else its `xdgDataFolder` in `XDG_DATA_HOME` likewise, else its folder in the home folder.
  */
 export function conversationFolder(conversations: AgentResume["conversations"], environment: Environment, home: string): string {
-	const configured = environment[conversations.folderVariable]?.trim();
+	const configured = conversations.folderVariable === null ? undefined : environment[conversations.folderVariable]?.trim();
 	if (configured && isAbsolute(configured)) return configured;
 	const xdg = environment.XDG_CONFIG_HOME?.trim();
 	if (conversations.xdgFolder !== undefined && xdg && isAbsolute(xdg)) return join(xdg, conversations.xdgFolder);
+	const data = environment.XDG_DATA_HOME?.trim();
+	if (conversations.xdgDataFolder !== undefined && data && isAbsolute(data)) return join(data, conversations.xdgDataFolder);
 	return join(home, conversations.folder);
 }
 
@@ -56,7 +65,7 @@ function namesIn(folder: string): string[] {
 
 /** Whether `<home>/sessions/<any folder>/<id>/summary.json` is there, as Grok Build writes it once it starts. False when the folder cannot be read. */
 export function grokConversationExists(id: string, homeFolder: string): boolean {
-	if (!isConversationId(id)) return false;
+	if (!isUuid(id)) return false;
 	const sessions = join(homeFolder, "sessions");
 	// Beside the folders of each working folder, `sessions` holds files such as session_search.sqlite, which have no such path.
 	return namesIn(sessions).some(folder => existsSync(join(sessions, folder, id, "summary.json")));
@@ -64,14 +73,14 @@ export function grokConversationExists(id: string, homeFolder: string): boolean 
 
 /** Whether `<config>/chats/<any folder>/<id>/meta.json` is there, as Cursor CLI writes it for a chat. False when the folder cannot be read. */
 export function cursorConversationExists(id: string, configFolder: string): boolean {
-	if (!isConversationId(id)) return false;
+	if (!isUuid(id)) return false;
 	const chats = join(configFolder, "chats");
 	return namesIn(chats).some(folder => existsSync(join(chats, folder, id, "meta.json")));
 }
 
 /** Whether `<config>/projects/<any folder>/<id>.jsonl` is there. False when the folder cannot be read. */
 export function claudeConversationExists(id: string, configFolder: string): boolean {
-	if (!isConversationId(id)) return false;
+	if (!isUuid(id)) return false;
 	const projects = join(configFolder, "projects");
 	return namesIn(projects).some(project => existsSync(join(projects, project, `${id}.jsonl`)));
 }
@@ -96,7 +105,7 @@ function dayFolders(homeFolder: string): { day: string; path: string }[] {
 
 /** Whether `<home>/sessions/<y>/<m>/<d>/rollout-*-<id>.jsonl` is there. False when the folder cannot be read. */
 export function codexConversationExists(id: string, homeFolder: string): boolean {
-	if (!isConversationId(id)) return false;
+	if (!isUuid(id)) return false;
 	const ending = `-${id.toLowerCase()}.jsonl`;
 	// Newest first: a conversation that is resumed is most likely a recent one.
 	return dayFolders(homeFolder).reverse().some(({ path }) => namesIn(path).some(name => name.startsWith("rollout-") && name.toLowerCase().endsWith(ending)));
@@ -169,7 +178,7 @@ function interactiveConversation(line: string): { id: string; cwd: string; start
 	const { id, cwd, timestamp, source, parent_thread_id: parent } = payload as Record<string, unknown>;
 	// "cli" is the interactive terminal. A subagent's source is an object and it has a parent; `exec` and editor runs are not a terminal's.
 	if (source !== "cli" || (parent !== undefined && parent !== null)) return null;
-	if (!isConversationId(id) || typeof cwd !== "string" || typeof timestamp !== "string") return null;
+	if (!isUuid(id) || typeof cwd !== "string" || typeof timestamp !== "string") return null;
 	const startedAt = Date.parse(timestamp);
 	return Number.isFinite(startedAt) ? { id, cwd, startedAt } : null;
 }
@@ -280,7 +289,7 @@ export function findCursorConversation(options: ConversationSearch): string | nu
 		const chats = join(folder, "chats", createHash("md5").update(place).digest("hex"));
 		for (const id of namesIn(chats)) {
 			if (late()) return null;
-			if (!isConversationId(id) || taken.has(id)) continue;
+			if (!isUuid(id) || taken.has(id)) continue;
 			const chat = cursorChat(join(chats, id, "meta.json"));
 			if (chat === null || !places.includes(chat.cwd) || chat.createdAt < since) continue;
 			if (best === null || chat.createdAt > best.createdAt || (chat.createdAt === best.createdAt && id > best.id)) best = { id, createdAt: chat.createdAt };
@@ -289,16 +298,87 @@ export function findCursorConversation(options: ConversationSearch): string | nu
 	return best?.id ?? null;
 }
 
+/** A SQLite file opened so that nothing is created or changed, or null when it cannot be opened. */
+function openReadOnly(dbPath: string): Database | null {
+	// A plain readonly open creates -wal and -shm files; only a file URI with the right query changes nothing.
+	const base = pathToFileURL(dbPath).href;
+	const wal = existsSync(`${dbPath}-wal`);
+	// No -wal: nothing to replay, so `immutable` touches nothing. A -wal that is there is read, without creating a -shm.
+	const query = wal ? "?mode=ro&readonly_shm=1" : "?immutable=1";
+	try {
+		return new Database(base + query, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+	} catch {
+		return null;
+	}
+}
+
+/** Runs a query against OpenCode's database, read only, and closes everything. Null when the database cannot be opened or read. */
+function queryOpenCode<Row>(dbFolder: string, sql: string, parameters: (string | number)[]): Row[] | null {
+	const dbPath = join(dbFolder, "opencode.db");
+	if (!existsSync(dbPath)) return null;
+	const db = openReadOnly(dbPath);
+	if (db === null) return null;
+	try {
+		const statement = db.query(sql);
+		try {
+			return statement.all(...parameters) as Row[];
+		} finally {
+			statement.finalize();
+		}
+	} catch {
+		return null;
+	} finally {
+		try {
+			db.close();
+		} catch {
+			// Nothing more to do for a database that will not close.
+		}
+	}
+}
+
+/** Whether OpenCode's database in `<data>/opencode.db` holds this session and it is not archived. False for any other id form, or when it cannot be read. */
+export function opencodeConversationExists(id: string, dataFolder: string): boolean {
+	if (!isOpenCodeId(id)) return false;
+	const rows = queryOpenCode<{ one: number }>(dataFolder, "SELECT 1 AS one FROM session WHERE id = ? AND time_archived IS NULL LIMIT 1", [id]);
+	return rows !== null && rows.length > 0;
+}
+
+/**
+ * The newest OpenCode session of `cwd` started at or after `since` (ms): a
+ * row of the `session` table with no parent (a subagent's has one), not
+ * archived, a `directory` that is `cwd` as given or with every link
+ * followed, a `time_created` at or after `since`, and an id not in
+ * `taken`. Nothing is opened once `budget` ms passed. Null when none, or
+ * when the database cannot be read.
+ */
+export function findOpenCodeConversation(options: ConversationSearch): string | null {
+	const { folder, cwd, since, taken, budget = 150, now = Date.now } = options;
+	const started = now();
+	if (now() - started >= budget) return null;
+	const places = [...new Set([resolve(cwd), realFolder(cwd)])];
+	const marks = places.map(() => "?").join(", ");
+	const rows = queryOpenCode<{ id: unknown }>(
+		folder,
+		`SELECT id FROM session WHERE parent_id IS NULL AND time_archived IS NULL AND time_created >= ? AND directory IN (${marks}) ORDER BY time_created DESC, id DESC`,
+		[since, ...places],
+	);
+	if (rows === null) return null;
+	for (const row of rows) if (isOpenCodeId(row.id) && !taken.has(row.id)) return row.id;
+	return null;
+}
+
 /** Whether a conversation is still there, for each layout of conversation folders an agent of the registry uses. */
 export const conversationExists: Record<ConversationStore, (id: string, folder: string) => boolean> = {
 	"claude-projects": claudeConversationExists,
 	"codex-sessions": codexConversationExists,
 	"grok-sessions": grokConversationExists,
 	"cursor-chats": cursorConversationExists,
+	"opencode-sessions": opencodeConversationExists,
 };
 
 /** The search at quit, for each layout of an agent whose id is not known when it starts. */
 export const conversationFinders: Partial<Record<ConversationStore, (options: ConversationSearch) => string | null>> = {
 	"codex-sessions": findCodexConversation,
 	"cursor-chats": findCursorConversation,
+	"opencode-sessions": findOpenCodeConversation,
 };

@@ -31,7 +31,7 @@ const GIVEN: Record<GenerateKind, string> = { "commit": "the staged diff", "pull
 function around({ setting, agent, generate }: Generator, kind: GenerateKind): string {
 	const files = generate.files.map(file => file.path.join("/")).join(", ");
 	const kept = conversationsOf(agent);
-	const folder = kept !== null && setting.configFolder ? ` and ${kept.folderVariable} set to ${setting.configFolder}` : "";
+	const folder = kept?.folderVariable && setting.configFolder ? ` and ${kept.folderVariable} set to ${setting.configFolder}` : "";
 	return `in a new empty folder${files === "" ? "" : ` with ${files}, which denies its tools,`}${folder}, with the app's instructions and ${GIVEN[kind]} on standard input, which go to ${agent.name}'s provider`;
 }
 

@@ -164,9 +164,10 @@ show "needs a look" for it, with no config written at all.
   (`configFolder`, such as `CLAUDE_CONFIG_DIR` for Claude Code) gets its
   own. Today the Config folder field shows only for an agent with a
   `resume.conversations` folder variable (Claude Code, Codex, Cursor CLI's
-  `CURSOR_CONFIG_DIR`, Grok Build's `GROK_HOME`). Gemini, OpenCode, and
-  Copilot have no `resume`, so the registry needs a config folder variable
-  of its own, apart from `resume`. Whether that variable also moves each
+  `CURSOR_CONFIG_DIR`, Grok Build's `GROK_HOME`). Gemini and Copilot have
+  no `resume`, and OpenCode's has no folder variable (`folderVariable` is
+  null), so the registry needs a config folder variable of its own, apart
+  from `resume`. Whether that variable also moves each
   agent's hook file (for Cursor, whether `CURSOR_CONFIG_DIR` moves
   `hooks.json`) is to be confirmed per agent, in its ticket. For Cursor
   CLI it does not: 2026.11.22 reads `~/.cursor/hooks.json` whatever

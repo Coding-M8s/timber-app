@@ -47,6 +47,16 @@ describe("the agent registry", () => {
 		expect(resumableAgent("agent", [], grok)).toBeNull();
 	});
 
+	test("OpenCode goes back to its sessions, with no folder variable, and Gemini CLI and GitHub Copilot CLI do not yet", () => {
+		const opencode = agentById("opencode").resume!;
+		expect(opencode.fresh).toBeNull();
+		expect(opencode.resume).toEqual(["--session"]);
+		expect(opencode.conversations).toEqual({ store: "opencode-sessions", folderVariable: null, folder: ".local/share/opencode", xdgDataFolder: "opencode" });
+		expect(resumableAgent("opencode", [])).toBe("opencode");
+		expect(agentById("gemini").resume).toBeNull();
+		expect(agentById("copilot").resume).toBeNull();
+	});
+
 	test("finds an agent by the last part of a full path, on either separator", () => {
 		expect(idOf("/home/me/.local/bin/claude")).toBe("claude");
 		expect(idOf("/usr/local/bin/codex")).toBe("codex");

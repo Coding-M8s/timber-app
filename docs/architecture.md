@@ -5972,7 +5972,7 @@ that run when the app quits open again when it starts.
     opens. One of a later version is left as it is, nothing opens, and
     nothing is saved in that run, so the newer app finds it again. Inside a
     good file nothing is fatal: what cannot be trusted is dropped piece by
-    piece, a conversation id is kept only as a UUID, names are cleaned as a
+    piece, a conversation id is kept only as a UUID or an OpenCode id, names are cleaned as a
     rename is, and at most 200 worktrees of 50 sessions are read. A file
     over 4 MiB is not read at all and is treated as damaged. Worktree ids
     are keys of an object with no prototype, so an id such as `__proto__`
@@ -6514,9 +6514,9 @@ Verified on Linux, against each installed version:
 | Codex CLI 0.170.0, 0.171.0 | 2026-11-20 | `codex <args>`; no flag sets or prints the id | `codex resume <uuid> <args>` | `codex resume --help`: "Usage: codex resume [OPTIONS] [SESSION_ID] [PROMPT]", with the same options as `codex --help` |
 | Grok Build 1.0.92 | 2026-11-22 | `grok --session-id <uuid> <args>`, with a UUID the app makes | `grok --resume <uuid> <args>` | `grok --help`: "`-s, --session-id <SESSION_ID>` Use a specific session UUID for a new conversation"; "`-r, --resume [<SESSION_ID_OR_TITLE>]` Resume a session by ID or title". Its README calls `--session-id` headless only, but the interactive screen honors it: run, it made that session and went back to it |
 | Cursor CLI 2026.11.19-f005e9d, 2026.11.22-e9042b2 | 2026-11-22 | `cursor-agent <args>`; no documented flag sets the id | `cursor-agent --resume <chat id> <args>` | `cursor-agent --help`: "`--resume [chatId]` Select a session to resume"; run, both `--resume <id>` and `--resume=<id>` went back to a chat |
-| Gemini CLI | not verified | `gemini <args>` | starts fresh | not installed on the machine it was checked on, so not run. Its 0.70.0 package shows `--session-id <uuid>` and `--resume <uuid>`, for a later change |
-| OpenCode | not verified | `opencode <args>` | starts fresh | its ways back were not checked; 1.19.6 and 2.4.1 were run for their status only (issue 353) |
-| GitHub Copilot CLI | not verified | `copilot <args>` | starts fresh | only the editor's `copilot` stub was installed; 1.0.116 was run for its status only (issue 354), and its ways back were not checked |
+| OpenCode 1.19.5 | 2026-11-30 | `opencode <args>`; no flag sets the id, which is read at quit from its database | `opencode --session <ses_ id> <args>` | `opencode --help`: "`-s, --session` session id to continue"; "`-c, --continue` continue the last session"; "`--fork` fork the session when continuing (use with --continue or --session)". Run: it went back to its conversation after a SIGKILL, and `opencode --session <missing id>` printed "Error: Session not found: <id>" and exited 1 |
+| Gemini CLI | not verified | `gemini <args>` | starts fresh | 0.60.0 and 0.71.1: `--session-id <uuid>` was honored in the interactive screen, but a return was not run, as Gemini was not signed in |
+| GitHub Copilot CLI | not verified | `copilot <args>` | starts fresh | 1.0.105: `--session-id <uuid>` makes `~/.copilot/session-state/<uuid>/`, and a return to a session with no `events.jsonl` fails with "Session <id> has no saved events to resume". A return to a session with events was not run |
 
 An agent the table marks not verified has `resume: null` in the registry:
 it starts as typed and fresh after a restart, like a custom agent, until
@@ -6528,7 +6528,7 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
 
 - **Which agents.** The agent picked for the row in Settings, when one
   was, else the one the executable's last path part as typed in Settings
-  is: `claude`, `codex`, `grok`, or `cursor-agent` (or `agent` leading to
+  is: `claude`, `codex`, `grok`, `opencode`, or `cursor-agent` (or `agent` leading to
   Cursor's, see [the agent registry](#the-agent-registry); `.exe` cut, in
   any case, on Windows). Only the agents of the registry with a `resume`
   go back. With Detect, anything
@@ -6552,7 +6552,8 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   Cursor CLI `--resume`, `--continue`, `--print`, `-p`, `--new-session-id`,
   `--cloud`, `-c`, `--background`, `-b` (both deprecated, still read),
   `--worktree`, `-w`, `--workspace`, `--list-models`, `--help`, `-h`,
-  `--version`, `-v`. The worktree, `--cwd`, and `--workspace` options start
+  `--version`, `-v`; for OpenCode `--session`, `-s`, `--continue`, `-c`,
+  `--fork`, `--help`, `-h`, `--version`, `-v`. The worktree, `--cwd`, and `--workspace` options start
   the agent in another folder, where the app would not find its
   conversation, and a Grok started with `--worktree` again would make
   another worktree. So is a
@@ -6592,16 +6593,44 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   the first line of a Codex session file and a Cursor chat's `meta.json`
   (at most 64 KiB), of which it keeps only `cwd`, `createdAtMs`,
   `hasConversation`, and `isSubagent`. The chat's title is never kept or logged.
+  OpenCode keeps all of them in one SQLite database in WAL mode,
+  `<data>/opencode/opencode.db`, `<data>` being `$XDG_DATA_HOME` (only as a
+  full path) or `~/.local/share`. Its `session` table has a row per
+  conversation: `id` (`ses_` and 26 letters and digits, not a UUID),
+  `parent_id` (set for a subagent's), `directory` (the folder it ran in),
+  `time_created` (ms), and `time_archived` (null unless archived). Only
+  those columns are read, never `title` or a message table, and a row exists
+  only from the first message. The app has no folder variable for it, so
+  Settings shows no Config folder for OpenCode and sets none. The database
+  is opened read only, through a `file:` URI with the flags
+  `SQLITE_OPEN_READONLY | SQLITE_OPEN_URI`, since a plain read only open
+  creates `-wal` and `-shm` files: when there is no `opencode.db-wal` it is
+  opened with `?immutable=1`, which creates and changes nothing; when there
+  is one, with `?mode=ro&readonly_shm=1`, which after a crash that left
+  `-wal` and `-shm` changes nothing, and while OpenCode runs changes only
+  the bytes of `-shm`, as any SQLite reader does. A `-wal` with no `-shm`
+  cannot be opened, so nothing is found. Any error, an unknown schema or a
+  damaged file included, finds nothing and never throws, and no busy
+  timeout is set. `OPENCODE_DB`, which moves the file, and the
+  `opencode-<channel>.db` that a build of another release channel uses are
+  not followed: the app looks in the default, finds nothing, and the agent
+  starts fresh.
 - **The check before going back.** The id comes back from the window only
-  as a UUID and only follows a word the main process adds itself. It is
-  used only when the conversation's file is found in that agent's own
+  as a UUID, or as an OpenCode id (`ses_` and 26 letters and digits), and
+  only follows a word the main process adds itself. A `ses_` id is never
+  looked for in a store that names conversations by UUID, and a UUID never
+  in OpenCode's. It is
+  used only when the conversation is found in that agent's own
   folder, because the agents refuse an id they do not know: Claude Code
   prints "No conversation found with session ID" and exits, Codex "No
-  saved session found with ID", and Grok Build "No saved copy of session
-  ... was found remotely" after looking for it on its servers. Cursor CLI
+  saved session found with ID", Grok Build "No saved copy of session
+  ... was found remotely" after looking for it on its servers, and OpenCode
+  "Error: Session not found: <id>". Cursor CLI
   starts a new empty chat for an id it does not know, without a word.
-  Grok is checked for `sessions/<any folder>/<uuid>/summary.json`, and
-  Cursor for `chats/<any folder>/<uuid>/meta.json`. Otherwise the agent
+  Grok is checked for `sessions/<any folder>/<uuid>/summary.json`,
+  Cursor for `chats/<any folder>/<uuid>/meta.json`, and OpenCode for a
+  `session` row with that id that is not archived (a return to an archived
+  one was not run, so it counts as gone). Otherwise the agent
   starts fresh, and a
   dim line at the top of its terminal says "The saved conversation was not
   found, so <agent> started fresh." A Claude id is never found under
@@ -6639,6 +6668,16 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   agent from starting, and Cursor updates itself. A Cursor killed with
   SIGKILL went back to its chat. An ended Cursor, like an ended Codex,
   keeps no id for going back to its conversation.
+- **OpenCode** has no flag that sets the id of a new session, so its id is
+  read at quit from its database, with the same rules for which sessions
+  are searched (below): the newest `session` row with no `parent_id`, no
+  `time_archived`, a `time_created` at or after the session's start, less
+  two seconds, and a `directory` that is the worktree's folder as given or
+  with its links followed, whose id is not in use by another session of the
+  app. The search is not started once its time is spent. An OpenCode killed
+  with SIGKILL after a message went back to its conversation, and one that
+  got no message wrote no row, so it starts fresh. An ended OpenCode, like
+  an ended Codex, keeps no id for going back to its conversation.
 - **Codex** has no such flag, so its id is read at quit from its own files:
   the newest session file whose first line has the worktree's folder as
   `cwd`, `source` `"cli"`, no `parent_thread_id`, and a start at or after
@@ -6655,10 +6694,10 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   started as typed, from a workflow, or for an arena attempt: otherwise nothing
   tells their conversations apart (open A, open B, close B, quit would
   give A the conversation of B), so it keeps the id it was opened with, or
-  starts fresh. The same holds for Cursor CLI, counted apart from Codex.
+  starts fresh. The same holds for Cursor CLI and OpenCode, each counted apart.
   When the last session of each agent of the registry ended in each
   worktree is kept in memory (`endedAgents` in `src/bun/terminals.ts`). An
-  id is never given to two sessions, and the searches of Codex and Cursor
+  id is never given to two sessions, and the searches of Codex, Cursor, and OpenCode
   share the 300 ms. What was seen on this machine: an interactive
   Codex has `source` `"cli"`; `codex exec` runs have `"exec"`, the editor
   extension `"vscode"`, and a subagent an object with a parent, so none of
@@ -6680,7 +6719,16 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   Cursor started by hand, in the same folder after the app's Cursor
   session started can be taken for it, and a Cursor session that went
   back to an older chat is saved with a newer chat when one was started
-  there meanwhile. A new conversation started inside Grok Build is not
+  there meanwhile. OpenCode's database says nothing of where a session came
+  from, so an `opencode run`, an OpenCode started by hand, or a server or
+  desktop session in the same folder after the app's OpenCode session
+  started can be taken for it, and one that went back to an older session
+  is saved with a newer one started there meanwhile. OpenCode's `--prompt` is sent again each time the agent
+  goes back, and its positional project path starts it in another folder,
+  where nothing is found. Only OpenCode 1.19.5 was checked: OpenCode 2 was
+  not. On Windows the `file:` URI the database is opened with, and how a
+  folder is matched (drive letter case, separators), were not run.
+  A new conversation started inside Grok Build is not
   followed, as with Claude Code's `/clear`. A Grok session kept only on
   Grok's servers, and no longer on this machine, starts fresh with the
   note. When an agent changes where

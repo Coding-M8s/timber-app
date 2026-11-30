@@ -154,6 +154,8 @@ describe("the Agent and Config folder fields of Settings, Agents", () => {
 		expect(rowMarkup(grokAndCursor, "Cursor CLI")).toContain('placeholder="Default: ~/.cursor"');
 		const gemini = view(agentDraftsOf([{ name: "Gemini CLI", command: "gemini" }]));
 		expect(gemini).not.toContain("Config folder <span");
+		// OpenCode goes back to its conversation but has no variable that moves its folder, so no Config folder is offered.
+		expect(view(agentDraftsOf([{ name: "OpenCode", command: "opencode" }]))).not.toContain("Config folder <span");
 		expect(gemini).not.toContain("Not recognized");
 	});
 

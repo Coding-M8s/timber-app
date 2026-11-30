@@ -54,7 +54,12 @@ describe("the saved sessions file", () => {
 		expect(read.saved.worktrees.w0).toEqual({ shown: SAVED_SESSIONS_PER_WORKTREE - 1, sessions: sessions.slice(0, SAVED_SESSIONS_PER_WORKTREE) as SavedSessions["worktrees"][string]["sessions"] });
 	});
 
-	test("only a UUID is a conversation id", () => {
+	test("an OpenCode id is kept, a malformed one is not", () => {
+		expect(isConversationId("ses_dd5046e40ffe49qTfvkIcYRRNk")).toBe(true);
+		for (const value of ["ses_", "ses_dd5046e40ffe49qTfvkIcYRRN", "ses_dd5046e40ffe49qTfvkIcYRRNkk", "ses_dd5046e40ffe49qTfvkIcYRR-k", "ses_dd5046e40ffe49qTfvkIcYRRNk\n", "Ses_dd5046e40ffe49qTfvkIcYRRNk", "--ses_dd5046e40ffe49qTfvkIcYRRNk"]) expect(isConversationId(value)).toBe(false);
+	});
+
+	test("only a UUID or an OpenCode id is a conversation id", () => {
 		expect(isConversationId("01a17995-a303-7160-8d6d-d7587e0d5d50")).toBe(true);
 		expect(isConversationId("0B6F1C1E-7A52-4F0E-9D53-2F1F6F0C7A11")).toBe(true);
 		for (const value of ["", "--resume", "01a17995a3037160-8d6d-d7587e0d5d50", "01a17995-a303-7160-8d6d-d7587e0d5d50 x", "01a17995-a303-7160-8d6d-d7587e0d5d50\n", 7, null]) expect(isConversationId(value)).toBe(false);

@@ -172,9 +172,9 @@ export function detectChoiceLabel(detected: string | null, shared: boolean): str
 	return `Detect from command (${detected ?? (shared ? "known once it starts" : "not recognized")})`;
 }
 
-/** The Config folder field for an agent that keeps its conversations in a folder, or null. */
-export function rowFolder(conversations: { folderVariable: string; folder: string } | null): AgentRowModel["folder"] {
-	return conversations === null ? null : { variable: conversations.folderVariable, placeholder: `Default: ~/${conversations.folder}` };
+/** The Config folder field for an agent that keeps its conversations in a folder a variable moves, or null. */
+export function rowFolder(conversations: { folderVariable: string | null; folder: string } | null): AgentRowModel["folder"] {
+	return conversations === null || conversations.folderVariable === null ? null : { variable: conversations.folderVariable, placeholder: `Default: ~/${conversations.folder}` };
 }
 
 /**

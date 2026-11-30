@@ -25,7 +25,7 @@ export type SavedSession =
 	/** A shell. `name` only when the person renamed the chip. */
 	| { kind: "terminal"; name?: string; missed?: number }
 	/**
-	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
+	 * An agent by its name in Settings. `conversation` is a UUID or an OpenCode id, only when one is known.
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
 	 */
 	| { kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number };
@@ -65,10 +65,22 @@ export type SavedSessionsRead =
 	| { ok: false; reason: "damaged" | "newer" };
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** OpenCode's: `ses_` and 26 letters and digits. */
+const OPENCODE_CONVERSATION_ID = /^ses_[0-9A-Za-z]{26}$/;
 
-/** Whether a value can be an agent's conversation id: a UUID and nothing else, so it can never read as an option. */
-export function isConversationId(value: unknown): value is string {
+/** Whether a value is a UUID, as every agent but OpenCode names a conversation, so an OpenCode id never reaches their folders. */
+export function isUuid(value: unknown): value is string {
 	return typeof value === "string" && CONVERSATION_ID.test(value);
+}
+
+/** Whether a value is an OpenCode session id. */
+export function isOpenCodeId(value: unknown): value is string {
+	return typeof value === "string" && OPENCODE_CONVERSATION_ID.test(value);
+}
+
+/** Whether a value can be an agent's conversation id: a UUID or an OpenCode id (`ses_` and 26 letters and digits) and nothing else, so it can never read as an option. */
+export function isConversationId(value: unknown): value is string {
+	return isUuid(value) || isOpenCodeId(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
