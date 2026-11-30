@@ -13,6 +13,7 @@ import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThe
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
 import { DEFAULT_ZOOM, readZoom } from "./zoom";
 import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } from "./worktree-tags";
+import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
 import { type PullConfirmSetting, defaultPullConfirmSetting, readPullConfirmSetting, samePullConfirmSetting, writePullConfirmSetting } from "./pull-confirm-setting";
 import { type StateSounds, defaultStateSounds, legacyStateSounds, readStateSounds, salvageStateSounds, sameStateSounds, writeStateSounds } from "./sound-setting";
@@ -35,6 +36,11 @@ export interface Preferences {
 	 * and cannot be removed. Work and Review until a list is saved.
 	 */
 	tags: Tag[];
+	/**
+	 * The color a worktree's name is drawn in, in the sidebar, once its pull
+	 * request is merged (./merged-name.ts). The theme's merged purple by default.
+	 */
+	mergedName: MergedNameColor;
 	/** The editor that "Open in editor" starts. Null until one is chosen. */
 	editor: EditorSetting | null;
 	/**
@@ -216,6 +222,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: sameTags,
 		write: writeTags,
 		salvage: salvageTags,
+	},
+	mergedName: {
+		fallback: () => DEFAULT_MERGED_NAME_COLOR,
+		read: readMergedNameColor,
+		same: (one, other) => one === other,
+		write: value => value,
 	},
 	editor: {
 		fallback: () => null,

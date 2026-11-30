@@ -1,6 +1,7 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
+import { MERGED_NAME_PROPERTY, mergedNameValue } from "../../shared/merged-name";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dragsNow, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
 import { type GroupMenuChoice, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
@@ -661,7 +662,7 @@ export function Sidebar() {
 	const view = sidebarView(useSidebarHooks());
 	const { arranged, naming } = view;
 	return (
-		<aside id={SIDEBAR_ID} className="sidebar" aria-label="Worktrees">
+		<aside id={SIDEBAR_ID} className="sidebar" aria-label="Worktrees" style={{ [MERGED_NAME_PROPERTY]: mergedNameValue(view.state.preferences.mergedName) } as CSSProperties}>
 			{sidebarTools(view)}
 
 			{!view.state.loaded && !view.failure && <p className="sidebar-note">Reading worktrees</p>}

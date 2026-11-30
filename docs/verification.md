@@ -7365,3 +7365,28 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   strengths rise with it: Timber Dark 12%, Gruvbox Dark 13%, Nord 14%,
   Solarized Dark 10%. The same tag and theme test files: 98 passed, 0
   failed; `bun run typecheck` and `bun run check:fallow` passed.
+
+## The merged worktree's name color as a setting
+
+- Settings, Tags gains "Merged worktree name": Purple (the merged color,
+  the default), Blue, Pink, Yellow, Green, or No color, saved as the
+  `mergedName` preference through the preferences table, so the main
+  process and the mock engine read, refuse, and save it with the rest.
+  The sidebar sets `--merged-name` and the stylesheet draws a merged row's
+  name with it. `inherit` was tried for No color and does not work on a
+  custom property, which takes it for itself; `currentColor` does.
+- `bun run test tests/merged-name.test.ts tests/preferences.test.ts
+  tests/editor.test.ts tests/open-in-editor.test.tsx tests/shell.test.ts
+  tests/theme.test.ts tests/worktree-tags.test.ts
+  tests/worktree-tags-browser.test.ts tests/worktree-tags-ui.test.tsx
+  tests/settings*.test.*`: 258 passed, 0 failed. They cover reading and
+  refusing the choice, the default, the Tags section's field and options,
+  a save and the next start over the mock engine, a refused value, the
+  stylesheet's rule, and, in headless Chrome in Timber Dark and Timber
+  Light, the sidebar's value, a green name, and No color drawn as the
+  row's own text. The headless Chrome test first compared No color with
+  another row's name and failed one run in two while that row's color
+  moved after hover and focus; it now compares the name with its own
+  parent, and passed four runs in a row.
+- `bun run typecheck`, `bun run typecheck:desktop`, and `bun run check:fallow`: all passed.
+- Not run: the desktop app, Windows, and macOS.

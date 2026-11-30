@@ -260,13 +260,27 @@ describe("Settings, Tags", () => {
 	});
 
 	test("draws each tag with its five colors in words, its name, and Remove, with Work marked as the default", () => {
-		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} onSave={() => {}} />);
+		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
 		expect(markup).toContain('aria-label="Color of Work"');
 		expect(markup).toContain('aria-label="Color 5"');
 		expect(markup).toContain('aria-label="Name of the default tag"');
 		expect(markup).toContain('aria-label="Remove Bots"');
 		expect(markup).not.toContain('aria-label="Remove Work"');
 		expect(markup).toContain(">Add tag</button>");
+		// The merged worktree's name color, purple by default, with each choice in words.
+		expect(markup).toContain(">Merged worktree name</label>");
+		expect(markup).toContain('<option value="purple" selected="">Purple (the merged color)</option>');
+		for (const word of ["Blue", "Pink", "Yellow", "Green", "No color"]) expect(markup).toContain(`>${word}</option>`);
+	});
+
+	test("saves the merged worktree's name color through the preferences, and the next start reads it", async () => {
+		const { store, engine } = await startedStore();
+		expect((await engine.loadPreferences()).mergedName).toBe("purple");
+		expect((await store.savePreferences({ mergedName: "green" })).outcome).toBe("saved");
+		expect((await engine.loadPreferences()).mergedName).toBe("green");
+		// A color that is not a choice is refused, and nothing changes.
+		expect((await store.savePreferences({ mergedName: "orange" as never })).outcome).toBe("failed");
+		expect((await engine.loadPreferences()).mergedName).toBe("green");
 	});
 
 	test("saves through the preferences, and the next start reads them", async () => {

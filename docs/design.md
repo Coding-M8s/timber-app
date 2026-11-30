@@ -2054,7 +2054,14 @@ Hover and selection draw their fills over the tint, and the worktree on
 screen keeps its tint under the selected fill.
 
 A row whose pull request is merged draws its name in the merged purple,
-like its merged mark and GitHub's. So the merged color is held to the
+like its merged mark and GitHub's. Settings, Tags has "Merged worktree
+name" to pick another: Blue, Pink, Yellow, or Green, which are the theme's
+tag colors of that hue, or No color, the row's own text color. Each is a
+theme color, so it follows the theme; the preference is `mergedName`
+(src/shared/merged-name.ts), and the sidebar gives it to the rows as
+`--merged-name`. Only the purple is held to 4.5:1 by the contrast check;
+the tag colors are held to 3:1, so a name in yellow or green on a light
+theme is fainter than one in purple. So the merged color is held to the
 text minimum, 4.5:1, on every tag's tint, which is why Timber Light's is
 GitHub's own `#6f42c1`, Nord's a lighter `#d0aecb`, and Solarized Light's
 a deeper `#4a4fa8`.
