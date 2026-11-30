@@ -193,7 +193,7 @@ export interface ChangesView {
 	detached: boolean;
 	/** A stage or unstage is running: the list's write buttons and Commit wait for it, as they do for a commit (`writesWait`). */
 	writing: boolean;
-	/** Counts the stage and unstage writes whose list was read again after they ended, so the list knows where the keyboard goes. */
+	/** Counts the stage, unstage, and discard writes whose list was read again after they ended, as ./changes-view.ts counts them, so a read that settles a write always draws the list again and the list takes the keyboard. */
 	settledWrites: number;
 	/** Why the latest stage or unstage did not happen, with the command when Git ran and failed. Null once one worked, or for another worktree. */
 	writeProblem: { action: IndexAction; command: string | null; message: string } | null;

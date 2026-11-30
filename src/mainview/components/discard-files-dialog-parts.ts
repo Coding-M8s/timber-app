@@ -1,8 +1,9 @@
-import { type DiscardPlan, alsoUnstaged, discardCommand, discardPaths } from "../../shared/discard-files";
+import { type DiscardPlan, alsoUnstaged, discardPaths } from "../../shared/discard-files";
 import { type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { describeGitCommand } from "../../shared/index-writes";
 import { describeAlsoUnstaged } from "../discard-format";
 import { hasUnsavedEdits } from "../file-view-format";
+import { shownDiscardPlan } from "../store/changes-view";
 import type { AppState, ChangesView, FileView } from "../store/state";
 
 /** What the dialog reads of the Changes view. */
@@ -47,7 +48,7 @@ export function describeDiscardDialog(
 	const { files } = request;
 	const view = uncommittedView(state.changes, request.worktree);
 	const listed = view?.files ?? null;
-	const planned = discardCommand(files, view?.hasCommit ?? true);
+	const planned = shownDiscardPlan(view, files);
 	return {
 		area: files[0]?.area ?? "unstaged",
 		planned,

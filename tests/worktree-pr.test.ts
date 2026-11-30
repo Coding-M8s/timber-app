@@ -30,7 +30,7 @@ describe("WorktreeCommands.pullRequest, with a stand-in Timber", () => {
 	});
 
 	afterAll(() => {
-		rmSync(root, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	});
 
 	const here = (text: string) => recordedHere(text, [["/work/sample-worktrees/feat", worktree], ["/work/sample", repository]], { json: true });
@@ -176,7 +176,7 @@ describe.skipIf(!recentTimber)("WorktreeCommands.pullRequest and headSubject, wi
 	});
 
 	afterAll(() => {
-		rmSync(work, { recursive: true, force: true });
+		rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	});
 
 	test("a refusal pushes nothing and changes no file or ref, here or on the remote", async () => {

@@ -3,10 +3,11 @@ import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
 	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_WRITE_FAILED, MORE_FILES_NOTE, NO_REFRESH, type RefreshSpan, describeIndexCommand, describeLineCounts, describeNoChanges, fileAfterKey,
-	groupFileChanges, groupIndexAction, listedOrder, movedEntry, nextRefreshSpan, speakLineCounts,
+	groupFileChanges, groupIndexAction, listedOrder, nextRefreshSpan, speakLineCounts,
 } from "../changes-format";
-import { type IndexAction, indexCommand } from "../../shared/index-writes";
-import { discardCommand, fileDiscardable } from "../../shared/discard-files";
+import type { IndexAction } from "../../shared/index-writes";
+import { fileDiscardable } from "../../shared/discard-files";
+import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
 import { CHANGES_CLOSE_LABEL, CHANGES_PANEL_TITLE, describeChangesPanelEmpty, takesChangesPanelKey } from "../changes-panel-format";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
@@ -90,17 +91,11 @@ function withModifier(event: KeyboardEvent): boolean {
 	return event.altKey || event.ctrlKey || event.metaKey;
 }
 
-/** The focus to move after a write, once the list was read again after the write ended and the Discard dialog has closed; else null. */
-function followDue<T extends { settled: number }>(follow: T | null, settledWrites: number, dialogOpen: boolean): T | null {
-	return follow === null || settledWrites === follow.settled || dialogOpen ? null : follow;
-}
-
 interface FileListState {
 	store: AppStore;
 	state: AppState;
 	view: ListedView;
 	buttons: RefObject<Map<string, HTMLButtonElement>>;
-	following: RefObject<{ path: string; index: number; settled: number } | null>;
 	order: readonly FileChange[];
 	tabStop: FileChange | null;
 	setFocused: (key: string | null) => void;
@@ -111,25 +106,21 @@ interface FileListParts extends FileListState {
 	actions: ReturnType<typeof fileListActions>;
 }
 
-/** Stage, unstage, and discard from the list, with the keyboard following the file; and the list's own keys. */
-function fileListActions({ store, state, view, buttons, following, order, tabStop, setFocused }: FileListState) {
-	const write = (action: IndexAction, files: readonly FileChange[], follow: FileChange) => {
+/** Stage, unstage, and discard from the list, and the list's own keys. Where the keyboard goes afterwards is the store's (see ../store/changes-view.ts). */
+function fileListActions({ store, state, view, buttons, order, tabStop, setFocused }: FileListState) {
+	const write = (action: IndexAction, files: readonly FileChange[]) => {
 		if (writesWait(state, view)) return;
-		following.current = { path: follow.path, index: Math.max(0, order.findIndex(file => sameFileChange(file, follow))), settled: view.settledWrites };
-		void store.writeIndex(action, files).then(result => {
-			if (result === null) following.current = null;
-		});
+		void store.writeIndex(action, files);
 	};
 
-	/** Ask before discarding `files`; once the list is read again after it, the keyboard follows `follow` as after a write. */
-	const discard = (files: readonly FileChange[], follow: FileChange) => {
+	/** Ask before discarding `files`. */
+	const discard = (files: readonly FileChange[]) => {
 		if (writesWait(state, view) || files.length === 0) return;
-		following.current = { path: follow.path, index: Math.max(0, order.findIndex(file => sameFileChange(file, follow))), settled: view.settledWrites };
 		store.openDialog({ kind: "discard-files", repository: view.repository, worktree: view.worktree, files: files.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath })) });
 	};
 	/** A Discard button's tooltip: the command, or why the files cannot be discarded together. */
 	const discardTitle = (files: readonly FileChange[]) => {
-		const planned = discardCommand(files, view.hasCommit);
+		const planned = shownDiscardPlan(view, files);
 		return planned.ok ? describeIndexCommand(planned.command) : planned.message;
 	};
 
@@ -151,8 +142,8 @@ function onRowKey({ actions }: FileListParts, row: ChangeRow, file: FileChange, 
 	if (action === null) return;
 	event.preventDefault();
 	if (event.repeat) return;
-	if (action === "discard") actions.discard([file], file);
-	else actions.write(row.own!.action, [file], file);
+	if (action === "discard") actions.discard([file]);
+	else actions.write(row.own!.action, [file]);
 }
 
 function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
@@ -190,12 +181,12 @@ function stageButton({ state, view, setFocused, actions }: FileListParts, row: C
 		<button
 			type="button"
 			className="change-file-action"
-			title={describeIndexCommand(indexCommand(own.action, [file], view.hasCommit))}
+			title={describeIndexCommand(shownIndexCommand(view, own.action, [file]))}
 			aria-label={`${own.label} ${file.path}`}
 			aria-disabled={writesWait(state, view) || undefined}
 			tabIndex={row.tabIndex}
 			onFocus={() => setFocused(row.key)}
-			onClick={() => actions.write(own.action, [file], file)}
+			onClick={() => actions.write(own.action, [file])}
 		>
 			{own.label}
 		</button>
@@ -213,7 +204,7 @@ function discardButton({ state, view, setFocused, actions }: FileListParts, row:
 			aria-disabled={writesWait(state, view) || undefined}
 			tabIndex={row.tabIndex}
 			onFocus={() => setFocused(row.key)}
-			onClick={() => actions.discard([file], file)}
+			onClick={() => actions.discard([file])}
 		>
 			{DISCARD_LABEL}
 		</button>
@@ -246,7 +237,7 @@ function discardAllButton({ state, view, actions }: FileListParts, group: FileGr
 			aria-label={`${DISCARD_ALL_LABEL}: ${filesIn(discardable.length, group.area)}`}
 			aria-haspopup="dialog"
 			aria-disabled={writesWait(state, view) || undefined}
-			onClick={() => actions.discard(discardable, discardable[0]!)}
+			onClick={() => actions.discard(discardable)}
 		>
 			{DISCARD_ALL_LABEL}
 		</button>
@@ -258,10 +249,10 @@ function groupIndexButton({ state, view, actions }: FileListParts, group: FileGr
 		<button
 			type="button"
 			className="change-group-action"
-			title={describeIndexCommand(indexCommand(all.action, group.files, view.hasCommit))}
+			title={describeIndexCommand(shownIndexCommand(view, all.action, group.files))}
 			aria-label={`${all.label}: ${filesIn(group.files.length, group.area)}`}
 			aria-disabled={writesWait(state, view) || undefined}
-			onClick={() => actions.write(all.action, group.files, group.files[0]!)}
+			onClick={() => actions.write(all.action, group.files)}
 		>
 			{all.label}
 		</button>
@@ -311,25 +302,25 @@ function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
 	const buttons = useRef(new Map<string, HTMLButtonElement>());
 	const order = listedOrder(view.files);
 	const [focused, setFocused] = useState<string | null>(null);
-	// The file the keyboard follows after a stage or unstage, by path, and where it was in the list.
-	const following = useRef<{ path: string; index: number; settled: number } | null>(null);
 	const focusedFile = focused === null ? undefined : order.find(file => fileKey(file) === focused);
 	// The file the keyboard was on, else the open one, else the first, takes the tab stop.
 	const tabStop = focusedFile ?? (view.selected === null ? undefined : order.find(file => sameFileChange(file, view.selected!))) ?? order[0] ?? null;
 	const writable = view.compared === "uncommitted";
 
+	// A list that just mounted did not hold the keyboard, so it takes no write's file.
 	useEffect(() => {
-		const follow = followDue(following.current, view.settledWrites, state.dialog !== null);
-		if (follow === null) return;
-		following.current = null;
-		// The file in its new group, else whatever took its place.
-		const next = movedEntry(view.files, follow.path) ?? order[Math.min(follow.index, order.length - 1)];
-		if (!next) return;
+		store.takeKeyboard();
+	}, [store]);
+	// After a write the store names the file the keyboard goes to (see ../store/changes-view.ts); it moves once no dialog is open.
+	useEffect(() => {
+		if (state.dialog !== null) return;
+		const next = store.takeKeyboard();
+		if (next === null) return;
 		setFocused(fileKey(next));
 		buttons.current.get(fileKey(next))?.focus();
 	});
 
-	const listState: FileListState = { store, state, view, buttons, following, order, tabStop, setFocused, writable };
+	const listState: FileListState = { store, state, view, buttons, order, tabStop, setFocused, writable };
 	const parts: FileListParts = { ...listState, actions: fileListActions(listState) };
 	return (
 		<div className={`change-groups${dimmed}`} onKeyDown={parts.actions.onKey}>

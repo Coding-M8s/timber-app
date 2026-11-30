@@ -7822,7 +7822,6 @@ engine and the real terminals engine in tests. The desktop app was not run.
 - Not run: a click on a chip or Start in a browser or the desktop app
   (window tests here render static markup), Windows, and macOS.
 
-
 ## Agents typed into a Terminal chip come back after a restart (issue 510)
 
 Run on Linux (Fedora 44, kernel 7.3.3, x86_64) only. macOS and Windows were
@@ -7911,4 +7910,38 @@ not run, and on them a typed agent's chip comes back as a fresh shell.
   timed out waiting for the page, and different ones failed in each run. Their
   three files passed alone: 34 passed, 0 failed.
 - `bun run typecheck`: exited 0. No em dash in the diff.
+
+## One module for the Changes view's reads and index writes (issue 470)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `tests/changes-view.test.ts`: the module on its own, with a fake engine
+  and plain state: the latest list and diff reads win; a read that starts
+  and answers during a write moves nothing; the case of a647bb2, where the
+  watcher's read after the write replaces the write's own read and still
+  takes the move; a read that started before the write ended takes no move
+  even when nothing replaced it; a failed read leaves the move for the next;
+  the keyboard after a stage, a discard, and through the filter; worktree
+  switches; failures; the command sent against the one shown, with and
+  without a first commit; and a commit through the same path.
+- `tests/stage-files.test.tsx`: every rendered Stage, Unstage, and Mark
+  resolved button sends the command its tooltip shows.
+- `bun run test` on the 104 test files that import the store, the Changes
+  list, the module, `changes-read`, or the Discard dialog's parts, plus
+  `tests/changes-view.test.ts` and the Changes browser tests: 2252 passed,
+  2 failed: the unnamed setup hooks of `tests/stage-files-browser.test.ts`
+  and `tests/changes-quiet-browser.test.ts` timed out under that load. Run
+  alone with `tests/discard-files-browser.test.ts` and
+  `tests/commit-box-browser.test.ts`: 17 passed, 0 failed.
+- After review fixes, `bun run test tests/changes-view.test.ts
+  tests/stage-files.test.tsx tests/store.test.ts tests/changes-tab.test.tsx
+  tests/commit-box.test.tsx tests/discard-files-view.test.tsx
+  tests/discard-files-dialog-parts.test.ts tests/changes-read.test.ts
+  tests/changes-panel.test.tsx tests/unsaved-tab.test.tsx
+  tests/stage-files-browser.test.ts tests/discard-files-browser.test.ts
+  tests/commit-box-browser.test.ts tests/changes-quiet-browser.test.ts`:
+  257 passed, 0 failed.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main`: exit 0, nothing introduced.
 - Not run: the desktop app, Windows, and macOS.
