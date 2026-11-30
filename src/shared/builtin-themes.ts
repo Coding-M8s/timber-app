@@ -132,7 +132,7 @@ export const DEFAULT_DARK_THEME: Theme = theme("timber-dark", "Timber Dark", "da
 	errorHover: "#f6a399",
 	merged: "#c79bf2",
 	// Blue, pink, orange, green, and a deep purple, mostly after the Okabe-Ito palette, which is made to be told apart, color blindness included.
-	tags: ["#2f7dff", "#ff3fa4", "#ffe600", "#39ff6a", "#b44dff"],
+	tags: ["#2f7dff", "#ff3fa4", "#ffe600", "#4cff00", "#b44dff"],
 	ansi: [
 		"#1f1f23", "#f08b80", "#73c991", "#e2c08d", "#6ea8fe", "#c79bf2", "#6ccfd8", "#a1a1aa",
 		"#8a8a94", "#ffa79d", "#93deac", "#f0d4a6", "#94c0ff", "#dab8f7", "#93e2e9", "#ececef",
@@ -158,7 +158,7 @@ export const DEFAULT_LIGHT_THEME: Theme = theme("timber-light", "Timber Light", 
 	errorHover: "#a51f1f",
 	merged: "#9333ea",
 	// The same five, darker for a light ground.
-	tags: ["#0050ff", "#d4007a", "#a08000", "#008a2e", "#8a00e6"],
+	tags: ["#0050ff", "#d4007a", "#a08000", "#348c00", "#8a00e6"],
 	ansi: [
 		"#18181b", "#c62828", "#15803d", "#8a6100", "#1d4ed8", "#9333ea", "#0e7490", "#71717a",
 		"#52525b", "#dc2626", "#16a34a", "#a16207", "#2563eb", "#a855f7", "#0891b2", "#3f3f46",
@@ -186,7 +186,7 @@ const SOLARIZED_DARK = theme("solarized-dark", "Solarized Dark", "dark", {
 	// Solarized violet is too faint on the dark ground; a lighter shade of it.
 	merged: "#8d91d6",
 	// Bright magenta is Solarized violet, too faint here; a lighter magenta is used, and green and yellow shades apart from the status colors.
-	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#4cff00", "#c77dff"],
 	ansi: [
 		"#073642", SOLARIZED.red, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.magenta, SOLARIZED.cyan, "#eee8d5",
 		"#586e75", SOLARIZED.orange, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.violet, SOLARIZED.cyan, "#fdf6e3",
@@ -211,7 +211,7 @@ const SOLARIZED_LIGHT = theme("solarized-light", "Solarized Light", "light", {
 	errorHover: "#a82422",
 	merged: SOLARIZED.violet,
 	// Solarized's cyan, green, and orange are too faint on the light ground; darker shades of them, apart from its status colors.
-	tags: ["#0050ff", "#d4007a", "#8a6e00", "#007a28", "#8a00e6"],
+	tags: ["#0050ff", "#d4007a", "#8a6e00", "#2e7f00", "#8a00e6"],
 	ansi: [
 		"#073642", SOLARIZED.red, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.magenta, SOLARIZED.cyan, "#93a1a1",
 		"#586e75", SOLARIZED.orange, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.violet, SOLARIZED.cyan, "#002b36",
@@ -236,7 +236,7 @@ const NORD = theme("nord", "Nord", "dark", {
 	errorHover: "#e3949b",
 	merged: "#b48ead",
 	// Frost, then shades of the aurora, apart from the status colors.
-	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#4cff00", "#c77dff"],
 	ansi: [
 		"#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
 		"#616e88", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
@@ -261,7 +261,7 @@ const GRUVBOX_DARK = theme("gruvbox-dark", "Gruvbox Dark", "dark", {
 	errorHover: "#fc6d5c",
 	merged: "#d3869b",
 	// Aqua, then shades of the palette's pink, blue, green, and orange, apart from the status colors.
-	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#4cff00", "#c77dff"],
 	ansi: [
 		"#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984",
 		"#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2",
@@ -286,7 +286,7 @@ const CATPPUCCIN_MOCHA = theme("catppuccin-mocha", "Catppuccin Mocha", "dark", {
 	errorHover: "#f5a3ba",
 	merged: "#cba6f7",
 	// Teal, pink, lavender, sky, and flamingo, apart from the status colors.
-	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#4cff00", "#c77dff"],
 	ansi: [
 		"#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
 		"#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8",
