@@ -132,7 +132,7 @@ export const DEFAULT_DARK_THEME: Theme = theme("timber-dark", "Timber Dark", "da
 	errorHover: "#f6a399",
 	merged: "#c79bf2",
 	// Blue, pink, orange, green, and a deep purple, mostly after the Okabe-Ito palette, which is made to be told apart, color blindness included.
-	tags: ["#56b4e9", "#e07ab8", "#e69f00", "#3cc35a", "#8b5cf6"],
+	tags: ["#4285f4", "#e07ab8", "#f5d533", "#3cc35a", "#a855f7"],
 	ansi: [
 		"#1f1f23", "#f08b80", "#73c991", "#e2c08d", "#6ea8fe", "#c79bf2", "#6ccfd8", "#a1a1aa",
 		"#8a8a94", "#ffa79d", "#93deac", "#f0d4a6", "#94c0ff", "#dab8f7", "#93e2e9", "#ececef",
@@ -158,7 +158,7 @@ export const DEFAULT_LIGHT_THEME: Theme = theme("timber-light", "Timber Light", 
 	errorHover: "#a51f1f",
 	merged: "#9333ea",
 	// The same five, darker for a light ground.
-	tags: ["#0072b2", "#b8327f", "#b35c00", "#2f7a0a", "#5b21b6"],
+	tags: ["#1a5fd6", "#b8327f", "#a07c00", "#2f7a0a", "#8b2fd6"],
 	ansi: [
 		"#18181b", "#c62828", "#15803d", "#8a6100", "#1d4ed8", "#9333ea", "#0e7490", "#71717a",
 		"#52525b", "#dc2626", "#16a34a", "#a16207", "#2563eb", "#a855f7", "#0891b2", "#3f3f46",

@@ -2017,8 +2017,11 @@ Tag colors are the one exception to color as meaning: they tell kinds of
 worktrees apart and carry no status. Each theme has five, `--tag-1` to
 `--tag-5`, none of them one of its status colors, and like them each
 passes 3:1 on every surface. In Timber Dark and Timber Light they are
-blue, pink, orange, green, and deep purple, mostly after the Okabe-Ito
-palette, so they stay apart for color blind people too. A worktree's row
+blue, pink, yellow, green, and purple: five plainly named hues, since
+the first set (sky blue, pink, orange, green, and deep purple, after the
+Okabe-Ito palette) was too close to tell apart in a 3px stripe. Yellow
+and green are the pair most alike for color blind people, and the tag's
+name always says which it is. A worktree's row
 has a solid 3px stripe in its tag's color inside its left padding, apart
 from the hover tint and the focus ring. The worktree on screen has no
 stripe: a 2px border all around in its tag color, over the selected tint,
