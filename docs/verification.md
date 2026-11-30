@@ -7324,3 +7324,9 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   `bun run test tests/theme.test.ts tests/theme-files.test.ts
   tests/worktree-tags.test.ts tests/worktree-tags-browser.test.ts
   tests/worktree-tags-ui.test.tsx`: 98 passed, 0 failed.
+- The other built-in themes (the same test files: 98 passed, 0 failed): Catppuccin Mocha, Gruvbox Dark, Nord, and
+  Solarized Dark take #5c9dff, #ff5cb3, #ffe600, #39ff6a, and #c77dff, and
+  Solarized Light takes #0050ff, #d4007a, #8a6e00, #007a28, and #8a00e6.
+  The Timber Dark set fell under 3:1 in Nord (2.61) and the Timber Light
+  set in Solarized Light (2.82); with these, the lowest is 3.56 in Nord
+  and 3.65 in Solarized Light, and none matches a status color.
