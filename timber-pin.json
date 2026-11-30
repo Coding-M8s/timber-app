@@ -1,13 +1,13 @@
 {
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"binaries": {
-		"linux-x64": "53ec75bab678dde577e2b0df89f191cec26d5b9599254bbac31711d1c9b88157",
-		"windows-x64": "d70d71eaa731f157f1ca8da92e0b359b3e3bf6f60ad6079e27a68515e2e6586c",
-		"darwin-arm64": "5fd254cc224505f56838bfa61b56eb987eb1334aad5c6b53476e95436d2261ad",
-		"darwin-x64": "3180db8ab738a74b18288c653a1f07de348f27dfb251ece5578ce8e031ceb406"
+		"linux-x64": "927d951cc32f4ff29700c7cd1862e06cb5f77d9dc114149375e7b6e01526325c",
+		"windows-x64": "677de8f6d5d2ce2da944008e3032b8e39cbdc31c5e42c95ac9cba437b7962b6e",
+		"darwin-arm64": "169adf80dd9877868f647fdaeebc89c280eef560dd9fef7a6b9177055f095e62",
+		"darwin-x64": "ad51904f680b3d218f7a7b994a6890cd37cfe714169e0c0c12b91e2c75164bb3"
 	},
 	"notices": {
 		"LICENSE": "9dafb7c85861158d07c21c3609e8673f87f45eb54ba88b8e4c39ac080a7d935b",
-		"THIRD_PARTY_NOTICES.txt": "cdb7800e8386e786c0734669f6d079546b455727279dcade3ee969de8831380a"
+		"THIRD_PARTY_NOTICES.txt": "f40a882763148bacaf1f33617dc906cffc85b26bee3fd568eab22417d5b22617"
 	}
 }
