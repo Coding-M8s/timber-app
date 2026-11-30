@@ -3,7 +3,7 @@ import {
 	sameChopName, samePersonalChops,
 } from "../shared/chops";
 import { type ChopArrangement, type ChopRename, arrangeChops } from "../shared/chop-order";
-import { type NoDefaultAgent, describeMissingPick } from "../shared/agent-lookup";
+import { type NoDefaultAgent, describeMissingPick, describeNoDefaultAgent } from "../shared/agent-lookup";
 import type { SoundChoice } from "../shared/sound-setting";
 import { cleanSessionName } from "../shared/terminal";
 import { describeChord, shortcutChord } from "../shared/shortcuts";
@@ -354,13 +354,8 @@ export function describeNewAgentChoice(agent: string | null): string {
  */
 export function noNewPromptAgent(named: string | null, why: NoDefaultAgent): string {
 	if (named !== null) return `No agent called "${named}" is saved in Settings, Agents.`;
-	if (typeof why === "object") return `${describeMissingPick(why)}.`;
-	switch (why) {
-		case "none-saved": return "No agent is saved in Settings, Agents.";
-		case "none-found": return "None of the agents in Settings, Agents was found.";
-		// Never shown: while not known, the choice stays open and the main process decides.
-		case "not-known": return "The app has not found out yet which agents are installed.";
-	}
+	// While not known, the choice stays open and the main process decides, so that wording is never shown here.
+	return describeNoDefaultAgent(why);
 }
 
 /** The label of a chop in a session's menu. */

@@ -13,7 +13,7 @@ import {
 	pickWindowsShell, sessionNameBase, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../shared/terminal";
 import { recordsForWindow } from "../shared/session-status";
-import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage } from "../shared/agent-prompt";
+import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { HANDOFF_VARIABLE } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
@@ -162,9 +162,18 @@ export type ChopInput =
 	/**
 	 * `text` is as `pasteProblem` accepts it. The session is named as any
 	 * agent's. With `review`, the text is a review from the window
-	 * (`OpenTerminalRequest.review`), pasted with no Enter.
+	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `rebase`, it
+	 * is the prompt to resolve a paused rebase (../shared/rebase-agent.ts),
+	 * sent as any prompt is, and only the words for a prompt that was not
+	 * sent differ.
 	 */
-	| { kind: "prompt"; text: string; review?: boolean };
+	| { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
+
+/** Which text a prompt chop is, for the words when it is not sent. */
+function deliveredTextOf(chop: Extract<ChopInput, { kind: "prompt" }>): DeliveredText {
+	if (chop.review === true) return "review";
+	return chop.rebase === true ? "rebase" : "prompt";
+}
 
 /** The main process side of terminal sessions. A worktree can have several. */
 export interface TerminalSessions {
@@ -360,7 +369,7 @@ interface Live {
 	 * printed. A review is pasted with no Enter. Null once sent or dropped,
 	 * or for any other session.
 	 */
-	prompt: { text: string; review: boolean; timer: ReturnType<typeof setTimeout> | null; deadline: number; probed: boolean; lastOutput: number; pasteOnSince: number | null } | null;
+	prompt: { text: string; what: DeliveredText; timer: ReturnType<typeof setTimeout> | null; deadline: number; probed: boolean; lastOutput: number; pasteOnSince: number | null } | null;
 }
 
 /**
@@ -727,15 +736,16 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!pasteOn) prompt.pasteOnSince = null;
 		else prompt.pasteOnSince ??= now;
 		const pasteOnFor = prompt.pasteOnSince === null ? 0 : now - prompt.pasteOnSince;
-		const what = prompt.review ? "review" : "prompt";
-		const tag = prompt.review ? { what: "review" as const } : {};
+		const { what } = prompt;
+		const review = what === "review";
+		const tag = review ? { what: "review" as const } : {};
 		if (isReadyForPrompt({ probed: prompt.probed, status: live.records.root(), pasteOn, quietMilliseconds: quiet, pasteOnMilliseconds: pasteOnFor }, promptQuietMilliseconds, promptBusyMilliseconds)) {
 			// A review is pasted with no Enter: it is sent once the paste is written.
-			const sent = deliver(live, prompt.text, !prompt.review, entered => promptChanged(live, entered ? { state: "sent" } : { state: "not-sent", message: promptEndedMessage(live.session.name) }));
+			const sent = deliver(live, prompt.text, !review, entered => promptChanged(live, entered ? { state: "sent" } : { state: "not-sent", message: promptEndedMessage(live.session.name) }));
 			// A prompt with a line break waits for bracketed paste, until the deadline.
 			if (sent.outcome === "pasted") {
 				live.prompt = null;
-				if (prompt.review) promptChanged(live, { state: "sent", ...tag });
+				if (review) promptChanged(live, { state: "sent", ...tag });
 				return;
 			}
 		}
@@ -986,7 +996,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (sessions.get(live.session.id) !== live) return;
 			const end = child.ended() ?? { exitCode: null, signal: null };
 			const unsent = live.prompt;
-			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.review ? "review" : "prompt"), ...(unsent.review ? { what: "review" as const } : {}) } } : {};
+			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.what), ...(unsent.what === "review" ? { what: "review" as const } : {}) } } : {};
 			dropChop(live);
 			noteEnded(live);
 			// An agent or a terminal editor goes on as the person's shell. Everything else, a shell and a Timber command, stays ended.
@@ -1200,7 +1210,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		}
 		if (chop?.kind === "prompt") {
 			const now = Date.now();
-			live.prompt = { text: chop.text, review: chop.review === true, timer: null, deadline: now + promptWaitMilliseconds, probed: false, lastOutput: now, pasteOnSince: null };
+			live.prompt = { text: chop.text, what: deliveredTextOf(chop), timer: null, deadline: now + promptWaitMilliseconds, probed: false, lastOutput: now, pasteOnSince: null };
 		}
 		sessions.set(session.id, live);
 		changed(live, session);

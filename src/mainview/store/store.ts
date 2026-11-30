@@ -865,6 +865,17 @@ export interface AppStore {
 	 */
 	openTerminalIn(repository: string, worktreePath: string): void;
 	/**
+	 * Start the repository's default agent in a worktree whose rebase
+	 * stopped on conflicts, with one prompt to resolve them
+	 * (`Engine.resolveRebaseConflicts`), and show it as `openTerminalIn`
+	 * does. `base` is the base the rebase went onto, as Timber reported it.
+	 * The main process reads the conflicted files and picks the agent; why
+	 * none started shows in the pane, as for any session. After any request
+	 * already being answered there, never dropped. Not in the list, or being
+	 * removed: nothing starts, and a toast says so. Never throws.
+	 */
+	resolveRebaseConflicts(repository: string, worktreePath: string, base: string | null): Promise<void>;
+	/**
 	 * Start the sessions the New worktree dialog asks for in a worktree it
 	 * opened, as `openTerminal` does: select the worktree and show the
 	 * Workspace tab, where each session or why it did not start shows. With
@@ -2705,9 +2716,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	async function startBotAgentIn(repositoryPath: string, worktreePath: string, agent: string | null): Promise<{ ok: true; session: string } | { ok: false; message: string }> {
 		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24, ...(agent === null ? {} : { agent }) };
-		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
 		let answer: OpenTerminalResult | null = null;
-		await openTerminal(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24 }));
+		await openTerminalInTurn(request, async () => answer = await engine.startBotAgent({ repository: repositoryPath, worktree: worktreePath, cols: 80, rows: 24 }));
 		const result = answer as OpenTerminalResult | null;
 		if (result?.outcome === "opened") {
 			botAgentSessions.set(worktreePath, result.session.id);
@@ -4186,9 +4196,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * worktree, instead of being dropped as a second click is: what the New
 	 * worktree dialog asks for must start even while another session starts.
 	 */
-	async function openTerminalInTurn(request: OpenTerminalRequest): Promise<void> {
+	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>): Promise<void> {
 		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
-		await openTerminal(request);
+		await openTerminal(request, start);
 	}
 
 	async function rebaseWorktree(request: RebaseRequest): Promise<RebaseResult> {
@@ -4492,6 +4502,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		select(worktree.id);
 		// The pane gives the session its real size once it shows.
 		void openTerminal({ repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 });
+	}
+
+	async function resolveRebaseConflicts(repositoryPath: string, worktreePath: string, base: string | null): Promise<void> {
+		const worktree = state.repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath);
+		if (!worktree) {
+			showToast(`${worktreePath} is no longer in the list, so no agent started there.`, true);
+			return;
+		}
+		if (isBeingRemoved(state, repositoryPath, worktree.path)) {
+			showToast(BEING_REMOVED_REASON, true);
+			return;
+		}
+		wantTerminalFocus(worktree.id);
+		update({ tab: "workspace" });
+		select(worktree.id);
+		// The agent the main process will pick, to name it if it does not start. The main process looks again and decides.
+		const agent = defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repositoryPath))?.name;
+		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24, ...(agent === undefined ? {} : { agent }) };
+		// The pane gives the session its real size once it shows.
+		await openTerminalInTurn(request, () => engine.resolveRebaseConflicts({ repository: repositoryPath, worktree: worktree.path, base, cols: 80, rows: 24 }));
 	}
 
 	/**
@@ -5370,6 +5400,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		startAttemptAgent,
 		deleteBackup,
 		openTerminalIn,
+		resolveRebaseConflicts,
 		showSession,
 		revealSession,
 		jumpToWaiting,

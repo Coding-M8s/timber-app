@@ -847,12 +847,14 @@ that name is none too: no other agent takes its place.
 repository's agent missing (with its name) it is, and the messages that say why no agent started key off it;
 the main process and the mock say the same with `noPromptAgent`. The one rule
 serves the New worktree and Start work dialogs' Agent field, the `timber new`
-handoff, a review sent to a new agent, and a prompt chop that names no
-agent. The window looks for the agents again before the handoff, a new
+handoff, a review sent to a new agent, a prompt chop that names no
+agent, and the Rebase dialog's "Resolve with <agent>". The window looks for the agents again before the handoff, a new
 review agent, or a prompt chop's new agent starts (`AppStore.locateAgents`),
-and the Send review and Send prompt dialogs look again as they open, so the
+and the Send review and Send prompt dialogs look again as they open, as the
+Rebase dialog does once a rebase stops on conflicts, so the
 text that names the default agent names the one that starts. The main
-process applies the same rule itself for prompt chops, with
+process applies the same rule itself for prompt chops and for resolving a
+paused rebase (`src/bun/rebase-agent.ts`), with
 `TerminalSessions.locateAgent` (`locateAgent` in `src/bun/find-executable.ts`
 on the PATH the app was started with), since it picks the agent there; the
 mock engine applies it to its own look. An agent picked in a dialog, or
@@ -4015,7 +4017,8 @@ checks the merge, and marks the issue done (#376).
   so a new worktree at an old path is not taken for the bot's.
 - **Starting a bot's agent.** The window cannot send a prompt with Enter
   (its `openTerminal` never carries a chop), so `startBotAgent` takes only
-  the repository, the worktree, and a size. The main process finds the
+  the repository, the worktree, and a size, as `resolveRebaseConflicts` does
+  with the base (see [rebasing a worktree](#rebasing-a-worktree)). The main process finds the
   worktree's link, lists the bots with Timber, and requires the bot to be
   approved as it is now, so the instructions typed are the ones approved.
   The prompt (`botPrompt`) is the instructions, a blank line, `<key>:
@@ -6121,6 +6124,38 @@ notice instead.
   --continue` or `git rebase --abort` themselves. "Open a terminal here"
   starts a plain shell session in the worktree (the store's `openTerminalIn`,
   as `startSessionsIn` does for an agent) and closes the dialog.
+- **Resolving with the default agent.** Beside it, "Resolve with <agent>"
+  names the default agent (`resolveChoice` in `src/mainview/rebase-format.ts`:
+  the repository's own pick, else the first saved agent found). The dialog
+  looks for the agents again once the rebase stops. With none to start (none
+  saved, none found, the repository's pick missing, or not known yet), it
+  reads "Resolve with AI", stays focusable with `aria-disabled`, and its
+  tooltip gives the reason in the same words as the other places that offer a
+  new default agent (`describeNoDefaultAgent` in
+  `src/shared/agent-lookup.ts`). A click closes the dialog and calls the
+  store's `resolveRebaseConflicts`, which selects the worktree, shows the
+  Workspace tab, waits for any session already starting there, and asks the
+  engine's `resolveRebaseConflicts` with only the worktree and the base
+  Timber reported. The window cannot send a prompt with Enter, so the main
+  process (`src/bun/rebase-agent.ts`) builds it: it checks the worktree is
+  listed (`findListedWorktree`), that Git has a rebase paused there
+  (`REBASE_HEAD`), reads the conflicted files with read-only Git (`git diff
+  --name-only --diff-filter=U -z`) and the commit the rebase goes onto
+  (`rebase-merge/onto`, or `rebase-apply/onto`), picks the default agent as a
+  prompt chop does, and starts it with the prompt (`rebaseConflictsPrompt` in
+  `src/shared/rebase-agent.ts`) as a prompt chop is sent. The base the window
+  names is used only when `git rev-parse --verify` resolves it to that same
+  commit; otherwise the prompt names the commit. A path with a character that
+  could act in a terminal shows it as U+FFFD. So nothing in the prompt is
+  words from the window. The prompt names the base and every file, asks the agent to
+  check `git status`, resolve and stage each file, and run `git -c
+  core.editor=true rebase --continue`, repeating on new conflicts, to stop and
+  ask when a conflict's intent is unclear, and never to abort, skip, or
+  reset. Why no agent started shows in the pane, as for any session. A prompt
+  not sent in time says the rebase is still paused (`promptNotReadyMessage`
+  with `"rebase"`). The mock engine remembers the files of a pretend rebase
+  that stopped on conflicts until a later rebase of that worktree finishes, and acts
+  this out the same way.
 - **Afterwards.** The store reads the repository again before it answers,
   whatever the outcome, even when the engine does not answer.
 - **In the browser.** The mock engine acts out Timber and writes the record

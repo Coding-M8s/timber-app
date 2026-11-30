@@ -31,7 +31,7 @@ export type TerminalCapabilities = Pick<Engine,
 >;
 
 /** A chop to start a session with, as the main process's `ChopInput`. */
-export type MockChopInput = { kind: "command"; name: string; text: string } | { kind: "prompt"; text: string; review?: boolean };
+export type MockChopInput = { kind: "command"; name: string; text: string } | { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
 
 /** A terminal editor to start in a session: its session name and command, as the main process's editor launch. */
 export interface MockEditorLaunch {

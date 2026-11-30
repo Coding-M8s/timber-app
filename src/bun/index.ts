@@ -25,6 +25,7 @@ import { type StatusFolder, openStatusFolder } from "./status-files";
 import { createStatusHookFiles } from "./status-hook-files";
 import { STATUS_HOOK_NAME } from "../shared/status-hooks";
 import { createSavedForcePushes } from "./force-pushes";
+import { createRebaseAgent } from "./rebase-agent";
 import { createChops } from "./chops";
 import { createSavedChopApprovals } from "./chop-approvals";
 import { createChopsWatcher } from "./chops-watcher";
@@ -363,6 +364,15 @@ const chops = createChops({
 	},
 	// The alerts' player, so its rules hold: one sound at a time, at most 4 seconds. A missing file of one's own plays the chime, as an alert does.
 	playSound: choice => void sounds.play(choice, { fallBackToChime: true }),
+});
+// A paused rebase is resolved by the default agent, chosen as a prompt chop's is, with a prompt read here:
+// the conflicted files come from Git in the worktree, never from the window (see ./rebase-agent.ts).
+const resolveRebaseConflicts = createRebaseAgent({
+	findRepository: path => repositories.find(path),
+	openTerminal: (request, chop) => terminals.open(request, chop),
+	agents: async () => (await preferences.load()).agents,
+	locate: agent => terminals.locateAgent(agent),
+	repositoryAgent: checkout => repositories.agentOf(checkout),
 });
 // Timber reads and writes its own settings and logins. The app never opens those files (see ./timber-settings.ts).
 const timberSettings = createTimberSettings({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -782,6 +792,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 					throw error;
 				}
 			},
+			resolveRebaseConflicts: request => resolveRebaseConflicts(request),
 			readTerminal: ({ id }) => terminals.read(id),
 			renameTerminal: ({ id, name }) => terminals.rename(id, name),
 			closeTerminal: ({ id }) => terminals.close(id),
