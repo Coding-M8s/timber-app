@@ -1027,7 +1027,18 @@ logins. The app never reads a tracker login and never signs in.
   worktree starts at once, and any other starts when the person clicks it,
   steps to it, or selects its worktree. Agents go back to their
   conversations, terminals start a fresh shell. An agent that ended and
-  left a shell in its chip comes back as a terminal. Closing a chip that
+  left a shell in its chip comes back as a terminal. An agent the person
+  typed into a Terminal (`claude`, `codex`, or an agent row's own command
+  such as a wrapper) comes back as that agent in the same conversation,
+  from its row in Settings when one matches and has nothing after its
+  executable, else by the name it was typed as, with only the words that
+  go back to the conversation, never what else was typed. It must run in
+  the chip's worktree. When its conversation cannot be found or told apart
+  from another session's, the chip comes back as a shell, never as a fresh
+  agent; at launch such a shell starts with a dim line, "Claude Code could
+  not go back to its conversation, so this is a shell." This works on
+  Linux; on macOS and Windows a typed agent's chip comes back as a fresh
+  shell. Closing a chip that
   has not started forgets it, as closing a running one does. A chip that
   was never shown stays saved for the next launch.
 - A chip that has not started shows its name (the saved name, else the

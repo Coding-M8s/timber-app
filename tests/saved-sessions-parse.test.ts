@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type LiveSession, type SavedSessions, SAVED_MISS_LIMIT, SAVED_SESSIONS_PER_WORKTREE, SAVED_WORKTREE_LIMIT, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag,
-	parseSavedSessions, pickShown, serializeSavedSessions,
+	parseSavedSessions, pickShown, readTyped, serializeSavedSessions,
 } from "../src/shared/saved-sessions";
 
 const claude = { kind: "agent", agent: "Claude Code", conversation: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" } as const;
@@ -72,6 +72,66 @@ describe("the saved sessions file", () => {
 		} });
 		expect(buildSavedSessions([], {}, null)).toEqual({ worktrees: {} });
 		expect(serializeSavedSessions(buildSavedSessions(live, {}, null))).not.toContain("null");
+	});
+
+	describe("an agent typed into a terminal", () => {
+		const typed = { program: "claude", row: "Claude work", executable: "claude-work", conversation: claude.conversation } as const;
+		const file = (session: unknown) => JSON.stringify({ version: 1, worktrees: { w: { shown: 0, sessions: [session] } } });
+		const readOne = (session: unknown) => {
+			const read = parseSavedSessions(file(session));
+			if (!read.ok) throw new Error("not read");
+			return read.saved.worktrees.w!.sessions;
+		};
+
+		test("is written and read back the same, with its name and without a row", () => {
+			const saved: SavedSessions = { worktrees: { w: { shown: 0, sessions: [
+				{ kind: "terminal", name: "claude chat", typed },
+				{ kind: "terminal", typed: { program: "codex", executable: "codex", conversation: "01a17995-a303-7160-8d6d-d7587e0d5d50" } },
+			] } } };
+			expect(parseSavedSessions(serializeSavedSessions(saved))).toEqual({ ok: true, saved });
+			expect(JSON.parse(serializeSavedSessions(saved)).worktrees.w.sessions[1].typed).not.toHaveProperty("row");
+		});
+
+		test("each part that cannot be trusted drops the typed agent and keeps the terminal", () => {
+			const bad = [
+				{ ...typed, program: "nope" }, { ...typed, program: 7 }, { ...typed, program: "gemini" },
+				{ ...typed, conversation: "--resume" }, { ...typed, conversation: undefined },
+				{ ...typed, executable: "" }, { ...typed, executable: "/usr/bin/claude" }, { ...typed, executable: "--model" }, { ...typed, executable: "claude work" },
+				{ ...typed, executable: "x".repeat(65) }, { ...typed, executable: 7 },
+				{ ...typed, row: 7 }, { ...typed, row: " padded " }, { ...typed, row: "" },
+				[], null, "claude",
+			];
+			for (const value of bad) expect(readOne({ kind: "terminal", name: "keep", typed: value })).toEqual([{ kind: "terminal", name: "keep" }]);
+		});
+
+		test("a program without a way back to a conversation is dropped", () => {
+			expect(readTyped({ ...typed, program: "gemini" })).toBeNull();
+			expect(readTyped(typed)).toEqual(typed);
+			expect(readTyped({ ...typed, extra: "/etc", conversation: typed.conversation })).toEqual(typed);
+		});
+
+		test("an agent entry carries no typed agent", () => {
+			expect(readOne({ ...claude, typed })).toEqual([claude]);
+		});
+
+		test("the running sessions save it only with its conversation", () => {
+			const base = { id: "1", worktree: "w1", kind: "terminal", agent: null, name: null, typed: { program: "claude", row: "Claude work", executable: "claude-work" } } as const;
+			const live: LiveSession[] = [
+				{ ...base, conversation: claude.conversation },
+				{ ...base, id: "2", conversation: null },
+				{ ...base, id: "3", conversation: claude.conversation, typed: { program: "codex", row: null, executable: "codex" }, name: "chat" },
+				{ ...base, id: "4", conversation: claude.conversation, typed: null },
+				{ id: "5", worktree: "w1", kind: "terminal", agent: null, conversation: null, name: null },
+			];
+			expect(buildSavedSessions(live, {}, null)).toEqual({ worktrees: { w1: { shown: 0, sessions: [
+				{ kind: "terminal", typed },
+				{ kind: "terminal" },
+				{ kind: "terminal", name: "chat", typed: { program: "codex", executable: "codex", conversation: claude.conversation } },
+				{ kind: "terminal" },
+				{ kind: "terminal" },
+			] } } });
+			expect(serializeSavedSessions(buildSavedSessions(live, {}, null))).not.toContain("null");
+		});
 	});
 
 	test("200 worktrees of 5 sessions serialize in under 20 ms and under 100 KB", () => {

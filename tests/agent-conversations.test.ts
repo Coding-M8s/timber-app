@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	claudeConfigFolder, claudeConversationExists, codexConversationExists, codexHomeFolder, conversationExists, conversationFinders, conversationFolder,
-	cursorConversationExists, findCodexConversation, findCursorConversation, grokConversationExists, piConversationExists, qwenConversationExists,
+	claudeConfigFolder, claudeConversationExists, claudeConversationOfProcess, codexConversationExists, codexHomeFolder, conversationExists, conversationFinders, conversationFolder,
+	cursorConversationExists, findCodexConversation, findCursorConversation, findGrokConversation, grokConversationExists, piConversationExists, qwenConversationExists,
 } from "../src/bun/agent-conversations";
 import { agentById } from "../src/shared/agent-registry";
 
@@ -363,5 +363,192 @@ describe("the Codex conversation of a folder since a session started", () => {
 		expect(find({ budget: 25, now: () => (clock += 10) })).toBe(TWO);
 		clock = 0;
 		expect(find({ budget: 15, now: () => (clock += 10) })).toBeNull();
+	});
+});
+
+describe("the Codex conversation when only one may fit", () => {
+	const since = Date.parse("2026-11-20T12:00:00");
+	const find = (extra: Partial<Parameters<typeof findCodexConversation>[0]> = {}) => findCodexConversation({ folder: root, cwd: "/w/feat", since, taken: new Set(), unique: true, ...extra });
+
+	test("one conversation fits, so it is the answer", () => {
+		rollout(root, { id: ONE, cwd: "/w/feat", at: since - 60_000 });
+		rollout(root, { id: TWO, cwd: "/w/feat", at: since + 1_000 });
+		rollout(root, { id: THREE, cwd: "/w/other", at: since + 2_000 });
+		expect(find()).toBe(TWO);
+	});
+
+	test("two fit, so there is no answer, where the newest is the answer without it", () => {
+		rollout(root, { id: ONE, cwd: "/w/feat", at: since + 1_000 });
+		rollout(root, { id: TWO, cwd: "/w/feat", at: since + 2_000 });
+		expect(find()).toBeNull();
+		expect(find({ unique: false })).toBe(TWO);
+		// One of them taken by another session leaves one.
+		expect(find({ taken: new Set([TWO]) })).toBe(ONE);
+	});
+
+	test("none gives null", () => {
+		expect(find()).toBeNull();
+	});
+
+	test("with until, one begun after it does not fit, so it is no rival either", () => {
+		rollout(root, { id: ONE, cwd: "/w/feat", at: since + 1_000 });
+		rollout(root, { id: TWO, cwd: "/w/feat", at: since + 60_000 });
+		expect(find({ until: since + 30_000 })).toBe(ONE);
+		expect(find({ until: since })).toBeNull();
+	});
+
+	test("the time running out is no answer", () => {
+		rollout(root, { id: ONE, cwd: "/w/feat", at: since + 1_000 });
+		rollout(root, { id: TWO, cwd: "/w/feat", at: since + 2_000 });
+		let clock = 0;
+		expect(find({ budget: 25, now: () => (clock += 10) })).toBeNull();
+	});
+});
+
+describe("the Cursor CLI chat when only one may fit", () => {
+	const since = Date.UTC(2026, 10, 22, 12, 0, 0);
+	let work: string;
+	beforeEach(() => {
+		work = join(root, "work", "feat");
+		mkdirSync(work, { recursive: true });
+	});
+	const find = (extra: Partial<Parameters<typeof findCursorConversation>[0]> = {}) => findCursorConversation({ folder: root, cwd: work, since, taken: new Set(), unique: true, ...extra });
+
+	test("one chat fits, so it is the answer", () => {
+		cursorChat(root, { id: ONE, cwd: work, at: since + 1_000 });
+		cursorChat(root, { id: TWO, cwd: work, at: since - 1_000 });
+		expect(find()).toBe(ONE);
+	});
+
+	test("two fit, so there is no answer, where the newest is the answer without it", () => {
+		cursorChat(root, { id: ONE, cwd: work, at: since + 1_000 });
+		cursorChat(root, { id: TWO, cwd: work, at: since + 2_000 });
+		expect(find()).toBeNull();
+		expect(find({ unique: false })).toBe(TWO);
+		expect(find({ taken: new Set([TWO]) })).toBe(ONE);
+	});
+});
+
+/** A Grok Build session as Grok writes one, with the start it records. */
+function grokStarted(home: string, cwd: string, id: string, createdAt: number, more: { info?: Record<string, unknown>; created?: unknown } = {}): void {
+	const folder = join(home, "sessions", encodeURIComponent(cwd), id);
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(folder, "summary.json"), JSON.stringify({ info: { id, cwd, ...more.info }, created_at: more.created ?? new Date(createdAt).toISOString(), session_summary: "Private", num_messages: 3 }));
+}
+
+describe("finding the Grok Build conversation a session is in", () => {
+	const since = Date.UTC(2026, 10, 22, 12, 0, 0);
+	let work: string;
+	beforeEach(() => {
+		work = join(root, "work", "feat");
+		mkdirSync(work, { recursive: true });
+	});
+	const find = (extra: Partial<Parameters<typeof findGrokConversation>[0]> = {}) => findGrokConversation({ folder: root, cwd: work, since, taken: new Set(), ...extra });
+
+	test("the newest conversation of the folder, from the start on", () => {
+		grokStarted(root, work, ONE, since + 1_000);
+		grokStarted(root, work, TWO, since + 5_000);
+		grokStarted(root, work, THREE, since - 1_000);
+		expect(find()).toBe(TWO);
+	});
+
+	test("one that started before the session did is not taken", () => {
+		grokStarted(root, work, ONE, since - 1);
+		expect(find()).toBeNull();
+		expect(find({ since: since - 10 })).toBe(ONE);
+	});
+
+	test("a taken id, another folder, and a summary that names another id or folder are passed over", () => {
+		grokStarted(root, work, ONE, since + 9_000);
+		grokStarted(root, work, TWO, since + 8_000, { info: { id: THREE } });
+		grokStarted(root, work, THREE, since + 7_000, { info: { cwd: "/w/elsewhere" } });
+		grokStarted(root, join(root, "work", "other"), "11111111-1111-4111-8111-111111111111", since + 6_000);
+		expect(find({ taken: new Set([ONE]) })).toBeNull();
+		expect(find()).toBe(ONE);
+	});
+
+	test("a summary that is not JSON, has no start, or is no object is skipped", () => {
+		const folder = (id: string) => {
+			const path = join(root, "sessions", encodeURIComponent(work), id);
+			mkdirSync(path, { recursive: true });
+			return join(path, "summary.json");
+		};
+		writeFileSync(folder(THREE), "not json");
+		writeFileSync(folder("22222222-2222-4222-8222-222222222222"), "[]");
+		grokStarted(root, work, "33333333-3333-4333-8333-333333333333", 0, { created: "yesterday" });
+		grokStarted(root, work, "44444444-4444-4444-8444-444444444444", 0, { created: 5 });
+		mkdirSync(join(root, "sessions", encodeURIComponent(work), "not-an-id"), { recursive: true });
+		grokStarted(root, work, ONE, since + 1_000);
+		expect(find()).toBe(ONE);
+	});
+
+	test("the folder may be named by a link to it", () => {
+		const link = join(root, "link");
+		symlinkSync(work, link);
+		grokStarted(root, work, ONE, since + 1_000);
+		expect(find({ cwd: link })).toBe(ONE);
+	});
+
+	test("with unique, two that fit give null and one gives it", () => {
+		grokStarted(root, work, ONE, since + 1_000);
+		expect(find({ unique: true })).toBe(ONE);
+		grokStarted(root, work, TWO, since + 2_000);
+		expect(find({ unique: true })).toBeNull();
+		expect(find()).toBe(TWO);
+		expect(find({ unique: true, taken: new Set([TWO]) })).toBe(ONE);
+	});
+
+	test("no folder, or the budget spent, gives null", () => {
+		expect(find({ folder: join(root, "nowhere") })).toBeNull();
+		grokStarted(root, work, ONE, since + 1_000);
+		expect(find({ budget: 0 })).toBeNull();
+	});
+});
+
+describe("the Claude Code conversation of a running process", () => {
+	const process = { pid: 4321, startTicks: "987654", cwd: "/w/feat" };
+	const exact = { pid: 4321, kind: "interactive", procStart: "987654", cwd: "/w/feat", sessionId: ONE, name: "Private" };
+	const write = (data: unknown, pid = 4321) => {
+		mkdirSync(join(root, "sessions"), { recursive: true });
+		writeFileSync(join(root, "sessions", `${pid}.json`), typeof data === "string" ? data : JSON.stringify(data));
+	};
+
+	test("the exact file gives its conversation", () => {
+		write(exact);
+		expect(claudeConversationOfProcess(process, root)).toBe(ONE);
+	});
+
+	test("each part that does not match gives nothing", () => {
+		const refused = [
+			{ ...exact, pid: 4322 }, { ...exact, pid: "4321" }, { ...exact, kind: "print" }, { ...exact, kind: undefined },
+			{ ...exact, procStart: "987655" }, { ...exact, procStart: 987654 }, { ...exact, cwd: "/w/other" },
+			{ ...exact, sessionId: "--resume" }, { ...exact, sessionId: undefined }, { ...exact, sessionId: `${ONE} ` },
+			[], null, "text",
+		];
+		for (const data of refused) {
+			write(data);
+			expect(claudeConversationOfProcess(process, root)).toBeNull();
+		}
+		write("not json");
+		expect(claudeConversationOfProcess(process, root)).toBeNull();
+	});
+
+	test("a file over 64 KiB is not read", () => {
+		write({ ...exact, name: "x".repeat(70 * 1024) });
+		expect(claudeConversationOfProcess(process, root)).toBeNull();
+		write({ ...exact, name: "x".repeat(40 * 1024) });
+		expect(claudeConversationOfProcess(process, root)).toBe(ONE);
+	});
+
+	test("no file, no folder, or a process id that is no number gives nothing", () => {
+		expect(claudeConversationOfProcess(process, root)).toBeNull();
+		write(exact, 1);
+		expect(claudeConversationOfProcess({ ...process, pid: 1 }, join(root, "nowhere"))).toBeNull();
+		for (const pid of [0, -1, 1.5, Number.NaN]) expect(claudeConversationOfProcess({ ...process, pid }, root)).toBeNull();
+	});
+
+	test("only the process's own file is read, never another's", () => {
+		write({ ...exact, pid: 1, sessionId: TWO }, 1);
+		expect(claudeConversationOfProcess(process, root)).toBeNull();
 	});
 });

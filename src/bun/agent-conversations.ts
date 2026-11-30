@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { type AgentResume, type ConversationStore, agentById } from "../shared/agent-registry";
 import { isConversationId } from "../shared/saved-sessions";
@@ -121,6 +121,17 @@ export function codexConversationExists(id: string, homeFolder: string): boolean
 const PIECE = 64 * 1024;
 const FIRST_LINE_LIMIT = 1024 * 1024;
 
+/** Read a file from its start into `buffer` until it is full or the file ends. The number of bytes read. */
+function fillFrom(descriptor: number, buffer: Buffer): number {
+	let length = 0;
+	while (length < buffer.length) {
+		const read = readSync(descriptor, buffer, length, buffer.length - length, length);
+		if (read === 0) break;
+		length += read;
+	}
+	return length;
+}
+
 /** The first line of a file, or null when it cannot be read or is longer than `FIRST_LINE_LIMIT`. */
 function firstLine(path: string): string | null {
 	let descriptor: number;
@@ -161,6 +172,15 @@ export interface ConversationSearch {
 	taken: ReadonlySet<string>;
 	budget?: number;
 	now?: () => number;
+	/** When given, only a conversation started at or before this time (ms) fits. */
+	until?: number;
+	/** Null when more than one conversation fits, not the newest: for an agent typed into a terminal, whose rivals the app cannot see end. */
+	unique?: boolean;
+}
+
+/** Whether a conversation's start fits a search: at or after `since`, and at or before `until` when given. */
+function startedWithin(time: number, since: number, until: number | undefined): boolean {
+	return time >= since && time <= (until ?? Infinity);
 }
 
 /** The local date of a time, as `YYYY-MM-DD`, as Codex names its day folders. */
@@ -199,19 +219,41 @@ function interactiveConversation(line: string): { id: string; cwd: string; start
  * has, once `budget` ms passed. Null when none.
  */
 export function findCodexConversation(options: ConversationSearch): string | null {
-	const { folder: homeFolder, cwd, since, taken, budget = 150, now = Date.now } = options;
+	const { folder: homeFolder, since, budget = 150, now = Date.now } = options;
 	const started = now();
 	const late = () => now() - started >= budget;
 	if (late()) return null;
-	const files = codexFiles(homeFolder, localDay(since - DAY_MILLISECONDS));
-	let best: { id: string; time: number; key: string } | null = null;
-	for (const file of files) {
-		if (late()) break;
-		const line = firstLine(file);
-		if (line === null) continue;
-		const found = interactiveConversation(line);
-		if (found === null || found.cwd !== cwd || found.startedAt < since || taken.has(found.id)) continue;
-		if (isNewest(found.startedAt, file, best)) best = { id: found.id, time: found.startedAt, key: file };
+	const fits: Fit[] = [];
+	for (const file of codexFiles(homeFolder, localDay(since - DAY_MILLISECONDS))) {
+		// Out of time: what was found so far, except for a search that must see every rival.
+		if (late()) return options.unique ? null : newestOf(fits, false);
+		const found = codexFit(file, options);
+		if (found !== null) fits.push(found);
+	}
+	return newestOf(fits, options.unique);
+}
+
+/** A Codex session file's conversation, when it fits the search. */
+function codexFit(file: string, options: ConversationSearch): Fit | null {
+	const line = firstLine(file);
+	const found = line === null ? null : interactiveConversation(line);
+	if (found === null || found.cwd !== options.cwd || !startedWithin(found.startedAt, options.since, options.until) || options.taken.has(found.id)) return null;
+	return { id: found.id, time: found.startedAt, key: file };
+}
+
+/** A conversation that fits a search: its id, its start, and what breaks a tie. */
+interface Fit {
+	id: string;
+	time: number;
+	key: string;
+}
+
+/** The id of the newest of `fits`, or null when none, or when `unique` and two differ. */
+function newestOf(fits: readonly Fit[], unique: boolean | undefined): string | null {
+	let best: Fit | null = null;
+	for (const fit of fits) {
+		if (unique && best !== null && best.id !== fit.id) return null;
+		if (isNewest(fit.time, fit.key, best)) best = fit;
 	}
 	return best?.id ?? null;
 }
@@ -246,12 +288,7 @@ function cursorChat(path: string): { cwd: string; createdAt: number } | null {
 	let text: string;
 	try {
 		const buffer = Buffer.allocUnsafe(META_LIMIT + 1);
-		let length = 0;
-		while (length < buffer.length) {
-			const read = readSync(descriptor, buffer, length, buffer.length - length, length);
-			if (read === 0) break;
-			length += read;
-		}
+		const length = fillFrom(descriptor, buffer);
 		// Larger than any meta.json Cursor writes: not one to trust.
 		if (length > META_LIMIT) return null;
 		text = buffer.subarray(0, length).toString("utf8");
@@ -296,34 +333,141 @@ function realFolder(folder: string): string {
  * older chat. Null when none.
  */
 export function findCursorConversation(options: ConversationSearch): string | null {
-	const { folder, cwd, since, taken, budget = 150, now = Date.now } = options;
-	const started = now();
-	const late = () => now() - started >= budget;
-	const real = realFolder(cwd);
-	const places = [...new Set([real, resolve(cwd)])];
-	let best: { id: string; time: number; key: string } | null = null;
-	for (const place of places) {
-		const chats = cursorChatsIn(join(folder, "chats", createHash("md5").update(place).digest("hex")), places, since, taken, late);
-		if (chats === null) return null;
-		for (const chat of chats) if (isNewest(chat.createdAt, chat.id, best)) best = { id: chat.id, time: chat.createdAt, key: chat.id };
-	}
-	return best?.id ?? null;
+	return newestInPlaces(options, place => join(options.folder, "chats", createHash("md5").update(place).digest("hex")), (chats, id) => cursorChat(join(chats, id, "meta.json")));
 }
 
 /**
- * The chats in one folder of chats that match: started in one of `places`
- * at or after `since`, with an id not in `taken`. Null once `late`.
+ * The newest conversation that fits a search, for an agent that keeps one
+ * folder of conversations for each working folder (`folderOf`), the cwd's
+ * own and the one with links followed. Null when none, when `unique` and
+ * two fit, or when `budget` ms ran out.
  */
-function cursorChatsIn(chats: string, places: string[], since: number, taken: ReadonlySet<string>, late: () => boolean): { id: string; createdAt: number }[] | null {
-	const found: { id: string; createdAt: number }[] = [];
-	for (const id of namesIn(chats)) {
+function newestInPlaces(options: ConversationSearch, folderOf: (place: string) => string, read: (folder: string, id: string) => { cwd: string; createdAt: number } | null): string | null {
+	const { cwd, budget = 150, now = Date.now } = options;
+	const started = now();
+	const late = () => now() - started >= budget;
+	const places = [...new Set([realFolder(cwd), resolve(cwd)])];
+	const fits: Fit[] = [];
+	for (const place of places) {
+		const folder = folderOf(place);
+		const found = conversationsIn(folder, places, options, late, id => read(folder, id));
+		if (found === null) return null;
+		fits.push(...found);
+	}
+	return newestOf(fits, options.unique);
+}
+
+/**
+ * The conversations in one folder, one folder each, that fit a search:
+ * started in one of `places` at or after `since` (and at or before
+ * `until` when given), with an id not in `taken`. `read` reads one
+ * conversation's start and folder. Null once `late`.
+ */
+function conversationsIn(folder: string, places: readonly string[], search: ConversationSearch, late: () => boolean, read: (id: string) => { cwd: string; createdAt: number } | null): Fit[] | null {
+	const found: Fit[] = [];
+	for (const id of namesIn(folder)) {
 		if (late()) return null;
-		if (!isConversationId(id) || taken.has(id)) continue;
-		const chat = cursorChat(join(chats, id, "meta.json"));
-		if (chat === null || !places.includes(chat.cwd) || chat.createdAt < since) continue;
-		found.push({ id, createdAt: chat.createdAt });
+		if (!isConversationId(id) || search.taken.has(id)) continue;
+		const conversation = read(id);
+		if (conversation === null || !places.includes(conversation.cwd) || !startedWithin(conversation.createdAt, search.since, search.until)) continue;
+		found.push({ id, time: conversation.createdAt, key: id });
 	}
 	return found;
+}
+
+const SUMMARY_LIMIT = 4 * 1024 * 1024;
+
+/** A file's text, or null when it cannot be read or is larger than `limit` bytes. */
+function smallFile(path: string, limit: number): string | null {
+	let descriptor: number;
+	try {
+		descriptor = openSync(path, "r");
+	} catch {
+		return null;
+	}
+	try {
+		// Sized by the file, so a small file does not take a buffer of the whole limit.
+		const size = fstatSync(descriptor).size;
+		if (size > limit) return null;
+		const buffer = Buffer.allocUnsafe(Math.min(size, limit) + 1);
+		const length = fillFrom(descriptor, buffer);
+		// It grew while it was read: not whole, so not read.
+		return length > size ? null : buffer.subarray(0, length).toString("utf8");
+	} catch {
+		return null;
+	} finally {
+		closeSync(descriptor);
+	}
+}
+
+/** What a Grok Build `summary.json` says of a conversation: its id, working folder, and start. */
+function grokSummary(path: string): { id: string; cwd: string; createdAt: number } | null {
+	const text = smallFile(path, SUMMARY_LIMIT);
+	if (text === null) return null;
+	let data: unknown;
+	try {
+		data = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (typeof data !== "object" || data === null) return null;
+	// Only the fields used are read; the summary and title are left alone.
+	const { info, created_at: created } = data as Record<string, unknown>;
+	if (typeof info !== "object" || info === null || typeof created !== "string") return null;
+	const { id, cwd } = info as Record<string, unknown>;
+	const createdAt = Date.parse(created);
+	if (!isConversationId(id) || typeof cwd !== "string" || !Number.isFinite(createdAt)) return null;
+	return { id, cwd, createdAt };
+}
+
+/**
+ * The newest Grok Build conversation started in `cwd` at or after `since`
+ * (ms): a folder `<home>/sessions/<cwd, URI encoded>/<uuid>/` whose
+ * `summary.json` names that id and `cwd` in its `info` and a `created_at`
+ * at or after `since`, and whose id is not in `taken`. Verified with Grok
+ * Build 1.0.92. Null when none, or when `budget` ms ran out.
+ */
+export function findGrokConversation(options: ConversationSearch): string | null {
+	return newestInPlaces(options, place => join(options.folder, "sessions", encodeURIComponent(place)), (sessions, id) => {
+		const summary = grokSummary(join(sessions, id, "summary.json"));
+		return summary !== null && summary.id === id ? summary : null;
+	});
+}
+
+/** A running agent's process, as the per-process lookups need it. */
+export interface ConversationProcess {
+	pid: number;
+	/** When it started, as /proc counts it (clock ticks after boot, as text). */
+	startTicks: string;
+	cwd: string;
+}
+
+const PROCESS_FILE_LIMIT = 64 * 1024;
+
+/**
+ * The conversation a running Claude Code process is in, from
+ * `<config>/sessions/<pid>.json`, which it writes for each interactive
+ * process while it runs and updates when the conversation changes. Only
+ * that one file is opened, never the folder listed. Taken only when the
+ * file names the same pid, kind `interactive`, the same start (`procStart`,
+ * so a file left by a crash for a pid used again does not count), the same
+ * working folder, and a UUID. Verified with Claude Code 2.1.332; any other
+ * shape is no answer.
+ */
+export function claudeConversationOfProcess(process: ConversationProcess, configFolder: string): string | null {
+	if (!Number.isInteger(process.pid) || process.pid <= 0) return null;
+	const text = smallFile(join(configFolder, "sessions", `${process.pid}.json`), PROCESS_FILE_LIMIT);
+	if (text === null) return null;
+	let data: unknown;
+	try {
+		data = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (typeof data !== "object" || data === null) return null;
+	const { pid, kind, procStart, cwd, sessionId } = data as Record<string, unknown>;
+	if (pid !== process.pid || kind !== "interactive" || procStart !== process.startTicks || cwd !== process.cwd || !isConversationId(sessionId)) return null;
+	return sessionId;
 }
 
 /** Whether a conversation is still there, for each layout of conversation folders an agent of the registry uses. */
@@ -340,4 +484,15 @@ export const conversationExists: Record<ConversationStore, (id: string, folder: 
 export const conversationFinders: Partial<Record<ConversationStore, (options: ConversationSearch) => string | null>> = {
 	"codex-sessions": findCodexConversation,
 	"cursor-chats": findCursorConversation,
+};
+
+/** The search at quit for an agent typed into a terminal, for each layout: those above, and Grok Build's, whose id the app gives only when it starts it. */
+export const typedConversationFinders: Partial<Record<ConversationStore, (options: ConversationSearch) => string | null>> = {
+	...conversationFinders,
+	"grok-sessions": findGrokConversation,
+};
+
+/** The exact lookup of a running process's conversation, for each layout that has one. */
+export const conversationOfProcess: Partial<Record<ConversationStore, (process: ConversationProcess, folder: string) => string | null>> = {
+	"claude-projects": claudeConversationOfProcess,
 };

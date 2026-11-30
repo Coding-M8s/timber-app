@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { findCodexConversation, findCursorConversation } from "../src/bun/agent-conversations";
 import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, type SessionLayoutDependencies } from "../src/bun/session-layout";
 import type { RunningSession } from "../src/bun/terminals";
+import type { AgentSetting } from "../src/shared/agent";
 import type { Attention } from "../src/shared/attention";
+import type { ForegroundProcess } from "../src/shared/typed-agent";
 
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const CODEX = "01a17995-a303-7160-8d6d-d7587e0d5d50";
@@ -45,7 +47,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 }
 
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
@@ -568,5 +570,322 @@ describe("conversations checked at quit", () => {
 		live = [claude("1", "w1")];
 		layout({ exists: () => { throw new Error("no"); } }).save();
 		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "Claude Code", conversation: CLAUDE });
+	});
+});
+
+// The foreground is read from /proc on Linux only, and these use POSIX paths.
+describe.skipIf(process.platform === "win32")("agents typed into a terminal, saved at quit", () => {
+	const HOME = "/home/a";
+	/** A program of a terminal's foreground, as /proc would give it. */
+	const program = (pid: number, argv: string[], more: Partial<ForegroundProcess> = {}): ForegroundProcess => ({
+		pid, parent: 0, argv, realPath: `/usr/bin/${argv[0]}`, cwd: "/r/w1", environment: { HOME }, startedAt: 20_000, startTicks: "500", ...more,
+	});
+	let seen: { leaders: number[]; self: number[] }[];
+	let found: { store: string; cwd: string; since: number; taken: string[]; unique: boolean | undefined; folder: string }[];
+	beforeEach(() => {
+		seen = [];
+		found = [];
+	});
+
+	/** A layout whose foreground is `programs` by the process id of the session's leader. */
+	function typedLayout(programs: Record<number, ForegroundProcess[]>, more: Partial<SessionLayoutDependencies> = {}) {
+		return layout({
+			foreground: (leaders, self) => {
+				seen.push({ leaders: [...leaders], self: [...self] });
+				return new Map(Object.entries(programs).map(([pid, list]) => [Number(pid), list]));
+			},
+			agents: () => [],
+			environment: { HOME },
+			home: HOME,
+			...more,
+		});
+	}
+	const shell = (id: string, pid: number, more: Partial<RunningSession> = {}) => session(id, "w1", { pid, ...more });
+	const saved = async () => (await reopened())?.worktrees;
+	const typed = (program: "claude" | "codex", conversation: string, executable: string = program) => ({ kind: "terminal" as const, typed: { program, executable, conversation } });
+
+	test("a Claude Code found by its own process file is saved as a terminal with its conversation", async () => {
+		live = [shell("1", 100)];
+		const asked: unknown[] = [];
+		typedLayout({ 100: [program(101, ["claude"])] }, { byProcess: (store, process, folder) => (asked.push([store, process, folder]), CLAUDE) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([typed("claude", CLAUDE)]);
+		expect(asked).toEqual([["claude-projects", { pid: 101, startTicks: "500", cwd: "/r/w1" }, `${HOME}/.claude`]]);
+		expect(seen).toEqual([{ leaders: [100], self: [] }]);
+	});
+
+	test("one conversation found for two typed sessions is kept for neither", async () => {
+		live = [shell("1", 100), session("2", "w2", { pid: 200, path: "/r/w2" })];
+		typedLayout({ 100: [program(101, ["claude"])], 200: [program(201, ["claude"], { cwd: "/r/w2" })] }, { byProcess: () => CLAUDE }).save();
+		const worktrees = await saved();
+		expect(worktrees?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(worktrees?.w2!.sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("the file holds no process id, command line, or folder", () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude", "--model", "opus", "secret prompt"], { cwd: "/r/w1" })] }, { byProcess: () => CLAUDE }).save();
+		const text = readFileSync(file, "utf8");
+		for (const left of ["secret prompt", "--model", "\"pid\"", "/usr/bin", "/r/w1", "500", "startedAt"]) expect(text).not.toContain(left);
+	});
+
+	test("a Codex found by the words of its recipe is saved, with the id as the words give it in lower case", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["codex", "resume", CODEX.toUpperCase()])] }).save();
+		expect((await saved())?.w1!.sessions).toEqual([typed("codex", CODEX)]);
+	});
+
+	test("two ids in the words is no answer", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["codex", "resume", CODEX, "resume", FOUND])] }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("the search runs for one alone in its worktree and folder, asks for only one fit, and starts before the program did", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["codex"])] }, {
+			findTyped: (store, options) => (found.push({ store, cwd: options.cwd, since: options.since, taken: [...options.taken], unique: options.unique, folder: options.folder }), FOUND),
+		}).save();
+		expect((await saved())?.w1!.sessions).toEqual([typed("codex", FOUND)]);
+		expect(found).toEqual([{ store: "codex-sessions", cwd: "/r/w1", since: 18_000, taken: [], unique: true, folder: `${HOME}/.codex` }]);
+		// The search for launched agents is not used for it.
+		expect(searches).toEqual([]);
+	});
+
+	test("a typed Codex that went back to a conversation with no id given is not searched for", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["codex", "resume", "--last"])] }, { findTyped: () => (found.push({} as never), FOUND) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(found).toEqual([]);
+	});
+
+	test("a subcommand or a group of short options that picks a conversation is not searched for, as the start would not add to it", async () => {
+		live = [shell("1", 100), session("2", "w2", { pid: 200, path: "/r/w2" })];
+		typedLayout({ 100: [program(101, ["cursor-agent", "resume"])], 200: [program(201, ["claude", "-rc"], { cwd: "/r/w2" })] }, { findTyped: () => (found.push({} as never), FOUND) }).save();
+		const read = await saved();
+		expect(read?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(read?.w2!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(found).toEqual([]);
+	});
+
+	test("the search takes only a conversation begun within 30 seconds of the program's start", async () => {
+		live = [shell("1", 100)];
+		const until: (number | undefined)[] = [];
+		typedLayout({ 100: [program(101, ["codex"])] }, { findTyped: (_store, options) => (until.push(options.until), FOUND) }).save();
+		expect(until).toEqual([50_000]);
+	});
+
+	test("a typed Codex is not searched for when another Codex ended in its worktree since it started", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["codex"])] }, { endedAgents: () => new Map([[endedKey("codex", "w1"), 30_000]]), findTyped: () => (found.push({} as never), FOUND) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(found).toEqual([]);
+	});
+
+	test("an agent that runs in another folder than its chip's worktree is a terminal", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude"], { cwd: "/r/other" })] }, { byProcess: () => CLAUDE }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("a wrapper that runs the agent as its child is looked up by the child's process and folder", async () => {
+		live = [shell("1", 100)];
+		const asked: number[] = [];
+		typedLayout({ 100: [
+			program(101, ["bash", "/home/a/bin/claude-work"], { realPath: "/usr/bin/bash" }),
+			program(102, ["claude"], { parent: 101, environment: { HOME, CLAUDE_CONFIG_DIR: "/home/a/work" } }),
+		] }, {
+			agents: () => [{ name: "Claude work", command: "claude-work", agent: "claude", configFolder: "/home/a/work" }],
+			byProcess: (_store, process) => (asked.push(process.pid), CLAUDE),
+		}).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal", typed: { program: "claude", row: "Claude work", executable: "claude-work", conversation: CLAUDE } }]);
+		expect(asked).toEqual([102]);
+	});
+
+	test("a row with arguments is never the one it comes back from", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude"])] }, { agents: () => [{ name: "Claude YOLO", command: "claude --dangerously-skip-permissions" }], byProcess: () => CLAUDE }).save();
+		expect((await saved())?.w1!.sessions).toEqual([typed("claude", CLAUDE)]);
+	});
+
+	test("two typed Codex in one worktree are both saved as terminals, with no search", async () => {
+		live = [shell("1", 100), shell("2", 200)];
+		typedLayout({ 100: [program(101, ["codex"])], 200: [program(201, ["codex"])] }, { findTyped: () => (found.push({} as never), FOUND) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "terminal" }]);
+		expect(found).toEqual([]);
+	});
+
+	test("a typed Codex beside a Codex the app started is not alone, so it is a terminal", async () => {
+		live = [shell("1", 100), codex("2", "w1", { conversation: CLAUDE })];
+		typedLayout({ 100: [program(101, ["codex"])] }, { findTyped: () => (found.push({} as never), FOUND) }).save();
+		expect((await saved())?.w1!.sessions[0]).toEqual({ kind: "terminal" });
+		expect(found).toEqual([]);
+	});
+
+	test("typed Codex in two worktrees are each alone", async () => {
+		live = [shell("1", 100), session("2", "w2", { pid: 200, path: "/r/w2" })];
+		typedLayout({ 100: [program(101, ["codex"])], 200: [program(201, ["codex"], { cwd: "/r/w2" })] }, { findTyped: (_store, options) => options.cwd === "/r/w1" ? FOUND : CODEX }).save();
+		const read = await saved();
+		expect(read?.w1!.sessions).toEqual([typed("codex", FOUND)]);
+		expect(read?.w2!.sessions).toEqual([typed("codex", CODEX)]);
+	});
+
+	test("a conversation the agent says is gone is a terminal", async () => {
+		live = [shell("1", 100)];
+		const asked: unknown[] = [];
+		typedLayout({ 100: [program(101, ["claude"])] }, { byProcess: () => CLAUDE, exists: (store, id, folder) => (asked.push([store, id, folder]), false) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(asked).toEqual([["claude-projects", CLAUDE, `${HOME}/.claude`]]);
+	});
+
+	test("an agent that keeps its conversations where a restart would not look is a terminal", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/elsewhere/claude" } })] }, { byProcess: () => CLAUDE }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("an environment that could not be read is a terminal", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude"], { environment: null })] }, { byProcess: () => CLAUDE }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+	});
+
+	test("the folder a restart would use may come from the app's own environment", async () => {
+		live = [shell("1", 100)];
+		typedLayout({ 100: [program(101, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/claude" } })] }, { byProcess: () => CLAUDE, environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/claude" } }).save();
+		expect((await saved())?.w1!.sessions).toEqual([typed("claude", CLAUDE)]);
+	});
+
+	test("a conversation another session of the app has is not taken a second time", async () => {
+		live = [shell("1", 100), claude("2", "w1")];
+		typedLayout({ 100: [program(101, ["claude"])] }, { byProcess: () => CLAUDE }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE }]);
+	});
+
+	test("an agent without a way back to a conversation, a non-agent, and two agents side by side are terminals", async () => {
+		live = [shell("1", 100), shell("2", 200), shell("3", 300)];
+		typedLayout({
+			100: [program(101, ["gemini"])],
+			200: [program(201, ["vim", "a.txt"])],
+			300: [program(301, ["claude"]), program(302, ["codex"])],
+		}, { byProcess: () => CLAUDE, findTyped: () => FOUND }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "terminal" }, { kind: "terminal" }]);
+	});
+
+	test("a terminal with nothing in front of its shell is a terminal, and an agent the app started is not read as typed", async () => {
+		live = [shell("1", 100), claude("2", "w1", { pid: 300 })];
+		typedLayout({}, { byProcess: () => TWO_ID }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE }]);
+		expect(seen).toEqual([{ leaders: [100], self: [] }]);
+	});
+	const TWO_ID = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a99";
+
+	test("nothing is read when no terminal runs", () => {
+		live = [claude("1", "w1")];
+		typedLayout({}).save();
+		expect(seen).toEqual([]);
+	});
+
+	test("a foreground that throws is a failed save, which warns and leaves no file", () => {
+		live = [shell("1", 100)];
+		layout({ foreground: () => { throw new Error("no proc"); } }).save();
+		expect(warnings).toHaveLength(1);
+		expect(existsSync(file)).toBe(false);
+	});
+
+	describe("by the row it was started from", () => {
+		const work: AgentSetting = { name: "Claude work", command: "claude-work", agent: "claude", configFolder: "/cfg/work" };
+		const script = (environment: Record<string, string>) => program(101, ["bash", "/home/a/bin/claude-work"], { realPath: "/usr/bin/bash", environment });
+
+		test("the row is saved with the agent when its folder is the one the process uses", async () => {
+			live = [shell("1", 100)];
+			typedLayout({ 100: [script({ HOME, CLAUDE_CONFIG_DIR: "/cfg/work" })] }, { agents: () => [work], byProcess: () => CLAUDE }).save();
+			expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal", typed: { program: "claude", row: "Claude work", executable: "claude-work", conversation: CLAUDE } }]);
+		});
+
+		test("a script that no row names is a terminal", async () => {
+			live = [shell("1", 100)];
+			typedLayout({ 100: [script({ HOME, CLAUDE_CONFIG_DIR: "/cfg/work" })] }, { agents: () => [], byProcess: () => CLAUDE }).save();
+			expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		});
+
+		test("a name that is not the agent's own, and not a row's, is a terminal even when the agent is known", async () => {
+			live = [shell("1", 100)];
+			// Settings names the wrapper, with a folder the process does not use.
+			typedLayout({ 100: [script({ HOME })] }, { agents: () => [work], byProcess: () => CLAUDE }).save();
+			expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		});
+
+		describe("that was started again by the app", () => {
+			const carried = { program: "claude", row: "Claude work", executable: "claude-work" } as const;
+			const again = () => [shell("1", 100, { kind: "terminal", typed: carried })];
+
+			test("it is read by its own process, and saved the same", async () => {
+				live = again();
+				typedLayout({ 100: [program(100, ["claude", "--resume", CLAUDE], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/work" } })] }, { agents: () => [work], byProcess: () => CLAUDE }).save();
+				expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal", typed: { ...carried, conversation: CLAUDE } }]);
+				expect(seen).toEqual([{ leaders: [], self: [100] }]);
+			});
+
+			test("whose process is gone is saved as a terminal, never as an agent", async () => {
+				live = again();
+				typedLayout({}, { agents: () => [work], byProcess: () => CLAUDE }).save();
+				expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+			});
+
+			test("whose row left Settings is saved as a terminal", async () => {
+				live = again();
+				typedLayout({ 100: [program(100, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/work" } })] }, { agents: () => [], byProcess: () => CLAUDE }).save();
+				expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+			});
+
+			test("whose row now runs another agent, or keeps its conversations elsewhere, is saved as a terminal", async () => {
+				const running = { 100: [program(100, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/work" } })] };
+				for (const row of [{ ...work, agent: "codex" as const }, { ...work, configFolder: "/cfg/moved" }, { ...work, command: "" }]) {
+					live = again();
+					typedLayout(running, { agents: () => [row], byProcess: () => CLAUDE }).save();
+					expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+				}
+			});
+
+			test("whose conversation cannot be found now is saved as a terminal", async () => {
+				live = again();
+				typedLayout({ 100: [program(100, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/cfg/work" } })] }, { agents: () => [work], byProcess: () => null }).save();
+				expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+			});
+		});
+	});
+
+	describe("coming back", () => {
+		const entry = { program: "claude", row: "Claude work", executable: "claude-work", conversation: CLAUDE } as const;
+		const previous = async () => {
+			writeFileSync(file, JSON.stringify({ version: 1, worktrees: { w1: { shown: 0, sessions: [{ kind: "terminal", typed: entry }, { kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: CLAUDE }] } } }));
+			const next = layout();
+			await next.load();
+			return next;
+		};
+
+		test("the typed agent of a saved terminal is handed out once", async () => {
+			const next = await previous();
+			expect(next.typedAt({ worktree: "w1", index: 0 })).toEqual(entry);
+			expect(next.typedAt({ worktree: "w1", index: 0 })).toBeNull();
+		});
+
+		test("a plain terminal, an agent, and a tag that is no saved session give nothing", async () => {
+			const next = await previous();
+			expect(next.typedAt({ worktree: "w1", index: 1 })).toBeNull();
+			expect(next.typedAt({ worktree: "w1", index: 2 })).toBeNull();
+			expect(next.typedAt({ worktree: "w1", index: 3 })).toBeNull();
+			expect(next.typedAt({ worktree: "w9", index: 0 })).toBeNull();
+			for (const tag of [null, undefined, "w1", { worktree: "w1" }, { worktree: "", index: 0 }, { worktree: "w1", index: -1 }, { worktree: "w1", index: 1.5 }, { worktree: "w1", index: 50 }, { worktree: "__proto__", index: 0 }]) expect(next.typedAt(tag)).toBeNull();
+			// Those did not use it up.
+			expect(next.typedAt({ worktree: "w1", index: 0 })).toEqual(entry);
+		});
+
+		test("it is handed out after the sessions were taken, and nothing without a file", async () => {
+			const next = await previous();
+			expect(next.take()).not.toBeNull();
+			expect(next.typedAt({ worktree: "w1", index: 0 })).toEqual(entry);
+			expect(layout().typedAt({ worktree: "w1", index: 0 })).toBeNull();
+		});
 	});
 });

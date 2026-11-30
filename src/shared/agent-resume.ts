@@ -23,7 +23,7 @@ export type ResumableAgent = AgentId;
 const SHORT_GROUP = /^-[A-Za-z]{2,}$/;
 
 /** Whether the arguments start the agent in a way the app must not add to. */
-function startsAsTyped(args: readonly string[], recipe: AgentResume): boolean {
+export function startsAsTyped(args: readonly string[], recipe: AgentResume): boolean {
 	if (args.length > 0 && !args[0]!.startsWith("-")) return true;
 	const picks = (arg: string) => recipe.picks.includes(arg);
 	return args.some(arg => arg === "--"
@@ -83,4 +83,9 @@ export function agentStartArguments(agent: ResumableAgent | null, args: readonly
 /** The line a terminal shows when a saved conversation is gone. Dim, and ends with a line break. */
 export function conversationMissingNote(agentName: string): string {
 	return `\x1b[2mThe saved conversation was not found, so ${agentName} started fresh.\x1b[0m\r\n`;
+}
+
+/** The line a terminal shows when an agent typed into it before a restart could not come back in its conversation, so it is a shell. Dim, and ends with a line break. */
+export function typedShellNote(agentName: string): string {
+	return `\x1b[2m${agentName} could not go back to its conversation, so this is a shell.\x1b[0m\r\n`;
 }
