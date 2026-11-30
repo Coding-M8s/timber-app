@@ -45,13 +45,19 @@ async function until(ready: () => boolean, what: string): Promise<void> {
 function started() {
 	const files = createWorktreeFiles({ findRepository: async path => path === primary ? repositoryOf() : null });
 	const mock = createMockEngine([repositoryOf()]);
-	const calls = { stamps: 0, reads: 0 };
+	// `waiting` counts the stamps and reads not answered yet. The store asks for each read straight after the stamp
+	// or read before it answers, with no wait between, so once none are waiting the check and what it led to are done.
+	const calls = { stamps: 0, reads: 0, waiting: 0 };
+	const counted = <Answer,>(answer: Promise<Answer>) => {
+		calls.waiting++;
+		return answer.finally(() => calls.waiting--);
+	};
 	const engine: Engine = {
 		...mock,
-		readWorktreeFile: request => (calls.reads++, files.read(request)),
-		readFileOutside: request => (calls.reads++, files.readOutside(request)),
+		readWorktreeFile: request => (calls.reads++, counted(files.read(request))),
+		readFileOutside: request => (calls.reads++, counted(files.readOutside(request))),
 		writeWorktreeFile: request => files.write(request),
-		readFileStamp: request => (calls.stamps++, files.stamp(request)),
+		readFileStamp: request => (calls.stamps++, counted(files.stamp(request))),
 	};
 	const clock = manualClock();
 	const store = createAppStore(engine, clock.schedule);
@@ -61,19 +67,20 @@ function started() {
 		const result = view()?.result;
 		return result?.outcome === "read" && result.content.kind === "text" ? result.content.text : null;
 	};
-	/** Moves the clock to the next check, and waits for its stamp, and its read if one follows, to answer. */
+	/**
+	 * Moves the clock to the next check, and waits for its stamp, and its read if one follows, to answer.
+	 * Not a fixed pause: on a busy machine a read took longer than one, and the test looked too soon.
+	 */
 	const check = async () => {
 		const before = { ...calls };
 		clock.advance(FILE_CHECK_MILLISECONDS);
-		await until(() => calls.stamps > before.stamps, "the file was checked");
-		await Bun.sleep(30);
+		await until(() => calls.stamps > before.stamps && calls.waiting === 0, "the file was checked");
 	};
 	const open = async (path: string) => {
 		await until(() => store.getState().loaded, "the list was read");
 		store.select(linked);
 		store.openFile(linked, path);
-		await until(() => view()?.result !== null && view()?.result !== undefined, "the file was read");
-		await Bun.sleep(30);
+		await until(() => view()?.result !== null && view()?.result !== undefined && calls.waiting === 0, "the file was read");
 	};
 	const render = () => renderToStaticMarkup(<App store={store} />);
 	return { store, calls, view, text, check, open, render };

@@ -176,11 +176,10 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	if (!address || typeof address === "string") throw new Error("The page server did not start.");
 	const url = `http://127.0.0.1:${address.port}/timber-test.html`;
 
-	const { send, evaluate, accessibleName, until, close: closeBrowser } = await startBrowser();
+	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser();
 
 	async function load(): Promise<void> {
-		await send("Page.navigate", { url });
-		await until(`document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
+		await navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
 	}
 
 	const mouse = (type: string, at: { x: number; y: number }, pressed: boolean) =>
@@ -278,12 +277,21 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 
 type Send = <Result = unknown>(method: string, params?: Record<string, unknown>) => Promise<Result>;
 
+/**
+ * How long a page load may take. Each test file starts its own page server,
+ * so the first load builds the app from source, and with four files at once,
+ * each with a browser, that alone has taken over 5 seconds.
+ */
+const PAGE_LOAD_WAIT = 20_000;
+
 /** A headless browser with one blank tab, over its debugging protocol. */
 async function startBrowser(): Promise<{
 	send: Send;
 	evaluate<Value>(expression: string): Promise<Value>;
 	accessibleName(selector: string): Promise<string>;
 	until(expression: string, what: string): Promise<void>;
+	/** Open `url` in the tab and wait until `ready` is true in it, navigating again when the network change dropped part of the load. */
+	navigate(url: string, ready: string, what: string): Promise<void>;
 	close(): Promise<void>;
 }> {
 	if (browserPath === null) throw new Error("No browser is installed.");
@@ -314,9 +322,18 @@ async function startBrowser(): Promise<{
 	});
 
 	let lastId = 0;
+	/**
+	 * Requests Chrome gave up with ERR_NETWORK_CHANGED. Chrome drops every
+	 * request in flight, even to 127.0.0.1, when the machine's network
+	 * interfaces change (a VPN, Docker, a new IPv6 address). Every browser of a
+	 * test run sees the same change, so several test files failed at once,
+	 * each with a page whose script never ran.
+	 */
+	let droppedByNetworkChange = 0;
 	const waiting = new Map<number, { done: (value: unknown) => void; failed: (error: Error) => void }>();
 	socket.addEventListener("message", event => {
-		const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
+		const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { errorText?: string }; result?: unknown; error?: { message: string } };
+		if (message.method === "Network.loadingFailed" && message.params?.errorText === "net::ERR_NETWORK_CHANGED") droppedByNetworkChange += 1;
 		if (message.id === undefined) return;
 		const entry = waiting.get(message.id);
 		if (!entry) return;
@@ -353,11 +370,28 @@ async function startBrowser(): Promise<{
 		throw new Error(`Never happened: ${what}`);
 	}
 
+	// A network change can come in a burst, so a dropped load is tried again after a pause, for as long as PAGE_LOAD_WAIT lasts.
+	async function navigate(url: string, ready: string, what: string): Promise<void> {
+		const deadline = performance.now() + PAGE_LOAD_WAIT;
+		await send("Network.enable");
+		while (performance.now() < deadline) {
+			const dropped = droppedByNetworkChange;
+			await send("Page.navigate", { url });
+			while (performance.now() < deadline && droppedByNetworkChange === dropped) {
+				if (await evaluate<boolean>(`Boolean(${ready})`)) return;
+				await Bun.sleep(25);
+			}
+			await Bun.sleep(250);
+		}
+		throw new Error(`Never happened: ${what}`);
+	}
+
 	return {
 		send,
 		evaluate,
 		accessibleName,
 		until,
+		navigate,
 		async close() {
 			socket.close();
 			browser.kill();
@@ -395,7 +429,7 @@ export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Ma
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
 export async function openPhonePage(url: string): Promise<PhonePage> {
-	const { send, evaluate, until, close } = await startBrowser();
+	const { send, evaluate, until, navigate, close } = await startBrowser();
 	await send("Page.enable");
 	await send("Runtime.enable");
 	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
@@ -410,8 +444,7 @@ export async function openPhonePage(url: string): Promise<PhonePage> {
 	});
 
 	async function open(address: string): Promise<void> {
-		await send("Page.navigate", { url: address });
-		await until(`document.readyState === "complete"`, `${address} loaded`);
+		await navigate(address, `document.readyState === "complete"`, `${address} loaded`);
 	}
 
 	async function middle(selector: string): Promise<{ x: number; y: number }> {

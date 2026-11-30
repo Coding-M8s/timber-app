@@ -4542,6 +4542,42 @@ Comparing against a backup is a later step.
   makes reads fail (`null` to undo), and `timberMock.setFileChanges(path,
   files)` sets what a worktree lists.
 
+### The Changes view module
+
+`src/mainview/store/changes-view.ts` owns the order between the Changes
+view's reads and writes. The store composes it (`createChangesView`) and
+keeps its members (`readChanges`, `writeIndex`, `discardFiles`,
+`commitStaged`) as thin layers over it; `ChangesList.tsx` only draws.
+
+- **The latest read wins.** `startListRead(worktree)` and `startDiffRead()`
+  hand out tickets; an answer that comes after a newer read started, or
+  once the view shows another worktree, is dropped.
+- **A write settles at the first read of the list that began after it
+  ended**, whichever asked for it: the write's own, the watcher's, or a
+  Refresh. That read's `settle` gives the paths the write moved, so a diff
+  tab on a staged file moves to its new entry, and counts the write in
+  `changes.settledWrites`. A read that started earlier, or that failed,
+  settles nothing, and the next one does.
+- **The keyboard follows the file.** When a stage, unstage, or discard
+  settles, the module works out where the keyboard goes, through the
+  worktree's filter, and the list takes it once (`takeKeyboard`) when no
+  dialog is open. Another worktree showing, or the list showing again
+  later, drops it. A commit moves no file, so the keyboard stays.
+- **One command value.** `shownIndexCommand` and `shownDiscardPlan` give
+  the command for a button's tooltip, the Discard dialog, and the request;
+  `indexWritePlan` and `discardFilesPlan` check the files are listed in a
+  group that takes the action, and the request sends only their command.
+- **One write-then-read path.** Stage, unstage, discard, and commit run the
+  engine call, then mark what moved for the next read and read the list
+  again. A commit reads the list only while its worktree shows, and the
+  repository with it.
+- **Tests.** `tests/changes-view.test.ts` drives it with a fake engine and
+  plain state, with no component: reads that start during a write, the
+  write's own read replaced by the watcher's, failed reads, the filter,
+  worktree switches, and the command sent against the one shown.
+  `tests/stage-files.test.tsx` checks every rendered Stage, Unstage, and
+  Mark resolved button sends the command its tooltip shows.
+
 ### Setting the base
 
 The Set base dialog (`src/mainview/components/SetBaseDialog.tsx`) runs
@@ -4654,17 +4690,19 @@ time. Base is review only and offers neither.
   repository again. One run means a failure, such as `index.lock` held by an
   agent's Git, changes nothing. A stage or unstage runs as `runAs: "index"`,
   the default.
-- **In the window.** `writeIndex` in the store builds the command from the
-  list on screen, runs it, keeps a refusal or Git's failure in
+- **In the window.** `writeIndex` in the Changes view module (see
+  [the module](#the-changes-view-module)) builds the command from the list
+  on screen, runs it, keeps a refusal or Git's failure in
   `changes.writeProblem` until a write works (an alert under the counts,
   "Could not stage" or "Could not unstage", with the command and Git's
   message), and reads the list again at once. A diff tab whose file moved
   stays open on its new entry. `FileList` in
   `src/mainview/components/ChangesList.tsx` draws each row's button, over
   the end of the row on hover and keyboard focus, each group's button, and
-  takes Space on a file; afterwards it puts the keyboard on the file's
-  first entry with the same path (`movedEntry`), else where it was in the
-  list. A group's button acts on the files it shows, through the filter.
+  takes Space on a file; afterwards the module names the file the keyboard
+  goes to: its first entry with the same path as the list shows it, else
+  the file now where it was in the list. A group's button acts on the files
+  it shows, through the filter.
 - **The mock engine.** `answerMockIndexWrite` and `writeMockIndex` in
   `src/mainview/engine/mock-file-changes.ts` check and move the pretend
   files as Git would. `timberMock.failIndexWrites(message)` makes every
@@ -4722,7 +4760,8 @@ as untracked), or a folder entry such as an untracked nested repository
   cannot be undone, names a staged file whose unstaged changes go too, and
   names the file open in the File tab when it has unsaved edits. It runs
   only for the files as listed when it opened. `discardFiles` in the store
-  runs it, drops the open file's draft when the discard named it and reads
+  runs it through the Changes view module's write-then-read path (see
+  [the module](#the-changes-view-module)), drops the open file's draft when the discard named it and reads
   it again, so the editor shows the file as it is on disk, and reads the
   list again. A failure stays in the dialog with Git's message. The words
   are in `src/mainview/discard-format.ts`.
@@ -4806,7 +4845,7 @@ box focused.
   whose hooks run for minutes keeps its box read-only and its Commit and
   write buttons waiting (`writesWait`) when the person switches away and
   back, and its outcome shows on return. `commitStaged` in the store sends
-  the message, and then reads the list, when that worktree still shows,
+  the message through the same path, and then reads the list, when that worktree still shows,
   and the repository again at once, so the row's ahead count moves. Made: the message clears and the
   box says "Committed a1b2c3d", with the row's Push when the row offers one
   (`describeSyncControls`), which opens the same Push dialog, showing

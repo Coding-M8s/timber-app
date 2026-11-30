@@ -84,6 +84,7 @@ import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { fileFrom, fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "./open-file";
 import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
+import { createChangesView } from "./changes-view";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
@@ -92,12 +93,12 @@ import type { SavedSessions } from "../../shared/saved-sessions";
 import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, normalCompletePath, textToSave } from "../../shared/worktree-files";
 import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
-import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult, commitBlocker } from "../../shared/commit-staged";
+import { type CommitResult, commitBlocker } from "../../shared/commit-staged";
 import { commitStateOf } from "../commit-format";
 import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-format";
 import { type GenerateKind, type GenerateTextResult, type GeneratedText, describeGenerateCommand, generateCommand } from "../../shared/generate-text";
-import { type IndexAction, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand } from "../../shared/index-writes";
-import { type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
+import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
+import type { DiscardResult } from "../../shared/discard-files";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
@@ -442,15 +443,17 @@ export interface AppStore {
 	readChanges(repository: string, worktreeId: string, options?: ReadChangesOptions): Promise<void>;
 	/**
 	 * Stage or unstage files of the Uncommitted list, as `Engine.stageFiles`
-	 * and `Engine.unstageFiles` do, with the command `indexCommand` gives,
-	 * then read the list again at once. Does nothing (null) outside
+	 * and `Engine.unstageFiles` do, with the command the list shows for them
+	 * (`shownIndexCommand` in ./changes-view.ts), then read the list again at
+	 * once. Does nothing (null) outside
 	 * Uncommitted, while another write runs, or for a file not listed in a
 	 * group that takes the action. Never throws.
 	 */
 	writeIndex(action: IndexAction, files: readonly FileChangeTarget[]): Promise<IndexWriteResult | null>;
 	/**
 	 * Discard the changes of files of one group of the Uncommitted list, as
-	 * `Engine.discardFiles` does, with the command `discardCommand` gives.
+	 * `Engine.discardFiles` does, with the command the list shows for
+	 * them (`shownDiscardPlan` in ./changes-view.ts).
 	 * The Discard dialog calls it once the person confirmed. A file open in
 	 * the File tab that it names drops its unsaved edits and is read again,
 	 * so it shows as it is on disk. Then the list is read again at once.
@@ -459,6 +462,13 @@ export interface AppStore {
 	 * throws.
 	 */
 	discardFiles(files: readonly FileChangeTarget[]): Promise<DiscardResult | null>;
+	/**
+	 * The file the Changes list's keyboard goes to once the list was read
+	 * again after a stage, unstage, or discard: the file in its new group,
+	 * else the one that took its place. Taken once; null when there is none,
+	 * or when it was for another worktree.
+	 */
+	takeKeyboard(): FileChangeTarget | null;
 	/** Keep what is typed in the commit message box of a worktree, until a commit is made there. */
 	setCommitMessage(worktreeId: string, text: string): void;
 	/**
@@ -2075,14 +2085,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "saved") showZoom(zoom);
 	}
 
-	/*
-	 * The latest read of the changed files, and of a diff, wins: an answer that
-	 * comes after a newer request was made is dropped, and so is one for a
-	 * worktree or a file that no longer shows.
-	 */
-	let changesTicket = 0;
-	let diffTicket = 0;
 	const unheard = (what: string, error: unknown) => notHeard(`back about ${what}`, error);
+	/*
+	 * The Changes view's tickets, its writes, and the order between them (see
+	 * ./changes-view.ts): the latest read of the changed files, and of a diff,
+	 * wins, and a write settles at the first read of the list after it.
+	 */
+	const changesView = createChangesView({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		readAgain: (repository, worktreeId) => readChanges(repository, worktreeId),
+		unheard,
+	});
 
 	/**
 	 * A file's diff read again, with its lines on disk where they are its new
@@ -2114,7 +2129,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function readDiff(view: ChangesView, file: FileChangeTarget, worktreePath: string): Promise<void> {
-		const ticket = ++diffTicket;
+		const current = changesView.startDiffRead();
 		const comparison = view.compared ?? "uncommitted";
 		let read!: Awaited<ReturnType<typeof readJudgedDiff>>;
 		await track({ kind: "read-diff", worktree: view.worktree }, async () => {
@@ -2123,7 +2138,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { answer, unchanged, judged } = read;
 		if (judged !== null && view.compared !== null) markNotes(view.worktree, view.compared, file, judged);
 		const now = state.changes;
-		if (ticket !== diffTicket || now?.worktree !== view.worktree || now.selected === null || !sameFileChange(now.selected, file)) return;
+		if (!current() || now?.worktree !== view.worktree || now.selected === null || !sameFileChange(now.selected, file)) return;
 		// The same diff again leaves the view as it is, so the diff pane is not drawn again.
 		if (sameJson(now.diff, answer) && sameJson(now.unchanged, unchanged)) return;
 		update({ changes: { ...now, diff: answer, unchanged } });
@@ -2515,18 +2530,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return state.repositories.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath) ?? null;
 	}
 
-	/**
-	 * The files of the last stage or unstage, for the first read of the list
-	 * that starts after it ended, whichever asked for it: the write's own, the
-	 * watcher's, or a Refresh. A read that started earlier lists them as they were.
-	 */
-	let movedByWrite: { worktree: string; paths: string[]; after: number } | null = null;
-	let settledWrites = 0;
-
 	async function readChanges(repositoryPath: string, worktreeId: string, options: ReadChangesOptions = {}): Promise<void> {
 		const worktree = worktreeOf(repositoryPath, worktreeId);
 		if (!worktree) return;
-		const ticket = ++changesTicket;
+		// A write settles at the first read of the list that starts after it ended, whichever asked for it (see ./changes-view.ts).
+		const read = changesView.startListRead(worktreeId);
 		// Whether the person asked for what this read follows (see `loudFollow`); read before the view is touched.
 		const asked = loudFollow.delete(repositoryPath);
 		const quiet = options.follows === true && readsQuietly(state.changes, worktreeId, asked);
@@ -2536,15 +2544,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A read the file watch started draws nothing: it is not an operation, so no spinner, dim, or announcement.
 		const answer = await readChangedFiles(repositoryPath, worktreeId, worktree.path, quiet);
 		const view = state.changes;
-		if (ticket !== changesTicket || view?.worktree !== worktreeId) return;
+		if (!read.current() || view?.worktree !== worktreeId) return;
 		if (answer.outcome !== "read") {
 			update({ changes: { ...view, problem: answer.message } });
 			return;
 		}
 		// Only the diff tab's diff is read: nothing is read for a file no tab shows.
 		const open = state.diffs[worktreeId];
-		const move = takeMoveFor(worktreeId, ticket);
-		const after = changesAfterRead(view, answer, open, move?.paths ?? [], move ? ++settledWrites : view.settledWrites);
+		const { moved, settledWrites } = read.settle(answer.files);
+		const after = changesAfterRead(view, answer, open, moved, settledWrites);
 		const { selected, kept } = after;
 		const next = keptList(view, after.next);
 		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
@@ -2573,13 +2581,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (quiet) await ask();
 		else await track({ kind: "read-changes", worktree: worktreeId }, ask);
 		return answer;
-	}
-
-	/** The files of the last stage or unstage in a worktree, when the read with `ticket` is the first after it, taken so no later read moves them. */
-	function takeMoveFor(worktreeId: string, ticket: number): { worktree: string; paths: string[]; after: number } | null {
-		const move = movedByWrite?.worktree === worktreeId && ticket > movedByWrite.after ? movedByWrite : null;
-		if (move) movedByWrite = null;
-		return move;
 	}
 
 	const portTickets = new Map<string, number>();
@@ -3056,70 +3057,22 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome !== "pasted") showToast(`${chop.name} was not inserted: ${result.message}`, true);
 	}
 
-	/**
-	 * Stage or unstage files of the Uncommitted list (see `Engine.stageFiles`),
-	 * with the command the list shows for them, then read the list again at
-	 * once. A refusal or Git's failure stays in `writeProblem` until the next
-	 * write works. Never throws.
-	 */
-	async function writeIndex(action: IndexAction, files: readonly FileChangeTarget[]): Promise<IndexWriteResult | null> {
-		const view = state.changes;
-		if (!view?.files || view.compared !== "uncommitted" || writesWait(state, view) || files.length === 0) return null;
-		const worktree = worktreeOf(view.repository, view.worktree);
-		if (!worktree) return null;
-		const targets = files.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath }));
-		if (!targets.every(file => canWriteIndex(action, file.area) && view.files!.some(candidate => sameFileChange(candidate, file)))) return null;
-		const command = indexCommand(action, targets, view.hasCommit);
-		const run = state.commitRuns[view.worktree];
-		update({ changes: { ...view, writing: true }, ...(run?.committed ? { commitRuns: { ...state.commitRuns, [view.worktree]: { ...run, committed: null } } } : {}) });
-		const request = { repository: view.repository, worktree: worktree.path, files: targets, shown: command.args };
-		let result: IndexWriteResult;
-		try {
-			result = await (action === "stage" ? engine.stageFiles(request) : engine.unstageFiles(request));
-		} catch (error) {
-			result = { outcome: "failed", command: describeGitCommand(command), message: unheard(action === "stage" ? "staging" : "unstaging", error) };
-		}
-		const now = state.changes;
-		if (now?.worktree === view.worktree) {
-			const writeProblem = result.outcome === "written" ? null : { action, command: result.outcome === "failed" ? result.command : null, message: result.message };
-			update({ changes: { ...now, writing: false, writeProblem } });
-		}
-		movedByWrite = { worktree: view.worktree, paths: targets.flatMap(file => (file.previousPath === null ? [file.path] : [file.path, file.previousPath])), after: changesTicket };
-		await readChanges(view.repository, view.worktree);
-		return result;
+	/** Stage or unstage through the Changes view's write-then-read path (see ./changes-view.ts). */
+	function writeIndex(action: IndexAction, files: readonly FileChangeTarget[]): Promise<IndexWriteResult | null> {
+		return changesView.writeIndex(action, files);
 	}
 
-	async function discardFiles(files: readonly FileChangeTarget[]): Promise<DiscardResult | null> {
-		const view = state.changes;
-		if (!view?.files || view.compared !== "uncommitted" || writesWait(state, view) || files.length === 0) return null;
-		const worktree = worktreeOf(view.repository, view.worktree);
-		if (!worktree) return null;
-		const targets = files.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath }));
-		if (!targets.every(file => fileDiscardable(file, view.hasCommit) && view.files!.some(candidate => sameFileChange(candidate, file)))) return null;
-		const planned = discardCommand(targets, view.hasCommit);
-		if (!planned.ok) return { outcome: "refused", message: planned.message };
-		const run = state.commitRuns[view.worktree];
-		update({ changes: { ...view, writing: true }, ...(run?.committed ? { commitRuns: { ...state.commitRuns, [view.worktree]: { ...run, committed: null } } } : {}) });
-		let result: DiscardResult;
-		try {
-			result = await engine.discardFiles({ repository: view.repository, worktree: worktree.path, files: targets, shown: planned.command.args });
-		} catch (error) {
-			result = { outcome: "failed", command: describeGitCommand(planned.command), message: unheard("the discard", error) };
-		}
-		const now = state.changes;
-		// A failure shows in the dialog, which stays open; an earlier stage's alert goes once a write works.
-		if (now?.worktree === view.worktree) update({ changes: { ...now, writing: false, ...(result.outcome === "written" ? { writeProblem: null } : {}) } });
-		const paths = discardPaths(targets);
-		const open = state.files[view.worktree];
-		if (result.outcome === "written" && open && open.worktreePath === worktree.path && paths.includes(open.path)) {
+	/** Discard through the Changes view's write-then-read path; a file open in the File tab that it names shows as it is on disk. */
+	function discardFiles(files: readonly FileChangeTarget[]): Promise<DiscardResult | null> {
+		const worktreeId = state.changes?.worktree;
+		return changesView.discardFiles(files, (worktreePath, paths) => {
+			const open = worktreeId === undefined ? undefined : state.files[worktreeId];
+			if (worktreeId === undefined || !open || open.worktreePath !== worktreePath || !paths.includes(open.path)) return;
 			// Not through loadFromDisk, which keeps unsaved edits while a dialog is open: the person chose to lose them.
-			forgetEditMemory(view.worktree);
-			changeFile(view.worktree, { draft: null, saveProblem: null, mode: open.mode === "edit" ? initialFileMode(open.path) : open.mode });
-			void readOpenFile(view.worktree);
-		}
-		movedByWrite = { worktree: view.worktree, paths, after: changesTicket };
-		await readChanges(view.repository, view.worktree);
-		return result;
+			forgetEditMemory(worktreeId);
+			changeFile(worktreeId, { draft: null, saveProblem: null, mode: open.mode === "edit" ? initialFileMode(open.path) : open.mode });
+			void readOpenFile(worktreeId);
+		});
 	}
 
 	function setCommitMessage(worktreeId: string, text: string): void {
@@ -3137,24 +3090,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const id = view.worktree;
 		const ran = (run: CommitRun) => update({ commitRuns: { ...state.commitRuns, [id]: run } });
 		ran({ running: true, problem: null, committed: null });
-		let result: CommitResult;
-		try {
-			result = await engine.commitStaged({ repository: view.repository, worktree: worktree.path, message, shown: [...COMMIT_ARGUMENTS] });
-		} catch (error) {
-			result = { outcome: "failed", command: COMMIT_COMMAND_LINE, message: unheard("the commit", error) };
-		}
-		// Kept for the worktree whichever shows now, so a commit that ran while another worktree showed says how it ended on return.
-		if (result.outcome === "committed") {
-			const { [id]: _sent, ...others } = state.commitMessages;
-			update({ commitMessages: others });
-			if (state.generations[id]?.commit?.running === false) changeGeneration(id, "commit", null);
-			ran({ running: false, problem: null, committed: { commit: result.commit, short: result.short } });
-		} else {
-			ran({ running: false, problem: { command: result.outcome === "failed" ? result.command : null, message: result.message }, committed: null });
-		}
-		// The list at once while it shows, and the repository for the row's counts. Another worktree's list is read when it shows again.
-		await Promise.all([state.changes?.worktree === id ? readChanges(view.repository, id) : null, reloadOne(view.repository)]);
-		return result;
+		// Through the Changes view's write-then-read path (see ./changes-view.ts): the list again while it shows, and the repository.
+		return changesView.commitStaged(view.repository, id, worktree.path, message, result => {
+			// Kept for the worktree whichever shows now, so a commit that ran while another worktree showed says how it ended on return.
+			if (result.outcome === "committed") {
+				const { [id]: _sent, ...others } = state.commitMessages;
+				update({ commitMessages: others });
+				if (state.generations[id]?.commit?.running === false) changeGeneration(id, "commit", null);
+				ran({ running: false, problem: null, committed: { commit: result.commit, short: result.short } });
+			} else {
+				ran({ running: false, problem: { command: result.outcome === "failed" ? result.command : null, message: result.message }, committed: null });
+			}
+		}, () => reloadOne(view.repository));
 	}
 
 	function changeGeneration(worktreeId: string, kind: GenerateKind, run: GenerationRun | null): void {
@@ -5349,6 +5296,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		selectChangedFile,
 		writeIndex,
 		discardFiles,
+		takeKeyboard: changesView.takeKeyboard,
 		compareChanges,
 		chooseDiffLayout,
 		addReviewNote(worktreeId, note) {

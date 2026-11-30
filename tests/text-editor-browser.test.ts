@@ -405,7 +405,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the edito
 	test("draws no outline around the editor, clicked or tabbed into, in either theme; the caret and its line show where typing goes", async () => {
 		for (const theme of ["timber-light", "timber-dark"]) {
 			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: "${theme}" } })`);
-			await page.click(".cm-content");
+			// The text of 10,000 lines is far taller than the window, so its middle can sit at the editor's very edge
+			// or past it; the middle of the editor's visible part always lands on text.
+			await page.clickAt(await page.evaluate<{ x: number; y: number }>(`(() => {
+				const box = ${VIEW}.scrollDOM.getBoundingClientRect();
+				return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+			})()`));
 			await page.until(`document.querySelector(".cm-editor").classList.contains("cm-focused")`, "the click gave the editor the keyboard");
 			expect(await page.evaluate<string>(EDITOR_OUTLINE)).toBe("none none");
 			expect(await page.evaluate<boolean>(CARET_SHOWS)).toBe(true);

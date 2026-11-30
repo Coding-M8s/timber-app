@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { fileIndexAction, groupIndexAction, movedEntry } from "../src/mainview/changes-format";
+import { AREA_TITLES, fileIndexAction, groupIndexAction, movedEntry } from "../src/mainview/changes-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, answerMockIndexWrite, sampleNewFilePatch, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
@@ -135,6 +135,25 @@ describe("staging and unstaging from the Changes view", () => {
 		engine.failIndexWrites(null);
 		await store.writeIndex("stage", [file(store, "unstaged", "src/total.ts")]);
 		expect(store.getState().changes?.writeProblem).toBeNull();
+	});
+
+	test("every Stage, Unstage, and Mark resolved button sends the command its tooltip shows", async () => {
+		const unescape = (text: string) => text.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
+		const buttons = [...render((await started()).store).matchAll(/title="Runs ([^"]*)" aria-label="((?:Stage|Unstage|Mark resolved|Stage all|Unstage all|Mark all resolved)[: ][^"]*)"/g)];
+		expect(buttons.length).toBe(FILES.length + 4);
+		for (const [, shown, aria] of buttons) {
+			const { engine, store } = await started();
+			const listedFiles = store.getState().changes!.files!;
+			const group = /^(.*): \d+ files? in (.*)$/.exec(aria!);
+			const label = group?.[1] ?? ["Mark resolved", "Unstage", "Stage"].find(word => aria!.startsWith(`${word} `))!;
+			const action = label.startsWith("Unstage") ? "unstage" : "stage";
+			const files = group
+				? listedFiles.filter(candidate => AREA_TITLES[candidate.area] === group[2])
+				: listedFiles.filter(candidate => aria === `${label} ${candidate.path}` && fileIndexAction(candidate)?.label === label);
+			expect(files.length).toBeGreaterThan(0);
+			expect((await store.writeIndex(action, files))?.outcome).toBe("written");
+			expect(engine.indexWrites().map(write => write.command)).toEqual([unescape(shown!)]);
+		}
 	});
 
 	test("the store writes only files listed in a group that takes the action", async () => {
