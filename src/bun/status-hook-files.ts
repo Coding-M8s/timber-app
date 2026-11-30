@@ -66,6 +66,66 @@ interface FileRead {
 
 const tokenOf = (bytes: Uint8Array | null) => bytes === null ? "missing" : createHash("sha256").update(bytes).digest("hex");
 
+/** The script the entries run, as found: as the app writes it, missing, unreadable or not to be run, or something else. */
+type ScriptState = "same" | "missing" | "unusable" | "different";
+
+/** The agent's file inspected: what the window shows, the file as read, and what the app would write. */
+interface Inspected {
+	details: HookDetails;
+	file: FileRead;
+	installed: string | null;
+	removed: string | null | undefined;
+}
+
+/** An outcome and its message, before the hooks are listed again for the answer. */
+type Reply = [StatusHookResult["outcome"], string];
+
+/**
+ * The hook's state from the file as read: why it cannot be read, or the
+ * plan's. `label` is the file as shown.
+ */
+export function fileState(unreadable: string | null, planned: HookState, kind: "entries" | "file", label: string): HookState {
+	if (unreadable !== null) return { kind: "broken", reason: unreadable };
+	// A file of that name not written by the app is named, as no dialog shows it.
+	if (kind === "file" && planned.kind === "broken") return { kind: "broken", reason: `${label} is there, but the app did not write it.` };
+	return planned;
+}
+
+/**
+ * Why the app does not write the file: the reason found reading it, else
+ * its comments or a value it could not write back, else null. `label` is
+ * the file as shown.
+ */
+export function planByHand(byHand: string | null, plan: { comments: boolean; unsafe: boolean }, label: string): string | null {
+	if (byHand !== null) return byHand;
+	if (plan.comments) return `${label} holds comments, which the app would drop if it wrote the file.`;
+	if (plan.unsafe) return `${label} holds a value the app could not write back exactly.`;
+	return null;
+}
+
+/** The state of entries that are on or changed, given the script they run. `label` is the script as shown. */
+export function withScript(state: HookState, script: ScriptState, label: string): HookState {
+	if (script === "missing") return { kind: "broken", reason: `The script its entries run, ${label}, is missing.` };
+	if (script === "unusable") return { kind: "broken", reason: `The script its entries run, ${label}, cannot be read or run.` };
+	if (script === "different") return { kind: "changed", reason: `The script its entries run, ${label}, is not as the app writes it.`, script: true };
+	return state;
+}
+
+/** Why the app does not replace the script it found (`label` as shown), or null when it is as written or missing. */
+export function scriptRefusal(script: ScriptState, label: string | null): string | null {
+	if (script !== "different" && script !== "unusable") return null;
+	return `${label} is there but ${script === "unusable" ? "cannot be read or run" : "not as the app writes it"}, so the app does not replace it. Nothing was written.`;
+}
+
+/** The answer when the file (`label` as shown) changed since it was shown. */
+const changedSince = (label: string): Reply => ["changed-since", `${label} changed since it was shown. Nothing was written; look at it again.`];
+
+/** The message once the hook is off: the app's plugin deleted, the file left empty deleted, or the entries taken out. */
+export function removedMessage(name: string, label: string, own: boolean, deleted: boolean): string {
+	if (own) return `The ${name} status hook is off: the app's plugin, ${label}, was deleted.`;
+	return deleted ? `The ${name} status hook is off, and ${label}, left empty, was deleted.` : `The ${name} status hook is off. The app's entries were taken out of ${label}.`;
+}
+
 export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConfigHome, platform = process.platform }: StatusHookFilesDependencies): StatusHookFiles {
 	// The script is `sh`, and the agents' files on Windows, OpenCode's plugins folder too, are not confirmed: nothing there is offered or written.
 	const supported = platform !== "win32";
@@ -104,17 +164,29 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		const base = { path, exists: false, text: null, token: "missing", byHand: linked, unreadable: null, mode: 0o644 };
 		const info = await lstat(path).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? null : error);
 		if (info instanceof Error) return { ...base, exists: true, token: "unreadable", unreadable: `It cannot be read: ${messageOf(info)}.` };
-		if (info === null) {
-			// A new file goes in the agent's folder, made if need be, under a home folder that can be written.
-			let folder = dirname(path);
-			while (!(await stat(folder).then(() => true, () => false)) && dirname(folder) !== folder) folder = dirname(folder);
-			return { ...base, byHand: linked ?? (await writable(folder) ? null : `${shown(folder)} cannot be written, so the app does not make the file.`) };
-		}
-		let byHand: string | null = linked;
-		if (info.isSymbolicLink()) {
-			const target = await readlink(path).catch(() => "another file");
-			byHand = `${shown(path)} is a link to ${target}, so the app does not write it: it may be in a repository.`;
-		}
+		if (info === null) return readMissingFile(base);
+		const byHand = info.isSymbolicLink() ? await linkedFile(path) : linked;
+		return readPresentFile(base, byHand);
+	}
+
+	/** A file not there yet, read: why the app would not make it, or null. */
+	async function readMissingFile(base: FileRead): Promise<FileRead> {
+		// A new file goes in the agent's folder, made if need be, under a home folder that can be written.
+		let folder = dirname(base.path);
+		while (!(await stat(folder).then(() => true, () => false)) && dirname(folder) !== folder) folder = dirname(folder);
+		return { ...base, byHand: base.byHand ?? (await writable(folder) ? null : `${shown(folder)} cannot be written, so the app does not make the file.`) };
+	}
+
+	/** Why the app does not write a file that is a link. */
+	async function linkedFile(path: string): Promise<string> {
+		const target = await readlink(path).catch(() => "another file");
+		return `${shown(path)} is a link to ${target}, so the app does not write it: it may be in a repository.`;
+	}
+
+	/** A file that is there, read, with why the app does not write it so far (`byHand`). */
+	async function readPresentFile(base: FileRead, known: string | null): Promise<FileRead> {
+		const { path } = base;
+		let byHand = known;
 		const real = await stat(path).catch(() => null);
 		if (real === null) return { ...base, exists: true, token: "unreadable", byHand, unreadable: "It is a link that leads nowhere." };
 		if (!real.isFile()) return { ...base, exists: true, token: "unreadable", byHand, unreadable: "It is not a file." };
@@ -132,7 +204,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 	}
 
 	/** The script as found: as the app writes it, missing, unreadable or not to be run, or something else. */
-	async function scriptState(): Promise<"same" | "missing" | "unusable" | "different"> {
+	async function scriptState(): Promise<ScriptState> {
 		try {
 			if ((await readFile(scriptPath, "utf8")) !== STATUS_HOOK_SCRIPT) return "different";
 			return (await stat(scriptPath)).mode & 0o100 ? "same" : "unusable";
@@ -141,7 +213,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		}
 	}
 
-	async function inspect(agent: AgentId): Promise<{ details: HookDetails; file: FileRead; installed: string | null; removed: string | null | undefined } | null> {
+	async function inspect(agent: AgentId): Promise<Inspected | null> {
 		const definition = hookedAgent(agent);
 		if (definition === null) return null;
 		const hook = definition.status.hook;
@@ -150,19 +222,10 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		const path = pathOf(hook);
 		const file = await readAgentFile(path);
 		const plan = planHook(file.text, hook, scriptPath, agent);
-		let state: HookState = file.unreadable !== null ? { kind: "broken", reason: file.unreadable } : plan.state;
-		// A file of that name not written by the app is named, as no dialog shows it.
-		if (kind === "file" && file.unreadable === null && state.kind === "broken") state = { kind: "broken", reason: `${shown(path)} is there, but the app did not write it.` };
-		let byHand = file.byHand;
-		if (byHand === null && plan.comments) byHand = `${shown(path)} holds comments, which the app would drop if it wrote the file.`;
-		if (byHand === null && plan.unsafe) byHand = `${shown(path)} holds a value the app could not write back exactly.`;
+		let state = fileState(file.unreadable, plan.state, kind, shown(path));
+		let byHand = planByHand(file.byHand, plan, shown(path));
 		if (kind === "entries" && byHand === null && hookCommand(scriptPath, agent, "x") === null) byHand = `The app's settings folder, ${shown(dirname(scriptPath))}, has a quote in its path, which the entries cannot hold.`;
-		if (kind === "entries" && (state.kind === "on" || state.kind === "changed")) {
-			const script = await scriptState();
-			if (script === "missing") state = { kind: "broken", reason: `The script its entries run, ${shown(scriptPath)}, is missing.` };
-			else if (script === "unusable") state = { kind: "broken", reason: `The script its entries run, ${shown(scriptPath)}, cannot be read or run.` };
-			else if (script === "different") state = { kind: "changed", reason: `The script its entries run, ${shown(scriptPath)}, is not as the app writes it.`, script: true };
-		}
+		if (kind === "entries" && (state.kind === "on" || state.kind === "changed")) state = withScript(state, await scriptState(), shown(scriptPath));
 		return {
 			details: {
 				agent, agentName: definition.name, file: shown(path), exists: file.exists, state, byHand, token: file.token,
@@ -208,52 +271,73 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		}
 	}
 
+	/** The answer to a change: its outcome and message, with the hooks listed again. */
+	const answer = async (outcome: StatusHookResult["outcome"], message: string): Promise<StatusHookResult> => ({ outcome, message, hooks: await list() });
+
 	async function change(request: StatusHookRequest, action: "install" | "remove"): Promise<StatusHookResult> {
-		const answer = async (outcome: StatusHookResult["outcome"], message: string): Promise<StatusHookResult> => ({ outcome, message, hooks: await list() });
 		const rows = await savedPrograms();
 		if (!supported) return answer("refused", "Status hooks are not built for Windows yet. Nothing was written.");
 		if (!rows.some(row => row.agent === request.agent)) return answer("refused", "No saved agent in Settings, Agents runs that agent. Nothing was written.");
 		const found = await inspect(request.agent);
 		if (found === null) return answer("refused", "That agent has no status hook. Nothing was written.");
-		const { details, file } = found;
-		const name = details.agentName;
-		const own = details.kind === "file";
-		if (details.token !== request.token) return answer("changed-since", `${details.file} changed since it was shown. Nothing was written; look at it again.`);
+		return answer(...(await changeFound(found, request, action)));
+	}
+
+	/** Turn the hook of an agent that has one on or off, as shown (`request.token`). */
+	async function changeFound(found: Inspected, request: StatusHookRequest, action: "install" | "remove"): Promise<Reply> {
+		const { details } = found;
+		if (details.token !== request.token) return changedSince(details.file);
 		// A file the app does not write: Turn on only puts the script in place, in the app's own folder, for the entries added by hand.
-		if (!own && details.byHand !== null && action === "install" && details.state.kind === "off" && hookCommand(scriptPath, request.agent, "x") !== null) {
-			const script = await scriptState();
-			if (script === "different" || script === "unusable") return answer("refused", `${details.scriptPath} is there but ${script === "unusable" ? "cannot be read or run" : "not as the app writes it"}, so the app does not replace it. Nothing was written.`);
-			try {
-				if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
-			} catch (error) {
-				return answer("failed", `Could not write ${details.scriptPath}: ${messageOf(error)}.`);
-			}
-			return answer("done", `The script is in place at ${details.scriptPath}. Add the entries to ${details.file} by hand.`);
-		}
-		if (details.byHand !== null) return answer("refused", `${details.byHand} Nothing was written.`);
+		if (details.kind !== "file" && details.byHand !== null && action === "install" && details.state.kind === "off" && hookCommand(scriptPath, request.agent, "x") !== null) return placeScript(details);
+		if (details.byHand !== null) return ["refused", `${details.byHand} Nothing was written.`];
 		try {
-			if (action === "install") {
-				if (details.state.kind !== "off" || found.installed === null) return answer("refused", `The ${name} status hook is not off. Nothing was written.`);
-				if (!own) {
-					const script = await scriptState();
-					if (script === "different" || script === "unusable") return answer("refused", `${details.scriptPath} is there but ${script === "unusable" ? "cannot be read or run" : "not as the app writes it"}, so the app does not replace it. Nothing was written.`);
-					if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
-				}
-				// Read again just before writing: what is written is what was shown.
-				if ((await readAgentFile(file.path)).token !== request.token) return answer("changed-since", `${details.file} changed since it was shown. Nothing was written; look at it again.`);
-				await replace(file.path, found.installed, file.exists ? file.mode : 0o644);
-				return answer("done", `The ${name} status hook is on, in ${details.file}.`);
-			}
-			if (details.present.length === 0 || found.removed === undefined) return answer("refused", own ? `${details.file} is not the app's plugin. Nothing was deleted.` : `The app's entries are not in ${details.file}. Nothing was written.`);
-			if ((await readAgentFile(file.path)).token !== request.token) return answer("changed-since", `${details.file} changed since it was shown. Nothing was written; look at it again.`);
-			// A file of the app's own goes whole; its folder stays, as another tool may use it.
-			if (found.removed === null) await unlink(file.path);
-			else await replace(file.path, found.removed, file.mode);
-			if (own) return answer("done", `The ${name} status hook is off: the app's plugin, ${details.file}, was deleted.`);
-			return answer("done", found.removed === null ? `The ${name} status hook is off, and ${details.file}, left empty, was deleted.` : `The ${name} status hook is off. The app's entries were taken out of ${details.file}.`);
+			return action === "install" ? await installHook(found, request) : await removeHook(found, request);
 		} catch (error) {
-			return answer("failed", `Could not write ${details.file}: ${messageOf(error)}.`);
+			return ["failed", `Could not write ${details.file}: ${messageOf(error)}.`];
 		}
+	}
+
+	/** Put only the script in place, for entries added by hand. */
+	async function placeScript(details: HookDetails): Promise<Reply> {
+		const script = await scriptState();
+		const refused = scriptRefusal(script, details.scriptPath);
+		if (refused !== null) return ["refused", refused];
+		try {
+			if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
+		} catch (error) {
+			return ["failed", `Could not write ${details.scriptPath}: ${messageOf(error)}.`];
+		}
+		return ["done", `The script is in place at ${details.scriptPath}. Add the entries to ${details.file} by hand.`];
+	}
+
+	/** Turn the hook on: the script in place for entries, then the file written, if it is still as shown. */
+	async function installHook(found: Inspected, request: StatusHookRequest): Promise<Reply> {
+		const { details, file } = found;
+		if (details.state.kind !== "off" || found.installed === null) return ["refused", `The ${details.agentName} status hook is not off. Nothing was written.`];
+		const installed = found.installed;
+		if (details.kind !== "file") {
+			const script = await scriptState();
+			const refused = scriptRefusal(script, details.scriptPath);
+			if (refused !== null) return ["refused", refused];
+			if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
+		}
+		// Read again just before writing: what is written is what was shown.
+		if ((await readAgentFile(file.path)).token !== request.token) return changedSince(details.file);
+		await replace(file.path, installed, file.exists ? file.mode : 0o644);
+		return ["done", `The ${details.agentName} status hook is on, in ${details.file}.`];
+	}
+
+	/** Turn the hook off: the app's entries taken out, or its file deleted, if it is still as shown. */
+	async function removeHook(found: Inspected, request: StatusHookRequest): Promise<Reply> {
+		const { details, file } = found;
+		const own = details.kind === "file";
+		if (details.present.length === 0 || found.removed === undefined) return ["refused", own ? `${details.file} is not the app's plugin. Nothing was deleted.` : `The app's entries are not in ${details.file}. Nothing was written.`];
+		const removed = found.removed;
+		if ((await readAgentFile(file.path)).token !== request.token) return changedSince(details.file);
+		// A file of the app's own goes whole; its folder stays, as another tool may use it.
+		if (removed === null) await unlink(file.path);
+		else await replace(file.path, removed, file.mode);
+		return ["done", removedMessage(details.agentName, details.file, own, removed === null)];
 	}
 
 	return {

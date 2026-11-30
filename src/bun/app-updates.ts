@@ -64,6 +64,9 @@ export interface AppUpdates {
 	install(request: AppUpdateInstallRequest): Promise<AppUpdateInstallResult>;
 }
 
+/** The state with an update downloaded and waiting. */
+type ReadyState = Extract<AppUpdateState, { kind: "ready" }>;
+
 export function createAppUpdates(dependencies: AppUpdatesDependencies): AppUpdates {
 	const now = dependencies.now ?? Date.now;
 	let state: AppUpdateState = { kind: "idle" };
@@ -90,20 +93,35 @@ export function createAppUpdates(dependencies: AppUpdatesDependencies): AppUpdat
 		const ready = state.kind === "ready" ? state : null;
 		if (ready === null) set({ kind: "checking" });
 		try {
-			const answer = await dependencies.updater.check();
-			if (answer.error !== "") return ready ?? set({ kind: "failed", stage: "check", message: updateFailureReason(answer.error) });
-			if (!answer.updateAvailable) return set({ kind: "up-to-date", checkedAt: now() });
-			if (answer.updateReady) return ready?.version === answer.version ? ready : set({ kind: "ready", version: answer.version });
-			set({ kind: "downloading", version: answer.version });
-			await dependencies.updater.download();
-			const downloaded = dependencies.updater.latest();
-			if (downloaded.updateReady) return set({ kind: "ready", version: downloaded.version || answer.version });
-			return set({ kind: "failed", stage: "download", message: updateFailureReason(downloaded.error) });
+			return await checkAndDownload(ready);
 		} catch (error) {
-			if (state.kind === "ready") return state;
-			const stage = state.kind === "downloading" ? "download" : "check";
-			return set({ kind: "failed", stage, message: updateFailureReason(messageOf(error)) });
+			return lookFailed(error);
 		}
+	}
+
+	/** Ask the updater, and download a newer release it finds. `ready` is the update already downloaded, kept unless another is found. */
+	async function checkAndDownload(ready: ReadyState | null): Promise<AppUpdateState> {
+		const answer = await dependencies.updater.check();
+		if (answer.error !== "") return ready ?? set({ kind: "failed", stage: "check", message: updateFailureReason(answer.error) });
+		if (!answer.updateAvailable) return set({ kind: "up-to-date", checkedAt: now() });
+		if (answer.updateReady) return ready?.version === answer.version ? ready : set({ kind: "ready", version: answer.version });
+		return download(answer.version);
+	}
+
+	/** Download the release the look found. */
+	async function download(version: string): Promise<AppUpdateState> {
+		set({ kind: "downloading", version });
+		await dependencies.updater.download();
+		const downloaded = dependencies.updater.latest();
+		if (downloaded.updateReady) return set({ kind: "ready", version: downloaded.version || version });
+		return set({ kind: "failed", stage: "download", message: updateFailureReason(downloaded.error) });
+	}
+
+	/** A look that threw: a downloaded update stays; otherwise the stage it was at failed. */
+	function lookFailed(error: unknown): AppUpdateState {
+		if (state.kind === "ready") return state;
+		const stage = state.kind === "downloading" ? "download" : "check";
+		return set({ kind: "failed", stage, message: updateFailureReason(messageOf(error)) });
 	}
 
 	return {

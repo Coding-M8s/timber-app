@@ -47,11 +47,43 @@ export interface StatusFolderDependencies {
 	pollMilliseconds?: number;
 }
 
+/** How far a session's file was read, and what is left of a line not ended yet. */
+interface ReadState {
+	offset: number;
+	partial: string;
+	done: boolean;
+}
+
+/** Read `length` more bytes of a file from where it was last read, moving `known.offset` past them. */
+async function readMore(file: string, known: ReadState, length: number): Promise<string> {
+	const handle = await open(file, "r");
+	try {
+		const buffer = new Uint8Array(length);
+		const { bytesRead } = await handle.read(buffer, 0, length, known.offset);
+		known.offset += bytesRead;
+		return new TextDecoder().decode(buffer.subarray(0, bytesRead));
+	} finally {
+		await handle.close();
+	}
+}
+
+/**
+ * The whole lines in what was left of a line (`partial`) and the text read
+ * after it, and what is left of the last line, not ended yet. A line left
+ * over the limit becomes a NUL, so the rest of it is dropped with it.
+ */
+export function takeLines(partial: string, text: string): { lines: string[]; partial: string } {
+	const lines = (partial + text).split("\n");
+	let left = lines.pop() ?? "";
+	if (left.length > STATUS_LINE_LIMIT) left = "\u0000";
+	return { lines, partial: left };
+}
+
 export async function openStatusFolder({ parent, onLine, onProblem = () => {}, pollMilliseconds = STATUS_POLL_MILLISECONDS }: StatusFolderDependencies): Promise<StatusFolder> {
 	const path = await mkdtemp(join(parent, "timber-app-status-"));
 	await chmod(path, 0o700);
 	/** Each known session's file: how far it was read, and what is left of a line not ended yet. */
-	const files = new Map<string, { offset: number; partial: string; done: boolean }>();
+	const files = new Map<string, ReadState>();
 	let watcher: FSWatcher | null = null;
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let closed = false;
@@ -72,20 +104,14 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 			return;
 		}
 		if (info.size === known.offset) return;
-		const length = Math.min(info.size, STATUS_FILE_LIMIT) - known.offset;
-		const handle = await open(file, "r");
-		let text: string;
-		try {
-			const buffer = new Uint8Array(length);
-			const { bytesRead } = await handle.read(buffer, 0, length, known.offset);
-			known.offset += bytesRead;
-			text = new TextDecoder().decode(buffer.subarray(0, bytesRead));
-		} finally {
-			await handle.close();
-		}
-		const lines = (known.partial + text).split("\n");
-		known.partial = lines.pop() ?? "";
-		if (known.partial.length > STATUS_LINE_LIMIT) known.partial = "\u0000";
+		const text = await readMore(file, known, Math.min(info.size, STATUS_FILE_LIMIT) - known.offset);
+		const { lines, partial } = takeLines(known.partial, text);
+		known.partial = partial;
+		report(session, known, lines);
+	}
+
+	/** Pass on each line that is a report, while the folder is open and the session's file is still the one read. */
+	function report(session: string, known: ReadState, lines: string[]): void {
 		for (const line of lines) {
 			if (closed || files.get(session) !== known) return;
 			const parsed = line.includes("\u0000") ? null : parseStatusLine(line);

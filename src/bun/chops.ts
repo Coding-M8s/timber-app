@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { constants, statSync } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { type FileHandle, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { messageOf } from "../shared/error-message";
 import {
 	CHOPS_FILE, CHOPS_FILE_BYTES, type ChopApprovals, type ChopList, type ChopsFileState, type ChopsRequest, type Chop, type ListedChop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	chopDigestInput, findListedChop, noPromptAgent, textToRun, isChopApproved, listedChops, mergeChops, parseChopsFile,
+	chopDigestInput, chopToRun, noPromptAgent, isChopApproved, listedChops, mergeChops, parseChopsFile,
 } from "../shared/chops";
 import { type AgentSetting, findAgent } from "../shared/agent";
 import { type AgentLookup, defaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
@@ -75,6 +75,58 @@ const isAbsent = (error: unknown) => codeOf(error) === "ENOENT" || codeOf(error)
 
 export type ChopsFileRead = { file: ChopsFileState; chops: Chop[] };
 
+/** The answer for a repository file that is not there. */
+const missing = (): ChopsFileRead => ({ file: { state: "missing" }, chops: [] });
+
+/** The answer for a repository file that is there but not read, and why, which never quotes it. */
+const damaged = (message: string): ChopsFileRead => ({ file: { state: "damaged", message }, chops: [] });
+
+/**
+ * The answer when the `.timber` folder or the file in it is not what may be
+ * opened (see `readChopsFile`), or null when both are: a folder and a
+ * regular file, neither a symbolic link.
+ */
+async function chopsFilePlaceProblem(folder: string, path: string): Promise<ChopsFileRead | null> {
+	try {
+		const info = await lstat(folder);
+		if (info.isSymbolicLink()) return damaged("The .timber folder is a symbolic link, so the app does not follow it.");
+		if (!info.isDirectory()) return missing();
+		const fileInfo = await lstat(path);
+		if (fileInfo.isSymbolicLink()) return damaged("It is a symbolic link, so the app does not follow it.");
+		if (!fileInfo.isFile()) return damaged("It is not a regular file.");
+	} catch (error) {
+		if (isAbsent(error)) return missing();
+		return damaged(`Could not read it: ${messageOf(error)}`);
+	}
+	return null;
+}
+
+/**
+ * The text of the opened repository file, or the answer when it is not a
+ * regular file, larger than `CHOPS_FILE_BYTES`, or not UTF-8. A failure to
+ * read it is thrown.
+ */
+async function chopsFileText(handle: FileHandle): Promise<{ ok: true; text: string } | { ok: false; answer: ChopsFileRead }> {
+	const refuse = (message: string) => ({ ok: false as const, answer: damaged(message) });
+	const info = await handle.stat();
+	if (!info.isFile()) return refuse("It is not a regular file.");
+	if (info.size > CHOPS_FILE_BYTES) return refuse(`It is larger than ${CHOPS_FILE_BYTES / 1024} KB.`);
+	const buffer = Buffer.alloc(CHOPS_FILE_BYTES + 1);
+	let size = 0;
+	// Read up to one byte past the limit, in case the file grew after the size was checked.
+	while (size < buffer.length) {
+		const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size);
+		if (bytesRead === 0) break;
+		size += bytesRead;
+	}
+	if (size > CHOPS_FILE_BYTES) return refuse(`It is larger than ${CHOPS_FILE_BYTES / 1024} KB.`);
+	try {
+		return { ok: true, text: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)) };
+	} catch {
+		return refuse("It is not UTF-8 text.");
+	}
+}
+
 /**
  * Read the repository file of a main checkout, safely, since its content comes
  * from the repository:
@@ -91,48 +143,24 @@ export type ChopsFileRead = { file: ChopsFileState; chops: Chop[] };
  * Nothing is written, and a missing folder is not created.
  */
 export async function readChopsFile(checkout: string): Promise<ChopsFileRead> {
-	const damaged = (message: string): ChopsFileRead => ({ file: { state: "damaged", message }, chops: [] });
 	const folder = join(checkout, ".timber");
 	const path = join(checkout, ...CHOPS_FILE.split("/"));
-	try {
-		const info = await lstat(folder);
-		if (info.isSymbolicLink()) return damaged("The .timber folder is a symbolic link, so the app does not follow it.");
-		if (!info.isDirectory()) return { file: { state: "missing" }, chops: [] };
-		const fileInfo = await lstat(path);
-		if (fileInfo.isSymbolicLink()) return damaged("It is a symbolic link, so the app does not follow it.");
-		if (!fileInfo.isFile()) return damaged("It is not a regular file.");
-	} catch (error) {
-		if (isAbsent(error)) return { file: { state: "missing" }, chops: [] };
-		return damaged(`Could not read it: ${messageOf(error)}`);
-	}
+	const placed = await chopsFilePlaceProblem(folder, path);
+	if (placed !== null) return placed;
 
 	let text: string;
 	try {
 		// O_NOFOLLOW and O_NONBLOCK are not there on Windows, where 0 leaves them out.
 		const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 		try {
-			const info = await handle.stat();
-			if (!info.isFile()) return damaged("It is not a regular file.");
-			if (info.size > CHOPS_FILE_BYTES) return damaged(`It is larger than ${CHOPS_FILE_BYTES / 1024} KB.`);
-			const buffer = Buffer.alloc(CHOPS_FILE_BYTES + 1);
-			let size = 0;
-			// Read up to one byte past the limit, in case the file grew after the size was checked.
-			while (size < buffer.length) {
-				const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size);
-				if (bytesRead === 0) break;
-				size += bytesRead;
-			}
-			if (size > CHOPS_FILE_BYTES) return damaged(`It is larger than ${CHOPS_FILE_BYTES / 1024} KB.`);
-			try {
-				text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size));
-			} catch {
-				return damaged("It is not UTF-8 text.");
-			}
+			const read = await chopsFileText(handle);
+			if (!read.ok) return read.answer;
+			text = read.text;
 		} finally {
 			await handle.close();
 		}
 	} catch (error) {
-		if (isAbsent(error)) return { file: { state: "missing" }, chops: [] };
+		if (isAbsent(error)) return missing();
 		if (codeOf(error) === "ELOOP") return damaged("It is a symbolic link, so the app does not follow it.");
 		return damaged(`Could not read it: ${messageOf(error)}`);
 	}
@@ -199,6 +227,43 @@ export function createChops({
 		return target === null ? { outcome: "gone", message: "The session has ended." } : { outcome: "sent", session: target };
 	}
 
+	/** The agent a prompt chop starts in a new session, none for anything else, or the answer when there is none to start. */
+	async function agentToStart(request: RunChopRequest, chop: ListedChop, checkout: string): Promise<{ ok: true; agent: AgentSetting | null } | { ok: false; answer: RunChopResult }> {
+		if (chop.kind !== "prompt" || request.session !== undefined) return { ok: true, agent: null };
+		const choice = await readAgentChoice(agents, repositoryAgent, locate, checkout);
+		if (!choice.ok) return { ok: false, answer: { outcome: "failed", message: choice.message } };
+		const { saved, locations, pick } = choice;
+		// A chop that names an agent gets that one, found or not, or none, never another. One that names none gets the default agent: the repository's, or the first saved one found.
+		const agent = chop.agent === null ? defaultAgent(saved, locations, pick) : findAgent(saved, chop.agent);
+		if (agent === null) return { ok: false, answer: { outcome: "not-configured", message: noPromptAgent(chop, whyNoDefaultAgent(saved, locations, pick)) } };
+		return { ok: true, agent };
+	}
+
+	/**
+	 * The answer asking for approval when the chop is not approved and the
+	 * person did not agree to this run, or null when it may run. An approval
+	 * the person gave is kept.
+	 */
+	async function approval(request: RunChopRequest, chop: ListedChop, checkout: string, path: string): Promise<RunChopResult | null> {
+		const digest = chopDigest(chop);
+		let saved: ChopApprovals;
+		try {
+			saved = await approvals();
+		} catch (error) {
+			warn(`Could not read the chop approvals: ${messageOf(error)}`);
+			saved = {};
+		}
+		if (isChopApproved(saved, checkout, chop, digest)) return null;
+		if (request.approve !== chop.text) return { outcome: "needs-approval", chop, path };
+		try {
+			await approve(checkout, digest);
+		} catch (error) {
+			// The person agreed to this run: it goes ahead, and the next one asks again.
+			warn(`Could not save the approval of a chop: ${messageOf(error)}`);
+		}
+		return null;
+	}
+
 	return {
 		list: async request => (await read(request)).list,
 		async run(request) {
@@ -207,43 +272,15 @@ export function createChops({
 			// Read once: the text approved is the text that runs.
 			const { list: listed, checkout, play } = await read({ repository: request.repository });
 			if (listed.outcome !== "listed") return { outcome: listed.outcome === "not-listed" ? "not-listed" : "failed", message: listed.message };
-			const chop = findListedChop(listedChops(listed), request.chop);
-			if (chop === null) return { outcome: "no-chop", message: `No chop called "${request.chop}" is in ${request.repository} now. Nothing was started.` };
-			if (request.session !== undefined && (chop.kind !== "prompt" || typeof request.session !== "string")) {
-				const message = chop.kind === "prompt" ? "The request names no session. Nothing was sent." : `${chop.name} is a command, which runs in a new session only. Nothing was started.`;
-				return { outcome: "no-chop", message };
-			}
-			// Text the person edited for this run replaces what is typed or sent, and nothing else: the approval below is of the chop's own text.
-			const edited = textToRun(request, chop);
-			if (!edited.ok) return { outcome: "no-chop", message: edited.message };
+			const picked = chopToRun(listedChops(listed), request);
+			if (!picked.ok) return { outcome: "no-chop", message: picked.message };
+			const { chop, text } = picked;
 			// The agent a new session starts is found before asking for approval, so a prompt that cannot go asks nothing.
-			let agent: AgentSetting | null = null;
-			if (chop.kind === "prompt" && request.session === undefined) {
-				const choice = await readAgentChoice(agents, repositoryAgent, locate, checkout);
-				if (!choice.ok) return { outcome: "failed", message: choice.message };
-				const { saved, locations, pick } = choice;
-				// A chop that names an agent gets that one, found or not, or none, never another. One that names none gets the default agent: the repository's, or the first saved one found.
-				agent = chop.agent === null ? defaultAgent(saved, locations, pick) : findAgent(saved, chop.agent);
-				if (agent === null) return { outcome: "not-configured", message: noPromptAgent(chop, whyNoDefaultAgent(saved, locations, pick)) };
-			}
-			const digest = chopDigest(chop);
-			let saved: ChopApprovals;
-			try {
-				saved = await approvals();
-			} catch (error) {
-				warn(`Could not read the chop approvals: ${messageOf(error)}`);
-				saved = {};
-			}
-			if (!isChopApproved(saved, checkout, chop, digest)) {
-				if (request.approve !== chop.text) return { outcome: "needs-approval", chop, path: listed.path };
-				try {
-					await approve(checkout, digest);
-				} catch (error) {
-					// The person agreed to this run: it goes ahead, and the next one asks again.
-					warn(`Could not save the approval of a chop: ${messageOf(error)}`);
-				}
-			}
-			const result = await start(request, chop, agent, edited.text);
+			const agent = await agentToStart(request, chop, checkout);
+			if (!agent.ok) return agent.answer;
+			const unapproved = await approval(request, chop, checkout, listed.path);
+			if (unapproved !== null) return unapproved;
+			const result = await start(request, chop, agent.agent, text);
 			// The chop started: its sound plays, as read with the chop, through the player's own rules (one at a time, at most 4 seconds).
 			const sound = chopSoundToPlay(chop, play);
 			if ((result.outcome === "opened" || result.outcome === "sent") && sound !== null) playSound?.(sound);

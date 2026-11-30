@@ -33,6 +33,38 @@ const drawn = (place: string, id: string) => `(() => {
 
 interface Drawn { width: number; height: number; fills: string[]; text: string; gradientFound: boolean }
 
+type Agent = (typeof AGENTS)[number];
+
+/**
+ * Check the agent's mark as drawn in one place: there, with a size, and
+ * filled as the agent's mark says. Answers the fills of a one-color mark, to
+ * be compared between themes, and none for any other.
+ */
+function expectMark(agent: Agent, place: string, mark: Drawn | null): string[] {
+	expect(mark, `${agent.name} on its ${place}`).not.toBeNull();
+	expect(mark!.width).toBeGreaterThan(0);
+	expect(mark!.height).toBeGreaterThan(0);
+	if (typeof agent.mark.fill !== "string") {
+		expect(mark!.gradientFound, `${agent.name}'s gradient on its ${place}`).toBe(true);
+		return [];
+	}
+	if (agent.mark.fill === "currentColor") {
+		// The theme's text color, as a worktree's name is drawn.
+		for (const fill of mark!.fills) expect(fill).toBe(mark!.text);
+		return mark!.fills;
+	}
+	for (const fill of mark!.fills) expect(fill).not.toBe("none");
+	return [];
+}
+
+/** Close the agent's session, which must carry its program, and wait for its mark to leave the row. */
+async function closeSession(page: BrowserPage, agent: Agent): Promise<void> {
+	const id = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.program === "${agent.id}")?.id ?? ""`);
+	expect(id, `${agent.name}'s session carries its program`).not.toBe("");
+	await page.evaluate(`${STORE}.closeTerminal(${JSON.stringify(id)})`);
+	await page.until(`!${ITEM}?.querySelector(".agent-icon-${agent.id}")`, `${agent.name}'s session closed`);
+}
+
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("each agent's mark in a real browser", () => {
 	let page: BrowserPage;
@@ -62,23 +94,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("each agen
 				const chip = await page.evaluate<Drawn | null>(drawn(`document.querySelector(".session-kind.branded:has(.agent-icon-${agent.id})")`, agent.id));
 				const row = await page.evaluate<Drawn | null>(drawn(ITEM, agent.id));
 				for (const [place, mark] of [["chip", chip], ["row", row]] as const) {
-					expect(mark, `${agent.name} on its ${place}`).not.toBeNull();
-					expect(mark!.width).toBeGreaterThan(0);
-					expect(mark!.height).toBeGreaterThan(0);
-					if (typeof agent.mark.fill !== "string") {
-						expect(mark!.gradientFound, `${agent.name}'s gradient on its ${place}`).toBe(true);
-					} else if (agent.mark.fill === "currentColor") {
-						// The theme's text color, as a worktree's name is drawn.
-						for (const fill of mark!.fills) expect(fill).toBe(mark!.text);
-						for (const fill of mark!.fills) oneColor.set(theme, (oneColor.get(theme) ?? new Set()).add(fill));
-					} else {
-						for (const fill of mark!.fills) expect(fill).not.toBe("none");
-					}
+					const fills = expectMark(agent, place, mark);
+					for (const fill of fills) oneColor.set(theme, (oneColor.get(theme) ?? new Set()).add(fill));
 				}
-				const id = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.program === "${agent.id}")?.id ?? ""`);
-				expect(id, `${agent.name}'s session carries its program`).not.toBe("");
-				await page.evaluate(`${STORE}.closeTerminal(${JSON.stringify(id)})`);
-				await page.until(`!${ITEM}?.querySelector(".agent-icon-${agent.id}")`, `${agent.name}'s session closed`);
+				await closeSession(page, agent);
 			}
 		}, 60_000);
 	}

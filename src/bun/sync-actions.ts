@@ -68,25 +68,33 @@ function isActionTarget(target: unknown): target is ActionTarget {
 }
 
 /**
+ * Why a branch that had no upstream when the command was shown cannot be
+ * pushed to a new one now, or null when it can: it must still be
+ * unpublished, with commits no remote has.
+ */
+export function noUpstreamMismatch(listed: Worktree & { branch: string }): string | null {
+	const { sync } = listed;
+	if (sync === null) return `Git could not say how the branch ${listed.branch} stands against a remote now.`;
+	if (sync.kind === "unpublished") {
+		if (isPublishable(sync)) return null;
+		return sync.unpushed === undefined
+			? `Git could not count the commits of ${listed.branch} that no remote has.`
+			: `The branch ${listed.branch} has no commits that a remote does not have.`;
+	}
+	const current = syncTargetOf(sync);
+	const now = current === null ? `now has the upstream ${sync.upstream}` : `now has the upstream ${current.upstreamRef}`;
+	return `The branch ${listed.branch} ${now}, and had none when the command was shown. Look at the command again.`;
+}
+
+/**
  * Why the branch as listed now does not match the target the shown commands
  * named, or null when it does. A Push with no upstream yet needs a branch that
  * is still unpublished: one that gained an upstream since would be pushed
  * there, which the person did not see.
  */
-function targetMismatch(listed: Worktree & { branch: string }, target: ActionTarget): string | null {
+export function targetMismatch(listed: Worktree & { branch: string }, target: ActionTarget): string | null {
+	if (isNoUpstream(target)) return noUpstreamMismatch(listed);
 	const current = syncTargetOf(listed.sync);
-	if (isNoUpstream(target)) {
-		const { sync } = listed;
-		if (sync === null) return `Git could not say how the branch ${listed.branch} stands against a remote now.`;
-		if (sync.kind === "unpublished") {
-			if (isPublishable(sync)) return null;
-			return sync.unpushed === undefined
-				? `Git could not count the commits of ${listed.branch} that no remote has.`
-				: `The branch ${listed.branch} has no commits that a remote does not have.`;
-		}
-		const now = current === null ? `now has the upstream ${sync.upstream}` : `now has the upstream ${current.upstreamRef}`;
-		return `The branch ${listed.branch} ${now}, and had none when the command was shown. Look at the command again.`;
-	}
 	if (current === null) return `The branch ${listed.branch} has no upstream on a remote.`;
 	if (current.remote !== target.remote || current.upstreamRef !== target.upstreamRef) {
 		return `The upstream of ${listed.branch} is now ${current.upstreamRef}, not the ${target.upstreamRef} that was shown. Look at the commands again.`;

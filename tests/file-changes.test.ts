@@ -35,6 +35,16 @@ function plainGit(cwd: string, ...args: string[]): { stdout: string; exitCode: n
 	return { stdout: result.stdout.toString(), exitCode: result.exitCode };
 }
 
+/** The area and path entries one porcelain status record stands for, by its two status letters. */
+function porcelainEntries(x: string, y: string, path: string): string[] {
+	if (x === "?") return [`untracked ${path}`];
+	if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) return [`conflicted ${path}`];
+	const entries: string[] = [];
+	if (x !== " ") entries.push(`staged ${path}`);
+	if (y !== " ") entries.push(`unstaged ${path}`);
+	return entries;
+}
+
 const lines = (count: number, word: string) => Array.from({ length: count }, (_, index) => `${word} ${index + 1}`).join("\n") + "\n";
 
 // The stand-in Git of the timeout test is a shell script, and the tree has a link and a `*` in a file name.
@@ -44,6 +54,17 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 		primary = join(root, "sample");
 		linked = join(root, "sample-worktrees", "feat x");
 		conflicted = join(root, "sample-worktrees", "conflict");
+		makeSample();
+		changeEverything();
+		conflictAndStale();
+	});
+
+	afterAll(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	/** The sample repository with its files committed, and its two linked worktrees. */
+	function makeSample(): void {
 		git(root, "init", "--initial-branch=main", primary);
 		const commit = (folder: string, files: Record<string, string>) => {
 			for (const [name, text] of Object.entries(files)) {
@@ -71,8 +92,10 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 		git(primary, "commit", "-m", "Link");
 		git(primary, "worktree", "add", "-b", "feat/x", linked);
 		git(primary, "worktree", "add", "-b", "conflict", conflicted);
+	}
 
-		// Every kind of change, in the linked worktree, whose path has a space.
+	/** Every kind of change, in the linked worktree, whose path has a space. */
+	function changeEverything(): void {
 		writeFileSync(join(linked, "keep.txt"), "one\nTWO\nthree\n");
 		writeFileSync(join(linked, "staged.txt"), "base\nstaged\n");
 		git(linked, "add", "staged.txt");
@@ -92,8 +115,10 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 		writeFileSync(join(linked, "new.bin"), "\u0000\u0001\u0002");
 		writeFileSync(join(linked, "long.txt"), lines(MAX_DIFF_LINES + 10, "row"));
 		writeFileSync(join(linked, "huge.txt"), "x".repeat(MAX_DIFF_BYTES * 2));
+	}
 
-		// A merge conflict in its own worktree.
+	/** A merge conflict in its own worktree, and index file times made stale. */
+	function conflictAndStale(): void {
 		writeFileSync(join(conflicted, "conflict.txt"), "theirs\n");
 		git(conflicted, "commit", "-am", "Theirs");
 		writeFileSync(join(primary, "conflict.txt"), "ours\n");
@@ -106,11 +131,7 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 		for (const name of ["clean.txt", "keep.txt", "conflict.txt"]) {
 			for (const folder of [linked, conflicted]) utimesSync(join(folder, name), later, later);
 		}
-	});
-
-	afterAll(() => {
-		rmSync(root, { recursive: true, force: true });
-	});
+	}
 
 	/** What `git status --porcelain=v1 -uall` says, as area and path, read without the app's parser. */
 	function statusEntries(folder: string): string[] {
@@ -122,14 +143,7 @@ describe.skipIf(windows)("reading changes from real repositories", () => {
 			const [x, y, path] = [record.charAt(0), record.charAt(1), record.slice(3)];
 			// A rename or copy carries its original path as the next record.
 			if (x === "R" || x === "C" || y === "R" || y === "C") index++;
-			if (x === "?") {
-				entries.push(`untracked ${path}`);
-			} else if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) {
-				entries.push(`conflicted ${path}`);
-			} else {
-				if (x !== " ") entries.push(`staged ${path}`);
-				if (y !== " ") entries.push(`unstaged ${path}`);
-			}
+			entries.push(...porcelainEntries(x, y, path));
 		}
 		return entries.sort();
 	}

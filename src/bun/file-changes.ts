@@ -2,7 +2,7 @@ import { lstat, readlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, OPERATION_MARKERS, commitBlocker, emptyMessage, operationOf } from "../shared/commit-staged";
 import {
-	type BaseComparison, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
+	type BaseComparison, type FileChange, type FileChangeTarget, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
 	parseStatus, baseName, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
 } from "../shared/file-changes";
@@ -70,6 +70,9 @@ export interface FileChanges {
 export type GenerationInput = { ok: true; data: string; leftOut: number | null } | { ok: false; message: string };
 
 export type WorktreeState = Record<WorktreePart, string | null>;
+
+/** The arguments of the diff to describe, and any text that goes before it, or why there is nothing to describe. */
+type DiffInput = { ok: true; args: string[]; log: string } | { ok: false; message: string };
 
 /** Two reads of a worktree that differ, in the order they are told. A part that could not be read in either counts as changed: nothing shows that it is not. */
 export function changedParts(before: WorktreeState, after: WorktreeState): WorktreePart[] {
@@ -146,6 +149,57 @@ async function withVersions(worktree: string, files: readonly FileChange[], comm
 		const parts = [file.area, file.kind, file.previousPath ?? "", file.version, file.area === "base" ? commit ?? "" : "", onDisk ? await stamp(worktree, file.path) : ""];
 		return { ...file, version: Bun.hash(parts.join("\0")).toString(36) };
 	});
+}
+
+/**
+ * Why the files a request names cannot be written, or null when there is at
+ * least one and each is complete, with paths inside the worktree.
+ */
+export function requestedFilesProblem(files: readonly FileChangeTarget[]): string | null {
+	if (files.length === 0) return "No file was named.";
+	for (const file of files) {
+		if (typeof file?.path !== "string" || (file.previousPath !== null && typeof file.previousPath !== "string")) return "A file in the request is not complete.";
+		for (const path of [file.path, file.previousPath]) {
+			const problem = path === null ? null : relativePathProblem(path);
+			if (problem !== null) return problem;
+		}
+	}
+	return null;
+}
+
+/**
+ * The listed change for each requested file, in the request's order, or the
+ * first problem `problemOf` finds with a file and its listed change, which
+ * is undefined when the file is not listed.
+ */
+export function listedChanges(
+	files: readonly FileChangeTarget[],
+	listed: readonly FileChange[],
+	problemOf: (file: FileChangeTarget, current: FileChange | undefined) => string | null,
+): { ok: true; files: FileChange[] } | { ok: false; message: string } {
+	const found: FileChange[] = [];
+	for (const file of files) {
+		const current = listed.find(candidate => sameFileChange(candidate, file));
+		const problem = problemOf(file, current);
+		if (problem !== null) return { ok: false, message: problem };
+		// problemOf always finds a problem with a file that is not listed; this only narrows the type.
+		if (!current) return { ok: false, message: `${file.path} is not listed in this worktree.` };
+		found.push(current);
+	}
+	return { ok: true, files: found };
+}
+
+/** Why a requested file cannot be staged or unstaged, given its listed change, or null when it can. */
+export function indexWriteProblem(action: IndexAction, file: FileChangeTarget, current: FileChange | undefined): string | null {
+	if (!current || !canWriteIndex(action, current.area)) return `${file.path} is no longer ${action === "stage" ? "a change that can be staged" : "staged"} in this worktree.`;
+	return null;
+}
+
+/** Why a requested file cannot be discarded, given its listed change, or null when it can. */
+export function discardProblem(file: FileChangeTarget, current: FileChange | undefined, hasCommit: boolean): string | null {
+	if (!current || !canDiscard(current.area, hasCommit)) return `${file.path} is no longer a change that can be discarded in this worktree.`;
+	if (current.area === "untracked" && current.path.endsWith("/")) return `${current.path} is a folder, which is never deleted from here.`;
+	return null;
 }
 
 /**
@@ -384,26 +438,16 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	async function planIndexWrite(action: IndexAction, request: IndexWriteRequest, worktree: string): Promise<GitWritePlan> {
 		const refuse = (message: string): GitWritePlan => ({ ok: false, message: `${message} ${NOT_WRITTEN[action]}` });
 		const files = Array.isArray(request.files) ? request.files : [];
-		if (files.length === 0) return refuse("No file was named.");
-		for (const file of files) {
-			if (typeof file?.path !== "string" || (file.previousPath !== null && typeof file.previousPath !== "string")) return refuse("A file in the request is not complete.");
-			for (const path of [file.path, file.previousPath]) {
-				const problem = path === null ? null : relativePathProblem(path);
-				if (problem !== null) return refuse(problem);
-			}
-		}
+		const problem = requestedFilesProblem(files);
+		if (problem !== null) return refuse(problem);
 		const read = await statusOnly(worktree);
 		if (!read.ok) return refuse(read.message);
 		if (read.truncated) return refuse("The status of this worktree is too long to read whole.");
-		const found: FileChange[] = [];
-		for (const file of files) {
-			const current = read.files.find(candidate => sameFileChange(candidate, file));
-			if (!current || !canWriteIndex(action, current.area)) return refuse(`${file.path} is no longer ${action === "stage" ? "a change that can be staged" : "staged"} in this worktree.`);
-			found.push(current);
-		}
+		const found = listedChanges(files, read.files, (file, current) => indexWriteProblem(action, file, current));
+		if (!found.ok) return refuse(found.message);
 		const head = await commitOf(worktree, "HEAD");
 		if (!head.ok) return refuse(`Git could not read this worktree's HEAD: ${head.message}`);
-		return { ok: true, command: indexCommand(action, found, head.commit !== null) };
+		return { ok: true, command: indexCommand(action, found.files, head.commit !== null) };
 	}
 
 	/**
@@ -415,27 +459,16 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	async function planDiscard(request: DiscardRequest, worktree: string): Promise<GitWritePlan> {
 		const refuse = (message: string): GitWritePlan => ({ ok: false, message: `${message} ${NOT_DISCARDED}` });
 		const files = Array.isArray(request.files) ? request.files : [];
-		if (files.length === 0) return refuse("No file was named.");
-		for (const file of files) {
-			if (typeof file?.path !== "string" || (file.previousPath !== null && typeof file.previousPath !== "string")) return refuse("A file in the request is not complete.");
-			for (const path of [file.path, file.previousPath]) {
-				const problem = path === null ? null : relativePathProblem(path);
-				if (problem !== null) return refuse(problem);
-			}
-		}
+		const problem = requestedFilesProblem(files);
+		if (problem !== null) return refuse(problem);
 		const read = await statusOnly(worktree);
 		if (!read.ok) return refuse(read.message);
 		if (read.truncated) return refuse("The status of this worktree is too long to read whole.");
 		const head = await commitOf(worktree, "HEAD");
 		if (!head.ok) return refuse(`Git could not read this worktree's HEAD: ${head.message}`);
-		const found: FileChange[] = [];
-		for (const file of files) {
-			const current = read.files.find(candidate => sameFileChange(candidate, file));
-			if (!current || !canDiscard(current.area, head.commit !== null)) return refuse(`${file.path} is no longer a change that can be discarded in this worktree.`);
-			if (current.area === "untracked" && current.path.endsWith("/")) return refuse(`${current.path} is a folder, which is never deleted from here.`);
-			found.push(current);
-		}
-		const planned = discardCommand(found, head.commit !== null);
+		const found = listedChanges(files, read.files, (file, current) => discardProblem(file, current, head.commit !== null));
+		if (!found.ok) return refuse(found.message);
+		const planned = discardCommand(found.files, head.commit !== null);
 		return planned.ok ? planned : refuse(planned.message);
 	}
 
@@ -477,32 +510,37 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return isCommitHash(commit) ? { ok: true, commit } : { ok: false, message: `This branch and ${base} share no history.` };
 	}
 
+	/** The diff to describe the staged changes from, or why they cannot be described. */
+	async function commitDiffInput(worktree: Worktree, operation: GitOperation | null, detached: boolean): Promise<DiffInput> {
+		const staged = await stagedNow(worktree.path);
+		if (!staged.ok) return { ok: false, message: `Git could not say what is staged: ${staged.message}` };
+		const blocker = commitGenerateBlocker({ operation, detached, staged: staged.staged ? 1 : 0 });
+		if (blocker !== null) return { ok: false, message: blocker };
+		return { ok: true, args: [...WHOLE_DIFF, "--cached", "--"], log: "" };
+	}
+
+	/** The commit messages and diff to describe a pull request from, or why it cannot be described. */
+	async function pullRequestDiffInput(worktree: Worktree, detached: boolean, base: string | null): Promise<DiffInput> {
+		if (detached) return { ok: false, message: "HEAD is detached, so there is no branch to open a pull request from." };
+		const from = await pullRequestBase(worktree, base);
+		if (!from.ok) return { ok: false, message: from.message };
+		const range = `${from.commit}..HEAD`;
+		const commits = await run(worktree.path, ["log", "--no-color", "--no-show-signature", "--no-notes", "--no-decorate", "--no-mailmap", "--format=%B", range, "--"], MAX_GENERATE_LOG_BYTES, [0]);
+		if (!commits.ok) return { ok: false, message: `Git could not read this branch's commits: ${commits.message}` };
+		const count = await run(worktree.path, ["rev-list", "--count", range, "--"], HASH_BYTES, [0]);
+		if (!count.ok) return { ok: false, message: `Git could not count this branch's commits: ${count.message}` };
+		if (count.text.trim() === "0") return { ok: false, message: NO_COMMITS_AHEAD };
+		return { ok: true, args: [...WHOLE_DIFF, from.commit, "HEAD", "--"], log: `Commit messages, newest first:\n${commits.text}\n\nDiff:\n` };
+	}
+
 	async function generationInput(kind: GenerateKind, worktree: Worktree, base: string | null): Promise<GenerationInput> {
 		const refuse = (message: string): GenerationInput => ({ ok: false, message });
 		const [operation, detached] = await Promise.all([operationNow(worktree.path), detachedNow(worktree.path)]);
 		if (!operation.ok) return refuse(`Git could not say whether a merge or rebase is in progress: ${operation.message}`);
 		if (!detached.ok) return refuse(`Git could not read this worktree's branch: ${detached.message}`);
-		let args: string[];
-		let log = "";
-		if (kind === "commit") {
-			const staged = await stagedNow(worktree.path);
-			if (!staged.ok) return refuse(`Git could not say what is staged: ${staged.message}`);
-			const blocker = commitGenerateBlocker({ operation: operation.operation, detached: detached.detached, staged: staged.staged ? 1 : 0 });
-			if (blocker !== null) return refuse(blocker);
-			args = [...WHOLE_DIFF, "--cached", "--"];
-		} else {
-			if (detached.detached) return refuse("HEAD is detached, so there is no branch to open a pull request from.");
-			const from = await pullRequestBase(worktree, base);
-			if (!from.ok) return refuse(from.message);
-			const range = `${from.commit}..HEAD`;
-			const commits = await run(worktree.path, ["log", "--no-color", "--no-show-signature", "--no-notes", "--no-decorate", "--no-mailmap", "--format=%B", range, "--"], MAX_GENERATE_LOG_BYTES, [0]);
-			if (!commits.ok) return refuse(`Git could not read this branch's commits: ${commits.message}`);
-			const count = await run(worktree.path, ["rev-list", "--count", range, "--"], HASH_BYTES, [0]);
-			if (!count.ok) return refuse(`Git could not count this branch's commits: ${count.message}`);
-			if (count.text.trim() === "0") return refuse(NO_COMMITS_AHEAD);
-			log = `Commit messages, newest first:\n${commits.text}\n\nDiff:\n`;
-			args = [...WHOLE_DIFF, from.commit, "HEAD", "--"];
-		}
+		const input = kind === "commit" ? await commitDiffInput(worktree, operation.operation, detached.detached) : await pullRequestDiffInput(worktree, detached.detached, base);
+		if (!input.ok) return refuse(input.message);
+		const { args, log } = input;
 		const diff = await run(worktree.path, args, MAX_GENERATE_READ_BYTES, [0]);
 		if (!diff.ok) return refuse(`Git could not read the diff: ${diff.message}`);
 		const cut = cutDiff(diff.text, diff.truncated);

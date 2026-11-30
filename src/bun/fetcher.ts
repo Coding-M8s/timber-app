@@ -231,6 +231,30 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		return answer.exitCode === 0 ? true : answer.exitCode === 1 ? false : null;
 	}
 
+	/** The environment Git fetches in: SSH that never asks, unless the person set their own SSH command. */
+	async function sshEnvironment(gitDir: string): Promise<Record<string, string>> {
+		// `git config` answers 1 when the key is not set.
+		const sshCommand = await runGit(["--git-dir", gitDir, "config", "--get", "core.sshCommand"], { network: false, signal: stopping.signal });
+		return batchSshCommand(environment, sshCommand.exitCode === 0 ? sshCommand.stdout : null);
+	}
+
+	/** Whether a fetch of every remote stops before the next one: the app stops, the repository left the list, or background fetching was turned off. */
+	function cutOff(entry: Entry, asked: boolean): boolean {
+		return stopped() || !current(entry) || (!asked && !entry.asked && !setting?.background);
+	}
+
+	/** Fetch one remote into its remote-tracking refs, and Git's answer, or null when it has none to fetch into. */
+	async function fetchRemote(gitDir: string, remote: string, env: Record<string, string>): Promise<GitRun | null> {
+		const configured = await read(["--git-dir", gitDir, "config", "--get-all", `remote.${remote}.fetch`]);
+		const refspecs = remoteTrackingRefspecs((configured ?? "").split("\n"));
+		if (refspecs.length === 0) return null;
+		return runGit([
+			"--git-dir", gitDir, "-c", "credential.interactive=false", "fetch",
+			"--prune", "--no-prune-tags", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-gc", "--refmap=",
+			"--", remote, ...refspecs,
+		], { network: true, signal: stopping.signal, env });
+	}
+
 	/**
 	 * One fetch of every tracked remote of a repository, and what came of it.
 	 * `asked` is true when the person asked for it: a background fetch stops
@@ -246,28 +270,20 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		const before = listed === null ? null : await remoteRefs(gitDir);
 		if (listed === null || before === null) return { failure: unreadable(), cutShort: false, ran: 0 };
 		const branches = parseTrackedBranches(listed);
-		// `git config` answers 1 when the key is not set.
-		const sshCommand = await runGit(["--git-dir", gitDir, "config", "--get", "core.sshCommand"], { network: false, signal: stopping.signal });
-		const env = batchSshCommand(environment, sshCommand.exitCode === 0 ? sshCommand.stdout : null);
+		const env = await sshEnvironment(gitDir);
 
 		let failure: FetchFailure | null = null;
 		let cutShort = false;
 		let ran = 0;
 		for (const remote of trackedRemotes(branches)) {
 			// The repository left the list, or background fetching was turned off, while an earlier remote was fetched.
-			if (stopped() || !current(entry) || (!asked && !entry.asked && !setting?.background)) {
+			if (cutOff(entry, asked)) {
 				cutShort = true;
 				break;
 			}
-			const configured = await read(["--git-dir", gitDir, "config", "--get-all", `remote.${remote}.fetch`]);
-			const refspecs = remoteTrackingRefspecs((configured ?? "").split("\n"));
-			if (refspecs.length === 0) continue;
+			const answer = await fetchRemote(gitDir, remote, env);
+			if (answer === null) continue;
 			ran++;
-			const answer = await runGit([
-				"--git-dir", gitDir, "-c", "credential.interactive=false", "fetch",
-				"--prune", "--no-prune-tags", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-gc", "--refmap=",
-				"--", remote, ...refspecs,
-			], { network: true, signal: stopping.signal, env });
 			if (answer.exitCode !== 0 && failure === null) failure = readFetchFailure(answer.stderr, now());
 		}
 		const after = await afterFetch(entry, branches, before);
@@ -317,8 +333,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			const gitDir = entry.target.commonDir;
 			const listed = await read(["--git-dir", gitDir, "for-each-ref", `--format=${BRANCH_UPSTREAM_FORMAT}`, "refs/heads"]);
 			const before = listed === null ? null : await remoteRefs(gitDir);
-			const sshCommand = await runGit(["--git-dir", gitDir, "config", "--get", "core.sshCommand"], { network: false, signal: stopping.signal });
-			const env = batchSshCommand(environment, sshCommand.exitCode === 0 ? sshCommand.stdout : null);
+			const env = await sshEnvironment(gitDir);
 			const answer = await runGit(args, { network: true, signal: stopping.signal, env, cwd });
 			if (listed !== null && before !== null) await afterFetch(entry, parseTrackedBranches(listed), before);
 			// A failure shows on the repository's header as any fetch's does, until a fetch works. One that worked
@@ -364,6 +379,50 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		});
 	}
 
+	/**
+	 * The answer for a fetch that does not run after all, or null when it runs:
+	 * while it waited its turn, the repository may have left the list, or
+	 * background fetching been turned off.
+	 */
+	function waitedOutResult(entry: Entry): FetchResult | null {
+		if (!current(entry)) return { outcome: "not-listed", message: `${entry.target.path} is no longer in this app's list. Nothing was fetched.` };
+		if (!entry.asked && !setting?.background) return { outcome: "not-listed", message: "Background fetching was turned off. Nothing was fetched." };
+		return null;
+	}
+
+	/**
+	 * After a fetch of every remote, its turn given back: record what came of
+	 * it, tell the window, plan the next background fetch, and answer.
+	 */
+	function finish(entry: Entry, failure: FetchFailure | null, cutShort: boolean, ran: number): FetchResult {
+		if (cutShort && failure === null) {
+			// Not every remote was fetched, so it does not count as a fetch that worked; the last one stands.
+			entry.running = null;
+			entry.asked = false;
+			tell(entry);
+			if (current(entry)) plan(entry, waitAfter(entry));
+			return { outcome: "not-listed", message: "Fetching stopped before every remote was fetched, because background fetching was turned off or the repository left the list." };
+		}
+		// No remote to fetch: nothing reached the network, so it is not a fetch that worked, and an old failure no longer applies.
+		const nothing = failure === null && ran === 0;
+		entry.failure = failure;
+		if (nothing) {
+			entry.failures = 0;
+		} else if (failure === null) {
+			entry.failures = 0;
+			entry.lastFetched = now();
+		} else {
+			entry.failures++;
+		}
+		entry.running = null;
+		entry.asked = false;
+		tell(entry);
+		if (current(entry)) plan(entry, waitAfter(entry));
+		const fetch = statusOf(entry);
+		if (nothing) return { outcome: "nothing-to-fetch", fetch };
+		return failure === null ? { outcome: "fetched", fetch } : { outcome: "failed", fetch };
+	}
+
 	/** Start a fetch, or join the one that runs. `asked` is true for Fetch now, false for a background fetch. */
 	function run(entry: Entry, asked: boolean): Promise<FetchResult> {
 		if (asked) entry.asked = true;
@@ -376,16 +435,13 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			// A fetch for a sync action goes first when it started first.
 			while (entry.single !== null) await entry.single.catch(() => {});
 			const release = await slot();
-			// While it waited its turn, the repository may have left the list, or background fetching been turned off.
-			const left = !current(entry);
-			if (left || (!entry.asked && !setting?.background)) {
+			const waitedOut = waitedOutResult(entry);
+			if (waitedOut !== null) {
 				release();
 				entry.running = null;
 				entry.asked = false;
 				tell(entry);
-				return left
-					? { outcome: "not-listed", message: `${entry.target.path} is no longer in this app's list. Nothing was fetched.` }
-					: { outcome: "not-listed", message: "Background fetching was turned off. Nothing was fetched." };
+				return waitedOut;
 			}
 			const asked = entry.asked;
 			entry.asked = false;
@@ -399,32 +455,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			} finally {
 				release();
 			}
-			if (cutShort && failure === null) {
-				// Not every remote was fetched, so it does not count as a fetch that worked; the last one stands.
-				entry.running = null;
-				entry.asked = false;
-				tell(entry);
-				if (current(entry)) plan(entry, waitAfter(entry));
-				return { outcome: "not-listed", message: "Fetching stopped before every remote was fetched, because background fetching was turned off or the repository left the list." };
-			}
-			// No remote to fetch: nothing reached the network, so it is not a fetch that worked, and an old failure no longer applies.
-			const nothing = failure === null && ran === 0;
-			entry.failure = failure;
-			if (nothing) {
-				entry.failures = 0;
-			} else if (failure === null) {
-				entry.failures = 0;
-				entry.lastFetched = now();
-			} else {
-				entry.failures++;
-			}
-			entry.running = null;
-			entry.asked = false;
-			tell(entry);
-			if (current(entry)) plan(entry, waitAfter(entry));
-			const fetch = statusOf(entry);
-			if (nothing) return { outcome: "nothing-to-fetch", fetch };
-			return failure === null ? { outcome: "fetched", fetch } : { outcome: "failed", fetch };
+			return finish(entry, failure, cutShort, ran);
 		})();
 		entry.running = running;
 		tell(entry);

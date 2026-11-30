@@ -1,10 +1,10 @@
 import { statSync } from "node:fs";
 import { describeCommandLine } from "../shared/command-line";
-import { editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../shared/editor";
+import { type EditorCommand, editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../shared/editor";
 import type { OpenInEditorRequest, OpenInEditorResult } from "../shared/model";
 import type { Preferences } from "../shared/preferences";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
-import { findExecutable, isWindowsBatch } from "./find-executable";
+import { type ExecutableWords, findExecutable, isWindowsBatch } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { signalName } from "./signal-name";
 import type { AgentLaunch } from "./terminals";
@@ -65,6 +65,31 @@ async function earlyExit(child: Bun.Subprocess, milliseconds: number): Promise<{
 	return ended ? { code: child.exitCode, signal: signalName(child.signalCode) } : null;
 }
 
+/** An editor command that was built: the executable and its arguments. */
+type BuiltCommand = Extract<EditorCommand, { ok: true }>;
+
+/**
+ * The path to open: the worktree, or the file the request names inside it,
+ * which must be there. Otherwise the answer that no editor was started.
+ */
+export function openTarget(request: OpenInEditorRequest): { ok: true; path: string } | { ok: false; result: OpenInEditorResult } {
+	const target = editorTarget(request.worktree, request.file);
+	if (!target.ok) return { ok: false, result: { outcome: "failed", command: null, message: `${target.message} No editor was started.` } };
+	if (request.file !== undefined && !isFile(target.path)) {
+		return { ok: false, result: { outcome: "failed", command: null, message: `There is no file at ${target.path}. No editor was started.` } };
+	}
+	return target;
+}
+
+/** What an editor that was started came to: opened, unless it stopped right away with an error. */
+export function earlyExitResult(exit: { code: number | null; signal: string | null } | null, command: string): OpenInEditorResult {
+	if (exit !== null && exit.code !== 0) {
+		const how = exit.code === null ? `was stopped by ${exit.signal ?? "a signal"}` : `exited with code ${exit.code}`;
+		return { outcome: "failed", command, message: `The editor ${how} right after it started. Try the command in a terminal to see why.` };
+	}
+	return { outcome: "opened", command };
+}
+
 /**
  * "Open in editor".
  *
@@ -101,26 +126,31 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, "No editor was started.");
 		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
 
-		const target = editorTarget(request.worktree, request.file);
-		if (!target.ok) return { outcome: "failed", command: null, message: `${target.message} No editor was started.` };
-		if (request.file !== undefined && !isFile(target.path)) {
-			return { outcome: "failed", command: null, message: `There is no file at ${target.path}. No editor was started.` };
-		}
+		const target = openTarget(request);
+		if (!target.ok) return target.result;
 
 		const built = editorCommand(editor, target.path);
 		if (!built.ok) return { outcome: "failed", command: null, message: `${built.message} Change it in Settings, Editor.` };
 		const asSet = describeCommandLine([built.executable, ...built.arguments]);
-		const { executable } = built;
 		const words = { what: "the editor", command: "The editor command", section: "Settings, Editor" };
-		if (editor.terminal) {
-			if (openSession === undefined) return { outcome: "failed", command: asSet, message: "Terminals cannot run here, so an editor that runs in a terminal is not started." };
-			const launch: AgentLaunch = {
-				name: editorSessionName(executable), executable, arguments: built.arguments, words, section: words.section, otherNames: otherExecutableNames(executable), kind: "editor",
-			};
-			const started = await openSession({ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 }, launch);
-			return editorStartedResult(started, asSet);
-		}
+		if (editor.terminal) return openInTerminal(request, built, words, asSet);
+		return openDetached(request, built, words, asSet);
+	}
 
+	/** Start an editor that runs in a terminal in a new session of the worktree. */
+	async function openInTerminal(request: OpenInEditorRequest, built: BuiltCommand, words: ExecutableWords, asSet: string): Promise<OpenInEditorResult> {
+		const { executable } = built;
+		if (openSession === undefined) return { outcome: "failed", command: asSet, message: "Terminals cannot run here, so an editor that runs in a terminal is not started." };
+		const launch: AgentLaunch = {
+			name: editorSessionName(executable), executable, arguments: built.arguments, words, section: words.section, otherNames: otherExecutableNames(executable), kind: "editor",
+		};
+		const started = await openSession({ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 }, launch);
+		return editorStartedResult(started, asSet);
+	}
+
+	/** Find the editor on the PATH and start it detached, watching briefly for one that stops right away. */
+	async function openDetached(request: OpenInEditorRequest, built: BuiltCommand, words: ExecutableWords, asSet: string): Promise<OpenInEditorResult> {
+		const { executable } = built;
 		const lookup = findExecutable(executable, environment.PATH ?? "", words, otherExecutableNames(executable));
 		if (!lookup.ok) {
 			return lookup.reason === "relative"
@@ -155,12 +185,7 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 		// The app does not wait for the editor, so the editor never keeps it running.
 		child.unref();
 
-		const exit = await earlyExit(child, watchMilliseconds);
-		if (exit !== null && exit.code !== 0) {
-			const how = exit.code === null ? `was stopped by ${exit.signal ?? "a signal"}` : `exited with code ${exit.code}`;
-			return { outcome: "failed", command, message: `The editor ${how} right after it started. Try the command in a terminal to see why.` };
-		}
-		return { outcome: "opened", command };
+		return earlyExitResult(await earlyExit(child, watchMilliseconds), command);
 	}
 
 	return { open };

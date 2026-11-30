@@ -203,7 +203,21 @@ export function findCodexConversation(options: ConversationSearch): string | nul
 	const started = now();
 	const late = () => now() - started >= budget;
 	if (late()) return null;
-	const first = localDay(since - DAY_MILLISECONDS);
+	const files = codexFiles(homeFolder, localDay(since - DAY_MILLISECONDS));
+	let best: { id: string; time: number; key: string } | null = null;
+	for (const file of files) {
+		if (late()) break;
+		const line = firstLine(file);
+		if (line === null) continue;
+		const found = interactiveConversation(line);
+		if (found === null || found.cwd !== cwd || found.startedAt < since || taken.has(found.id)) continue;
+		if (isNewest(found.startedAt, file, best)) best = { id: found.id, time: found.startedAt, key: file };
+	}
+	return best?.id ?? null;
+}
+
+/** Codex's session files in the day folders from `first` (`YYYY-MM-DD`) on. */
+function codexFiles(homeFolder: string, first: string): string[] {
 	const files: string[] = [];
 	for (const { day, path } of dayFolders(homeFolder)) {
 		if (day < first) continue;
@@ -211,16 +225,12 @@ export function findCodexConversation(options: ConversationSearch): string | nul
 	}
 	// Newest first by name, which starts with the time, so the budget is spent on the likeliest files.
 	files.sort((one, other) => (one < other ? 1 : one > other ? -1 : 0));
-	let best: { id: string; startedAt: number; file: string } | null = null;
-	for (const file of files) {
-		if (late()) break;
-		const line = firstLine(file);
-		if (line === null) continue;
-		const found = interactiveConversation(line);
-		if (found === null || found.cwd !== cwd || found.startedAt < since || taken.has(found.id)) continue;
-		if (best === null || found.startedAt > best.startedAt || (found.startedAt === best.startedAt && file > best.file)) best = { id: found.id, startedAt: found.startedAt, file };
-	}
-	return best?.id ?? null;
+	return files;
+}
+
+/** Whether a conversation started at `time` is newer than the best so far: later, or as late with a later `key`, so a tie is settled the same way each time. */
+export function isNewest(time: number, key: string, best: { time: number; key: string } | null): boolean {
+	return best === null || time > best.time || (time === best.time && key > best.key);
 }
 
 const META_LIMIT = 64 * 1024;
@@ -291,18 +301,29 @@ export function findCursorConversation(options: ConversationSearch): string | nu
 	const late = () => now() - started >= budget;
 	const real = realFolder(cwd);
 	const places = [...new Set([real, resolve(cwd)])];
-	let best: { id: string; createdAt: number } | null = null;
+	let best: { id: string; time: number; key: string } | null = null;
 	for (const place of places) {
-		const chats = join(folder, "chats", createHash("md5").update(place).digest("hex"));
-		for (const id of namesIn(chats)) {
-			if (late()) return null;
-			if (!isConversationId(id) || taken.has(id)) continue;
-			const chat = cursorChat(join(chats, id, "meta.json"));
-			if (chat === null || !places.includes(chat.cwd) || chat.createdAt < since) continue;
-			if (best === null || chat.createdAt > best.createdAt || (chat.createdAt === best.createdAt && id > best.id)) best = { id, createdAt: chat.createdAt };
-		}
+		const chats = cursorChatsIn(join(folder, "chats", createHash("md5").update(place).digest("hex")), places, since, taken, late);
+		if (chats === null) return null;
+		for (const chat of chats) if (isNewest(chat.createdAt, chat.id, best)) best = { id: chat.id, time: chat.createdAt, key: chat.id };
 	}
 	return best?.id ?? null;
+}
+
+/**
+ * The chats in one folder of chats that match: started in one of `places`
+ * at or after `since`, with an id not in `taken`. Null once `late`.
+ */
+function cursorChatsIn(chats: string, places: string[], since: number, taken: ReadonlySet<string>, late: () => boolean): { id: string; createdAt: number }[] | null {
+	const found: { id: string; createdAt: number }[] = [];
+	for (const id of namesIn(chats)) {
+		if (late()) return null;
+		if (!isConversationId(id) || taken.has(id)) continue;
+		const chat = cursorChat(join(chats, id, "meta.json"));
+		if (chat === null || !places.includes(chat.cwd) || chat.createdAt < since) continue;
+		found.push({ id, createdAt: chat.createdAt });
+	}
+	return found;
 }
 
 /** Whether a conversation is still there, for each layout of conversation folders an agent of the registry uses. */

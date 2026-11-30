@@ -46,7 +46,7 @@ export interface TimberSettingsService {
 	check(request: TimberConnectionCheckRequest): Promise<TimberConnectionCheckResult>;
 }
 
-interface Captured {
+export interface Captured {
 	stdout: string;
 	stderr: CapturedOutput;
 	exitCode: number | null;
@@ -72,6 +72,18 @@ function refusal(command: string, run: Captured, what: string): TimberFailure {
 	const said = run.stderr.text.trim();
 	if (said !== "" && !said.includes("\n") && !run.stderr.truncated) return { command, diagnostic: said.replace(/^error: /, ""), output: null };
 	return { command, diagnostic: `${what} exited with code ${run.exitCode} and gave no answer. The details below show what it printed.`, output: run.stderr };
+}
+
+/** What a check that ran came to: Timber's answer, or why there is none. */
+export function checkOutcome(command: string, run: Captured, integration: TimberConnectionCheckRequest["integration"]): TimberConnectionCheckResult {
+	if (run.stopped) return { outcome: "failed", failure: { command, diagnostic: `The check was stopped before it finished. The app waits ${CHECK_TIMEOUT_MS / 1000} seconds for it. Nothing was saved.`, output: run.stderr } };
+	// A check that ran prints its answer whether the login works (exit 0) or not (exit 1).
+	if (run.exitCode === 0 || run.exitCode === 1) {
+		const reading = readConnectionCheck(run.stdout, integration);
+		if (reading.ok && reading.value.ok === (run.exitCode === 0)) return { outcome: "checked", command, check: reading.value };
+		if (run.exitCode === 0 || run.stdout.trim() !== "") return { outcome: "failed", failure: { command, diagnostic: reading.ok ? "Timber's answer does not go with how it exited." : reading.message, output: run.stderr } };
+	}
+	return { outcome: "failed", failure: refusal(command, run, "The check") };
 }
 
 /**
@@ -183,31 +195,29 @@ export function createTimberSettings(dependencies: TimberSettingsDependencies): 
 			return { outcome: "failed", failure: notRun(`Could not make a temporary folder for the check: ${messageOf(error)}. Nothing was run.`) };
 		}
 		try {
-			const inputFile = join(privateFolder, "input.json");
-			try {
-				// A new file that only this user can read. What it holds is never logged.
-				await writeFile(inputFile, bytes, { flag: "wx", mode: 0o600 });
-			} catch (error) {
-				return { outcome: "failed", failure: notRun(`Could not save the settings draft for the check: ${messageOf(error)}. Nothing was run.`) };
-			}
-			let run: Captured;
-			try {
-				run = await runCaptured([located.executable, ...connectionCheckArguments(request.integration, request.scope, inputFile)], located.folder, environment, CHECK_TIMEOUT_MS);
-			} catch (error) {
-				return { outcome: "failed", failure: { command, diagnostic: `Could not run Timber in ${located.folder}: ${messageOf(error)}`, output: null } };
-			}
-			if (run.stopped) return { outcome: "failed", failure: { command, diagnostic: `The check was stopped before it finished. The app waits ${CHECK_TIMEOUT_MS / 1000} seconds for it. Nothing was saved.`, output: run.stderr } };
-			// A check that ran prints its answer whether the login works (exit 0) or not (exit 1).
-			if (run.exitCode === 0 || run.exitCode === 1) {
-				const reading = readConnectionCheck(run.stdout, request.integration);
-				if (reading.ok && reading.value.ok === (run.exitCode === 0)) return { outcome: "checked", command, check: reading.value };
-				if (run.exitCode === 0 || run.stdout.trim() !== "") return { outcome: "failed", failure: { command, diagnostic: reading.ok ? "Timber's answer does not go with how it exited." : reading.message, output: run.stderr } };
-			}
-			return { outcome: "failed", failure: refusal(command, run, "The check") };
+			return await checkIn(privateFolder, request, bytes, located, command);
 		} finally {
 			// Only the path is logged, never what the file held.
 			await rm(privateFolder, { recursive: true, force: true }).catch(error => console.warn(`Could not remove the temporary folder ${privateFolder}: ${messageOf(error)}`));
 		}
+	}
+
+	/** Write the draft into the private folder, run the check on it, and read what came of it. */
+	async function checkIn(privateFolder: string, request: TimberConnectionCheckRequest, bytes: Uint8Array, located: { executable: string; folder: string }, command: string): Promise<TimberConnectionCheckResult> {
+		const inputFile = join(privateFolder, "input.json");
+		try {
+			// A new file that only this user can read. What it holds is never logged.
+			await writeFile(inputFile, bytes, { flag: "wx", mode: 0o600 });
+		} catch (error) {
+			return { outcome: "failed", failure: notRun(`Could not save the settings draft for the check: ${messageOf(error)}. Nothing was run.`) };
+		}
+		let run: Captured;
+		try {
+			run = await runCaptured([located.executable, ...connectionCheckArguments(request.integration, request.scope, inputFile)], located.folder, environment, CHECK_TIMEOUT_MS);
+		} catch (error) {
+			return { outcome: "failed", failure: { command, diagnostic: `Could not run Timber in ${located.folder}: ${messageOf(error)}`, output: null } };
+		}
+		return checkOutcome(command, run, request.integration);
 	}
 
 	return { read, save, check };
