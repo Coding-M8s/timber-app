@@ -1,3 +1,4 @@
+import { AGENTS, type AgentId } from "./agent-registry";
 import { cleanSessionName } from "./terminal";
 
 /**
@@ -10,7 +11,10 @@ import { cleanSessionName } from "./terminal";
  * Only what cannot be worked out again at launch is kept: per worktree, the
  * kinds of its running sessions in chip order, a name the person gave a chip,
  * an agent's name in Settings and the id of its own conversation, and which
- * chip showed. No session ids, folders, commands, shells, states, or output.
+ * chip showed. For an agent typed into a Terminal chip, which agent of the
+ * registry it was, the row in Settings it matched, the name it was typed as,
+ * and its conversation, never what was typed after that name. No session
+ * ids, folders, commands, shells, states, or output.
  */
 
 export const SAVED_SESSIONS_VERSION = 1;
@@ -22,9 +26,23 @@ export const SAVED_SESSIONS_PER_WORKTREE = 50;
 /** How many launches in a row a saved session may fail to open before it is dropped. */
 export const SAVED_MISS_LIMIT = 3;
 
+/**
+ * An agent typed into a Terminal chip, to bring back in its conversation
+ * (see src/bun/session-layout.ts). `row` is the agent row in Settings it
+ * matched, when one did; `executable` the name it was typed as, never a
+ * path or arguments. Only an agent with a way back to a conversation, and
+ * only with that conversation.
+ */
+export interface SavedTyped {
+	program: AgentId;
+	row?: string;
+	executable: string;
+	conversation: string;
+}
+
 export type SavedSession =
-	/** A shell. `name` only when the person renamed the chip. */
-	| { kind: "terminal"; name?: string; missed?: number }
+	/** A shell, or one an agent was typed into (`typed`). `name` only when the person renamed the chip. An older version reads it as a shell. */
+	| { kind: "terminal"; name?: string; missed?: number; typed?: SavedTyped }
 	/**
 	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
@@ -76,6 +94,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A name an executable was typed as: a short plain word that can never read as an option or a path. */
+const TYPED_EXECUTABLE = /^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$/;
+
+/** A typed agent as read, or null when any part of it cannot be trusted. */
+export function readTyped(value: unknown): SavedTyped | null {
+	if (!isRecord(value)) return null;
+	const { program, row, executable, conversation } = value;
+	const agent = AGENTS.find(candidate => candidate.id === program);
+	if (agent === undefined || agent.resume === null || !isConversationId(conversation)) return null;
+	if (typeof executable !== "string" || !TYPED_EXECUTABLE.test(executable)) return null;
+	if (row !== undefined && (typeof row !== "string" || cleanSessionName(row) !== row)) return null;
+	return { program: agent.id, ...(row === undefined ? {} : { row }), executable, conversation };
+}
+
 /** One saved session as read, or null when it cannot be trusted. */
 function readSession(value: unknown): SavedSession | null {
 	if (!isRecord(value)) return null;
@@ -85,7 +117,10 @@ function readSession(value: unknown): SavedSession | null {
 		...(name === null ? {} : { name }),
 		...(Number.isInteger(missed) && (missed as number) >= 1 && (missed as number) < SAVED_MISS_LIMIT ? { missed: missed as number } : {}),
 	};
-	if (value.kind === "terminal") return { kind: "terminal", ...extra };
+	if (value.kind === "terminal") {
+		const typed = readTyped(value.typed);
+		return { kind: "terminal", ...extra, ...(typed === null ? {} : { typed }) };
+	}
 	if (value.kind !== "agent") return null;
 	const agent = value.agent;
 	if (typeof agent !== "string" || cleanSessionName(agent) !== agent) return null;
@@ -166,6 +201,8 @@ export interface LiveSession {
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored?: RestoreTag | null;
+	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`). */
+	typed?: { program: AgentId; row: string | null; executable: string } | null;
 }
 
 /**
@@ -248,6 +285,15 @@ export function createSavedCarry(previous: SavedSessions | null): SavedCarry {
 	};
 }
 
+/** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, or a typed agent with its conversation. */
+function savedSessionOf(session: LiveSession): SavedSession {
+	const named = session.name === null ? {} : { name: session.name };
+	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
+	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
+	const { program, row, executable } = session.typed;
+	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation } };
+}
+
 /**
  * The smallest file that brings `live` back: grouped by worktree, in order.
  * `shown` maps a worktree id to the id of the session whose chip showed;
@@ -265,10 +311,7 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 	for (const session of live) {
 		// An agent is always named; one that is not could not be opened again.
 		if (session.kind === "agent" && session.agent === null) continue;
-		const named = session.name === null ? {} : { name: session.name };
-		const saved: SavedSession = session.kind === "terminal"
-			? { kind: "terminal", ...named }
-			: { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
+		const saved = savedSessionOf(session);
 		const tag = session.restored;
 		const index = tag && tag.worktree === session.worktree ? tag.index : null;
 		const list = items.get(session.worktree) ?? [];

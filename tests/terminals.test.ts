@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openerCommand, openWebLink } from "../src/bun/open-link";
 import { processTreeKillCommand, sessionMembers, sessionOfStat } from "../src/bun/process-session";
-import { conversationExists } from "../src/bun/agent-conversations";
-import { endedKey } from "../src/bun/session-layout";
+import { conversationExists, conversationOfProcess } from "../src/bun/agent-conversations";
+import { readForeground } from "../src/bun/foreground";
+import { FOLDER_VARIABLES, createSessionLayout, endedKey, sessionsFilePath } from "../src/bun/session-layout";
+import { type SavedTyped, parseSavedSessions } from "../src/shared/saved-sessions";
+import { typedAgent } from "../src/shared/typed-agent";
 import type { ConversationStore } from "../src/shared/agent-registry";
 import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { AgentSetting } from "../src/shared/agent";
@@ -1505,7 +1508,7 @@ sleep 5
 			const session = await openWith({ agent: "Claude Code" });
 			await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
 			expect(session.command).toBe(`'${join(root, "resume bin", "claude")}' --session-id ${NEW} --model opus`);
-			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null }]);
+			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null }]);
 		});
 
 		test("Claude Code goes back to a conversation that is there", async () => {
@@ -1803,6 +1806,150 @@ sleep 5
 				expect(sessions.list()[0]!.program).toBeUndefined();
 				sessions.write(session.id, "echo \"SHELL-DIR:[$CLAUDE_CONFIG_DIR]\"\r");
 				await shows(session.id, "SHELL-DIR:[]");
+			});
+		});
+
+		describe("an agent typed into a terminal", () => {
+			const NOT_BACK = "could not go back to its conversation, so this is a shell.";
+			const tag = () => ({ worktree: `id:${worktree}`, index: 0 });
+
+			/** Starts with the pretend agents on the PATH, a saved typed agent to hand out, and `OLD` the only conversation there. */
+			function startTyped(entry: SavedTyped | null, more: { agents?: AgentSetting[]; path?: string; exists?: boolean } = {}) {
+				const bin = resumeBin();
+				const handed: unknown[] = [];
+				start({
+					environment: { PATH: more.path ?? `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+					agents: async () => more.agents ?? [{ name: "Claude Code", command: "claude --model opus" }, { name: "Codex", command: "codex" }],
+					conversations: { exists: (_store, id) => (more.exists ?? true) && id === OLD, newId: () => NEW },
+					typedAt: given => (handed.push(given), entry),
+					now: () => 1234,
+				});
+				return { handed };
+			}
+
+			test("comes back in its conversation, started by the name it was typed as", async () => {
+				const { handed } = startTyped({ program: "claude", executable: "claude", conversation: OLD });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(handed).toEqual([tag()]);
+				expect(printed(session.id)).not.toContain(NOT_BACK);
+				expect(printed(session.id)).not.toContain("--session-id");
+				expect(sessions.running()[0]).toMatchObject({ kind: "agent", agent: null, resumable: null, program: null, conversation: OLD, restored: tag(), typed: { program: "claude", row: null, executable: "claude" }, pid: expect.any(Number) });
+			});
+
+			test("comes back from its row in Settings when the row adds nothing after its executable", async () => {
+				startTyped({ program: "claude", row: "Claude work", executable: "claude", conversation: OLD }, { agents: [{ name: "Claude work", command: "claude", agent: "claude", configFolder: "~/work" }] });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(sessions.running()[0]!.typed).toEqual({ program: "claude", row: "Claude work", executable: "claude" });
+			});
+
+			test("a row with arguments is not used, so nothing the person never typed is added", async () => {
+				startTyped({ program: "claude", row: "Claude Code", executable: "claude", conversation: OLD });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(printed(session.id)).not.toContain("--model opus");
+				expect(sessions.running()[0]!.typed).toEqual({ program: "claude", row: null, executable: "claude" });
+			});
+
+			test("Codex goes back with its subcommand", async () => {
+				startTyped({ program: "codex", executable: "codex", conversation: OLD });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, `ARGS:resume ${OLD}`);
+			});
+
+			test("a row that was removed or now runs another agent falls back to the name it was typed as", async () => {
+				startTyped({ program: "claude", row: "Gone", executable: "claude", conversation: OLD });
+				const removed = await openWith({ restore: tag() });
+				await shows(removed.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(sessions.running()[0]!.typed).toEqual({ program: "claude", row: null, executable: "claude" });
+				startTyped({ program: "claude", row: "Codex", executable: "claude", conversation: OLD });
+				const other = await openWith({ restore: tag() });
+				await shows(other.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(sessions.running()[0]!.typed).toEqual({ program: "claude", row: null, executable: "claude" });
+			});
+
+			test("a conversation that is gone gives a shell and a note, never a fresh agent", async () => {
+				startTyped({ program: "claude", executable: "claude", conversation: OLD }, { exists: false });
+				const session = await openWith({ restore: tag() });
+				await shows(session.id, NOT_BACK);
+				expect(printed(session.id)).toContain(`Claude Code ${NOT_BACK}`);
+				await run(session.id, "echo ready-$((3+4))", "ready-7");
+				expect(printed(session.id)).not.toContain("ARGS:");
+				expect(sessions.read(session.id)!.data).toContain(NOT_BACK);
+				expect(sessions.running()[0]).toMatchObject({ kind: "terminal", resumable: null, program: null, conversation: null, typed: null });
+			});
+
+			test("a name that is not the agent it says, or is not on the PATH, gives a shell and a note", async () => {
+				startTyped({ program: "claude", executable: "codex", conversation: OLD });
+				const wrong = await openWith({ restore: tag() });
+				await shows(wrong.id, NOT_BACK);
+				expect(printed(wrong.id)).not.toContain("ARGS:");
+				startTyped({ program: "claude", executable: "claude", conversation: OLD }, { path: join(root, "no agents here"), agents: [] });
+				const missing = await openWith({ restore: tag() });
+				await shows(missing.id, `Claude Code ${NOT_BACK}`);
+				expect(printed(missing.id)).not.toContain("ARGS:");
+				expect(sessions.running()[0]!.typed).toBeNull();
+			});
+
+			test("no saved typed agent is a shell, as before, with no note", async () => {
+				startTyped(null);
+				const session = await openWith({ restore: tag() });
+				await run(session.id, "echo ready-$((3+4))", "ready-7");
+				expect(printed(session.id)).not.toContain(NOT_BACK);
+				expect(sessions.running()[0]).toMatchObject({ kind: "terminal", typed: null, restored: tag() });
+			});
+
+			test("a request that names an agent never asks for a typed one", async () => {
+				const { handed } = startTyped({ program: "claude", executable: "claude", conversation: OLD });
+				const session = await openWith({ agent: "Codex", restore: tag() });
+				await shows(session.id, "ARGS:\r\n");
+				expect(handed).toEqual([]);
+			});
+
+			test.skipIf(!linux)("typed into a real shell, the agent is found from the foreground and saved with its conversation", async () => {
+				const bin = join(root, "typed bin");
+				mkdirSync(bin, { recursive: true });
+				// What Claude Code writes for a running interactive process: its pid, its start in clock ticks, its folder, and its conversation.
+				writeFileSync(join(bin, "claude"), `#!/bin/sh
+stat=$(cat /proc/$$/stat)
+rest=\${stat##*) }
+set -- $rest
+mkdir -p "$HOME/.claude/sessions" "$HOME/.claude/projects/-work"
+printf '{"pid":%s,"kind":"interactive","procStart":"%s","cwd":"%s","sessionId":"${OLD}"}' "$$" "\${20}" "$(pwd -P)" > "$HOME/.claude/sessions/$$.json"
+echo "{}" > "$HOME/.claude/projects/-work/${OLD}.jsonl"
+echo started
+sleep 30
+`);
+				chmodSync(join(bin, "claude"), 0o755);
+				rmSync(join(root, ".claude"), { recursive: true, force: true });
+				start({
+					environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+					agents: async () => [],
+				});
+				const { session } = await opened();
+				sessions.write(session.id, "claude\r");
+				await shows(session.id, "started");
+				const [running] = sessions.running();
+				const read = () => readForeground([running!.pid], FOLDER_VARIABLES, []).get(running!.pid) ?? [];
+				expect(await until(() => typedAgent(read(), [])?.program === "claude")).toBe(true);
+				expect(typedAgent(read(), [])).toMatchObject({ program: "claude", row: null, executable: "claude" });
+				// The whole save: the real foreground, and the real file the agent wrote.
+				const savedFile = sessionsFilePath(join(root, "typed-settings.json"));
+				createSessionLayout({
+					file: savedFile,
+					running: () => sessions.running(),
+					find: () => null,
+					foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
+					agents: () => [],
+					byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
+					exists: (store, id, folder) => conversationExists[store](id, folder),
+					environment: { HOME: root },
+					home: root,
+				}).save();
+				const read2 = parseSavedSessions(readFileSync(savedFile, "utf8"));
+				if (!read2.ok) throw new Error("not read");
+				expect(Object.values(read2.saved.worktrees)[0]!.sessions).toEqual([{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: OLD } }]);
 			});
 		});
 

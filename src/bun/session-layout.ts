@@ -2,11 +2,16 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { open, rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, rowAgent } from "../shared/agent";
+import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
-import { type SavedCarry, type SavedSessions, buildSavedSessions, createSavedCarry, isRestoreTag, parseSavedSessions, serializeSavedSessions } from "../shared/saved-sessions";
+import { type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, serializeSavedSessions } from "../shared/saved-sessions";
 import type { OpenTerminalResult } from "../shared/terminal";
-import type { ConversationSearch } from "./agent-conversations";
+import { startsAsTyped } from "../shared/agent-resume";
+import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
+import { type ConversationProcess, type ConversationSearch, conversationFolder } from "./agent-conversations";
 import type { RunningSession } from "./terminals";
 
 /**
@@ -42,6 +47,15 @@ import type { RunningSession } from "./terminals";
  *   message, or never got that far, starts fresh, without a note that it was
  *   not found. Both are looked for in the folder the session's agent kept
  *   its conversations in when it started (`RunningSession.conversationFolder`).
+ * - An agent typed into a Terminal chip is read from the terminal's
+ *   foreground (see ./foreground.ts and ../shared/typed-agent.ts), and saved
+ *   only with its conversation, found exactly where its layout allows (a
+ *   running Claude Code's own file for its process), else from the words
+ *   of its recipe and a UUID among its arguments, else by the search at
+ *   quit when it is the only session of that agent in its worktree and
+ *   folder and only one conversation fits. It must use the folder it would
+ *   use when started again, from its row or by its name. Otherwise the chip
+ *   is saved as a shell, so it never comes back in the wrong conversation.
  */
 
 /** The key of `endedAgents`: the agent of the registry and the worktree's id. */
@@ -58,6 +72,8 @@ export function sessionsFilePath(settingsFile: string): string {
 const CONVERSATION_SEARCH_MILLISECONDS = 300;
 /** A file larger than this is not one the app wrote: 200 worktrees of 50 sessions are well under it. */
 export const SESSIONS_FILE_LIMIT = 4 * 1024 * 1024;
+/** How long after a typed agent's process started its conversation may begin, for the search at quit to take it. */
+const TYPED_START_MILLISECONDS = 30_000;
 /** An agent can write its conversation a moment before the app learns the session started. */
 const START_SLACK_MILLISECONDS = 2000;
 
@@ -72,13 +88,37 @@ export interface SessionLayoutDependencies {
 	exists?: (store: ConversationStore, id: string, folder: string) => boolean;
 	warn?: (message: string) => void;
 	now?: () => number;
+	/**
+	 * The programs in front of each terminal's shell, by the shell's process
+	 * id, and of each process in `self` alone (see ./foreground.ts), keeping
+	 * only `variables` of their environment. None when left out.
+	 */
+	foreground?: (leaders: readonly number[], self: readonly number[], variables: ReadonlySet<string>) => ReadonlyMap<number, readonly ForegroundProcess[]>;
+	/** The agent rows in Settings, as last read. None when left out. */
+	agents?: () => readonly AgentSetting[];
+	/** The exact lookup of a running agent's conversation, for a layout that has one (see ./agent-conversations.ts). */
+	byProcess?: (store: ConversationStore, process: ConversationProcess, folder: string) => string | null;
+	/** The search at quit for a typed agent, which may not find the newest of several. Null when left out. */
+	findTyped?: (store: ConversationStore, options: ConversationSearch & { budget: number }) => string | null;
+	/** The app's environment and home folder, for where an agent started again keeps its conversations. */
+	environment?: Record<string, string | undefined>;
+	home?: string;
 }
+
+/** The variables a typed agent's environment is read for: where each agent of the registry keeps its conversations. */
+export const FOLDER_VARIABLES: ReadonlySet<string> = new Set(["HOME", "XDG_CONFIG_HOME", ...AGENTS.flatMap(agent => agent.resume === null ? [] : [agent.resume.conversations.folderVariable])]);
 
 export interface SessionLayout {
 	/** Read the file. Never throws. A damaged file is moved to sessions.json.damaged. A newer one is left alone, and nothing is saved in this run. */
 	load(): Promise<void>;
 	/** What was loaded, the first time it is asked for. Null after that, and when there was nothing. */
 	take(): SavedSessions | null;
+	/**
+	 * The agent typed into the saved Terminal chip at `tag`, to start in its
+	 * conversation, once: null the second time, for anything but a saved
+	 * terminal with a typed agent, and for a tag that cannot be read.
+	 */
+	typedAt(tag: unknown): SavedTyped | null;
 	/** What came of opening a saved session again (`OpenTerminalRequest.restore`); a thrown error is "failed". */
 	restored(tag: unknown, outcome: OpenTerminalResult["outcome"]): void;
 	/** The window found these saved worktrees gone. */
@@ -133,6 +173,10 @@ export function searchSince(session: RunningSession, ended: ReadonlyMap<string, 
 
 export function createSessionLayout(dependencies: SessionLayoutDependencies): SessionLayout {
 	const { file, running, find, endedAgents = () => new Map<string, number>(), exists = () => true, warn = console.warn, now = Date.now } = dependencies;
+	const { foreground = () => new Map<number, ForegroundProcess[]>(), agents = () => [], byProcess = () => null, findTyped = () => null, environment = process.env } = dependencies;
+	const home = dependencies.home ?? (environment.HOME || homedir());
+	/** The typed agents already handed out, by `${index}\0${worktree}`. */
+	const typedTaken = new Set<string>();
 	let loaded: SavedSessions | null = null;
 	let carry: SavedCarry = createSavedCarry(null);
 	/** A file of a later version is there: it is left for that version. */
@@ -143,14 +187,176 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	const shown: Record<string, string> = {};
 	let selected: string | null = null;
 
+	/** Where an agent keeps its conversations when the app starts it by its name, with the app's environment. */
+	function defaultFolder(agent: AgentId): string | null {
+		const kept = conversationsOf(agentById(agent));
+		return kept === null ? null : conversationFolder(kept, environment, home);
+	}
+
+	/** Where a row's agent keeps its conversations when the app starts it from the row. */
+	function rowFolder(row: AgentSetting, agent: AgentId): string | null {
+		const kept = conversationsOf(agentById(agent));
+		if (kept === null) return null;
+		return expandConfigFolder(row.configFolder, home) ?? conversationFolder(kept, environment, home);
+	}
+
+	/** Where a running program keeps its agent's conversations, from its own environment, or null when that cannot be read. */
+	function processFolder(agent: AgentId, program: ForegroundProcess): string | null {
+		const kept = conversationsOf(agentById(agent));
+		if (kept === null || program.environment === null) return null;
+		return conversationFolder(kept, program.environment, program.environment.HOME || home);
+	}
+
+	/** A folder with every link followed, or itself when that cannot be read. */
+	function realFolder(folder: string): string {
+		try {
+			return realpathSync(folder);
+		} catch {
+			return folder;
+		}
+	}
+
+	/** Whether a program's arguments go back to or pick a conversation (the recipe's words, or one of its `picks`), so the search, which finds only one started since, cannot be trusted. */
+	function picksConversation(agent: AgentId, argv: readonly string[]): boolean {
+		const recipe = agentById(agent).resume;
+		if (recipe === null) return false;
+		const args = argv.slice(1);
+		// The rule the start follows (a subcommand, a prompt, a pick, a group of short options), and the recipe's own word with no id after it.
+		return startsAsTyped(args, recipe) || args.includes(recipe.resume[0]!);
+	}
+
+	/** A conversation id among a program's arguments, after the words of its recipe that pick or give one. */
+	function idInArguments(agent: AgentId, argv: readonly string[]): string | null {
+		const recipe = agentById(agent).resume;
+		if (recipe === null) return null;
+		const ids = new Set<string>();
+		for (const words of [recipe.resume, ...(recipe.fresh === null ? [] : [recipe.fresh])]) {
+			for (let at = 1; at + words.length < argv.length; at += 1) {
+				if (words.every((word, offset) => argv[at + offset] === word) && isConversationId(argv[at + words.length])) ids.add(argv[at + words.length]!.toLowerCase());
+			}
+		}
+		return ids.size === 1 ? [...ids][0]! : null;
+	}
+
+	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string }
+
+	/**
+	 * The agent typed into each terminal, and each agent the app started from
+	 * a saved typed one, by session id, when it can come back: it has a way
+	 * back to a conversation, and the folder it uses is the one it would use
+	 * when started again.
+	 */
+	function typedAgents(live: RunningSession[]): Map<string, Typed> {
+		const leaders = live.filter(session => session.kind === "terminal" && session.typed === null).map(session => session.pid);
+		const self = live.filter(session => session.typed !== null).map(session => session.pid);
+		const typed = new Map<string, Typed>();
+		if (leaders.length === 0 && self.length === 0) return typed;
+		const programs = foreground(leaders, self, FOLDER_VARIABLES);
+		const rows = agents();
+		for (const session of live) {
+			const processes = programs.get(session.pid);
+			if (processes === undefined || processes.length === 0) continue;
+			const found = typedOf(session, processes, rows);
+			if (found !== null) typed.set(session.id, found);
+		}
+		return typed;
+	}
+
+	/** The agent typed into one session, or the saved typed one it runs, with the folder it uses, when it can come back; else null. */
+	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[]): Typed | null {
+		let found: Omit<Typed, "folder"> | null = null;
+		if (session.typed !== null) found = { ...session.typed, process: processes[0]! };
+		else if (session.kind === "terminal") found = typedAgent(processes, rows, { process: processFolder, row: rowFolder });
+		if (found === null || agentById(found.program).resume === null) return null;
+		// It must run in the chip's worktree: started again, it starts there.
+		if (found.process.cwd === null || realFolder(found.process.cwd) !== realFolder(session.path)) return null;
+		const folder = processFolder(found.program, found.process);
+		if (folder === null || !startsAgainIn(found, folder, rows)) return null;
+		return { ...found, folder };
+	}
+
+	/** Whether a typed agent, started again, would use `folder`: from its row, which must still run it with nothing after its executable, or by its own name. */
+	function startsAgainIn(found: Omit<Typed, "folder">, folder: string, rows: readonly AgentSetting[]): boolean {
+		if (found.row !== null) {
+			const row = rows.find(candidate => candidate.name === found.row);
+			const command = row === undefined ? null : agentCommand(row);
+			return row !== undefined && command !== null && command.ok && command.arguments.length === 0 && rowAgent(row, command.executable)?.id === found.program && rowFolder(row, found.program) === folder;
+		}
+		// Started by its name, it must be one of the agent's own names, and use the folder the app would give it.
+		const agent = agentById(found.program);
+		return [...agent.executables, ...agent.sharedExecutables].includes(found.executable) && defaultFolder(found.program) === folder;
+	}
+
 	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. */
-	function withConversations(live: RunningSession[]): RunningSession[] {
-		const taken = new Set(live.flatMap(session => session.conversation === null ? [] : [session.conversation]));
+	function withConversations(all: RunningSession[]): RunningSession[] {
+		const typed = typedAgents(all);
+		// A typed agent counts as a session of its agent, in its folder, so no other session takes its conversation; it is never searched for as a launched one.
+		const live = all.map(session => {
+			const found = typed.get(session.id);
+			if (found !== undefined) return { ...session, program: found.program, resumable: null, conversationFolder: found.folder };
+			// A session that ran a saved typed agent and cannot come back as one is a shell.
+			return session.typed !== null ? { ...session, kind: "terminal" as const, agent: null, typed: null, program: null, resumable: null, conversation: null } : session;
+		});
+		const taken = new Set(live.flatMap(session => session.conversation === null || typed.has(session.id) ? [] : [session.conversation]));
 		const deadline = now() + CONVERSATION_SEARCH_MILLISECONDS;
 		const found = new Map<string, string | null>();
 		checkGiven(live, deadline, found);
 		findAtQuit(live, deadline, taken, found);
-		return live.map(session => found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session);
+		const typedIds = typedConversations(live, typed, deadline, taken);
+		return live.map(session => {
+			const agent = typed.get(session.id);
+			if (agent !== undefined) {
+				const id = typedIds.get(session.id);
+				// Found nowhere, or found twice: a shell.
+				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: "terminal" as const, agent: null, typed: null, conversation: null };
+				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable }, conversation: id };
+			}
+			return found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session;
+		});
+	}
+
+	/** Each typed agent's conversation, by session id: exactly by its process, else by its arguments, else by the search when nothing else could have its conversation. */
+	function typedConversations(live: RunningSession[], typed: ReadonlyMap<string, Typed>, deadline: number, taken: ReadonlySet<string>): Map<string, string> {
+		const groupSizes = new Map<string, number>();
+		for (const session of live) {
+			if (session.program === null) continue;
+			const key = JSON.stringify([session.program, session.worktree, session.conversationFolder]);
+			groupSizes.set(key, (groupSizes.get(key) ?? 0) + 1);
+		}
+		const ended = endedAgents();
+		const typedIds = new Map<string, string>();
+		for (const session of live) {
+			const agent = typed.get(session.id);
+			if (agent === undefined) continue;
+			const alone = groupSizes.get(JSON.stringify([agent.program, session.worktree, agent.folder])) === 1;
+			let id: string | null = null;
+			try {
+				id = typedConversationOf(session, agent, { alone, deadline, taken, ended });
+			} catch {
+				id = null;
+			}
+			if (id !== null) typedIds.set(session.id, id);
+		}
+		return typedIds;
+	}
+
+	/** One typed agent's conversation, or null. One another session has, or that is not there, is none. */
+	function typedConversationOf(session: RunningSession, agent: Typed, context: { alone: boolean; deadline: number; taken: ReadonlySet<string>; ended: ReadonlyMap<string, number> }): string | null {
+		const store = agentById(agent.program).resume!.conversations.store;
+		const { process: program } = agent;
+		let id: string | null = null;
+		if (program.startTicks !== null && program.cwd !== null) id = byProcess(store, { pid: program.pid, startTicks: program.startTicks, cwd: program.cwd }, agent.folder);
+		id ??= idInArguments(agent.program, program.argv);
+		const budget = context.deadline - now();
+		const since = program.startedAt === null ? null : program.startedAt - START_SLACK_MILLISECONDS;
+		// Another session of the same agent ran here meanwhile and ended: its conversation could be the one found.
+		const rival = context.ended.get(endedKey(agent.program, session.worktree));
+		if (id === null && context.alone && budget > 0 && since !== null && program.cwd !== null && !picksConversation(agent.program, program.argv) && (rival === undefined || rival < since)) {
+			// Only a conversation begun as the program started: one begun later may be a rival's that ended unseen.
+			id = findTyped(store, { folder: agent.folder, cwd: program.cwd, since, until: program.startedAt! + TYPED_START_MILLISECONDS, taken: context.taken, budget, unique: true });
+		}
+		// One found for two typed sessions is kept for neither (by the caller).
+		return id !== null && (context.taken.has(id) || !exists(store, id, agent.folder)) ? null : id;
 	}
 
 	/** Mark in `found`, as null, each id the app gave that the agent never wrote, until the deadline. */
@@ -269,6 +475,15 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			const taken = loaded;
 			loaded = null;
 			return taken;
+		},
+		typedAt(tag) {
+			if (!isRestoreTag(tag) || carry.previous === null || !Object.hasOwn(carry.previous.worktrees, tag.worktree)) return null;
+			const key = `${tag.index}\0${tag.worktree}`;
+			if (typedTaken.has(key)) return null;
+			const session = carry.previous.worktrees[tag.worktree]!.sessions[tag.index];
+			if (session?.kind !== "terminal" || session.typed === undefined) return null;
+			typedTaken.add(key);
+			return session.typed;
 		},
 		restored(tag, outcome) {
 			if (!isRestoreTag(tag)) return;

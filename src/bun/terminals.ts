@@ -1,10 +1,10 @@
 import { accessSync, constants, realpathSync } from "node:fs";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../shared/arenas";
 import { homedir } from "node:os";
-import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, findAgent } from "../shared/agent";
+import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, findAgent, rowAgent } from "../shared/agent";
 import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
-import { type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
-import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent } from "../shared/agent-resume";
+import { type AgentId, type ConversationStore, agentByExecutable, agentById } from "../shared/agent-registry";
+import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../shared/agent-resume";
 import { describeCommandLine } from "../shared/command-line";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
@@ -18,7 +18,7 @@ import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner,
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { asWin32KeyEvents } from "../shared/win32-input";
-import type { RestoreTag } from "../shared/saved-sessions";
+import type { RestoreTag, SavedTyped } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
 import { worktreeSetupArguments } from "../shared/worktree-commands";
 import { conversationExists, conversationFolder } from "./agent-conversations";
@@ -140,6 +140,14 @@ export interface TerminalDependencies {
 		exists: (store: ConversationStore, id: string, folder: string) => boolean;
 		newId: () => string;
 	};
+	/**
+	 * The agent typed into the saved Terminal chip a restore tag names, once
+	 * (`SessionLayout.typedAt`, see ./session-layout.ts). A request for a
+	 * shell with such a tag starts that agent in its conversation, from its
+	 * row in Settings or by the name it was typed as, and opens a shell when
+	 * it cannot: never a fresh agent. None when left out.
+	 */
+	typedAt?: (tag: unknown) => SavedTyped | null;
 	/** The clock, for when a session started. */
 	now?: () => number;
 	/** Tests change the waits and the limit. */
@@ -239,6 +247,8 @@ export interface TerminalSessions {
 	leaders(): SessionLeader[];
 	/** Every running terminal and agent session in chip order, as the quit save needs them. */
 	running(): RunningSession[];
+	/** The agent rows in Settings as last read, for the quit save, which cannot wait. */
+	knownAgents(): readonly AgentSetting[];
 	/**
 	 * When the last session of each agent of the registry ended or closed in
 	 * each worktree in this run, for the quit save, keyed by `endedKey`.
@@ -282,6 +292,17 @@ export interface RunningSession {
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored: RestoreTag | null;
+	/** The process that leads the session: the shell, or the agent that runs in its place. */
+	pid: number;
+	/** The saved typed agent it runs, when it was started as one; null otherwise. */
+	typed: TypedRun | null;
+}
+
+/** A typed agent the app started again: which agent, the row it started from, and the name it was typed as. */
+export interface TypedRun {
+	program: AgentId;
+	row: string | null;
+	executable: string;
 }
 
 interface Live {
@@ -344,6 +365,8 @@ interface Live {
 	/** Whether the name is one the person gave, not a default. */
 	renamed: boolean;
 	restored: RestoreTag | null;
+	/** The saved typed agent it runs, until it ends. */
+	typed: TypedRun | null;
 	/**
 	 * A prompt chop's text, or a review, still to send to a new agent, with
 	 * what tells when it is ready: whether it probed, and when it last
@@ -379,6 +402,8 @@ export interface AgentLaunch {
 	/** For an agent from Settings: the agent picked for its row, and its config folder as typed. */
 	chosen?: AgentSetting["agent"];
 	configFolder?: string;
+	/** A typed agent started by the name it was typed as, not from a row: the name itself must be the agent. */
+	typedName?: boolean;
 }
 
 /** An agent from Settings, its command split without a shell (`agentCommand` in ../shared/agent.ts). */
@@ -606,7 +631,7 @@ export function sessionEnvironment(environment: Record<string, string | undefine
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, onOutput, onChange, agents = async () => [], sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, onOutput, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -622,6 +647,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** ConPTY drops an OSC written as it is, so on Windows the answer goes in as typed keys. */
 	const probeAnswer = windows ? asWin32KeyEvents(PROBE_ANSWER) : PROBE_ANSWER;
 	const sessions = new Map<string, Live>();
+	/** The agent rows in Settings as last read, for the quit save. Read once now, and again whenever a session needs them. */
+	let lastAgents: readonly AgentSetting[] = [];
+	async function agents(): Promise<readonly AgentSetting[]> {
+		const read = await readSavedAgents();
+		lastAgents = read;
+		return read;
+	}
+	void agents().catch(() => undefined);
 
 	/** Whether an agent can start, as `open` would find it: on the PATH the app was started with. */
 	function lookAt(agent: AgentSetting): AgentLookup {
@@ -842,6 +875,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			conversationFolder: string | null;
 			/** A conversation was asked for and could not be gone back to. */
 			missing: boolean;
+			/** A typed agent could not come back, so the shell starts in its place. */
+			shellInstead?: boolean;
 		}
 		| { ok: false; result: OpenTerminalResult };
 
@@ -853,7 +888,15 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * gets the words that pick its conversation, never a workflow's own agent
 	 * or an arena attempt, whose commands come from Timber.
 	 */
-	function startOf(launch: AgentLaunch | null, run: TimberRun | null, resume: string | null, settings: boolean): Start {
+	function startOf(launch: AgentLaunch | null, run: TimberRun | null, resume: string | null, settings: boolean, typed: AgentId | null = null): Start {
+		if (typed === null) return startOfLaunch(launch, run, resume, settings, null);
+		const start = startOfLaunch(launch, run, resume, settings, typed);
+		// A typed agent comes back in its conversation or not at all: in its place, the shell, with a note.
+		if (start.ok && start.kind === "agent" && start.program === typed && start.conversation === resume && resume !== null) return start;
+		return { ...startOfLaunch(null, null, null, false, null), shellInstead: true } as Start;
+	}
+
+	function startOfLaunch(launch: AgentLaunch | null, run: TimberRun | null, resume: string | null, settings: boolean, typed: AgentId | null): Start {
 		if (run !== null) {
 			const argv = [run.timber, ...run.arguments];
 			return { ok: true, kind: "timber", base: run.name, argv, command: describeCommandLine(argv), ...plain };
@@ -862,25 +905,27 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const shell = shellOf();
 			return { ok: true, kind: "terminal", base: "Terminal", argv: [shell], command: describeCommandLine([shell]), ...plain };
 		}
-		return launchStartOf(launch, resume, settings);
+		return launchStartOf(launch, resume, settings, typed);
 	}
 
 	/** What an agent or a terminal editor starts with: its executable as found on the PATH, with its arguments. */
-	function launchStartOf(launch: AgentLaunch, resume: string | null, settings: boolean): Start {
+	function launchStartOf(launch: AgentLaunch, resume: string | null, settings: boolean, typed: AgentId | null): Start {
 		const command = describeCommandLine([launch.executable, ...launch.arguments]);
 		const lookup = findExecutable(launch.executable, environment.PATH ?? environment.Path ?? "", launch.words, launch.otherNames);
 		if (!lookup.ok) return { ok: false, result: lookupRefusal(lookup, command, launch.executable) };
 		const argv = [lookup.path, ...launch.arguments];
 		if (windows && isWindowsBatch(lookup.path)) return { ok: false, result: batchRefusal(lookup.path, argv, launch.name, launch.section) };
 		if (launch.kind === "editor") return { ok: true, kind: "editor", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
-		return agentStartOf(launch, lookup.path, resume, settings);
+		return agentStartOf(launch, lookup.path, resume, settings, typed);
 	}
 
 	/** What an agent found at `path` starts with, and where it keeps its conversations. */
-	function agentStartOf(launch: AgentLaunch, path: string, resume: string | null, settings: boolean): Start {
+	function agentStartOf(launch: AgentLaunch, path: string, resume: string | null, settings: boolean, typed: AgentId | null): Start {
 		const argv = [path, ...launch.arguments];
 		// What the found file leads to tells a name other programs install too, such as `agent`. The agent still starts as found, since some read the name they were started as.
 		const real = realPathOf(path);
+		// A typed agent started by its name must be that agent by its name; one from its row, the row's agent.
+		if (typed !== null && !isTypedAgent(launch, real, typed)) return { ok: true, kind: "terminal", base: "Terminal", argv: [], command: "", ...plain };
 		// An agent picked for the row in Settings takes the place of the name.
 		const program = agentProgram(launch.executable, real, settings ? launch.chosen : null);
 		const kept = conversationsOf(program === null ? null : agentById(program));
@@ -891,19 +936,25 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const environmentSet = own !== null && kept !== null ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
 		const extra = { ...(environmentSet ? { environment: environmentSet } : {}), ...(launch.unset ? { unset: launch.unset } : {}) };
 		if (!settings) return { ok: true, kind: "agent", base: launch.name, argv, command: describeCommandLine(argv), ...extra, ...plain, program, conversationFolder: folder };
-		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(launch, path, real, resume, folder), ...extra, program, conversationFolder: folder };
+		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(launch, path, real, resume, folder, typed === null), ...extra, program, conversationFolder: folder };
 	}
 
 	/** The arguments and the conversation of an agent from Settings: the saved one when it is still there, else a fresh one when the agent takes a new id. */
-	function settingsConversation(launch: AgentLaunch, path: string, real: string | null, resume: string | null, folder: string | null) {
+	function settingsConversation(launch: AgentLaunch, path: string, real: string | null, resume: string | null, folder: string | null, fresh: boolean) {
 		// The conversation is only ever checked in the agent's own folder, and only a UUID gets that far.
 		const resumable = resumableAgent(launch.executable, launch.arguments, real, launch.chosen);
 		const recipe = resumable === null ? null : agentById(resumable).resume;
 		const exists = (id: string, place: string) => recipe !== null && conversations.exists(recipe.conversations.store, id, place);
-		const pick = conversationPick({ recipe, resume, folder, exists, newId: () => conversations.newId() });
+		const pick = conversationPick({ recipe, resume, folder, exists, newId: () => conversations.newId(), fresh });
 		const started = [path, ...agentStartArguments(resumable, launch.arguments, pick)];
 		const conversation = pick === null ? null : "resume" in pick ? pick.resume : pick.fresh;
 		return { argv: started, command: describeCommandLine(started), resumable, conversation, missing: resume !== null && conversation !== resume };
+	}
+
+	/** Whether a launch is the typed agent `typed`: by the name it was typed as, or as the agent of its row. */
+	function isTypedAgent(launch: AgentLaunch, real: string | null, typed: AgentId): boolean {
+		if (resumableAgent(launch.executable, launch.arguments, real, launch.chosen) !== typed) return false;
+		return launch.typedName !== true || agentByExecutable(launch.executable, real)?.id === typed;
 	}
 
 	/** The file a path leads to with every link followed, or null when that cannot be read. */
@@ -935,6 +986,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		agent: AgentSetting | null;
 		run: TimberRun | null;
 		workflowLaunch: AgentLaunch | null;
+		/** The agent typed into the saved Terminal chip this shell opens again, from the saved file only, never from the request. */
+		typedSaved: SavedTyped | null;
+		/** The agent rows in Settings, read only when the typed agent names one. */
+		typedRows: readonly AgentSetting[];
 		naming: SessionNaming;
 		handoff: string | null;
 		folder: Awaited<ReturnType<NonNullable<TerminalDependencies["statusFolder"]>>>;
@@ -1067,6 +1122,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.program = null;
 		live.conversation = null;
 		live.conversationFolder = null;
+		live.typed = null;
 		// The note goes after what the agent printed and is kept with it, so drawing the session again shows it too.
 		live.pending += agentEndedNote(live.launchName, endedAgent, live.session.path);
 		flush(live);
@@ -1104,7 +1160,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!setup.ok) return setup;
 		const workflow = await workflowOf(request, asked.agent);
 		if (!workflow.ok) return workflow;
-		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, run: setup.run, workflowLaunch: workflow.launch } };
+		// A shell restored from a Terminal chip an agent was typed into: that agent, in its conversation, from the saved file only, never from the request.
+		const typedSaved = setup.run === null && attempt.launch === null && editor === undefined && workflow.agent === null && request.workflowAgent === undefined && checked.chop === undefined && request.resume === undefined
+			? typedAt(request.restore) : null;
+		const typedRows = typedSaved?.row !== undefined ? await agents().catch((): readonly AgentSetting[] => []) : [];
+		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
 	}
 
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
@@ -1182,20 +1242,48 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const { request, chop, agent, run } = plan;
 		const launched = launchFor(plan);
 		if (!launched.ok) return launched.result;
-		const launch = launched.launch;
 		// Only an agent from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
 		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null);
 		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
-		const start = startOf(launch, run, saved.resume, agent !== null);
+		const { launch, start, typed } = typedOrPlanned(plan, launched.launch, saved.resume);
 		if (!start.ok) return start.result;
 		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
 		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
 		const name = defaultSessionName(base, inWorktree(plan.worktree.id).map(live => live.session.name));
-		return spawn(plan, start, name, saved);
+		return spawn(plan, start, name, { ...saved, typed });
+	}
+
+	/** What starts: the plan's launch with the saved conversation, or, for a shell restored from a chip an agent was typed into, that agent in its own. */
+	function typedOrPlanned(plan: OpenPlan, planned: AgentLaunch | null, resume: string | null): { launch: AgentLaunch | null; start: Start; typed: TypedRun | null } {
+		const { typedSaved } = plan;
+		if (typedSaved === null) return { launch: planned, start: startOf(planned, plan.run, resume, plan.agent !== null), typed: null };
+		const typedLaunch = typedLaunchOf(typedSaved, plan.typedRows);
+		const start = startOf(typedLaunch.launch, plan.run, typedSaved.conversation, true, typedSaved.program);
+		return { launch: typedLaunch.launch, start, typed: start.ok && !start.shellInstead ? typedLaunch.typed : null };
+	}
+
+	/**
+	 * What a typed agent starts as: from its row in Settings when that row
+	 * runs it with nothing after its executable, so nothing the person never
+	 * typed is added; else by the name it was typed as.
+	 */
+	function typedLaunchOf(typedSaved: SavedTyped, rows: readonly AgentSetting[]): { launch: AgentLaunch; typed: TypedRun } {
+		const row = typedSaved.row === undefined ? null : findAgent(rows, typedSaved.row);
+		const command = row === null ? null : agentCommand(row);
+		if (row !== null && command?.ok && command.arguments.length === 0 && rowAgent(row, command.executable)?.id === typedSaved.program && resumableAgent(command.executable, command.arguments, null, row.agent) === typedSaved.program) {
+			const setting = launchOfSetting(row);
+			if (setting.ok) return { launch: setting.launch, typed: { program: typedSaved.program, row: row.name, executable: typedSaved.executable } };
+		}
+		const definition = agentById(typedSaved.program);
+		const section = "the terminal it was typed into";
+		return {
+			launch: { name: definition.name, executable: typedSaved.executable, arguments: [], words: { what: definition.name, command: `The name ${definition.name} was typed as`, section }, section, chosen: typedSaved.program, typedName: true },
+			typed: { program: typedSaved.program, row: null, executable: typedSaved.executable },
+		};
 	}
 
 	/** Start the session's program, then make and keep its record. */
-	function spawn(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null }): OpenTerminalResult {
+	function spawn(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null }): OpenTerminalResult {
 		const { request, folder } = plan;
 		const shell = start.argv[0]!;
 		const { cols, rows } = clampTerminalSize(request.cols, request.rows);
@@ -1217,9 +1305,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
 			environment: baseEnvironment, cols, rows, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), renamed: saved.name !== null, restored: saved.restored,
+			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), renamed: saved.name !== null, restored: saved.restored, typed: saved.typed,
 		};
-		keep(live, plan, start.missing);
+		keep(live, plan, start.missing, start.shellInstead === true);
 		return { outcome: "opened", session: { ...session } };
 	}
 
@@ -1245,7 +1333,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Keep a session that started: set its chop or prompt waiting, tell the window, and note a conversation that could not be gone back to. */
-	function keep(live: Live, plan: OpenPlan, missing: boolean): void {
+	function keep(live: Live, plan: OpenPlan, missing: boolean, shellInstead: boolean): void {
 		const { chop, agent } = plan;
 		if (chop?.kind === "command") {
 			live.chop = { text: chop.text, timer: null, deadline: Date.now() + chopWaitMilliseconds };
@@ -1260,6 +1348,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		// The note goes before anything the agent printed, and is kept with it, so drawing the session again shows it too.
 		if (missing && agent !== null) {
 			live.pending = conversationMissingNote(agent.name) + live.pending;
+			flush(live);
+		}
+		if (shellInstead && plan.typedSaved !== null) {
+			live.pending = typedShellNote(agentById(plan.typedSaved.program).name) + live.pending;
 			flush(live);
 		}
 		considerPrompt(live);
@@ -1420,10 +1512,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const { session } = live;
 			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return [];
 			return [{
-				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent, resumable: live.resumable, program: live.program,
+				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent,
+				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).
+				resumable: live.typed === null ? live.resumable : null, program: live.typed === null ? live.program : null,
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed ? session.name : null, restored: live.restored,
+				pid: live.process.pid, typed: live.typed,
 			}];
 		}),
+		knownAgents: () => lastAgents,
 		endedAgents: () => new Map(agentsEnded),
 	};
 }

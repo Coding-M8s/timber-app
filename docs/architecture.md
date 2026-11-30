@@ -5905,8 +5905,10 @@ each starts when it is shown.
     (`Worktree.id`, which holds the common Git directory and the folder):
     the kinds of its running sessions in chip order, a name only when the
     person renamed the chip, an agent's name in Settings and the id of its
-    own conversation when one is known, and the index of the chip that
-    showed. Then the id of the selected worktree. A closed session is left
+    own conversation when one is known, for a Terminal chip an agent was
+    typed into, that agent (see *An agent typed into a Terminal chip*
+    below), and the index of the chip that showed. Then the id of the
+    selected worktree. A closed session is left
     out, so it stays closed; saved sessions that did not start again in this
     run are kept (see *What is carried* below). An example:
 
@@ -5920,7 +5922,8 @@ each starts when it is shown.
     			"sessions": [
     				{"kind":"terminal"},
     				{"kind":"agent","agent":"Claude Code","conversation":"0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11"},
-    				{"kind":"agent","agent":"Codex","conversation":"01a17995-a303-7160-8d6d-d7587e0d5d50","name":"review"}
+    				{"kind":"agent","agent":"Codex","conversation":"01a17995-a303-7160-8d6d-d7587e0d5d50","name":"review"},
+    				{"kind":"terminal","typed":{"program":"claude","row":"Claude work","executable":"claude-work","conversation":"5d1e7a40-3c2b-4f6e-8a9d-0b1c2d3e4f50"}}
     			]
     		}
     	}
@@ -5929,7 +5932,8 @@ each starts when it is shown.
 
     Left out, because the app works them out again at launch or they are
     not wanted: session ids (new each launch), folders, repository paths,
-    shells, commands (always built again from Settings), states, exit
+    shells, commands (always built again from Settings; of a typed agent
+    only the name it was typed as, never its arguments), states, exit
     codes, times, default names (made again by the naming Settings choose),
     and anything a session printed. Only running sessions of kind
     `terminal` and `agent` are saved; a Timber session such as setup, an
@@ -5997,6 +6001,78 @@ each starts when it is shown.
     removed while the app runs drops its sleeping chips and its saved
     sessions (`forgetSavedSessions`), and Start is disabled while Timber
     removes it.
+  - *An agent typed into a Terminal chip.* When the person opens a
+    Terminal and types `claude`, `codex`, `grok`, `cursor-agent`, or the
+    executable of an agent row in Settings, the chip comes back as that
+    agent, in the same conversation, by one rule for every agent of the
+    registry, with no code for one agent alone.
+    - *Which agent.* At quit the main process reads the program in front of
+      each Terminal chip's shell: the terminal's foreground process group
+      (`tpgid` in the shell's `/proc/<pid>/stat`), every process in it, its
+      arguments, the file it runs, its folder, its start, and of its
+      environment only the agents' folder variables, `XDG_CONFIG_HOME`, and
+      `HOME` (`readForeground` in `src/bun/foreground.ts`, one pass over
+      `/proc` for all chips). A shell at its prompt has nothing in front.
+      `typedAgent` (`src/shared/typed-agent.ts`, pure, so the window can use
+      it too, #512) matches each program by the name it was started as, the
+      file it runs, and the script it runs under an interpreter (`sh`,
+      `bash`, `node`, ...): first an agent row whose own executable has that
+      name (a wrapper such as `claude-work`), then the registry
+      (`agentByExecutable`). The program nearest the shell wins, so an agent
+      that runs another agent as a tool is still itself; two agents side by
+      side, neither started by the other, are none. A wrapper script that
+      runs the agent as its child gives the name and the row, and the child
+      gives the process, its folder, and its conversation. The row must have
+      nothing after its executable, so a restart adds nothing the person
+      never typed (such as an option that skips permissions), and must keep
+      its conversations in the folder the program uses, from the program's
+      own environment; a row of the same agent with that folder matches by
+      folder alone (a wrapper that replaced itself with the agent). The
+      program must run in the chip's worktree, links followed: one that was
+      started after a `cd` elsewhere would come back in the wrong folder.
+    - *Which conversation.* By the agent's layout in the registry
+      (`resume.conversations`), in the folder the program uses: exactly
+      from the agent's own record of its process where it keeps one (Claude
+      Code's `<config>/sessions/<pid>.json`, see
+      [going back to a conversation](#going-back-to-a-conversation)); else
+      from the recipe's own words and a UUID among the program's arguments
+      (`codex resume <uuid>`, `claude --resume <uuid>`); else by the search
+      at quit (Codex, Cursor CLI, and Grok Build), only when it is the only
+      session of that agent in its worktree and folder, no session of that
+      agent the app started ended there since it started, its arguments
+      leave room for the words that go back, by the rule the start follows
+      (`startsAsTyped`: no subcommand, prompt, pick, or group of short
+      options that picks, and not the recipe's own word with no id, such as
+      `codex resume --last`), and exactly one conversation began there
+      within 30 seconds of the program's start: a rival typed agent that
+      ended is never seen ending, and one begun later may be its. It must still be
+      there (`exists`), and no other session may have it.
+    - *How it comes back.* Saved as a terminal with `typed`: the agent of
+      the registry, the row it matched, the name it was typed as, and the
+      conversation; never its arguments, which can hold keys or a prompt.
+      The window opens it as the shell it was, with its restore tag; the
+      main process takes the typed agent from the file it read, once per
+      tag (`typedAt` in `src/bun/session-layout.ts`), never from the
+      request. It starts from the row when the row still runs that agent,
+      still has nothing after its executable, and leaves room for the words
+      that go back (`resumableAgent`), else
+      by the name it was typed as, found on the PATH and checked again to
+      be that agent, with only the words that go back (`claude --resume
+      <uuid>`, `codex resume <uuid>`). It runs as an agent session, and
+      is saved again the same way at the next quit, its conversation read
+      again from its own process.
+    - *Never fresh, never the wrong conversation.* A typed agent with no way
+      back to a conversation, whose conversation is not found or not told
+      apart, whose folder is not the one it would get when started again
+      (from its row, or by its name with the app's environment), or whose
+      row left Settings with a name that is not the agent's own, is saved
+      as a plain shell. At launch, one whose executable is not found, or
+      whose conversation is gone, opens as a shell with a dim line, "Claude
+      Code could not go back to its conversation, so this is a shell."
+      (`typedShellNote`), never as a fresh agent.
+    - *Platforms.* The foreground is read on Linux only. On macOS and
+      Windows nothing is found, and a Terminal chip comes back as a fresh
+      shell, as before.
   - *What is carried.* The main process keeps, in memory, what came of each
     saved session in this run, from the `restore` tag and the outcome of
     its `openTerminal` (`SavedCarry` in `src/shared/saved-sessions.ts`).
@@ -6726,6 +6802,17 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   the first line of a Codex session file and a Cursor chat's `meta.json`
   (at most 64 KiB), of which it keeps only `cwd`, `createdAtMs`,
   `hasConversation`, and `isSubagent`. The chat's title is never kept or logged.
+  For an agent typed into a Terminal chip it also reads a Grok Build
+  session's `summary.json` (at most 4 MiB), keeping only `info.id`,
+  `info.cwd`, and `created_at`, never the summary or title; and Claude
+  Code's `<config>/sessions/<pid>.json` for the typed process alone (at
+  most 64 KiB, opened by that exact name, the folder never listed, since
+  other files beside it hold keys), keeping only `sessionId` once `pid`,
+  `kind` (`interactive`), `procStart` (the start in `/proc/<pid>/stat`, so
+  a file a crash left for a reused pid does not count), and `cwd` match.
+  That file is Claude Code's own and undocumented: verified with Claude
+  Code 2.1.332, and any other shape is no answer, so the chip comes back as
+  a shell. The Grok layout was verified with Grok Build 1.0.92.
 - **The check before going back.** The id comes back from the window only
   as a UUID and only follows a word the main process adds itself. It is
   used only when the conversation's file is found in that agent's own
@@ -6819,6 +6906,9 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   the file is written when Codex starts.
 - **A custom agent** starts as typed and fresh, and says so when a
   conversation was asked for.
+- **An agent typed into a Terminal chip** comes back only in its own
+  conversation, or as a shell (see *An agent typed into a Terminal chip*
+  under "After a restart").
 - **Known limits.** After `/clear`, Claude Code comes back in the
   conversation from before it: following it would need Claude Code hooks
   in the person's own config. Two Codex sessions in one worktree, running
@@ -6839,7 +6929,15 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   but Pi looks only in the working folder, so the session starts as new
   there. A Grok session kept only on
   Grok's servers, and no longer on this machine, starts fresh with the
-  note. When an agent changes where
+  note. A typed Codex, Cursor CLI, or Grok Build found by the id in its
+  arguments comes back in that conversation even after a new one was
+  started inside it, and so does a Claude Code started again from a row
+  whose wrapper script runs it as a child, since the app then reads the
+  wrapper's process, not Claude Code's own file. A typed agent whose
+  conversation began more than 30 seconds after it started (an agent that
+  makes it only on the first message, after a wait) comes back as a shell
+  unless it was found exactly. A typed agent whose open failed in a run is not tried
+  again in that run, only at the next launch. When an agent changes where
   or how it keeps conversations, nothing is found and it starts fresh,
   never with an error.
 

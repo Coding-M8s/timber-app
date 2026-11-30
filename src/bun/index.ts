@@ -59,7 +59,8 @@ import { createRefreshPolicy } from "./refresh-policy";
 import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
 import { createWorktreeStamps } from "./worktree-stamp";
 import { createTerminalSessions } from "./terminals";
-import { claudeConfigFolder, conversationExists, conversationFinders } from "./agent-conversations";
+import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
+import { readForeground } from "./foreground";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
@@ -184,6 +185,11 @@ const sessionLayout = createSessionLayout({
 	// Each session is checked in the folder its agent kept its conversations in when it started (see ./terminals.ts).
 	find: (store, options) => conversationFinders[store]?.(options) ?? null,
 	exists: (store, id, folder) => conversationExists[store](id, folder),
+	// An agent typed into a Terminal chip is read from the terminal's foreground, on Linux (see ./foreground.ts).
+	foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
+	agents: () => terminals.knownAgents(),
+	byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
+	findTyped: (store, options) => typedConversationFinders[store]?.(options) ?? null,
 });
 await sessionLayout.load();
 const preferences = createSavedPreferences(settings);
@@ -557,6 +563,8 @@ const terminals = createTerminalSessions({
 		exists: (store, id, folder) => conversationExists[store](id, folder),
 		newId: () => crypto.randomUUID(),
 	},
+	// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
+	typedAt: tag => sessionLayout.typedAt(tag),
 	onOutput: output => tell("terminal output", () => rpc.send.terminalOutput(output)),
 	onChange: change => {
 		tell("a terminal change", () => rpc.send.terminalChanged(change));

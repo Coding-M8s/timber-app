@@ -152,10 +152,12 @@ export function conversationPick(options: {
 	folder: string | null;
 	exists: (id: string, folder: string) => boolean;
 	newId: () => string;
+	/** Whether a fresh conversation may start; false for a typed agent, which comes back in its own or not at all. */
+	fresh?: boolean;
 }): { resume: string } | { fresh: string } | null {
 	const { recipe, resume, folder } = options;
 	if (recipe !== null && resume !== null && folder !== null && options.exists(resume, folder)) return { resume };
-	if (recipe?.fresh) return { fresh: options.newId() };
+	if (recipe?.fresh && options.fresh !== false) return { fresh: options.newId() };
 	return null;
 }
 

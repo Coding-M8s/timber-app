@@ -7821,3 +7821,74 @@ engine and the real terminals engine in tests. The desktop app was not run.
   browser and skips them.
 - Not run: a click on a chip or Start in a browser or the desktop app
   (window tests here render static markup), Windows, and macOS.
+
+
+## Agents typed into a Terminal chip come back after a restart (issue 510)
+
+Run on Linux (Fedora 44, kernel 7.3.3, x86_64) only. macOS and Windows were
+not run, and on them a typed agent's chip comes back as a fresh shell.
+
+- Real processes, read-only, nothing started: `readForeground`, `typedAgent`,
+  and `claudeConversationOfProcess` run against the shells of 18 terminals
+  on this machine where `claude` (Claude Code 2.1.332) had been typed. All 18
+  were found as Claude Code, matched to the "Claude Code" row by the name
+  `claude`, each with its own conversation from its
+  `<config>/sessions/<pid>.json`. One was the session doing this work, and
+  the id matched its own. Each foreground group also held Claude Code's own
+  children (`npm exec @playwright/mcp`, `node`), which were left out as
+  started by it.
+- Checked by hand before writing the lookups: Claude Code's `procStart` in
+  its process file equals the start ticks in `/proc/<pid>/stat` for four
+  running processes; Codex 0.172.0 does not keep its session file open, so
+  open files are no way to find its conversation; a typed Codex runs as a
+  `node .../bin/codex.js` shim with the native `codex` as its child; Grok
+  Build 1.0.92 keeps `sessions/<cwd, URI encoded>/<uuid>/summary.json` with
+  `info.id`, `info.cwd`, and `created_at`.
+- `bun run test tests/typed-agent.test.ts tests/foreground.test.ts tests/agent-conversations.test.ts tests/saved-sessions-parse.test.ts tests/session-layout.test.ts tests/terminals.test.ts tests/agent-resume.test.ts tests/session-restore.test.tsx`:
+  334 passed, 0 failed.
+  - `tests/typed-agent.test.ts`: a plain name, a Node shim with the native
+    child, a wrapper script matched to its row, the shared name `agent` by
+    the file it leads to, an agent under another agent, two agents side by
+    side (none), the row picked by its folder, and a wrapper that replaced
+    itself, matched by folder alone.
+  - `tests/foreground.test.ts`: a fake `/proc` with names holding spaces and
+    parentheses; a shell at its prompt gives nothing; a job of two processes
+    in process id order; only the asked variables kept; `self`.
+  - `tests/agent-conversations.test.ts`: Claude Code's process file taken
+    only when pid, kind, start, folder, and UUID all match; the Grok search;
+    `unique` for Codex, Cursor CLI, and Grok Build.
+  - `tests/saved-sessions-parse.test.ts` and `tests/session-layout.test.ts`:
+    a typed entry round trip, each bad field dropped; found by its process,
+    by its arguments, or by the search only when alone and only with
+    `unique`; a conversation that is gone, a folder that differs, a removed
+    row, one id found for two sessions (both shells), a restored typed agent
+    whose process is gone: all plain terminals; `typedAt` once per tag; the
+    file holds no arguments, process id, or folder.
+  - `tests/terminals.test.ts`, with fake agents on the PATH in real
+    sessions: restored by its name with `--resume <id>`, from its row with
+    the row's arguments, Codex with `resume <id>`; a removed row falls back
+    to the name; a gone conversation, a name that is not that agent, or one
+    not on the PATH give a shell with the note and no fresh agent; and, on
+    Linux only, `claude` typed into a real shell is found through the real
+    `/proc` and saved with its conversation.
+  - Added after review: a typed Codex that went back with `resume --last`
+    is not searched for; nor one beside a Codex the app started that ended
+    since; an agent running outside its chip's worktree is a shell; a
+    wrapper that runs the agent as its child is looked up by the child's
+    process and folder; a row with arguments is never the one it comes back
+    from (by name instead); an interpreter's options before the script are
+    passed over; a subcommand (`cursor-agent resume`) or a group of short
+    options that picks (`claude -rc`) is not searched for; the search is
+    asked only for a conversation begun within 30 seconds of the start, and
+    the Codex search leaves out one begun after that.
+- After rebasing onto issue 356 (Qwen Code and Pi presets), the same files
+  plus `tests/agent-registry.test.ts`: 367 passed, 0 failed. A typed Qwen
+  Code or Pi comes back only when its id is among its arguments: neither has
+  a search at quit or a record of its process yet, so otherwise it is a shell.
+- `bun run typecheck`: exited 0.
+- `bun run check:fallow`: no issues.
+- Before the change, the same areas had 1 failure:
+  `200 worktrees of 5 sessions serialize in under 20 ms` took 148 ms under
+  the parallel run, a timing test unrelated to this change.
+- Not run: a restart of the desktop app with a real typed agent, macOS, and
+  Windows.
