@@ -37,7 +37,7 @@ const pr = (number: number, branch: string, change: Partial<LinkedPullRequest> =
 
 const issue = (change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "42", url: `https://github.com/${HERE}/issues/42`, title: "Title", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [pr(48, "feat/header")], assignedToMe: false, ...change,
+	worktree: null, pullRequests: [pr(48, "feat/header")], assignedToMe: false, blockedBy: [], blocked: false, ...change,
 });
 
 /** The keys of the cards on screen that offer Check out PR, and those that show a worktree's pill. */

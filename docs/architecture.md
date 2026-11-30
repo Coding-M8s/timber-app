@@ -3447,15 +3447,19 @@ Each repository's board lists issues that Timber reads with its own logins.
   is refused. An empty list is `found` with no issues.
   A Timber without the command is `unsupported`. Each issue's
   `pullRequests` (the open pull requests the tracker links to it: number,
-  address, head branch, `fromFork`, `draft`) is the one lenient read: Timber
-  never fails a list over its links and an older Timber leaves the field
-  out, so a field that is missing, null, or cannot be read makes that
-  issue's `pullRequests` null and leaves the rest of the list as read.
+  address, head branch, `fromFork`, `draft`) and `blockedBy` (the open
+  issues the tracker links as blocking it: key, title, address) are read
+  leniently: Timber never fails a list over its links and an older Timber
+  leaves the fields out, so a field that is missing, null, or cannot be
+  read makes that issue's field null and leaves the rest of the list as
+  read. `assignedToMe` and `blocked` are read the same way: anything but a
+  boolean is null, unknown.
   Within the field it is strict: one entry that cannot be read (a number
   that is not a positive whole number, an address that is not `https`, an
   empty branch, one with a control character or over 255 characters, or a
   flag that is not true, false, or null) makes the whole field null, never
-  a partial list. The head branch is kept exactly as the tracker gave it.
+  a partial list. A blocker needs a key that is not empty, a title that is
+  text, and an `https` address. The head branch is kept exactly as the tracker gave it.
 - **Holding.** `src/mainview/store/issue-board.ts` keeps each answer by
   tracker and list, and the latest good one apart, so an answer that comes
   late lands on its own list and a failed read leaves the last good list on
@@ -3532,7 +3536,17 @@ Each repository's board lists issues that Timber reads with its own logins.
   that shows. `startWorkChoice` in `src/mainview/start-work-format.ts`
   decides, purely: the selector `issueLinkSelector` makes, or a reason the
   button is off (a key Timber cannot be given whole, a GitHub issue of
-  another repository). It opens `StartWorkDialog`
+  another repository, then a block). A card is blocked only when Timber's
+  `blocked` is true; `null`, also from a Timber older than the field,
+  keeps Start work. `describeBlock` gives the words for the card's Blocked
+  mark and the button: the open blockers' keys from `blockedBy` (the first
+  five, then "and N more"; a GitHub blocker in another repository as
+  `owner/name#n`, from its address); with the links read and none open,
+  the `blocked` label; with the links unknown (`blockedBy` null), both the
+  label and blockers, since Timber then means the label but a blocker this
+  app could not read also leaves them unknown. A blocked card with a worktree keeps Open
+  worktree, and Check out PR stays, since reviewing is not starting work.
+  It opens `StartWorkDialog`
   (`src/mainview/components/StartWorkDialog.tsx`, DialogRequest
   `start-work`), which reuses the New worktree dialog's frame and
   controller, so the Agent field, workflows, setup, and the agent that
@@ -3583,7 +3597,12 @@ sets up Linear's cycle and open issues, and a Jira site with neither a board
 nor sprint JQL has no sprint. The GitHub sprint has
 one issue with a pull request, one with two (one from a fork), one with a
 worktree and a pull request, and a done one with a pull request; Jira's
-TIM-80 has one, and two issues' links could not be read. Their head branches
+TIM-80 has one, and two issues' links could not be read. Each tracker has
+a link-blocked and a label-blocked open issue (`sampleBlocks`): GitHub's 46
+waits on 42 and 45 has the label, Jira's TIM-96 waits on TIM-91 and TIM-95
+has the label, and Linear's API-22 waits on API-19 and API-23 has the
+label. 45 and TIM-95 are the issues whose links could not be read, so their
+cards name both the label and blockers. Their head branches
 are remote branches of the sample repository, and the mock's `timber open
 --issue` saves the link. The mock's `timber new` with an issue selector
 saves the link too, takes `--branch` only with the issue's prefix, refuses
@@ -3594,7 +3613,8 @@ does; Jira's TIM-90 and GitHub's 44 are someone else's.
 `result` (`null` for the samples), `timberMock.setIssueListDelay(ms)` slows
 them, and `timberMock.sampleBigSprint(n)` builds a sprint of `n` issues.
 `timberMock.setAssignedOption(false)` acts out a Timber without `sprint
---assigned`, such as 0.1.4: no issue says whose it is, and both toggles on
+--assigned`, such as 0.1.4: no issue says whose it is or whether it is
+blocked, and both toggles on
 join the sprint and the assigned list as the main process does, so GitHub's
 done issue 7 drops out and the board says the list may be incomplete
 (`true` undoes it).

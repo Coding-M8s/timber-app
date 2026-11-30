@@ -1,4 +1,4 @@
-import type { SuggestedIssue } from "../shared/issue-search";
+import type { Blocker, SuggestedIssue } from "../shared/issue-search";
 import { issueLinkSelector } from "../shared/issue-trackers";
 import type { Assignment, IssueTracker, NewWorktreeRequest, WorktreeCommandResult } from "../shared/model";
 import { displayText } from "../shared/timber-record";
@@ -26,6 +26,8 @@ import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 export const START_WORK_LABEL = "Start work";
 export const OPEN_WORKTREE_LABEL = "Open worktree";
 export const CHECK_OUT_THEIRS_LABEL = "Check out their pull request";
+/** The word on a card that an open issue or the `blocked` label blocks. */
+export const BLOCKED_MARK = "Blocked";
 
 /** Why a card offers no runnable Start work, said on its button. */
 export const START_ELSEWHERE_REFUSAL = "This issue is in another GitHub repository, so work on it cannot start here.";
@@ -50,7 +52,50 @@ export function startWorkChoice(issue: SuggestedIssue, githubRepository: string 
 		const here = link !== null && link.kind === "issues" && githubRepository !== null && sameRepository(link.repository, githubRepository);
 		if (!here) return { ok: false, reason: START_ELSEWHERE_REFUSAL };
 	}
+	// After the refusals above, which last: a block is lifted in the tracker, and then work can start.
+	const block = describeBlock(issue);
+	if (block !== null) return { ok: false, reason: block.reason };
 	return { ok: true, selector };
+}
+
+/** How many blockers a card names before "and N more". GitHub allows 50. */
+const BLOCKERS_NAMED = 5;
+
+/**
+ * A blocker's key as the card names it: `#12`, or `owner/name#12` for a
+ * GitHub blocker in another repository than the issue's, which its url
+ * tells.
+ */
+function blockerLabel(issue: Pick<SuggestedIssue, "tracker" | "url">, blocker: Blocker): string {
+	const key = displayText(blocker.key, 40);
+	if (issue.tracker !== "github") return key;
+	const own = githubLink(issue.url);
+	const theirs = githubLink(blocker.url);
+	if (own === null || theirs === null || sameRepository(own.repository, theirs.repository)) return `#${key}`;
+	return `${displayText(theirs.repository, 100)}#${key}`;
+}
+
+/**
+ * What a blocked card says, or null when it is not blocked or nobody can
+ * tell (`blocked` null, also from a Timber older than the field). `mark` is
+ * the Blocked mark's hover; `reason` is Start work's. Only `blocked` decides;
+ * `blockedBy` gives the words. With the links read and no open blocker,
+ * only the `blocked` label blocks it. With the links unknown (`blockedBy`
+ * null) it is the label when Timber could not read them, but blockers when
+ * this app could not, so the words name both.
+ */
+export function describeBlock(issue: Pick<SuggestedIssue, "tracker" | "url" | "blocked" | "blockedBy">): { mark: string; reason: string } | null {
+	if (issue.blocked !== true) return null;
+	const blockers = issue.blockedBy;
+	if (blockers === null) {
+		const mark = `Blocked in ${TRACKER_NAMES[issue.tracker]}`;
+		return { mark, reason: `${mark}. Remove the blocked label or finish its blockers to start work.` };
+	}
+	if (blockers.length === 0) return { mark: "Labeled blocked", reason: "Labeled blocked. Remove the label to start work." };
+	const named = blockers.slice(0, BLOCKERS_NAMED).map(blocker => blockerLabel(issue, blocker)).join(", ");
+	const more = blockers.length > BLOCKERS_NAMED ? ` and ${blockers.length - BLOCKERS_NAMED} more` : "";
+	const mark = `Blocked by ${named}${more}`;
+	return { mark, reason: `${mark}. Finish ${blockers.length === 1 ? "it" : "those"} first.` };
 }
 
 /**

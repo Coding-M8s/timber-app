@@ -1,5 +1,5 @@
 import type { Engine } from "../../shared/engine";
-import type { LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
+import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
 import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint } from "../../shared/issue-lists";
 import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
@@ -70,11 +70,21 @@ const sampleSprints: Readonly<Record<IssueTracker, { sprint: Sprint; issues: Iss
 	linear: null,
 };
 
+const BACKLOG = { name: "Backlog", category: "open" } as const;
+
 /** What is open in each sample tracker, newest first, beyond its sprint. */
 const sampleOpen: Readonly<Record<IssueTracker, Issue[]>> = {
-	github: [github("45", "Fold long diffs by default", false, null)],
-	jira: [jira("TIM-95", "Ports list misses services started by a second Compose file in a nested folder of the worktree", TO_DO, null)],
-	linear: [linear("API-21", "Rotate login tokens", { name: "Backlog", category: "open" }, null), linear("API-19", "Retry failed webhooks", { name: "In Progress", category: "in-progress" }, "Alex Doe")],
+	github: [github("46", "Show the header's issue on the board", false, null), github("45", "Fold long diffs by default", false, null)],
+	jira: [
+		jira("TIM-96", "Retry the proxy login after a timeout", TO_DO, null),
+		jira("TIM-95", "Ports list misses services started by a second Compose file in a nested folder of the worktree", TO_DO, null),
+	],
+	linear: [
+		linear("API-23", "Sign webhook payloads", BACKLOG, null),
+		linear("API-22", "Alert when webhooks keep failing", BACKLOG, null),
+		linear("API-21", "Rotate login tokens", BACKLOG, null),
+		linear("API-19", "Retry failed webhooks", { name: "In Progress", category: "in-progress" }, "Alex Doe"),
+	],
 };
 
 const pr = (number: number, branch: string, fromFork: boolean | null = false, draft: boolean | null = false, repository = "example/timber"): LinkedPullRequest => ({
@@ -109,6 +119,36 @@ export function sampleLinks(issue: Pick<Issue, "tracker" | "key">): LinkedPullRe
 	return structuredClone(sampleLinkedPullRequests[issue.tracker][issue.key] ?? []);
 }
 
+/**
+ * The open sample issues each sample tracker links as blocking another, by
+ * the blocked issue's key: 46 waits on 42, TIM-96 on TIM-91, API-22 on
+ * API-19. Every other issue has none, except where its links are unread.
+ */
+const SAMPLE_BLOCKERS: Readonly<Record<IssueTracker, Readonly<Record<string, readonly string[]>>>> = {
+	github: { "46": ["42"] },
+	jira: { "TIM-96": ["TIM-91"] },
+	linear: { "API-22": ["API-19"] },
+};
+/** Issues with a `blocked` label. 45 and TIM-95 have unread links, so only the label shows the block. */
+const LABELED_BLOCKED = new Set(["github:45", "jira:TIM-95", "linear:API-23"]);
+
+/**
+ * What Timber would say about a sample issue's blocks, by its rule: blocked
+ * by an open blocker or the label, not blocked when the links were read
+ * with neither, and unknown otherwise.
+ */
+export function sampleBlocks(issue: Pick<Issue, "tracker" | "key">): Pick<SuggestedIssue, "blockedBy" | "blocked"> {
+	const unread = UNREAD_LINKS.has(`${issue.tracker}:${issue.key}`);
+	const all = [...(sampleSprints[issue.tracker]?.issues ?? []), ...sampleOpen[issue.tracker]];
+	const blockedBy: Blocker[] | null = unread ? null : (SAMPLE_BLOCKERS[issue.tracker][issue.key] ?? []).map(key => {
+		const blocker = all.find(candidate => candidate.key === key)!;
+		return { key, title: blocker.title, url: blocker.url };
+	});
+	const labeled = LABELED_BLOCKED.has(`${issue.tracker}:${issue.key}`);
+	const blocked = labeled || (blockedBy !== null && blockedBy.length > 0) ? true : blockedBy === null ? null : false;
+	return { blockedBy, blocked };
+}
+
 /** The sample issue a selector such as `jira:TIM-90` names, or null when the tracker has no such issue. */
 export function sampleIssue(selector: string): Issue | null {
 	const colon = selector.indexOf(":");
@@ -138,7 +178,7 @@ export const sampleLogin: Readonly<Record<IssueTracker, string>> = { github: "oc
 export const sampleAssignedToMe = (issue: Pick<Issue, "tracker" | "assignee">): boolean => issue.assignee === sampleLogin[issue.tracker];
 
 /** A sample issue as a list holds it, before worktrees are marked. */
-const listed = (issue: Issue): SuggestedIssue => ({ ...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue) });
+const listed = (issue: Issue): SuggestedIssue => ({ ...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue) });
 
 /** Linear's sprint and open issues need its team, which the samples do not set until one is saved. */
 const NOT_CONFIGURED: IssueListResult = { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No Linear team is configured. Set [linear].team to a team key." };
@@ -193,7 +233,7 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 		const status = tracker === "github" ? (index % 3 === 0 ? { name: "Closed", category: "closed" as const } : { name: "Open", category: "open" as const }) : STATUSES[index % STATUSES.length]!;
 		const key = tracker === "github" ? String(number) : `TIM-${number}`;
 		const url = tracker === "github" ? `https://github.com/example/timber/issues/${number}` : `https://example.atlassian.net/browse/TIM-${number}`;
-		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null };
+		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false };
 	});
 	return { ok: true, outcome: "found", issues, truncated: false, sprint: { name: "Big sprint", source: tracker === "github" ? "github-milestone" : "jira-board" } };
 }
@@ -215,8 +255,8 @@ export function createMockIssueLists(
 	let assignedOption = true;
 	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string): IssueListResult => {
 		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sampleIssueList(list, tracker, settings(repository)));
-		// An older Timber's records have no assignedToMe.
-		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) issue.assignedToMe = null;
+		// An older Timber's records have no assignedToMe, and no blocks either.
+		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null });
 		return answer;
 	};
 	return {

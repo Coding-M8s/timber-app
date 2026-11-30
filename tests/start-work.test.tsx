@@ -8,7 +8,7 @@ import { createWorktreeDialogController } from "../src/mainview/components/workt
 import { createStartWorkModel } from "../src/mainview/components/worktree-modes/start-work-model";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import {
-	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssignment, describeQuestion, initialQuestion,
+	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssignment, describeBlock, describeQuestion, initialQuestion,
 	offersCheckOut, startWorkChoice, startWorkRequest, startWorkSubmitLabel,
 } from "../src/mainview/start-work-format";
 import { selectedWorktree } from "../src/mainview/store/state";
@@ -33,7 +33,7 @@ const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", 
 
 const issue = (change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "42", url: `https://github.com/${HERE}/issues/42`, title: "Show the linked issue", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, ...change,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, ...change,
 });
 const jira = (change: Partial<SuggestedIssue> = {}) => issue({ tracker: "jira", key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91", status: { name: "To Do", category: "open" }, ...change });
 const linear = (change: Partial<SuggestedIssue> = {}) => issue({ tracker: "linear", key: "API-21", url: "https://linear.app/example/issue/API-21", status: { name: "Backlog", category: "open" }, ...change });
@@ -101,6 +101,67 @@ describe("assignedToMe in a listed issue", () => {
 		expect(readListedIssue({ ...listed, assignedToMe: true })?.assignedToMe).toBe(true);
 		expect(readListedIssue(listed)?.assignedToMe).toBeNull();
 		expect(readListedIssue({ ...listed, assignedToMe: "yes" })?.assignedToMe).toBeNull();
+	});
+});
+
+describe("blocks in a listed issue", () => {
+	const listed = { tracker: "github", key: "46", url: `https://github.com/${HERE}/issues/46`, title: "T", status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [] };
+	const blocker = { key: "42", title: "Show the linked issue", url: `https://github.com/${HERE}/issues/42` };
+	test("are read when Timber gives them, and unknown when left out, as from an older Timber", () => {
+		expect(readListedIssue({ ...listed, blockedBy: [blocker], blocked: true })).toMatchObject({ blockedBy: [blocker], blocked: true });
+		expect(readListedIssue({ ...listed, blockedBy: [], blocked: false })).toMatchObject({ blockedBy: [], blocked: false });
+		expect(readListedIssue(listed)).toMatchObject({ blockedBy: null, blocked: null });
+	});
+
+	test("one blocker that cannot be read leaves the field unknown, never the issue or the list unread", () => {
+		for (const bad of [{ ...blocker, key: "" }, { ...blocker, key: 42 }, { ...blocker, title: null }, { ...blocker, url: "http://github.com/x/y/issues/1" }, "42"]) {
+			expect(readListedIssue({ ...listed, blockedBy: [blocker, bad], blocked: true })).toMatchObject({ key: "46", blockedBy: null, blocked: true });
+		}
+		expect(readListedIssue({ ...listed, blockedBy: "42", blocked: "yes" })).toMatchObject({ blockedBy: null, blocked: null });
+	});
+});
+
+describe("a blocked issue", () => {
+	const blocker = (key: string, url = `https://github.com/${HERE}/issues/${key}`) => ({ key, title: `Issue ${key}`, url });
+	test("names each open blocker on its mark and on Start work, which it refuses", () => {
+		const one = issue({ key: "46", url: `https://github.com/${HERE}/issues/46`, blockedBy: [blocker("12")], blocked: true });
+		expect(describeBlock(one)).toEqual({ mark: "Blocked by #12", reason: "Blocked by #12. Finish it first." });
+		expect(startWorkChoice(one, HERE)).toEqual({ ok: false, reason: "Blocked by #12. Finish it first." });
+		const two = jira({ blockedBy: [{ key: "TIM-4", title: "A", url: "https://example.atlassian.net/browse/TIM-4" }, { key: "PROJ-4", title: "B", url: "https://example.atlassian.net/browse/PROJ-4" }], blocked: true });
+		expect(startWorkChoice(two, HERE)).toEqual({ ok: false, reason: "Blocked by TIM-4, PROJ-4. Finish those first." });
+		expect(startWorkChoice(linear({ blockedBy: [{ key: "API-19", title: "C", url: "https://linear.app/example/issue/API-19" }], blocked: true }), null)).toEqual({ ok: false, reason: "Blocked by API-19. Finish it first." });
+	});
+
+	test("names a GitHub blocker in another repository with that repository, and caps a long list", () => {
+		const elsewhere = issue({ blockedBy: [blocker("12"), blocker("3", "https://github.com/other/lib/issues/3")], blocked: true });
+		expect(describeBlock(elsewhere)?.mark).toBe("Blocked by #12, other/lib#3");
+		const many = issue({ blockedBy: Array.from({ length: 7 }, (_, index) => blocker(String(index + 1))), blocked: true });
+		expect(describeBlock(many)?.reason).toBe("Blocked by #1, #2, #3, #4, #5 and 2 more. Finish those first.");
+	});
+
+	test("with the links read and no open blocker is blocked by its label", () => {
+		const label = { mark: "Labeled blocked", reason: "Labeled blocked. Remove the label to start work." };
+		expect(describeBlock(jira({ blockedBy: [], blocked: true }))).toEqual(label);
+		expect(startWorkChoice(linear({ blockedBy: [], blocked: true }), null)).toEqual({ ok: false, reason: label.reason });
+	});
+
+	test("with the links unknown names both the label and blockers, since a blocker this app could not read leaves them unknown too", () => {
+		expect(describeBlock(jira({ blockedBy: null, blocked: true }))).toEqual({ mark: "Blocked in Jira", reason: "Blocked in Jira. Remove the blocked label or finish its blockers to start work." });
+		const unreadable = readListedIssue({ tracker: "github", key: "46", url: `https://github.com/${HERE}/issues/46`, title: "T", status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], blockedBy: [{ key: "42", title: "T", url: "http://github.com/x/y/issues/42" }], blocked: true })!;
+		expect(startWorkChoice(unreadable, HERE)).toEqual({ ok: false, reason: "Blocked in GitHub. Remove the blocked label or finish its blockers to start work." });
+	});
+
+	test("is one Timber says is blocked: not blocked or unknown keeps Start work", () => {
+		expect(describeBlock(issue({ blocked: false }))).toBeNull();
+		expect(describeBlock(issue({ blockedBy: null, blocked: null }))).toBeNull();
+		expect(startWorkChoice(jira({ blockedBy: null, blocked: null }), HERE)).toEqual({ ok: true, selector: "jira:TIM-91" });
+		expect(startWorkChoice(issue({ blockedBy: [], blocked: false }), HERE)).toEqual({ ok: true, selector: "github:42" });
+	});
+
+	test("with a worktree still offers Open worktree, and a refusal that lasts is said before the block", () => {
+		expect(startWorkChoice(jira({ blocked: true, worktree: { path: "/w", branch: "TIM-91-x" } }), HERE)).toBeNull();
+		expect(startWorkChoice(issue({ blocked: true, url: "https://github.com/other/repo/issues/42" }), HERE)).toEqual({ ok: false, reason: START_ELSEWHERE_REFUSAL });
+		expect(startWorkChoice(jira({ key: "TIM 91", blocked: true }), HERE)).toEqual({ ok: false, reason: START_KEY_REFUSAL });
 	});
 });
 
