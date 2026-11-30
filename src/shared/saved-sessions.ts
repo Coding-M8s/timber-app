@@ -3,8 +3,9 @@ import { cleanSessionName } from "./terminal";
 /**
  * The sessions that ran when the app last quit, for opening them again on the
  * next launch. Pure: the main process writes the file once, at quit (see
- * src/bun/session-layout.ts), and the window opens each saved session again
- * through the ordinary `openTerminal` (see src/mainview/store/restore.ts).
+ * src/bun/session-layout.ts), and the window shows each saved session as a
+ * sleeping chip, which starts through the ordinary `openTerminal` only when
+ * it is shown (see src/mainview/store/restore.ts).
  *
  * Only what cannot be worked out again at launch is kept: per worktree, the
  * kinds of its running sessions in chip order, a name the person gave a chip,
@@ -189,7 +190,7 @@ export function pickShown(indexes: readonly (number | null)[], shown: number): n
 /**
  * What became of the sessions read at launch, in this run. Kept in memory
  * only, for the save at quit, so a saved session that did not open again in
- * this run is not lost: quitting while they still open, a repository that is
+ * this run is not lost: a chip that never showed, a repository that is
  * unavailable, a window reloaded meanwhile, or an agent that could not start
  * today.
  */
@@ -253,7 +254,10 @@ export function createSavedCarry(previous: SavedSessions | null): SavedCarry {
  * one that is gone shows the first. With `carry`, the saved sessions that
  * did not open again in this run are kept in their saved order among those
  * that did, and a worktree the window never reported keeps its saved chip
- * shown. Optional fields are left out, never null.
+ * shown. Optional fields are left out, never null. Sleeping chips start in
+ * any order, so a worktree's sessions are put in the window's chip order
+ * first: those that came from a saved session by their saved index, then the
+ * others in the order they started.
  */
 export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly<Record<string, string>>, selected: string | null, carry?: SavedCarry): SavedSessions {
 	interface Item { id: string | null; index: number | null; session: SavedSession }
@@ -270,6 +274,11 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 		const list = items.get(session.worktree) ?? [];
 		list.push({ id: session.id, index, session: saved });
 		items.set(session.worktree, list);
+	}
+	for (const list of items.values()) {
+		// Stable: the sessions without a saved index keep their start order.
+		const opened = list.filter(item => item.index !== null).sort((a, b) => a.index! - b.index!);
+		list.splice(0, list.length, ...opened, ...list.filter(item => item.index === null));
 	}
 	const pending = carry?.pending() ?? new Map<string, { index: number; session: SavedSession }[]>();
 	for (const [worktree, entries] of pending) {

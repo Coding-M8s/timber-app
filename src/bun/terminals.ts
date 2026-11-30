@@ -1212,7 +1212,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (statusFile !== null) folder?.remove(id);
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 		}
-		const session = sessionRecord(plan, start, id, name, shell);
+		const session = sessionRecord(plan, start, id, name, shell, saved.restored);
 		live = {
 			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
 			environment: baseEnvironment, cols, rows, launchName: start.base,
@@ -1224,7 +1224,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** A new session's record, as the window first sees it. */
-	function sessionRecord(plan: OpenPlan, start: Extract<Start, { ok: true }>, id: string, name: string, shell: string): TerminalSession {
+	function sessionRecord(plan: OpenPlan, start: Extract<Start, { ok: true }>, id: string, name: string, shell: string, restored: RestoreTag | null): TerminalSession {
 		const { request, chop } = plan;
 		return {
 			id,
@@ -1238,6 +1238,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			state: { kind: "running" },
 			status: null,
 			children: [],
+			...(restored === null ? {} : { restored }),
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		};

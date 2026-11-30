@@ -210,6 +210,7 @@ export function createDesktopEngine(): Engine {
 		listTerminals: () => rpc.request.listTerminals({}),
 		takeSavedSessions: () => rpc.request.takeSavedSessions({}),
 		forgetSavedSessions: worktrees => rpc.request.forgetSavedSessions({ worktrees }),
+		dropSavedSession: tag => rpc.request.dropSavedSession({ tag }),
 		// The main process reads the list first.
 		openTerminal: request => rpc.request.openTerminal(request, { maxRequestTime: 60_000 }),
 		// The conflicted files are read with Git before the agent starts, as openTerminal starts it.

@@ -7769,3 +7769,55 @@ app):
   listing of the folder already had `hook-ran` and `web-ran`.
 - Not run: the desktop window (the store's part ran only against the mock
   engine), Windows, and macOS.
+
+## Saved sessions start only when they are shown (issue 509)
+
+Run on Linux x64 (Fedora 44) with Bun 1.4.2 and Git 2.56.1, against the mock
+engine and the real terminals engine in tests. The desktop app was not run.
+
+- `tests/session-restore.test.tsx`, through the store and the mock engine:
+  after a restart every worktree has its saved chips in their saved order,
+  and only the selected worktree's shown chip runs; selecting another
+  worktree, showing a sleeping chip, or showing the Workspace tab after a
+  worktree was selected on another tab starts its shown chip, an agent back
+  in its conversation; a start that failed leaves the chip asleep with why
+  in its pane, and Start tries again; an agent that left Settings ends its
+  chip; closing a sleeping chip forgets it, also while it starts, and it is
+  gone after the next restart; closing the shown chip leaves the sleeping
+  neighbour asleep, also after the list is read again; a chip never shown
+  survives two restarts with its miss count unchanged; sleeping chips are
+  not running sessions and do not hold up quitting; removing a worktree
+  drops its sleeping chips; chips started out of order keep the saved order
+  at the next save.
+- `tests/saved-chips.test.ts`: chip order, the shown chip, the pane's text,
+  and what closing a chip chooses next.
+- `tests/saved-sessions-parse.test.ts`: the save puts sessions from saved
+  ones first by their saved index, with carried ones between them, then the
+  others in start order; a carried chip keeps its miss count.
+- `tests/session-layout.test.ts`: `drop` forgets a saved session, and an
+  unknown tag changes nothing.
+- `tests/terminals.test.ts`: the real engine reports `restored` on a session
+  opened from a saved one, in its answer and in the list, and on no other.
+- `tests/sleeping-chip-window.test.tsx`: the App, rendered with the mock
+  engine, shows a sleeping chip's pane with what will start and Start, and
+  the running session once it started.
+- `bun run test tests/session-restore.test.tsx tests/saved-chips.test.ts
+  tests/sleeping-chip-window.test.tsx tests/terminals.test.ts
+  tests/terminal-panel-parts.test.ts tests/session-layout.test.ts
+  tests/saved-sessions-parse.test.ts tests/terminal-store.test.tsx
+  tests/mock-terminals.test.ts tests/terminal-format.test.ts`: 305 passed,
+  0 failed.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main --coverage coverage/coverage-final.json`,
+  with the coverage of a full run (`bun run test --coverage`, then
+  `scripts/lcov-to-istanbul.ts`): exit 0, nothing introduced. A first CI run
+  failed it on complexity in the store's `openTerminal` and list reads, and
+  on two copies of the chip close handlers; those are now `keepOpened`,
+  `notOpened`, `wakeIfMoved`, `closeChip`, and `middleClickCloses`.
+- The full run with coverage: 6173 passed, 30 skipped, 4 failed, all real
+  browser tests that pass when run alone (`tests/focus-return-browser.test.ts`
+  10 passed, `tests/settings-buttons-browser.test.ts` 32 passed); CI has no
+  browser and skips them.
+- Not run: a click on a chip or Start in a browser or the desktop app
+  (window tests here render static markup), Windows, and macOS.

@@ -29,6 +29,7 @@ import type { ArenaList } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
+import type { SavedSession } from "../../shared/saved-sessions";
 import type { TerminalSession } from "../../shared/terminal";
 import type { RenderingStatus } from "../../shared/rendering";
 import type { SeenStatuses } from "../seen-status";
@@ -621,6 +622,15 @@ export interface AppState {
 	 * gone, shows its first session (see `shownSession`).
 	 */
 	shownSessions: Readonly<Record<string, string>>;
+	/**
+	 * The sessions of the last run, each as a chip that sleeps until it is
+	 * shown (see `chipsOf`). Filled once, when the window learns what was
+	 * saved, and never changed after: what became of a chip is in
+	 * `settledChips`.
+	 */
+	savedChips: readonly SavedChip[];
+	/** The ids of the saved chips that started, were closed, or can never start: they sleep no more. */
+	settledChips: readonly string[];
 	/** Sessions that printed something since they were last on screen, by id. */
 	unseenSessions: readonly string[];
 	/**
@@ -851,6 +861,8 @@ export const initialState: AppState = {
 	editorProblem: null,
 	terminals: [],
 	shownSessions: {},
+	savedChips: [],
+	settledChips: [],
 	unseenSessions: [],
 	waitingOrder: [],
 	finishedOrder: [],
@@ -1096,6 +1108,67 @@ export function selectedWorktree(state: AppState): { repository: Repository; wor
 	return repository && worktree ? { repository, worktree } : null;
 }
 
+/**
+ * A session of the last run, shown as a chip before it starts. Its `id` is
+ * the chip's own, never a session's, so it can sit in `shownSessions`.
+ */
+export interface SavedChip {
+	/** Such as `saved-3`. */
+	id: string;
+	repository: string;
+	/** The worktree's identity (`Worktree.id`). */
+	worktree: string;
+	/** The worktree's registered path. */
+	path: string;
+	/** The index into the worktree's saved sessions. */
+	index: number;
+	saved: SavedSession;
+}
+
+/** A chip of a worktree: a session that exists, or a saved one that sleeps. */
+export type Chip = { kind: "session"; session: TerminalSession } | { kind: "sleeping"; chip: SavedChip };
+
+/** The id a chip is chosen by in `shownSessions`: a session's, or a sleeping chip's. */
+export function chipId(chip: Chip): string {
+	return chip.kind === "session" ? chip.session.id : chip.chip.id;
+}
+
+/**
+ * The chips of a worktree, in order: those of saved sessions by their saved
+ * index, each the session that opened it again if there is one, else a
+ * sleeping chip unless it is settled; then the other sessions, in the order
+ * they started.
+ */
+export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "settledChips">, worktreeId: string): Chip[] {
+	const sessions = sessionsOf(state, worktreeId);
+	const used = new Set<string>();
+	const chips: Chip[] = [];
+	const saved = state.savedChips.filter(chip => chip.worktree === worktreeId).sort((a, b) => a.index - b.index);
+	for (const chip of saved) {
+		const session = sessions.find(candidate => candidate.restored?.worktree === worktreeId && candidate.restored.index === chip.index);
+		if (session) {
+			used.add(session.id);
+			chips.push({ kind: "session", session });
+		} else if (!state.settledChips.includes(chip.id)) chips.push({ kind: "sleeping", chip });
+	}
+	for (const session of sessions) if (!used.has(session.id)) chips.push({ kind: "session", session });
+	return chips;
+}
+
+/**
+ * The chip chosen in a worktree: the one chosen last, or the first when that
+ * one is gone or none was chosen. A chip chosen while it slept is the session
+ * it started as. Null when the worktree has no chip.
+ */
+export function shownChip(state: Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions">, worktreeId: string): Chip | null {
+	const chips = chipsOf(state, worktreeId);
+	const chosen = state.shownSessions[worktreeId];
+	const started = state.savedChips.find(chip => chip.id === chosen);
+	const found = chips.find(chip => chipId(chip) === chosen)
+		?? (started ? chips.find(chip => chip.kind === "session" && chip.session.restored?.worktree === worktreeId && chip.session.restored.index === started.index) : undefined);
+	return found ?? chips[0] ?? null;
+}
+
 /** The sessions of a worktree, named by its identity, running or exited, in the order they started. */
 export function sessionsOf(state: Pick<AppState, "terminals">, worktreeId: string): TerminalSession[] {
 	return state.terminals.filter(session => session.worktree === worktreeId);
@@ -1107,18 +1180,16 @@ export function runningSessionCount(state: Pick<AppState, "terminals">, worktree
 }
 
 /**
- * The session whose chip is chosen in a worktree: the one chosen last, or
- * the first when that one is gone or none was chosen. Null when the worktree
- * has no session.
+ * The session whose chip is chosen in a worktree (see `shownChip`). Null when
+ * the worktree has no chip, and when the chosen one sleeps.
  */
-export function shownSession(state: Pick<AppState, "terminals" | "shownSessions">, worktreeId: string): TerminalSession | null {
-	const sessions = sessionsOf(state, worktreeId);
-	const chosen = state.shownSessions[worktreeId];
-	return sessions.find(session => session.id === chosen) ?? sessions[0] ?? null;
+export function shownSession(state: Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions">, worktreeId: string): TerminalSession | null {
+	const chip = shownChip(state, worktreeId);
+	return chip?.kind === "session" ? chip.session : null;
 }
 
 /** The session on screen right now: the chosen one of the selected worktree, while the Workspace tab shows. */
-export function sessionOnScreen(state: AppState): TerminalSession | null {
+export function sessionOnScreen(state: Pick<AppState, "tab" | "selection" | "terminals" | "savedChips" | "settledChips" | "shownSessions">): TerminalSession | null {
 	if (state.tab !== "workspace" || !state.selection) return null;
 	return shownSession(state, state.selection.worktree);
 }
@@ -1150,24 +1221,32 @@ function reachable(state: Pick<AppState, "terminals" | "repositories">, order: r
 	});
 }
 
+type Without = Pick<AppState, "terminals" | "shownSessions" | "unseenSessions" | "savedChips" | "settledChips">;
+
 /**
- * Take a session away, with what points at it. When it was the chosen one of
- * its worktree, the chip after it is chosen, or else the one before it.
+ * Take a session, or a sleeping chip, away, with what points at it. A saved
+ * chip never sleeps again once its session is gone. When it was the chosen
+ * one of its worktree, the chip after it is chosen, or else the one before
+ * it; a sleeping one stays asleep until it is shown and started.
  */
-export function withoutSession(state: Pick<AppState, "terminals" | "shownSessions" | "unseenSessions">, id: string): Pick<AppState, "terminals" | "shownSessions" | "unseenSessions"> {
+export function withoutSession(state: Without, id: string): Without {
 	const session = state.terminals.find(candidate => candidate.id === id);
+	const sleeping = state.savedChips.find(candidate => candidate.id === id);
+	const worktree = session?.worktree ?? sleeping?.worktree;
 	const terminals = withTerminal(state.terminals, id, null);
 	const unseenSessions = state.unseenSessions.filter(candidate => candidate !== id);
-	if (!session || state.shownSessions[session.worktree] !== id) {
-		return { terminals, shownSessions: state.shownSessions, unseenSessions };
-	}
-	const siblings = sessionsOf(state, session.worktree);
-	const at = siblings.findIndex(candidate => candidate.id === id);
-	const next = siblings[at + 1] ?? siblings[at - 1];
+	const opened = session?.restored === undefined ? undefined : state.savedChips.find(chip => chip.worktree === session.restored!.worktree && chip.index === session.restored!.index);
+	const settled = sleeping ?? opened;
+	const settledChips = settled === undefined || state.settledChips.includes(settled.id) ? state.settledChips : [...state.settledChips, settled.id];
+	const kept = { terminals, unseenSessions, savedChips: state.savedChips, settledChips };
+	if (worktree === undefined || state.shownSessions[worktree] !== id) return { ...kept, shownSessions: state.shownSessions };
+	const chips = chipsOf(state, worktree);
+	const at = chips.findIndex(chip => chipId(chip) === id);
+	const next = chips[at + 1] ?? chips[at - 1];
 	const shownSessions = { ...state.shownSessions };
-	if (next) shownSessions[session.worktree] = next.id;
-	else delete shownSessions[session.worktree];
-	return { terminals, shownSessions, unseenSessions };
+	if (next) shownSessions[worktree] = chipId(next);
+	else delete shownSessions[worktree];
+	return { ...kept, shownSessions };
 }
 
 /**

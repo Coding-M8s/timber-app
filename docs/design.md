@@ -1022,9 +1022,25 @@ logins. The app never reads a tracker login and never signs in.
   command, and conversation) is kept on the session, for offering Resume
   later.
 - Quitting and opening the app again brings every worktree's running
-  sessions back in their places, with the same chip showing; agents go back
-  to their conversations, terminals start a fresh shell. An agent that
-  ended and left a shell in its chip comes back as a terminal.
+  sessions back as chips in their places, with the same chip showing. A
+  chip starts only when it is shown: the shown chip of the selected
+  worktree starts at once, and any other starts when the person clicks it,
+  steps to it, or selects its worktree. Agents go back to their
+  conversations, terminals start a fresh shell. An agent that ended and
+  left a shell in its chip comes back as a terminal. Closing a chip that
+  has not started forgets it, as closing a running one does. A chip that
+  was never shown stays saved for the next launch.
+- A chip that has not started shows its name (the saved name, else the
+  agent's, else "Terminal"), the agent's mark or `>_`, a hollow dot, a quiet
+  name, and a close button. It has no rename or chop menu, and the controls
+  at the right of the strip are those of a running session only. Its pane
+  says what will start: "Claude Code, back in its conversation", "Claude
+  Code, in a new conversation", or "Terminal in" the folder, with Start.
+  Start is disabled while a session starts there, while the worktree cannot
+  start sessions, or while Timber removes the worktree. A start that failed
+  says why in the pane, and Start tries again. A chip that has not started does not count as running, in a row's
+  count or in the quit warning. Two chips of the same agent that were never
+  named read the same name until they start, when the second is numbered.
 - Dropping files from the file manager on a running session's terminal, or
   dragging a file or folder row from the Files panel onto it, pastes their
   absolute paths at the prompt, quoted for the shell when needed, separated

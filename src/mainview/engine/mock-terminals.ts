@@ -28,7 +28,7 @@ import { type MockSessionStorage, memorySessionStorage } from "./mock-session-st
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
-	| "forgetSavedSessions" | "locateAgents"
+	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents"
 >;
 
 /** A chop to start a session with, as the main process's `ChopInput`. */
@@ -494,7 +494,7 @@ export function actedOf(
 ): Acted {
 	const { chop, launch, attempt } = parts;
 	return {
-		session, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
+		session: restored === null ? session : { ...session, restored }, scrollback: createScrollback(), line: "", typed: "", size: { cols: request.cols, rows: request.rows }, drawn: 0,
 		scanner: createStatusScanner(), records: createStatusRecords(), answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, restored,
@@ -700,9 +700,9 @@ export function createMockTerminals(
 		const session = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const acted = actedOf(session, request, parts, started, restored);
 		sessions.set(session.id, acted);
-		announce({ id: session.id, session });
+		announce({ id: session.id, session: acted.session });
 		greet(acted, request, parts, resumeNoteOf(agent, resume, started.conversation));
-		return { outcome: "opened", session: structuredClone(session) };
+		return { outcome: "opened", session: structuredClone(acted.session) };
 	}
 
 	/** What a new session prints first, and the chop it starts with, as the main process starts them. */
@@ -771,6 +771,9 @@ export function createMockTerminals(
 		listTerminals: async () => [...sessions.values()].map(acted => structuredClone(acted.session)),
 		async forgetSavedSessions(worktrees) {
 			carry.forget(worktrees);
+		},
+		async dropSavedSession(tag) {
+			if (isRestoreTag(tag)) carry.settle(tag);
 		},
 		async takeSavedSessions() {
 			const taken = saved;

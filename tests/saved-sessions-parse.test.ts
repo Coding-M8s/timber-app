@@ -122,6 +122,21 @@ describe("misses, tags, and the shown chip", () => {
 		}
 	});
 
+	test("sessions started out of order are saved in the order of their chips, with a chip that never started between them and kept as it was", () => {
+		const previous: SavedSessions = { worktrees: { w: { shown: 0, sessions: [{ kind: "terminal", name: "zero" }, { kind: "agent", agent: "Codex", missed: 1 }, { kind: "terminal", name: "two" }] } } };
+		const carry = createSavedCarry(previous);
+		carry.settle({ worktree: "w", index: 2 });
+		carry.settle({ worktree: "w", index: 0 });
+		const live: LiveSession[] = [
+			{ id: "a", worktree: "w", kind: "terminal", agent: null, conversation: null, name: "two", restored: { worktree: "w", index: 2 } },
+			{ id: "b", worktree: "w", kind: "terminal", agent: null, conversation: null, name: null },
+			{ id: "c", worktree: "w", kind: "terminal", agent: null, conversation: null, name: "zero", restored: { worktree: "w", index: 0 } },
+		];
+		const built = buildSavedSessions(live, { w: "b" }, null, carry);
+		expect(built.worktrees.w!.sessions).toEqual([{ kind: "terminal", name: "zero" }, { kind: "agent", agent: "Codex", missed: 1 }, { kind: "terminal", name: "two" }, { kind: "terminal" }]);
+		expect(built.worktrees.w!.shown).toBe(3);
+	});
+
 	test("the shown chip: the saved one, else the nearest before it, else the first that came from a saved one", () => {
 		expect(pickShown([0, 1, 2], 1)).toBe(1);
 		expect(pickShown([0, null, 2], 1)).toBe(0);
