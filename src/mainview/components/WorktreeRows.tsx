@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { DRAG_THRESHOLD, moveStep, worktreeDropPlace, worktreeStaysPut } from "../repository-drag";
 import { useStore } from "../store/react";
@@ -14,6 +14,13 @@ export interface WorktreeRowsProps {
 	first?: ReactNode;
 	/** The row of one worktree. */
 	render: (worktree: Worktree) => ReactNode;
+	/**
+	 * What follows a row and moves with it, such as its list of agent
+	 * worktrees (issue 503), or nothing. It is drawn in an item of its own,
+	 * which is no place to drop on, and a press or a key in it never moves
+	 * the row.
+	 */
+	after?: (worktree: Worktree) => ReactNode;
 }
 
 /** A press on a row that has not moved far enough to be a drag yet, or the drag it became. */
@@ -31,7 +38,7 @@ interface Press {
  * a row never leaves its repository, the Issues row, or its arena. The ones
  * that came before and after it are only drawn here, never measured.
  */
-export function WorktreeRows({ repository, worktrees, movable, first, render }: WorktreeRowsProps) {
+export function WorktreeRows({ repository, worktrees, movable, first, render, after }: WorktreeRowsProps) {
 	const store = useStore();
 	const list = useRef<HTMLUListElement>(null);
 	const press = useRef<Press | null>(null);
@@ -114,32 +121,48 @@ export function WorktreeRows({ repository, worktrees, movable, first, render }: 
 		<ul className="rows" ref={list}>
 			{first}
 			{worktrees.map(worktree => {
-				const marks = [
-					drag?.path === worktree.path ? "dragging" : "",
-					mark && mark.before === worktree.path ? "drop-before" : "",
-					mark && mark.before === null && worktree.path === last ? "drop-after" : "",
-				].filter(Boolean).join(" ");
+				const following = after?.(worktree);
+				const marks = rowMarks(worktree.path, drag?.path ?? null, mark, last, following);
 				return (
-					<li
-						key={worktree.id}
-						data-row-path={worktree.path}
-						className={marks === "" ? undefined : marks}
-						onPointerDown={event => onPointerDown(worktree.path, event)}
-						onPointerMove={onPointerMove}
-						onPointerUp={onPointerUp}
-						onPointerCancel={onPointerCancel}
-						onKeyDown={event => onKeyDown(worktree.path, event)}
-						onClickCapture={event => {
-							if (!dragEnded.current) return;
-							dragEnded.current = false;
-							event.preventDefault();
-							event.stopPropagation();
-						}}
-					>
-						{render(worktree)}
-					</li>
+					<Fragment key={worktree.id}>
+						<li
+							data-row-path={worktree.path}
+							className={marks.row}
+							onPointerDown={event => onPointerDown(worktree.path, event)}
+							onPointerMove={onPointerMove}
+							onPointerUp={onPointerUp}
+							onPointerCancel={onPointerCancel}
+							onKeyDown={event => onKeyDown(worktree.path, event)}
+							onClickCapture={event => {
+								if (!dragEnded.current) return;
+								dragEnded.current = false;
+								event.preventDefault();
+								event.stopPropagation();
+							}}
+						>
+							{render(worktree)}
+						</li>
+						{marks.follower !== null && <li className={marks.follower}>{following}</li>}
+					</Fragment>
 				);
 			})}
 		</ul>
 	);
+}
+
+/** Whether something follows a row: anything but nothing. */
+const isSomething = (node: ReactNode) => node !== undefined && node !== null && node !== false;
+
+/**
+ * The classes of a row's item and of what follows it, or null for no
+ * follower. Both fade while the row is dragged, and the line for the end
+ * goes below the follower of the last row, never between a row and its own
+ * list.
+ */
+export function rowMarks(path: string, dragged: string | null, mark: { before: string | null } | null, last: string | undefined, following: ReactNode): { row: string | undefined; follower: string | null } {
+	const dragging = dragged === path ? "dragging" : "";
+	const atEnd = mark !== null && mark.before === null && path === last ? "drop-after" : "";
+	const follows = isSomething(following);
+	const row = [dragging, mark !== null && mark.before === path ? "drop-before" : "", follows ? "" : atEnd].filter(Boolean).join(" ");
+	return { row: row === "" ? undefined : row, follower: follows ? ["row-follower", dragging, atEnd].filter(Boolean).join(" ") : null };
 }

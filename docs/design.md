@@ -421,7 +421,9 @@ change them here first when they change.
   in order. A worktree removed and made again at the same path returns to its
   old place until the next move.
   The first worktree selected when the app opens is the top row, so with
-  `main` moved down it is no longer the primary checkout.
+  `main` moved down it is no longer the primary checkout. That row may turn
+  out to be an agent worktree once the transcripts are read (issue 503);
+  its list then opens, so it stays in sight.
 - Each repository header has a "+" that opens the New worktree dialog
   directly, and a "Fetch now" control. Both, and More, always show, without
   pointing at the header first. When no branch of the repository tracks a
@@ -439,6 +441,43 @@ change them here first when they change.
   belongs to an arena only when Timber lists it at that path and Git still
   has it as Timber created it, never because of its branch or folder name.
   Clicking the header opens Compare.
+- An agent worktree, which a Claude Code session made for a subagent with
+  a worktree of its own, is not a row of its own at the top (issue 503).
+  Right under the row of the worktree the session ran in, one step in,
+  sits a toggle line: a chevron and "8 agent worktrees" ("1 agent
+  worktree"), in the secondary text color. It is collapsed by default.
+  While collapsed it sums up the hidden rows' agents as a folded repository
+  header does ("1 needs you, 2 working", Needs you first, unseen states
+  only), in the color and mark of the most urgent one; with nothing to
+  report it shows only the count. Open, it shows only the count, and the
+  agent worktrees follow, one step further in, joined by a hairline at
+  their left, each a full worktree row. Subagents run inside their
+  parent's session, so a summary shows only for an agent worktree where
+  the person opened a session of its own.
+- The toggle line is a button with `aria-expanded`; its description says
+  the count, open or collapsed, and the summary: "8 agent worktrees,
+  collapsed. Agents: 1 needs you, 2 working." Click, Enter, and Space open
+  and close it, and its tooltip says "Show the 8 agent worktrees made from
+  <branch>" or "Hide ...". Open or closed is kept per parent, by its
+  worktree path, in the saved layout, and survives a restart. Selecting an
+  agent worktree by other means (the command palette, a notification, the
+  next session that needs you), or a selection that turns out to be one
+  once the transcripts are read, opens its list, so the selected row is in
+  sight; the list can still be closed with it selected.
+- Agent worktrees keep the repository's saved order among themselves and
+  never move: they cannot be dragged, Alt+Up and Alt+Down do nothing on
+  them, and their rows say nothing about moving. Dragging the parent moves
+  its toggle line and its agent worktrees with it, as one block, and Alt+Up
+  and Alt+Down step among the top-level rows only. While a filter is typed,
+  a list opens only when one of its rows matches, and shows only those; its
+  parent shows with it even when the parent does not match, and a parent
+  that matches with none of its rows keeps its list collapsed. A click on
+  the toggle line then still opens or closes the list as remembered, which
+  shows once the filter is cleared. A removal of
+  an agent worktree whose list is collapsed is said in its group, as one
+  whose row does not show. Which session made which worktree, and what
+  this does not cover, is in docs/architecture.md, "Agent worktrees under
+  their session".
 - Each repository header also has a More button (three dots). It opens the
   repository's menu, as do a right-click on the header and Shift+F10 or the
   context menu key on it: "Clean up merged" first, then "Add to" or "Move to"

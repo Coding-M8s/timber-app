@@ -2104,7 +2104,10 @@ pure functions in `src/mainview/shell.ts`.
   dismissed setup prompts (see [first-run setup](#first-run-setup)), each
   repository named by the path of its primary checkout, the folded
   repository groups (`collapsedGroups`, by group id, written only once one is
-  folded), and whether the side panel shows, its width, and whether it shows
+  folded), the open lists of agent worktrees (`openAgentLists`, by the
+  parent worktree's path, written only once one is opened; never pruned, as
+  with `uncommittedChanges`, so a worktree made again at the same path
+  opens its list again), and whether the side panel shows, its width, and whether it shows
   the chops or the files (`chopsOpen`, `chopsWidth`, and `sidePanel`, each
   written only once it differs from its default), are
   the `layout` part of the
@@ -6613,6 +6616,89 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   note. When an agent changes where
   or how it keeps conversations, nothing is found and it starts fresh,
   never with an error.
+
+### Agent worktrees under their session
+
+When a Claude Code session starts subagents with worktrees of their own
+(the Agent tool with worktree isolation), each is a Git worktree of the
+repository, so `timber ls` lists it. The sidebar shows such a worktree
+under the worktree of the session that made it, in a collapsible list
+(issue 503, and "Sidebar" in docs/design.md). Neither the path nor the
+branch says which worktree that is: Claude Code puts them all under the
+primary checkout, at `.claude/worktrees/agent-<id>`, on
+`worktree-agent-<id>`, starting at the session's HEAD.
+
+The parent comes from Claude Code's own transcripts, in its configuration
+folder: `CLAUDE_CONFIG_DIR` when it is a full path, else `~/.claude`, as
+for going back to a conversation (`claudeConfigFolder` in
+`src/bun/agent-conversations.ts`).
+
+- `<config>/projects/<folder>/<session>/subagents/agent-<id>.jsonl` is a
+  subagent's transcript. Its first record with a `cwd`, which must say
+  `"isSidechain": true`, names the subagent's folder. A listed worktree at
+  that folder is the child.
+- `<config>/projects/<folder>/<session>.jsonl` is the parent session's
+  transcript. Its first record with a `cwd` names the folder the session
+  ran in. The listed worktree that holds it (the deepest, when a session
+  ran in a folder inside a worktree) is the parent.
+
+`<folder>` is Claude Code's slug of the session's folder: every character
+but a letter or a digit becomes `-`. It is lossy (`a-b/c` and `a/b-c` share
+one), so it only chooses where to look, never what the parent is: only
+folders whose name starts with the slug of a listed worktree, its first
+200 characters, are opened. The parent is always read from the parent
+transcript's `cwd`. Paths are compared as given and with links followed.
+
+`src/bun/agent-worktrees.ts` does the reading, behind the engine's
+`agentWorktreeParents(repository)`. It takes the worktrees from the
+repository's latest listing (`listings.recent`, so it runs no `timber ls`
+of its own when one is recent), and answers nothing for a repository not
+in the list or whose listing failed.
+
+- **Read-only, and only the start.** Nothing in Claude Code's folder is
+  written. Each transcript is read in 64 KB pieces up to the first record
+  with a `cwd`, and never past 256 KB; a line cut at that limit, or one
+  that is not JSON, is passed over. The parent transcript is read only when
+  one of its session's subagents names a listed worktree.
+- **Read again only when changed.** The first record of each transcript is
+  kept with its size and modification time, and read again only when one
+  of them changed. A transcript that is gone is forgotten. A missing file
+  is not remembered as "no parent", so a subagent that writes its first
+  record after its worktree was listed nests at the next listing.
+- **Never an error.** A folder or file that cannot be read, a malformed
+  line, a transcript with no `cwd`, or a parent transcript that is missing
+  names no parent. When two subagent transcripts name the same worktree,
+  the newer one wins.
+
+The store reads the parents after every listing of a repository, whole or
+one at a time (`refreshAgentParents` in `src/mainview/store/store.ts`); a
+read that fails keeps the answer before it, so rows do not jump out of
+their list and back. The sidebar nests the rows with
+`nestAgentWorktrees` (`src/shared/agent-worktrees.ts`, through
+`nestedRowsOf` in `src/mainview/agent-worktree-rows.ts`): a row sits under
+another only when its parent is listed in the same repository and is not
+itself, and a parent that is itself an agent worktree passes its rows up
+to the top-level one, so the list is one level deep. Only the top-level
+rows move (`movableWorktrees`).
+
+What this does not cover:
+
+- Other agents: no other agent records which session made a worktree, so
+  their worktrees stay at the top level.
+- A worktree Timber made from inside a session, with `timber new`: no
+  subagent transcript names it, so it stays at the top level.
+- A parent in another repository, one not listed, and one that is an
+  arena's attempt: the rows stay at the top level, as before.
+- A change of Claude Code's format, which is its own and undocumented: rows
+  fall back to the top level, with no error.
+- A subagent's own session state: subagents run inside the parent's
+  session, so an agent worktree has no Timber session of its own unless
+  the person opened one there. The toggle line sums up only those.
+
+In `bun run dev:web` the mock engine lists a `docs-site` repository whose
+`feat/search-page` worktree made three agent worktrees and whose primary
+checkout made one (`sampleAgentsRepository` and
+`sampleAgentWorktreeParents` in `src/mainview/engine/mock.ts`).
 
 ### Agent status
 

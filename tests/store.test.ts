@@ -88,6 +88,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		...createMockThemeFiles(),
 		// No repository names a default agent. Their own tests are in repository-agents.test.tsx.
 		listRepositoryAgents: async () => ({}),
+		// No agent made a worktree. Their own tests are in agent-worktrees-store.test.ts.
+		agentWorktreeParents: async () => ({}),
 		// Icons as the mock acts them out. Their own tests are in sidebar-icons-ui.test.tsx.
 		...createMockSidebarIcons({ knows: () => true }),
 		// Tags as the mock acts them out, with the default tags. Their own tests are in worktree-tags-ui.test.tsx.

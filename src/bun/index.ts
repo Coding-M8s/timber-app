@@ -58,7 +58,7 @@ import { createRefreshPolicy } from "./refresh-policy";
 import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
 import { createWorktreeStamps } from "./worktree-stamp";
 import { createTerminalSessions } from "./terminals";
-import { conversationExists, conversationFinders } from "./agent-conversations";
+import { claudeConfigFolder, conversationExists, conversationFinders } from "./agent-conversations";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
@@ -77,6 +77,7 @@ import { createWindowReveal } from "./window-reveal";
 import { createWorktreeCommands } from "./worktree-commands";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
+import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
 import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
@@ -191,6 +192,12 @@ const turns = createRepositoryTurns();
 const worktrees = createWorktreeCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
 // Timber's recovery backups. Names and paths are the person's own, and what Timber printed is private: never log either (see ./backups.ts).
 const backups = createBackupCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), turns });
+// Which session's worktree made an agent worktree, from Claude Code's transcripts, read only (see ./agent-worktrees.ts).
+const agentWorktreeParents = createAgentWorktreeParents({
+	isListed: path => repositories.includes(path),
+	recent: path => listings.recent(path),
+	reader: createAgentWorktreeReader({ configFolder: () => claudeConfigFolder(process.env, homedir()) }),
+});
 // Arenas (see ./arenas.ts). The task and what Timber printed are private: never log either. Before a pick, the
 // sessions in the attempts it removes end, since Timber cannot see them; the winner's keep running.
 const arenas = createArenaCommands({
@@ -696,6 +703,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Deletes one backup, only as the person confirmed it: Timber checks its digest first.
 			deleteBackup: request => backups.remove(request),
 			listArenas: ({ repository }) => arenas.list(repository),
+			// Read-only: the start of Claude Code's transcripts, never written (see ./agent-worktrees.ts).
+			agentWorktreeParents: ({ repository }) => agentWorktreeParents(repository),
 			// Only names and tools leave the main process, never a preset's command (see ./arenas.ts).
 			listArenaPresets: ({ repository }) => arenas.presets(repository),
 			listArenaTools: ({ repository }) => arenas.tools(repository),

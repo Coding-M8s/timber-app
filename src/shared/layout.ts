@@ -31,6 +31,11 @@ export interface Layout {
 	/** The repository groups that are folded, each named by its id. */
 	collapsedGroups: string[];
 	/**
+	 * The worktrees whose list of agent worktrees is open, each named by its
+	 * path (issue 503). Every other list is collapsed.
+	 */
+	openAgentLists: string[];
+	/**
 	 * Whether the side panel shows beside the workspace, with the chops, the
 	 * files, or the changes (`sidePanel`). Hidden until the person shows it. Named for
 	 * the chops panel it was first, so a saved layout keeps working.
@@ -77,6 +82,7 @@ export function defaultLayout(): Layout {
 		uncommittedChanges: [],
 		issueLists: {},
 		collapsedGroups: [],
+		openAgentLists: [],
 		chopsOpen: false,
 		chopsWidth: DEFAULT_CHOPS_WIDTH,
 		sidePanel: "chops",
@@ -108,7 +114,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, collapsedGroups, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -119,6 +125,7 @@ export function readLayout(value: unknown): Layout {
 	layout.uncommittedChanges = readPaths(uncommittedChanges);
 	layout.issueLists = readIssueLists(issueLists);
 	layout.collapsedGroups = readPaths(collapsedGroups);
+	layout.openAgentLists = readPaths(openAgentLists);
 	return layout;
 }
 
@@ -155,6 +162,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.uncommittedChanges, other.uncommittedChanges)
 		&& sameIssueLists(one.issueLists, other.issueLists)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
+		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& one.chopsOpen === other.chopsOpen
 		&& one.chopsWidth === other.chopsWidth
 		&& one.sidePanel === other.sidePanel
@@ -217,4 +225,12 @@ export function toggleGroupCollapsed(layout: Layout, group: string): Layout {
 export function forgetGroup(layout: Layout, group: string): Layout {
 	if (!layout.collapsedGroups.includes(group)) return layout;
 	return { ...layout, collapsedGroups: layout.collapsedGroups.filter(id => id !== group) };
+}
+
+/** The layout with the list of agent worktrees under this worktree open when it was collapsed, and collapsed when it was open. */
+export function toggleAgentList(layout: Layout, worktree: string): Layout {
+	const openAgentLists = layout.openAgentLists.includes(worktree)
+		? layout.openAgentLists.filter(path => path !== worktree)
+		: [...layout.openAgentLists, worktree];
+	return { ...layout, openAgentLists };
 }

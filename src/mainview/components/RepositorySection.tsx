@@ -24,6 +24,10 @@ import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaR
 import { type SectionHeadLook, describeSectionHead, sectionHeaderTitle } from "./repository-section-parts";
 import { isMac } from "../platform";
 import { newWorktreeTitle } from "../workspace-keys";
+import { type AgentListRows, type ShownAgentRows, nestedRowsOf, shownAgentRows } from "../agent-worktree-rows";
+import { unseenStatuses } from "../seen-status";
+import { AgentWorktreeList } from "./AgentWorktreeList";
+import { describeAgentList } from "./agent-worktrees-parts";
 
 export interface RepositorySectionProps {
 	state: AppState;
@@ -322,24 +326,52 @@ function arenaRows(props: RepositorySectionProps, arena: ArenaRows) {
 	);
 }
 
-/** The worktrees of an open section, the issues board first. */
-function worktreeList(props: RepositorySectionProps) {
-	const { state, repository, matches, query } = props;
+/** The rows of an open section that show: an arena's attempts under it, and the rest with each one's agent worktrees under it. */
+interface ShownRows {
+	arenas: ArenaRows[];
+	agents: ShownAgentRows;
+}
+
+function shownRowsOf({ state, repository, matches, query }: RepositorySectionProps): ShownRows {
 	// Attempts sit together under their arena, matched by path as Timber lists them; the rest as before.
 	const grouped = groupArenaRows(matches, state.arenas[repository.path]);
-	// Rows can be moved among each other unless a filter is typed. Attempts of an arena stay where its attempts are.
-	const movable = canMoveWorktrees(grouped.plain.length, query);
+	// Agent worktrees sit under the worktree whose session made them, nested from every row so a match keeps its place (issue 503).
+	return { arenas: grouped.arenas, agents: shownAgentRows(nestedRowsOf(state, repository), grouped.plain, query, state.layout.openAgentLists) };
+}
+
+/** Whether a worktree's row is drawn: at the top level, in an open list of agent worktrees, or among an arena's attempts. */
+function isDrawn(rows: ShownRows | null, path: string): boolean {
+	return rows !== null && (rows.agents.drawn.has(path) || rows.arenas.some(arena => arena.rows.some(({ worktree }) => worktree.path === path)));
+}
+
+/** The list of agent worktrees under a row, when it has one. Its rows never move. */
+function agentList(props: RepositorySectionProps, parent: Worktree, list: AgentListRows | undefined) {
+	if (list === undefined) return null;
+	const { state, store } = props;
+	const ids = new Set(list.all.map(worktree => worktree.id));
+	// Only while collapsed, as a folded repository header does: the unseen states of their agents.
+	const statuses = list.open ? [] : unseenStatuses(state.terminals.filter(session => ids.has(session.worktree)), state.seenStatuses);
+	const look = describeAgentList({ count: list.all.length, open: list.open, statuses, parent: worktreeLabel(parent) });
+	return <AgentWorktreeList list={list} look={look} onToggle={() => store.toggleAgentList(parent.path)} render={worktree => rowOf(props, worktree)} />;
+}
+
+/** The worktrees of an open section, the issues board first. */
+function worktreeList(props: RepositorySectionProps, rows: ShownRows) {
+	const { repository, query } = props;
+	// Rows can be moved among each other unless a filter is typed. Attempts of an arena, and agent worktrees, stay where they are.
+	const movable = canMoveWorktrees(rows.agents.top.length, query);
 	return (
 		<>
 			<WorktreeRows
 				repository={repository.path}
-				worktrees={grouped.plain}
+				worktrees={rows.agents.top}
 				movable={movable}
 				// The board comes first in each repository. While a filter is typed, only worktrees are searched, so it steps aside.
 				first={query === "" && <li><IssuesRow repository={repository.path} /></li>}
 				render={worktree => rowOf(props, worktree, undefined, movable)}
+				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>
-			{grouped.arenas.map(arena => arenaRows(props, arena))}
+			{rows.arenas.map(arena => arenaRows(props, arena))}
 		</>
 	);
 }
@@ -369,8 +401,9 @@ function missingFolder({ store, repository, removing }: RepositorySectionProps) 
  * its props, with no hooks of its own, so the sidebar draws it in place.
  */
 export function RepositorySection(props: RepositorySectionProps) {
-	const { state, repository, matches, open, query, now, marks, sectionRef } = props;
+	const { state, repository, open, query, now, marks, sectionRef } = props;
 	const look = describeSectionHead(props);
+	const rows = open && repository.available ? shownRowsOf(props) : null;
 	return (
 		<section
 			ref={sectionRef}
@@ -381,11 +414,11 @@ export function RepositorySection(props: RepositorySectionProps) {
 			{sectionHead(props, look)}
 			{listFailure(repository)}
 			{state.removals
-				// A removal whose row does not show, because the worktree left the list, the group is collapsed, or the filter
-				// hides it, is said here in its group instead. The toast that announced it points here.
-				.filter(removal => removal.repository === repository.path && !(open && repository.available && matches.some(worktree => worktree.path === removal.worktree.path)))
+				// A removal whose row does not show, because the worktree left the list, the group or its list of agent worktrees
+				// is collapsed, or the filter hides it, is said here in its group instead. The toast that announced it points here.
+				.filter(removal => removal.repository === repository.path && !isDrawn(rows, removal.worktree.path))
 				.map(removal => removalNote(props, removal))}
-			{open && repository.available && worktreeList(props)}
+			{rows !== null && worktreeList(props, rows)}
 			{/* While a filter is typed, only worktrees are searched, so backups step aside. */}
 			{open && repository.available && query === "" && <BackupsSection repository={repository.path} list={state.backups[repository.path]} now={now} />}
 			{open && !repository.available && missingFolder(props)}
