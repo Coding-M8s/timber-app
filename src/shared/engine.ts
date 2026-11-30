@@ -37,6 +37,7 @@ import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setti
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { SavedSessions } from "./saved-sessions";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
+import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalSnapshot } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
@@ -1065,6 +1066,23 @@ export interface Engine {
 	 * again blindly: each call starts an agent and pastes the review again.
 	 */
 	openTerminal(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
+	/**
+	 * Start the default agent (the one the repository names, or the first
+	 * saved agent found: `defaultAgent` in ./agent-lookup.ts) as a new session
+	 * of a worktree whose rebase stopped on conflicts, and send it one prompt
+	 * to resolve them once it is ready, as a prompt chop's is sent
+	 * (./agent-prompt.ts): the base, every conflicted file, the steps to
+	 * resolve, stage, and continue, and to stop and ask rather than guess
+	 * (`rebaseConflictsPrompt` in ./rebase-agent.ts). Everything in the prompt
+	 * is read here with read-only Git in the worktree, never sent by the
+	 * caller: the conflicted files, and the commit the rebase goes onto. The
+	 * request names the worktree, and the base Timber reported, which the
+	 * prompt names only when Git resolves it to that commit; otherwise it
+	 * names the commit. Nothing starts for a worktree Timber does not list,
+	 * where no rebase is paused, or with no default agent (`not-configured`). Answers as `openTerminal` does. Not
+	 * safe to call again blindly: each call starts an agent and sends the prompt.
+	 */
+	resolveRebaseConflicts(request: ResolveRebaseConflictsRequest): Promise<OpenTerminalResult>;
 	/**
 	 * Give a session another name, cleaned up as `cleanSessionName` does. The
 	 * change is also heard through `onTerminalChanged`. Answers the session as

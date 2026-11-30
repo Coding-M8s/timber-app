@@ -57,15 +57,19 @@ export function isReadyForPrompt(agent: PromptReadiness, quietNeeded = PROMPT_QU
 /** Why text does not go to an agent still waiting to be ready for the prompt or review it was started with. */
 export const PROMPT_STILL_STARTING = "The agent is still starting, and has not had the text it was started with yet. Wait until it is ready, then send this again.";
 
-/** Which text a new agent waits for: a prompt chop's, or a review, which is pasted with no Enter. */
-export type DeliveredText = "prompt" | "review";
+/**
+ * Which text a new agent waits for: a prompt chop's or a bot's, a review,
+ * which is pasted with no Enter, or the prompt to resolve a paused rebase
+ * (./rebase-agent.ts), sent as a prompt chop's is.
+ */
+export type DeliveredText = "prompt" | "review" | "rebase";
 
 /** Why a new agent's prompt or review was not sent: it was not ready in time. */
 export function promptNotReadyMessage(agent: string, milliseconds: number, what: DeliveredText = "prompt"): string {
 	const seconds = Math.round(milliseconds / 1000);
-	return what === "review"
-		? `${agent} was not ready for the review within ${seconds} seconds, so it was not pasted. The notes are kept: send the review again.`
-		: `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Run the chop again, or copy the prompt from Settings, Chops.`;
+	if (what === "review") return `${agent} was not ready for the review within ${seconds} seconds, so it was not pasted. The notes are kept: send the review again.`;
+	if (what === "rebase") return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. The rebase is still paused: ask the agent to resolve it, or resolve it in a terminal.`;
+	return `${agent} was not ready for the prompt within ${seconds} seconds, so it was not sent. Run the chop again, or copy the prompt from Settings, Chops.`;
 }
 
 /** Why a new agent's prompt or review was not sent: it ended first. */

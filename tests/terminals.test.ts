@@ -15,7 +15,7 @@ import { PROBE_ANSWER } from "../src/shared/program-status";
 import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
-import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
+import { PROMPT_STILL_STARTING, promptNotReadyMessage } from "../src/shared/agent-prompt";
 import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
 
 /** A short review as it is pasted. */
@@ -729,6 +729,24 @@ sleep 5
 			if (!found) throw new Error(`Did not see ${text}. Printed: ${JSON.stringify(printed(id))}`);
 		};
 
+		test("each saved agent's program is the one picked for its row, else the one its executable is by name, and nothing starts", async () => {
+			startWithAgents({
+				agents: async () => [
+					{ name: "Claude Code", command: "fake-claude" },
+					{ name: "Work Claude", command: "fake-claude --fast", agent: "claude" },
+					{ name: "Codex", command: "codex --model big" },
+					{ name: "Unreadable", command: "\"open", agent: "codex" },
+				],
+			});
+			expect(await sessions.savedPrograms()).toEqual([
+				{ name: "Claude Code", agent: null },
+				{ name: "Work Claude", agent: "claude" },
+				{ name: "Codex", agent: "codex" },
+				{ name: "Unreadable", agent: "codex" },
+			]);
+			expect(sessions.list()).toEqual([]);
+		});
+
 		test("as Settings says, new sessions are named after the branch or its issue key, once, and a detached HEAD falls back", async () => {
 			let naming: SessionNaming = "branch";
 			let branch: string | null = "feat/login";
@@ -1043,6 +1061,15 @@ sleep 5
 				sessions.write(session.id, "after\n");
 				await seen(session.id, "fake-claude got after");
 				expect(printed(session.id)).not.toContain("Write tests");
+			});
+
+			test("the prompt to resolve a rebase that is never sent says the rebase is still paused, not to run a chop", async () => {
+				startWithAgents({ promptWaitMilliseconds: 300 });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Claude Code" }, { ...prompt, rebase: true });
+				if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+				expect(result.session.prompt).toEqual({ state: "pending" });
+				expect(await until(() => promptOf(result.session.id)?.state === "not-sent")).toBe(true);
+				expect(promptOf(result.session.id)).toEqual({ state: "not-sent", message: promptNotReadyMessage("Claude Code", 300, "rebase") });
 			});
 
 			test("an agent that ends first gets nothing, and the session says so", async () => {

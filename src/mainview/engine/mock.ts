@@ -32,6 +32,7 @@ import {
 } from "../../shared/timber-done";
 import type { FetchFailureKind, FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import type { RebaseResult } from "../../shared/timber-rebase";
+import type { ResolveRebaseConflictsRequest } from "../../shared/rebase-agent";
 import type { SetBaseResult } from "../../shared/timber-base";
 import { failureOf, readTimberResult } from "../../shared/timber-result";
 import { APP_VERSION } from "../../shared/app-info";
@@ -40,7 +41,7 @@ import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
 import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice";
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
-import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
+import { type RebaseEnding, actOutRebase, isRebaseEnding, resolveRebaseStart } from "./mock-rebase";
 import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
@@ -1229,6 +1230,34 @@ export function createMockEngine(
 	};
 	let ending: CommandEnding = "succeeds";
 	let rebaseEnding: RebaseEnding = "rebased";
+	/**
+	 * As the main process does before a Timber command on one worktree: after
+	 * the pretend command's delay, a repository from the list, a worktree it
+	 * lists with its folder there, then a Timber that is ready. Answers them,
+	 * or why not, to end with "Nothing was run."
+	 */
+	async function readyWorktree(request: { repository: string; worktree: string }): Promise<{ ok: true; repository: Repository; worktree: Worktree } | { ok: false; diagnostic: string }> {
+		if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
+		const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
+		if (!repository) return { ok: false, diagnostic: `${request.repository} is not a repository in the app's list.` };
+		const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
+		if (!worktree) return { ok: false, diagnostic: `Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.` };
+		if (!worktree.pathExists) return { ok: false, diagnostic: `The folder ${worktree.path} is missing.` };
+		const status = await look();
+		if (status.state !== "ready") return { ok: false, diagnostic: "Timber is not ready." };
+		return { ok: true, repository, worktree };
+	}
+	/** The conflicted files of each worktree whose pretend rebase is paused, by path. */
+	const pausedRebases = new Map<string, readonly string[]>();
+	/** As the main process does (../../bun/rebase-agent.ts): the files from the paused rebase, never from the request, and the default agent only. */
+	async function resolveRebaseIn(request: ResolveRebaseConflictsRequest): ReturnType<Engine["resolveRebaseConflicts"]> {
+		const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
+		const worktree = repository?.worktrees.find(candidate => candidate.path === request.worktree && candidate.pathExists) ?? null;
+		const start = resolveRebaseStart(request, worktree, worktree && (pausedRebases.get(worktree.path) ?? null), {
+			agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, request.repository),
+		});
+		return start.ok ? terminals.openChopTerminal(start.request, start.chop) : start.refusal;
+	}
 	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed" };
 	const syncRequests: SyncActionRequest[] = [];
 	let pullRequestEnding: PullRequestEnding = "created";
@@ -1465,16 +1494,17 @@ export function createMockEngine(
 		openWorktree: request => command(request.repository, repository => actOutOpen(repository, request, ending, listedBranches(repository) ?? [], workflowNames(repository.path))),
 		async rebaseWorktree(request) {
 			const refuse = (diagnostic: string): RebaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
-			if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
-			// As the main process does: a repository from the list, a worktree it lists with its folder there, then a Timber that is ready.
-			const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-			if (!repository) return refuse(`${request.repository} is not a repository in the app's list.`);
-			const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
-			if (!worktree) return refuse(`Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.`);
-			if (!worktree.pathExists) return refuse(`The folder ${worktree.path} is missing.`);
-			const status = await look();
-			if (status.state !== "ready") return refuse("Timber is not ready.");
-			return structuredClone(actOutRebase(repository, worktree, request, rebaseEnding));
+			const ready = await readyWorktree(request);
+			if (!ready.ok) return refuse(ready.diagnostic);
+			const { repository, worktree } = ready;
+			const result = actOutRebase(repository, worktree, request, rebaseEnding);
+			// As Git does: a rebase that stopped on conflicts stays paused there until it is continued or aborted.
+			if (result.outcome === "conflicts") pausedRebases.set(worktree.path, result.conflicts);
+			else if (result.outcome === "rebased" || result.outcome === "up-to-date") pausedRebases.delete(worktree.path);
+			return structuredClone(result);
+		},
+		async resolveRebaseConflicts(request) {
+			return resolveRebaseIn(structuredClone(request));
 		},
 		async runSyncAction(request) {
 			syncRequests.push(structuredClone(request));
@@ -1500,15 +1530,9 @@ export function createMockEngine(
 		},
 		async setWorktreeBase(request) {
 			const refuse = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
-			if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
-			// As the main process does: a repository from the list, a worktree it lists with its folder there, then a Timber that is ready.
-			const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-			if (!repository) return refuse(`${request.repository} is not a repository in the app's list.`);
-			const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
-			if (!worktree) return refuse(`Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.`);
-			if (!worktree.pathExists) return refuse(`The folder ${worktree.path} is missing.`);
-			const status = await look();
-			if (status.state !== "ready") return refuse("Timber is not ready.");
+			const ready = await readyWorktree(request);
+			if (!ready.ok) return refuse(ready.diagnostic);
+			const { repository, worktree } = ready;
 			const { result, saved } = actOutSetBase(repository, worktree, request, listedBranches(repository) ?? []);
 			if (saved) {
 				// Timber keeps the base in the worktree's metadata, so the next read of the list shows it.
@@ -1520,15 +1544,9 @@ export function createMockEngine(
 		},
 		async createPullRequest(request) {
 			const refuse = (diagnostic: string): CreatePullRequestResult => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
-			if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
-			// As the main process does: a repository from the list, a worktree it lists with its folder there, then a Timber that is ready.
-			const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-			if (!repository) return refuse(`${request.repository} is not a repository in the app's list.`);
-			const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
-			if (!worktree) return refuse(`Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.`);
-			if (!worktree.pathExists) return refuse(`The folder ${worktree.path} is missing.`);
-			const status = await look();
-			if (status.state !== "ready") return refuse("Timber is not ready.");
+			const ready = await readyWorktree(request);
+			if (!ready.ok) return refuse(ready.diagnostic);
+			const { repository, worktree } = ready;
 			const acted = actOutPullRequest(repository, worktree, request, pullRequestEnding);
 			if (acted.opened) pullRequests.openedPullRequest(repository.path, worktree.path, acted.opened);
 			return structuredClone(acted.result);

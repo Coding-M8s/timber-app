@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { describeNoDefaultAgent } from "../../shared/agent-lookup";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
 import { initialOnto, ontoFromText, rebaseBases } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
@@ -7,10 +8,11 @@ import { describeRebaseBase } from "../base-format";
 import { worktreeLabel } from "../format";
 import {
 	type RebaseConflicts, type RebaseFailureKind, REBASE_DIRTY_NOTE, REBASE_ONTO_HINT, REBASE_REPORTS_RESULT,
-	REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase,
+	REBASE_REWRITES, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type ResolveChoice, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges,
+	presentRebase, resolveChoice,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
-import type { DialogRequest } from "../store/state";
+import { type DialogRequest, repositoryPick } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
@@ -38,6 +40,10 @@ export interface RebaseDialogViewProps {
 	conflictsLabel?: string | null;
 	/** Starts a terminal session in the worktree and closes the dialog. Used by the conflicts view. */
 	onOpenTerminal?: () => void;
+	/** The conflicts view's agent button: the default agent it names, or why it is off. */
+	resolve?: ResolveChoice;
+	/** Closes the dialog and starts the default agent with the prompt to resolve the conflicts. Used by the conflicts view. */
+	onResolve?: () => void;
 	/** The worktree as the list has it, or null when it left the list. */
 	worktree: Worktree | null;
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
@@ -57,9 +63,9 @@ export interface RebaseDialogViewProps {
  * anything about how a rebase went.
  */
 export function RebaseDialogView(props: RebaseDialogViewProps) {
-	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
+	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, onResolve, worktree, path, bases, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
-	if (conflicts) return <RebaseConflictsView label={conflictsLabel ?? label} conflicts={conflicts} onOpenTerminal={onOpenTerminal} onClose={onClose} />;
+	if (conflicts) return <RebaseConflictsView label={conflictsLabel ?? label} conflicts={conflicts} onOpenTerminal={onOpenTerminal} resolve={resolve} onResolve={onResolve} onClose={onClose} />;
 	const target = worktree?.path ?? path;
 	const failure = rebaseFailureWords(failureKind);
 	return (
@@ -102,19 +108,26 @@ function savedBaseNote(savedBase: { text: string; warning: boolean }) {
 	return <p className={savedBase.warning ? "dialog-note saved-base-warning" : "dialog-note"} role={savedBase.warning ? "note" : undefined}>{savedBase.text}</p>;
 }
 
+/** Until the dialog says which agent it is, the button names none and is off. */
+const NO_RESOLVE: ResolveChoice = { label: RESOLVE_WITH_AI, blocked: describeNoDefaultAgent("not-known") };
+
 interface RebaseConflictsViewProps {
 	label: string;
 	conflicts: RebaseConflicts;
 	onOpenTerminal: (() => void) | undefined;
+	resolve: ResolveChoice;
+	onResolve: (() => void) | undefined;
 	onClose: () => void;
 }
 
 /**
  * What the dialog shows once Git paused the rebase on conflicts: every
  * conflicted path, what Timber printed, and a button that opens a terminal in
- * the worktree to resolve them. The rebase is left exactly as Git left it.
+ * the worktree to resolve them, beside one that starts the repository's
+ * default agent with a prompt to resolve them. The button stays focusable
+ * while off, so its tooltip says why. The rebase is left exactly as Git left it.
  */
-function RebaseConflictsView({ label, conflicts, onOpenTerminal, onClose }: RebaseConflictsViewProps) {
+function RebaseConflictsView({ label, conflicts, onOpenTerminal, resolve, onResolve, onClose }: RebaseConflictsViewProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	useEffect(() => {
 		const element = dialog.current;
@@ -146,6 +159,15 @@ function RebaseConflictsView({ label, conflicts, onOpenTerminal, onClose }: Reba
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" onClick={onClose}>Close</button>
+						<button
+							type="button"
+							className="button"
+							aria-disabled={resolve.blocked !== null}
+							title={resolve.blocked ?? RESOLVE_WITH_AGENT_TITLE}
+							onClick={() => resolve.blocked === null && onResolve?.()}
+						>
+							{resolve.label}
+						</button>
 						<button type="button" className="button primary" onClick={onOpenTerminal}>Open a terminal here</button>
 					</div>
 				</footer>
@@ -187,6 +209,11 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	}, [worktree, path, store]);
 
 	const bases = useRebaseBases(store, request.repository, repository);
+	const resolve = resolveChoice(state.preferences.agents, state.agentLocations, repositoryPick(state, request.repository));
+	// The agent button names the default agent: look again for which agents are installed once the rebase stops, as the Send review dialog does.
+	useEffect(() => {
+		if (conflicts !== null) void store.locateAgents();
+	}, [conflicts, store]);
 
 	if (!worktree && path === "") return null;
 
@@ -209,7 +236,9 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			failureKind={failureKind}
 			conflicts={conflicts}
 			conflictsLabel={conflictsLabel}
-			onOpenTerminal={() => openTerminalAfterClose(store, request.repository, worktree?.path ?? path)}
+			onOpenTerminal={() => afterClose(store, () => store.openTerminalIn(request.repository, worktree?.path ?? path))}
+			resolve={resolve}
+			onResolve={() => afterClose(store, () => void store.resolveRebaseConflicts(request.repository, worktree?.path ?? path, conflicts?.base ?? null))}
 			worktree={worktree}
 			path={path}
 			bases={bases}
@@ -240,13 +269,13 @@ function useRebaseBases(store: AppStore, repositoryPath: string, repository: Rep
 	return bases;
 }
 
-/** Closes the dialog, then starts a terminal session in the worktree. */
-function openTerminalAfterClose(store: AppStore, repository: string, worktreePath: string): void {
+/** Closes the dialog, then starts a session in the worktree: a terminal, or the agent that resolves the conflicts. */
+function afterClose(store: AppStore, start: () => void): void {
 	store.closeDialog();
 	// Closing the dialog hands the focus back to the Rebase control, where a typed space would open it again.
 	// Let it go first, so the new terminal takes the keyboard when it shows, as a session started from "+" does.
 	setTimeout(() => {
 		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-		store.openTerminalIn(repository, worktreePath);
+		start();
 	}, 0);
 }

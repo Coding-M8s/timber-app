@@ -1643,7 +1643,13 @@ logins. The app never reads a tracker login and never signs in.
   the worktree. A worktree with uncommitted changes is refused, as Timber
   does. The dialog says how the rebase ended. One that stops on conflicts
   lists the files and offers a terminal in the worktree, leaving the rebase
-  paused for the person to finish or abort.
+  paused for the person to finish or abort. Beside it, "Resolve with
+  <agent>" starts the repository's default agent in the worktree and sends
+  it one prompt, once it is ready, as a prompt chop's is: the base, every
+  conflicted file, the steps to resolve, stage, and continue, repeated on new
+  conflicts, and to stop and ask when a conflict is unclear. It never aborts.
+  With no default agent to start, it reads "Resolve with AI" and is off, with
+  the reason as its tooltip.
 - **Set base:** a Base field filled with the saved base, with the
   repository's branches as suggestions, and the exact `timber base --set`
   command under it. It says that only Timber's record of the base changes,

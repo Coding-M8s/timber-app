@@ -1,3 +1,5 @@
+import type { AgentSetting } from "../shared/agent";
+import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
 import type { Worktree } from "../shared/model";
 import { type RebaseResult, shortBase } from "../shared/timber-rebase";
 import type { SubmissionOutcome } from "./store/submission";
@@ -32,7 +34,34 @@ export function hasLocalChanges(worktree: Worktree): boolean {
 
 /** What the dialog does under its title when Timber reports how the rebase ended. */
 export const REBASE_REPORTS_RESULT =
-	"Timber rebases this worktree, and this dialog shows how it ended. A rebase that stops on conflicts stays paused for you to resolve in a terminal in this worktree.";
+	"Timber rebases this worktree, and this dialog shows how it ended. A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with the repository's default agent.";
+
+/** The conflicts view's agent button, when there is no default agent to name. */
+export const RESOLVE_WITH_AI = "Resolve with AI";
+
+/** What the conflicts view's agent button does, as its tooltip when it can start. */
+export const RESOLVE_WITH_AGENT_TITLE =
+	"Start this agent in the worktree, and send it one prompt to resolve the conflicts, stage them, and continue the rebase, asking you when a conflict is unclear. It never aborts the rebase.";
+
+/** The conflicts view's agent button: the default agent to name, or why it cannot start. */
+export interface ResolveChoice {
+	/** "Resolve with <agent>", or `RESOLVE_WITH_AI` when there is none. */
+	label: string;
+	/** Why the button is off, or null when it starts the agent. */
+	blocked: string | null;
+}
+
+/**
+ * The button for a repository's default agent (`defaultAgent`): the
+ * repository's own pick when it names one, else the first saved agent found.
+ * While the app does not know yet which agents are installed, it stays off,
+ * so it never offers an agent that turns out to be missing.
+ */
+export function resolveChoice(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick): ResolveChoice {
+	const agent = defaultAgent(agents, locations, pick);
+	if (agent !== null) return { label: `Resolve with ${agent.name}`, blocked: null };
+	return { label: RESOLVE_WITH_AI, blocked: describeNoDefaultAgent(whyNoDefaultAgent(agents, locations, pick)) };
+}
 
 /** Above Timber's reason when it refused to start. */
 export const REBASE_REFUSED_TITLE = "Timber refused the rebase";

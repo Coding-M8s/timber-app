@@ -135,3 +135,13 @@ export function describeMissingPick(missing: MissingPick): string {
 		case "not-saved": return `${whose} is not saved in Settings, Agents`;
 	}
 }
+
+/** Why there is no default agent to start, as one sentence. The same words wherever a new default agent cannot be offered. */
+export function describeNoDefaultAgent(why: NoDefaultAgent): string {
+	if (typeof why === "object") return `${describeMissingPick(why)}.`;
+	switch (why) {
+		case "none-saved": return "No agent is saved in Settings, Agents.";
+		case "none-found": return "None of the agents in Settings, Agents was found.";
+		case "not-known": return "The app has not found out yet which agents are installed.";
+	}
+}

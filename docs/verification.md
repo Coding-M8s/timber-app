@@ -7034,3 +7034,46 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
   case longer.
 - Not run: `bun run dev:web` in a browser, the desktop app, Windows, and
   macOS.
+
+## Resolving a paused rebase with the default agent (issue 513)
+
+Run on Linux x64 with Bun 1.4.5, Git 2.43.0, and Timber 0.3.0 on PATH.
+
+- The window never sends the prompt. `Engine.resolveRebaseConflicts` takes
+  the worktree and the base Timber reported; the main process
+  (`src/bun/rebase-agent.ts`) reads the conflicted files and the commit the
+  rebase goes onto from Git, and names the window's base only when
+  `git rev-parse --verify` resolves it to that commit.
+- `tests/rebase-agent.test.ts`, in a temporary repository whose two
+  worktrees' rebases onto `main` stopped on conflicts (one with a file whose
+  name has a line break): the default agent starts with the prompt sent as a
+  prompt chop's, naming every conflicted file; the worktree's files, `HEAD`,
+  and `REBASE_HEAD` are unchanged afterwards; the repository's own default
+  agent wins; a base that is words, a legal name such as `feat/#12`, another
+  branch, or none, gives the onto commit instead; a rebase with every file
+  staged still starts; a worktree with no rebase paused, one not listed, no
+  agent saved, none found, and the repository's pick not found start
+  nothing; a Git that times out is said so.
+- `tests/rebase-dialog.test.tsx`: the prompt builder (base, every file,
+  resolve, stage, continue, repeat, ask, never abort, a control character
+  shown as U+FFFD), which bases may be named, "Resolve with <agent>" beside
+  "Open a terminal here", the button off with each reason as its tooltip,
+  and, through the mock engine, a rebase that stops on conflicts, then the
+  default agent starting in that worktree on the Workspace tab, waiting while
+  held, and getting exactly one prompt once ready.
+- `tests/terminals.test.ts`: a rebase prompt not sent in time says the
+  rebase is still paused, not to run a chop.
+- `bun run test`, after rebasing onto issue 514: 6166 passed, 19 skipped
+  (the browser tests, as no browser is installed), 0 failed, across 401 files.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main --coverage coverage/coverage-final.json`,
+  with the coverage of a full run as CI makes it (`bun run coverage`): exit
+  0. A first CI run failed it on a clone in the mock engine's Timber
+  commands and on `savedPrograms` in `src/bun/terminals.ts` (no coverage),
+  both counted against this change because it touched or moved them; the
+  mock's worktree checks are now one `readyWorktree`, and
+  `tests/terminals.test.ts` covers `savedPrograms`.
+- Not run: a click on the button in a browser or the desktop app (the repository
+  has no DOM click test outside the browser tests), `bun run dev:web` by hand,
+  Windows, and macOS.

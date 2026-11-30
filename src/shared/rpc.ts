@@ -32,6 +32,7 @@ import type { Theme } from "./theme";
 import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
 import type { StatusHookRequest } from "./status-hooks";
+import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSettingsSaveRequest } from "./timber-config";
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
@@ -184,6 +185,7 @@ export type AppRPC = {
 			takeSavedSessions: { params: {}; response: Answer<"takeSavedSessions"> };
 			forgetSavedSessions: { params: { worktrees: string[] }; response: Answer<"forgetSavedSessions"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
+			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };
 			renameTerminal: { params: { id: string; name: string }; response: Answer<"renameTerminal"> };
 			closeTerminal: { params: { id: string }; response: Answer<"closeTerminal"> };
