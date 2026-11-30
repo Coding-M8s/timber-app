@@ -296,7 +296,7 @@ export function themeVariables(theme: Theme): Record<string, string> {
 	const variables: Record<string, string> = {};
 	for (const key of UI_COLORS) variables[UI_COLOR_PROPERTIES[key]] = theme.ui[key];
 	for (const [key, name] of Object.entries(TERMINAL_COLOR_PROPERTIES)) variables[name] = theme.terminal[key as keyof typeof TERMINAL_COLOR_PROPERTIES];
-	variables[MERGED_TINT_PROPERTY] = `${Math.round(mergedTintStrength(theme.ui) * 100)}%`;
+	variables[TAG_TINT_PROPERTY] = `${Math.round(tagTintStrength(theme.ui) * 100)}%`;
 	return variables;
 }
 
@@ -342,45 +342,51 @@ function layered(colors: readonly string[]): string {
 }
 
 /**
- * A row in the sidebar whose pull request is merged is tinted with the
- * merged color, so it matches its merged mark. Tags draw a stripe, not a
- * tint. The stylesheet reads the strength from this property, as a
- * percentage.
+ * Worktree tags in the sidebar: a tagged row, and a colored header, is
+ * tinted with its tag color as well as its stripe. The stylesheet reads the
+ * strength from this property, as a percentage.
  */
-export const MERGED_TINT_PROPERTY = "--merged-tint";
+export const TAG_TINT_PROPERTY = "--tag-tint";
 /** The strongest tint, used wherever the words on it stay clear. */
-export const MERGED_TINT_STRONGEST = 0.16;
+export const TAG_TINT_STRONGEST = 0.16;
 /** The faintest tint: a theme whose words fail even here gets it, and its contrast warnings say so. */
-export const MERGED_TINT_FAINTEST = 0.04;
+export const TAG_TINT_FAINTEST = 0.04;
 
 /**
- * The ratio of a color over the merged tint on the sidebar's ground. Like the
+ * The ratio of a color over a tag's tint on the sidebar's ground. Like the
  * surfaces above, it leaves out the hover and selected fills drawn over a row.
  */
-function mergedTintRatio(ui: Record<UiColor, string>, color: string, strength: number): number {
-	return contrastRatio(color, layered([withAlpha(ui.merged, strength), ui.bgApp]), ui.bgApp);
+function tintRatio(ui: Record<UiColor, string>, color: string, tint: UiColor, strength: number): number {
+	return contrastRatio(color, layered([withAlpha(ui[tint], strength), ui.bgApp]), ui.bgApp);
 }
 
-/** The words and meaning colors drawn on a merged row: every text color, and every meaning color but the tag colors, which only draw its stripe. */
-function mergedTintChecks(minimums: { text: number; meaning: number }): readonly (readonly [UiColor, number])[] {
+/**
+ * The words and meaning colors drawn on a tinted row: every text color, the
+ * merged color as text too, since a merged row's name is drawn in it, and
+ * every other meaning color but the tag colors, which only draw the stripe.
+ */
+function tintChecks(minimums: { text: number; meaning: number }): readonly (readonly [UiColor, number])[] {
 	return [
 		...TEXT_COLORS.map(color => [color, minimums.text] as const),
-		...MEANING_COLORS.filter(color => !(TAG_COLORS as readonly UiColor[]).includes(color)).map(color => [color, minimums.meaning] as const),
+		["merged", minimums.text] as const,
+		...MEANING_COLORS.filter(color => color !== "merged" && !(TAG_COLORS as readonly UiColor[]).includes(color)).map(color => [color, minimums.meaning] as const),
 	];
 }
 
 /**
- * How strongly a theme tints merged rows: the strongest tint, in steps of
- * 1%, from MERGED_TINT_STRONGEST down to MERGED_TINT_FAINTEST, at which
- * every word and meaning color on it keeps the app's contrast minimums.
+ * How strongly a theme tints tagged rows and colored headers: the strongest
+ * tint, in steps of 1%, from TAG_TINT_STRONGEST down to TAG_TINT_FAINTEST,
+ * at which every word and meaning color on every tag's tint keeps the app's
+ * contrast minimums. A dark theme mostly takes the strongest; a light one,
+ * where the tint darkens the ground under gray words, takes less.
  */
-export function mergedTintStrength(ui: Record<UiColor, string>): number {
-	const checks = mergedTintChecks(CONTRAST_MINIMUMS);
-	for (let percent = Math.round(MERGED_TINT_STRONGEST * 100); percent > Math.round(MERGED_TINT_FAINTEST * 100); percent--) {
+export function tagTintStrength(ui: Record<UiColor, string>): number {
+	const checks = tintChecks(CONTRAST_MINIMUMS);
+	for (let percent = Math.round(TAG_TINT_STRONGEST * 100); percent > Math.round(TAG_TINT_FAINTEST * 100); percent--) {
 		const strength = percent / 100;
-		if (checks.every(([color, minimum]) => mergedTintRatio(ui, ui[color], strength) >= minimum)) return strength;
+		if (TAG_COLORS.every(tint => checks.every(([color, minimum]) => tintRatio(ui, ui[color], tint, strength) >= minimum))) return strength;
 	}
-	return MERGED_TINT_FAINTEST;
+	return TAG_TINT_FAINTEST;
 }
 
 /**
@@ -399,11 +405,13 @@ export function contrastWarnings(theme: Theme, minimums: { text: number; meaning
 		for (const color of TEXT_COLORS) check(color, theme.ui[color], surface, theme.ui[surface], minimums.text);
 		for (const color of MEANING_COLORS) check(color, theme.ui[color], surface, theme.ui[surface], minimums.meaning);
 	}
-	// A merged row is tinted at the theme's own strength.
-	const strength = mergedTintStrength(theme.ui);
-	for (const [color, minimum] of mergedTintChecks(minimums)) {
-		const ratio = Math.floor(mergedTintRatio(theme.ui, theme.ui[color], strength) * 100) / 100;
-		if (ratio < minimum) warnings.push({ color, on: "merged", ratio, minimum });
+	// A tagged row and a colored header are tinted at the theme's own strength.
+	const strength = tagTintStrength(theme.ui);
+	for (const tint of TAG_COLORS) {
+		for (const [color, minimum] of tintChecks(minimums)) {
+			const ratio = Math.floor(tintRatio(theme.ui, theme.ui[color], tint, strength) * 100) / 100;
+			if (ratio < minimum) warnings.push({ color, on: tint, ratio, minimum });
+		}
 	}
 	check("terminal.foreground", theme.terminal.foreground, "terminal.background", theme.terminal.background, minimums.text);
 	// A changed word's tint is drawn over its line's tint, over the diff's pane.

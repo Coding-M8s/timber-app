@@ -156,7 +156,7 @@ export const DEFAULT_LIGHT_THEME: Theme = theme("timber-light", "Timber Light", 
 	untracked: "#15803d",
 	error: "#c62828",
 	errorHover: "#a51f1f",
-	merged: "#9333ea",
+	merged: "#6f42c1",
 	// The same five, darker for a light ground.
 	tags: ["#0050ff", "#d4007a", "#a08000", "#348c00", "#8a00e6"],
 	ansi: [
@@ -209,7 +209,7 @@ const SOLARIZED_LIGHT = theme("solarized-light", "Solarized Light", "light", {
 	untracked: "#617000",
 	error: "#c42b28",
 	errorHover: "#a82422",
-	merged: SOLARIZED.violet,
+	merged: "#4a4fa8",
 	// Solarized's cyan, green, and orange are too faint on the light ground; darker shades of them, apart from its status colors.
 	tags: ["#0050ff", "#d4007a", "#8a6e00", "#2e7f00", "#8a00e6"],
 	ansi: [
@@ -234,7 +234,7 @@ const NORD = theme("nord", "Nord", "dark", {
 	untracked: "#a3be8c",
 	error: "#d97b84",
 	errorHover: "#e3949b",
-	merged: "#b48ead",
+	merged: "#d0aecb",
 	// Frost, then shades of the aurora, apart from the status colors.
 	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#4cff00", "#c77dff"],
 	ansi: [
