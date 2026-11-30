@@ -81,6 +81,23 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 				expect(await page.evaluate<boolean>(`${item(RATE_LIMIT)}.querySelector(".row-progress.progress-merged, .progress-merged") !== null`)).toBe(true);
 			});
 
+			test("the sidebar gives the merged name's color, so another choice in Settings draws the name in that color", async () => {
+				const name = `getComputedStyle(${item(RATE_LIMIT)}.querySelector(".row-name")).color`;
+				const sidebar = `document.querySelector("aside.sidebar")`;
+				expect(await page.evaluate<string>(`${sidebar}.style.getPropertyValue("--merged-name")`)).toBe("var(--merged)");
+				try {
+					await page.evaluate(`${sidebar}.style.setProperty("--merged-name", "var(--tag-4)")`);
+					expect(contrastRatio(await page.evaluate<string>(name), theme.ui.tag4)).toBeCloseTo(1, 1);
+					// No color: the name is drawn like any other row's.
+					await page.evaluate(`${sidebar}.style.setProperty("--merged-name", "currentColor")`);
+					const [own, around] = await page.evaluate<[string, string]>(`(() => { const name = ${item(RATE_LIMIT)}.querySelector(".row-name"); return [getComputedStyle(name).color, getComputedStyle(name.parentElement).color]; })()`);
+					expect(own).toBe(around);
+					expect(contrastRatio(own, theme.ui.merged)).not.toBeCloseTo(1, 1);
+				} finally {
+					await page.evaluate(`${sidebar}.style.setProperty("--merged-name", "var(--merged)")`);
+				}
+			});
+
 			test("the worktree on screen keeps its tint under the selected fill, trades its stripe for a border all around, and hover and the focus ring still show", async () => {
 				await page.click(`[data-worktree-path="${LOOKUP}"] .row`);
 				await page.hover("main.workspace");

@@ -8854,11 +8854,12 @@ pre:focus-visible {
 
 /*
  * A row whose pull request is merged has its name in the merged color, like
- * its merged mark. The contrast check holds the merged color to the text
- * minimum on every tag's tint for this.
+ * its merged mark, or in the color chosen in Settings, Tags, which the
+ * sidebar gives as --merged-name (src/shared/merged-name.ts). The contrast
+ * check holds the merged color to the text minimum on every tag's tint.
  */
 .row-item.merged .row-name {
-	color: var(--merged);
+	color: var(--merged-name, var(--merged));
 }
 
 /* A colored header takes the same tint and the same bar in its color. */
