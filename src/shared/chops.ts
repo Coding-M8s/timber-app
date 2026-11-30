@@ -443,6 +443,28 @@ export function textToRun(request: Pick<RunChopRequest, "text">, chop: Pick<Chop
 	return { ok: true, text };
 }
 
+/** Why a request that names a session cannot run the chop, or null: only a prompt goes to a session, and only to one named by its id. */
+export function chopSessionProblem(request: Pick<RunChopRequest, "session">, chop: Pick<Chop, "kind" | "name">): string | null {
+	if (request.session === undefined || (chop.kind === "prompt" && typeof request.session === "string")) return null;
+	return chop.kind === "prompt" ? "The request names no session. Nothing was sent." : `${chop.name} is a command, which runs in a new session only. Nothing was started.`;
+}
+
+/**
+ * The listed chop a run asks for and the text it runs, or why it cannot run:
+ * no chop by that name, a session that does not fit it, or edited text it
+ * does not take (`textToRun`).
+ */
+export function chopToRun(chops: readonly ListedChop[], request: RunChopRequest): { ok: true; chop: ListedChop; text: string } | { ok: false; message: string } {
+	const chop = findListedChop(chops, request.chop);
+	if (chop === null) return { ok: false, message: `No chop called "${request.chop}" is in ${request.repository} now. Nothing was started.` };
+	const mismatch = chopSessionProblem(request, chop);
+	if (mismatch !== null) return { ok: false, message: mismatch };
+	// Text the person edited for this run replaces what is typed or sent, and nothing else: the approval is of the chop's own text.
+	const edited = textToRun(request, chop);
+	if (!edited.ok) return { ok: false, message: edited.message };
+	return { ok: true, chop, text: edited.text };
+}
+
 export type RunChopResult =
 	/** A new session started: a shell running a command, or an agent whose prompt goes once it is ready (`TerminalSession.prompt`). */
 	| { outcome: "opened"; session: TerminalSession }

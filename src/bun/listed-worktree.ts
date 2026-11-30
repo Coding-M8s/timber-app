@@ -58,9 +58,8 @@ export async function findListedWorktree(
 	if (typeof findRepository === "function") fresh = findRepository;
 	else {
 		fresh = findRepository.fresh;
-		const known = await findRepository.known(repositoryPath).catch(() => null);
-		const worktree = known?.available && known.failure === null ? known.worktrees.find(candidate => candidate.path === worktreePath) : undefined;
-		if (worktree && (listedOnly || isFolder(worktreePath))) return { ok: true, worktree };
+		const worktree = await knownWorktree(findRepository.known, repositoryPath, worktreePath, listedOnly);
+		if (worktree) return { ok: true, worktree };
 	}
 	let repository: Repository | null;
 	try {
@@ -68,6 +67,28 @@ export async function findListedWorktree(
 	} catch (error) {
 		return refuse(`Could not read the repository at ${repositoryPath}: ${messageOf(error)}. ${consequence}`);
 	}
+	return listedIn(repository, repositoryPath, worktreePath, consequence, listedOnly);
+}
+
+/** The worktree the last listing has at `worktreePath`, when it is enough: listed, and its folder there unless `listedOnly`. */
+async function knownWorktree(known: FindRepository, repositoryPath: string, worktreePath: string, listedOnly: boolean): Promise<Worktree | undefined> {
+	const repository = await known(repositoryPath).catch(() => null);
+	const worktree = repository?.available && repository.failure === null ? repository.worktrees.find(candidate => candidate.path === worktreePath) : undefined;
+	return worktree && (listedOnly || isFolder(worktreePath)) ? worktree : undefined;
+}
+
+/**
+ * The worktree a repository read again lists at `worktreePath`, or why
+ * nothing may be done there, as `findListedWorktree` answers.
+ */
+export function listedIn(
+	repository: Repository | null,
+	repositoryPath: string,
+	worktreePath: string,
+	consequence: string,
+	listedOnly: boolean,
+): { ok: true; worktree: Worktree } | { ok: false; message: string } {
+	const refuse = (message: string) => ({ ok: false as const, message });
 	if (repository === null) return refuse(`${repositoryPath} is not a repository in this app's list. ${consequence}`);
 	if (!repository.available) return refuse(`Git cannot read the repository at ${repositoryPath}. ${consequence}`);
 	if (repository.failure !== null) {

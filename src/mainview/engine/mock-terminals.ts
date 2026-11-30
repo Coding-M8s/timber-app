@@ -21,6 +21,7 @@ import {
 import { notFoundOnPath } from "../../shared/search-path";
 import { type WorkflowList, isWorkflowName } from "../../shared/workflows";
 import { worktreeSetupArguments } from "../../shared/worktree-commands";
+import { type OpenRefusal, reviewChopOf, startsOther, workflowRequestReadable } from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 
 /** The part of the engine about terminals, and how they are acted out. */
@@ -200,9 +201,6 @@ const SUBAGENT_REPORTS = [
 /** `subagents clear`: a clear without an id removes every record, the program's own too. */
 const SUBAGENT_CLEAR = osc7501("state=clear");
 
-/** A request `open` turns down, with the answer it gives. */
-type OpenRefusal = { ok: false; result: OpenTerminalResult };
-
 const refusal = (outcome: "failed" | "not-configured", message: string): OpenRefusal => ({ ok: false, result: { outcome, message } });
 
 /** The program a session is launched as, and the words for where it is set. */
@@ -219,10 +217,6 @@ export interface MockAttempt {
 	label: string;
 	argv: string[];
 }
-
-/** Whether the request also asks for Timber setup, an arena attempt, or a workflow's agent. */
-const startsOther = (request: OpenTerminalRequest) =>
-	request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined || request.workflowAgent !== undefined;
 
 /** A pretend executable's full path: as given when it is one, else as found on the pretend PATH. */
 const onPath = (program: string) => program.startsWith("/") ? program : `/usr/local/bin/${program}`;
@@ -241,24 +235,7 @@ export function chopRequestProblem(request: OpenTerminalRequest, chop: MockChopI
 	return null;
 }
 
-/** As the main process does: a review from the window goes to a fresh agent from Settings only, as a prompt with no Enter. Answers the chop to start with. */
-export function reviewChopOf(request: OpenTerminalRequest, chop: MockChopInput | undefined): { ok: true; chop: MockChopInput | undefined } | OpenRefusal {
-	if (request.review === undefined) return { ok: true, chop };
-	const fresh = chop === undefined && typeof request.agent === "string" && !startsOther(request) && request.resume === undefined && request.restore === undefined;
-	if (!fresh) return refusal("failed", "A review goes to a new agent from Settings only. Nothing was started.");
-	const problem = pasteProblem(request.review);
-	if (problem !== null) return refusal("failed", `The review cannot be pasted: ${problem} Nothing was started.`);
-	return { ok: true, chop: { kind: "prompt", text: request.review, review: true } };
-}
-
-/** As the main process does: only names are read from a request for a workflow's agent, the workflow's and the pick's. */
-export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
-	const workflowAgent = request.workflowAgent;
-	if (workflowAgent === undefined) return true;
-	return typeof workflowAgent === "object" && workflowAgent !== null && isWorkflowName(workflowAgent.workflow)
-		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
-		&& request.agent === undefined && request.timberWorktreeSetup === undefined && request.arenaAttempt === undefined;
-}
+export { reviewChopOf, workflowRequestReadable };
 
 /** The checks of a request made before anything is looked up, in the main process's order. Answers the chop to start with. */
 export function checkOpenRequest(request: OpenTerminalRequest, chop: MockChopInput | undefined, editor: MockEditorLaunch | undefined): { ok: true; chop: MockChopInput | undefined } | OpenRefusal {
@@ -416,7 +393,6 @@ export function launchedShell(
 	}
 	return { ok: true, shell: onPath(launch.executable), args: launch.arguments };
 }
-
 
 /**
  * The arguments an agent from Settings starts with, and the conversation it

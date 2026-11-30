@@ -7553,3 +7553,92 @@ where issue 451 had Encrypted; Confirm still says the link is encrypted.
   look tests: 475 passed, 0 failed, 35 files; the Fallow audit with their
   coverage, `bun run typecheck`, `bun run typecheck:desktop`, `bun run
   build:web`, and `bun run check:fallow`: all exited 0.
+
+## Split the complex functions in src/bun, scripts, and tests (issue 489)
+
+Run on Linux x64 with Bun 1.4.5, Git 2.43.0, and Fallow 3.51.0.
+
+Scope: every cyclomatic (over 20) and cognitive (over 15) finding in
+src/bun, scripts, and tests, and every function there over 60 lines that
+is not a factory closure or a test's describe callback or fixture.
+
+- Before, on main at 0f3c8d6, `bunx fallow health --complexity --format
+  json --quiet`: 40 cyclomatic or cognitive findings in src/bun, scripts,
+  and tests. That is the issue's 39, with its per-file counts, and
+  `message` in tests/phone-socket-engine.test.ts, added by 0f3c8d6 after
+  the issue was written, so a fourth test file changed shape. The worst:
+  terminals.ts `open` (cyclomatic 123, cognitive 113, 169 lines), dbus.ts
+  `marshal` (40, 44, 81 lines), status-hook-files.ts `change` (34, 48),
+  terminals.ts `startOf` (30, 26, 59 lines). Over 60 lines and not a
+  factory or a describe: those four, `unmarshal`, `fetchRemoteIcon`,
+  editor.ts `open`, fetcher.ts `run` (65), and the `beforeAll` of
+  tests/file-changes.test.ts (68).
+- After, rebased onto main at 98b0615, whose new phone code adds no
+  finding there, the same command: no cyclomatic or cognitive finding in
+  src/bun, scripts, or tests, and none in the new
+  src/bun/terminals-parts.ts or src/shared/open-request.ts. With
+  measured coverage, 6 findings there over CRAP alone, 2 of them helpers
+  this change moved in test files (warn only).
+- Over 60 lines, from `fallow health <file> --complexity --max-cyclomatic
+  0 --max-cognitive 0 --format json`, which lists every function with
+  its `line_count`: only factory closures, describe callbacks, and test
+  fixtures, left as they are, as in issue 488. Before and after:
+  `createTerminalSessions` 780 and 822, `createFetcher` 426 and 457,
+  `createFileChanges` 406 and 390, `connectBus` 240 and 251,
+  `createStatusHookFiles` 196 and 220, `createSessionLayout` 185 and 188,
+  `createTimberSettings` 126 and 124, `openStatusFolder` 123 and 117,
+  `createChops` 103 and 116, `createAppUpdates` 76 and 91,
+  `createSidebarIcons` 84 and 79, `createEditorLauncher` 76 and 76,
+  `connectNotificationServer` 74 and 83, `createSyncActions` 72 and 72;
+  in tests, dbus.test.ts `fakeBus` 95 and 108 and its describe 133, the
+  describe of file-changes.test.ts 358 and 362, and the describe of
+  phone-socket-engine.test.ts 150 (its `fakeDesktop`, 64, is now under
+  60). Splitting those means rebuilding each factory, which is left for a
+  follow-up, so the issue's unit-size criterion is met for every other
+  function but not for these. Fallow 3.51.0 reports no finding on length
+  alone, so none of them blocks issue 491's gate.
+- No limit was raised, `.fallowrc.json` is unchanged, and no
+  `fallow-ignore` comment or baseline was added.
+- terminals.ts `open` is now `lookUp` and `place`, which hold every await
+  in the order they were (the arena attempt, the agent, Timber, the
+  workflows, the picked agent, naming, the handoff and status folders,
+  the listed worktree), and `startSession`, `spawn`, and `keep`, which
+  never wait, so two sessions that start at once still get different
+  names. Its pure checks are in src/bun/terminals-parts.ts. The review
+  and workflow checks it shares with the mock engine moved to
+  src/shared/open-request.ts, and the chop lookup that bun's chops.ts and
+  the mock's mock-chops.ts both made to `chopToRun` and
+  `chopSessionProblem` in src/shared/chops.ts, since the audit counted
+  each pair as a new clone. dbus.ts reads and writes basic types through
+  tables; a script encoded and decoded the same messages with the old and
+  new module and the bytes, values, and errors matched.
+- New tests: tests/terminals-parts.test.ts and 14 tests/*-split.test.ts
+  files, for each new exported helper. Existing test files are unchanged
+  except the four above (`git diff --name-only origin/main -- tests`
+  lists only those and new files); their tests assert what they did.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run coverage` before the last rebase: 6412 passed, 19 skipped, 0
+  failed across 427 files, and "Wrote coverage/coverage-final.json: 500
+  files." After the rebase onto 98b0615: 6427 passed, 19 skipped, 6
+  failed across 431 files, all 6 headless Chrome window tests this
+  change does not touch (the editor, the file explorer, icons, the
+  OpenCode plugin dialog, the Split diff layout); coverage/lcov.info was
+  turned into coverage-final.json with `bun
+  scripts/lcov-to-istanbul.ts coverage/lcov.info` for the audit. Three
+  other full runs had 4 to 5 such failures, a different set each time,
+  as on main before the change (8 there). On this machine those tests
+  time out under the parallel run; CI runs them in its shards.
+- `bunx fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: exit 0, verdict warn, no introduced
+  clone group. The first run exited 1: `logScope` and `eventRange` in
+  scripts/check-commit-attribution.ts over CRAP 30, since its tests ran
+  it only as a child process; they are now exported and tested in
+  process, as is `check`. Left, warnings only: `chopProblem` in
+  src/shared/chops.ts (cognitive 16, issue 490's, unchanged), and two
+  test helpers over CRAP.
+- `bun run check:fallow`, and the same with `--coverage
+  coverage/coverage-final.json`: "No issues found", exit 0.
+- `bun run check:attribution --message-file` on a clean message and on
+  one with an assistant's Co-Authored-By line: exit 0 and exit 1, as
+  before.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

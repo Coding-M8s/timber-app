@@ -1,6 +1,6 @@
 import {
 	CHOPS_FILE, type ChopApprovals, type ChopList, type ChopsFileState, type Chop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	chopDigestInput, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, textToRun, withChopApproval,
+	chopDigestInput, chopSessionProblem, chopToRun, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, withChopApproval,
 } from "../../shared/chops";
 import { type AgentSetting, findAgent } from "../../shared/agent";
 import { type AgentLocation, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
@@ -73,11 +73,8 @@ async function runChop(state: ChopsState, request: RunChopRequest, listed: ChopL
 	return result;
 }
 
-/** Why a request that names a session cannot run the chop, or null: only a prompt goes to a session, and only to one named by its id. */
-export function sessionProblem(request: Pick<RunChopRequest, "session">, chop: Pick<Chop, "kind" | "name">): string | null {
-	if (request.session === undefined || (chop.kind === "prompt" && typeof request.session === "string")) return null;
-	return chop.kind === "prompt" ? "The request names no session. Nothing was sent." : `${chop.name} is a command, which runs in a new session only. Nothing was started.`;
-}
+/** Why a request that names a session cannot run the chop, or null (see ../../shared/chops.ts). */
+export const sessionProblem = chopSessionProblem;
 
 /** The agent a chop starts: none for a command or a prompt sent to a session, else the chop's or the default one, or why there is none. */
 export function chopAgent(chop: Chop, request: Pick<RunChopRequest, "session">, agents: readonly AgentSetting[], locations: readonly AgentLocation[], pick: string | null): { ok: true; agent: AgentSetting | null } | { ok: false; message: string } {
@@ -88,12 +85,9 @@ export function chopAgent(chop: Chop, request: Pick<RunChopRequest, "session">, 
 
 async function startChop(state: ChopsState, request: RunChopRequest, listed: ChopList, terminals: ChopTerminals, agents: readonly AgentSetting[], locations: readonly AgentLocation[], pick: string | null): Promise<RunChopResult> {
 	if (listed.outcome !== "listed") return { outcome: listed.outcome === "not-listed" ? "not-listed" : "failed", message: listed.message };
-	const chop = findListedChop(listedChops(listed), request.chop);
-	if (chop === null) return { outcome: "no-chop", message: `No chop called "${request.chop}" is in ${request.repository} now. Nothing was started.` };
-	const mismatch = sessionProblem(request, chop);
-	if (mismatch !== null) return { outcome: "no-chop", message: mismatch };
-	const edited = textToRun(request, chop);
-	if (!edited.ok) return { outcome: "no-chop", message: edited.message };
+	const picked = chopToRun(listedChops(listed), request);
+	if (!picked.ok) return { outcome: "no-chop", message: picked.message };
+	const { chop } = picked;
 	const agent = chopAgent(chop, request, agents, locations, pick);
 	if (!agent.ok) return { outcome: "not-configured", message: agent.message };
 	// The browser has no SHA-256 to call at once; the digest input stands in, in memory only.
@@ -102,7 +96,7 @@ async function startChop(state: ChopsState, request: RunChopRequest, listed: Cho
 		if (request.approve !== chop.text) return { outcome: "needs-approval", chop: structuredClone(chop), path: listed.path };
 		state.approvals = withChopApproval(state.approvals, request.repository, digest);
 	}
-	return openChop(request, chop, edited.text, agent.agent, terminals);
+	return openChop(request, chop, picked.text, agent.agent, terminals);
 }
 
 /** Start an approved chop: a command or a new agent in a new session, or a prompt typed into the session named. */

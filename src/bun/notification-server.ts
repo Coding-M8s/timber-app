@@ -49,6 +49,16 @@ export function signalRule(member: string): string {
 
 const OWNER_RULE = `type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${NAME}'`;
 
+/** Whether a signal is the bus saying the notification server's name changed owner. */
+export function isOwnerChange(message: Pick<Message, "sender" | "member" | "signature" | "body">): boolean {
+	return message.sender === "org.freedesktop.DBus" && message.member === "NameOwnerChanged" && message.signature === "sss" && message.body[0] === NAME;
+}
+
+/** Whether a signal comes from the server's interface and object, sent by its owner (`owner`, null when none is known). */
+export function isServerSignal(message: Pick<Message, "sender" | "path" | "interface">, owner: string | null): boolean {
+	return owner !== null && message.sender === owner && message.path === PATH && message.interface === NAME;
+}
+
 /** The unique name that owns the notification server's name, starting the server through the bus when it is not running. */
 async function findOwner(bus: BusConnection): Promise<string> {
 	const getOwner = async () => (await bus.call({ ...BUS, member: "GetNameOwner", signature: "s", body: [NAME] }))[0];
@@ -79,19 +89,28 @@ export async function connectNotificationServer(address: string, options: Connec
 	const restartHandlers: (() => void)[] = [];
 	let owner: string | null = null;
 
-	bus.onSignal((message: Message) => {
-		if (message.sender === "org.freedesktop.DBus" && message.member === "NameOwnerChanged" && message.signature === "sss" && message.body[0] === NAME) {
-			const next = (message.body[2] as string) || null;
-			const replaced = owner !== null && next !== owner;
-			owner = next;
-			if (replaced) for (const handler of restartHandlers) handler();
-			return;
-		}
-		if (owner === null || message.sender !== owner || message.path !== PATH || message.interface !== NAME) return;
+	/** The server's name changed owner: a new owner other than the one before is a restart. */
+	function followOwner(message: Message): void {
+		const next = (message.body[2] as string) || null;
+		const replaced = owner !== null && next !== owner;
+		owner = next;
+		if (replaced) for (const handler of restartHandlers) handler();
+	}
+
+	/** Pass a signal of the server's on to the handlers of its kind. */
+	function dispatch(message: Message): void {
 		const [id, value] = message.body as [DBusValue, DBusValue];
 		if (message.member === "ActionInvoked" && message.signature === "us") for (const handler of actionHandlers) handler(id as number, value as string);
 		else if (message.member === "ActivationToken" && message.signature === "us") for (const handler of tokenHandlers) handler(id as number, value as string);
 		else if (message.member === "NotificationClosed" && message.signature === "uu") for (const handler of closedHandlers) handler(id as number, value as number);
+	}
+
+	bus.onSignal((message: Message) => {
+		if (isOwnerChange(message)) {
+			followOwner(message);
+			return;
+		}
+		if (isServerSignal(message, owner)) dispatch(message);
 	});
 
 	try {

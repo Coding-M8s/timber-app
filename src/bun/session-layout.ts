@@ -94,6 +94,38 @@ function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The sessions of agents whose conversations are found at quit that are
+ * alone in their group, in order.
+ */
+export function loneSessions(live: RunningSession[]): RunningSession[] {
+	// Every session of an agent found at quit, by agent, worktree, and folder, however it was started, so one started as typed is never taken for another. Sessions with different folders keep their conversations apart.
+	const groups = new Map<string, RunningSession[]>();
+	for (const session of live) {
+		if (session.program === null) continue;
+		const recipe = agentById(session.program).resume;
+		if (recipe === null || recipe.fresh !== null) continue;
+		const key = JSON.stringify([session.program, session.worktree, session.conversationFolder]);
+		groups.set(key, [...groups.get(key) ?? [], session]);
+	}
+	return [...groups.values()].flatMap(sessions => sessions.length === 1 ? sessions : []);
+}
+
+/**
+ * From when a lone session's conversation is looked for, or null when it is
+ * not: it was not started as its agent's own row, keeps no folder, or another
+ * session of its agent ended in its worktree since it started (`ended`, by
+ * `endedKey`).
+ */
+export function searchSince(session: RunningSession, ended: ReadonlyMap<string, number>): number | null {
+	if (session.resumable === null || session.resumable !== session.program || session.conversationFolder === null) return null;
+	const since = session.startedAt - START_SLACK_MILLISECONDS;
+	// Another session of the same agent ran here meanwhile and ended: its conversation could be taken for this one's.
+	const rival = ended.get(endedKey(session.program, session.worktree));
+	if (rival !== undefined && rival >= since) return null;
+	return since;
+}
+
 export function createSessionLayout(dependencies: SessionLayoutDependencies): SessionLayout {
 	const { file, running, find, endedAgents = () => new Map<string, number>(), exists = () => true, warn = console.warn, now = Date.now } = dependencies;
 	let loaded: SavedSessions | null = null;
@@ -111,6 +143,13 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const taken = new Set(live.flatMap(session => session.conversation === null ? [] : [session.conversation]));
 		const deadline = now() + CONVERSATION_SEARCH_MILLISECONDS;
 		const found = new Map<string, string | null>();
+		checkGiven(live, deadline, found);
+		findAtQuit(live, deadline, taken, found);
+		return live.map(session => found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session);
+	}
+
+	/** Mark in `found`, as null, each id the app gave that the agent never wrote, until the deadline. */
+	function checkGiven(live: RunningSession[], deadline: number, found: Map<string, string | null>): void {
 		// First the ids the app gave (Claude Code, Grok Build), which are quick to check: such an id is only a conversation once the agent wrote it.
 		for (const session of live) {
 			const recipe = session.resumable === null ? null : agentById(session.resumable).resume;
@@ -124,39 +163,35 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			}
 			if (!written) found.set(session.id, null);
 		}
-		// Every session of an agent found at quit, by agent, worktree, and folder, however it was started, so one started as typed is never taken for another. Sessions with different folders keep their conversations apart.
-		const groups = new Map<string, RunningSession[]>();
-		for (const session of live) {
-			if (session.program === null) continue;
-			const recipe = agentById(session.program).resume;
-			if (recipe === null || recipe.fresh !== null) continue;
-			const key = JSON.stringify([session.program, session.worktree, session.conversationFolder]);
-			groups.set(key, [...groups.get(key) ?? [], session]);
-		}
+	}
+
+	/** Put in `found` the conversation of each session that can be told apart at quit, read from its agent's files, until the deadline. */
+	function findAtQuit(live: RunningSession[], deadline: number, taken: Set<string>, found: Map<string, string | null>): void {
+		const alone = loneSessions(live);
 		const ended = endedAgents();
-		for (const sessions of groups.values()) {
-			if (sessions.length !== 1) continue;
-			const [session] = sessions as [RunningSession];
-			if (session.resumable === null || session.resumable !== session.program || session.conversationFolder === null) continue;
-			const since = session.startedAt - START_SLACK_MILLISECONDS;
-			// Another session of the same agent ran here meanwhile and ended: its conversation could be taken for this one's.
-			const rival = ended.get(endedKey(session.program, session.worktree));
-			if (rival !== undefined && rival >= since) continue;
+		for (const session of alone) {
+			const since = searchSince(session, ended);
+			if (since === null) continue;
 			const budget = deadline - now();
 			if (budget <= 0) break;
-			const own = new Set(taken);
-			if (session.conversation !== null) own.delete(session.conversation);
-			let id: string | null = null;
-			try {
-				id = find(agentById(session.program).resume!.conversations.store, { folder: session.conversationFolder, cwd: session.path, since, taken: own, budget });
-			} catch {
-				// Then it keeps what it has.
-			}
-			if (id === null || own.has(id)) continue;
+			const id = findOne(session, since, budget, taken);
+			if (id === null) continue;
 			found.set(session.id, id);
 			taken.add(id);
 		}
-		return live.map(session => found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session);
+	}
+
+	/** The conversation found for a session, or null when none, or one another session has. */
+	function findOne(session: RunningSession, since: number, budget: number, taken: Set<string>): string | null {
+		const own = new Set(taken);
+		if (session.conversation !== null) own.delete(session.conversation);
+		let id: string | null = null;
+		try {
+			id = find(agentById(session.program!).resume!.conversations.store, { folder: session.conversationFolder!, cwd: session.path, since, taken: own, budget });
+		} catch {
+			// Then it keeps what it has.
+		}
+		return id === null || own.has(id) ? null : id;
 	}
 
 	/** The file's text, or null when it is too large to be one the app wrote. */

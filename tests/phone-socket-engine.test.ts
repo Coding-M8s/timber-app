@@ -37,6 +37,54 @@ const phone = nacl.box.keyPair();
 const repositories = [{ path: "/work/sample", name: "sample", worktrees: [] }];
 const sessions = [{ id: "s1", name: "Terminal 1" }];
 
+/** The fake desktop's answer to a hello: open it, record it, and answer as `outcome` says, signing with `signWith`. */
+function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outcome, signWith: nacl.BoxKeyPair, hellos: HelloInner[]): void {
+	if (outcome === "silent") return;
+	const frame = readHelloFrame(text);
+	const inner = frame === null ? null : openHello(frame, desktop.secretKey);
+	if (frame === null || inner === null) {
+		socket.close(PHONE_CLOSE.stale);
+		return;
+	}
+	hellos.push(inner);
+	if (outcome === "bare-4401") {
+		socket.close(PHONE_CLOSE.refused);
+		return;
+	}
+	if (outcome === "refused" || outcome === "refused-revoked") {
+		socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, revoked: outcome === "refused-revoked" }));
+		socket.close(PHONE_CLOSE.refused);
+		return;
+	}
+	const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, build: "b1", stale: outcome === "stale" });
+	socket.send(welcome.frame);
+	if (outcome === "stale") {
+		socket.close(PHONE_CLOSE.stale);
+		return;
+	}
+	socket.data.channel = createChannel(welcome.session, inner.session, "desktop");
+}
+
+/** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer. */
+function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel): void {
+	const payload = channel.open(text);
+	if (payload === null) {
+		socket.close(PHONE_CLOSE.badMessage);
+		return;
+	}
+	if (typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready") {
+		socket.send(channel.seal({ t: "ready" }));
+		return;
+	}
+	const request = parseRequest(JSON.stringify(payload));
+	if (request === null) {
+		socket.close(PHONE_CLOSE.badMessage);
+		return;
+	}
+	const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : request.method === "loadRepository" ? { asked: request.params } : null;
+	socket.send(channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result }));
+}
+
 /** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`. */
 function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fake {
 	const hellos: HelloInner[] = [];
@@ -52,49 +100,8 @@ function fakeDesktop(outcome: Outcome, signWith: nacl.BoxKeyPair = desktop): Fak
 			message(socket, raw) {
 				const text = String(raw);
 				const state = socket.data;
-				if (state.channel === null) {
-					if (outcome === "silent") return;
-					const frame = readHelloFrame(text);
-					const inner = frame === null ? null : openHello(frame, desktop.secretKey);
-					if (frame === null || inner === null) {
-						socket.close(PHONE_CLOSE.stale);
-						return;
-					}
-					hellos.push(inner);
-					if (outcome === "bare-4401") {
-						socket.close(PHONE_CLOSE.refused);
-						return;
-					}
-					if (outcome === "refused" || outcome === "refused-revoked") {
-						socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, revoked: outcome === "refused-revoked" }));
-						socket.close(PHONE_CLOSE.refused);
-						return;
-					}
-					const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: signWith.secretKey, echo: inner.session, build: "b1", stale: outcome === "stale" });
-					socket.send(welcome.frame);
-					if (outcome === "stale") {
-						socket.close(PHONE_CLOSE.stale);
-						return;
-					}
-					state.channel = createChannel(welcome.session, inner.session, "desktop");
-					return;
-				}
-				const payload = state.channel.open(text);
-				if (payload === null) {
-					socket.close(PHONE_CLOSE.badMessage);
-					return;
-				}
-				if (typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready") {
-					socket.send(state.channel.seal({ t: "ready" }));
-					return;
-				}
-				const request = parseRequest(JSON.stringify(payload));
-				if (request === null) {
-					socket.close(PHONE_CLOSE.badMessage);
-					return;
-				}
-				const result = request.method === "listRepositories" ? repositories : request.method === "listTerminals" ? sessions : request.method === "loadRepository" ? { asked: request.params } : null;
-				socket.send(state.channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result }));
+				if (state.channel === null) answerHello(socket, text, outcome, signWith, hellos);
+				else answerSession(socket, text, state.channel);
 			},
 		},
 	});

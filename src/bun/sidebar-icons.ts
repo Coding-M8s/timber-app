@@ -71,6 +71,9 @@ const hostName = (source: RemoteIconSource) => (source.host === "github" ? "GitH
 /** What a fetch of a remote's icon came to: its bytes, or why there are none, for the person. */
 type Fetched = { ok: true; bytes: Uint8Array } | { ok: false; outcome: "refused" | "failed"; message: string };
 
+/** A fetch that came to nothing, and why. */
+type NotFetched = Extract<Fetched, { ok: false }>;
+
 /** A message as a sentence: an error's own words may end without a stop. */
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
@@ -82,49 +85,74 @@ const isTimeout = (error: unknown) => {
 	return name === "TimeoutError" || name === "AbortError";
 };
 
-/**
- * Fetch the icon of a remote: a GET of its public address over HTTPS, with
- * no login. Redirects are followed one by one, at most MAX_REDIRECTS, each
- * only to another HTTPS address, so no request ever goes out in the clear.
- * At most MAX_ICON_BYTES are read; what the server says the type is counts
- * for nothing, as the bytes are checked after. The whole fetch, body
- * included, must end within `timeoutMs`.
- */
-export async function fetchRemoteIcon(source: RemoteIconSource, fetcher: typeof fetch = fetch, timeoutMs = ICON_FETCH_TIMEOUT_MS): Promise<Fetched> {
-	const host = hostName(source);
+/** Whether a status sends the request on: a 3xx other than 304 Not Modified. */
+export const isRedirect = (status: number): boolean => status >= 300 && status < 400 && status !== 304;
+
+/** Where a redirect's Location header points, against the address that sent it. Null when it is missing or not an address. */
+export function redirectTarget(location: string | null, address: string): URL | null {
+	try {
+		return location === null ? null : new URL(location, address);
+	} catch {
+		return null;
+	}
+}
+
+/** Why a 404 gives no icon, in the words of the remote's host. */
+export function missingIconMessage(source: RemoteIconSource): string {
+	return source.host === "github"
+		? `GitHub has no avatar for ${source.owner}.`
+		: `Bitbucket shows no icon for ${source.name} without a login. The repository may be private, or gone.`;
+}
+
+/** The chunks read, end to end in one array of `size` bytes. */
+export function joinChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
+	const bytes = new Uint8Array(size);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.length;
+	}
+	return bytes;
+}
+
+/** How long a fetch of the host's icon may take, said when it took longer. */
+function tooSlowOf(host: string, timeoutMs: number): NotFetched {
 	const seconds = Math.max(1, Math.round(timeoutMs / 1000));
-	const tooSlow: Fetched = { ok: false, outcome: "failed", message: `${host} did not answer within ${seconds} second${seconds === 1 ? "" : "s"}.` };
-	const signal = AbortSignal.timeout(timeoutMs);
+	return { ok: false, outcome: "failed", message: `${host} did not answer within ${seconds} second${seconds === 1 ? "" : "s"}.` };
+}
+
+/**
+ * GET the address, following redirects one by one, at most MAX_REDIRECTS,
+ * each only to another HTTPS address. The answer is the first response that
+ * is not a redirect, or why there is none.
+ */
+async function followRedirects(source: RemoteIconSource, fetcher: typeof fetch, signal: AbortSignal, tooSlow: NotFetched): Promise<{ ok: true; response: Response } | NotFetched> {
+	const host = hostName(source);
 	let address = source.url;
-	let response: Response;
 	for (let hop = 0; ; hop++) {
+		let response: Response;
 		try {
 			response = await fetcher(address, { redirect: "manual", signal });
 		} catch (error) {
 			return isTimeout(error) ? tooSlow : { ok: false, outcome: "failed", message: `Could not reach ${host}: ${sentence(messageOf(error))}` };
 		}
-		if (response.status < 300 || response.status >= 400 || response.status === 304) break;
+		if (!isRedirect(response.status)) return { ok: true, response };
 		const location = response.headers.get("location");
 		await response.body?.cancel();
-		let next: URL | null = null;
-		try {
-			next = location === null ? null : new URL(location, address);
-		} catch {
-			next = null;
-		}
+		const next = redirectTarget(location, address);
 		if (!next) return { ok: false, outcome: "failed", message: `${host} answered ${response.status} without saying where the icon is.` };
 		if (next.protocol !== "https:") return { ok: false, outcome: "refused", message: `${host} sent the icon on to an address that is not HTTPS, so it was not fetched.` };
 		if (hop === MAX_REDIRECTS) return { ok: false, outcome: "failed", message: `${host} sent the icon on too many times.` };
 		address = next.href;
 	}
+}
+
+/** Why the final response gives no icon before its body is read, its body cancelled; null when the body is worth reading. */
+async function refusedResponse(source: RemoteIconSource, response: Response): Promise<NotFetched | null> {
+	const host = hostName(source);
 	if (response.status === 404) {
 		await response.body?.cancel();
-		return {
-			ok: false, outcome: "refused",
-			message: source.host === "github"
-				? `GitHub has no avatar for ${source.owner}.`
-				: `Bitbucket shows no icon for ${source.name} without a login. The repository may be private, or gone.`,
-		};
+		return { ok: false, outcome: "refused", message: missingIconMessage(source) };
 	}
 	if (!response.ok) {
 		await response.body?.cancel();
@@ -135,6 +163,11 @@ export async function fetchRemoteIcon(source: RemoteIconSource, fetcher: typeof 
 		await response.body?.cancel();
 		return { ok: false, outcome: "refused", message: `${host} sent an image of ${describeBytes(declared)}. An icon can be at most ${describeBytes(MAX_ICON_BYTES)}.` };
 	}
+	return null;
+}
+
+/** Read the body, at most MAX_ICON_BYTES of it. */
+async function readCapped(host: string, response: Response, tooSlow: NotFetched): Promise<Fetched> {
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	try {
@@ -153,13 +186,48 @@ export async function fetchRemoteIcon(source: RemoteIconSource, fetcher: typeof 
 	} catch (error) {
 		return isTimeout(error) ? tooSlow : { ok: false, outcome: "failed", message: `Could not read the icon from ${host}: ${sentence(messageOf(error))}` };
 	}
-	const bytes = new Uint8Array(size);
-	let at = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, at);
-		at += chunk.length;
+	return { ok: true, bytes: joinChunks(chunks, size) };
+}
+
+/**
+ * Fetch the icon of a remote: a GET of its public address over HTTPS, with
+ * no login. Redirects are followed one by one, at most MAX_REDIRECTS, each
+ * only to another HTTPS address, so no request ever goes out in the clear.
+ * At most MAX_ICON_BYTES are read; what the server says the type is counts
+ * for nothing, as the bytes are checked after. The whole fetch, body
+ * included, must end within `timeoutMs`.
+ */
+export async function fetchRemoteIcon(source: RemoteIconSource, fetcher: typeof fetch = fetch, timeoutMs = ICON_FETCH_TIMEOUT_MS): Promise<Fetched> {
+	const tooSlow = tooSlowOf(hostName(source), timeoutMs);
+	const signal = AbortSignal.timeout(timeoutMs);
+	const followed = await followRedirects(source, fetcher, signal, tooSlow);
+	if (!followed.ok) return followed;
+	const refused = await refusedResponse(source, followed.response);
+	if (refused) return refused;
+	return readCapped(hostName(source), followed.response, tooSlow);
+}
+
+/** The icon a choice makes, or why it makes none. */
+type IconOutcome = { ok: true; icon: SidebarIcon } | Exclude<SidebarIconResult, { outcome: "saved" }>;
+
+/** The icon in a picked file, or why it makes none. */
+async function readIconFile(file: string): Promise<IconOutcome> {
+	try {
+		const found = await stat(file);
+		if (!found.isFile()) return { outcome: "refused", message: "That is not a file." };
+		// A big file is refused before it is read.
+		const big = tooManyBytes(found.size);
+		if (big) return { outcome: "refused", message: big };
+		const made = imageIcon("file", new Uint8Array(await readFile(file)));
+		return made.ok ? made : { outcome: "refused", message: made.message };
+	} catch (error) {
+		return { outcome: "failed", message: `Could not read ${file}: ${sentence(messageOf(error))}` };
 	}
-	return { ok: true, bytes };
+}
+
+/** Why a remote's bytes make no icon, in the words of its host. */
+export function remoteImageRefusal(source: RemoteIconSource, message: string): string {
+	return message === NOT_AN_IMAGE ? `${hostName(source)} sent something that is not a PNG, JPEG, or WebP image.` : `${hostName(source)} sent an icon that cannot be used: ${message}`;
 }
 
 /** Whether the target names a repository or group in the settings. */
@@ -203,40 +271,35 @@ export function createSidebarIcons(options: SidebarIconOptions): SidebarIconStor
 		return (await holder.current()).repositories.some(entry => entry.path === path);
 	}
 
-	/** The icon a choice makes, or why it makes none. */
-	async function iconOf(target: IconTarget, choice: IconChoice): Promise<{ ok: true; icon: SidebarIcon } | Exclude<SidebarIconResult, { outcome: "saved" }>> {
-		if (choice.kind === "bundled") return { ok: true, icon: { kind: "bundled", name: choice.name } };
-		if (choice.kind === "file") {
-			let file: string | null;
-			try {
-				file = await pickFile(ICON_FILE_TYPES);
-			} catch (error) {
-				return { outcome: "failed", message: `Could not open the file picker: ${sentence(messageOf(error))}` };
-			}
-			if (file === null) return { outcome: "cancelled" };
-			try {
-				const found = await stat(file);
-				if (!found.isFile()) return { outcome: "refused", message: "That is not a file." };
-				// A big file is refused before it is read.
-				const big = tooManyBytes(found.size);
-				if (big) return { outcome: "refused", message: big };
-				const made = imageIcon("file", new Uint8Array(await readFile(file)));
-				return made.ok ? made : { outcome: "refused", message: made.message };
-			} catch (error) {
-				return { outcome: "failed", message: `Could not read ${file}: ${sentence(messageOf(error))}` };
-			}
+	/** The icon from a file the person picks, or why there is none. */
+	async function iconFromFile(): Promise<IconOutcome> {
+		let file: string | null;
+		try {
+			file = await pickFile(ICON_FILE_TYPES);
+		} catch (error) {
+			return { outcome: "failed", message: `Could not open the file picker: ${sentence(messageOf(error))}` };
 		}
+		if (file === null) return { outcome: "cancelled" };
+		return readIconFile(file);
+	}
+
+	/** The icon from the repository's origin remote, or why there is none. */
+	async function iconFromRemote(target: IconTarget): Promise<IconOutcome> {
 		if (target.kind !== "repository") return { outcome: "refused", message: "Only a repository can take its icon from a remote." };
 		const source = await remoteIconSource(target.path, git);
 		if (!source) return { outcome: "refused", message: `This repository has no GitHub or Bitbucket remote named ${ICON_REMOTE}.` };
 		const fetched = await fetchRemoteIcon(source, fetcher, timeoutMs);
 		if (!fetched.ok) return { outcome: fetched.outcome, message: `${fetched.message} The icon was not changed.` };
 		const made = imageIcon(source.host, fetched.bytes);
-		if (!made.ok) {
-			const why = made.message === NOT_AN_IMAGE ? `${hostName(source)} sent something that is not a PNG, JPEG, or WebP image.` : `${hostName(source)} sent an icon that cannot be used: ${made.message}`;
-			return { outcome: "refused", message: `${why} The icon was not changed.` };
-		}
+		if (!made.ok) return { outcome: "refused", message: `${remoteImageRefusal(source, made.message)} The icon was not changed.` };
 		return made;
+	}
+
+	/** The icon a choice makes, or why it makes none. */
+	async function iconOf(target: IconTarget, choice: IconChoice): Promise<IconOutcome> {
+		if (choice.kind === "bundled") return { ok: true, icon: { kind: "bundled", name: choice.name } };
+		if (choice.kind === "file") return iconFromFile();
+		return iconFromRemote(target);
 	}
 
 	return {

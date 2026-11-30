@@ -78,26 +78,30 @@ function typeEnd(signature: string, start: number, depth: number): number {
 	const code = signature[start];
 	if (code === undefined) throw new DBusFormatError("signature ends early");
 	if (BASIC_TYPES.includes(code) || code === "v") return start + 1;
-	if (code === "a") {
-		if (signature[start + 1] === "{") {
-			const key = signature[start + 2];
-			if (key === undefined || !BASIC_TYPES.includes(key)) throw new DBusFormatError("dict key must be a basic type");
-			const valueEnd = typeEnd(signature, start + 3, depth + 1);
-			if (signature[valueEnd] !== "}") throw new DBusFormatError("dict entry must have one key and one value");
-			return valueEnd + 1;
-		}
-		return typeEnd(signature, start + 1, depth + 1);
-	}
-	if (code === "(") {
-		let index = start + 1;
-		if (signature[index] === ")") throw new DBusFormatError("struct must not be empty");
-		while (signature[index] !== ")") {
-			if (index >= signature.length) throw new DBusFormatError("struct is not closed");
-			index = typeEnd(signature, index, depth + 1);
-		}
-		return index + 1;
-	}
+	if (code === "a") return arrayTypeEnd(signature, start, depth);
+	if (code === "(") return structTypeEnd(signature, start, depth);
 	throw new DBusFormatError("unknown type code in signature");
+}
+
+/** The index just past the array type (`a` and its element, or a dict) that starts at `start`. */
+function arrayTypeEnd(signature: string, start: number, depth: number): number {
+	if (signature[start + 1] !== "{") return typeEnd(signature, start + 1, depth + 1);
+	const key = signature[start + 2];
+	if (key === undefined || !BASIC_TYPES.includes(key)) throw new DBusFormatError("dict key must be a basic type");
+	const valueEnd = typeEnd(signature, start + 3, depth + 1);
+	if (signature[valueEnd] !== "}") throw new DBusFormatError("dict entry must have one key and one value");
+	return valueEnd + 1;
+}
+
+/** The index just past the struct type that starts with `(` at `start`. */
+function structTypeEnd(signature: string, start: number, depth: number): number {
+	let index = start + 1;
+	if (signature[index] === ")") throw new DBusFormatError("struct must not be empty");
+	while (signature[index] !== ")") {
+		if (index >= signature.length) throw new DBusFormatError("struct is not closed");
+		index = typeEnd(signature, index, depth + 1);
+	}
+	return index + 1;
 }
 
 /** A signature split into its single complete types; throws for an invalid signature. */
@@ -242,87 +246,104 @@ function dictKey(type: string, key: DBusValue): DBusValue {
 	return key;
 }
 
+/** A number checked against the range of the integer type `code`. */
+function checkInteger(code: keyof typeof INTEGER_RANGES, value: unknown): number {
+	const [low, high] = INTEGER_RANGES[code];
+	if (typeof value !== "number" || !Number.isInteger(value) || value < low || value > high) throw new DBusFormatError(`expected an integer in range for type ${code}`);
+	return value;
+}
+
+/** A bigint, or a safe integer number as one, checked against the range of the type `code`. */
+function checkBig(code: keyof typeof BIG_RANGES, value: unknown): bigint {
+	const big = typeof value === "bigint" ? value : typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : null;
+	const [low, high] = BIG_RANGES[code];
+	if (big === null || big < low || big > high) throw new DBusFormatError(`expected an integer in range for type ${code}`);
+	return big;
+}
+
+/** Writes a string's bytes after its length, written by `writeLength`, then a NUL byte. */
+function writeText(writer: Writer, bytes: Uint8Array, writeLength: (length: number) => void): void {
+	writeLength(bytes.length);
+	writer.raw(bytes);
+	writer.u8(0);
+}
+
+/** The writer of each basic type, keyed by its type code. */
+const BASIC_WRITERS: Record<string, (writer: Writer, value: unknown) => void> = {
+	y: (writer, value) => writer.u8(checkInteger("y", value)),
+	n: (writer, value) => writer.number("n", checkInteger("n", value)),
+	q: (writer, value) => writer.number("q", checkInteger("q", value)),
+	i: (writer, value) => writer.number("i", checkInteger("i", value)),
+	u: (writer, value) => writer.number("u", checkInteger("u", value)),
+	x: (writer, value) => writer.big("x", checkBig("x", value)),
+	t: (writer, value) => writer.big("t", checkBig("t", value)),
+	d: (writer, value) => {
+		if (typeof value !== "number") throw new DBusFormatError("expected a number for type d");
+		writer.number("d", value);
+	},
+	b: (writer, value) => {
+		if (typeof value !== "boolean") throw new DBusFormatError("expected a boolean for type b");
+		writer.number("u", value ? 1 : 0);
+	},
+	s: (writer, value) => writeText(writer, encoder.encode(checkString("s", value)), length => writer.number("u", length)),
+	o: (writer, value) => writeText(writer, encoder.encode(checkString("o", value)), length => writer.number("u", length)),
+	g: (writer, value) => writeText(writer, encoder.encode(checkString("g", value)), length => writer.u8(length)),
+};
+
 /** Writes one value of a single complete type. */
 export function marshal(writer: Writer, type: string, value: unknown, depth = 0): void {
 	if (depth > MAX_DEPTH) throw new DBusFormatError("value nests too deep");
 	const code = type[0];
-	switch (code) {
-		case "y": case "n": case "q": case "i": case "u": {
-			const [low, high] = INTEGER_RANGES[code];
-			if (typeof value !== "number" || !Number.isInteger(value) || value < low || value > high) throw new DBusFormatError(`expected an integer in range for type ${code}`);
-			if (code === "y") writer.u8(value);
-			else writer.number(code, value);
-			return;
-		}
-		case "x": case "t": {
-			const big = typeof value === "bigint" ? value : typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : null;
-			const [low, high] = BIG_RANGES[code];
-			if (big === null || big < low || big > high) throw new DBusFormatError(`expected an integer in range for type ${code}`);
-			writer.big(code, big);
-			return;
-		}
-		case "d":
-			if (typeof value !== "number") throw new DBusFormatError("expected a number for type d");
-			writer.number("d", value);
-			return;
-		case "b":
-			if (typeof value !== "boolean") throw new DBusFormatError("expected a boolean for type b");
-			writer.number("u", value ? 1 : 0);
-			return;
-		case "s": case "o": {
-			const bytes = encoder.encode(checkString(code, value));
-			writer.number("u", bytes.length);
-			writer.raw(bytes);
-			writer.u8(0);
-			return;
-		}
-		case "g": {
-			const bytes = encoder.encode(checkString(code, value));
-			writer.u8(bytes.length);
-			writer.raw(bytes);
-			writer.u8(0);
-			return;
-		}
-		case "v": {
-			if (!isVariant(value)) throw new DBusFormatError("expected { signature, value } for type v");
-			if (splitSignature(value.signature).length !== 1) throw new DBusFormatError("a variant holds exactly one complete type");
-			marshal(writer, "g", value.signature, depth);
-			marshal(writer, value.signature, value.value, depth + 1);
-			return;
-		}
-		case "a": {
-			const elementType = type.slice(1);
-			writer.align(4);
-			const lengthAt = writer.length;
-			writer.number("u", 0);
-			writer.align(alignmentOf(elementType));
-			const start = writer.length;
-			if (elementType[0] === "{") {
-				const [keyType, valueType] = fieldTypes(elementType) as [string, string];
-				for (const [key, entry] of dictEntries(value)) {
-					writer.align(8);
-					marshal(writer, keyType, dictKey(keyType, key), depth + 1);
-					marshal(writer, valueType, entry, depth + 1);
-				}
-			} else {
-				if (!Array.isArray(value)) throw new DBusFormatError("expected an array for type a");
-				for (const element of value) marshal(writer, elementType, element, depth + 1);
-			}
-			const size = writer.length - start;
-			if (size > MAX_ARRAY_BYTES) throw new DBusFormatError("array is too long");
-			writer.patchU32(lengthAt, size);
-			return;
-		}
-		case "(": {
-			const types = fieldTypes(type);
-			if (!Array.isArray(value) || value.length !== types.length) throw new DBusFormatError("expected an array with one value per struct field");
-			writer.align(8);
-			types.forEach((fieldType, index) => marshal(writer, fieldType, value[index], depth + 1));
-			return;
-		}
-		default:
-			throw new DBusFormatError("unknown type code");
+	const basic = code === undefined ? undefined : BASIC_WRITERS[code];
+	if (basic) return basic(writer, value);
+	if (code === "v") return marshalVariant(writer, value, depth);
+	if (code === "a") return marshalArray(writer, type, value, depth);
+	if (code === "(") return marshalStruct(writer, type, value, depth);
+	throw new DBusFormatError("unknown type code");
+}
+
+/** Writes a variant: its signature at this depth, then its value one level deeper. */
+function marshalVariant(writer: Writer, value: unknown, depth: number): void {
+	if (!isVariant(value)) throw new DBusFormatError("expected { signature, value } for type v");
+	if (splitSignature(value.signature).length !== 1) throw new DBusFormatError("a variant holds exactly one complete type");
+	marshal(writer, "g", value.signature, depth);
+	marshal(writer, value.signature, value.value, depth + 1);
+}
+
+/** Writes an array or dict: a length placeholder, the aligned elements, then the real length. */
+function marshalArray(writer: Writer, type: string, value: unknown, depth: number): void {
+	const elementType = type.slice(1);
+	writer.align(4);
+	const lengthAt = writer.length;
+	writer.number("u", 0);
+	writer.align(alignmentOf(elementType));
+	const start = writer.length;
+	if (elementType[0] === "{") marshalDictEntries(writer, elementType, value, depth);
+	else {
+		if (!Array.isArray(value)) throw new DBusFormatError("expected an array for type a");
+		for (const element of value) marshal(writer, elementType, element, depth + 1);
 	}
+	const size = writer.length - start;
+	if (size > MAX_ARRAY_BYTES) throw new DBusFormatError("array is too long");
+	writer.patchU32(lengthAt, size);
+}
+
+/** Writes a dict's entries, each aligned to 8, for the entry type such as `{sv}`. */
+function marshalDictEntries(writer: Writer, entryType: string, value: unknown, depth: number): void {
+	const [keyType, valueType] = fieldTypes(entryType) as [string, string];
+	for (const [key, entry] of dictEntries(value)) {
+		writer.align(8);
+		marshal(writer, keyType, dictKey(keyType, key), depth + 1);
+		marshal(writer, valueType, entry, depth + 1);
+	}
+}
+
+/** Writes a struct: aligned to 8, then one value per field. */
+function marshalStruct(writer: Writer, type: string, value: unknown, depth: number): void {
+	const types = fieldTypes(type);
+	if (!Array.isArray(value) || value.length !== types.length) throw new DBusFormatError("expected an array with one value per struct field");
+	writer.align(8);
+	types.forEach((fieldType, index) => marshal(writer, fieldType, value[index], depth + 1));
 }
 
 /** Reads values from bytes, aligned from the start of `bytes`. */
@@ -380,74 +401,92 @@ export class Reader {
 export function unmarshal(reader: Reader, type: string, depth = 0): DBusValue {
 	if (depth > MAX_DEPTH) throw new DBusFormatError("value nests too deep");
 	const code = type[0];
-	const little = reader.littleEndian;
-	const view = new DataView(reader.bytes.buffer, reader.bytes.byteOffset, reader.bytes.byteLength);
-	const fixed = <T>(size: number, read: (at: number) => T): T => {
-		reader.align(size);
-		reader.need(size);
-		const value = read(reader.offset);
-		reader.offset += size;
-		return value;
-	};
-	switch (code) {
-		case "y": return reader.u8();
-		case "n": return fixed(2, at => view.getInt16(at, little));
-		case "q": return fixed(2, at => view.getUint16(at, little));
-		case "i": return fixed(4, at => view.getInt32(at, little));
-		case "u": return reader.u32();
-		case "x": return fixed(8, at => view.getBigInt64(at, little));
-		case "t": return fixed(8, at => view.getBigUint64(at, little));
-		case "d": return fixed(8, at => view.getFloat64(at, little));
-		case "b": {
-			const value = reader.u32();
-			if (value > 1) throw new DBusFormatError("boolean must be 0 or 1");
-			return value === 1;
-		}
-		case "s": case "o": {
-			const value = reader.text(reader.u32());
-			if (code === "o" && !OBJECT_PATH.test(value)) throw new DBusFormatError("invalid object path");
-			return value;
-		}
-		case "g": {
-			const value = reader.text(reader.u8());
-			splitSignature(value);
-			return value;
-		}
-		case "v": {
-			const signature = reader.text(reader.u8());
-			if (splitSignature(signature).length !== 1) throw new DBusFormatError("a variant holds exactly one complete type");
-			return { signature, value: unmarshal(reader, signature, depth + 1) };
-		}
-		case "a": {
-			const elementType = type.slice(1);
-			const size = reader.u32();
-			if (size > MAX_ARRAY_BYTES) throw new DBusFormatError("array is too long");
-			reader.align(alignmentOf(elementType));
-			reader.need(size);
-			const end = reader.offset + size;
-			if (elementType[0] === "{") {
-				const [keyType, valueType] = fieldTypes(elementType) as [string, string];
-				const entries: [string, DBusValue][] = [];
-				while (reader.offset < end) {
-					reader.align(8);
-					const key = unmarshal(reader, keyType, depth + 1);
-					entries.push([String(key), unmarshal(reader, valueType, depth + 1)]);
-				}
-				if (reader.offset !== end) throw new DBusFormatError("array length does not match its elements");
-				return Object.fromEntries(entries);
-			}
-			const elements: DBusValue[] = [];
-			while (reader.offset < end) elements.push(unmarshal(reader, elementType, depth + 1));
-			if (reader.offset !== end) throw new DBusFormatError("array length does not match its elements");
-			return elements;
-		}
-		case "(": {
-			reader.align(8);
-			return fieldTypes(type).map(fieldType => unmarshal(reader, fieldType, depth + 1));
-		}
-		default:
-			throw new DBusFormatError("unknown type code");
+	const basic = code === undefined ? undefined : BASIC_READERS[code];
+	if (basic) return basic(reader);
+	if (code === "v") return unmarshalVariant(reader, depth);
+	if (code === "a") return unmarshalArray(reader, type, depth);
+	if (code === "(") {
+		reader.align(8);
+		return fieldTypes(type).map(fieldType => unmarshal(reader, fieldType, depth + 1));
 	}
+	throw new DBusFormatError("unknown type code");
+}
+
+/** Reads a fixed-size number of `size` bytes, aligned to its size, with `read` given the reader's bytes, offset, and byte order. */
+function readFixed<T>(reader: Reader, size: number, read: (view: DataView, at: number, little: boolean) => T): T {
+	const view = new DataView(reader.bytes.buffer, reader.bytes.byteOffset, reader.bytes.byteLength);
+	reader.align(size);
+	reader.need(size);
+	const value = read(view, reader.offset, reader.littleEndian);
+	reader.offset += size;
+	return value;
+}
+
+/** The reader of each basic type, keyed by its type code. */
+const BASIC_READERS: Record<string, (reader: Reader) => DBusValue> = {
+	y: reader => reader.u8(),
+	n: reader => readFixed(reader, 2, (view, at, little) => view.getInt16(at, little)),
+	q: reader => readFixed(reader, 2, (view, at, little) => view.getUint16(at, little)),
+	i: reader => readFixed(reader, 4, (view, at, little) => view.getInt32(at, little)),
+	u: reader => reader.u32(),
+	x: reader => readFixed(reader, 8, (view, at, little) => view.getBigInt64(at, little)),
+	t: reader => readFixed(reader, 8, (view, at, little) => view.getBigUint64(at, little)),
+	d: reader => readFixed(reader, 8, (view, at, little) => view.getFloat64(at, little)),
+	b: reader => {
+		const value = reader.u32();
+		if (value > 1) throw new DBusFormatError("boolean must be 0 or 1");
+		return value === 1;
+	},
+	s: reader => reader.text(reader.u32()),
+	o: reader => {
+		const value = reader.text(reader.u32());
+		if (!OBJECT_PATH.test(value)) throw new DBusFormatError("invalid object path");
+		return value;
+	},
+	g: reader => {
+		const value = reader.text(reader.u8());
+		splitSignature(value);
+		return value;
+	},
+};
+
+/** Reads a variant: its signature, then its value one level deeper. */
+function unmarshalVariant(reader: Reader, depth: number): Variant {
+	const signature = reader.text(reader.u8());
+	if (splitSignature(signature).length !== 1) throw new DBusFormatError("a variant holds exactly one complete type");
+	return { signature, value: unmarshal(reader, signature, depth + 1) };
+}
+
+/** Reads an array, or a dict as a plain object, and checks its length matches its elements. */
+function unmarshalArray(reader: Reader, type: string, depth: number): DBusValue {
+	const elementType = type.slice(1);
+	const size = reader.u32();
+	if (size > MAX_ARRAY_BYTES) throw new DBusFormatError("array is too long");
+	reader.align(alignmentOf(elementType));
+	reader.need(size);
+	const end = reader.offset + size;
+	const value = elementType[0] === "{" ? unmarshalDict(reader, elementType, end, depth) : unmarshalElements(reader, elementType, end, depth);
+	if (reader.offset !== end) throw new DBusFormatError("array length does not match its elements");
+	return value;
+}
+
+/** Reads dict entries up to `end`, each aligned to 8, into an object keyed by the key's string form. */
+function unmarshalDict(reader: Reader, entryType: string, end: number, depth: number): { [key: string]: DBusValue } {
+	const [keyType, valueType] = fieldTypes(entryType) as [string, string];
+	const entries: [string, DBusValue][] = [];
+	while (reader.offset < end) {
+		reader.align(8);
+		const key = unmarshal(reader, keyType, depth + 1);
+		entries.push([String(key), unmarshal(reader, valueType, depth + 1)]);
+	}
+	return Object.fromEntries(entries);
+}
+
+/** Reads array elements up to `end`. */
+function unmarshalElements(reader: Reader, elementType: string, end: number, depth: number): DBusValue[] {
+	const elements: DBusValue[] = [];
+	while (reader.offset < end) elements.push(unmarshal(reader, elementType, depth + 1));
+	return elements;
 }
 
 /** Header field codes, with the type each one's variant must hold. */
@@ -512,6 +551,17 @@ export function decodeMessage(bytes: Uint8Array): Message {
 	const serial = reader.u32();
 	if (serial === 0) throw new DBusFormatError("serial must not be zero");
 	const message: Message = { type, flags, serial, signature: "", body: [] };
+	readHeaderFields(reader, message);
+	reader.align(8);
+	if (reader.offset + bodyLength !== bytes.length) throw new DBusFormatError("body length does not match the message");
+	for (const bodyType of splitSignature(message.signature)) message.body.push(unmarshal(reader, bodyType));
+	if (reader.offset !== bytes.length) throw new DBusFormatError("body is longer than its signature");
+	if (lacksRequiredField(message)) throw new DBusFormatError("message lacks a required header field");
+	return message;
+}
+
+/** Reads the header field array into `message`, skipping unknown codes; throws for a known field of the wrong type. */
+function readHeaderFields(reader: Reader, message: Message): void {
 	for (const field of unmarshal(reader, "a(yv)") as [number, Variant][]) {
 		const [code, variant] = field;
 		const known = HEADER_FIELDS.find(([fieldCode]) => fieldCode === code);
@@ -520,18 +570,20 @@ export function decodeMessage(bytes: Uint8Array): Message {
 		if (variant.signature !== fieldType) throw new DBusFormatError("header field has the wrong type");
 		(message as unknown as Record<string, DBusValue>)[key] = variant.value;
 	}
-	reader.align(8);
-	if (reader.offset + bodyLength !== bytes.length) throw new DBusFormatError("body length does not match the message");
-	for (const bodyType of splitSignature(message.signature)) message.body.push(unmarshal(reader, bodyType));
-	if (reader.offset !== bytes.length) throw new DBusFormatError("body is longer than its signature");
-	const missing =
-		type === MessageType.MethodCall ? message.path === undefined || message.member === undefined
-		: type === MessageType.MethodReturn ? message.replySerial === undefined
-		: type === MessageType.Error ? message.replySerial === undefined || message.errorName === undefined
-		: type === MessageType.Signal ? message.path === undefined || message.interface === undefined || message.member === undefined
-		: false;
-	if (missing) throw new DBusFormatError("message lacks a required header field");
-	return message;
+}
+
+/** The header fields each known message type must have. */
+const REQUIRED_FIELDS: Record<number, (keyof Message)[]> = {
+	[MessageType.MethodCall]: ["path", "member"],
+	[MessageType.MethodReturn]: ["replySerial"],
+	[MessageType.Error]: ["replySerial", "errorName"],
+	[MessageType.Signal]: ["path", "interface", "member"],
+};
+
+/** Whether a message lacks a header field its type requires. A message of an unknown type requires none. */
+export function lacksRequiredField(message: Message): boolean {
+	const required = REQUIRED_FIELDS[message.type] ?? [];
+	return required.some(key => message[key] === undefined);
 }
 
 /** Thrown by a framer when a message is larger than it accepts. */
@@ -598,30 +650,34 @@ export function sessionBusAddress(environment: Record<string, string | undefined
  */
 export function parseBusAddress(address: string): string | null {
 	for (const entry of address.split(";")) {
-		const colon = entry.indexOf(":");
-		if (colon < 0 || entry.slice(0, colon) !== "unix") continue;
-		const values = new Map<string, string>();
-		let valid = true;
-		for (const pair of entry.slice(colon + 1).split(",")) {
-			const equals = pair.indexOf("=");
-			if (equals < 1) {
-				valid = false;
-				break;
-			}
-			try {
-				values.set(pair.slice(0, equals), decodeURIComponent(pair.slice(equals + 1)));
-			} catch {
-				valid = false;
-				break;
-			}
-		}
-		if (!valid) continue;
+		const values = unixAddressValues(entry);
+		if (!values) continue;
 		const path = values.get("path");
 		if (path) return path;
 		const abstract = values.get("abstract");
 		if (abstract && process.platform === "linux") return `\0${abstract}`;
 	}
 	return null;
+}
+
+/**
+ * The unescaped `key=value` pairs of one `unix:` address entry, or null when
+ * the entry is not a Unix one or a pair is malformed or badly escaped.
+ */
+export function unixAddressValues(entry: string): Map<string, string> | null {
+	const colon = entry.indexOf(":");
+	if (colon < 0 || entry.slice(0, colon) !== "unix") return null;
+	const values = new Map<string, string>();
+	for (const pair of entry.slice(colon + 1).split(",")) {
+		const equals = pair.indexOf("=");
+		if (equals < 1) return null;
+		try {
+			values.set(pair.slice(0, equals), decodeURIComponent(pair.slice(equals + 1)));
+		} catch {
+			return null;
+		}
+	}
+	return values;
 }
 
 /** A method call to send. */
@@ -776,28 +832,39 @@ export function connectBus(address: string, options: ConnectOptions = {}): Promi
 	}
 
 	function receive(message: Message): void {
-		if (message.type === MessageType.MethodReturn || message.type === MessageType.Error) {
-			const entry = pending.get(message.replySerial!);
-			if (!entry) return;
-			pending.delete(message.replySerial!);
-			clearTimeout(entry.timer);
-			if (message.type === MessageType.MethodReturn) entry.resolve(message.body);
-			else {
-				const text = typeof message.body[0] === "string" ? message.body[0] : message.errorName!;
-				entry.reject(new DBusError(message.errorName!, text));
-			}
-		} else if (message.type === MessageType.Signal) {
-			for (const handler of [...signalHandlers]) {
-				try {
-					handler(message);
-				} catch {
-					// A failing handler must not break the connection or the other handlers.
-				}
-			}
-		} else if (message.type === MessageType.MethodCall) {
-			if (message.interface === "org.freedesktop.DBus.Peer" && message.member === "Ping") reply(message, MessageType.MethodReturn, {});
-			else reply(message, MessageType.Error, { errorName: "org.freedesktop.DBus.Error.UnknownMethod", signature: "s", body: ["This connection has no methods"] });
+		if (message.type === MessageType.MethodReturn || message.type === MessageType.Error) receiveReply(message);
+		else if (message.type === MessageType.Signal) receiveSignal(message);
+		else if (message.type === MessageType.MethodCall) receiveCall(message);
+	}
+
+	/** Settles the pending call a method return or error answers, if one is still waiting. */
+	function receiveReply(message: Message): void {
+		const entry = pending.get(message.replySerial!);
+		if (!entry) return;
+		pending.delete(message.replySerial!);
+		clearTimeout(entry.timer);
+		if (message.type === MessageType.MethodReturn) entry.resolve(message.body);
+		else {
+			const text = typeof message.body[0] === "string" ? message.body[0] : message.errorName!;
+			entry.reject(new DBusError(message.errorName!, text));
 		}
+	}
+
+	/** Hands a signal to every signal handler. */
+	function receiveSignal(message: Message): void {
+		for (const handler of [...signalHandlers]) {
+			try {
+				handler(message);
+			} catch {
+				// A failing handler must not break the connection or the other handlers.
+			}
+		}
+	}
+
+	/** Answers a Peer Ping, and refuses any other method call. */
+	function receiveCall(message: Message): void {
+		if (message.interface === "org.freedesktop.DBus.Peer" && message.member === "Ping") reply(message, MessageType.MethodReturn, {});
+		else reply(message, MessageType.Error, { errorName: "org.freedesktop.DBus.Error.UnknownMethod", signature: "s", body: ["This connection has no methods"] });
 	}
 
 	function receiveBytes(chunk: Uint8Array): void {

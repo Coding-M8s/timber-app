@@ -6,20 +6,20 @@ import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent } from "../shared/agent-resume";
 import { describeCommandLine } from "../shared/command-line";
-import type { TimberStatus } from "../shared/model";
+import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type TerminalSnapshot, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell,
-	pickWindowsShell, sessionNameBase, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
+	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../shared/terminal";
 import { recordsForWindow } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
-import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
+import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { HANDOFF_VARIABLE } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { asWin32KeyEvents } from "../shared/win32-input";
-import { type RestoreTag, isConversationId, isRestoreTag } from "../shared/saved-sessions";
-import { type Workflow, type WorkflowList, isWorkflowName } from "../shared/workflows";
+import type { RestoreTag } from "../shared/saved-sessions";
+import type { Workflow, WorkflowList } from "../shared/workflows";
 import { worktreeSetupArguments } from "../shared/worktree-commands";
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { endedKey } from "./session-layout";
@@ -28,6 +28,8 @@ import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { killProcessTree, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { messageOf } from "../shared/error-message";
+import type { OpenRefusal } from "../shared/open-request";
+import { type ChopInput, batchRefusal, checkOpenRequest, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, notStartedWords, savedPartsOf, sessionBaseOf, setupRequestReadable } from "./terminals-parts";
 
 /** How long a closed session's processes get to end after a hang-up, before they are killed. */
 const CLOSE_MILLISECONDS = 2000;
@@ -151,29 +153,7 @@ export interface TerminalDependencies {
 	promptBusyMilliseconds?: number;
 }
 
-/**
- * A chop to start a new session with (see `TerminalSessions.open`): a
- * command chop typed into a new shell named after it, or a prompt chop sent
- * to a new agent once it is ready (see ../shared/agent-prompt.ts).
- */
-export type ChopInput =
-	/** `name` names the session. `text` is as `pasteProblem` accepts it. */
-	| { kind: "command"; name: string; text: string }
-	/**
-	 * `text` is as `pasteProblem` accepts it. The session is named as any
-	 * agent's. With `review`, the text is a review from the window
-	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `rebase`, it
-	 * is the prompt to resolve a paused rebase (../shared/rebase-agent.ts),
-	 * sent as any prompt is, and only the words for a prompt that was not
-	 * sent differ.
-	 */
-	| { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
-
-/** Which text a prompt chop is, for the words when it is not sent. */
-function deliveredTextOf(chop: Extract<ChopInput, { kind: "prompt" }>): DeliveredText {
-	if (chop.review === true) return "review";
-	return chop.rebase === true ? "rebase" : "prompt";
-}
+export type { ChopInput };
 
 /** The main process side of terminal sessions. A worktree can have several. */
 export interface TerminalSessions {
@@ -466,6 +446,12 @@ function withChanges(base: Record<string, string | undefined>, set: Record<strin
 
 const running = (child: PseudoTerminal) => child.ended() === null;
 
+/** The mark a prompt delivery carries when the text is a review. */
+const reviewTag = (what: DeliveredText) => what === "review" ? { what: "review" as const } : {};
+
+/** A request `open` turns down, with the answer it gives. */
+const refused = (outcome: "failed" | "not-configured", message: string): OpenRefusal => ({ ok: false, result: { outcome, message } });
+
 /**
  * The processes of a session that may be signalled now. While the shell runs
  * its session id is its own, so every member counts; after it ended, only
@@ -666,27 +652,41 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function take(live: Live, text: string): void {
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
-		// The shell reads its command line now: the chop goes in whole.
-		if (live.chop !== null && live.pasteMode.on() && live.session.state.kind === "running") typeChop(live);
-		// The shell printed but has not asked: once it stays quiet, it is waiting at a prompt that takes no paste.
-		else if (live.chop !== null) waitForChop(live, Math.min(chopQuietMilliseconds, live.chop.deadline - Date.now()));
-		for (const event of live.scanner.scan(text)) {
-			if (event.type === "probe") {
-				if (live.prompt !== null) live.prompt.probed = true;
-				const now = Date.now();
-				if (live.session.state.kind === "running" && now - live.probedAt >= PROBE_INTERVAL_MILLISECONDS) {
-					live.probedAt = now;
-					live.process.write(probeAnswer);
-				}
-			} else {
-				// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
-				if (event.type === "report" && event.report !== null) live.native = true;
-				else if (event.type === "prompt" || event.type === "reset") live.native = false;
-				if (live.records.apply(event)) live.statusChanged = true;
-			}
-		}
+		takeChop(live);
+		for (const event of live.scanner.scan(text)) takeEvent(live, event);
 		live.pending += text;
 		if (live.prompt !== null) considerPrompt(live);
+	}
+
+	/** Type the chop still waiting in a session that printed, or wait a little more for it. */
+	function takeChop(live: Live): void {
+		if (live.chop === null) return;
+		// The shell reads its command line now: the chop goes in whole.
+		if (live.pasteMode.on() && live.session.state.kind === "running") typeChop(live);
+		// The shell printed but has not asked: once it stays quiet, it is waiting at a prompt that takes no paste.
+		else waitForChop(live, Math.min(chopQuietMilliseconds, live.chop.deadline - Date.now()));
+	}
+
+	/** Take one status sequence read out of a session's output: answer a probe, or apply a report, a prompt, or a reset. */
+	function takeEvent(live: Live, event: StatusEvent): void {
+		if (event.type === "probe") {
+			answerProbe(live);
+			return;
+		}
+		// A report from the stream says the program reports natively; a new prompt or a reset ends that, as it ends the records.
+		if (event.type === "report" && event.report !== null) live.native = true;
+		else if (event.type === "prompt" || event.type === "reset") live.native = false;
+		if (live.records.apply(event)) live.statusChanged = true;
+	}
+
+	/** Answer a probe on the session's input, at most once a while. */
+	function answerProbe(live: Live): void {
+		if (live.prompt !== null) live.prompt.probed = true;
+		const now = Date.now();
+		if (live.session.state.kind === "running" && now - live.probedAt >= PROBE_INTERVAL_MILLISECONDS) {
+			live.probedAt = now;
+			live.process.write(probeAnswer);
+		}
 	}
 
 	/**
@@ -743,30 +743,30 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!pasteOn) prompt.pasteOnSince = null;
 		else prompt.pasteOnSince ??= now;
 		const pasteOnFor = prompt.pasteOnSince === null ? 0 : now - prompt.pasteOnSince;
-		const { what } = prompt;
-		const review = what === "review";
-		const tag = review ? { what: "review" as const } : {};
 		const reported = { probed: prompt.probed, status: live.records.root(), silentUntilInput: silentUntilInput(live) };
-		if (isReadyForPrompt({ ...reported, pasteOn, quietMilliseconds: quiet, pasteOnMilliseconds: pasteOnFor }, promptQuietMilliseconds, promptBusyMilliseconds)) {
-			// A review is pasted with no Enter: it is sent once the paste is written.
-			const sent = deliver(live, prompt.text, !review, entered => promptChanged(live, entered ? { state: "sent" } : { state: "not-sent", message: promptEndedMessage(live.session.name) }));
-			// A prompt with a line break waits for bracketed paste, until the deadline.
-			if (sent.outcome === "pasted") {
-				live.prompt = null;
-				if (review) promptChanged(live, { state: "sent", ...tag });
-				return;
-			}
-		}
+		const ready = isReadyForPrompt({ ...reported, pasteOn, quietMilliseconds: quiet, pasteOnMilliseconds: pasteOnFor }, promptQuietMilliseconds, promptBusyMilliseconds);
+		if (ready && sendPrompt(live, prompt)) return;
 		const left = prompt.deadline - now;
 		if (left <= 0) {
 			live.prompt = null;
-			promptChanged(live, { state: "not-sent", message: promptNotReadyMessage(live.session.name, promptWaitMilliseconds, what), ...tag });
+			promptChanged(live, { state: "not-sent", message: promptNotReadyMessage(live.session.name, promptWaitMilliseconds, prompt.what), ...reviewTag(prompt.what) });
 			return;
 		}
 		// An agent that never probed is looked at again once it may have gone quiet, or been on long enough.
-		const waits = waitsForReport(reported) || !pasteOn ? [] : [promptQuietMilliseconds - quiet, promptBusyMilliseconds - pasteOnFor].filter(wait => wait > 0);
-		const next = Math.min(left, ...waits);
+		const next = nextPromptWait({ left, waitsForReport: waitsForReport(reported), pasteOn, quietWait: promptQuietMilliseconds - quiet, busyWait: promptBusyMilliseconds - pasteOnFor });
 		prompt.timer = setTimeout(() => considerPrompt(live), next);
+	}
+
+	/** Paste a ready agent's prompt, or its review. False when the paste could not go yet. */
+	function sendPrompt(live: Live, prompt: NonNullable<Live["prompt"]>): boolean {
+		const review = prompt.what === "review";
+		// A review is pasted with no Enter: it is sent once the paste is written.
+		const sent = deliver(live, prompt.text, !review, entered => promptChanged(live, entered ? { state: "sent" } : { state: "not-sent", message: promptEndedMessage(live.session.name) }));
+		// A prompt with a line break waits for bracketed paste, until the deadline.
+		if (sent.outcome !== "pasted") return false;
+		live.prompt = null;
+		if (review) promptChanged(live, { state: "sent", ...reviewTag(prompt.what) });
+		return true;
 	}
 
 	/**
@@ -857,30 +857,25 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const shell = shellOf();
 			return { ok: true, kind: "terminal", base: "Terminal", argv: [shell], command: describeCommandLine([shell]), ...plain };
 		}
+		return launchStartOf(launch, resume, settings);
+	}
+
+	/** What an agent or a terminal editor starts with: its executable as found on the PATH, with its arguments. */
+	function launchStartOf(launch: AgentLaunch, resume: string | null, settings: boolean): Start {
 		const command = describeCommandLine([launch.executable, ...launch.arguments]);
 		const lookup = findExecutable(launch.executable, environment.PATH ?? environment.Path ?? "", launch.words, launch.otherNames);
-		if (!lookup.ok) {
-			return {
-				ok: false,
-				result: lookup.reason === "relative"
-					? { outcome: "failed", command, message: lookup.message }
-					: { outcome: "not-found", command, executable: launch.executable, message: lookup.message },
-			};
-		}
+		if (!lookup.ok) return { ok: false, result: lookupRefusal(lookup, command, launch.executable) };
 		const argv = [lookup.path, ...launch.arguments];
-		if (windows && isWindowsBatch(lookup.path)) {
-			return {
-				ok: false,
-				result: {
-					outcome: "failed",
-					command: describeCommandLine(argv),
-					message: `${lookup.path} is a batch file, which Windows runs through cmd.exe, so the app does not start ${launch.name} with it. Use ${launch.name}'s own .exe, as a full path if needed, in ${launch.section}. Nothing was started.`,
-				},
-			};
-		}
+		if (windows && isWindowsBatch(lookup.path)) return { ok: false, result: batchRefusal(lookup.path, argv, launch.name, launch.section) };
 		if (launch.kind === "editor") return { ok: true, kind: "editor", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
+		return agentStartOf(launch, lookup.path, resume, settings);
+	}
+
+	/** What an agent found at `path` starts with, and where it keeps its conversations. */
+	function agentStartOf(launch: AgentLaunch, path: string, resume: string | null, settings: boolean): Start {
+		const argv = [path, ...launch.arguments];
 		// What the found file leads to tells a name other programs install too, such as `agent`. The agent still starts as found, since some read the name they were started as.
-		const real = realPathOf(lookup.path);
+		const real = realPathOf(path);
 		// An agent picked for the row in Settings takes the place of the name.
 		const program = agentProgram(launch.executable, real, settings ? launch.chosen : null);
 		const kept = conversationsOf(program === null ? null : agentById(program));
@@ -891,21 +886,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const environmentSet = own !== null && kept !== null ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
 		const extra = { ...(environmentSet ? { environment: environmentSet } : {}), ...(launch.unset ? { unset: launch.unset } : {}) };
 		if (!settings) return { ok: true, kind: "agent", base: launch.name, argv, command: describeCommandLine(argv), ...extra, ...plain, program, conversationFolder: folder };
+		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(launch, path, real, resume, folder), ...extra, program, conversationFolder: folder };
+	}
+
+	/** The arguments and the conversation of an agent from Settings: the saved one when it is still there, else a fresh one when the agent takes a new id. */
+	function settingsConversation(launch: AgentLaunch, path: string, real: string | null, resume: string | null, folder: string | null) {
 		// The conversation is only ever checked in the agent's own folder, and only a UUID gets that far.
 		const resumable = resumableAgent(launch.executable, launch.arguments, real, launch.chosen);
 		const recipe = resumable === null ? null : agentById(resumable).resume;
-		let conversation: string | null = null;
-		let args = launch.arguments;
-		if (recipe !== null && resume !== null && folder !== null && conversations.exists(recipe.conversations.store, resume, folder)) {
-			args = agentStartArguments(resumable, args, { resume });
-			conversation = resume;
-		} else if (recipe?.fresh) {
-			const fresh = conversations.newId();
-			args = agentStartArguments(resumable, args, { fresh });
-			conversation = fresh;
-		}
-		const started = [lookup.path, ...args];
-		return { ok: true, kind: "agent", base: launch.name, argv: started, command: describeCommandLine(started), ...extra, resumable, conversation, missing: resume !== null && conversation !== resume, program, conversationFolder: folder };
+		const exists = (id: string, place: string) => recipe !== null && conversations.exists(recipe.conversations.store, id, place);
+		const pick = conversationPick({ recipe, resume, folder, exists, newId: () => conversations.newId() });
+		const started = [path, ...agentStartArguments(resumable, launch.arguments, pick)];
+		const conversation = pick === null ? null : "resume" in pick ? pick.resume : pick.fresh;
+		return { argv: started, command: describeCommandLine(started), resumable, conversation, missing: resume !== null && conversation !== resume };
 	}
 
 	/** The file a path leads to with every link followed, or null when that cannot be read. */
@@ -923,6 +916,24 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		arguments: string[];
 		name: string;
 		what: string;
+	}
+
+	/** What a session that may open is made of, once every lookup and wait is done. */
+	interface OpenPlan {
+		request: OpenTerminalRequest;
+		/** The chop to start with: a review from the request is a prompt chop. */
+		chop: ChopInput | undefined;
+		editor: AgentLaunch | undefined;
+		/** An arena attempt's launch, as Timber says to run it. */
+		attempt: AgentLaunch | null;
+		/** The agent from Settings that starts, asked for by name or picked for a workflow. */
+		agent: AgentSetting | null;
+		run: TimberRun | null;
+		workflowLaunch: AgentLaunch | null;
+		naming: SessionNaming;
+		handoff: string | null;
+		folder: Awaited<ReturnType<NonNullable<TerminalDependencies["statusFolder"]>>>;
+		worktree: Worktree;
 	}
 
 	/** Ask Timber what the attempt runs. Null with a result when nothing may start. */
@@ -1004,7 +1015,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (sessions.get(live.session.id) !== live) return;
 			const end = child.ended() ?? { exitCode: null, signal: null };
 			const unsent = live.prompt;
-			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.what), ...(unsent.what === "review" ? { what: "review" as const } : {}) } } : {};
+			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.what), ...reviewTag(unsent.what) } } : {};
 			dropChop(live);
 			noteEnded(live);
 			// An agent or a terminal editor goes on as the person's shell. Everything else, a shell and a Timber command, stays ended.
@@ -1063,125 +1074,131 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch): Promise<OpenTerminalResult> {
 		if (startTerminal === null) return { outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON };
-		// An editor starts as itself: no agent, setup, workflow, attempt, chop, review, name, or earlier session goes with it.
-		if (editor !== undefined && (chop !== undefined || request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined
-			|| request.workflowAgent !== undefined || request.review !== undefined || request.resume !== undefined || request.restore !== undefined || request.name !== undefined)) {
-			return { outcome: "failed", message: "The editor starts on its own, not with an agent, setup, a workflow, an arena attempt, or a chop. The editor was not started." };
-		}
-		// A command chop runs in the person's shell only.
-		if (chop?.kind === "command" && (request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined || request.workflowAgent !== undefined)) {
-			return { outcome: "failed", message: "A chop runs in a shell, not with an agent, setup, a workflow, or an arena attempt. Nothing was started." };
-		}
-		if (chop?.kind === "command" && (cleanSessionName(chop.name) !== chop.name || pasteProblem(chop.text) !== null)) {
-			return { outcome: "failed", message: "The chop cannot be typed into a shell. Nothing was started." };
-		}
-		// A prompt goes to an agent from Settings only, never to a shell, where Enter would run it.
-		if (chop?.kind === "prompt" && (typeof request.agent !== "string" || request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined || request.workflowAgent !== undefined)) {
-			return { outcome: "failed", message: "A prompt goes to an agent from Settings only. Nothing was started." };
-		}
-		if (chop?.kind === "prompt" && pasteProblem(chop.text) !== null) return { outcome: "failed", message: "The prompt cannot be sent to an agent. Nothing was started." };
-		// A review from the window goes to a fresh agent from Settings only, with no Enter, and never with a chop of the main process.
-		if (request.review !== undefined) {
-			const fresh = chop === undefined && typeof request.agent === "string" && request.timberWorktreeSetup === undefined && request.arenaAttempt === undefined
-				&& request.workflowAgent === undefined && request.resume === undefined && request.restore === undefined;
-			if (!fresh) return { outcome: "failed", message: "A review goes to a new agent from Settings only. Nothing was started." };
-			const problem = pasteProblem(request.review);
-			if (problem !== null) return { outcome: "failed", message: `The review cannot be pasted: ${problem} Nothing was started.` };
-			chop = { kind: "prompt", text: request.review, review: true };
-		}
-		// Only names are read from the request, the workflow's and the pick's: the command comes from Timber, read again below.
-		const workflowAgent = request.workflowAgent;
-		if (workflowAgent !== undefined) {
-			const readable = typeof workflowAgent === "object" && workflowAgent !== null && isWorkflowName(workflowAgent.workflow)
-				&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
-				&& request.agent === undefined && request.timberWorktreeSetup === undefined && request.arenaAttempt === undefined;
-			if (!readable) return { outcome: "failed", message: "The request for a workflow's agent cannot be read. Nothing was started." };
-		}
+		const looked = await lookUp(request, chop, editor);
+		if (!looked.ok) return looked.result;
+		const prepared = await place(looked.plan);
+		if (!prepared.ok) return prepared.result;
+		// From here to the new session being kept nothing waits, so two sessions that start at once get different names.
+		return startSession(prepared.plan);
+	}
+
+	/**
+	 * Check a request and look up what it starts, in order: the arena attempt
+	 * from Timber, the agent from Settings, Timber for a worktree's setup, and
+	 * a workflow's agent.
+	 */
+	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "handoff" | "folder" | "worktree"> } | OpenRefusal> {
+		const checked = checkOpenRequest(request, chop, editor);
+		if (!checked.ok) return checked;
 		// Timber is asked first, since nothing may wait between finding the worktree and keeping the session.
 		const attempt = await attemptOf(request);
-		if (attempt.refused) return attempt.refused;
-		// An agent is looked up first: a request for one never falls back to a shell.
-		let agent: AgentSetting | null = null;
-		if (request.agent !== undefined) {
-			if (typeof request.agent !== "string") return { outcome: "not-configured", message: "The request names no agent. Nothing was started." };
-			const found = await savedAgent(request.agent);
-			if (!found.ok) return found.result;
-			agent = found.agent;
-		}
-		// A worktree's setup runs the Timber the app found, and only that one.
-		let run: TimberRun | null = null;
-		if (request.timberWorktreeSetup !== undefined) {
-			const worktreeSetup = request.timberWorktreeSetup;
-			// A workflow is only ever a workflow name, so it can never read as an option. Whether it exists is Timber's to say.
-			const readable = agent === null && typeof worktreeSetup === "object" && worktreeSetup !== null
-				&& (worktreeSetup.workflow === undefined || isWorkflowName(worktreeSetup.workflow));
-			if (!readable) return { outcome: "failed", message: "The request for Timber setup cannot be read. Nothing was started." };
-			let status: TimberStatus;
-			try {
-				status = await timber();
-			} catch (error) {
-				return { outcome: "failed", message: `Could not find Timber: ${messageOf(error)}. Nothing was started.` };
-			}
-			if (status.state !== "ready") return { outcome: "not-configured", message: "No usable Timber was found, so setup cannot start. Nothing was started." };
-			run = { timber: status.path, arguments: worktreeSetupArguments(request.worktree, worktreeSetup.workflow), name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" };
-		}
-		// A workflow's agent is what Timber reports now, never what the window saw when it was picked.
-		let workflowLaunch: AgentLaunch | null = null;
-		if (workflowAgent !== undefined) {
-			const name = workflowAgent.workflow;
-			const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${messageOf(error)}.` }));
-			const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
-			if (workflow?.agent.kind === "command") workflowLaunch = launchOfWorkflow(name, workflow.agent);
-			else if (workflow?.agent.kind === "none") return { outcome: "not-configured", message: `The ${name} workflow now starts no agent (agent = false). Nothing was started.` };
-			else if (workflowAgent.agent !== undefined) {
-				// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
-				const found = await savedAgent(workflowAgent.agent);
-				if (!found.ok) return found.result;
-				agent = found.agent;
-			} else if (!list.ok) return { outcome: "failed", message: `Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.` };
-			else if (workflow === undefined) return { outcome: "not-configured", message: `Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.` };
-			else return { outcome: "not-configured", message: `The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.` };
-		}
+		if (attempt.refused) return { ok: false, result: attempt.refused };
+		const asked = await requestedAgent(request);
+		if (!asked.ok) return asked;
+		const setup = await setupRunOf(request, asked.agent);
+		if (!setup.ok) return setup;
+		const workflow = await workflowOf(request, asked.agent);
+		if (!workflow.ok) return workflow;
+		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, run: setup.run, workflowLaunch: workflow.launch } };
+	}
+
+	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
+	async function place(plan: Omit<OpenPlan, "naming" | "handoff" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
+		const { request, chop, run, attempt, agent } = plan;
 		// Naming is a convenience: when it cannot be read, the session is named as it always was.
 		const naming = run === null && chop?.kind !== "command" ? await sessionNaming().catch((): SessionNaming => "plain") : "plain";
 		const handoff = await handoffFolder().catch(() => null);
 		const folder = await statusFolder().catch(() => null);
-		const consequence = attempt.launch ? `${attempt.launch.name} was not started.`
-			: agent ? `${agent.name} was not started.`
-			: workflowAgent !== undefined ? `The agent of the ${workflowAgent.workflow} workflow was not started.`
-			: editor ? "The editor was not started."
-			: run ? `${run.what} was not started.` : chop?.kind === "command" ? `${chop.name} was not started.` : "No terminal was started.";
+		const consequence = notStartedWords({
+			attempt: attempt?.name ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
+		});
 		// Only a session that runs a Timber command, which may change the repository, waits for Timber to list it again.
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
-		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
-		// From here to the new session being kept nothing waits, so two sessions that start at once get different names.
-		let launch = attempt.launch ?? workflowLaunch ?? editor ?? null;
-		if (agent !== null) {
-			const setting = launchOfSetting(agent);
-			if (!setting.ok) return setting.result;
-			launch = setting.launch;
+		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
+		return { ok: true, plan: { ...plan, naming, handoff, folder, worktree: listed.worktree } };
+	}
+
+	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
+	async function requestedAgent(request: OpenTerminalRequest): Promise<{ ok: true; agent: AgentSetting | null } | OpenRefusal> {
+		if (request.agent === undefined) return { ok: true, agent: null };
+		if (typeof request.agent !== "string") return refused("not-configured", "The request names no agent. Nothing was started.");
+		return savedAgent(request.agent);
+	}
+
+	/** A worktree's setup runs the Timber the app found, and only that one. Null when the request asks for no setup. */
+	async function setupRunOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; run: TimberRun | null } | OpenRefusal> {
+		const worktreeSetup = request.timberWorktreeSetup;
+		if (worktreeSetup === undefined) return { ok: true, run: null };
+		// A workflow is only ever a workflow name, so it can never read as an option. Whether it exists is Timber's to say.
+		if (!setupRequestReadable(worktreeSetup, agent !== null)) return refused("failed", "The request for Timber setup cannot be read. Nothing was started.");
+		let status: TimberStatus;
+		try {
+			status = await timber();
+		} catch (error) {
+			return refused("failed", `Could not find Timber: ${messageOf(error)}. Nothing was started.`);
 		}
-		// A conversation, a name, and a restore tag from before a restart are read only as a UUID, a clean name, and a tag, only for an agent from Settings or a shell, and never for a Timber command, an arena attempt, or a workflow's own agent.
-		const ownLaunch = run === null && attempt.launch === null && editor === undefined && (agent !== null || workflowLaunch === null);
-		const resume = ownLaunch && agent !== null && isConversationId(request.resume) ? request.resume : null;
-		const savedName = ownLaunch && chop === undefined ? cleanSessionName(request.name) : null;
-		const restored = ownLaunch && isRestoreTag(request.restore) ? { worktree: request.restore.worktree, index: request.restore.index } : null;
-		const start = startOf(launch, run, resume, agent !== null);
+		if (status.state !== "ready") return refused("not-configured", "No usable Timber was found, so setup cannot start. Nothing was started.");
+		return { ok: true, run: { timber: status.path, arguments: worktreeSetupArguments(request.worktree, worktreeSetup.workflow), name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" } };
+	}
+
+	/**
+	 * A workflow's agent is what Timber reports now, never what the window saw
+	 * when it was picked: the command Timber gives, else the agent the person
+	 * picked. `agent` is the one asked for already, kept when the request names
+	 * no workflow.
+	 */
+	async function workflowOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; launch: AgentLaunch | null; agent: AgentSetting | null } | OpenRefusal> {
+		const workflowAgent = request.workflowAgent;
+		if (workflowAgent === undefined) return { ok: true, launch: null, agent };
+		const name = workflowAgent.workflow;
+		const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${messageOf(error)}.` }));
+		const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
+		if (workflow?.agent.kind === "command") return { ok: true, launch: launchOfWorkflow(name, workflow.agent), agent };
+		if (workflow?.agent.kind === "none") return refused("not-configured", `The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
+		if (workflowAgent.agent !== undefined) {
+			// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
+			const found = await savedAgent(workflowAgent.agent);
+			return found.ok ? { ok: true, launch: null, agent: found.agent } : found;
+		}
+		if (!list.ok) return refused("failed", `Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.`);
+		if (workflow === undefined) return refused("not-configured", `Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.`);
+		return refused("not-configured", `The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.`);
+	}
+
+	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */
+	function launchFor(plan: OpenPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
+		if (plan.agent !== null) return launchOfSetting(plan.agent);
+		return { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null };
+	}
+
+	/** Start the session the plan is for and keep it. Nothing here waits. */
+	function startSession(plan: OpenPlan): OpenTerminalResult {
+		const { request, chop, agent, run } = plan;
+		const launched = launchFor(plan);
+		if (!launched.ok) return launched.result;
+		const launch = launched.launch;
+		// Only an agent from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
+		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null);
+		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
+		const start = startOf(launch, run, saved.resume, agent !== null);
 		if (!start.ok) return start.result;
 		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
-		// An attempt's session is named after its label, which is how the arena names it everywhere.
-		// A chop's session is named after the chop, whatever the naming in Settings, as Setup is.
-		const base = chop?.kind === "command" ? chop.name : savedName ?? (run === null && !launch?.fixedName ? sessionNameBase(naming, start.base, listed.worktree.branch, launch !== null) : start.base);
-		const name = defaultSessionName(base, inWorktree(listed.worktree.id).map(live => live.session.name));
+		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
+		const name = defaultSessionName(base, inWorktree(plan.worktree.id).map(live => live.session.name));
+		return spawn(plan, start, name, saved);
+	}
 
+	/** Start the session's program, then make and keep its record. */
+	function spawn(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null }): OpenTerminalResult {
+		const { request, folder } = plan;
 		const shell = start.argv[0]!;
 		const { cols, rows } = clampTerminalSize(request.cols, request.rows);
 		// The id comes first, so the session's status file is there before its program starts.
 		const id = crypto.randomUUID();
 		const statusFile = folder === null ? null : folder.add(id);
 		// The shell that may take over from an agent gets the same environment, and so the same file.
-		const baseEnvironment = sessionEnvironment(environment, handoff, statusFile);
+		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile);
 		let live: Live | undefined;
 		let started: StartedChild;
 		try {
@@ -1190,13 +1207,26 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (statusFile !== null) folder?.remove(id);
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 		}
+		const session = sessionRecord(plan, start, id, name, shell);
+		live = {
+			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
+			environment: baseEnvironment, cols, rows, launchName: start.base,
+			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
+			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), renamed: saved.name !== null, restored: saved.restored,
+		};
+		keep(live, plan, start.missing);
+		return { outcome: "opened", session: { ...session } };
+	}
 
-		const session: TerminalSession = {
+	/** A new session's record, as the window first sees it. */
+	function sessionRecord(plan: OpenPlan, start: Extract<Start, { ok: true }>, id: string, name: string, shell: string): TerminalSession {
+		const { request, chop } = plan;
+		return {
 			id,
 			kind: start.kind,
 			name,
 			repository: request.repository,
-			worktree: listed.worktree.id,
+			worktree: plan.worktree.id,
 			path: request.worktree,
 			shell,
 			command: start.command,
@@ -1206,12 +1236,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		};
-		live = {
-			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
-			environment: baseEnvironment, cols, rows, launchName: start.base,
-			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), renamed: savedName !== null, restored,
-		};
+	}
+
+	/** Keep a session that started: set its chop or prompt waiting, tell the window, and note a conversation that could not be gone back to. */
+	function keep(live: Live, plan: OpenPlan, missing: boolean): void {
+		const { chop, agent } = plan;
 		if (chop?.kind === "command") {
 			live.chop = { text: chop.text, timer: null, deadline: Date.now() + chopWaitMilliseconds };
 			waitForChop(live, chopWaitMilliseconds);
@@ -1220,15 +1249,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const now = Date.now();
 			live.prompt = { text: chop.text, what: deliveredTextOf(chop), timer: null, deadline: now + promptWaitMilliseconds, probed: false, lastOutput: now, pasteOnSince: null };
 		}
-		sessions.set(session.id, live);
-		changed(live, session);
+		sessions.set(live.session.id, live);
+		changed(live, live.session);
 		// The note goes before anything the agent printed, and is kept with it, so drawing the session again shows it too.
-		if (start.missing && agent !== null) {
+		if (missing && agent !== null) {
 			live.pending = conversationMissingNote(agent.name) + live.pending;
 			flush(live);
 		}
 		considerPrompt(live);
-		return { outcome: "opened", session: { ...session } };
 	}
 
 	/** Delete a session's status file, once it ended for good or closed. Safe to call again. */

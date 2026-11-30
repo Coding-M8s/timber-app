@@ -33,14 +33,7 @@ export function sessionListeningPorts(leaders: readonly Leader[], proc = "/proc"
 	const bySession = new Map<number, string>(leaders.map(leader => [leader.pid, leader.id]));
 	const found = new Map<string, Set<number>>();
 	for (const entry of entries) {
-		if (!/^\d+$/.test(entry)) continue;
-		let session: number | null;
-		try {
-			session = sessionOfStat(readFileSync(`${proc}/${entry}/stat`, "utf8"));
-		} catch {
-			continue; // Ended meanwhile.
-		}
-		const id = session === null ? undefined : bySession.get(session);
+		const id = leaderOf(proc, entry, bySession);
 		if (id === undefined) continue;
 		for (const port of portsHeldBy(`${proc}/${entry}/fd`, listening)) {
 			const set = found.get(id) ?? new Set<number>();
@@ -50,6 +43,18 @@ export function sessionListeningPorts(leaders: readonly Leader[], proc = "/proc"
 	}
 	for (const [id, set] of found) ports.set(id, [...set].sort((a, b) => a - b));
 	return ports;
+}
+
+/** The id of the session a process (`entry` of the table) is in, by its leader's pid, or undefined when it is none of them, not a process, or ended. */
+function leaderOf(proc: string, entry: string, bySession: Map<number, string>): string | undefined {
+	if (!/^\d+$/.test(entry)) return undefined;
+	let session: number | null;
+	try {
+		session = sessionOfStat(readFileSync(`${proc}/${entry}/stat`, "utf8"));
+	} catch {
+		return undefined; // Ended meanwhile.
+	}
+	return session === null ? undefined : bySession.get(session);
 }
 
 /** Listening sockets by inode, from IPv4 and IPv6 tables. Null when neither can be read. */

@@ -222,22 +222,30 @@ function fakeBus(path: string, options: FakeBusOptions = {}) {
 		socket.write(encodeMessage({ flags: 0, serial: serial++, ...message }));
 	};
 
-	const answer = (socket: Socket<unknown>, call: Message) => {
-		const reply = (sender: string, signature = "", body: DBusValue[] = []) =>
-			send(socket, { type: MessageType.MethodReturn, replySerial: call.serial, destination: ":1.5", sender, signature, body });
-		const fail = (errorName: string) =>
-			send(socket, { type: MessageType.Error, replySerial: call.serial, destination: ":1.5", sender: "org.freedesktop.DBus", errorName, signature: "s", body: ["no"] });
-		if (call.destination === "org.freedesktop.DBus") {
-			if (call.member === "Hello") reply("org.freedesktop.DBus", "s", [":1.5"]);
-			else if (call.member === "AddMatch") {
-				rules.push(call.body[0] as string);
-				reply("org.freedesktop.DBus");
-			} else if (call.member === "GetNameOwner") {
-				if (running) reply("org.freedesktop.DBus", "s", [OWNER]);
-				else fail("org.freedesktop.DBus.Error.NameHasNoOwner");
-			} else fail("org.freedesktop.DBus.Error.UnknownMethod");
-			return;
-		}
+	/** The reply and error senders for one call. */
+	const responder = (socket: Socket<unknown>, call: Message) => ({
+		reply: (sender: string, signature = "", body: DBusValue[] = []) =>
+			send(socket, { type: MessageType.MethodReturn, replySerial: call.serial, destination: ":1.5", sender, signature, body }),
+		fail: (errorName: string) =>
+			send(socket, { type: MessageType.Error, replySerial: call.serial, destination: ":1.5", sender: "org.freedesktop.DBus", errorName, signature: "s", body: ["no"] }),
+	});
+
+	/** Answers a call to the bus itself. */
+	const answerBus = (socket: Socket<unknown>, call: Message) => {
+		const { reply, fail } = responder(socket, call);
+		if (call.member === "Hello") reply("org.freedesktop.DBus", "s", [":1.5"]);
+		else if (call.member === "AddMatch") {
+			rules.push(call.body[0] as string);
+			reply("org.freedesktop.DBus");
+		} else if (call.member === "GetNameOwner") {
+			if (running) reply("org.freedesktop.DBus", "s", [OWNER]);
+			else fail("org.freedesktop.DBus.Error.NameHasNoOwner");
+		} else fail("org.freedesktop.DBus.Error.UnknownMethod");
+	};
+
+	/** Answers a call to the notification server, which is running from then on. */
+	const answerServer = (socket: Socket<unknown>, call: Message) => {
+		const { reply, fail } = responder(socket, call);
 		running = true;
 		if (call.member === "GetCapabilities") reply(OWNER, "as", [["actions", "body-markup"]]);
 		else if (call.member === "Notify") {
@@ -252,6 +260,11 @@ function fakeBus(path: string, options: FakeBusOptions = {}) {
 			socket.write(new Uint8Array([0x6c, 2, 0, 1, ...u32(4 * 1024 * 1024, true), ...u32(serial++, true), ...u32(0, true)]));
 		} else if (call.member === "Fail") fail("org.example.Error.Nope");
 		// "Hang" gets no reply.
+	};
+
+	const answer = (socket: Socket<unknown>, call: Message) => {
+		if (call.destination === "org.freedesktop.DBus") answerBus(socket, call);
+		else answerServer(socket, call);
 	};
 
 	const server = Bun.listen<{ auth: string; open: boolean; framer: ReturnType<typeof createMessageFramer> }>({

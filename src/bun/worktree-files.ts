@@ -38,6 +38,48 @@ type Refusal = Exclude<WorktreeFileResult, { outcome: "read" }>;
 const BOM = [0xef, 0xbb, 0xbf];
 const startsWithBom = (bytes: Uint8Array) => bytes.length >= 3 && BOM.every((byte, index) => bytes[index] === byte);
 
+/** Where a file really is, or why it may not be touched. */
+type Located = { ok: true; real: string } | { ok: false; refusal: Refusal };
+
+const refused = (refusal: Refusal) => ({ ok: false as const, refusal });
+
+/**
+ * The real path of `full`, every link followed, or why it cannot be found.
+ * `missing` is what to say when nothing is there, and with `denied` a path
+ * this app may not read says so.
+ */
+async function realPathOf(full: string, path: string, missing: string, denied: boolean): Promise<Located> {
+	try {
+		return { ok: true, real: await realpath(full) };
+	} catch (error) {
+		const code = codeOf(error);
+		if (code === "ENOENT" || code === "ENOTDIR") {
+			// A link whose target is gone is there, but leads nowhere.
+			const link = await lstat(full).then(found => found.isSymbolicLink(), () => false);
+			return refused({ outcome: "missing", path, message: link ? `${path} is a link to a file that is not there.` : missing });
+		}
+		if (denied && (code === "EACCES" || code === "EPERM")) return refused({ outcome: "failed", message: `This app may not read ${path}.` });
+		return refused({ outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` });
+	}
+}
+
+/**
+ * Why the file at its real path is not a plain file that is there, or null
+ * when it is. `missing` is what to say when it is gone, and `verb` what is
+ * not done to anything else.
+ */
+async function plainFileProblem(real: string, path: string, missing: string, verb: "read" | "saved"): Promise<Refusal | null> {
+	try {
+		const found = await stat(real);
+		if (found.isDirectory()) return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
+		if (!found.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not ${verb}.` };
+	} catch (error) {
+		if (codeOf(error) === "ENOENT") return { outcome: "missing", path, message: missing };
+		return { outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` };
+	}
+	return null;
+}
+
 /**
  * Where a file of a worktree really is, or why it may not be touched.
  *
@@ -49,78 +91,43 @@ const startsWithBom = (bytes: Uint8Array) => bytes.length >= 3 && BOM.every((byt
  *   cannot lead out of it.
  * - Only a plain file that is there already.
  */
-async function locate(findRepository: FindRepository, request: WorktreeFileRequest, untouched: string): Promise<{ ok: true; real: string } | { ok: false; refusal: Refusal }> {
+async function locate(findRepository: FindRepository, request: WorktreeFileRequest, untouched: string): Promise<Located> {
 	const { path } = request;
-	const refuse = (refusal: Refusal) => ({ ok: false as const, refusal });
 	const problem = relativePathProblem(path);
-	if (problem !== null) return refuse({ outcome: "outside", path, message: `${problem} ${untouched}` });
+	if (problem !== null) return refused({ outcome: "outside", path, message: `${problem} ${untouched}` });
 	const listed = await findListedWorktree(findRepository, request.repository, request.worktree, untouched);
-	if (!listed.ok) return refuse({ outcome: "not-listed", message: listed.message });
+	if (!listed.ok) return refused({ outcome: "not-listed", message: listed.message });
 
 	const full = `${request.worktree}${request.worktree.endsWith(sep) ? "" : sep}${path.split("/").join(sep)}`;
-	let real: string;
-	try {
-		real = await realpath(full);
-	} catch (error) {
-		const code = codeOf(error);
-		if (code === "ENOENT" || code === "ENOTDIR") {
-			// A link whose target is gone is there, but leads nowhere.
-			const link = await lstat(full).then(found => found.isSymbolicLink(), () => false);
-			return refuse(link
-				? { outcome: "missing", path, message: `${path} is a link to a file that is not there.` }
-				: { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted.` });
-		}
-		return refuse({ outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` });
-	}
+	const missing = `${path} is not in this worktree. It may have been moved or deleted.`;
+	const found = await realPathOf(full, path, missing, false);
+	if (!found.ok) return found;
+	const { real } = found;
 	let root: string;
 	try {
 		root = await realpath(request.worktree);
 	} catch (error) {
-		return refuse({ outcome: "failed", message: `Could not find the worktree folder ${request.worktree}: ${messageOf(error)}` });
+		return refused({ outcome: "failed", message: `Could not find the worktree folder ${request.worktree}: ${messageOf(error)}` });
 	}
-	if (!inside(root, real)) return refuse({ outcome: "outside", path, message: `${path} leads outside this worktree, to ${real}. ${untouched}`, target: real });
-	if (real === root) return refuse({ outcome: "outside", path, message: `${path} leads to the worktree folder itself. ${untouched}` });
-	try {
-		const found = await stat(real);
-		if (found.isDirectory()) return refuse({ outcome: "not-a-file", path, message: `${path} is a folder, not a file.` });
-		if (!found.isFile()) return refuse({ outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not ${untouched === NOT_READ ? "read" : "saved"}.` });
-	} catch (error) {
-		if (codeOf(error) === "ENOENT") return refuse({ outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted.` });
-		return refuse({ outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` });
-	}
-	return { ok: true, real };
+	if (!inside(root, real)) return refused({ outcome: "outside", path, message: `${path} leads outside this worktree, to ${real}. ${untouched}`, target: real });
+	if (real === root) return refused({ outcome: "outside", path, message: `${path} leads to the worktree folder itself. ${untouched}` });
+	const notPlain = await plainFileProblem(real, path, missing, untouched === NOT_READ ? "read" : "saved");
+	return notPlain === null ? { ok: true, real } : refused(notPlain);
 }
 
 /**
  * Where a file outside every worktree really is, or why it is not read: the
  * path must be complete, and only a plain file that is there is read.
  */
-async function locateOutside(path: unknown): Promise<{ ok: true; real: string } | { ok: false; refusal: Refusal }> {
-	const refuse = (refusal: Refusal) => ({ ok: false as const, refusal });
+async function locateOutside(path: unknown): Promise<Located> {
 	if (typeof path !== "string" || path.includes("\0") || !isCompletePath(path) || !isAbsolute(path)) {
-		return refuse({ outcome: "failed", message: `${typeof path === "string" && path !== "" ? path.replaceAll("\0", "") : "That"} is not a complete path, so it is not read outside the worktree. ${NOT_READ}` });
+		return refused({ outcome: "failed", message: `${typeof path === "string" && path !== "" ? path.replaceAll("\0", "") : "That"} is not a complete path, so it is not read outside the worktree. ${NOT_READ}` });
 	}
-	let real: string;
-	try {
-		real = await realpath(path);
-	} catch (error) {
-		const code = codeOf(error);
-		if (code === "ENOENT" || code === "ENOTDIR") {
-			const link = await lstat(path).then(found => found.isSymbolicLink(), () => false);
-			return refuse({ outcome: "missing", path, message: link ? `${path} is a link to a file that is not there.` : `${path} is not there. It may have been moved or deleted.` });
-		}
-		if (code === "EACCES" || code === "EPERM") return refuse({ outcome: "failed", message: `This app may not read ${path}.` });
-		return refuse({ outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` });
-	}
-	try {
-		const found = await stat(real);
-		if (found.isDirectory()) return refuse({ outcome: "not-a-file", path, message: `${path} is a folder, not a file.` });
-		if (!found.isFile()) return refuse({ outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not read.` });
-	} catch (error) {
-		if (codeOf(error) === "ENOENT") return refuse({ outcome: "missing", path, message: `${path} is not there. It may have been moved or deleted.` });
-		return refuse({ outcome: "failed", message: `Could not find ${path}: ${messageOf(error)}` });
-	}
-	return { ok: true, real };
+	const missing = `${path} is not there. It may have been moved or deleted.`;
+	const found = await realPathOf(path, path, missing, true);
+	if (!found.ok) return found;
+	const notPlain = await plainFileProblem(found.real, path, missing, "read");
+	return notPlain === null ? { ok: true, real: found.real } : refused(notPlain);
 }
 
 /** The bytes of an open file, at most `MAX_FILE_BYTES` and one more, whatever size it claimed. */
