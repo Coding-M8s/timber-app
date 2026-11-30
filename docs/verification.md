@@ -7313,12 +7313,14 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   a colored header's stripe.
 - `bun run typecheck` and `bun run check:fallow`: both passed.
 - Not run: the desktop app, Windows, and macOS.
-- Tag colors: Timber Dark is now blue #4285f4, pink #e07ab8 (Review, as
-  before), yellow #f5d533, green #3cc35a (as before), and purple #a855f7;
-  Timber Light is #1a5fd6, #b8327f, #a07c00, #2f7a0a, and #8b2fd6. The
-  maintainer found the old ones too close to tell apart. A script over the
-  theme module checked each new color keeps 3:1 on every surface (lowest
-  4.29 in Timber Dark, 3.25 in Timber Light) and matches no status color.
+- Tag colors: the maintainer found the old ones too close to tell apart,
+  then a plainer set still too bland, and asked for near neon colors.
+  Timber Dark is now blue #2f7dff, hot pink #ff3fa4 (Review), yellow
+  #ffe600, green #39ff6a, and purple #b44dff; Timber Light, where a bright
+  color would fall under 3:1, the most saturated that keep it: #0050ff,
+  #d4007a, #a08000, #008a2e, and #8a00e6. A script over the theme module
+  checked each keeps 3:1 on every surface (lowest 4.41 in Timber Dark,
+  3.13 in Timber Light) and matches no status color.
   `bun run test tests/theme.test.ts tests/theme-files.test.ts
   tests/worktree-tags.test.ts tests/worktree-tags-browser.test.ts
   tests/worktree-tags-ui.test.tsx`: 98 passed, 0 failed.
