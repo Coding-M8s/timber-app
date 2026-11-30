@@ -33,6 +33,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import type { RenderingStatus } from "../../shared/rendering";
 import type { SeenStatuses } from "../seen-status";
 import { type RepositoryGroups, emptyGroups } from "../../shared/repository-groups";
+import type { PortAddresses } from "../../shared/port-addresses";
 import { type IconTarget, type SidebarIcons, emptyIcons } from "../../shared/sidebar-icons";
 import { type SidebarTags, emptySidebarTags } from "../../shared/worktree-tags";
 import type { SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
@@ -385,6 +386,13 @@ export type DialogRequest =
 	| { kind: "palette" }
 	/** Set, change, or remove the icon of a repository or a group, from its menu. */
 	| { kind: "sidebar-icon"; target: IconTarget }
+	/**
+	 * Save, change, or clear the address a repository's ports open at (issue
+	 * 514), from the Ports list. `repository` is the path of the primary
+	 * checkout; `port` is a host port from the list for the preview, or null
+	 * when it lists none.
+	 */
+	| { kind: "port-address"; repository: string; port: number | null }
 	/** Choose the tag of a worktree (issue 409), from the palette. `worktree` is `Worktree.id`. */
 	| { kind: "set-tag"; repository: string; worktree: string }
 	/** The setup wizard of a repository new to Timber, named by the path of its primary checkout. */
@@ -513,6 +521,8 @@ export interface AppState {
 	repositoryAgents: RepositoryAgents | null;
 	/** The icons of repositories and groups, as the engine last saved them. */
 	sidebarIcons: SidebarIcons;
+	/** The address templates of repositories' ports (issue 514), by primary checkout, as the engine last read or saved them. */
+	portAddresses: PortAddresses;
 	/** The tags of worktrees and the colors of headers (issue 409), as the engine last read or saved them. */
 	sidebarTags: SidebarTags;
 	/**
@@ -818,6 +828,7 @@ export const initialState: AppState = {
 	groupNameProblem: null,
 	repositoryAgents: null,
 	sidebarIcons: emptyIcons(),
+	portAddresses: {},
 	sidebarTags: emptySidebarTags(),
 	toasts: [],
 	removals: [],

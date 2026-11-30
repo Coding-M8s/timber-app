@@ -1,5 +1,6 @@
 import type { Repository } from "../shared/model";
-import { type NamedWorktree, type PortClash, type PortProtocol, type PortsResult, countPorts, portClashMarks } from "../shared/ports";
+import { type PortAddressResult, checkPortAddress } from "../shared/port-addresses";
+import { type NamedWorktree, type PortClash, type PortProtocol, type PortsResult, countPorts, portAddress, portClashMarks } from "../shared/ports";
 import { worktreeLabel } from "./format";
 
 export type PortClashMark = { hostPort: number; protocol: PortProtocol; others: string[] };
@@ -79,4 +80,38 @@ export function describePortClash(marks: readonly PortClashMark[] | undefined): 
 	if (!marks || marks.length === 0) return null;
 	const parts = marks.map(mark => `${mark.hostPort} with ${mark.others.join(" and ")}`);
 	return `${marks.length === 1 ? "Port" : "Ports"} also claimed elsewhere: ${parts.join("; ")}.`;
+}
+
+/** The port the address dialog's preview fills in when the list has none. */
+const EXAMPLE_PORT = 3000;
+
+/**
+ * The address dialog's live preview of what is typed: where a port of the
+ * list opens, or why the text is refused. An empty field previews the
+ * default, as saving it clears the template.
+ */
+export function describePortAddressPreview(text: string, port: number | null): { ok: boolean; text: string } {
+	const checked = checkPortAddress(text);
+	if (!checked.ok) return { ok: false, text: checked.message };
+	const shown = port ?? EXAMPLE_PORT;
+	const address = portAddress(shown, checked.template);
+	return { ok: true, text: port === null ? `For example, port ${shown} opens ${address}.` : `Port ${shown} opens ${address}.` };
+}
+
+/**
+ * What the address dialog does once a save answered: closes with a toast,
+ * closes because the repository left the list, or stays and says why.
+ */
+export function afterPortAddressSave(result: PortAddressResult, name: string, template: string | null): { toast: string } | "close" | { problem: string } {
+	switch (result.outcome) {
+		case "saved":
+			return { toast: template === null ? `Ports of ${name} open at localhost again.` : `Ports of ${name} open at ${template}.` };
+		case "unknown":
+			return "close";
+		case "overridden":
+			return { problem: "The repositories come from TIMBER_APP_REPOS, so no address is saved." };
+		case "refused":
+		case "failed":
+			return { problem: result.message };
+	}
 }

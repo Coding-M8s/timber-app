@@ -86,6 +86,7 @@ import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
 import { createSidebarIcons } from "./sidebar-icons";
 import { createSidebarTags } from "./sidebar-tags";
+import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeWanted, phoneHost, startPhoneBridge } from "./phone-bridge";
 import { messageOf } from "../shared/error-message";
 
@@ -158,6 +159,7 @@ const listings = createRecentListings(createRepositoryReader(() => timber.curren
 const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader: listings });
 const sidebarIcons = createSidebarIcons({ settings, pickFile });
 const sidebarTags = createSidebarTags(settings);
+const portAddresses = createPortAddresses(settings);
 const layout = createSavedLayout(settings);
 /*
  * The sessions that ran when the app last quit open again (see ./session-layout.ts and docs/architecture.md, "After a
@@ -634,6 +636,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listSidebarTags: () => sidebarTags.list(),
 			setWorktreeTag: request => sidebarTags.setWorktreeTag(request),
 			setHeaderColor: ({ target, color }) => sidebarTags.setHeaderColor(target, color),
+			// Port address templates only change the settings file too, never Timber's config.
+			listPortAddresses: () => portAddresses.listPortAddresses(),
+			setPortAddress: ({ repository, template }) => portAddresses.setPortAddress(repository, template),
 			loadRepository: async ({ path }) => {
 				const marks = fetcher.marks(path);
 				const tagMark = sidebarTags.mark();

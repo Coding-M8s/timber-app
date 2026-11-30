@@ -7,6 +7,8 @@
  * inspect`, and sessions are looked up in the Linux process table.
  */
 
+import { DEFAULT_PORT_ADDRESS, fillPortAddress } from "./port-addresses";
+
 export interface PortsRequest {
 	/** The path of the repository's primary checkout, as in the app's list. */
 	repository: string;
@@ -343,7 +345,11 @@ export function countPorts(docker: DockerRead, sessions: SessionPortsRead): numb
 	return ports.size;
 }
 
-/** The address "Open in browser" opens and "Copy" copies. */
-export function portAddress(hostPort: number): string {
-	return `http://localhost:${hostPort}`;
+/**
+ * The address "Open in browser" opens and "Copy" copies: the repository's
+ * template with the port filled in, or `http://localhost:<port>` when it
+ * saved none (see ./port-addresses.ts).
+ */
+export function portAddress(hostPort: number, template: string | null = null): string {
+	return fillPortAddress(template ?? DEFAULT_PORT_ADDRESS, hostPort);
 }

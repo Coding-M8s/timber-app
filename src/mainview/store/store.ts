@@ -40,6 +40,7 @@ import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewAre
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
+import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTagsResult, type TagColor, WORK_TAG_ID, describeTagsProblem } from "../../shared/worktree-tags";
 import { type RepositoryGroups, emptyGroups, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
@@ -203,6 +204,12 @@ export interface AppStore {
 	setWorktreeTag(repository: string, worktree: string, tag: string): Promise<SidebarTagsResult>;
 	/** Give a repository's or group's header a tag color, or null for none (see `Engine.setHeaderColor`). As `setWorktreeTag` otherwise. */
 	setHeaderColor(target: HeaderTarget, color: TagColor | null): Promise<SidebarTagsResult>;
+	/**
+	 * Save the address template of a repository's ports, or with null clear it
+	 * (see `Engine.setPortAddress`). A saved one is used at once; anything else
+	 * changes nothing shown, and the answer says why.
+	 */
+	setPortAddress(repository: string, template: string | null): Promise<PortAddressResult>;
 	/** Where a repository can take its icon from, or null (see `Engine.readRemoteIconSource`). Null when it cannot be read. */
 	readRemoteIconSource(path: string): Promise<RemoteIconSource | null>;
 	/**
@@ -1491,6 +1498,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	// before one answered may be older than it, so it is not shown.
 	let iconChanges = 0;
 	let iconAnswers = 0;
+	// The same for port addresses.
+	let portAddressChanges = 0;
+	let portAddressAnswers = 0;
+	/** Read the port addresses again, unless one was saved while they were read: the store has that one already. Unread, what was known stays. */
+	async function readPortAddresses(): Promise<void> {
+		const before = portAddressAnswers;
+		const addresses = await engine.listPortAddresses().catch(() => null);
+		if (addresses && portAddressChanges === 0 && portAddressAnswers === before) update({ portAddresses: addresses });
+	}
 	// The same for tags and header colors.
 	let tagChanges = 0;
 	let tagAnswers = 0;
@@ -1516,6 +1532,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.listRepositories().finally(() => void readSidebarTags()), readGroups(), engine.listSidebarIcons().catch(() => null),
 				// Unread, what was known stays. Never read, no default agent is known, and none starts.
 				engine.listRepositoryAgents().catch(() => null),
+				readPortAddresses(),
 			]);
 			if (groups && groupChanges === 0) {
 				savedGroups = groups;
@@ -3468,9 +3485,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 							notice: null,
 							layout: forgetRepository(state.layout, path),
 							preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path) },
-							// The engine dropped its default agent and its icon in the same save.
+							// The engine dropped its default agent, its icon, and its port address in the same save.
 							repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
 							sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
+							portAddresses: withPortAddress(state.portAddresses, path, null),
 						});
 						await reloadAll("all");
 						showToast(describeRemoved(name ?? folderName(path)));
@@ -3721,6 +3739,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			iconAnswers++;
 		}
 		if (result.outcome === "saved") update({ sidebarIcons: result.icons });
+		return result;
+	}
+
+	async function setPortAddress(repository: string, template: string | null): Promise<PortAddressResult> {
+		let result: PortAddressResult;
+		portAddressChanges++;
+		try {
+			result = await engine.setPortAddress(repository, template);
+		} catch (error) {
+			return { outcome: "failed", message: messageOf(error) };
+		} finally {
+			portAddressChanges--;
+			portAddressAnswers++;
+		}
+		if (result.outcome === "saved") update({ portAddresses: result.addresses });
 		return result;
 	}
 
@@ -4883,6 +4916,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		renameGroup: (id, name) => changeGroups(() => engine.renameRepositoryGroup(id, name), null),
 		deleteGroup,
 		setSidebarIcon,
+		setPortAddress,
 		setWorktreeTag,
 		setHeaderColor,
 		readRemoteIconSource: path => engine.readRemoteIconSource(path).catch(() => null),

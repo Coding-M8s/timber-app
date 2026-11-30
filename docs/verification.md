@@ -7002,3 +7002,35 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
   rather than while still hidden (`src/bun/index.ts`), as on Linux it
   otherwise opened at its normal size while counting as maximized.
 - Not run: the built desktop app, Windows, and macOS.
+
+## A repository's ports open at its own address (issue 514)
+
+- `bun run test tests/port-addresses.test.ts tests/port-addresses-store.test.ts tests/port-addresses-ui.test.tsx tests/port-addresses-browser.test.ts`:
+  the fill and check helper (`{port}` replaced as plain text, an empty
+  field clearing, a template without `{port}`, `ftp:`, `javascript:`,
+  `file:`, an inner space or tab, `http://h:1{port}`, and one too long all
+  refused with their reason), the settings file (round trip, a file
+  without `portAddresses` read and written back byte for byte, an entry
+  that cannot be read or names no listed repository dropped alone), the
+  main process over a real settings file in a temporary folder (save,
+  edit, clear back to the same bytes, refused and unknown saving nothing,
+  `TIMBER_APP_REPOS` answering `overridden`, a new holder reading the
+  template back as after a restart, and removing a repository dropping
+  its template), and the Ports list and dialog over the mock engine (Open,
+  Copy, their tooltips and the copied toast at the template and at
+  localhost without one, Address... closing the list and opening the
+  dialog with a port from it, the preview, each outcome of a save, and a
+  reload that read the templates before a save answered leaving the saved
+  one). In headless Chrome over the mock engine: the list at localhost,
+  Address... refusing a template without `{port}` with Save off, saving
+  one with Enter, the toast, every Open and Copy at the template, and an
+  empty field clearing it.
+- Related tests (`bun run test` on the files above with
+  `tests/ports.test.ts tests/ports-view.test.tsx tests/ports-parse.test.ts tests/settings.test.ts tests/settings-parse.test.ts tests/sidebar-icons-store.test.ts tests/mock-sidebar-icons.test.ts tests/store.test.ts tests/app-shell.test.tsx tests/sidebar-icons-browser.test.ts`):
+  228 passed, 0 failed, across 14 files.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `fallow audit --base origin/main`: exit 0, no introduced findings; one
+  warning, `otherDialog` in `src/mainview/components/Dialogs.tsx` one
+  case longer.
+- Not run: `bun run dev:web` in a browser, the desktop app, Windows, and
+  macOS.

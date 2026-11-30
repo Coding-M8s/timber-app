@@ -73,6 +73,8 @@ export type AppRPC = {
 			listSidebarTags: { params: {}; response: Answer<"listSidebarTags"> };
 			setWorktreeTag: { params: SetWorktreeTagRequest; response: Answer<"setWorktreeTag"> };
 			setHeaderColor: { params: { target: HeaderTarget; color: TagColor | null }; response: Answer<"setHeaderColor"> };
+			listPortAddresses: { params: {}; response: Answer<"listPortAddresses"> };
+			setPortAddress: { params: { repository: string; template: string | null }; response: Answer<"setPortAddress"> };
 			loadRepository: { params: { path: string }; response: Answer<"loadRepository"> };
 			listBranches: { params: { repository: string }; response: Answer<"listBranches"> };
 			/** Answers only when Timber and its setup scripts have ended, so the caller must not time it out. */

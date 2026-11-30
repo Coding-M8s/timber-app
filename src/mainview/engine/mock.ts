@@ -65,6 +65,7 @@ import { type ArenaControls, createMockArenas } from "./mock-arenas";
 import { type BotControls, createMockBots } from "./mock-bots";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
 import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar-icons";
+import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import type { ChopList } from "../../shared/chops";
@@ -898,6 +899,7 @@ export function createMockEngine(
 	const { forgetIcon, ...sidebarIcons } = createMockSidebarIcons({
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 	});
+	const { forgetPortAddress, ...portAddresses } = createMockPortAddresses(path => current.some(repository => repository.path === path));
 	const changeGroups = async (change: (list: GroupedList<{ path: string; group?: string }>) => GroupChange<{ path: string; group?: string }>): Promise<RepositoryGroupsResult> => {
 		const changed = change(groupedList());
 		if (changed.outcome === "changed") {
@@ -1390,6 +1392,7 @@ export function createMockEngine(
 		...createMockThemeFiles(),
 		...sidebarIcons,
 		...sidebarTagEngine,
+		...portAddresses,
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,
@@ -1418,6 +1421,7 @@ export function createMockEngine(
 			layout = forgetRepository(layout, path);
 			preferences = { ...preferences, pull: forgetPullRepository(preferences.pull, path) };
 			forgetIcon({ kind: "repository", path });
+			forgetPortAddress(path);
 			forgetTarget({ kind: "repository", path });
 			repositoryAgents = forgetRepositoryAgent(repositoryAgents, path);
 			worktreeOrders.delete(path);

@@ -1039,7 +1039,17 @@ logins. The app never reads a tracker login and never signs in.
   service of the worktree's Compose project with `host port -> container
   port`, and Sessions, each port a process in one of the worktree's
   sessions listens on, with the session's name. Each line has "Open in
-  browser" and "Copy" for `http://localhost:<port>`. A host port another
+  browser" and "Copy" for the port's address: `http://localhost:<port>`,
+  or the repository's own template with the port filled in, such as
+  `http://www.example.localhost:<port>` for a stack that answers only at a
+  named host. Address... under the list opens a small dialog for the
+  repository with one field: the saved template, or the default as
+  placeholder text, and a live preview with a port from the list ("Port
+  8080 opens http://www.example.localhost:8080."). A template without
+  `{port}`, or that is not an http or https address once it is filled in,
+  is refused with the reason under the field, and Save stays off. Saving
+  an empty field clears it. Every port of every worktree in the repository
+  uses it at once. It is kept on this machine only. A host port another
   worktree also claims says so in red with that worktree's name, "also
   feat/b", and only then does the sidebar row show a small "port clash"
   with the ports and names in its tooltip. No Docker, Docker stopped, or no

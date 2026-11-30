@@ -14,6 +14,7 @@ import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
 import { NewWorktreeDialog } from "./NewWorktreeDialog";
+import { PortAddressDialog } from "./PortAddressDialog";
 import { RebaseDialog } from "./RebaseDialog";
 import { SendReviewDialog } from "./ReviewNotes";
 import { SetBaseDialog } from "./SetBaseDialog";
@@ -120,6 +121,9 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 		case "sidebar-icon":
 			// A key per repository or group, so another one starts from nothing. It closes itself when that leaves the list.
 			return <SidebarIconDialog key={JSON.stringify(dialog.target)} target={dialog.target} />;
+		case "port-address":
+			// A key per repository, so another one starts from nothing. It closes itself when that leaves the list.
+			return <PortAddressDialog key={dialog.repository} request={dialog} />;
 		case "run-chop":
 			return <RunChopDialog />;
 		case "settings":
