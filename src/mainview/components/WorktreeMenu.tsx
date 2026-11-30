@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { tagColorVariable } from "../../shared/worktree-tags";
 import { type WorktreeMenuItem, type WorktreeMenuItemId, placeMenu, worktreeMenuKeyAction } from "../worktree-menu-format";
 
@@ -120,58 +120,80 @@ interface WorktreeMenuProps<Id extends string> {
 	start?: "first" | "last";
 }
 
-/**
- * A worktree row's menu, open. The arrows, Home, and End move through it and
- * wrap; Escape closes it and gives the keyboard back to the row; Tab, a click
- * elsewhere, scrolling, resizing, or leaving the window put it away. A
- * disabled entry does nothing and leaves the menu open. An entry with a menu
- * of its own opens it beside it with a click, Enter, Space, Right, or the
- * pointer resting on it; in there, Left and Escape go back to the entry.
- */
-export function WorktreeMenu<Id extends string = WorktreeMenuItemId>({ label, items, at, onClose, onChoose, start = "first" }: WorktreeMenuProps<Id>) {
-	const idBase = useId();
-	const innerBase = useId();
-	const menu = useRef<HTMLDivElement>(null);
-	const inner = useRef<HTMLDivElement>(null);
-	const close = useRef(onClose);
-	close.current = onClose;
-	// The entry whose menu is open beside it, and whether the keyboard went in with it.
-	const [open, setOpen] = useState<{ index: number; keyboard: boolean } | null>(null);
+/** The entry whose menu is open beside it, and whether the keyboard went in with it. */
+type OpenEntry = { index: number; keyboard: boolean } | null;
 
-	// Kept inside the window, before it shows.
+/** Whether the entry with this id, in the menu or in a menu beside one of its entries, does something when chosen: it is enabled and opens no menu. */
+export function isChoosable<Id extends string>(items: readonly MenuEntry<Id>[], id: Id): boolean {
+	const all = items.flatMap(item => [item, ...(item.submenu?.items ?? [])]);
+	const item = all.find(candidate => candidate.id === id);
+	return item?.disabled === false && item.submenu === undefined;
+}
+
+/** Whether the entry at this position opens a menu beside it: it has one, and it is enabled. */
+export function opensSubmenu<Id extends string>(items: readonly MenuEntry<Id>[], index: number): boolean {
+	return items[index]?.submenu !== undefined && !items[index]?.disabled;
+}
+
+const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+/** Kept inside the window, before it shows. */
+function useMenuPlacement(menu: RefObject<HTMLDivElement | null>, at: { left: number; top: number }) {
 	useLayoutEffect(() => {
 		const element = menu.current;
 		if (!element) return;
 		const box = element.getBoundingClientRect();
-		const placed = placeMenu(at, { width: box.width, height: box.height }, { width: window.innerWidth, height: window.innerHeight });
-		element.style.left = `${placed.left}px`;
-		element.style.top = `${placed.top}px`;
+		moveTo(element, placeMenu(at, { width: box.width, height: box.height }, windowSize()));
 	}, [at]);
+}
 
-	// The inner menu goes beside its entry, and takes the keyboard when it was opened from the keyboard.
+/** Put a menu where it was placed. */
+function moveTo(element: HTMLElement, placed: { left: number; top: number }) {
+	element.style.left = `${placed.left}px`;
+	element.style.top = `${placed.top}px`;
+}
+
+/** Put an inner menu beside the entry that opens it in its owner menu, or beside the owner's top when the entry is not drawn. */
+function placeBeside(element: HTMLElement, owner: HTMLElement, entry: HTMLElement | null) {
+	const box = element.getBoundingClientRect();
+	const ownerBox = owner.getBoundingClientRect();
+	moveTo(element, placeSubmenu({ left: ownerBox.left, right: ownerBox.right }, entry?.getBoundingClientRect().top ?? ownerBox.top, { width: box.width, height: box.height }, windowSize()));
+}
+
+/** Which entry of an entry's inner menu takes the keyboard: the checked one, or the first. */
+export function checkedSubmenuIndex<Id extends string>(items: readonly MenuEntry<Id>[], index: number): number {
+	const entries = items[index]?.submenu?.items ?? [];
+	return Math.max(0, entries.findIndex(entry => entry.checked));
+}
+
+/** Give the keyboard to the inner menu when it was opened from the keyboard. */
+function focusSubmenu<Id extends string>(open: NonNullable<OpenEntry>, innerBase: string, items: readonly MenuEntry<Id>[]) {
+	if (!open.keyboard) return;
+	document.getElementById(worktreeMenuItemId(innerBase, checkedSubmenuIndex(items, open.index)))?.focus();
+}
+
+interface SubmenuPlacement<Id extends string> {
+	inner: RefObject<HTMLDivElement | null>;
+	menu: RefObject<HTMLDivElement | null>;
+	open: OpenEntry;
+	idBase: string;
+	innerBase: string;
+	items: readonly MenuEntry<Id>[];
+}
+
+/** The inner menu goes beside its entry, and takes the keyboard when it was opened from the keyboard. */
+function useSubmenuPlacement<Id extends string>({ inner, menu, open, idBase, innerBase, items }: SubmenuPlacement<Id>) {
 	useLayoutEffect(() => {
 		const element = inner.current;
 		const owner = menu.current;
 		if (!element || !owner || open === null) return;
-		const entry = document.getElementById(worktreeMenuItemId(idBase, open.index));
-		const box = element.getBoundingClientRect();
-		const ownerBox = owner.getBoundingClientRect();
-		const placed = placeSubmenu({ left: ownerBox.left, right: ownerBox.right }, entry?.getBoundingClientRect().top ?? ownerBox.top, { width: box.width, height: box.height }, { width: window.innerWidth, height: window.innerHeight });
-		element.style.left = `${placed.left}px`;
-		element.style.top = `${placed.top}px`;
-		if (open.keyboard) {
-			const entries = items[open.index]?.submenu?.items ?? [];
-			const checked = Math.max(0, entries.findIndex(entry => entry.checked));
-			document.getElementById(worktreeMenuItemId(innerBase, checked))?.focus();
-		}
+		placeBeside(element, owner, document.getElementById(worktreeMenuItemId(idBase, open.index)));
+		focusSubmenu(open, innerBase, items);
 	}, [open, idBase, innerBase, items]);
+}
 
-	const first = start === "last" ? Math.max(0, items.length - 1) : 0;
-	useEffect(() => {
-		document.getElementById(worktreeMenuItemId(idBase, first))?.focus();
-		// Only on opening: the entries may change while it is open, and the keyboard stays where it is.
-	}, [idBase]);
-
+/** A click elsewhere, scrolling, resizing, or leaving the window put the menu away. */
+function useMenuDismissal(menu: RefObject<HTMLDivElement | null>, close: RefObject<(backToRow: boolean) => void>) {
 	useEffect(() => {
 		const inside = (target: EventTarget | null) => target instanceof Node && menu.current?.contains(target) === true;
 		// A click elsewhere puts the keyboard where it clicked, so the menu only goes.
@@ -197,20 +219,41 @@ export function WorktreeMenu<Id extends string = WorktreeMenuItemId>({ label, it
 			window.removeEventListener("blur", leave);
 		};
 	}, []);
+}
 
-	const choose = (id: Id) => {
-		const all = items.flatMap(item => [item, ...(item.submenu?.items ?? [])]);
-		const item = all.find(candidate => candidate.id === id);
-		if (item?.disabled !== false || item.submenu !== undefined) return;
-		close.current(true);
-		onChoose(id);
-	};
+interface MenuEffects<Id extends string> extends SubmenuPlacement<Id> {
+	at: { left: number; top: number };
+	start: "first" | "last";
+	close: RefObject<(backToRow: boolean) => void>;
+}
 
-	const openAt = (index: number, keyboard: boolean) => {
-		if (items[index]?.submenu === undefined || items[index]?.disabled) return;
-		setOpen({ index, keyboard });
-	};
+/** Everything the open menu does to the page, in the order it always did it. */
+function useMenuEffects<Id extends string>(effects: MenuEffects<Id>) {
+	const { menu, idBase, items, at, start, close } = effects;
+	useMenuPlacement(menu, at);
+	useSubmenuPlacement(effects);
 
+	const first = start === "last" ? Math.max(0, items.length - 1) : 0;
+	useEffect(() => {
+		document.getElementById(worktreeMenuItemId(idBase, first))?.focus();
+		// Only on opening: the entries may change while it is open, and the keyboard stays where it is.
+	}, [idBase]);
+
+	useMenuDismissal(menu, close);
+}
+
+interface MenuKeys<Id extends string> {
+	items: readonly MenuEntry<Id>[];
+	open: OpenEntry;
+	idBase: string;
+	innerBase: string;
+	setOpen: (open: OpenEntry) => void;
+	openAt: (index: number, keyboard: boolean) => void;
+	close: RefObject<(backToRow: boolean) => void>;
+}
+
+/** The keys of the menu, and of the menu open beside one of its entries. */
+function menuKeys<Id extends string>({ items, open, idBase, innerBase, setOpen, openAt, close }: MenuKeys<Id>) {
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		// Keys here are the menu's: none of them may reach the row or the sidebar.
 		event.stopPropagation();
@@ -253,6 +296,41 @@ export function WorktreeMenu<Id extends string = WorktreeMenuItemId>({ label, it
 			close.current(true);
 		}
 	};
+	return { onKeyDown, onInnerKeyDown };
+}
+
+/**
+ * A worktree row's menu, open. The arrows, Home, and End move through it and
+ * wrap; Escape closes it and gives the keyboard back to the row; Tab, a click
+ * elsewhere, scrolling, resizing, or leaving the window put it away. A
+ * disabled entry does nothing and leaves the menu open. An entry with a menu
+ * of its own opens it beside it with a click, Enter, Space, Right, or the
+ * pointer resting on it; in there, Left and Escape go back to the entry.
+ */
+export function WorktreeMenu<Id extends string = WorktreeMenuItemId>({ label, items, at, onClose, onChoose, start = "first" }: WorktreeMenuProps<Id>) {
+	const idBase = useId();
+	const innerBase = useId();
+	const menu = useRef<HTMLDivElement>(null);
+	const inner = useRef<HTMLDivElement>(null);
+	const close = useRef(onClose);
+	close.current = onClose;
+	// The entry whose menu is open beside it, and whether the keyboard went in with it.
+	const [open, setOpen] = useState<OpenEntry>(null);
+
+	useMenuEffects({ inner, menu, open, idBase, innerBase, items, at, start, close });
+
+	const choose = (id: Id) => {
+		if (!isChoosable(items, id)) return;
+		close.current(true);
+		onChoose(id);
+	};
+
+	const openAt = (index: number, keyboard: boolean) => {
+		if (!opensSubmenu(items, index)) return;
+		setOpen({ index, keyboard });
+	};
+
+	const { onKeyDown, onInnerKeyDown } = menuKeys({ items, open, idBase, innerBase, setOpen, openAt, close });
 
 	const submenu = open === null ? null : items[open.index]?.submenu;
 	return (

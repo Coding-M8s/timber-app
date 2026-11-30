@@ -1,4 +1,4 @@
-import { Fragment, type PointerEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type Dispatch, Fragment, type PointerEvent, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Comparison, DiffLine, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
@@ -9,7 +9,9 @@ import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea } from "../changes-format";
 import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
-import { type ChangesView, sidePanelShown, sidePanelView } from "../store/state";
+import { type AppState, type ChangesView, sidePanelShown, sidePanelView } from "../store/state";
+import type { AppStore } from "../store/store";
+import { baseCommit, closeTargets, fileNotesOf, firstTabStop, forThisFile, layoutHunks, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { type DiffMarks, DiffText, useDiffMarks } from "./DiffText";
@@ -455,26 +457,8 @@ function DiffBody({ file, result, commit, noting, layout, cramped, unchanged, ga
 	}
 	const shown = result.file ?? file;
 	const notice = describeDiffNotice(result.diff, shown, commit);
-	let tabStop: Noting["tabStop"] = null;
 	// The first line number button in the order the diff draws them: in Split, row by row, the left one first.
-	for (const [section, part] of sections.entries()) {
-		for (const [hunk, { lines }] of part.hunks.entries()) {
-			if (tabStop !== null) break;
-			if (layout === "unified") {
-				const line = lines.findIndex(notableLine);
-				if (line >= 0) tabStop = { section, hunk, line, side: null };
-				continue;
-			}
-			for (const row of splitRows(lines)) {
-				const side = (["old", "new"] as const).find(side => row[side] !== null && notableLine(lines[row[side]]!));
-				if (side !== undefined) {
-					tabStop = { section, hunk, line: row[side]!, side };
-					break;
-				}
-			}
-		}
-	}
-	const withStop = { ...noting, tabStop };
+	const withStop = { ...noting, tabStop: firstTabStop(sections, layout) };
 	return (
 		<>
 			{notice !== null && (
@@ -505,6 +489,361 @@ function OpenFileButton({ repository, worktree, file }: { repository: string; wo
 	);
 }
 
+/** What the drag of a `+` needs between renders: the diff's body, the drag as the pointer events see it, its label, and whether a click is to be ignored. */
+interface DragKit {
+	body: RefObject<HTMLDivElement | null>;
+	/** The drag as the pointer events see it, with what they need between renders. */
+	dragging: RefObject<LiveDrag | null>;
+	dragLabel: RefObject<HTMLDivElement | null>;
+	/** Set when letting go of a drag started a note, or Escape let go of it, so the click that may follow neither starts another nor makes it one line again. */
+	dragged: RefObject<boolean>;
+	setDrag: (drag: Drag | null) => void;
+}
+
+/** Put the drag's label beside the pointer. Moved here, not through React, so a long diff is not drawn again on every move. */
+function placeDragLabel({ dragging, dragLabel }: DragKit) {
+	const live = dragging.current;
+	if (live !== null && dragLabel.current !== null) dragLabel.current.style.transform = `translate(${live.x + 14}px, ${live.y + 16}px)`;
+}
+
+/** Ignore the click that may follow the pointer being let go: where it lands depends on the engine, and the next click after that counts again. */
+function skipClick({ dragged }: DragKit) {
+	dragged.current = true;
+	setTimeout(() => {
+		dragged.current = false;
+	});
+}
+
+/**
+ * Stop dragging without starting a note. With `held`, the pointer is still
+ * pressed, as after Escape: the click that comes once it is let go starts
+ * nothing either.
+ */
+function dropDrag(kit: DragKit, held = false) {
+	const live = kit.dragging.current;
+	if (live === null) return;
+	kit.dragging.current = null;
+	kit.setDrag(null);
+	if (live.button.hasPointerCapture(live.pointer)) live.button.releasePointerCapture(live.pointer);
+	if (held) window.addEventListener("pointerup", () => skipClick(kit), { capture: true, once: true });
+}
+
+/** Find the line of the hunk under the pointer and where the range ends, from the rows on screen near the anchor. */
+function measureDrag(kit: DragKit) {
+	const live = kit.dragging.current;
+	if (live === null) return;
+	const { section, hunk, anchor, side } = live.drag;
+	const hunkElement = kit.body.current?.querySelector(`[data-hunk="${section}-${hunk}"]`);
+	// In Split, the rows of the drag's side, with the empty cells left out: a pointer over one is in the gap under the row above.
+	const rows = [...(hunkElement?.querySelectorAll<HTMLElement>(side === null ? ":scope > .diff-line" : `.diff-line[data-side="${side}"]`) ?? [])];
+	const track = trackLines(live.lines, side);
+	// The hunk was drawn again with other lines, or in the other layout, since the drag started: it ends.
+	if (rows.length !== track.length || hunkElement?.classList.contains("diff-hunk-split") !== (side !== null)) return dropDrag(kit);
+	const start = track.indexOf(anchor);
+	const from = Math.max(0, start - NOTE_LINE_LIMIT);
+	const near = rows.slice(from, start + NOTE_LINE_LIMIT + 1).map(row => row.getBoundingClientRect());
+	const range = dragNoteEnd(live.lines, anchor, from + rowAtY(near, live.y), side);
+	if (range.end === live.drag.end && range.stop === live.drag.stop) return;
+	live.drag = { ...live.drag, ...range, moved: true, label: describeDraggedRange(live.lines, anchor, range, side) };
+	kit.setDrag(live.drag);
+}
+
+/** The diff's body, the note being written, the range the `+` of a line is dragged over, and what the pointer events keep between renders. */
+function useDragKit() {
+	const body = useRef<HTMLDivElement>(null);
+	const [draft, setDraft] = useState<NoteDraft | null>(null);
+	// The range the `+` of a line is dragged over. Drawn again only when its end changes, never on every move of the pointer.
+	const [drag, setDrag] = useState<Drag | null>(null);
+	const dragging = useRef<LiveDrag | null>(null);
+	const dragLabel = useRef<HTMLDivElement | null>(null);
+	const dragged = useRef(false);
+	const kit: DragKit = { body, dragging, dragLabel, dragged, setDrag };
+	return { body, draft, setDraft, drag, kit };
+}
+
+/** Escape lets go of a drag, and so does the diff read again, or another file, comparison, or layout: its lines may be gone. */
+function useDragEnds(kit: DragKit, dragActive: boolean, shownWith: readonly unknown[]) {
+	// Escape lets go of a drag before anything else sees it, so it does not cancel the note being written.
+	useEffect(() => {
+		if (!dragActive) return;
+		const onKey = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			event.stopPropagation();
+			dropDrag(kit, true);
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, [dragActive]);
+
+	// The diff read again, or another file or comparison, ends a drag: its lines may be gone.
+	useEffect(() => () => dropDrag(kit), shownWith);
+}
+
+/** The layout the tab shows: the one chosen, or Unified with why where Split cannot show, and the tab's width it follows. */
+function useShownLayout(result: FileDiffResult | null, layout: DiffLayout) {
+	const section = useRef<HTMLElement>(null);
+	const layoutNote = useId();
+	// The tab's width, so a tab too narrow for two columns shows Unified. Null until measured.
+	const [width, setWidth] = useState<number | null>(null);
+	useEffect(() => {
+		const element = section.current;
+		if (element === null || typeof ResizeObserver === "undefined") return;
+		setWidth(element.getBoundingClientRect().width);
+		const observer = new ResizeObserver(entries => setWidth(entries[entries.length - 1]!.contentRect.width));
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+	// "Show Split anyway" in a tab too narrow for it: kept while the tab shows, never saved.
+	const [forced, setForced] = useState(false);
+	const shown = shownLayout(layout, width, layoutHunks(result), forced);
+	return { section, layoutNote, shown, setForced };
+}
+
+/** A reference chosen in the Review section comes into view once its file's diff shows, and its lines stay marked for a moment. */
+function useNoteInView({ store, inView, inViewNote, selected, view, worktree, body }: {
+	store: AppStore;
+	inView: AppState["noteInView"];
+	inViewNote: ReviewNote | null;
+	selected: ChangesView["selected"];
+	view: ChangesView;
+	worktree: Worktree;
+	body: RefObject<HTMLDivElement | null>;
+}) {
+	// The note this effect brought into view last, so that reading the diff again does not scroll to it again.
+	const scrolled = useRef<object | null>(null);
+	useEffect(() => {
+		if (inView === null || inView.worktree !== worktree.id || view.diff === null || scrolled.current === inView) return;
+		if (inViewNote !== null && (selected === null || !sameFileChange(selected, inViewNote.file))) return;
+		scrolled.current = inView;
+		const first = body.current?.querySelector<HTMLElement>(".diff-line.shown") ?? null;
+		const note = body.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(inView.id)}"]`) ?? null;
+		// An outdated note whose lines all left the diff has nowhere to show: the Review section said so.
+		(first ?? note)?.scrollIntoView({ block: "center" });
+		(note ?? first?.querySelector<HTMLElement>(".diff-note-target") ?? null)?.focus({ preventScroll: true });
+		setTimeout(() => {
+			if (store.getState().noteInView === inView) store.reviewNoteShown();
+		}, SHOWN_LINES_MS);
+	}, [inView, inViewNote, selected, view.diff, worktree.id, store]);
+}
+
+/** The gaps of unchanged lines shown in this file and comparison, by their first new line, and whether a gap shows. Another file starts with none. */
+function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly ReviewNote[]) {
+	const here = `${view.compared ?? ""}\0${fileKey(file)}`;
+	const [opened, setOpened] = useState<{ key: string; from: readonly number[] }>({ key: here, from: [] });
+	const openedHere = opened.key === here ? opened.from : NOTHING_OPENED;
+	// A gap that holds a noted line shows by itself, so the note shows under its line and its reference can mark it.
+	const notedNumbers = notedNewLines(fileNotes);
+	const openKey = `${openedHere.join(",")}|${notedNumbers.join(",")}`;
+	const gapShown = useMemo(() => {
+		const open = new Set(openedHere);
+		return (gap: UnchangedGap) => open.has(gap.from) || gapHoldsLine(gap, notedNumbers);
+		// The key holds both lists, so the check changes only when they do.
+	}, [openKey]);
+	const openGap = (from: number) => setOpened({ key: here, from: [...openedHere, from] });
+	return { gapShown, openGap };
+}
+
+/** The notes on this file in this comparison, the one whose reference was chosen, brought into view, and the gaps of unchanged lines shown. */
+function useNotesHere({ store, state, worktree, view, file, body }: {
+	store: AppStore;
+	state: AppState;
+	worktree: Worktree;
+	view: ChangesView;
+	file: FileChange;
+	body: RefObject<HTMLDivElement | null>;
+}) {
+	const inViewNote = noteInView(state.noteInView, state.reviews, worktree.id);
+	useNoteInView({ store, inView: state.noteInView, inViewNote, selected: view.selected, view, worktree, body });
+	const comparison = view.compared ?? "uncommitted";
+	const fileNotes = fileNotesOf(state.reviews[worktree.id], comparison, file);
+	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes);
+	return { inViewNote, comparison, fileNotes, gapShown, openGap };
+}
+
+/** What a diff's note being written does: start at a line or stretch to it, take typing, and close. */
+function draftMethods(draft: NoteDraft | null, key: string, comparison: Comparison, setDraft: Dispatch<SetStateAction<NoteDraft | null>>, body: RefObject<HTMLDivElement | null>, layout: DiffLayout): Pick<Noting, "choose" | "type" | "close"> {
+	return {
+		choose(section, hunk, hunkIndex, line, extend, side) {
+			setDraft(chooseNoteLine(draft, { key, comparison, section, hunk: hunkIndex, line, side }, hunk, extend));
+		},
+		type: text => setDraft(current => current && { ...current, text }),
+		close() {
+			const ended = draft;
+			setDraft(null);
+			if (ended === null) return;
+			// After the form is gone, the keyboard goes back to the line the note ended on: in Split, on its side, or either for a note started in Unified.
+			const targets = closeTargets(layout, ended.side);
+			setTimeout(() => {
+				const target = targets.map(side => body.current?.querySelector<HTMLElement>(`[data-line="${lineTarget(ended.section, ended.hunk, ended.end, side)}"]`)).find(found => found != null);
+				target?.focus();
+			});
+		},
+	};
+}
+
+/** What dragging the `+` of a line does: start, follow the pointer, start the note when let go, or stop. */
+function dragMethods(kit: DragKit, key: string, comparison: Comparison, setDraft: Dispatch<SetStateAction<NoteDraft | null>>): Pick<Noting, "startDrag" | "moveDrag" | "endDrag" | "cancelDrag" | "afterDrag"> {
+	const { dragging, dragged, setDrag } = kit;
+	return {
+		startDrag(event, section, lines, hunkIndex, line, side) {
+			// No text selection and no focus on the button: letting go gives the keyboard to the note's field.
+			event.preventDefault();
+			event.currentTarget.setPointerCapture(event.pointerId);
+			dragged.current = false;
+			const start: Drag = { key, comparison, section, hunk: hunkIndex, anchor: line, end: line, side, stop: null, moved: false, label: describeDraggedRange(lines, line, { end: line, stop: null }, side) };
+			dragging.current = { drag: start, lines, button: event.currentTarget, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+			setDrag(start);
+		},
+		moveDrag(event) {
+			const live = dragging.current;
+			// Only the pointer that pressed the `+` drags.
+			if (live === null || event.pointerId !== live.pointer) return;
+			live.x = event.clientX;
+			live.y = event.clientY;
+			placeDragLabel(kit);
+			measureDrag(kit);
+		},
+		endDrag(event) {
+			const live = dragging.current;
+			if (live === null || event.pointerId !== live.pointer) return;
+			dragging.current = null;
+			setDrag(null);
+			const { key, section, hunk, anchor, end, side } = live.drag;
+			// The note starts here, also on one line, so it does not wait on a click the engine may send elsewhere.
+			skipClick(kit);
+			const at = (at: number) => ({ key, comparison, section, hunk, line: at, side });
+			setDraft(current => {
+				const here = forThisFile(current, key, comparison);
+				// As a click on the first line and a Shift+click on the last: the text typed so far is kept.
+				return chooseNoteLine(chooseNoteLine(here, at(anchor), live.lines, false), at(end), live.lines, true);
+			});
+		},
+		cancelDrag: () => dropDrag(kit),
+		afterDrag() {
+			if (!dragged.current) return false;
+			dragged.current = false;
+			return true;
+		},
+	};
+}
+
+/** The line that names the diff's file, with its counts, the tab's controls, View file, Open in editor, and Close. */
+function diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose }: {
+	store: AppStore;
+	repository: string;
+	worktree: Worktree;
+	file: FileChange;
+	steps: ReactNode;
+	review: ReactNode;
+	viewed: ReactNode;
+	onClose: () => void;
+}) {
+	const counts = speakLineCounts(file);
+	// A deleted file is not on disk, so there is nothing to open.
+	const onDisk = file.kind !== "deleted";
+	return (
+		<div className="diff-title">
+			{steps}
+			<KindLetter file={file} />
+			<span className="diff-path" title={file.path}>
+				{file.previousPath !== null && <span className="diff-previous">{file.previousPath} → </span>}
+				{file.path}
+			</span>
+			<span className="diff-area">{describeFileArea(file)}</span>
+			<LineCounts file={file} />
+			{counts !== "" && <span className="visually-hidden">{counts}</span>}
+			{review}
+			{viewed}
+			{/* One group at the end of the line, which wraps as a whole where the diff is narrow. */}
+			<span className="diff-actions">
+				{onDisk && (
+					<button type="button" className="button quiet diff-editor" title={`Show ${file.path} as it is now, read-only`} onClick={() => store.openFile(worktree.id, file.path)}>
+						View file
+					</button>
+				)}
+				{onDisk && <OpenFileButton repository={repository} worktree={worktree} file={file} />}
+				<button type="button" className="button quiet diff-close" title={`Close the diff of ${file.path}`} onClick={onClose}>Close</button>
+			</span>
+		</div>
+	);
+}
+
+/** Why the tab shows Unified, with ways to make room for Split, or to show it anyway, where the tab is too narrow. */
+function layoutNoteLine({ store, state, reason, layoutNote, setForced }: { store: AppStore; state: AppState; reason: string; layoutNote: string; setForced: (forced: boolean) => void }) {
+	return (
+		<div className="diff-layout-note">
+			<p id={layoutNote} role="status">{reason}</p>
+			{reason === SPLIT_TOO_NARROW && (
+				<span className="diff-layout-actions">
+					{sidePanelShown(state) && (
+						<button type="button" className="button quiet" title="Hide the side panel, so the diff has room for two columns" onClick={() => void toggleSidePanel(store, sidePanelView(state))}>
+							{HIDE_SIDE_PANEL}
+						</button>
+					)}
+					<button type="button" className="button quiet" title="Show old and new side by side in this tab, scrolling sideways where it is too narrow" onClick={() => setForced(true)}>
+						{SHOW_SPLIT_ANYWAY}
+					</button>
+				</span>
+			)}
+		</div>
+	);
+}
+
+/** The range's label beside the pointer while a `+` is dragged, once the range reached another line. */
+function dragLabelLayer(kit: DragKit, drag: Drag | null) {
+	if (drag?.moved !== true) return null;
+	return createPortal(
+		// Only for the eye: the note's field says the range once the pointer is let go.
+		<div
+			className="diff-drag-label"
+			aria-hidden="true"
+			ref={element => {
+				kit.dragLabel.current = element;
+				placeDragLabel(kit);
+			}}
+		>
+			{drag.label}
+		</div>,
+		document.body,
+	);
+}
+
+/** What the diff of this file needs to take notes: its notes, the note being written and the drag here, and what they do. */
+function notingFor({ worktree, comparison, file, fileNotes, inViewNote, draft, setDraft, drag, kit, layout, openGap }: {
+	worktree: Worktree;
+	comparison: Comparison;
+	file: FileChange;
+	fileNotes: readonly ReviewNote[];
+	inViewNote: ReviewNote | null;
+	draft: NoteDraft | null;
+	setDraft: Dispatch<SetStateAction<NoteDraft | null>>;
+	drag: Drag | null;
+	kit: DragKit;
+	layout: DiffLayout;
+	openGap: (from: number) => void;
+}): Noting {
+	const key = fileKey(file);
+	const ownDraft = forThisFile(draft, key, comparison);
+	return {
+		worktree: worktree.id,
+		comparison,
+		file,
+		notes: fileNotes,
+		shown: noteShownHere(inViewNote, comparison, file),
+		draft: ownDraft,
+		tabStop: null,
+		...draftMethods(ownDraft, key, comparison, setDraft, kit.body, layout),
+		drag: forThisFile(drag, key, comparison),
+		...dragMethods(kit, key, comparison, setDraft),
+		expand(from, section, hunk) {
+			openGap(from);
+			// The row goes; the keyboard goes to the first line it showed, on the left in Split.
+			setTimeout(() => kit.body.current?.querySelector<HTMLElement>(`[data-line="${lineTarget(section, hunk, 0, layout === "split" ? "old" : null)}"]`)?.focus());
+		},
+	};
+}
+
 /**
  * The diff of a changed file of `view`, under a line that names it, with
  * its line counts, View file and Open in editor. `steps` goes first in that
@@ -527,261 +866,27 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 }) {
 	const store = useStore();
 	const state = useAppState();
-	const body = useRef<HTMLDivElement>(null);
-	const [draft, setDraft] = useState<NoteDraft | null>(null);
-	const selected = view.selected;
-	const inView = state.noteInView;
-	const inViewNote = inView !== null && inView.worktree === worktree.id
-		? state.reviews[worktree.id]?.find(note => note.id === inView.id) ?? null
-		: null;
-	// The note this effect brought into view last, so that reading the diff again does not scroll to it again.
-	const scrolled = useRef<object | null>(null);
-	// The range the `+` of a line is dragged over. Drawn again only when its end changes, never on every move of the pointer.
-	const [drag, setDrag] = useState<Drag | null>(null);
-	// The drag as the pointer events see it, with what they need between renders.
-	const dragging = useRef<LiveDrag | null>(null);
-	const dragLabel = useRef<HTMLDivElement | null>(null);
-	// Set when letting go of a drag started a note, or Escape let go of it, so the click that may follow neither starts another nor makes it one line again.
-	const dragged = useRef(false);
-	const dragActive = drag !== null;
-	// The gaps of unchanged lines shown in this file and comparison, by their first new line. Another file starts with none.
-	const here = `${view.compared ?? ""}\0${fileKey(file)}`;
-	const [opened, setOpened] = useState<{ key: string; from: readonly number[] }>({ key: here, from: [] });
-	const openedHere = opened.key === here ? opened.from : NOTHING_OPENED;
-	const section = useRef<HTMLElement>(null);
-	const layoutNote = useId();
-	// The tab's width, so a tab too narrow for two columns shows Unified. Null until measured.
-	const [width, setWidth] = useState<number | null>(null);
-	useEffect(() => {
-		const element = section.current;
-		if (element === null || typeof ResizeObserver === "undefined") return;
-		setWidth(element.getBoundingClientRect().width);
-		const observer = new ResizeObserver(entries => setWidth(entries[entries.length - 1]!.contentRect.width));
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, []);
-	const result = view.diff;
-	// "Show Split anyway" in a tab too narrow for it: kept while the tab shows, never saved.
-	const [forced, setForced] = useState(false);
-	const shown = shownLayout(layout, width, result?.outcome === "read" && result.diff.kind === "text" ? result.diff.sections.flatMap(part => part.hunks) : [], forced);
-	const narrow = shown.reason === SPLIT_TOO_NARROW;
-	const panelShown = sidePanelShown(state);
-
-	/** Put the drag's label beside the pointer. Moved here, not through React, so a long diff is not drawn again on every move. */
-	function placeDragLabel() {
-		const live = dragging.current;
-		if (live !== null && dragLabel.current !== null) dragLabel.current.style.transform = `translate(${live.x + 14}px, ${live.y + 16}px)`;
-	}
-
-	/** Ignore the click that may follow the pointer being let go: where it lands depends on the engine, and the next click after that counts again. */
-	function skipClick() {
-		dragged.current = true;
-		setTimeout(() => {
-			dragged.current = false;
-		});
-	}
-
-	/**
-	 * Stop dragging without starting a note. With `held`, the pointer is still
-	 * pressed, as after Escape: the click that comes once it is let go starts
-	 * nothing either.
-	 */
-	function dropDrag(held = false) {
-		const live = dragging.current;
-		if (live === null) return;
-		dragging.current = null;
-		setDrag(null);
-		if (live.button.hasPointerCapture(live.pointer)) live.button.releasePointerCapture(live.pointer);
-		if (held) window.addEventListener("pointerup", skipClick, { capture: true, once: true });
-	}
-
-	/** Find the line of the hunk under the pointer and where the range ends, from the rows on screen near the anchor. */
-	function measureDrag() {
-		const live = dragging.current;
-		if (live === null) return;
-		const { section, hunk, anchor, side } = live.drag;
-		const hunkElement = body.current?.querySelector(`[data-hunk="${section}-${hunk}"]`);
-		// In Split, the rows of the drag's side, with the empty cells left out: a pointer over one is in the gap under the row above.
-		const rows = [...(hunkElement?.querySelectorAll<HTMLElement>(side === null ? ":scope > .diff-line" : `.diff-line[data-side="${side}"]`) ?? [])];
-		const track = trackLines(live.lines, side);
-		// The hunk was drawn again with other lines, or in the other layout, since the drag started: it ends.
-		if (rows.length !== track.length || hunkElement?.classList.contains("diff-hunk-split") !== (side !== null)) return dropDrag();
-		const start = track.indexOf(anchor);
-		const from = Math.max(0, start - NOTE_LINE_LIMIT);
-		const near = rows.slice(from, start + NOTE_LINE_LIMIT + 1).map(row => row.getBoundingClientRect());
-		const range = dragNoteEnd(live.lines, anchor, from + rowAtY(near, live.y), side);
-		if (range.end === live.drag.end && range.stop === live.drag.stop) return;
-		live.drag = { ...live.drag, ...range, moved: true, label: describeDraggedRange(live.lines, anchor, range, side) };
-		setDrag(live.drag);
-	}
-
-	// Escape lets go of a drag before anything else sees it, so it does not cancel the note being written.
-	useEffect(() => {
-		if (!dragActive) return;
-		const onKey = (event: globalThis.KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			event.preventDefault();
-			event.stopPropagation();
-			dropDrag(true);
-		};
-		window.addEventListener("keydown", onKey, true);
-		return () => window.removeEventListener("keydown", onKey, true);
-	}, [dragActive]);
-
-	// The diff read again, or another file or comparison, ends a drag: its lines may be gone.
-	useEffect(() => () => dropDrag(), [view.diff, selected, view.compared, shown.layout]);
-
-	// A reference chosen in the Review section comes into view once its file's diff shows, and its lines stay marked for a moment.
-	useEffect(() => {
-		if (inView === null || inView.worktree !== worktree.id || view.diff === null || scrolled.current === inView) return;
-		if (inViewNote !== null && (selected === null || !sameFileChange(selected, inViewNote.file))) return;
-		scrolled.current = inView;
-		const first = body.current?.querySelector<HTMLElement>(".diff-line.shown") ?? null;
-		const note = body.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(inView.id)}"]`) ?? null;
-		// An outdated note whose lines all left the diff has nowhere to show: the Review section said so.
-		(first ?? note)?.scrollIntoView({ block: "center" });
-		(note ?? first?.querySelector<HTMLElement>(".diff-note-target") ?? null)?.focus({ preventScroll: true });
-		setTimeout(() => {
-			if (store.getState().noteInView === inView) store.reviewNoteShown();
-		}, SHOWN_LINES_MS);
-	}, [inView, inViewNote, selected, view.diff, worktree.id, store]);
-
-	// A deleted file is not on disk, so there is nothing to open.
-	const onDisk = file.kind !== "deleted";
-	const comparison = view.compared ?? "uncommitted";
-	// A gap that holds a noted line shows by itself, so the note shows under its line and its reference can mark it.
-	const fileNotes = (state.reviews[worktree.id] ?? []).filter(note => note.comparison === comparison && sameFileChange(note.file, file));
-	const notedNumbers = fileNotes.flatMap(note => note.lines.map(line => line.newLine).filter((number): number is number => number !== null));
-	const openKey = `${openedHere.join(",")}|${notedNumbers.join(",")}`;
-	const gapShown = useMemo(() => {
-		const open = new Set(openedHere);
-		return (gap: UnchangedGap) => open.has(gap.from) || gapHoldsLine(gap, notedNumbers);
-		// The key holds both lists, so the check changes only when they do.
-	}, [openKey]);
-	const noting: Noting = {
-		worktree: worktree.id,
-		comparison,
-		file,
-		notes: fileNotes,
-		shown: inViewNote !== null && inViewNote.comparison === comparison && sameFileChange(inViewNote.file, file) ? inViewNote : null,
-		draft: draft !== null && draft.key === fileKey(file) && draft.comparison === comparison ? draft : null,
-		tabStop: null,
-		choose(section, hunk, hunkIndex, line, extend, side) {
-			setDraft(chooseNoteLine(noting.draft, { key: fileKey(file), comparison, section, hunk: hunkIndex, line, side }, hunk, extend));
-		},
-		type: text => setDraft(current => current && { ...current, text }),
-		close() {
-			const ended = noting.draft;
-			setDraft(null);
-			if (ended === null) return;
-			// After the form is gone, the keyboard goes back to the line the note ended on: in Split, on its side, or either for a note started in Unified.
-			const targets = shown.layout === "unified" ? [null] : ended.side === null ? ["new", "old"] as const : [ended.side];
-			setTimeout(() => {
-				const target = targets.map(side => body.current?.querySelector<HTMLElement>(`[data-line="${lineTarget(ended.section, ended.hunk, ended.end, side)}"]`)).find(found => found != null);
-				target?.focus();
-			});
-		},
-		drag: drag !== null && drag.key === fileKey(file) && drag.comparison === comparison ? drag : null,
-		startDrag(event, section, lines, hunkIndex, line, side) {
-			// No text selection and no focus on the button: letting go gives the keyboard to the note's field.
-			event.preventDefault();
-			event.currentTarget.setPointerCapture(event.pointerId);
-			dragged.current = false;
-			const start: Drag = { key: fileKey(file), comparison, section, hunk: hunkIndex, anchor: line, end: line, side, stop: null, moved: false, label: describeDraggedRange(lines, line, { end: line, stop: null }, side) };
-			dragging.current = { drag: start, lines, button: event.currentTarget, pointer: event.pointerId, x: event.clientX, y: event.clientY };
-			setDrag(start);
-		},
-		moveDrag(event) {
-			const live = dragging.current;
-			// Only the pointer that pressed the `+` drags.
-			if (live === null || event.pointerId !== live.pointer) return;
-			live.x = event.clientX;
-			live.y = event.clientY;
-			placeDragLabel();
-			measureDrag();
-		},
-		endDrag(event) {
-			const live = dragging.current;
-			if (live === null || event.pointerId !== live.pointer) return;
-			dragging.current = null;
-			setDrag(null);
-			const { key, section, hunk, anchor, end, side } = live.drag;
-			// The note starts here, also on one line, so it does not wait on a click the engine may send elsewhere.
-			skipClick();
-			const at = (at: number) => ({ key, comparison, section, hunk, line: at, side });
-			setDraft(current => {
-				const here = current !== null && current.key === key && current.comparison === comparison ? current : null;
-				// As a click on the first line and a Shift+click on the last: the text typed so far is kept.
-				return chooseNoteLine(chooseNoteLine(here, at(anchor), live.lines, false), at(end), live.lines, true);
-			});
-		},
-		cancelDrag: () => dropDrag(),
-		afterDrag() {
-			if (!dragged.current) return false;
-			dragged.current = false;
-			return true;
-		},
-		expand(from, section, hunk) {
-			setOpened({ key: here, from: [...openedHere, from] });
-			// The row goes; the keyboard goes to the first line it showed, on the left in Split.
-			setTimeout(() => body.current?.querySelector<HTMLElement>(`[data-line="${lineTarget(section, hunk, 0, shown.layout === "split" ? "old" : null)}"]`)?.focus());
-		},
-	};
-	const counts = speakLineCounts(file);
+	const { body, draft, setDraft, drag, kit } = useDragKit();
+	const { section, layoutNote, shown, setForced } = useShownLayout(view.diff, layout);
+	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
+	const { inViewNote, comparison, fileNotes, gapShown, openGap } = useNotesHere({ store, state, worktree, view, file, body });
+	const noting = notingFor({ worktree, comparison, file, fileNotes, inViewNote, draft, setDraft, drag, kit, layout: shown.layout, openGap });
 	return (
 		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`}>
-			<div className="diff-title">
-				{steps}
-				<KindLetter file={file} />
-				<span className="diff-path" title={file.path}>
-					{file.previousPath !== null && <span className="diff-previous">{file.previousPath} → </span>}
-					{file.path}
-				</span>
-				<span className="diff-area">{describeFileArea(file)}</span>
-				<LineCounts file={file} />
-				{counts !== "" && <span className="visually-hidden">{counts}</span>}
-				{review}
-				{viewed}
-				{/* One group at the end of the line, which wraps as a whole where the diff is narrow. */}
-				<span className="diff-actions">
-					{onDisk && (
-						<button type="button" className="button quiet diff-editor" title={`Show ${file.path} as it is now, read-only`} onClick={() => store.openFile(worktree.id, file.path)}>
-							View file
-						</button>
-					)}
-					{onDisk && <OpenFileButton repository={repository} worktree={worktree} file={file} />}
-					<button type="button" className="button quiet diff-close" title={`Close the diff of ${file.path}`} onClick={onClose}>Close</button>
-				</span>
-			</div>
-			{shown.reason !== null && (
-				<div className="diff-layout-note">
-					<p id={layoutNote} role="status">{shown.reason}</p>
-					{narrow && (
-						<span className="diff-layout-actions">
-							{panelShown && (
-								<button type="button" className="button quiet" title="Hide the side panel, so the diff has room for two columns" onClick={() => void toggleSidePanel(store, sidePanelView(state))}>
-									{HIDE_SIDE_PANEL}
-								</button>
-							)}
-							<button type="button" className="button quiet" title="Show old and new side by side in this tab, scrolling sideways where it is too narrow" onClick={() => setForced(true)}>
-								{SHOW_SPLIT_ANYWAY}
-							</button>
-						</span>
-					)}
-				</div>
-			)}
+			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}
+			{shown.reason !== null && layoutNoteLine({ store, state, reason: shown.reason, layoutNote, setForced })}
 			<div
 				className={noting.drag === null ? "diff-body" : "diff-body dragging"}
 				ref={body}
 				tabIndex={0}
 				aria-label={`Changes of ${file.path}`}
 				// A wheel turned while dragging moves the lines under a pointer that stands still.
-				onScroll={measureDrag}
+				onScroll={() => measureDrag(kit)}
 			>
 				<DiffBody
 					file={file}
 					result={view.diff}
-					commit={view.compared === "base" && view.base?.usable ? view.base.commit : null}
+					commit={baseCommit(view)}
 					noting={noting}
 					layout={shown.layout}
 					cramped={shown.cramped}
@@ -789,20 +894,7 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 					gapShown={gapShown}
 				/>
 			</div>
-			{noting.drag?.moved === true && createPortal(
-				// Only for the eye: the note's field says the range once the pointer is let go.
-				<div
-					className="diff-drag-label"
-					aria-hidden="true"
-					ref={element => {
-						dragLabel.current = element;
-						placeDragLabel();
-					}}
-				>
-					{noting.drag.label}
-				</div>,
-				document.body,
-			)}
+			{dragLabelLayer(kit, noting.drag)}
 		</section>
 	);
 }

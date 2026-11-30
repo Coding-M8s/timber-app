@@ -1,4 +1,4 @@
-import { type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
@@ -262,8 +262,252 @@ function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: Syn
 	);
 }
 
+/** The props a row reads, with the defaults of those left out. */
+export type ResolvedRowProps = WorktreeRowProps & Required<Pick<WorktreeRowProps, "pullRequest" | "removal" | "sessions" | "seen" | "tag" | "portClash" | "bot" | "movable" | "syncOptions">>;
+
+export function withRowDefaults(props: WorktreeRowProps): ResolvedRowProps {
+	return {
+		...props,
+		pullRequest: props.pullRequest ?? null,
+		removal: props.removal ?? null,
+		sessions: props.sessions ?? [],
+		seen: props.seen ?? {},
+		tag: props.tag ?? DEFAULT_TAGS[0]!,
+		portClash: props.portClash ?? null,
+		bot: props.bot ?? null,
+		movable: props.movable ?? false,
+		syncOptions: props.syncOptions ?? ASKING_SYNC,
+	};
+}
+
+/** Whether Timber is removing the worktree, or waits to. No sync action starts on one. */
+export function rowRemoving(removal: RemovalStatus | null): boolean {
+	return removal?.kind === "running" || removal?.kind === "waiting";
+}
+
+/** The classes of the row's item, which holds the row, its second line, and the controls beside it. */
+export function rowItemClass(selected: boolean, withSync: boolean, removal: RemovalStatus | null, progress: RowProgress | null, withActions: boolean): string {
+	return ["row-item", selected ? "selected" : "", withSync ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", progress?.kind === "merged" ? "merged" : "", withActions ? "with-actions" : ""].filter(Boolean).join(" ");
+}
+
+/** The keys the row's button answers to, or undefined for none. */
+export function rowKeyShortcuts(movable: boolean, withMenu: boolean): string | undefined {
+	return [movable ? MOVE_WORKTREE_SHORTCUTS : "", withMenu ? WORKTREE_MENU_SHORTCUTS : ""].filter(Boolean).join(" ") || undefined;
+}
+
+/** Whether the second line has flags: markers, a port clash, or a bot. */
+export function rowShowsFlags(flags: number, portClash: string | null, bot: string | null): boolean {
+	return flags > 0 || portClash !== null || bot !== null;
+}
+
+/** What a row says and shows, worked out from its props. */
+export function describeWorktreeRow(p: ResolvedRowProps) {
+	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, movable, onSyncAction, syncOptions } = p;
+	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
+	const linked = describeIssue(worktree.issue, p.issue);
+	const running = describeRowSessions(sessions, seen);
+	const removing = rowRemoving(removal);
+	const syncControls = onSyncAction && !removing ? describeSyncControls(worktree, syncOptions) : [];
+	const progress = describeRowProgress(markers, pullRequest);
+	const pull = pullRequest?.outcome === "found" ? pullRequest.pullRequest : null;
+	return {
+		running,
+		removing,
+		syncControls,
+		progress,
+		// The tag is said in words too, so it is never told by color alone.
+		// After the row's state, which matters more.
+		description: [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, `${describeTag(tag)}.`].filter(Boolean).join(" "),
+		// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
+		replaced: new Set(syncControls.map(control => syncMarker[control.action])),
+		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
+		titleText: `${describeRowTitle(worktree, linked && issueTitlePart(linked))}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
+		name: p.label ?? worktreeLabel(worktree),
+		kind: describeWorktreeKind(worktree),
+		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined),
+		itemClass: rowItemClass(p.selected, syncControls.length > 0, removal, progress, p.actions !== undefined),
+	};
+}
+
+/** What the row's pieces read and change. */
+interface RowParts {
+	p: ResolvedRowProps;
+	look: ReturnType<typeof describeWorktreeRow>;
+	descriptionId: string;
+	button: RefObject<HTMLButtonElement | null>;
+	menuAt: { left: number; top: number } | null;
+	setMenuAt: (at: { left: number; top: number } | null) => void;
+	openedByKey: RefObject<boolean>;
+	onSyncControl: RefObject<boolean>;
+	/** No tooltip while the row's menu is open: it would cover the menu. */
+	title: string | undefined;
+}
+
+function closeMenu({ button, setMenuAt, openedByKey }: RowParts, backToRow: boolean) {
+	openedByKey.current = false;
+	setMenuAt(null);
+	if (backToRow) button.current?.focus();
+}
+
+function onContextMenu({ p, menuAt, setMenuAt, openedByKey }: RowParts, event: MouseEvent<HTMLElement>) {
+	if (!p.onMenuChoice) return;
+	event.preventDefault();
+	if (openedByKey.current && menuAt !== null) return;
+	setMenuAt({ left: event.clientX, top: event.clientY });
+}
+
+function onRowKeyDown({ p, setMenuAt, openedByKey }: RowParts, event: KeyboardEvent<HTMLButtonElement>) {
+	if (!p.onMenuChoice || !opensWorktreeMenu(event)) return;
+	event.preventDefault();
+	const box = event.currentTarget.getBoundingClientRect();
+	openedByKey.current = true;
+	setMenuAt({ left: box.left, top: box.bottom });
+}
+
+/**
+ * Whether the keyboard was on a sync control. A control goes once its branch caught up, such as after
+ * a pull that ran without a dialog, and the keyboard then goes to the row instead of nowhere.
+ */
+function useSyncControlFocus(controls: number, button: RefObject<HTMLButtonElement | null>) {
+	const onSyncControl = useRef(false);
+	useEffect(() => {
+		if (controls > 0 || !onSyncControl.current) return;
+		onSyncControl.current = false;
+		if (document.activeElement === null || document.activeElement === document.body) button.current?.focus();
+	}, [controls]);
+	return onSyncControl;
+}
+
+/** The markers that show at `place`, less those a sync control took the place of. */
+function at({ p, look }: RowParts, place: RowMarker["place"]) {
+	const { shown, replaced, pullMarker, progress } = look;
+	return shown.filter(marker => marker.place === place && !replaced.has(marker.kind)).map(marker =>
+		marker.kind === "pull-request" && pullMarker !== null
+			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={p.pullRequestHost} progress={progress} onOpen={p.onOpenLink} />
+			: <Marker key={marker.kind} marker={marker} />);
+}
+
+function rowButton(parts: RowParts) {
+	const { p, look, descriptionId, button, title } = parts;
+	const { name, kind, description } = look;
+	return (
+		<button
+			type="button"
+			className={p.selected ? "row selected" : "row"}
+			aria-current={p.selected}
+			// The kind of checkout is said with the name, as it was when both lines were inside the button, even when
+			// the second line shows the pull request or issue in its place: each is said by its own button's label, and the
+			// pull request's sentences are in the description too.
+			aria-label={`${name} ${kind}`}
+			aria-describedby={description !== "" ? descriptionId : undefined}
+			aria-keyshortcuts={look.keyShortcuts}
+			title={title}
+			ref={button}
+			onClick={p.onSelect}
+			onKeyDown={event => onRowKeyDown(parts, event)}
+		>
+			<span className="row-line">
+				<span className="row-name">{name}</span>
+				{at(parts, "branch")}
+			</span>
+			{description !== "" && <span id={descriptionId} className="row-description" hidden>{description}</span>}
+		</button>
+	);
+}
+
+function rowFlags({ p }: RowParts, flags: ReactNode[]) {
+	if (!rowShowsFlags(flags.length, p.portClash, p.bot)) return false;
+	return (
+		<span className="row-flags">
+			{flags}
+			{p.portClash !== null && <span className="row-flag failing" title={p.portClash} aria-hidden="true">port clash</span>}
+			<BotBadge bot={p.bot} />
+		</span>
+	);
+}
+
+/** The other sessions, as a count. */
+function otherSessions(running: RowParts["look"]["running"]) {
+	return running.others > 0 && (
+		<span className="row-shells" title={running.othersWords}>
+			<span className="row-sessions-dot" />
+			{running.others}
+		</span>
+	);
+}
+
+function rowSessions(running: RowParts["look"]["running"]) {
+	if (running.marks.length === 0 && running.others === 0) return false;
+	return (
+		// Each agent's state as a shape and a color, past a few the rest as "+4", then the other sessions as a count.
+		// Every sentence, the counted agents' too, is in the row's description.
+		<span className="row-sessions" aria-hidden="true">
+			{running.shown.map(mark => <SessionMark key={mark.id} mark={mark} />)}
+			{running.hidden.count > 0 && <span className="row-agents-more" title={running.hidden.words}>+{running.hidden.count}</span>}
+			{otherSessions(running)}
+		</span>
+	);
+}
+
+function rowMeta(parts: RowParts) {
+	const { p, look, title } = parts;
+	const flags = [...at(parts, "state"), ...at(parts, "pull-request")];
+	return (
+		// The second line sits beside the row's button, not in it, so the pull request's number can be a button of its own.
+		// A click elsewhere on it selects the worktree, as the row does: a shortcut for the pointer. The keyboard selects
+		// with the row's button, which describes everything on this line; a role here would wrap the number's button.
+		<div className="row-line row-meta" title={title} onClick={p.onSelect}>
+			{look.progress !== null && <ProgressMark progress={look.progress} />}
+			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
+			{rowFlags(parts, flags)}
+			{rowSessions(look.running)}
+			{at(parts, "changes")}
+		</div>
+	);
+}
+
+function syncButtons({ p, look, onSyncControl }: RowParts) {
+	const { onSyncAction } = p;
+	if (look.syncControls.length === 0 || !onSyncAction) return false;
+	return (
+		// Where the marker was, beside the row's button: the row is a button, so a control cannot be inside it.
+		<span className="row-sync">
+			{look.syncControls.map(control => (
+				<SyncActionButton
+					key={control.action}
+					control={control}
+					onChoose={() => onSyncAction(control.action)}
+					onFocus={() => {
+						onSyncControl.current = true;
+					}}
+					onBlur={event => {
+						// A control taken out of the page may lose focus to nothing: that is not the person moving on.
+						if (event.relatedTarget !== null || event.currentTarget.isConnected) onSyncControl.current = false;
+					}}
+				/>
+			))}
+		</span>
+	);
+}
+
+function rowMenu(parts: RowParts) {
+	const { p, look, menuAt } = parts;
+	const { onMenuChoice, worktree, tags, tag } = p;
+	if (menuAt === null || !onMenuChoice) return false;
+	return (
+		<WorktreeMenu
+			label={describeWorktreeMenu(worktree)}
+			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id })}
+			at={menuAt}
+			onClose={backToRow => closeMenu(parts, backToRow)}
+			onChoose={onMenuChoice}
+		/>
+	);
+}
+
 /** One worktree in the sidebar. What it is marked with comes from `describeRowMarkers`; this only draws it. */
-export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest = null, pullRequestHost, onOpenLink, issue, removal = null, sessions = [], seen = {}, tag = DEFAULT_TAGS[0]!, tags, portClash = null, bot = null, movable = false, actions, onMenuChoice, onSyncAction, syncOptions = ASKING_SYNC }: WorktreeRowProps) {
+export function WorktreeRow(props: WorktreeRowProps) {
+	const p = withRowDefaults(props);
 	const descriptionId = useId();
 	const button = useRef<HTMLButtonElement>(null);
 	// Where the open menu was asked to be, or null while it is closed.
@@ -272,145 +516,19 @@ export function WorktreeRow({ worktree, label, selected, onSelect, pullRequest =
 	// Chrome sends that event to the focused menu item, which stops it, so this guard is for WebKitGTK,
 	// the desktop window's engine. There the menu Shift+F10 opened was seen to stay under the row.
 	const openedByKey = useRef(false);
-	const closeMenu = (backToRow: boolean) => {
-		openedByKey.current = false;
-		setMenuAt(null);
-		if (backToRow) button.current?.focus();
-	};
-	const onContextMenu = (event: MouseEvent<HTMLElement>) => {
-		if (!onMenuChoice) return;
-		event.preventDefault();
-		if (openedByKey.current && menuAt !== null) return;
-		setMenuAt({ left: event.clientX, top: event.clientY });
-	};
-	const onRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-		if (!onMenuChoice || !opensWorktreeMenu(event)) return;
-		event.preventDefault();
-		const box = event.currentTarget.getBoundingClientRect();
-		openedByKey.current = true;
-		setMenuAt({ left: box.left, top: box.bottom });
-	};
-	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
-	const linked = describeIssue(worktree.issue, issue);
-	const running = describeRowSessions(sessions, seen);
-	// The tag is said in words too, so it is never told by color alone.
-	// After the row's state, which matters more.
-	const description = [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, `${describeTag(tag)}.`].filter(Boolean).join(" ");
-	// No sync action starts on a worktree that Timber is removing.
-	const removing = removal?.kind === "running" || removal?.kind === "waiting";
-	const syncControls = onSyncAction && !removing ? describeSyncControls(worktree, syncOptions) : [];
-	// Whether the keyboard was on a sync control. A control goes once its branch caught up, such as after
-	// a pull that ran without a dialog, and the keyboard then goes to the row instead of nowhere.
-	const onSyncControl = useRef(false);
-	useEffect(() => {
-		if (syncControls.length > 0 || !onSyncControl.current) return;
-		onSyncControl.current = false;
-		if (document.activeElement === null || document.activeElement === document.body) button.current?.focus();
-	}, [syncControls.length]);
-	// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
-	const replaced = new Set(syncControls.map(control => syncMarker[control.action]));
-	const progress = describeRowProgress(markers, pullRequest);
-	const pull = pullRequest?.outcome === "found" ? pullRequest.pullRequest : null;
-	const { lead, shown, pullMarker } = layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost);
-	const at = (place: RowMarker["place"]) => shown.filter(marker => marker.place === place && !replaced.has(marker.kind)).map(marker =>
-		marker.kind === "pull-request" && pullMarker !== null
-			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={pullRequestHost} progress={progress} onOpen={onOpenLink} />
-			: <Marker key={marker.kind} marker={marker} />);
-	const flags = [...at("state"), ...at("pull-request")];
-	// No tooltip while the row's menu is open: it would cover the menu.
-	const title = menuAt !== null ? undefined : `${describeRowTitle(worktree, linked && issueTitlePart(linked))}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`;
-	const name = label ?? worktreeLabel(worktree);
-	const kind = describeWorktreeKind(worktree);
-	const row = (
-		<button
-			type="button"
-			className={selected ? "row selected" : "row"}
-			aria-current={selected}
-			// The kind of checkout is said with the name, as it was when both lines were inside the button, even when
-			// the second line shows the pull request or issue in its place: each is said by its own button's label, and the
-			// pull request's sentences are in the description too.
-			aria-label={`${name} ${kind}`}
-			aria-describedby={description !== "" ? descriptionId : undefined}
-			aria-keyshortcuts={[movable ? MOVE_WORKTREE_SHORTCUTS : "", onMenuChoice ? WORKTREE_MENU_SHORTCUTS : ""].filter(Boolean).join(" ") || undefined}
-			title={title}
-			ref={button}
-			onClick={onSelect}
-			onKeyDown={onRowKeyDown}
-		>
-			<span className="row-line">
-				<span className="row-name">{name}</span>
-				{at("branch")}
-			</span>
-			{description !== "" && <span id={descriptionId} className="row-description" hidden>{description}</span>}
-		</button>
-	);
-	const meta = (
-		// The second line sits beside the row's button, not in it, so the pull request's number can be a button of its own.
-		// A click elsewhere on it selects the worktree, as the row does: a shortcut for the pointer. The keyboard selects
-		// with the row's button, which describes everything on this line; a role here would wrap the number's button.
-		<div className="row-line row-meta" title={title} onClick={onSelect}>
-			{progress !== null && <ProgressMark progress={progress} />}
-			<RowLeadPart lead={lead} onOpen={onOpenLink} />
-			{(flags.length > 0 || portClash !== null || bot !== null) && (
-				<span className="row-flags">
-					{flags}
-					{portClash !== null && <span className="row-flag failing" title={portClash} aria-hidden="true">port clash</span>}
-					<BotBadge bot={bot} />
-				</span>
-			)}
-			{(running.marks.length > 0 || running.others > 0) && (
-				// Each agent's state as a shape and a color, past a few the rest as "+4", then the other sessions as a count.
-				// Every sentence, the counted agents' too, is in the row's description.
-				<span className="row-sessions" aria-hidden="true">
-					{running.shown.map(mark => <SessionMark key={mark.id} mark={mark} />)}
-					{running.hidden.count > 0 && <span className="row-agents-more" title={running.hidden.words}>+{running.hidden.count}</span>}
-					{running.others > 0 && (
-						<span className="row-shells" title={running.othersWords}>
-							<span className="row-sessions-dot" />
-							{running.others}
-						</span>
-					)}
-				</span>
-			)}
-			{at("changes")}
-		</div>
-	);
-	const itemClass = ["row-item", selected ? "selected" : "", syncControls.length > 0 ? "with-sync" : "", removal?.kind === "failed" ? "removal-failed" : "", progress?.kind === "merged" ? "merged" : "", actions !== undefined ? "with-actions" : ""].filter(Boolean).join(" ");
+	const look = describeWorktreeRow(p);
+	const onSyncControl = useSyncControlFocus(look.syncControls.length, button);
+	const title = menuAt !== null ? undefined : look.titleText;
+	const parts: RowParts = { p, look, descriptionId, button, menuAt, setMenuAt, openedByKey, onSyncControl, title };
 	return (
 		// A right-click anywhere on the row, its actions included, opens its menu.
 		// A removal that failed keeps its Details in view (see styles.css).
-		<div className={itemClass} data-worktree-path={worktree.path} data-tag={tag.id} style={{ "--tag": tagColorVariable(tag.color) } as CSSProperties} onContextMenu={onContextMenu}>
-			{row}
-			{meta}
-			{syncControls.length > 0 && onSyncAction && (
-				// Where the marker was, beside the row's button: the row is a button, so a control cannot be inside it.
-				<span className="row-sync">
-					{syncControls.map(control => (
-						<SyncActionButton
-							key={control.action}
-							control={control}
-							onChoose={() => onSyncAction(control.action)}
-							onFocus={() => {
-								onSyncControl.current = true;
-							}}
-							onBlur={event => {
-								// A control taken out of the page may lose focus to nothing: that is not the person moving on.
-								if (event.relatedTarget !== null || event.currentTarget.isConnected) onSyncControl.current = false;
-							}}
-						/>
-					))}
-				</span>
-			)}
-			{actions !== undefined && <span className="row-actions">{actions}</span>}
-			{menuAt !== null && onMenuChoice && (
-				<WorktreeMenu
-					label={describeWorktreeMenu(worktree)}
-					items={worktreeMenuItems(worktree, removing, syncOptions, tags && { tags, current: tag.id })}
-					at={menuAt}
-					onClose={closeMenu}
-					onChoose={onMenuChoice}
-				/>
-			)}
+		<div className={look.itemClass} data-worktree-path={p.worktree.path} data-tag={p.tag.id} style={{ "--tag": tagColorVariable(p.tag.color) } as CSSProperties} onContextMenu={event => onContextMenu(parts, event)}>
+			{rowButton(parts)}
+			{rowMeta(parts)}
+			{syncButtons(parts)}
+			{p.actions !== undefined && <span className="row-actions">{p.actions}</span>}
+			{rowMenu(parts)}
 		</div>
 	);
 }

@@ -1,7 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { freeName, newThemeId } from "../../../shared/custom-themes";
 import { type Theme, type ThemeChoice, availableThemes, findTheme, resolveTheme, sameThemeChoice } from "../../../shared/theme";
+import type { SharedTheme } from "../../../shared/theme-file";
 import { useAppState, useStore } from "../../store/react";
+import type { AppStore } from "../../store/store";
 import { applySavedTheme, previewTheme } from "../../theme-apply";
 import { THEME_MODE_LABELS, type ContrastLevel, type ThemeDraft, choosing, draftFrom, draftModel, draftOf, switchThemeMode, themesFor, uses, withoutTheme } from "../../theme-format";
 import { type SectionSave, SettingsSection, useSectionSave } from "./SettingsSection";
@@ -65,7 +67,8 @@ export interface ThemeSectionViewProps {
 }
 
 /** The person's own themes, each with Edit, Export, and Delete, and how to make or import another. */
-function CustomThemes({ choice, saved, themes, custom, busy, notice, confirming, onNew, onEdit, onExport, onImport, onDelete, onConfirmDelete }: ThemeSectionViewProps) {
+function CustomThemes(props: ThemeSectionViewProps) {
+	const { choice, themes, custom, busy, notice, onNew, onExport, onImport } = props;
 	const startId = useId();
 	const inUse = resolveTheme(choice, systemIsDark(), themes).id;
 	const [from, setFrom] = useState<string | null>(null);
@@ -77,36 +80,7 @@ function CustomThemes({ choice, saved, themes, custom, busy, notice, confirming,
 				<p className="field-hint">None yet. Make one from any theme, or import a theme file someone shared.</p>
 			) : (
 				<ul className="custom-theme-list">
-					{custom.map(theme => (
-						<li key={theme.id} className="custom-theme">
-							{confirming === theme.id ? (
-								<>
-									<span className="custom-theme-question" role="alert">
-										Delete {theme.name}?{uses(saved, theme.id) ? ` It is in use, so the app goes back to ${theme.appearance === "light" ? "Timber Light" : "Timber Dark"}.` : ""} This cannot be undone, unless you exported it.
-									</span>
-									<span className="custom-theme-actions">
-										<button type="button" className="button danger" disabled={busy} onClick={() => onDelete(theme.id)}>Delete theme</button>
-										<button type="button" className="button quiet" autoFocus onClick={() => onConfirmDelete(null)}>Keep</button>
-									</span>
-								</>
-							) : (
-								<>
-									<span className="custom-theme-swatches" aria-hidden="true">
-										{[theme.ui.bgMain, theme.ui.text, theme.ui.behind, theme.ui.ahead, theme.ui.error].map((color, index) => <span key={index} className="custom-theme-swatch" style={{ background: color }} />)}
-									</span>
-									<span className="custom-theme-name">
-										{theme.name}
-										{uses(saved, theme.id) && <span className="custom-theme-tag">In use</span>}
-									</span>
-									<span className="custom-theme-actions">
-										<button type="button" className="button quiet" disabled={busy} aria-label={`Edit ${theme.name}`} onClick={() => onEdit(theme.id)}>Edit</button>
-										<button type="button" className="button quiet" disabled={busy} aria-label={`Export ${theme.name}`} onClick={() => onExport(theme.id)}>Export</button>
-										<button type="button" className="button quiet" disabled={busy} aria-label={`Delete ${theme.name}`} onClick={() => onConfirmDelete(theme.id)}>Delete</button>
-									</span>
-								</>
-							)}
-						</li>
-					))}
+					{custom.map(theme => customThemeRow(theme, props))}
 				</ul>
 			)}
 			<div className="custom-theme-new">
@@ -118,6 +92,63 @@ function CustomThemes({ choice, saved, themes, custom, busy, notice, confirming,
 				<button type="button" className="button quiet" disabled={busy} onClick={onImport}>Import a theme file</button>
 				<button type="button" className="button quiet" disabled={busy} onClick={() => onExport(start)}>Export this one</button>
 			</div>
+			{themeNotice(notice)}
+		</section>
+	);
+}
+
+/** One of the person's own themes: its colors, name, and actions, or the question that confirms its Delete. */
+function customThemeRow(theme: Theme, props: ThemeSectionViewProps) {
+	return (
+		<li key={theme.id} className="custom-theme">
+			{props.confirming === theme.id ? deleteQuestion(theme, props) : customThemeControls(theme, props)}
+		</li>
+	);
+}
+
+/** What Delete says once the app goes back to its own theme, when this one is in use. Empty when it is not. */
+export function deleteInUseNote(saved: ThemeChoice, theme: Pick<Theme, "id" | "appearance">): string {
+	if (!uses(saved, theme.id)) return "";
+	return ` It is in use, so the app goes back to ${theme.appearance === "light" ? "Timber Light" : "Timber Dark"}.`;
+}
+
+function deleteQuestion(theme: Theme, { saved, busy, onDelete, onConfirmDelete }: ThemeSectionViewProps) {
+	return (
+		<>
+			<span className="custom-theme-question" role="alert">
+				Delete {theme.name}?{deleteInUseNote(saved, theme)} This cannot be undone, unless you exported it.
+			</span>
+			<span className="custom-theme-actions">
+				<button type="button" className="button danger" disabled={busy} onClick={() => onDelete(theme.id)}>Delete theme</button>
+				<button type="button" className="button quiet" autoFocus onClick={() => onConfirmDelete(null)}>Keep</button>
+			</span>
+		</>
+	);
+}
+
+function customThemeControls(theme: Theme, { saved, busy, onEdit, onExport, onConfirmDelete }: ThemeSectionViewProps) {
+	return (
+		<>
+			<span className="custom-theme-swatches" aria-hidden="true">
+				{[theme.ui.bgMain, theme.ui.text, theme.ui.behind, theme.ui.ahead, theme.ui.error].map((color, index) => <span key={index} className="custom-theme-swatch" style={{ background: color }} />)}
+			</span>
+			<span className="custom-theme-name">
+				{theme.name}
+				{uses(saved, theme.id) && <span className="custom-theme-tag">In use</span>}
+			</span>
+			<span className="custom-theme-actions">
+				<button type="button" className="button quiet" disabled={busy} aria-label={`Edit ${theme.name}`} onClick={() => onEdit(theme.id)}>Edit</button>
+				<button type="button" className="button quiet" disabled={busy} aria-label={`Export ${theme.name}`} onClick={() => onExport(theme.id)}>Export</button>
+				<button type="button" className="button quiet" disabled={busy} aria-label={`Delete ${theme.name}`} onClick={() => onConfirmDelete(theme.id)}>Delete</button>
+			</span>
+		</>
+	);
+}
+
+/** What the last action on a theme came to, under the list. */
+function themeNotice(notice: ThemeNotice | null) {
+	return (
+		<>
 			{notice?.kind === "done" && <p className="settings-section-status" role="status">{notice.text}</p>}
 			{notice?.kind === "failed" && (
 				<div className="sidebar-error" role="alert">
@@ -126,7 +157,7 @@ function CustomThemes({ choice, saved, themes, custom, busy, notice, confirming,
 					<p className="sidebar-error-text">Nothing was changed.</p>
 				</div>
 			)}
-		</section>
+		</>
 	);
 }
 
@@ -233,26 +264,84 @@ function ThemePicker({ onMake }: { onMake: (draft: ThemeDraft, start: Theme) => 
 			setChosen(null);
 		}
 	};
-	/** Run one action on themes, with the actions put away until it ends. */
-	const act = async (action: () => Promise<void>) => {
-		setBusy(true);
-		setNotice(null);
-		try {
-			await action();
-		} finally {
-			setBusy(false);
-		}
-	};
-	const saveCustom = async (change: { customThemes: Theme[]; theme?: ThemeChoice }, done: string, failed: string): Promise<boolean> => {
-		const result = await store.savePreferences(change);
-		if (result.outcome === "saved") {
-			applySavedTheme(result.preferences.theme, result.preferences.customThemes);
-			setNotice({ kind: "done", text: done });
-			return true;
-		}
-		setNotice({ kind: "failed", title: failed, text: result.message });
-		return false;
-	};
+	const actions = themeActions({ store, saved, customThemes, themes, chosen, choice, onMake, setBusy, setNotice, setChosen, setConfirming });
+
+	return (
+		<ThemeSectionView
+			choice={choice}
+			saved={saved}
+			themes={themes}
+			custom={customThemes}
+			save={save}
+			busy={busy || save.state === "saving"}
+			notice={notice}
+			confirming={confirming}
+			onChoose={onChoose}
+			onSave={() => void onSave()}
+			onNew={actions.onNew}
+			onEdit={actions.onEdit}
+			onExport={actions.onExport}
+			onImport={actions.onImport}
+			onDelete={actions.onDelete}
+			onConfirmDelete={actions.onConfirmDelete}
+		/>
+	);
+}
+
+interface ThemeActionsContext {
+	store: AppStore;
+	saved: ThemeChoice;
+	customThemes: readonly Theme[];
+	themes: readonly Theme[];
+	chosen: ThemeChoice | null;
+	choice: ThemeChoice;
+	onMake: (draft: ThemeDraft, start: Theme) => void;
+	setBusy: (busy: boolean) => void;
+	setNotice: (notice: ThemeNotice | null) => void;
+	setChosen: (choice: ThemeChoice | null) => void;
+	setConfirming: (id: string | null) => void;
+}
+
+/** Run one action on themes, with the actions put away until it ends. */
+async function actOnThemes(setBusy: (busy: boolean) => void, setNotice: (notice: ThemeNotice | null) => void, action: () => Promise<void>): Promise<void> {
+	setBusy(true);
+	setNotice(null);
+	try {
+		await action();
+	} finally {
+		setBusy(false);
+	}
+}
+
+/** Saves a change to the person's own themes, applies it, and says how it went. Returns whether it was saved. */
+async function saveCustomThemes(store: AppStore, setNotice: (notice: ThemeNotice | null) => void, change: { customThemes: Theme[]; theme?: ThemeChoice }, done: string, failed: string): Promise<boolean> {
+	const result = await store.savePreferences(change);
+	if (result.outcome === "saved") {
+		applySavedTheme(result.preferences.theme, result.preferences.customThemes);
+		setNotice({ kind: "done", text: done });
+		return true;
+	}
+	setNotice({ kind: "failed", title: failed, text: result.message });
+	return false;
+}
+
+/** The title of the notice for a theme file that could not be imported, naming the file when there is one. */
+export function importRefusedTitle(file: string): string {
+	return file === "" ? "Could not import a theme" : `Could not import ${file}`;
+}
+
+/** An imported theme as kept, with a name and id free among `themes`, and what saying so tells, with the name it took when its own was taken. */
+export function keptImport(imported: SharedTheme, themes: readonly Theme[]): { theme: Theme; done: string } {
+	const name = freeName(imported.name, themes);
+	const theme: Theme = { ...imported, id: newThemeId(name, themes), name };
+	const named = name === imported.name ? "" : `, as ${name} because that name was taken`;
+	return { theme, done: `Imported ${imported.name}${named}. It shows now; Save to keep using it.` };
+}
+
+/** What the picker's theme actions do: make, edit, export, import, and delete a theme. */
+function themeActions({ store, saved, customThemes, themes, chosen, choice, onMake, setBusy, setNotice, setChosen, setConfirming }: ThemeActionsContext) {
+	const act = (action: () => Promise<void>) => actOnThemes(setBusy, setNotice, action);
+	const saveCustom = (change: { customThemes: Theme[]; theme?: ThemeChoice }, done: string, failed: string) => saveCustomThemes(store, setNotice, change, done, failed);
 
 	const onExport = (id: string) => void act(async () => {
 		const theme = findTheme(id, "dark", themes);
@@ -264,14 +353,12 @@ function ThemePicker({ onMake }: { onMake: (draft: ThemeDraft, start: Theme) => 
 		const result = await store.importTheme();
 		if (result.outcome === "cancelled") return;
 		if (result.outcome === "refused") {
-			setNotice({ kind: "failed", title: result.file === "" ? "Could not import a theme" : `Could not import ${result.file}`, text: result.reason });
+			setNotice({ kind: "failed", title: importRefusedTitle(result.file), text: result.reason });
 			return;
 		}
-		const name = freeName(result.theme.name, themes);
-		const theme: Theme = { ...result.theme, id: newThemeId(name, themes), name };
-		const named = name === result.theme.name ? "" : `, as ${name} because that name was taken`;
+		const { theme, done } = keptImport(result.theme, themes);
 		// Imported and kept at once; using it is a choice like any other, shown now and saved with Save.
-		if (await saveCustom({ customThemes: [...customThemes, theme] }, `Imported ${result.theme.name}${named}. It shows now; Save to keep using it.`, "Could not add the imported theme")) {
+		if (await saveCustom({ customThemes: [...customThemes, theme] }, done, "Could not add the imported theme")) {
 			setChosen(choosing(choice, theme));
 		}
 	});
@@ -291,30 +378,11 @@ function ThemePicker({ onMake }: { onMake: (draft: ThemeDraft, start: Theme) => 
 		const theme = customThemes.find(other => other.id === id);
 		if (theme) onMake(draftOf(theme), theme);
 	};
-
-	return (
-		<ThemeSectionView
-			choice={choice}
-			saved={saved}
-			themes={themes}
-			custom={customThemes}
-			save={save}
-			busy={busy || save.state === "saving"}
-			notice={notice}
-			confirming={confirming}
-			onChoose={onChoose}
-			onSave={() => void onSave()}
-			onNew={onNew}
-			onEdit={onEdit}
-			onExport={onExport}
-			onImport={onImport}
-			onDelete={onDelete}
-			onConfirmDelete={id => {
-				setConfirming(id);
-				setNotice(null);
-			}}
-		/>
-	);
+	const onConfirmDelete = (id: string | null) => {
+		setConfirming(id);
+		setNotice(null);
+	};
+	return { onExport, onImport, onDelete, onNew, onEdit, onConfirmDelete };
 }
 
 /**

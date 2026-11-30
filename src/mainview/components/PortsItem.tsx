@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import { portAddress } from "../../shared/ports";
-import { clashMarksOf, describePortsItem, portGroups } from "../ports-format";
+import { type PortGroup, type PortLine, clashMarksOf, describePortsItem, portGroups } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
+import type { AppStore } from "../store/store";
 
 /**
  * The ports item of the workspace header, such as "6 ports", and the list it
@@ -26,14 +27,7 @@ export function PortsItem({ repository, worktree }: { repository: Repository; wo
 	// Another worktree starts with the list closed.
 	useEffect(() => setOpen(false), [worktree.path]);
 
-	useEffect(() => {
-		if (!open) return;
-		const onPointer = (event: PointerEvent) => {
-			if (holder.current && !holder.current.contains(event.target as Node)) setOpen(false);
-		};
-		document.addEventListener("pointerdown", onPointer);
-		return () => document.removeEventListener("pointerdown", onPointer);
-	}, [open]);
+	useCloseOnPointerOutside(open, holder, setOpen);
 
 	const result = state.ports[worktree.path];
 	const marks = useMemo(() => clashMarksOf(state.portClashes, state.repositories), [state.portClashes, state.repositories]);
@@ -69,50 +63,78 @@ export function PortsItem({ repository, worktree }: { repository: Repository; wo
 			>
 				{item.text}
 			</button>
-			{open && (
-				<div
-					id={listId}
-					className="ports-list"
-					role="group"
-					aria-label={`Ports of ${worktree.branch ?? worktree.path}`}
-				>
-					{groups.length === 0 && <p className="ports-empty">{item.tooltip}</p>}
-					{groups.map(group => (
-						<section key={group.title} className="ports-group">
-							<h2 className="ports-group-title">{group.title}</h2>
-							<ul>
-								{group.lines.map(line => (
-									<li key={line.key} className="ports-line">
-										<span className="ports-owner">{line.owner}</span>
-										<span className="ports-port">{line.port}</span>
-										{line.alsoClaimedBy.length > 0 && (
-											<span className="ports-clash" title={`Port ${line.hostPort} is also claimed by ${line.alsoClaimedBy.join(" and ")}.`}>
-												also {line.alsoClaimedBy.join(", ")}
-											</span>
-										)}
-										<span className="ports-actions">
-											<button type="button" className="button quiet" title={`Open ${portAddress(line.hostPort)}`} onClick={() => void store.openLink(portAddress(line.hostPort))}>
-												Open in browser
-											</button>
-											<button
-												type="button"
-												className="button quiet"
-												title={`Copy ${portAddress(line.hostPort)}`}
-												onClick={() => {
-													void store.copyText(portAddress(line.hostPort));
-													store.showToast(`Copied ${portAddress(line.hostPort)}`);
-												}}
-											>
-												Copy
-											</button>
-										</span>
-									</li>
-								))}
-							</ul>
-						</section>
-					))}
-				</div>
-			)}
+			{open && portsList({ store, listId, worktree, tooltip: item.tooltip, groups })}
 		</span>
+	);
+}
+
+/** While the list is open, a press anywhere outside the holder closes it. */
+function useCloseOnPointerOutside(open: boolean, holder: RefObject<HTMLSpanElement | null>, setOpen: (open: boolean) => void) {
+	useEffect(() => {
+		if (!open) return;
+		const onPointer = (event: PointerEvent) => {
+			if (holder.current && !holder.current.contains(event.target as Node)) setOpen(false);
+		};
+		document.addEventListener("pointerdown", onPointer);
+		return () => document.removeEventListener("pointerdown", onPointer);
+	}, [open]);
+}
+
+/** One port of the list, with its clash note and its Open and Copy buttons. */
+function portLine(store: AppStore, line: PortLine) {
+	return (
+		<li key={line.key} className="ports-line">
+			<span className="ports-owner">{line.owner}</span>
+			<span className="ports-port">{line.port}</span>
+			{line.alsoClaimedBy.length > 0 && (
+				<span className="ports-clash" title={`Port ${line.hostPort} is also claimed by ${line.alsoClaimedBy.join(" and ")}.`}>
+					also {line.alsoClaimedBy.join(", ")}
+				</span>
+			)}
+			<span className="ports-actions">
+				<button type="button" className="button quiet" title={`Open ${portAddress(line.hostPort)}`} onClick={() => void store.openLink(portAddress(line.hostPort))}>
+					Open in browser
+				</button>
+				<button
+					type="button"
+					className="button quiet"
+					title={`Copy ${portAddress(line.hostPort)}`}
+					onClick={() => {
+						void store.copyText(portAddress(line.hostPort));
+						store.showToast(`Copied ${portAddress(line.hostPort)}`);
+					}}
+				>
+					Copy
+				</button>
+			</span>
+		</li>
+	);
+}
+
+/** The open list of ports by group, or the item's tooltip when there are none. */
+function portsList({ store, listId, worktree, tooltip, groups }: {
+	store: AppStore;
+	listId: string;
+	worktree: Worktree;
+	tooltip: string;
+	groups: PortGroup[];
+}) {
+	return (
+		<div
+			id={listId}
+			className="ports-list"
+			role="group"
+			aria-label={`Ports of ${worktree.branch ?? worktree.path}`}
+		>
+			{groups.length === 0 && <p className="ports-empty">{tooltip}</p>}
+			{groups.map(group => (
+				<section key={group.title} className="ports-group">
+					<h2 className="ports-group-title">{group.title}</h2>
+					<ul>
+						{group.lines.map(line => portLine(store, line))}
+					</ul>
+				</section>
+			))}
+		</div>
 	);
 }

@@ -1,23 +1,23 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import { promptTarget, reviewWaiting, runningAgents, waitsOnPerson } from "../agent-sessions";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { reviewWaiting, runningAgents, waitsOnPerson } from "../agent-sessions";
 import { AgentChoices } from "./AgentChoices";
 import { estimateTerminalSize } from "./TerminalPanel";
-import { describeAgentCommand } from "../../shared/agent";
+import { type AgentSetting, describeAgentCommand } from "../../shared/agent";
 import { defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import { type ReviewNote, noteLocation, noteSpan, quotedParts } from "../../shared/review";
 import { cleanLine } from "../../shared/safe-text";
 import { splitPath } from "../changes-format";
-import { PASTE_TEXT_LIMIT, type PasteResult } from "../../shared/terminal";
+import type { PasteResult } from "../../shared/terminal";
 import { useAppState, useStore } from "../store/react";
-import { repositoryPick } from "../store/state";
+import { type AppState, repositoryPick } from "../store/state";
+import type { AppStore } from "../store/store";
 import {
 	EMPTY_LINE, NEW_REVIEW_AGENT_NOTE, OUTDATED_REFERENCE, noNewReviewChoice, noReviewAgent, REVIEW_NOT_COPIED, REVIEW_PASTE_NOTE, REVIEW_WAITS_WARNING,
 	describeNewReviewAgent, describeNoteCount, describeReference, reviewAlreadyWaiting, reviewTooLong,
 } from "../review-format";
 import { NO_NOTES_HINT } from "../changes-panel-format";
-
-/** The radio value of the "new agent" choice; session ids never take this form. */
-const NEW_AGENT = "\0new";
+import { NEW_AGENT, type ReviewSendLook, firstReviewPick, reviewSendLook } from "./review-notes-parts";
+import { returnFocusToOpener } from "./OperationDialog";
 
 /** Ctrl+Enter, or Cmd+Enter, saves a note from its text field; Escape cancels. */
 function noteKeys(event: KeyboardEvent<HTMLTextAreaElement>, save: () => void, cancel: () => void): void {
@@ -207,6 +207,104 @@ function ReviewItem({ worktree, note, chosen, problem, onShow, onDelete }: {
 	);
 }
 
+/** What the Review section's parts are drawn from. */
+interface ReviewSectionParts {
+	store: AppStore;
+	worktree: string;
+	notes: readonly ReviewNote[];
+	chosen: string | null;
+	panel: RefObject<HTMLElement | null>;
+	discardButton: RefObject<HTMLButtonElement | null>;
+	problem: { id: string; text: string } | null;
+	setProblem: (problem: { id: string; text: string } | null) => void;
+	setCopyProblem: (problem: string | null) => void;
+	discarding: boolean;
+	setDiscarding: (discarding: boolean) => void;
+	onGone: () => void;
+}
+
+function removeNote({ store, worktree, notes, panel, onGone }: ReviewSectionParts, index: number) {
+	const next = notes[index + 1] ?? notes[index - 1];
+	store.deleteReviewNote(worktree, notes[index]!.id);
+	// The keyboard goes to the next note's reference, or the one before, rather than falling to the top of the window.
+	if (next) setTimeout(() => panel.current?.querySelector<HTMLElement>(`.review-ref[data-note-id="${CSS.escape(next.id)}"]`)?.focus());
+	else onGone();
+}
+
+async function copyNotes({ store, worktree, setCopyProblem }: ReviewSectionParts) {
+	setCopyProblem(null);
+	const message = await store.prepareReview(worktree);
+	if (message === null) return;
+	if (!await store.copyReview(message)) setCopyProblem(REVIEW_NOT_COPIED);
+}
+
+function showNote({ store, worktree, setProblem }: ReviewSectionParts, note: ReviewNote) {
+	setProblem(null);
+	// The diff tab shows the lines; when they cannot show, the note says why.
+	void store.showReviewNote(worktree, note.id).then(text => setProblem(text === null ? null : { id: note.id, text }));
+}
+
+function reviewItems(parts: ReviewSectionParts) {
+	const { worktree, notes, chosen, problem } = parts;
+	return (
+		<ul className="review-items">
+			{notes.map((note, index) => (
+				<ReviewItem
+					key={note.id}
+					worktree={worktree}
+					note={note}
+					chosen={note.id === chosen}
+					problem={problem?.id === note.id ? problem.text : null}
+					onShow={() => showNote(parts, note)}
+					onDelete={() => removeNote(parts, index)}
+				/>
+			))}
+		</ul>
+	);
+}
+
+function discardQuestion({ store, worktree, notes, discardButton, setDiscarding, onGone }: ReviewSectionParts) {
+	return (
+		<div className="review-bar">
+			<span className="review-question">Discard {describeNoteCount(notes.length)}?</span>
+			<button
+				type="button"
+				className="button quiet"
+				autoFocus
+				onClick={() => {
+					setDiscarding(false);
+					setTimeout(() => discardButton.current?.focus());
+				}}
+			>
+				Keep
+			</button>
+			<button
+				type="button"
+				className="button danger"
+				onClick={() => {
+					setDiscarding(false);
+					store.discardReview(worktree);
+					onGone();
+				}}
+			>
+				Discard
+			</button>
+		</div>
+	);
+}
+
+function reviewBar(parts: ReviewSectionParts) {
+	const { store, worktree, discardButton, setDiscarding } = parts;
+	if (parts.discarding) return discardQuestion(parts);
+	return (
+		<div className="review-bar">
+			<button ref={discardButton} type="button" className="text-button" onClick={() => setDiscarding(true)}>Discard</button>
+			<button type="button" className="button quiet" onClick={() => void copyNotes(parts)}>Copy review</button>
+			<button type="button" className="button primary" onClick={() => store.openDialog({ kind: "send-review", worktree })}>Send review</button>
+		</div>
+	);
+}
+
 /**
  * The review of a worktree, in the Review section at the foot of the side
  * panel's Changes view: every note it has, on any file and in either
@@ -235,21 +333,7 @@ export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: 
 		}
 	}, [notes.length]);
 
-	const remove = (index: number) => {
-		const next = notes[index + 1] ?? notes[index - 1];
-		store.deleteReviewNote(worktree, notes[index]!.id);
-		// The keyboard goes to the next note's reference, or the one before, rather than falling to the top of the window.
-		if (next) setTimeout(() => panel.current?.querySelector<HTMLElement>(`.review-ref[data-note-id="${CSS.escape(next.id)}"]`)?.focus());
-		else onGone();
-	};
-
-	const copy = async () => {
-		setCopyProblem(null);
-		const message = await store.prepareReview(worktree);
-		if (message === null) return;
-		if (!await store.copyReview(message)) setCopyProblem(REVIEW_NOT_COPIED);
-	};
-
+	const parts: ReviewSectionParts = { store, worktree, notes, chosen, panel, discardButton, problem, setProblem, setCopyProblem, discarding, setDiscarding, onGone };
 	return (
 		<section ref={panel} className="review-panel" aria-label="Review">
 			<div className="review-head">
@@ -259,62 +343,170 @@ export function ReviewSection({ worktree, onGone }: { worktree: string; onGone: 
 					<span className="visually-hidden">{describeNoteCount(notes.length)}</span>
 				</h3>
 			</div>
-			{notes.length === 0 ? <p className="review-hint">{NO_NOTES_HINT}</p> : (
-				<ul className="review-items">
-					{notes.map((note, index) => (
-						<ReviewItem
-							key={note.id}
-							worktree={worktree}
-							note={note}
-							chosen={note.id === chosen}
-							problem={problem?.id === note.id ? problem.text : null}
-							onShow={() => {
-								setProblem(null);
-								// The diff tab shows the lines; when they cannot show, the note says why.
-								void store.showReviewNote(worktree, note.id).then(text => setProblem(text === null ? null : { id: note.id, text }));
-							}}
-							onDelete={() => remove(index)}
-						/>
-					))}
-				</ul>
-			)}
+			{notes.length === 0 ? <p className="review-hint">{NO_NOTES_HINT}</p> : reviewItems(parts)}
 			{/* Always there, so what choosing a reference found is heard; the note's box shows it too. */}
 			<p className="visually-hidden" role="status">{problem?.text ?? ""}</p>
 			{copyProblem !== null && <p className="review-problem" role="alert">{copyProblem}</p>}
-			{notes.length > 0 && (discarding ? (
-				<div className="review-bar">
-					<span className="review-question">Discard {describeNoteCount(notes.length)}?</span>
-					<button
-						type="button"
-						className="button quiet"
-						autoFocus
-						onClick={() => {
-							setDiscarding(false);
-							setTimeout(() => discardButton.current?.focus());
-						}}
-					>
-						Keep
-					</button>
-					<button
-						type="button"
-						className="button danger"
-						onClick={() => {
-							setDiscarding(false);
-							store.discardReview(worktree);
-							onGone();
-						}}
-					>
-						Discard
-					</button>
-				</div>
-			) : (
-				<div className="review-bar">
-					<button ref={discardButton} type="button" className="text-button" onClick={() => setDiscarding(true)}>Discard</button>
-					<button type="button" className="button quiet" onClick={() => void copy()}>Copy review</button>
-					<button type="button" className="button primary" onClick={() => store.openDialog({ kind: "send-review", worktree })}>Send review</button>
-				</div>
-			))}
+			{notes.length > 0 && reviewBar(parts)}
 		</section>
+	);
+}
+
+/**
+ * The agents a review can go to, and the one picked. An agent that starts or
+ * ends while the dialog is open changes what is picked at first: never a new
+ * one beside one that runs now. So does the default agent, once the look for
+ * the agents answers.
+ */
+function useReviewAgents(state: AppState, worktree: string) {
+	const sessions = runningAgents(state.terminals, worktree);
+	// The worktree's repository may name its default agent.
+	const repository = state.repositories.find(candidate => candidate.worktrees.some(each => each.id === worktree))?.path;
+	const pick = repository === undefined ? undefined : repositoryPick(state, repository);
+	const newAgent = defaultAgent(state.preferences.agents, state.agentLocations, pick);
+	const whyNoNew = whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick);
+	const waiting = reviewWaiting(state.terminals, worktree);
+	const [picked, setPicked] = useState<string | null>(() => firstReviewPick(state.terminals, worktree, newAgent));
+	const running = `${sessions.map(session => session.id).join(" ")}\0${newAgent?.name ?? ""}`;
+	const seenRunning = useRef(running);
+	useEffect(() => {
+		if (seenRunning.current === running) return;
+		seenRunning.current = running;
+		setPicked(firstReviewPick(state.terminals, worktree, newAgent));
+	});
+	return { sessions, newAgent, whyNoNew, waiting, picked, setPicked };
+}
+
+/** Shows the dialog as it appears, and gives the keyboard back to what had it once it goes. */
+function useModalDialog(dialog: RefObject<HTMLDialogElement | null>, store: AppStore) {
+	useEffect(() => {
+		const element = dialog.current;
+		const opener = document.activeElement;
+		if (element && !element.open) element.showModal();
+		return () => {
+			element?.close();
+			if (opener instanceof HTMLElement) returnFocusToOpener(opener, document);
+		};
+	}, []);
+
+	// The new agent is the default one: look again for which agents are installed, as the New worktree dialog does.
+	useEffect(() => {
+		void store.locateAgents();
+	}, [store]);
+}
+
+/** The review as one message, once the noted lines were read again; null until then, and when there are no notes. */
+function useReviewMessage(store: AppStore, worktree: string) {
+	const [message, setMessage] = useState<string | null>(null);
+	const [prepared, setPrepared] = useState(false);
+	useEffect(() => {
+		let current = true;
+		void store.prepareReview(worktree).then(text => {
+			if (!current) return;
+			setMessage(text);
+			setPrepared(true);
+		});
+		return () => {
+			current = false;
+		};
+	}, [store, worktree]);
+
+	// A worktree whose notes are gone, such as one that left the list, has nothing to send.
+	useEffect(() => {
+		if (prepared && message === null) store.closeDialog();
+	}, [prepared, message, store]);
+	return { message, prepared };
+}
+
+/** What the Send review dialog's parts are drawn from. */
+interface SendReviewParts {
+	store: AppStore;
+	worktree: string;
+	agents: ReturnType<typeof useReviewAgents>;
+	look: ReviewSendLook;
+	message: string | null;
+	sending: boolean;
+	setSending: (sending: boolean) => void;
+	setProblem: (problem: string | null) => void;
+}
+
+/** Pastes the review into the agent picked, or starts the new one with it; what went wrong, or null. */
+async function deliverReview({ store, worktree, look }: SendReviewParts, message: string): Promise<string | null> {
+	if (look.chosen === null) return store.startReviewAgent(worktree, message, estimateTerminalSize(document.getElementById("workspace-panel")));
+	const result: PasteResult = await store.sendReview(worktree, look.chosen.id, message);
+	return result.outcome !== "pasted" ? result.message : null;
+}
+
+const readyToSend = ({ look, sending }: SendReviewParts) => look.sendable && !sending;
+
+async function send(parts: SendReviewParts) {
+	const { message } = parts;
+	if (message === null || !readyToSend(parts)) return;
+	parts.setSending(true);
+	parts.setProblem(null);
+	const why = await deliverReview(parts, message);
+	parts.setSending(false);
+	if (why !== null) parts.setProblem(why);
+}
+
+function newAgentChoice({ agents }: SendReviewParts, newAgent: AgentSetting) {
+	const { picked, setPicked, waiting } = agents;
+	return (
+		<label className="review-agent">
+			<input type="radio" name="review-agent" checked={picked === NEW_AGENT} disabled={waiting !== null} onChange={() => setPicked(NEW_AGENT)} />
+			<span className="review-agent-name">{describeNewReviewAgent(newAgent.name)}</span>
+			<span className="review-agent-state">
+				{waiting !== null ? reviewAlreadyWaiting(waiting.name) : <>{NEW_REVIEW_AGENT_NOTE} <code>{describeAgentCommand(newAgent) ?? newAgent.command}</code></>}
+			</span>
+		</label>
+	);
+}
+
+function reviewAgentField(parts: SendReviewParts) {
+	const { agents, look, sending } = parts;
+	if (!look.canSend) return <p className="dialog-note">{noReviewAgent(agents.whyNoNew)}</p>;
+	return (
+		<AgentChoices sessions={agents.sessions} picked={agents.picked} onPick={agents.setPicked} name="review-agent" legend="Paste into" disabled={sending}>
+			{agents.newAgent !== null && newAgentChoice(parts, agents.newAgent)}
+		</AgentChoices>
+	);
+}
+
+function reviewFields(parts: SendReviewParts) {
+	const { agents, look, message } = parts;
+	const { whyNoNew } = agents;
+	return (
+		<div className="dialog-fields">
+			{reviewAgentField(parts)}
+			{look.canSend && agents.newAgent === null && typeof whyNoNew === "object" && <p className="dialog-note">{noNewReviewChoice(whyNoNew)}</p>}
+			{look.chosen !== null && waitsOnPerson(look.chosen) && <p className="review-warning" role="alert">{REVIEW_WAITS_WARNING}</p>}
+			{message === null ? (
+				<p className="dialog-note" role="status">Checking the noted lines</p>
+			) : (
+				<pre className="review-preview" tabIndex={0} aria-label="The review, exactly as it will be pasted">{message}</pre>
+			)}
+			{look.tooLong && <p className="review-warning" role="alert">{reviewTooLong(message!.length)}</p>}
+			{look.canSend && <p className="dialog-note">{REVIEW_PASTE_NOTE}</p>}
+		</div>
+	);
+}
+
+function reviewButtons(parts: SendReviewParts) {
+	const { store, look, message, sending, setProblem } = parts;
+	return (
+		<div className="dialog-buttons">
+			<button type="button" className="button quiet" disabled={sending} onClick={() => store.closeDialog()}>Cancel</button>
+			<button type="button" className={look.canSend ? "button quiet" : "button primary"} disabled={message === null || sending} onClick={() => {
+				if (message !== null) void store.copyReview(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
+			}}>
+				Copy review
+			</button>
+			{look.canSend && (
+				<button type="button" className="button primary" disabled={!readyToSend(parts)} onClick={() => void send(parts)}>
+					{sending ? (look.startsNew ? "Starting" : "Pasting") : "Send"}
+				</button>
+			)}
+		</div>
 	);
 }
 
@@ -333,83 +525,13 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 	const state = useAppState();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
-	const [message, setMessage] = useState<string | null>(null);
-	const [prepared, setPrepared] = useState(false);
-	const sessions = runningAgents(state.terminals, worktree);
-	// The worktree's repository may name its default agent.
-	const repository = state.repositories.find(candidate => candidate.worktrees.some(each => each.id === worktree))?.path;
-	const pick = repository === undefined ? undefined : repositoryPick(state, repository);
-	const newAgent = defaultAgent(state.preferences.agents, state.agentLocations, pick);
-	const whyNoNew = whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick);
-	const waiting = reviewWaiting(state.terminals, worktree);
-	const firstPick = () => {
-		const target = promptTarget(state.terminals, worktree);
-		return target.kind === "session" ? target.session : target.kind === "new" && newAgent !== null ? NEW_AGENT : null;
-	};
-	const [picked, setPicked] = useState<string | null>(firstPick);
-	// An agent that starts or ends while the dialog is open changes what is picked at first: never a new one beside one that runs now.
-	// So does the default agent, once the look for the agents answers.
-	const running = `${sessions.map(session => session.id).join(" ")}\0${newAgent?.name ?? ""}`;
-	const seenRunning = useRef(running);
-	useEffect(() => {
-		if (seenRunning.current === running) return;
-		seenRunning.current = running;
-		setPicked(firstPick());
-	});
+	const agents = useReviewAgents(state, worktree);
 	const [sending, setSending] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
-	const chosen = sessions.find(session => session.id === picked) ?? null;
-	const startsNew = picked === NEW_AGENT && newAgent !== null && waiting === null;
-	const canSend = sessions.length > 0 || newAgent !== null;
-	const tooLong = message !== null && message.length > PASTE_TEXT_LIMIT;
-
-	useEffect(() => {
-		const element = dialog.current;
-		const opener = document.activeElement;
-		if (element && !element.open) element.showModal();
-		return () => {
-			element?.close();
-			const lost = document.activeElement === null || document.activeElement === document.body;
-			if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-		};
-	}, []);
-
-	// The new agent is the default one: look again for which agents are installed, as the New worktree dialog does.
-	useEffect(() => {
-		void store.locateAgents();
-	}, [store]);
-
-	useEffect(() => {
-		let current = true;
-		void store.prepareReview(worktree).then(text => {
-			if (!current) return;
-			setMessage(text);
-			setPrepared(true);
-		});
-		return () => {
-			current = false;
-		};
-	}, [store, worktree]);
-
-	// A worktree whose notes are gone, such as one that left the list, has nothing to send.
-	useEffect(() => {
-		if (prepared && message === null) store.closeDialog();
-	}, [prepared, message, store]);
-
-	const send = async () => {
-		if ((chosen === null && !startsNew) || message === null || tooLong || sending) return;
-		setSending(true);
-		setProblem(null);
-		if (chosen === null) {
-			const why = await store.startReviewAgent(worktree, message, estimateTerminalSize(document.getElementById("workspace-panel")));
-			setSending(false);
-			if (why !== null) setProblem(why);
-			return;
-		}
-		const result: PasteResult = await store.sendReview(worktree, chosen.id, message);
-		setSending(false);
-		if (result.outcome !== "pasted") setProblem(result.message);
-	};
+	useModalDialog(dialog, store);
+	const { message, prepared } = useReviewMessage(store, worktree);
+	const look = reviewSendLook({ ...agents, message });
+	const parts: SendReviewParts = { store, worktree, agents, look, message, sending, setSending, setProblem };
 
 	return (
 		<dialog
@@ -425,32 +547,7 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 				<header className="dialog-head">
 					<h2 id={titleId} className="dialog-title">Send review</h2>
 				</header>
-				<div className="dialog-fields">
-					{!canSend ? (
-						<p className="dialog-note">{noReviewAgent(whyNoNew)}</p>
-					) : (
-						<AgentChoices sessions={sessions} picked={picked} onPick={setPicked} name="review-agent" legend="Paste into" disabled={sending}>
-							{newAgent !== null && (
-								<label className="review-agent">
-									<input type="radio" name="review-agent" checked={picked === NEW_AGENT} disabled={waiting !== null} onChange={() => setPicked(NEW_AGENT)} />
-									<span className="review-agent-name">{describeNewReviewAgent(newAgent.name)}</span>
-									<span className="review-agent-state">
-										{waiting !== null ? reviewAlreadyWaiting(waiting.name) : <>{NEW_REVIEW_AGENT_NOTE} <code>{describeAgentCommand(newAgent) ?? newAgent.command}</code></>}
-									</span>
-								</label>
-							)}
-						</AgentChoices>
-					)}
-					{canSend && newAgent === null && typeof whyNoNew === "object" && <p className="dialog-note">{noNewReviewChoice(whyNoNew)}</p>}
-					{chosen !== null && waitsOnPerson(chosen) && <p className="review-warning" role="alert">{REVIEW_WAITS_WARNING}</p>}
-					{message === null ? (
-						<p className="dialog-note" role="status">Checking the noted lines</p>
-					) : (
-						<pre className="review-preview" tabIndex={0} aria-label="The review, exactly as it will be pasted">{message}</pre>
-					)}
-					{tooLong && <p className="review-warning" role="alert">{reviewTooLong(message.length)}</p>}
-					{canSend && <p className="dialog-note">{REVIEW_PASTE_NOTE}</p>}
-				</div>
+				{reviewFields(parts)}
 				{problem !== null && (
 					<div className="sidebar-error" role="alert">
 						<p className="sidebar-error-title">The review was not pasted</p>
@@ -458,19 +555,7 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 					</div>
 				)}
 				<footer className="dialog-foot">
-					<div className="dialog-buttons">
-						<button type="button" className="button quiet" disabled={sending} onClick={() => store.closeDialog()}>Cancel</button>
-						<button type="button" className={canSend ? "button quiet" : "button primary"} disabled={message === null || sending} onClick={() => {
-							if (message !== null) void store.copyReview(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
-						}}>
-							Copy review
-						</button>
-						{canSend && (
-							<button type="button" className="button primary" disabled={(chosen === null && !startsNew) || message === null || tooLong || sending} onClick={() => void send()}>
-								{sending ? (startsNew ? "Starting" : "Pasting") : "Send"}
-							</button>
-						)}
-					</div>
+					{reviewButtons(parts)}
 				</footer>
 			</div>
 		</dialog>

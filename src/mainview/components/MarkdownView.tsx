@@ -47,60 +47,74 @@ function block(token: Token, key: number, context: Context): ReactNode {
 		case "space":
 		case "def":
 			return null;
-		case "heading": {
-			const heading = token as Tokens.Heading;
-			const Tag = `h${Math.min(Math.max(heading.depth, 1), 6)}` as "h1";
-			return <Tag key={key} id={context.nextHeadingId(plainText(heading.tokens))} tabIndex={-1}>{inline(heading.tokens, context)}</Tag>;
-		}
+		case "heading":
+			return heading(token as Tokens.Heading, key, context);
 		case "paragraph":
 			return <p key={key}>{inline((token as Tokens.Paragraph).tokens, context)}</p>;
-		case "text": {
-			// Text straight in a list item of a tight list.
-			const text = token as Tokens.Text;
-			return <span key={key}>{text.tokens ? inline(text.tokens, context) : decodeEntities(text.text)}</span>;
-		}
-		case "code": {
-			const code = token as Tokens.Code;
-			const language = code.lang?.trim().split(/\s+/)[0] ?? "";
-			return <pre key={key} className="markdown-code" data-language={language || undefined}><code>{code.text}</code></pre>;
-		}
+		case "text":
+			return tightText(token as Tokens.Text, key, context);
+		case "code":
+			return codeBlock(token as Tokens.Code, key);
 		case "blockquote":
 			return <blockquote key={key}>{blocks((token as Tokens.Blockquote).tokens, context)}</blockquote>;
 		case "hr":
 			return <hr key={key} />;
-		case "list": {
-			const list = token as Tokens.List;
-			const items = list.items.map((item, index) => (
-				<li key={index} className={item.task ? "markdown-task" : undefined}>{blocks(item.tokens, context)}</li>
-			));
-			return list.ordered
-				? <ol key={key} start={typeof list.start === "number" && list.start !== 1 ? list.start : undefined}>{items}</ol>
-				: <ul key={key}>{items}</ul>;
-		}
+		case "list":
+			return list(token as Tokens.List, key, context);
 		case "checkbox":
 			return checkbox(token as Tokens.Checkbox, key);
-		case "table": {
-			const table = token as Tokens.Table;
-			const cell = (data: Tokens.TableCell, index: number, Tag: "th" | "td") => (
-				<Tag key={index} style={data.align ? { textAlign: data.align } : undefined}>{inline(data.tokens, context)}</Tag>
-			);
-			return (
-				<div key={key} className="markdown-table">
-					<table>
-						<thead><tr>{table.header.map((data, index) => cell(data, index, "th"))}</tr></thead>
-						<tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((data, column) => cell(data, column, "td"))}</tr>)}</tbody>
-					</table>
-				</div>
-			);
-		}
+		case "table":
+			return table(token as Tokens.Table, key, context);
 		case "html":
 			// HTML written in the file, shown as the text it is.
 			return <pre key={key} className="markdown-html">{(token as Tokens.HTML).text}</pre>;
 		default:
-			return "tokens" in token && Array.isArray(token.tokens)
-				? <div key={key}>{inline(token.tokens, context)}</div>
-				: <p key={key}>{String(token.raw ?? "")}</p>;
+			return otherBlock(token, key, context);
 	}
+}
+
+function heading(heading: Tokens.Heading, key: number, context: Context): ReactNode {
+	const Tag = `h${Math.min(Math.max(heading.depth, 1), 6)}` as "h1";
+	return <Tag key={key} id={context.nextHeadingId(plainText(heading.tokens))} tabIndex={-1}>{inline(heading.tokens, context)}</Tag>;
+}
+
+/** Text straight in a list item of a tight list. */
+function tightText(text: Tokens.Text, key: number, context: Context): ReactNode {
+	return <span key={key}>{text.tokens ? inline(text.tokens, context) : decodeEntities(text.text)}</span>;
+}
+
+function codeBlock(code: Tokens.Code, key: number): ReactNode {
+	const language = code.lang?.trim().split(/\s+/)[0] ?? "";
+	return <pre key={key} className="markdown-code" data-language={language || undefined}><code>{code.text}</code></pre>;
+}
+
+function list(list: Tokens.List, key: number, context: Context): ReactNode {
+	const items = list.items.map((item, index) => (
+		<li key={index} className={item.task ? "markdown-task" : undefined}>{blocks(item.tokens, context)}</li>
+	));
+	return list.ordered
+		? <ol key={key} start={typeof list.start === "number" && list.start !== 1 ? list.start : undefined}>{items}</ol>
+		: <ul key={key}>{items}</ul>;
+}
+
+function table(table: Tokens.Table, key: number, context: Context): ReactNode {
+	const cell = (data: Tokens.TableCell, index: number, Tag: "th" | "td") => (
+		<Tag key={index} style={data.align ? { textAlign: data.align } : undefined}>{inline(data.tokens, context)}</Tag>
+	);
+	return (
+		<div key={key} className="markdown-table">
+			<table>
+				<thead><tr>{table.header.map((data, index) => cell(data, index, "th"))}</tr></thead>
+				<tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((data, column) => cell(data, column, "td"))}</tr>)}</tbody>
+			</table>
+		</div>
+	);
+}
+
+function otherBlock(token: Token, key: number, context: Context): ReactNode {
+	return "tokens" in token && Array.isArray(token.tokens)
+		? <div key={key}>{inline(token.tokens, context)}</div>
+		: <p key={key}>{String(token.raw ?? "")}</p>;
 }
 
 function checkbox(token: Tokens.Checkbox, key: number): ReactNode {

@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession } from "../src/mainview/components/terminal-panel-parts";
+import { type AppState, initialState } from "../src/mainview/store/state";
+import type { ChopList, ListedChop } from "../src/shared/chops";
+import type { TerminalSession } from "../src/shared/terminal";
+
+const listed = (chops: ListedChop[]): ChopList => ({ outcome: "listed", file: { state: "read" }, path: "/r/.timber/chops.json", chops, overridden: [] });
+const chop = (name: string): ListedChop => ({ name, kind: "command", text: `run ${name}`, description: "", agent: null, source: "personal-every", sound: null });
+const repository = { path: "/work/app" };
+const worktree = { id: "/work/app/.git\0verified\0/work/app-feature" };
+
+const state = (change: Partial<AppState> = {}): AppState => ({ ...initialState, ...change });
+const withChops = (useChops: boolean, of = repository.path, names = ["One", "Two", "Three", "Four"]) => state({
+	preferences: { ...initialState.preferences, useChops },
+	chops: { repository: of, list: listed(names.map(chop)) },
+});
+
+describe("what the Workspace tab works out for a worktree", () => {
+	test("with nothing going on, nothing closes or starts, and no chops are offered", () => {
+		const look = describeTerminalPanel(state(), repository, worktree);
+		expect(look).toEqual({ closingIds: [], starting: false, startingAgent: undefined, offered: null, chops: [], pane: { chops: [], more: false } });
+	});
+
+	test("lists the sessions being closed, and what is starting in this worktree only", () => {
+		const look = describeTerminalPanel(state({
+			operations: [
+				{ kind: "close-terminal", session: "s1" },
+				{ kind: "open-terminal", worktree: "elsewhere", agent: "codex" },
+				{ kind: "close-terminal", session: "s2" },
+				{ kind: "open-terminal", worktree: worktree.id, agent: null },
+			] as AppState["operations"],
+		}), repository, worktree);
+		expect(look.closingIds).toEqual(["s1", "s2"]);
+		expect(look.starting).toBe(true);
+		expect(look.startingAgent).toBeNull();
+	});
+
+	test("offers the repository's own chops: all of them in the menu, a few in the empty pane", () => {
+		const look = describeTerminalPanel(withChops(true), repository, worktree);
+		expect(look.chops.map(entry => entry.name)).toEqual(["One", "Two", "Three", "Four"]);
+		expect(look.pane.chops.map(entry => entry.name)).toEqual(["One", "Two", "Three"]);
+		expect(look.pane.more).toBe(true);
+		expect(look.offered?.repository).toBe(repository.path);
+	});
+
+	test("offers no chops of another repository, nor any with chops turned off", () => {
+		const other = describeTerminalPanel(withChops(true, "/work/other"), repository, worktree);
+		expect(other.chops).toEqual([]);
+		expect(other.offered?.repository).toBe("/work/other");
+		const off = describeTerminalPanel(withChops(false), repository, worktree);
+		expect(off.chops).toEqual([]);
+		expect(off.offered).toBeNull();
+	});
+});
+
+describe("the tooltip of +", () => {
+	test("says why nothing can start first, then what is starting, else where it starts", () => {
+		expect(newSessionTitle("The folder is missing.", "codex", "/work/app")).toBe("The folder is missing.");
+		expect(newSessionTitle(null, undefined, "/work/app")).toBe("New session in /work/app");
+		expect(newSessionTitle(null, null, "/work/app")).not.toBe("New session in /work/app");
+	});
+});
+
+describe("a session's chip", () => {
+	test("has a class for each way it is marked", () => {
+		expect(chipClassName({ selected: false, running: true, unseen: false, closing: false })).toBe("session-chip running");
+		expect(chipClassName({ selected: true, running: false, unseen: true, closing: true })).toBe("session-chip selected exited unseen closing");
+	});
+
+	test("says Closing while it closes, and has no tooltip while its menu is open", () => {
+		const session = { kind: "shell", name: "zsh", state: { kind: "running" }, shell: "/bin/zsh" } as unknown as TerminalSession;
+		const open = chipDescription(session, false, false, false);
+		expect(chipDescription(session, false, false, true)).toBe(`${open}. Closing`);
+		expect(chipTabTitle(open, true)).toBeUndefined();
+		expect(chipTabTitle(open, false)).toBe(`${open}. Double-click or F2 renames, Delete closes, a right-click inserts a chop.`);
+	});
+});
+
+describe("giving the keyboard to New session when the last session goes", () => {
+	const element = (name: string) => ({ name }) as unknown as Element;
+	const body = element("body");
+	const inside = element("inside");
+	const outside = element("outside");
+	const panel = { contains: (other: Node | null) => other === (inside as unknown as Node) };
+	const had = { worktree: "a", had: true };
+	const none = { worktree: "a", sessionCount: 0 };
+
+	test("when the keyboard was nowhere, on the page itself, or in the panel", () => {
+		expect(refocusesNewSession(had, none, { active: null, body, panel })).toBe(true);
+		expect(refocusesNewSession(had, none, { active: body, body, panel })).toBe(true);
+		expect(refocusesNewSession(had, none, { active: inside, body, panel })).toBe(true);
+	});
+
+	test("not when the keyboard is somewhere else, or the panel is not drawn", () => {
+		expect(refocusesNewSession(had, none, { active: outside, body, panel })).toBe(false);
+		expect(refocusesNewSession(had, none, { active: inside, body, panel: null })).toBe(false);
+	});
+
+	test("only when this worktree's last session went", () => {
+		expect(refocusesNewSession({ worktree: "b", had: true }, none, { active: null, body, panel })).toBe(false);
+		expect(refocusesNewSession({ worktree: "a", had: false }, none, { active: null, body, panel })).toBe(false);
+		expect(refocusesNewSession(had, { worktree: "a", sessionCount: 1 }, { active: null, body, panel })).toBe(false);
+	});
+});

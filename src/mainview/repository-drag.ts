@@ -6,6 +6,24 @@
 /** How far, in pixels, the pointer moves before a press on a header becomes a drag instead of a click. */
 export const DRAG_THRESHOLD = 4;
 
+/** A press of the pointer that may become a drag. */
+export type Press = { pointerId: number; startY: number; dragging: boolean };
+
+/** What a move of the pointer tells about a press: where it is, and the element that heard it. */
+export type PressMove = { pointerId: number; clientY: number; currentTarget: { setPointerCapture(pointerId: number): void } };
+
+/**
+ * Whether a press drags now. It starts to once the pointer went far enough
+ * from where it was pressed, and then its element keeps the pointer.
+ */
+export function dragsNow(current: Press, event: PressMove): boolean {
+	if (current.dragging) return true;
+	if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD) return false;
+	current.dragging = true;
+	event.currentTarget.setPointerCapture(event.pointerId);
+	return true;
+}
+
 /** The keys that move a focused repository header one place, as `aria-keyshortcuts` names them. */
 export const MOVE_REPOSITORY_SHORTCUTS = "Alt+ArrowUp Alt+ArrowDown";
 

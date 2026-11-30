@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { type RefObject, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { HookDetails, StatusHookView } from "../../../shared/status-hooks";
 import { type HookAction, describeHookDialog, describeStatusLine } from "../../status-hook-format";
@@ -80,31 +80,60 @@ export function StatusHookDialog({ hook, reports, action, running, problem, onCl
 				<header className="dialog-head">
 					<h2 id={titleId} className="dialog-title">{model.title}</h2>
 				</header>
-				<div className="dialog-body">
-					<p className="dialog-note">{model.lead}</p>
-					{model.note !== null && <p className="field-hint">{model.note}</p>}
-					{model.blocks.map(block => (
-						<div key={block.label} className="status-hook-block">
-							<p className="dialog-command-label">{block.label}</p>
-							<pre className="dialog-command status-hook-text" aria-label={block.label}>{block.text}</pre>
-						</div>
-					))}
-					{problem !== null && <p className="field-error" role="alert">{problem}</p>}
-				</div>
-				<footer className="dialog-foot">
-					<div className="dialog-buttons">
-						<button ref={cancel} type="button" className="button quiet" disabled={running} onClick={onClose}>{model.cancel}</button>
-						{model.copy !== null && <button type="button" className="button quiet" disabled={running} onClick={() => onCopy(model.copy!)}>Copy</button>}
-						{model.next !== null && <button type="button" className="button quiet" disabled={running} onClick={() => onSwitch(model.next!.action)}>{model.next.label}</button>}
-						{model.confirm !== null && (
-							<button type="button" className={model.confirm.danger ? "button danger" : "button primary"} disabled={running} onClick={onConfirm}>
-								{running ? model.confirm.running : model.confirm.label}
-							</button>
-						)}
-					</div>
-				</footer>
+				{hookDialogBody(model, problem)}
+				{hookDialogFoot({ model, cancel, running, onClose, onConfirm, onCopy, onSwitch })}
 			</div>
 		</dialog>,
 		document.body,
+	);
+}
+
+type HookDialogModel = ReturnType<typeof describeHookDialog>;
+
+/** The dialog's lead, note, the exact text of each block, and any problem. */
+function hookDialogBody(model: HookDialogModel, problem: string | null) {
+	return (
+		<div className="dialog-body">
+			<p className="dialog-note">{model.lead}</p>
+			{model.note !== null && <p className="field-hint">{model.note}</p>}
+			{model.blocks.map(block => (
+				<div key={block.label} className="status-hook-block">
+					<p className="dialog-command-label">{block.label}</p>
+					<pre className="dialog-command status-hook-text" aria-label={block.label}>{block.text}</pre>
+				</div>
+			))}
+			{problem !== null && <p className="field-error" role="alert">{problem}</p>}
+		</div>
+	);
+}
+
+/** The dialog's buttons: Cancel first, then Copy, the other action, and the confirming one, as the model gives them. */
+function hookDialogFoot({ model, cancel, running, onClose, onConfirm, onCopy, onSwitch }: {
+	model: HookDialogModel;
+	cancel: RefObject<HTMLButtonElement | null>;
+	running: boolean;
+	onClose: () => void;
+	onConfirm: () => void;
+	onCopy: (text: string) => void;
+	onSwitch: (action: HookAction) => void;
+}) {
+	return (
+		<footer className="dialog-foot">
+			<div className="dialog-buttons">
+				<button ref={cancel} type="button" className="button quiet" disabled={running} onClick={onClose}>{model.cancel}</button>
+				{model.copy !== null && <button type="button" className="button quiet" disabled={running} onClick={() => onCopy(model.copy!)}>Copy</button>}
+				{model.next !== null && <button type="button" className="button quiet" disabled={running} onClick={() => onSwitch(model.next!.action)}>{model.next.label}</button>}
+				{model.confirm !== null && confirmButton(model.confirm, running, onConfirm)}
+			</div>
+		</footer>
+	);
+}
+
+/** The button that writes or removes, red when it removes, saying what it does while it runs. */
+function confirmButton(confirm: NonNullable<HookDialogModel["confirm"]>, running: boolean, onConfirm: () => void) {
+	return (
+		<button type="button" className={confirm.danger ? "button danger" : "button primary"} disabled={running} onClick={onConfirm}>
+			{running ? confirm.running : confirm.label}
+		</button>
 	);
 }

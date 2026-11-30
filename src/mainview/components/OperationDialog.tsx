@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type SubmitEvent, useEffect, useId, useRef } from "react";
+import { Fragment, type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef } from "react";
 import type { SubmissionState } from "../store/submission";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 
@@ -132,6 +132,17 @@ export function openModal(dialog: { open: boolean; showModal(): void }, fields: 
 }
 
 /**
+ * After a dialog closed, gives the keyboard back to `opener`, what had it
+ * when the dialog opened, such as a worktree row. Only when closing left the
+ * keyboard nowhere, on the page's body, and `opener` is still in the page.
+ * The dialog is already out of the page then, so the browser cannot do it.
+ */
+export function returnFocusToOpener(opener: { readonly isConnected: boolean; focus(): void }, page: { readonly activeElement: unknown; readonly body: unknown }): void {
+	const lost = page.activeElement === null || page.activeElement === page.body;
+	if (lost && opener.isConnected) opener.focus();
+}
+
+/**
  * The frame every dialog that runs a Timber command shares, so they all
  * behave the same. While the command runs, the fields and buttons are
  * disabled, progress is shown, and the dialog cannot be submitted again or,
@@ -143,45 +154,9 @@ export function OperationDialog(props: OperationDialogProps) {
 	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel } = props;
 	const { running, failure } = submission;
 	const closable = !running;
-	const dialog = useRef<HTMLDialogElement>(null);
-	const cancel = useRef<HTMLButtonElement>(null);
-	const fields = useRef<HTMLFieldSetElement>(null);
-	const retry = useRef<HTMLButtonElement>(null);
-	const ran = useRef(false);
+	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
 	const titleId = useId();
 	const reserve = reservedLabels([submitLabel, RUNNING_LABEL, ...reserveLabels]);
-
-	// Opened as a modal, so the rest of the window is inert and focus stays inside.
-	// Closing gives the keyboard back to what opened it, such as a worktree row, when that is still there. The
-	// dialog is already out of the page when this runs, so the browser cannot do it and would leave it nowhere.
-	useEffect(() => {
-		const element = dialog.current;
-		const opener = document.activeElement;
-		if (element) openModal(element, fields.current as { elements: Iterable<Focusable> } | null, destructive);
-		return () => {
-			element?.close();
-			const lost = document.activeElement === null || document.activeElement === document.body;
-			if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-		};
-	}, []);
-
-	// Opening moves focus to the first field, past the header, and a run takes it away, because the buttons are disabled meanwhile.
-	// A destructive dialog puts it on the button that changes nothing, at the start and after every run.
-	useEffect(() => {
-		if (destructive && !running) cancel.current?.focus();
-	}, [destructive, running]);
-
-	// A run takes the keyboard away, because the fields and buttons are disabled meanwhile. One that failed gives it
-	// back to the field to correct, once the fields are enabled again. A destructive dialog has its own rule above.
-	useEffect(() => {
-		if (running) {
-			ran.current = true;
-			return;
-		}
-		const failed = ran.current && failure !== null;
-		ran.current = false;
-		if (failed && !destructive && fields.current) focusAfterFailure(fields.current.elements as unknown as Iterable<Focusable>, retry.current);
-	}, [running, failure, destructive]);
 
 	const run = () => {
 		if (!running && canSubmit) onSubmit();
@@ -213,18 +188,7 @@ export function OperationDialog(props: OperationDialogProps) {
 					<fieldset ref={fields} className="dialog-fields" disabled={running}>{children}</fieldset>
 				</div>
 				{/* Under the fields, never scrolled out of view with them, so a failure or progress is always seen. */}
-				{(failure || running) && (
-					<div className="dialog-status">
-						{failure && <TimberFailureDetails title={failureTitle} failure={failure} />}
-						{failure && failureNote}
-						{running && (
-							<div className="dialog-progress">
-								<div className="progress" role="progressbar" aria-label={runningLabel} />
-								<p className="dialog-progress-text" role="status">{runningLabel}</p>
-							</div>
-						)}
-					</div>
-				)}
+				{(failure || running) && dialogStatus({ failure, running, failureTitle, failureNote, runningLabel })}
 				<footer className={commandLabel ? "dialog-foot labelled" : "dialog-foot"}>
 					{commandLabel && <p className="dialog-command-label" aria-hidden="true">{commandLabel}</p>}
 					<pre className="dialog-command" aria-label="Command that will run">{command}</pre>
@@ -236,18 +200,98 @@ export function OperationDialog(props: OperationDialogProps) {
 					))}
 					<div className="dialog-buttons">
 						<button ref={cancel} type="button" className="button quiet" disabled={!closable} autoFocus={destructive} onClick={onClose}>{cancelLabel}</button>
-						{destructive ? (
-							<button type="button" className="button danger" data-reserve={reserve} disabled={running || !canSubmit} onClick={run}>
-								{running ? RUNNING_LABEL : submitLabel}
-							</button>
-						) : (
-							<button ref={retry} type="submit" className="button primary" data-reserve={reserve} disabled={running || !canSubmit}>
-								{running ? RUNNING_LABEL : submitLabel}
-							</button>
-						)}
+						{submitButton({ destructive, retry, reserve, running, canSubmit, run, submitLabel })}
 					</div>
 				</footer>
 			</form>
 		</dialog>
+	);
+}
+
+/**
+ * Where the dialog puts the keyboard: in its first field when it opens, back
+ * to what opened it when it closes, and to the field to correct after a run
+ * that failed. Returns the refs the dialog hangs on its elements.
+ */
+function useOperationDialogFocus(destructive: boolean, running: boolean, failure: SubmissionState["failure"]) {
+	const dialog = useRef<HTMLDialogElement>(null);
+	const cancel = useRef<HTMLButtonElement>(null);
+	const fields = useRef<HTMLFieldSetElement>(null);
+	const retry = useRef<HTMLButtonElement>(null);
+	const ran = useRef(false);
+
+	// Opened as a modal, so the rest of the window is inert and focus stays inside.
+	// Closing gives the keyboard back to what opened it, such as a worktree row, when that is still there. The
+	// dialog is already out of the page when this runs, so the browser cannot do it and would leave it nowhere.
+	useEffect(() => {
+		const element = dialog.current;
+		const opener = document.activeElement;
+		if (element) openModal(element, fields.current as { elements: Iterable<Focusable> } | null, destructive);
+		return () => {
+			element?.close();
+			if (opener instanceof HTMLElement) returnFocusToOpener(opener, document);
+		};
+	}, []);
+
+	// Opening moves focus to the first field, past the header, and a run takes it away, because the buttons are disabled meanwhile.
+	// A destructive dialog puts it on the button that changes nothing, at the start and after every run.
+	useEffect(() => {
+		if (destructive && !running) cancel.current?.focus();
+	}, [destructive, running]);
+
+	// A run takes the keyboard away, because the fields and buttons are disabled meanwhile. One that failed gives it
+	// back to the field to correct, once the fields are enabled again. A destructive dialog has its own rule above.
+	useEffect(() => {
+		if (running) {
+			ran.current = true;
+			return;
+		}
+		const failed = ran.current && failure !== null;
+		ran.current = false;
+		if (failed && !destructive && fields.current) focusAfterFailure(fields.current.elements as unknown as Iterable<Focusable>, retry.current);
+	}, [running, failure, destructive]);
+
+	return { dialog, cancel, fields, retry };
+}
+
+/** The failure and progress under the fields. */
+function dialogStatus({ failure, running, failureTitle, failureNote, runningLabel }: Pick<SubmissionState, "failure" | "running"> & Pick<OperationDialogProps, "failureTitle" | "failureNote" | "runningLabel">) {
+	return (
+		<div className="dialog-status">
+			{failure && <TimberFailureDetails title={failureTitle} failure={failure} />}
+			{failure && failureNote}
+			{running && (
+				<div className="dialog-progress">
+					<div className="progress" role="progressbar" aria-label={runningLabel} />
+					<p className="dialog-progress-text" role="status">{runningLabel}</p>
+				</div>
+			)}
+		</div>
+	);
+}
+
+interface SubmitButtonProps {
+	destructive: boolean;
+	retry: RefObject<HTMLButtonElement | null>;
+	reserve: string;
+	running: boolean;
+	canSubmit: boolean;
+	run: () => void;
+	submitLabel: string;
+}
+
+/** The button that runs the command: a submit button, or for a destructive command one that runs only when pressed itself. */
+function submitButton({ destructive, retry, reserve, running, canSubmit, run, submitLabel }: SubmitButtonProps) {
+	return (
+		<button
+			ref={destructive ? undefined : retry}
+			type={destructive ? "button" : "submit"}
+			className={destructive ? "button danger" : "button primary"}
+			data-reserve={reserve}
+			disabled={running || !canSubmit}
+			onClick={destructive ? run : undefined}
+		>
+			{running ? RUNNING_LABEL : submitLabel}
+		</button>
 	);
 }

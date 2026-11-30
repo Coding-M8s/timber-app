@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AgentSetting } from "../../../shared/agent";
-import { CHOP_DESCRIPTION_LIMIT, CHOP_KINDS, CHOP_TEXT_LIMIT, type ChopKind, type ChopList, type PersonalChop, chopKindWord, samePersonalChops } from "../../../shared/chops";
+import { CHOP_DESCRIPTION_LIMIT, CHOP_TEXT_LIMIT, type ChopList, type PersonalChop, chopKindWord, samePersonalChops } from "../../../shared/chops";
 import { renameInArrangements, sameChopArrangements } from "../../../shared/chop-order";
 import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
@@ -9,6 +9,8 @@ import {
 } from "../../chop-format";
 import { useAppState, useStore } from "../../store/react";
 import { selectedWorktree, shownChopOrder } from "../../store/state";
+import { chopKindField } from "../ChopEditor";
+import { usePendingFocus } from "./AgentsSection";
 import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
 
 /** The repository whose chops show, as drawn: the selected worktree's. */
@@ -92,19 +94,7 @@ export function ChopsSectionView({ drafts, saved, switches, canSave, repositorie
 	const removeId = (key: string) => `${idPrefix}-remove-${key}`;
 
 	// As in Agents: after adding, focus goes to the new row's name; after removing, to the next row's Remove or to Add.
-	const pendingFocus = useRef<{ kind: "added" } | { kind: "removed"; index: number } | null>(null);
-	useEffect(() => {
-		const pending = pendingFocus.current;
-		if (pending === null) return;
-		pendingFocus.current = null;
-		if (pending.kind === "added") {
-			const last = drafts.at(-1);
-			if (last) document.getElementById(`${idPrefix}-name-${last.key}`)?.focus();
-			return;
-		}
-		const next = drafts[Math.min(pending.index, drafts.length - 1)];
-		document.getElementById(next ? removeId(next.key) : addId)?.focus();
-	});
+	const pendingFocus = usePendingFocus(drafts, idPrefix, addId);
 	const add = () => {
 		pendingFocus.current = { kind: "added" };
 		onAdd();
@@ -162,12 +152,7 @@ export function ChopsSectionView({ drafts, saved, switches, canSave, repositorie
 										onChange={event => onEdit(draft.key, { name: event.target.value })}
 									/>
 								</div>
-								<div className="field chop-kind">
-									<label className="field-label" htmlFor={id("kind")}>Kind</label>
-									<select id={id("kind")} className="field-input" value={draft.kind} onChange={event => onEdit(draft.key, { kind: event.target.value as ChopKind })}>
-										{CHOP_KINDS.map(kind => <option key={kind} value={kind}>{chopKindWord(kind)}</option>)}
-									</select>
-								</div>
+								{chopKindField("field chop-kind", id, draft.kind, kind => onEdit(draft.key, { kind }))}
 								<div className="field chop-scope">
 									<label className="field-label" htmlFor={id("scope")}>For</label>
 									<select id={id("scope")} className="field-input" value={draft.repository ?? ""} onChange={event => onEdit(draft.key, { repository: event.target.value === "" ? null : event.target.value })}>
