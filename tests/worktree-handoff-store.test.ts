@@ -3,6 +3,7 @@ import { createMockEngine } from "../src/mainview/engine/mock";
 import { HANDOFF_NO_AGENT } from "../src/mainview/handoff-format";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import type { OpenTerminalRequest } from "../src/shared/terminal";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 
 const settle = async () => {
@@ -96,6 +97,68 @@ describe("timber new typed in an app terminal", () => {
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual([HANDOFF_NO_AGENT["not-known"]]);
 	});
 
+	test("with setup left to the app, opens the Setup session first, then the agent, whose pane shows", async () => {
+		const { engine, store } = await started();
+		const asked: OpenTerminalRequest[] = [];
+		const { openTerminal } = engine;
+		engine.openTerminal = request => {
+			asked.push(request);
+			return openTerminal(request);
+		};
+		const handoff = engine.typeTimberNew(TIMBER, "feat/setup", true, { workflow: null })!;
+		await settle();
+		const selected = selectedWorktree(store.getState())!.worktree;
+		expect(selected.path).toBe(handoff.worktree);
+		expect(store.getState().tab).toBe("workspace");
+		expect(asked.map(request => [request.worktree, request.timberWorktreeSetup, request.agent])).toEqual([[handoff.worktree, {}, undefined], [handoff.worktree, undefined, "Claude Code"]]);
+		const opened = store.getState().terminals.filter(session => session.worktree === selected.id);
+		expect(opened.map(session => [session.kind, session.name])).toEqual([["timber", "Setup"], ["agent", "Claude Code"]]);
+		expect(store.getState().shownSessions[selected.id]).toBe(opened[1]!.id);
+		expect(takeTerminalFocus(selected.id)).toBe(true);
+		expect(store.getState().toasts).toEqual([]);
+	});
+
+	test("with setup left to the app and a workflow, the Setup session runs that workflow's setup, then a shell when Timber's agent is off", async () => {
+		const { engine, store } = await started();
+		const asked: OpenTerminalRequest[] = [];
+		const { openTerminal } = engine;
+		engine.openTerminal = request => {
+			asked.push(request);
+			return openTerminal(request);
+		};
+		const handoff = engine.typeTimberNew(TIMBER, "feat/setup-shell", false, { workflow: "review" })!;
+		await settle();
+		const selected = selectedWorktree(store.getState())!.worktree;
+		expect(asked.map(request => [request.worktree, request.timberWorktreeSetup, request.agent])).toEqual([[handoff.worktree, { workflow: "review" }, undefined], [handoff.worktree, undefined, undefined]]);
+		const opened = store.getState().terminals.filter(session => session.worktree === selected.id);
+		expect(opened.map(session => [session.kind, session.name])).toEqual([["timber", "Setup"], ["terminal", opened[1]!.name]]);
+		expect(store.getState().shownSessions[selected.id]).toBe(opened[1]!.id);
+		expect(store.getState().toasts).toEqual([]);
+	});
+
+	test("with setup left to the app and no saved agent, opens Setup, then a shell, and says where to add one", async () => {
+		const { engine, store } = await started();
+		await store.savePreferences({ agents: [] });
+		engine.typeTimberNew(TIMBER, "feat/setup-no-agent", true, { workflow: null });
+		await settle();
+		const selected = selectedWorktree(store.getState())!.worktree;
+		expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(session => session.kind)).toEqual(["timber", "terminal"]);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual([HANDOFF_NO_AGENT["none-saved"]]);
+	});
+
+	for (const agent of [true, false]) {
+		test(`setup that cannot start shows in the pane as the dialog's does, and the ${agent ? "agent" : "shell"} still opens`, async () => {
+			const { engine, store } = await started();
+			const { openTerminal } = engine;
+			engine.openTerminal = async request => request.timberWorktreeSetup ? { outcome: "failed", message: "Setup could not start." } : openTerminal(request);
+			engine.typeTimberNew(TIMBER, `feat/setup-fails-${agent}`, agent, { workflow: null });
+			await settle();
+			const selected = selectedWorktree(store.getState())!.worktree;
+			expect(store.getState().terminals.filter(session => session.worktree === selected.id).map(session => session.kind)).toEqual([agent ? "agent" : "terminal"]);
+			expect(store.getState().terminalProblem).toMatchObject({ worktree: selected.id, agent: "Setup", message: "Setup could not start." });
+		});
+	}
+
 	test("in a repository that is not in the list, opens nothing, keeps the selection, and says how to start the agent", async () => {
 		const { engine, store, typedIn } = await started();
 		store.select(typedIn.id);
@@ -106,6 +169,17 @@ describe("timber new typed in an app terminal", () => {
 		expect(selectedWorktree(store.getState())!.worktree.id).toBe(typedIn.id);
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual([
 			"timber new made /elsewhere/repo-worktrees/feat/outside, but it is not in the list, so no session opened. Add its repository, then start the agent with: timber open --agent --no-editor -- '/elsewhere/repo-worktrees/feat/outside'",
+		]);
+	});
+
+	test("with setup left to the app in a repository that is not in the list, opens nothing and says how to run setup and the agent", async () => {
+		const { engine, store } = await started();
+		const before = store.getState().terminals.length;
+		engine.typeTimberNew("/elsewhere/repo", "feat/outside-setup", true, { workflow: "review" });
+		await settle();
+		expect(store.getState().terminals).toHaveLength(before);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual([
+			"timber new made /elsewhere/repo-worktrees/feat/outside-setup, but it is not in the list, so no session opened. Setup has not run. Add its repository, then run setup and start the agent with: timber open --setup --workflow review --agent --no-editor -- '/elsewhere/repo-worktrees/feat/outside-setup'",
 		]);
 	});
 });

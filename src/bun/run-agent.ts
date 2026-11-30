@@ -3,7 +3,7 @@ import { type AgentSetting, conversationsOf, expandConfigFolder } from "../share
 import type { AgentDefinition } from "../shared/agent-registry";
 import { createOutputCapture } from "../shared/captured-output";
 import { messageOf } from "../shared/error-message";
-import { HANDOFF_VARIABLE } from "../shared/handoff";
+import { HANDOFF_VARIABLES } from "../shared/handoff";
 import type { CapturedOutput } from "../shared/model";
 import { STATUS_VARIABLE } from "../shared/status-hooks";
 import { killProcessTree, signalGroup } from "./process-session";
@@ -93,7 +93,7 @@ export async function runOnce({ command, cwd, env, input, outputBytes, errorByte
  */
 export function agentRunEnvironment(environment: Record<string, string | undefined>, agent: AgentDefinition | null, configFolder: AgentSetting["configFolder"]): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment };
-	delete env[HANDOFF_VARIABLE];
+	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
 	const kept = conversationsOf(agent);
 	const own = kept === null ? null : expandConfigFolder(configFolder, environment.HOME || homedir());

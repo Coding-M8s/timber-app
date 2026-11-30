@@ -1,7 +1,7 @@
 import { type FSWatcher, rmSync, watch } from "node:fs";
 import { chmod, lstat, mkdtemp, readFile, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { HANDOFF_SIZE_LIMIT, type WorktreeHandoff, isHandoffName, parseHandoff } from "../shared/handoff";
+import { HANDOFF_SIZE_LIMIT, HANDOFF_VARIABLES, type WorktreeHandoff, isHandoffName, parseHandoff } from "../shared/handoff";
 
 /**
  * The folder where `timber new` and `timber open`, typed in one of the app's
@@ -25,6 +25,16 @@ export interface HandoffFolder {
 	scan(): Promise<void>;
 	/** Stop watching and remove the folder, at once, so it works while the app quits. Safe to call again. */
 	close(): void;
+}
+
+/**
+ * Drop the handoff variables from the app's own environment, in place, as
+ * when the app was started from one of its own terminals: they belong to
+ * another run, and the Timber commands the app runs itself never get them.
+ * Called once, at start, before anything is run.
+ */
+export function forgetInheritedHandoff(environment: Record<string, string | undefined>): void {
+	for (const name of HANDOFF_VARIABLES) delete environment[name];
 }
 
 export const BURST_LIMIT = 4;

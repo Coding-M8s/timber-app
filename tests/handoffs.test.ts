@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BURST_LIMIT, BURST_WINDOW_MS, type HandoffFolder, openHandoffFolder } from "../src/bun/handoffs";
+import { BURST_LIMIT, BURST_WINDOW_MS, type HandoffFolder, forgetInheritedHandoff, openHandoffFolder } from "../src/bun/handoffs";
 import { OTHER_TERMINAL_VARIABLES, SILENCING_VARIABLES, sessionEnvironment } from "../src/bun/terminals";
-import { HANDOFF_SIZE_LIMIT, HANDOFF_VARIABLE, type WorktreeHandoff, isHandoffName, parseHandoff } from "../src/shared/handoff";
-import { HANDOFF_NO_AGENT, describeHandoffNotListed, handoffSession } from "../src/mainview/handoff-format";
+import { HANDOFF_SETUP_VARIABLE, HANDOFF_SIZE_LIMIT, HANDOFF_VARIABLE, type WorktreeHandoff, isHandoffName, parseHandoff } from "../src/shared/handoff";
+import { HANDOFF_NO_AGENT, describeHandoffNotListed, handoffSession, handoffSessions } from "../src/mainview/handoff-format";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import { DEFAULT_AGENTS } from "../src/shared/agent";
 import { until, windows } from "./support/runtime";
@@ -31,6 +31,23 @@ describe("reading a handoff record", () => {
 		]) expect(parseHandoff(text)).toBeNull();
 	});
 
+	test("keeps the setup Timber left to the app, with its workflow, for `new` and `open`", () => {
+		expect(parseHandoff(record("/repo", "/w", true, { setup: { skipped: true, workflow: null } }))).toEqual({ repository: "/repo", worktree: "/w", agent: true, setup: { workflow: null } });
+		expect(parseHandoff(record("/repo", "/w", false, { setup: { skipped: true, workflow: "review-2_x" } }))).toEqual({ repository: "/repo", worktree: "/w", agent: false, setup: { workflow: "review-2_x" } });
+		expect(parseHandoff(JSON.stringify({ ...JSON.parse(record("/repo", "/w", true, { setup: { skipped: true, workflow: "review" } })), command: "open" }))?.setup).toEqual({ workflow: "review" });
+	});
+
+	test("a setup field that cannot be read is left out, and the rest of the record is kept", () => {
+		for (const setup of [
+			null, [], "yes", true, {},
+			{ skipped: false, workflow: null }, { skipped: "true", workflow: null }, { skipped: 1, workflow: null },
+			// Timber always writes the workflow, as a name or null.
+			{ skipped: true },
+			// Names Timber would refuse, so never from Timber: `--workflow` would read them as something else.
+			{ skipped: true, workflow: 7 }, { skipped: true, workflow: "" }, { skipped: true, workflow: "--setup" }, { skipped: true, workflow: "../x" }, { skipped: true, workflow: "Review" },
+		]) expect(parseHandoff(record("/repo", "/w", true, { setup }))).toEqual({ repository: "/repo", worktree: "/w", agent: true });
+	});
+
 	test("reads only finished records: Timber writes a dot-file and renames it", () => {
 		expect(isHandoffName("1-2-abc.json")).toBe(true);
 		expect(isHandoffName(".1-2-abc.tmp")).toBe(false);
@@ -54,11 +71,31 @@ describe("reading a handoff record", () => {
 		expect(handoffSession({ ...handoff, agent: false }, DEFAULT_AGENTS, located([]), null)).toEqual({ kind: "terminal", toast: null });
 	});
 
+	test("opens the Setup session first when Timber left setup to the app, then the agent or a shell, and as before without it", () => {
+		const handoff: WorktreeHandoff = { repository: "/repo", worktree: "/w", agent: true };
+		const agent = { kind: "agent" as const, agent: DEFAULT_AGENTS[0]! };
+		const terminal = { kind: "terminal" as const, toast: null };
+		const saved = { kind: "saved" as const, name: DEFAULT_AGENTS[0]!.name };
+		expect(handoffSessions(handoff, agent)).toEqual({ kind: "sessions", sessions: { setup: false, agent: saved, shell: false } });
+		expect(handoffSessions(handoff, terminal)).toEqual({ kind: "shell" });
+		expect(handoffSessions({ ...handoff, setup: { workflow: null } }, agent)).toEqual({ kind: "sessions", sessions: { setup: true, agent: saved, shell: false } });
+		expect(handoffSessions({ ...handoff, setup: { workflow: "review" } }, terminal)).toEqual({ kind: "sessions", sessions: { setup: true, workflow: "review", agent: null, shell: true } });
+	});
+
 	test("a path that is not listed is shown cleaned and quoted for the shell", () => {
 		const text = describeHandoffNotListed({ repository: "/repo", worktree: "/o'ne\u001b[2Jx", agent: true });
 		expect(text).not.toContain("\u001b");
 		expect(text).toEndWith("timber open --agent --no-editor -- '/o'\\''ne\uFFFD[2Jx'");
 		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/w", agent: false })).toEndWith("Add its repository to open it here.");
+	});
+
+	test("a path that is not listed says the setup Timber left to the app has not run, and how to run it", () => {
+		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/o'ne", agent: true, setup: { workflow: null } })).toEndWith(
+			"so no session opened. Setup has not run. Add its repository, then run setup and start the agent with: timber open --setup --agent --no-editor -- '/o'\\''ne'",
+		);
+		expect(describeHandoffNotListed({ repository: "/repo", worktree: "/w", agent: false, setup: { workflow: "review" } })).toEndWith(
+			"so no session opened. Setup has not run. Add its repository, then run it with: timber open --setup --workflow review --no-editor -- '/w'",
+		);
 	});
 });
 
@@ -67,6 +104,22 @@ describe("a terminal session's environment", () => {
 		const inherited = { PATH: "/bin", [HANDOFF_VARIABLE]: "/old/run" };
 		expect(sessionEnvironment(inherited, "/run/now")).toMatchObject({ PATH: "/bin", TERM_PROGRAM: "timber-app", [HANDOFF_VARIABLE]: "/run/now" });
 		expect(HANDOFF_VARIABLE in sessionEnvironment(inherited, null)).toBe(false);
+	});
+
+	test("asks Timber to leave setup to the app wherever it names the handoff folder, and never passes on an inherited answer", () => {
+		expect(sessionEnvironment({ PATH: "/bin" }, "/run/now")).toMatchObject({ [HANDOFF_VARIABLE]: "/run/now", [HANDOFF_SETUP_VARIABLE]: "1" });
+		for (const value of ["0", "1"]) {
+			const inherited = { PATH: "/bin", [HANDOFF_VARIABLE]: "/old/run", [HANDOFF_SETUP_VARIABLE]: value };
+			expect(sessionEnvironment(inherited, "/run/now")[HANDOFF_SETUP_VARIABLE]).toBe("1");
+			const without = sessionEnvironment(inherited, null);
+			expect(HANDOFF_VARIABLE in without || HANDOFF_SETUP_VARIABLE in without).toBe(false);
+		}
+	});
+
+	test("the app's own environment loses both handoff variables at start, so the Timber commands it runs have neither", () => {
+		const environment: Record<string, string | undefined> = { PATH: "/bin", [HANDOFF_VARIABLE]: "/old/run", [HANDOFF_SETUP_VARIABLE]: "1" };
+		forgetInheritedHandoff(environment);
+		expect(environment).toEqual({ PATH: "/bin" });
 	});
 
 	test("never says it is inside the terminal or multiplexer the app was started from, and keeps everything else", () => {

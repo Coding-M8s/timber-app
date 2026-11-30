@@ -20,7 +20,7 @@ import { createEditorLauncher } from "./editor";
 import { createGitRunner } from "./fetch-git";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
-import { type HandoffFolder, openHandoffFolder } from "./handoffs";
+import { type HandoffFolder, forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { type StatusFolder, openStatusFolder } from "./status-files";
 import { createStatusHookFiles } from "./status-hook-files";
 import { STATUS_HOOK_NAME } from "../shared/status-hooks";
@@ -95,6 +95,9 @@ import type { PhoneEventName, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
+
+// A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
+forgetInheritedHandoff(process.env);
 
 const DEV_SERVER_URL = "http://localhost:5173";
 

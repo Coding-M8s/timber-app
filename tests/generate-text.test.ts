@@ -12,7 +12,7 @@ import {
 	GENERATE_INSTRUCTIONS, type GenerateTextRequest, NO_COMMITS_AHEAD, cleanGenerated, commitGenerateBlocker, cutDiff, describeChanged, generateCommand, generatePrompt, pickGenerator, readGenerated,
 	textNotices,
 } from "../src/shared/generate-text";
-import { HANDOFF_VARIABLE } from "../src/shared/handoff";
+import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE } from "../src/shared/handoff";
 import type { Repository, SavedBase } from "../src/shared/model";
 import { STATUS_VARIABLE } from "../src/shared/status-hooks";
 import { windows } from "./support/runtime";
@@ -199,7 +199,7 @@ describe.skipIf(windows)("an agent that writes, on real repositories", () => {
 	});
 
 	test("writes a message from the staged diff only, and changes nothing", async () => {
-		const s = sample("commit", `${RECORD}\nprintf 'Change keep\\n\\nBody\\n'`, { environment: { [HANDOFF_VARIABLE]: "/handoff", [STATUS_VARIABLE]: "/status", CLAUDE_CONFIG_DIR: "/elsewhere" } });
+		const s = sample("commit", `${RECORD}\nprintf 'Change keep\\n\\nBody\\n'`, { environment: { [HANDOFF_VARIABLE]: "/handoff", [HANDOFF_SETUP_VARIABLE]: "1", [STATUS_VARIABLE]: "/status", CLAUDE_CONFIG_DIR: "/elsewhere" } });
 		const before = [snapshot(s.linked), snapshot(s.primary)];
 		expect(await s.generator.generate(s.request())).toEqual({ outcome: "generated", text: { kind: "commit", message: "Change keep\n\nBody" }, changed: [], leftOut: 0 });
 		expect([snapshot(s.linked), snapshot(s.primary)]).toEqual(before);
@@ -216,6 +216,7 @@ describe.skipIf(windows)("an agent that writes, on real repositories", () => {
 		expect(s.left()).toEqual([]);
 		// Nothing of one of the app's sessions reaches it.
 		expect(s.read("env")).not.toContain(HANDOFF_VARIABLE);
+		expect(s.read("env")).not.toContain(HANDOFF_SETUP_VARIABLE);
 		expect(s.read("env")).not.toContain(STATUS_VARIABLE);
 	}, 30_000);
 
