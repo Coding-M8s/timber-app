@@ -1214,6 +1214,19 @@ The app keeps its own list of repositories, so it is the same after a restart.
   set, not on every save, since the layout and window save the whole file
   often. Removing a repository and deleting a group drop its icon in the
   same save.
+- **Port addresses.** A repository, by the path of its primary checkout,
+  can have an address template its ports open at (issue 514), in a
+  `portAddresses` part written only once one is saved:
+
+  ```json
+  "portAddresses": { "/work/shop": "http://www.example.localhost:{port}" }
+  ```
+
+  It is for this machine only, never in a repository or Timber's config.
+  A template that `checkPortAddress` refuses, or whose repository is not
+  listed, is dropped on its own when the file is read. Removing a
+  repository drops its template in the same save. See
+  [Ports of a worktree](#ports-of-a-worktree).
 - **Icon methods.** `Engine.listSidebarIcons` answers the icons from the
   settings, never from Git or the network, and none under the development
   override. `readRemoteIconSource(path)` runs one read-only `git remote
@@ -5524,13 +5537,32 @@ same port. It only reads.
 - **In the store.** `ports` holds the last answer of each worktree read,
   by its path; `portClashes` the clashes of the latest read, which mark
   rows. A hidden answer changes nothing.
+- **Where a port opens.** "Open in browser", "Copy", their tooltips, and
+  the copied toast use `portAddress(hostPort, template)` in
+  `src/shared/ports.ts`: the repository's saved template with every
+  `{port}` replaced by the host port, as plain text, or
+  `http://localhost:{port}` when it saved none. The address goes to the
+  existing `openLink`, never to a shell. `checkPortAddress` in
+  `src/shared/port-addresses.ts` is the one check: spaces around it are
+  dropped, an empty text clears the template, and anything else must hold
+  `{port}`, have at most 2000 characters, start with `http://` or
+  `https://`, and, filled with port 1 and with port 65535, be a link
+  `webLink` takes (no spaces or control characters), as `openLink` checks
+  it. `Engine.listPortAddresses` answers the templates from the settings,
+  none under the development override; `setPortAddress(repository,
+  template)` checks the template again in the main process
+  (`src/bun/port-addresses.ts`) and answers `saved`, `refused` with the
+  reason, `unknown` for a repository not in the list, `overridden`, or
+  `failed`, saving nothing but on `saved`. The store keeps them in
+  `portAddresses`, read with the icons on every reload of the list.
 - **Trying it.** In `bun run dev:web`, timber's `feat/github-issue-lookup`
   shows six Docker ports and a session's port, and its database port
   clashes with `spike/new-idea`. `timberMock.setDocker("stopped")` (or
   `"no-docker"`, `"denied"`) makes Docker unreadable,
   `timberMock.setDocker([...])` sets the containers, and
   `timberMock.setSessionPorts(path, [{ name, hostPort }])` sets a worktree's
-  session ports.
+  session ports. Address... in the list saves a template in the mock's
+  memory, by the same rules.
 
 ## Terminal sessions
 

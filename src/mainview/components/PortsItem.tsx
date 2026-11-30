@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
+import { DEFAULT_PORT_ADDRESS, portAddressOf } from "../../shared/port-addresses";
 import { portAddress } from "../../shared/ports";
 import { type PortGroup, type PortLine, clashMarksOf, describePortsItem, portGroups } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
@@ -63,7 +64,16 @@ export function PortsItem({ repository, worktree }: { repository: Repository; wo
 			>
 				{item.text}
 			</button>
-			{open && portsList({ store, listId, worktree, tooltip: item.tooltip, groups })}
+			{open && portsList({
+				store,
+				listId,
+				repository: repository.path,
+				template: portAddressOf(state.portAddresses, repository.path),
+				worktree,
+				tooltip: item.tooltip,
+				groups,
+				onClose: () => setOpen(false),
+			})}
 		</span>
 	);
 }
@@ -80,8 +90,9 @@ function useCloseOnPointerOutside(open: boolean, holder: RefObject<HTMLSpanEleme
 	}, [open]);
 }
 
-/** One port of the list, with its clash note and its Open and Copy buttons. */
-function portLine(store: AppStore, line: PortLine) {
+/** One port of the list, with its clash note and its Open and Copy buttons, at the repository's address. */
+function portLine(store: AppStore, line: PortLine, template: string | null) {
+	const address = portAddress(line.hostPort, template);
 	return (
 		<li key={line.key} className="ports-line">
 			<span className="ports-owner">{line.owner}</span>
@@ -92,16 +103,16 @@ function portLine(store: AppStore, line: PortLine) {
 				</span>
 			)}
 			<span className="ports-actions">
-				<button type="button" className="button quiet" title={`Open ${portAddress(line.hostPort)}`} onClick={() => void store.openLink(portAddress(line.hostPort))}>
+				<button type="button" className="button quiet" title={`Open ${address}`} onClick={() => void store.openLink(address)}>
 					Open in browser
 				</button>
 				<button
 					type="button"
 					className="button quiet"
-					title={`Copy ${portAddress(line.hostPort)}`}
+					title={`Copy ${address}`}
 					onClick={() => {
-						void store.copyText(portAddress(line.hostPort));
-						store.showToast(`Copied ${portAddress(line.hostPort)}`);
+						void store.copyText(address);
+						store.showToast(`Copied ${address}`);
 					}}
 				>
 					Copy
@@ -111,14 +122,25 @@ function portLine(store: AppStore, line: PortLine) {
 	);
 }
 
-/** The open list of ports by group, or the item's tooltip when there are none. */
-function portsList({ store, listId, worktree, tooltip, groups }: {
+/**
+ * The open list of ports by group, or the item's tooltip when there are
+ * none, and Address... to set where the repository's ports open. Exported
+ * for its tests.
+ */
+export function portsList({ store, listId, repository, template, worktree, tooltip, groups, onClose }: {
 	store: AppStore;
 	listId: string;
+	/** The path of the repository's primary checkout. */
+	repository: string;
+	/** The repository's address template, or null for localhost. */
+	template: string | null;
 	worktree: Worktree;
 	tooltip: string;
 	groups: PortGroup[];
+	/** Close the list, as the dialog opens over it. */
+	onClose: () => void;
 }) {
+	const firstPort = groups[0]?.lines[0]?.hostPort ?? null;
 	return (
 		<div
 			id={listId}
@@ -131,10 +153,23 @@ function portsList({ store, listId, worktree, tooltip, groups }: {
 				<section key={group.title} className="ports-group">
 					<h2 className="ports-group-title">{group.title}</h2>
 					<ul>
-						{group.lines.map(line => portLine(store, line))}
+						{group.lines.map(line => portLine(store, line, template))}
 					</ul>
 				</section>
 			))}
+			<div className="ports-foot">
+				<button
+					type="button"
+					className="button quiet"
+					title={`Ports of this repository open at ${template ?? DEFAULT_PORT_ADDRESS}. Change it.`}
+					onClick={() => {
+						onClose();
+						store.openDialog({ kind: "port-address", repository, port: firstPort });
+					}}
+				>
+					Address...
+				</button>
+			</div>
 		</div>
 	);
 }

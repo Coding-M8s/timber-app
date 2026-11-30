@@ -86,6 +86,8 @@ export function createDesktopEngine(): Engine {
 		listSidebarTags: () => rpc.request.listSidebarTags({}),
 		setWorktreeTag: request => rpc.request.setWorktreeTag(request),
 		setHeaderColor: (target, color) => rpc.request.setHeaderColor({ target, color }),
+		listPortAddresses: () => rpc.request.listPortAddresses({}),
+		setPortAddress: (repository, template) => rpc.request.setPortAddress({ repository, template }),
 		loadRepository: path => rpc.request.loadRepository({ path }),
 		listBranches: repository => rpc.request.listBranches({ repository }),
 		// Setup scripts take as long as they take.

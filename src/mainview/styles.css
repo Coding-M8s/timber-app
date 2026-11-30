@@ -9088,3 +9088,27 @@ pre:focus-visible {
 	padding-left: 6px;
 	border-left: 1px solid var(--line);
 }
+
+/* The Ports list's Address... button, under the ports. */
+.ports-foot {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--line);
+}
+
+/* The address dialog of a repository's ports: one field and a live preview. */
+.port-address-dialog {
+	width: min(480px, calc(100vw - 32px));
+}
+
+.port-address-preview {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	overflow-wrap: anywhere;
+}
+
+.port-address-problem {
+	color: var(--error);
+}

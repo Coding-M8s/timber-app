@@ -23,6 +23,7 @@ import type { AddRepositoryResult, BranchSuggestion, NewWorktreeRequest, OpenInE
 import type { Preferences } from "./preferences";
 import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agents";
 import type { RepositoryGroups } from "./repository-groups";
+import type { PortAddressResult, PortAddresses } from "./port-addresses";
 import type { IconChoice, IconTarget, RemoteIconSource, SidebarIconResult, SidebarIcons } from "./sidebar-icons";
 import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, TagColor } from "./worktree-tags";
 import type { RestartPlan, RestartResult } from "./restart";
@@ -211,6 +212,22 @@ export interface Engine {
 	 * no default color. Only the app's settings change.
 	 */
 	setHeaderColor(target: HeaderTarget, color: TagColor | null): Promise<SidebarTagsResult>;
+	/**
+	 * The address templates of repositories' ports (issue 514), by the path of
+	 * their primary checkout, as ./port-addresses.ts says. A repository not
+	 * named opens its ports at `http://localhost:<port>`. None while the
+	 * development override is set. Read from the app's settings only, never
+	 * from a repository or Timber's config.
+	 */
+	listPortAddresses(): Promise<PortAddresses>;
+	/**
+	 * Save the address template of a repository in the list, or with null
+	 * clear it. The template is checked here again (`checkPortAddress`): one
+	 * without `{port}`, or that is not an http or https link once filled in,
+	 * is `refused` with the reason, and nothing is saved. A repository not in
+	 * the list is `unknown`. Only the app's settings change.
+	 */
+	setPortAddress(repository: string, template: string | null): Promise<PortAddressResult>;
 	/**
 	 * Read one repository again, named by the path of its primary checkout.
 	 * Null when Git could not read it there. As in `listRepositories`, a

@@ -4,6 +4,7 @@ import { type ForcePushMarks, readForcePushMarks } from "./git-fetch";
 import { DEFAULT_CHOPS_WIDTH, type Layout, readLayout } from "./layout";
 import { type RepositoryGroup, readGroups } from "./repository-groups";
 import { isAgentName } from "./repository-agents";
+import { type PortAddresses, readPortAddresses } from "./port-addresses";
 import { type Preferences, readPreferences, writePreferences } from "./preferences";
 import { type SidebarIcons, hasIcons, readIcons, writeIcons } from "./sidebar-icons";
 import { type SavedWindow, readSavedWindow } from "./window-frame";
@@ -101,6 +102,13 @@ export interface Settings {
 	 * are none, and in files written before icons existed.
 	 */
 	icons?: SidebarIcons;
+	/**
+	 * The address templates of repositories' ports, by primary checkout, such
+	 * as `http://www.example.localhost:{port}` (see ./port-addresses.ts). For
+	 * this machine only. Absent when there are none, and in files written
+	 * before they existed.
+	 */
+	portAddresses?: PortAddresses;
 }
 
 export const SETTINGS_VERSION = 1;
@@ -135,12 +143,12 @@ function readRepository(value: unknown): SavedRepository | null {
  * this version, or holding an entry that is not a saved repository. A damaged
  * file is never half-read, so a later save cannot quietly drop part of it.
  *
- * The groups, the layout, the preferences, the force-push marks, the window, the chop and bot approvals, and the icons are the exception,
+ * The groups, the layout, the preferences, the force-push marks, the window, the chop and bot approvals, the icons, and the port addresses are the exception,
  * because they are only a convenience: a part that cannot be read falls back to the defaults (see
  * `readGroups`, `readLayout`, `readPreferences`, and `readSavedWindow`) and never costs the
  * repository list. A repository's group that names no readable group is dropped, and the repository kept, and so is a default agent that is not a name. A group's
  * `parent` that is unknown, loops, or nests too deep is dropped, and the group goes to the top level. An icon that cannot be
- * read, or whose repository or group is not listed, is dropped on its own (see `readIcons`).
+ * read, or whose repository or group is not listed, is dropped on its own (see `readIcons`), and so is a port address (see `readPortAddresses`).
  */
 export function parseSettings(text: string): Settings | null {
 	let value: unknown;
@@ -192,6 +200,7 @@ export function parseSettings(text: string): Settings | null {
 		const icons = readIcons(value.icons, repositories.map(({ path }) => path), groups.map(({ id }) => id));
 		if (hasIcons(icons)) settings.icons = icons;
 	}
+	Object.assign(settings, portAddressField(value.portAddresses, repositories));
 	return settings;
 }
 
@@ -205,6 +214,12 @@ function botFields(value: Partial<Record<"botApprovals" | "botWorktrees" | "botS
 	const botSkips = readBotSkips(value.botSkips);
 	if (Object.keys(botSkips).length > 0) fields.botSkips = botSkips;
 	return fields;
+}
+
+/** The port address templates of the listed repositories, as read from the file, and left out when there are none. */
+function portAddressField(value: unknown, repositories: readonly SavedRepository[]): Pick<Settings, "portAddresses"> {
+	const portAddresses = readPortAddresses(value, repositories.map(({ path }) => path));
+	return Object.keys(portAddresses).length > 0 ? { portAddresses } : {};
 }
 
 /** A list of paths or ids under its name, only when it holds any, so a file written before it stays as it was. */
@@ -259,5 +274,7 @@ export function serializeSettings(settings: Settings): string {
 		...(Object.keys(chopApprovals).length > 0 ? { chopApprovals } : {}),
 		...botFields(settings),
 		...(icons ? { icons } : {}),
+		// Written only once a template is saved, so an older file stays as it was.
+		...portAddressField(settings.portAddresses, settings.repositories),
 	}, null, "\t")}\n`;
 }

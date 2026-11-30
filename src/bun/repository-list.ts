@@ -5,6 +5,7 @@ import { forgetGroup, forgetRepository } from "../shared/layout";
 import { forgetPullRepository } from "../shared/pull-confirm-setting";
 import { type RepositoryAgents, pickOf, repositoryAgentsOf } from "../shared/repository-agents";
 import { withIcon } from "../shared/sidebar-icons";
+import { withPortAddress } from "../shared/port-addresses";
 import {
 	type GroupChange,
 	type GroupedList,
@@ -404,11 +405,12 @@ export function createRepositoryList(options: RepositoryListOptions): Repository
 				const current = await settings();
 				const repositories = current.repositories.filter(entry => entry.path !== path);
 				if (repositories.length === current.repositories.length) return { outcome: "removed" };
-				// A collapsed group, a dismissed setup prompt, the board's list, its "Skip pull confirmation", and its icon are remembered by this path, so they go with the entry, as its default agent does.
+				// A collapsed group, a dismissed setup prompt, the board's list, its "Skip pull confirmation", its icon, and its port address are remembered by this path, so they go with the entry, as its default agent does.
 				const next: Settings = { ...current, repositories };
 				if (current.layout) next.layout = forgetRepository(current.layout, path);
 				if (current.preferences) next.preferences = { ...current.preferences, pull: forgetPullRepository(current.preferences.pull, path) };
 				if (current.icons) next.icons = withIcon(current.icons, { kind: "repository", path }, null);
+				if (current.portAddresses) next.portAddresses = withPortAddress(current.portAddresses, path, null);
 				try {
 					await save(next);
 				} catch (error) {
