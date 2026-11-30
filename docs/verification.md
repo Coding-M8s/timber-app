@@ -7295,3 +7295,21 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
 6254 passed, 0 failed, 409 files; the Fallow audit with that coverage: exit
 0; `bun run check:fallow`: no issues; `bun run typecheck` and
 `bun run typecheck:desktop`: exited 0; `bun run build:phone`: built.
+
+## Tag stripe back, tint only for merged rows
+
+- Tags draw the 3px stripe again, the worktree on screen trades it for a
+  2px border in its tag color, and a colored header has the stripe on its
+  quiet surface, as before issue 480. Only a row whose pull request is
+  merged is tinted, in the merged color, tagged or not, and it keeps its
+  tag's stripe or border. The strength is now worked out over the merged
+  tint alone (`mergedTintStrength`, `--merged-tint`): 14% in Timber Dark,
+  7% in Timber Light, 10% in Solarized Light, and 16% in the others.
+- `bun run test tests/theme.test.ts tests/worktree-tags.test.ts
+  tests/worktree-tags-browser.test.ts`: 55 passed, 0 failed. In headless
+  Chrome in Timber Dark and Timber Light they cover each tag's stripe and
+  no fill on a tagged row, a merged row's tint, its stripe, and its merged
+  mark, the worktree on screen with its border, hover, the focus ring, and
+  a colored header's stripe.
+- `bun run typecheck` and `bun run check:fallow`: both passed.
+- Not run: the desktop app, Windows, and macOS.

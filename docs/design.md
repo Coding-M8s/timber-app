@@ -578,13 +578,13 @@ change them here first when they change.
   is a name and one of the theme's five tag colors. Work, in the first tag
   color, is the default: a worktree with no other tag, such as one made with
   `timber new` in a terminal or by a bot, is Work. Review is in the second.
-  More are made in Settings, Tags. Each row is tinted with its tag's color,
-  a row whose pull request is merged with the merged color instead, and the
-  worktree on screen also has a border all around in that color (see Look).
-  The tag's name is in the row's tooltip ("Tag: Review") and at the end of
-  its description, so it is never told by color alone, and the tint has no
-  shape or word of its own, so it never reads as a status: flags, counts,
-  and pull request marks are words, letters, and shapes.
+  More are made in Settings, Tags. Each row has a stripe in its tag's color
+  down its left edge, and the worktree on screen trades it for a border all
+  around in that color (see Look). The tag's name is in the row's tooltip
+  ("Tag: Review") and at the end of its description, so it is never told by
+  color alone, and the stripe has no shape or word of its own, so it never
+  reads as a status: flags, counts, and pull request marks are words,
+  letters, and shapes. Only a merged pull request tints a row (see Look).
 - The row's menu (a right-click, Shift+F10, or the context menu key) has
   "Tag" before Done. It opens the tags beside the menu, each with its color
   and the current one checked, by a click, Enter, Space, Right, or the
@@ -2019,22 +2019,29 @@ worktrees apart and carry no status. Each theme has five, `--tag-1` to
 passes 3:1 on every surface. In Timber Dark and Timber Light they are
 blue, pink, orange, green, and deep purple, mostly after the Okabe-Ito
 palette, so they stay apart for color blind people too. A worktree's row
-is tinted with its tag's color, and a row whose pull request is merged
-with the merged purple instead, so the row matches its merged mark. The
-tint is as strong as the theme allows, up to 16%: the strongest, in steps
-of 1%, at which every word and mark on every tint over the sidebar keeps
-4.5:1 and 3:1 (`tagTintStrength`, given to the page as `--tag-tint`). In
-the built-in themes that is 14% in Timber Dark, 6% in Timber Light, 13% in
-Nord, 9% in Solarized Light, and 16% in the others; a theme whose words
-fail even at 4% gets 4%, and its contrast check names each tint. Hover and
-selection draw their fills over the tint. The worktree on screen also has
-a 2px border all around in the same color, and the focus ring stays
-outside it. A colored repository or group header takes the tint in place
-of its quiet surface. A theme file saved before tag colors takes the
-built-in theme's of its appearance. Issue 409 first tried a 7% wash, then
-a 3px stripe down the row's left edge; the stripe kept a merged row in its
-tag's color, which did not match its merged mark, so a stronger tint,
-capped per theme, replaced it.
+has a solid 3px stripe in its tag's color inside its left padding, apart
+from the hover tint and the focus ring. The worktree on screen has no
+stripe: a 2px border all around in its tag color, over the selected tint,
+marks it, and the focus ring stays outside it. A colored repository or
+group header has the same stripe on its quiet surface. A theme file saved
+before tag colors takes the built-in theme's of its appearance. An A/B
+test of real builds (issue 409) first picked a light wash of the color
+over the row, but even at the strongest wash that kept faint text at
+4.5:1 the rows were hard to tell apart and muddy on a dark ground, so the
+stripe replaced it. Issue 480 then tinted tagged rows and headers too;
+the maintainer asked for the stripe back and for the tint to show only a
+pull request's state.
+
+The tint is for a pull request's state only: a row whose pull request is
+merged is tinted with the merged purple, so the row matches its merged
+mark, and keeps its tag's stripe or border. The tint is as strong as the
+theme allows, up to 16%: the strongest, in steps of 1%, at which every
+word and mark on it over the sidebar keeps 4.5:1 and 3:1
+(`mergedTintStrength`, given to the page as `--merged-tint`). In the
+built-in themes that is 14% in Timber Dark, 7% in Timber Light, 10% in
+Solarized Light, and 16% in the others; a theme whose words fail even at
+4% gets 4%, and its contrast check names the merged tint. Hover and
+selection draw their fills over the tint.
 
 Every color is a theme's. Timber Dark is the look above and the default;
 Timber Light and a few well known palettes come with the app. A theme keeps
