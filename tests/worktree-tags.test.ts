@@ -119,7 +119,8 @@ describe("a worktree's tag and a header's color", () => {
 
 describe("the stripe, the tint, and the merged name in the stylesheet", () => {
 	test("a tag is a solid stripe and a tint, the worktree on screen trades the stripe for a border, and a merged row's name is in the merged color", async () => {
-		const css = await Bun.file(new URL("../src/mainview/styles.css", import.meta.url)).text();
+		// Windows checks the file out with CRLF line ends; the selectors below span a line.
+		const css = (await Bun.file(new URL("../src/mainview/styles.css", import.meta.url)).text()).replace(/\r\n/g, "\n");
 		const rule = (selector: string) => new RegExp(`${selector.replace(/[.[\]:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
 		expect(rule(".row-item[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
 		expect(rule(".row-item[data-tag]")).toContain("background: var(--row-tint);");

@@ -1,3 +1,4 @@
+import type { MergedNameColor } from "../shared/merged-name";
 import { MAX_TAGS, type Tag, type TagColor, WORK_TAG_ID, cleanTagName, newTagId, nextTagColor, tagNameProblem } from "../shared/worktree-tags";
 
 /**
@@ -65,4 +66,16 @@ export function tagsDraftModel(drafts: readonly TagDraft[], saved: readonly Tag[
 	const same = tags !== null && tags.length === saved.length && tags.every((tag, index) => tag.id === saved[index]!.id && tag.name === saved[index]!.name && tag.color === saved[index]!.color);
 	const removed = saved.filter(tag => !drafts.some(draft => draft.id === tag.id)).map(tag => tag.name);
 	return { problems, tags, canSave: tags !== null && !same, removed };
+}
+
+/**
+ * What a Save of the Tags section saves: the tags when they changed and can
+ * be read, and the merged worktree's name color when it changed. Null when
+ * there is nothing to save, or the tags have a problem.
+ */
+export function tagsSectionChange(drafts: readonly TagDraft[], saved: readonly Tag[], mergedName: MergedNameColor, savedMergedName: MergedNameColor): { tags?: Tag[]; mergedName?: MergedNameColor } | null {
+	const { tags, canSave } = tagsDraftModel(drafts, saved);
+	const mergedChanged = mergedName !== savedMergedName;
+	if (tags === null || (!canSave && !mergedChanged)) return null;
+	return { ...(canSave ? { tags } : {}), ...(mergedChanged ? { mergedName } : {}) };
 }
