@@ -186,7 +186,7 @@ const SOLARIZED_DARK = theme("solarized-dark", "Solarized Dark", "dark", {
 	// Solarized violet is too faint on the dark ground; a lighter shade of it.
 	merged: "#8d91d6",
 	// Bright magenta is Solarized violet, too faint here; a lighter magenta is used, and green and yellow shades apart from the status colors.
-	tags: [SOLARIZED.cyan, "#e0559a", SOLARIZED.blue, "#a2b32a", "#d9a21b"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
 	ansi: [
 		"#073642", SOLARIZED.red, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.magenta, SOLARIZED.cyan, "#eee8d5",
 		"#586e75", SOLARIZED.orange, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.violet, SOLARIZED.cyan, "#fdf6e3",
@@ -211,7 +211,7 @@ const SOLARIZED_LIGHT = theme("solarized-light", "Solarized Light", "light", {
 	errorHover: "#a82422",
 	merged: SOLARIZED.violet,
 	// Solarized's cyan, green, and orange are too faint on the light ground; darker shades of them, apart from its status colors.
-	tags: ["#1a7a72", SOLARIZED.magenta, "#5b5fc0", "#4d7a12", "#a8521a"],
+	tags: ["#0050ff", "#d4007a", "#8a6e00", "#007a28", "#8a00e6"],
 	ansi: [
 		"#073642", SOLARIZED.red, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.magenta, SOLARIZED.cyan, "#93a1a1",
 		"#586e75", SOLARIZED.orange, SOLARIZED.green, SOLARIZED.yellow, SOLARIZED.blue, SOLARIZED.violet, SOLARIZED.cyan, "#002b36",
@@ -236,7 +236,7 @@ const NORD = theme("nord", "Nord", "dark", {
 	errorHover: "#e3949b",
 	merged: "#b48ead",
 	// Frost, then shades of the aurora, apart from the status colors.
-	tags: ["#8fbcbb", "#d39bc6", "#81a1c1", "#b9d1a0", "#e8a98c"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
 	ansi: [
 		"#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
 		"#616e88", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
@@ -261,7 +261,7 @@ const GRUVBOX_DARK = theme("gruvbox-dark", "Gruvbox Dark", "dark", {
 	errorHover: "#fc6d5c",
 	merged: "#d3869b",
 	// Aqua, then shades of the palette's pink, blue, green, and orange, apart from the status colors.
-	tags: ["#8ec07c", "#e39cb0", "#76a3c4", "#c7c94a", "#e8a86a"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
 	ansi: [
 		"#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984",
 		"#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2",
@@ -286,7 +286,7 @@ const CATPPUCCIN_MOCHA = theme("catppuccin-mocha", "Catppuccin Mocha", "dark", {
 	errorHover: "#f5a3ba",
 	merged: "#cba6f7",
 	// Teal, pink, lavender, sky, and flamingo, apart from the status colors.
-	tags: ["#94e2d5", "#f5c2e7", "#b4befe", "#89dceb", "#f2cdcd"],
+	tags: ["#5c9dff", "#ff5cb3", "#ffe600", "#39ff6a", "#c77dff"],
 	ansi: [
 		"#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
 		"#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8",

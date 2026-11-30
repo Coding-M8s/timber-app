@@ -2020,7 +2020,11 @@ passes 3:1 on every surface. In Timber Dark and Timber Light they are
 blue, hot pink, yellow, green, and purple, near neon in Timber Dark and as
 saturated as 3:1 allows in Timber Light, since the first set (sky blue,
 pink, orange, green, and deep purple, after the Okabe-Ito palette) was too
-close and too dull to tell apart in a 3px stripe. Yellow
+close and too dull to tell apart in a 3px stripe. The other built-in
+themes take the same five: the dark ones with a lighter blue, pink, and
+purple, so they keep 3:1 on their lighter grounds (Nord's most of all),
+and Solarized Light with Timber Light's, its yellow and green a little
+darker. Their own soft palette colors were as hard to tell apart. Yellow
 and green are the pair most alike for color blind people, and the tag's
 name always says which it is. A worktree's row
 has a solid 3px stripe in its tag's color inside its left padding, apart
