@@ -951,9 +951,11 @@ const mainWindow = new BrowserWindow({
 	navigationRules: JSON.stringify(["^file://*"]),
 });
 applyWindowIcon(mainWindow.ptr);
-if (savedWindow?.maximized) mainWindow.maximize();
 const windowReveal = createWindowReveal(by => {
 	mainWindow.show();
+	// Maximized only once shown: on Linux a window maximized while hidden shows at its normal size while
+	// still counting as maximized, so the first click on the maximize button did nothing visible.
+	if (savedWindow?.maximized) mainWindow.maximize();
 	if (by === "fallback") console.warn("The interface did not say it was drawn, so the window was shown anyway.");
 });
 mainWindow.on("resize", () => windowMemory.changed());

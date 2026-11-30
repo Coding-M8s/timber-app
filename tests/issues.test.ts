@@ -24,7 +24,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-	rmSync(root, { recursive: true, force: true });
+	rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const ready = readyAt("0.1.2");
@@ -189,7 +189,7 @@ describe.skipIf(!canReadIssues(realTimber))("with a real Timber that has __app-i
 	});
 
 	afterAll(() => {
-		rmSync(work, { recursive: true, force: true });
+		rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	});
 
 	test("ls --json reports the link, and __app-issue reads none or sign-in needed, changing nothing", async () => {

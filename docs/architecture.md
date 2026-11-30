@@ -2151,7 +2151,10 @@ not in the `Engine` contract.
 - **Maximized and full screen.** Both report the frame they fill, so the
   frame from before is kept, and the window goes back to the chosen size
   when it leaves that state in a later run. Maximized is remembered and
-  asked for again on start. Full screen is not.
+  asked for again on start, once the window is shown: on Linux a window
+  maximized while still hidden opens at its normal size while counting as
+  maximized, so the maximize button had to be pressed twice. Full screen is
+  not remembered.
 - **Displays change.** Before the window opens, the saved frame is moved,
   and shrunk when it has to be, until it lies within the usable area of the
   display that shows most of it (`fitWindowFrame`). A window saved on a

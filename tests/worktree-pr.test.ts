@@ -189,8 +189,9 @@ describe.skipIf(!recentTimber)("WorktreeCommands.pullRequest and headSubject, wi
 			expect(result).toMatchObject({ outcome: "refused", failure: { diagnostic: expect.stringContaining("github.com") } });
 			expect(missingTitle).toMatchObject({ outcome: "refused", failure: { diagnostic: expect.stringContaining("title") } });
 			// A reviewer Timber cannot take, and one that starts with a dash, which stays a value: refused before the login or the push.
+			// Timber 0.2.0 checks the reviewer first; 0.3.0 checks the remote first, and this remote is not on github.com.
 			for (const reviewers of [["not/a/team"], ["-alice"]]) {
-				expect(await commands.pullRequest({ ...asked, reviewers })).toMatchObject({ outcome: "refused", failure: { diagnostic: expect.stringContaining("--reviewer must be a GitHub user login or org/team") } });
+				expect(await commands.pullRequest({ ...asked, reviewers })).toMatchObject({ outcome: "refused", failure: { diagnostic: expect.stringMatching(/--reviewer must be a GitHub user login or org\/team|github\.com/) } });
 			}
 			// A valid reviewer on a remote that is not on github.com: refused as before.
 			expect(await commands.pullRequest({ ...asked, reviewers: ["alice", "example/core"] })).toMatchObject({ outcome: "refused" });

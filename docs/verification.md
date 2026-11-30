@@ -6980,3 +6980,25 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
   `cwd`, within the first 8 lines and 6 KB, names the session's worktree.
 - Not run: `bun run dev:web` in a browser, the desktop app, Windows, and
   macOS.
+
+## Bundled Timber 0.3.0, and the window maximized once shown
+
+- `timber-pin.json` now names Timber 0.3.0, with each SHA-256 copied from
+  the release's `SHA256SUMS` files. `LICENSE` is unchanged;
+  `THIRD_PARTY_NOTICES.txt` changed. The bundled 0.2.0 has no `__app-bot`
+  command, so with Settings, Timber on the bundled Timber the Bots tab said
+  this Timber has no bots even with 0.3.0 on PATH.
+- `bun run fetch:timber`: downloaded the 0.3.0 binary, `LICENSE`, and
+  `THIRD_PARTY_NOTICES.txt` for linux-x64, every checksum matched, and the
+  binary answers `0.3.0`. `timber __app-bot list` in an empty repository
+  printed `{"schemaVersion":1,"outcome":"found","bots":[],"diagnostic":null}`.
+- `tests/worktree-pr.test.ts` now accepts either refusal for a reviewer
+  Timber cannot take: 0.2.0 checks the reviewer first, 0.3.0 checks the
+  remote first. It passed with 0.2.0 and with 0.3.0 first on PATH.
+- `bun run test` with the pinned 0.3.0 first on PATH, as CI runs it: 6113
+  passed, 0 failed, 19 skipped (the browser tests), across 396 files.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- The window: a saved maximized window is now maximized after it is shown
+  rather than while still hidden (`src/bun/index.ts`), as on Linux it
+  otherwise opened at its normal size while counting as maximized.
+- Not run: the built desktop app, Windows, and macOS.
