@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, type MergedNameColor } from "../../../shared/merged-name";
 import { MAX_TAG_NAME, MAX_TAGS, TAG_COLOR_NUMBERS, type Tag, WORK_TAG_ID, describeTagColor } from "../../../shared/worktree-tags";
 import { useAppState } from "../../store/react";
-import { MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel } from "../../tags-settings-format";
+import { MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
 import { TagSwatch } from "../TagField";
 import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
 
@@ -60,7 +60,7 @@ export function TagsSectionView({ drafts, saved, save, onChange, mergedName, sav
 	const added = addTagDraft(drafts, saved);
 	const mergedId = useId();
 	const mergedHintId = useId();
-	const canSave = model.tags !== null && (model.canSave || mergedName !== savedMergedName);
+	const canSave = tagsSectionChange(drafts, saved, mergedName, savedMergedName) !== null;
 	return (
 		<SettingsSection title="Tags" description={TAGS_SECTION_DESCRIPTION} save={save} canSave={canSave} onSave={onSave}>
 			<ul className="tag-rows">
@@ -102,10 +102,8 @@ export function TagsSection() {
 		reset();
 	};
 	const onSave = async () => {
-		const { tags, canSave } = tagsDraftModel(draft, saved);
-		const mergedChanged = mergedName !== savedMergedName;
-		if (tags === null || (!canSave && !mergedChanged)) return;
-		await commit({ ...(canSave ? { tags } : {}), ...(mergedChanged ? { mergedName } : {}) }, () => setChosenMergedName(null));
+		const change = tagsSectionChange(draft, saved, mergedName, savedMergedName);
+		if (change !== null) await commit(change, () => setChosenMergedName(null));
 	};
 	return <TagsSectionView drafts={draft} saved={saved} save={save} onChange={change} mergedName={mergedName} savedMergedName={savedMergedName} onMergedNameChange={onMergedNameChange} onSave={() => void onSave()} />;
 }

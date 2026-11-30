@@ -31,6 +31,7 @@ import { followFocusReturn } from "./focus-return";
 import { wantTerminalFocus } from "./terminal-focus";
 import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
+import { applyMergedName } from "./merged-name-apply";
 import { isMac } from "./platform";
 
 function Body() {
@@ -109,6 +110,13 @@ function ThemeKeeper() {
 		shown.current = { choice, customThemes };
 		applySavedTheme(choice, customThemes);
 	}, [choice, customThemes]);
+	return null;
+}
+
+/** Keeps a merged worktree's name in the color saved in Settings, Tags. */
+function MergedNameKeeper() {
+	const { mergedName } = useAppState().preferences;
+	useEffect(() => applyMergedName(mergedName), [mergedName]);
 	return null;
 }
 
@@ -205,6 +213,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<ChopsKeeper />
 				<ThemeKeeper />
 				<TerminalLookKeeper />
+				<MergedNameKeeper />
 				<ZoomKeys />
 				<FocusReturn />
 			</div>

@@ -7390,3 +7390,21 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   parent, and passed four runs in a row.
 - `bun run typecheck`, `bun run typecheck:desktop`, and `bun run check:fallow`: all passed.
 - Not run: the desktop app, Windows, and macOS.
+- CI on the first push: the fallow audit failed, and so did test-windows.
+  The audit scores CRAP from the shards' measured coverage, and the one
+  line added to src/mainview/components/Sidebar.tsx brought that file's
+  untested pointer handlers into the change (onGroupPointerMove 110,
+  submitName 90, onHeaderPointerMove 72, onGroupPointerUp 30), with the
+  Tags section's own onSave at 42. Run here against the run's own lcov
+  (`gh run download`, `bun scripts/lcov-to-istanbul.ts`, then `bunx
+  --no-install fallow audit --base origin/main --coverage
+  coverage-final.json`), it showed the same five. Now the page's root gets
+  --merged-name from a keeper in App.tsx (src/mainview/merged-name-apply.ts),
+  Sidebar.tsx is as on main, and what a Save saves is
+  `tagsSectionChange` in src/mainview/tags-settings-format.ts, tested
+  without a window; the same audit exits 0. test-windows failed on the
+  stylesheet test, whose selectors span a line, over Windows' CRLF line
+  ends; the test now reads the file with LF line ends, and passed here
+  against a CRLF copy of the stylesheet. The focused files: 261 passed, 0
+  failed; `bun run typecheck`, `bun run typecheck:desktop`, and `bun run
+  check:fallow` passed.
