@@ -7330,3 +7330,7 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   The Timber Dark set fell under 3:1 in Nord (2.61) and the Timber Light
   set in Solarized Light (2.82); with these, the lowest is 3.56 in Nord
   and 3.65 in Solarized Light, and none matches a status color.
+- The green looked teal beside the blue, so it is a pure lime now, with no
+  blue in it: #4cff00 in the dark themes, #348c00 in Timber Light, and
+  #2e7f00 in Solarized Light (OKLCH hue 140, from 147). The lowest green
+  contrast is 3.57 in Timber Light.

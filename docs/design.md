@@ -2017,7 +2017,7 @@ Tag colors are the one exception to color as meaning: they tell kinds of
 worktrees apart and carry no status. Each theme has five, `--tag-1` to
 `--tag-5`, none of them one of its status colors, and like them each
 passes 3:1 on every surface. In Timber Dark and Timber Light they are
-blue, hot pink, yellow, green, and purple, near neon in Timber Dark and as
+blue, hot pink, yellow, lime green, and purple, near neon in Timber Dark and as
 saturated as 3:1 allows in Timber Light, since the first set (sky blue,
 pink, orange, green, and deep purple, after the Okabe-Ito palette) was too
 close and too dull to tell apart in a 3px stripe. The other built-in
