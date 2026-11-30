@@ -7717,3 +7717,55 @@ at `/usr/bin/google-chrome`:
   `bun run build:phone`: built.
 - Not run: the app with Let phones connect on (Settings, Phone) and a real
   iPhone for this issue, which are for a person; Windows; macOS.
+
+Run for setup in its own session after `timber new` in an app terminal
+(issue 522), Linux x64 with Bun 1.4.5, with the Timber side from
+Coding-M8s/timber#256 (merged as `9df3a6e` in PR 257, after the release of
+0.3.0, so the pinned and bundled Timber 0.3.0 does not leave setup to the
+app):
+
+- `bun run test tests/handoffs.test.ts tests/worktree-handoff-store.test.ts
+  tests/terminals.test.ts tests/agent-sign-in.test.tsx
+  tests/generate-text.test.ts tests/new-worktree-agent.test.tsx
+  tests/check-out-pull-request.test.tsx tests/mock-terminals.test.ts`: 292
+  passed, 0 failed. They cover reading `setup` (with and without a
+  workflow, for `new` and `open`, and every malformed form left out with
+  the rest kept), the sessions a handoff opens (`handoffSessions`), the
+  not-listed toast's setup command, `TIMBER_APP_HANDOFF_SETUP=1` beside the
+  folder in `sessionEnvironment` and in a real shell session, inherited
+  values dropped there, for agents run once, and from the app's own
+  environment at start (`forgetInheritedHandoff`), so the Timber commands
+  the app runs itself have neither, and, against the mock
+  engine, Setup then the agent (whose pane shows), Setup with a workflow
+  then a shell, Setup then a shell with a toast when no agent is saved, and
+  a setup that cannot start reported in the pane while the agent or shell
+  starts, and a worktree that is not listed, whose toast gives one command
+  that runs setup and then the agent.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bunx fallow audit --base origin/main`: exit 0, verdict pass, with no
+  introduced finding (52 complexity and 6 duplication findings inherited).
+  The first run flagged `takeHandoff` over CRAP 30; the choice of sessions
+  moved into the pure, tested `handoffSessions`.
+- `bun run check:fallow`: "No issues found", exit 0.
+- End to end without a window, with Timber `main` at `9df3a6e` compiled
+  with `bun build --compile`: a script used this branch's
+  `createTerminalSessions` and `openHandoffFolder` on a temporary
+  repository whose `.timber.toml` has `[hooks] post_create = ["touch
+  hook-ran"]`, `[workflows.web] post_create = ["touch web-ran"]`, and its
+  agent enabled, with `TIMBER_APP_HANDOFF_SETUP=0` in the app's own
+  environment. In a real app terminal session, `echo
+  "vars:$TIMBER_APP_HANDOFF_SETUP"` printed `vars:1`, and `timber new
+  feat-plain --no-editor` printed `Opening <path> in the Timber app with its
+  agent.` and `Setup will run in the Timber app.`, exited 0, and ran no
+  hook; the folder passed on `{ repository, worktree, agent: true, setup:
+  { workflow: null } }`. The app's Setup session for it (`kind: "timber"`,
+  named Setup) exited 0 and `hook-ran` was there afterwards. `timber new
+  feat-web --workflow web --no-editor` did the same with `setup: {
+  workflow: "web" }`, and its Setup session made both `hook-ran` and
+  `web-ran`.
+- The toast's command, with the same compiled Timber in a pseudo terminal
+  (`script`) on an existing worktree: `timber open --setup --workflow web
+  --agent --no-editor -- <path>` ran both hooks, then the agent, whose
+  listing of the folder already had `hook-ran` and `web-ran`.
+- Not run: the desktop window (the store's part ran only against the mock
+  engine), Windows, and macOS.

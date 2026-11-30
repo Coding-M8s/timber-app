@@ -1154,7 +1154,8 @@ export interface Engine {
 	 * Hear when `timber new` or `timber open`, typed in one of the app's
 	 * terminals, created a worktree and handed it to the app instead of
 	 * starting its agent in that terminal (see ./handoff.ts). The listener
-	 * opens the worktree's session. The handoff is a request only: the
+	 * opens the worktree's session, after a Setup session when Timber left
+	 * setup to the app. The handoff is a request only: the
 	 * window opens a session only in a worktree it lists, and nothing named
 	 * in it is run. Terminals outside the app never hand off. Returns a
 	 * function that stops listening.

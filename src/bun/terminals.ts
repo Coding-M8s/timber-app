@@ -15,7 +15,7 @@ import {
 import { recordsForWindow } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
-import { HANDOFF_VARIABLE } from "../shared/handoff";
+import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { asWin32KeyEvents } from "../shared/win32-input";
 import type { RestoreTag } from "../shared/saved-sessions";
@@ -108,8 +108,9 @@ export interface TerminalDependencies {
 	 * The folder where `timber new` typed in a session hands the app the
 	 * worktree it created (see ./handoffs.ts), or null when there is none.
 	 * Waited for before a session starts, so one opened while the app starts
-	 * gets it too. Every session gets it as `TIMBER_APP_HANDOFF`; one
-	 * inherited from the app's own environment is never passed on.
+	 * gets it too. Every session gets it as `TIMBER_APP_HANDOFF`, with
+	 * `TIMBER_APP_HANDOFF_SETUP=1` beside it; one inherited from the app's
+	 * own environment is never passed on.
 	 */
 	handoffFolder?: () => Promise<string | null>;
 	/**
@@ -499,14 +500,18 @@ const COMPANION_VARIABLES = ["ALACRITTY_WINDOW_ID", "TERM_PROGRAM_VERSION", "TMU
 /** What no session gets from the app's own environment. */
 export const OTHER_TERMINAL_VARIABLES = [...SILENCING_VARIABLES, ...COMPANION_VARIABLES] as const;
 
-/** What a session's program gets: the app's environment without `OTHER_TERMINAL_VARIABLES`, with the terminal's own variables, the handoff folder, and the session's status file. */
+/** What a session's program gets: the app's environment without `OTHER_TERMINAL_VARIABLES`, with the terminal's own variables, the handoff folder with `TIMBER_APP_HANDOFF_SETUP=1` beside it, and the session's status file. */
 export function sessionEnvironment(environment: Record<string, string | undefined>, handoff: string | null, status: string | null = null): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" };
 	for (const name of OTHER_TERMINAL_VARIABLES) delete env[name];
 	// A folder or file from the app's own environment, as when it was started from one of its terminals, belongs to another run or session.
-	delete env[HANDOFF_VARIABLE];
+	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
-	if (handoff !== null) env[HANDOFF_VARIABLE] = handoff;
+	if (handoff !== null) {
+		env[HANDOFF_VARIABLE] = handoff;
+		// The app runs the setup Timber leaves to it, in a Setup session in the new worktree.
+		env[HANDOFF_SETUP_VARIABLE] = "1";
+	}
 	if (status !== null) env[STATUS_VARIABLE] = status;
 	return env;
 }
@@ -518,7 +523,7 @@ export function sessionEnvironment(environment: Record<string, string | undefine
  *   terminal (`Bun.Terminal`), started in the worktree's folder with the
  *   app's environment, without `OTHER_TERMINAL_VARIABLES`,
  *   `TERM=xterm-256color`, and the handoff folder in `TIMBER_APP_HANDOFF`
- *   (see `sessionEnvironment`). The shell leads a session of processes of
+ *   with `TIMBER_APP_HANDOFF_SETUP=1` (see `sessionEnvironment`). The shell leads a session of processes of
  *   its own.
  * - An agent session starts an agent's command from the saved Settings in
  *   place of the shell, split without a shell, its executable found on the

@@ -72,7 +72,7 @@ import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
 import { describeOpenedInEditor } from "../editor-format";
-import { describeHandoffNotListed, handoffSession } from "../handoff-format";
+import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { workflowAgentLabel } from "../agent-format";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
@@ -885,11 +885,12 @@ export interface AppStore {
 	 * with one. With `agent`, that agent starts beside it at once, without
 	 * waiting for setup, and its pane shows: one from the saved Settings by
 	 * name, or a workflow's agent (`workflowAgent`), which the main process
-	 * reads again from Timber. The worktree is looked up as `newWorktree` selects it.
+	 * reads again from Timber. With `shell` and no agent, a shell starts
+	 * after setup is there, as an agent would. The worktree is looked up as `newWorktree` selects it.
 	 * Answers at once, without waiting for the sessions: false when the list
 	 * does not have the worktree, and then nothing starts. Never throws.
 	 */
-	startSessionsIn(repository: string, worktree: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null }): boolean;
+	startSessionsIn(repository: string, worktree: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }): boolean;
 	/**
 	 * Choose the chip of a session in its worktree, so its pane shows. The
 	 * other sessions keep running. Nothing happens for a session that is gone.
@@ -4567,6 +4568,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * tab, and start the default agent (the one the repository names, or the
 	 * first saved agent found, looked for again now) when Timber wanted its agent, or a shell, with a toast
 	 * when the shell opened in place of the agent. The repository is read again first, since the worktree is new.
+	 * When Timber left setup to the app, the Setup session starts first, as
+	 * the dialog's does, then the agent or the shell.
 	 * Only a worktree in the list opens; otherwise a toast says how to open it.
 	 * The terminal it was typed in is left alone.
 	 */
@@ -4582,15 +4585,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return;
 		}
 		const session = handoffSession(handoff, state.preferences.agents, state.agentLocations, repositoryPick(state, handoff.repository));
-		if (session.kind === "agent") {
-			startSessionsIn(handoff.repository, { id: worktree.id, path: worktree.path, branch: worktree.branch }, { setup: false, agent: { kind: "saved", name: session.agent.name } });
-			return;
-		}
-		openTerminalIn(handoff.repository, worktree.path);
-		if (session.toast !== null) showToast(session.toast, true);
+		const opening = handoffSessions(handoff, session);
+		if (opening.kind === "shell") openTerminalIn(handoff.repository, worktree.path);
+		else startSessionsIn(handoff.repository, { id: worktree.id, path: worktree.path, branch: worktree.branch }, opening.sessions);
+		if (session.kind === "terminal" && session.toast !== null) showToast(session.toast, true);
 	}
 
-	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null }): boolean {
+	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }): boolean {
 		const worktree = listedReported(repositoryPath, reported);
 		// Not in the list, for example because reading it again failed: there is no pane to start in.
 		if (!worktree) return false;
@@ -4605,6 +4606,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (sessions.setup) await openTerminalInTurn({ ...request, timberWorktreeSetup: sessions.workflow === undefined ? {} : { workflow: sessions.workflow } });
 			const agent = sessions.agent;
 			if (agent !== null) await openTerminalInTurn({ ...request, ...agentRequest(agent) });
+			else if (sessions.shell === true) await openTerminalInTurn(request);
 		})();
 		return true;
 	}

@@ -1613,7 +1613,10 @@ logins. The app never reads a tracker login and never signs in.
   above). The dialog closes as
   soon as the worktree exists: setup scripts run afterwards in a "Setup"
   terminal in the worktree, where they can be watched, and never hold the
-  window. When Timber created the worktree but stopped before setup, the
+  window. `timber new` or `timber open` typed in one of the app's terminals
+  does the same with a Timber that leaves setup to the app: the new
+  worktree gets a "Setup" session first, with the workflow typed, then the
+  agent or a shell, and the terminal it was typed in is free at once. When Timber created the worktree but stopped before setup, the
   dialog says so and offers "Run setup" instead of creating again. A
   Workflow field, None by default, lists the repository's workflows with
   their descriptions; a pick adds `--workflow <name>`, and the Setup

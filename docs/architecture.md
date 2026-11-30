@@ -6292,7 +6292,10 @@ executable is not on the PATH (`[]` to undo).
 
 `timber new` typed in one of the app's terminals opens the new worktree's
 session in the app, as the New worktree dialog does, instead of running
-Timber's agent in the terminal it was typed in. Timber and the app share a
+Timber's agent in the terminal it was typed in. With a Timber that leaves
+setup to the app (issue 522; Timber's `docs/ide-contract.md`, "Leaving setup
+to the app"), the worktree's setup scripts run in a "Setup" session in the
+new worktree too, as the dialog's do, instead of in the typing terminal. Timber and the app share a
 small contract for it (Timber's `docs/ide-contract.md`, "Handing off from app
 terminals"); the app's side is `src/bun/handoffs.ts`,
 `src/shared/handoff.ts`, and `takeHandoff` in the store.
@@ -6300,48 +6303,86 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
 - **The folder.** At start the main process makes a private folder
   (`mkdtemp`, mode 0700) under `XDG_RUNTIME_DIR`, or the temporary folder,
   watches it, and removes it on quit. Every terminal session gets its path
-  as `TIMBER_APP_HANDOFF` (`sessionEnvironment` in `src/bun/terminals.ts`),
-  waited for, so a session opened while the app starts gets it too. The
-  Timber commands the app runs itself with `--result-file` use the app's own
-  environment, without it, and a value the app inherited is dropped. A setup
-  session (`timber open --setup` of an existing worktree) has it, and never
-  hands off, since it creates nothing.
+  as `TIMBER_APP_HANDOFF`, with `TIMBER_APP_HANDOFF_SETUP=1` beside it
+  (`sessionEnvironment` in `src/bun/terminals.ts`), waited for, so a session
+  opened while the app starts gets it too. Values the app inherited, as when
+  it was started from one of its own terminals, are dropped from its own
+  environment at start (`forgetInheritedHandoff` in `src/bun/index.ts`), and
+  again from every session and from the agents the app runs once
+  (`agentRunEnvironment`). So the Timber commands the app runs itself, with
+  `--result-file`, have neither variable; Timber reads them only for `new`
+  or `open` in an interactive terminal without `--result-file` anyway. A setup session
+  (`timber open --setup` of an existing worktree) has both, and never hands
+  off or leaves its setup, since it creates nothing.
 - **Timber's side.** In an interactive terminal with that variable, a
-  `timber new` (or `timber open`) that creates a worktree runs setup and the
-  editor in that terminal as before, then writes one JSON record to the
-  folder in place of starting its agent, and ends. The record names the
-  repository, the worktree, and whether Timber would have started its agent.
-  It never carries the agent's command. A worktree that already existed, a
+  `timber new` (or `timber open`) that creates a worktree runs the editor in
+  that terminal, then writes one JSON record to the folder in place of
+  starting its agent, and ends. With `TIMBER_APP_HANDOFF_SETUP=1` too, it
+  skips the configured setup scripts as `--no-setup` would, says in one line
+  that setup will run in the app, and the record gets
+  `setup: { skipped: true, workflow: <name> | null }`; without it, or with
+  nothing configured, or with an explicit `--no-setup`, setup runs (or not)
+  in that terminal as before and the record has no `setup`. The record names
+  the repository, the worktree, whether Timber would have started its agent,
+  and the setup it left. It never carries the agent's command. A worktree that already existed, a
   run without a terminal or with `--result-file`, and Timber's Orca
   integration behave as before.
 - **Reading.** Each finished record (`*.json`, a regular file of 16 KiB at
   most) is read once and deleted. Dot-files are still being written. Links
   and records that do not parse are deleted unread; folders are left alone.
   At most 4 records are passed on in 5 seconds; the rest are deleted, with a
-  warning in the app's log.
+  warning in the app's log. A record dropped this way, or one that does not
+  parse, also loses the setup Timber left to the app: run it with
+  `timber open --setup [--workflow <name>] --no-editor -- '<path>'`, with
+  the workflow the worktree was made with. A `setup` field that cannot be read
+  (not `skipped: true`, no `workflow`, or a workflow name Timber would
+  refuse) is left out and the rest of the record kept, so no setup runs:
+  nothing named in a record that is not Timber's is run, and setup is never
+  run without the workflow it was made with (`parseHandoff`).
 - **Opening.** The window reads the repository again, then looks for the
   worktree in the list. Found: it selects it, shows the Workspace tab, and
   starts the default agent there (the repository's, or the first saved agent
   found, looked for again beside the read) when Timber wanted its agent, or a shell, which
-  takes the keyboard (`startSessionsIn`, `openTerminalIn`, `handoffSession`).
+  takes the keyboard (`startSessionsIn`, `openTerminalIn`, `handoffSession`,
+  `handoffSessions`). When the record says setup was skipped, a "Setup"
+  session runs `timber open --setup [--workflow <name>] --no-editor
+  --no-agent -- <path>` first, with the Timber the app found (which may
+  differ from the one typed in the terminal; every supported Timber has
+  that command), then the agent or the shell starts after it, without
+  waiting for setup to end, as the dialog's do; the agent's or the shell's
+  pane shows. A setup that fails to start shows in the pane as the
+  dialog's does, and stays while the agent or shell beside it starts.
   Timber says whether an agent starts, the app says which; Timber's own
   agent setting may name another. With no default agent a shell opens and a
   toast says why (`handoffNoAgent`): none saved, none found, the app
   could not find out which agents are installed, or the repository's default
   agent, by name, is missing. A worktree that is not in the list, such
   as one in a repository the app does not show, opens nothing; the toast
-  gives `timber open --agent --no-editor -- '<path>'`. The terminal it was
+  gives `timber open --agent --no-editor -- '<path>'`. When Timber left
+  setup to the app, it says setup has not run and gives one command, so
+  setup runs before the agent: `timber open --setup [--workflow <name>]
+  --agent --no-editor -- '<path>'` (without `--agent` when Timber's agent
+  was off). The terminal it was
   typed in keeps running, untouched.
 - **Safety.** A record is a request only. Another program of the same user
-  could write one, and at most it selects a listed worktree and starts a
-  shell or a saved agent. Nothing named in a record is run.
-- **Older Timber.** A Timber without the handoff ignores the variable, so
+  could write one, and at most it selects a listed worktree, runs that
+  worktree's own setup scripts through Timber (with a workflow the
+  repository defines, named in the form Timber allows), and starts a shell
+  or a saved agent. Nothing named in a record is run as a command.
+- **Older Timber.** Timber 0.3.0 (the pinned version) and earlier ignore
+  `TIMBER_APP_HANDOFF_SETUP`: setup runs in the typing terminal, the record
+  has no `setup`, and the app opens the session as before. Leaving setup to
+  the app came after 0.3.0 (Timber PR 257). A Timber without the handoff
+  ignores the variable, so
   `timber new` runs its agent in the terminal as before, and the worktree
   only shows in the sidebar. Terminals outside the app have no variable and
   behave as before.
 
 In `bun run dev:web`, `timberMock.typeTimberNew("/work/timber", "feat/x", true)`
-acts out `timber new feat/x` typed in a terminal with Timber's agent on.
+acts out `timber new feat/x` typed in a terminal with Timber's agent on, and
+`timberMock.typeTimberNew("/work/timber", "feat/x", true, { workflow: null })`
+one whose setup Timber left to the app (a workflow name in place of null for
+`--workflow`).
 
 ### The agent registry
 

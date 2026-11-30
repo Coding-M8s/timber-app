@@ -17,7 +17,7 @@ import { type AgentSetting, DEFAULT_AGENTS } from "../src/shared/agent";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
 import { type AgentSignIn, type SignInAnswer, type SignInState, readSignIn } from "../src/shared/agent-sign-in";
-import { HANDOFF_VARIABLE } from "../src/shared/handoff";
+import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE } from "../src/shared/handoff";
 import { STATUS_VARIABLE } from "../src/shared/status-hooks";
 import { until, windows } from "./support/runtime";
 
@@ -144,7 +144,7 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		const setting = { ...CLAUDE, command: "claude --dangerously-skip-permissions 'do this'", configFolder: "~/work-claude" };
 		// Reading to the end returns at once: there is nothing to read, so it can never wait for a person.
 		const s = sample("plain", { claude: `${RECORD}\ncat > "$OUT/stdin"\nif [ -t 0 ] || [ -t 1 ]; then echo terminal > "$OUT/terminal"; fi\n${SIGNED_IN}` }, [setting], {
-			environment: { HOME: "/home/sam", [HANDOFF_VARIABLE]: "/handoff", [STATUS_VARIABLE]: "/status" },
+			environment: { HOME: "/home/sam", [HANDOFF_VARIABLE]: "/handoff", [HANDOFF_SETUP_VARIABLE]: "1", [STATUS_VARIABLE]: "/status" },
 		});
 		expect(await s.reader.read()).toEqual([{ setting, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" } }]);
 		expect(s.read("claude", "args")).toBe("auth\nstatus\n--json\n");
@@ -154,7 +154,7 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		expect(s.read("claude", "cwd").trim()).toStartWith(join(s.folder, "tmp", "timber-app-sign-in-"));
 		const env = s.read("claude", "env").split("\n");
 		expect(env).toContain("CLAUDE_CONFIG_DIR=/home/sam/work-claude");
-		expect(env.some(line => line.startsWith(`${HANDOFF_VARIABLE}=`) || line.startsWith(`${STATUS_VARIABLE}=`))).toBe(false);
+		expect(env.some(line => [HANDOFF_VARIABLE, HANDOFF_SETUP_VARIABLE, STATUS_VARIABLE].some(name => line.startsWith(`${name}=`)))).toBe(false);
 		expect(s.left()).toEqual([]);
 	});
 
