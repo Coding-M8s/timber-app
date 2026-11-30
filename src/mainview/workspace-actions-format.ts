@@ -33,20 +33,29 @@ export interface WorkspaceMenuItem {
  * Done, never offered for a primary checkout nor while Timber removes it.
  */
 export function workspaceMenuItems(worktree: Worktree, removing = false, pull: SyncMenuEntry | null = null): WorkspaceMenuItem[] {
-	const doneReason = worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
-	const done: WorkspaceMenuItem = { id: "done", label: "Done…", disabled: doneReason !== null, note: doneReason, description: doneReason === null ? DONE_CONTROL_TITLE : null };
-	if (pull !== null) {
-		const pullReason = removing ? BEING_REMOVED_REASON : pull.busy ? PULLING_REASON : null;
-		return [
-			{ id: "pull", label: pull.opensDialog ? `${pull.label}…` : pull.label, disabled: pullReason !== null, note: pullReason, description: pullReason === null ? pull.title : null },
-			done,
-		];
-	}
-	const rebaseReason = removing ? BEING_REMOVED_REASON : worktree.pathExists ? null : REBASE_FOLDER_MISSING;
-	return [
-		{ id: "rebase", label: "Rebase…", disabled: rebaseReason !== null, note: rebaseReason, description: rebaseReason === null ? REBASE_CONTROL_TITLE : null },
-		done,
-	];
+	const done = menuItem("done", "Done…", doneReason(worktree, removing), DONE_CONTROL_TITLE);
+	if (pull !== null) return [menuItem("pull", pull.opensDialog ? `${pull.label}…` : pull.label, pullReason(pull, removing), pull.title), done];
+	return [menuItem("rebase", "Rebase…", rebaseReason(worktree, removing), REBASE_CONTROL_TITLE), done];
+}
+
+/** A menu entry, off with `reason` as its note when there is one, else described by `title`. */
+function menuItem(id: WorkspaceMenuItemId, label: string, reason: string | null, title: string): WorkspaceMenuItem {
+	return { id, label, disabled: reason !== null, note: reason, description: reason === null ? title : null };
+}
+
+/** Why Done is off: always for a primary checkout, and while Timber removes the worktree. */
+export function doneReason(worktree: Worktree, removing: boolean): string | null {
+	return worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
+}
+
+/** Why Pull is off: while Timber removes the worktree, or while a pull runs there. */
+export function pullReason(pull: SyncMenuEntry, removing: boolean): string | null {
+	return removing ? BEING_REMOVED_REASON : pull.busy ? PULLING_REASON : null;
+}
+
+/** Why Rebase is off: while Timber removes the worktree, or while its folder is missing. */
+export function rebaseReason(worktree: Worktree, removing: boolean): string | null {
+	return removing ? BEING_REMOVED_REASON : worktree.pathExists ? null : REBASE_FOLDER_MISSING;
 }
 
 /**

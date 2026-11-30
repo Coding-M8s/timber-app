@@ -237,6 +237,42 @@ function describeTarget(state: AppState, kind: ChopKind, action: ChopAction): st
 }
 
 /**
+ * The chops the panel lists, as offered: with no worktree selected, the ones
+ * last read; with one selected, only its repository's, else none.
+ */
+export function panelChops<Offered extends { repository: string }>(offered: Offered | null | undefined, selected: string | null): Offered | null | undefined {
+	if (selected === null) return offered;
+	return offered?.repository === selected ? offered : null;
+}
+
+/** Why the list could not be read, or null when it was, or was not read yet. */
+export function listFailure(list: ChopList | null): string | null {
+	return list !== null && list.outcome !== "listed" ? list.message : null;
+}
+
+/** How many chops of each kind. */
+function chopCounts(chops: readonly ListedChop[]): Record<ChopKind, number> {
+	const counts: Record<ChopKind, number> = { command: 0, prompt: 0 };
+	for (const chop of chops) counts[chop.kind] += 1;
+	return counts;
+}
+
+/** One row of the panel: the chop, where it comes from, its sound, and its button for the tab's action. */
+export function chopsPanelRow({ chop, favorite }: ArrangedChop, action: ChopAction, playChopSounds: boolean): ChopsPanelRow {
+	return {
+		chop,
+		favorite,
+		source: chopSourceShort(chop.source),
+		sourceTitle: describeChopSource(chop.source),
+		sound: chop.sound === null ? null : soundName(chop.sound),
+		soundTitle: chop.sound === null ? null : describeChopSound(soundName(chop.sound), playChopSounds),
+		action,
+		word: chopRunWord(action),
+		label: chopButtonLabel(chop.name, action),
+	};
+}
+
+/**
  * What the chops panel shows for a tab and a filter. The chops are the
  * selected worktree's repository's; with no worktree selected, the ones last
  * read stay listed, as in the palette, and none can be chosen. Each row runs
@@ -245,14 +281,12 @@ function describeTarget(state: AppState, kind: ChopKind, action: ChopAction): st
  */
 export function chopsPanelModel(state: AppState, tab: ChopKind, query: string): ChopsPanelModel {
 	const selected = selectedWorktree(state);
-	const offered = offeredChops(state);
-	const read = selected === null ? offered : offered?.repository === selected.repository.path ? offered : null;
+	const read = panelChops(offeredChops(state), selected?.repository.path ?? null);
 	const list = read?.list ?? null;
 	const chops = listedChops(list);
-	const failure = list !== null && list.outcome !== "listed" ? list.message : null;
+	const failure = listFailure(list);
 	const empty = failure === null ? describeChopsPanelEmpty(selected !== null, list === null ? null : chops.length) : null;
-	const counts: Record<ChopKind, number> = { command: 0, prompt: 0 };
-	for (const chop of chops) counts[chop.kind] += 1;
+	const counts = chopCounts(chops);
 	const action = chopAction(tab, state.preferences.agents.length);
 	const blocked = chopBlockedReason(action, chopPlace(state));
 	const repository = read?.repository ?? null;
@@ -260,17 +294,7 @@ export function chopsPanelModel(state: AppState, tab: ChopKind, query: string): 
 	const arranged = arrangeChops(chops, arrangement);
 	const rows = arranged
 		.filter(({ chop }) => chop.kind === tab && chopMatches(chop, query))
-		.map(({ chop, favorite }) => ({
-			chop,
-			favorite,
-			source: chopSourceShort(chop.source),
-			sourceTitle: describeChopSource(chop.source),
-			sound: chop.sound === null ? null : soundName(chop.sound),
-			soundTitle: chop.sound === null ? null : describeChopSound(soundName(chop.sound), state.preferences.playChopSounds),
-			action,
-			word: chopRunWord(action),
-			label: chopButtonLabel(chop.name, action),
-		}));
+		.map(arranged => chopsPanelRow(arranged, action, state.preferences.playChopSounds));
 	return {
 		repository,
 		list,

@@ -154,33 +154,60 @@ export function treeKeyAction(rows: readonly TreeRow[], focused: string | null, 
 	if (rows.length === 0) return null;
 	const found = focused === null ? -1 : rows.findIndex(row => row.id === focused);
 	const index = Math.max(0, found);
-	const row = rows[index]!;
-	const focus = (at: number): TreeKeyAction => ({ kind: "focus", id: rows[at]!.id });
+	switch (key) {
+		case "ArrowRight":
+			return rightKeyAction(rows, index);
+		case "ArrowLeft":
+			return leftKeyAction(rows, index);
+		case "Enter":
+			return enterKeyAction(rows[index]!);
+		default: {
+			const at = movedRow(rows.length, found, key);
+			return at === null ? null : focusRow(rows, at);
+		}
+	}
+}
+
+const focusRow = (rows: readonly TreeRow[], at: number): TreeKeyAction => ({ kind: "focus", id: rows[at]!.id });
+
+/** The row Down, Up, Home or End moves to among `count` rows from `found` (-1 for none), or null for another key. */
+export function movedRow(count: number, found: number, key: string): number | null {
+	const index = Math.max(0, found);
 	switch (key) {
 		case "ArrowDown":
-			return focus(found === -1 ? 0 : Math.min(rows.length - 1, index + 1));
+			return found === -1 ? 0 : Math.min(count - 1, index + 1);
 		case "ArrowUp":
-			return focus(Math.max(0, index - 1));
+			return Math.max(0, index - 1);
 		case "Home":
-			return focus(0);
+			return 0;
 		case "End":
-			return focus(rows.length - 1);
-		case "ArrowRight":
-			if (row.kind !== "entry" || row.expanded === null) return null;
-			if (!row.expanded) return { kind: "open-folder", path: row.id };
-			return index + 1 < rows.length && rows[index + 1]!.level > row.level ? focus(index + 1) : null;
-		case "ArrowLeft": {
-			if (row.kind === "entry" && row.expanded === true) return { kind: "close-folder", path: row.id };
-			const parent = parentRowIndex(rows, index);
-			return parent === null ? null : focus(parent);
-		}
-		case "Enter":
-			if (row.kind !== "entry") return null;
-			if (row.expanded === null) return { kind: "open-file", path: row.id };
-			return { kind: row.expanded ? "close-folder" : "open-folder", path: row.id };
+			return count - 1;
 		default:
 			return null;
 	}
+}
+
+/** Right opens a closed folder and moves into an open one that has rows in it. */
+function rightKeyAction(rows: readonly TreeRow[], index: number): TreeKeyAction | null {
+	const row = rows[index]!;
+	if (row.kind !== "entry" || row.expanded === null) return null;
+	if (!row.expanded) return { kind: "open-folder", path: row.id };
+	return index + 1 < rows.length && rows[index + 1]!.level > row.level ? focusRow(rows, index + 1) : null;
+}
+
+/** Left closes an open folder, else moves out to the folder the row is in. */
+function leftKeyAction(rows: readonly TreeRow[], index: number): TreeKeyAction | null {
+	const row = rows[index]!;
+	if (row.kind === "entry" && row.expanded === true) return { kind: "close-folder", path: row.id };
+	const parent = parentRowIndex(rows, index);
+	return parent === null ? null : focusRow(rows, parent);
+}
+
+/** Enter opens a file, and opens or closes a folder. */
+function enterKeyAction(row: TreeRow): TreeKeyAction | null {
+	if (row.kind !== "entry") return null;
+	if (row.expanded === null) return { kind: "open-file", path: row.id };
+	return { kind: row.expanded ? "close-folder" : "open-folder", path: row.id };
 }
 
 /** The row to focus after the rows changed: the same one, else the nearest one before it that still shows, else the first. */

@@ -157,23 +157,10 @@ export interface DraftModel {
  */
 export function draftModel(draft: ThemeDraft, start: Theme, themes: readonly Theme[], level: ContrastLevel): DraftModel {
 	const unreadable: string[] = [];
-	const ui = {} as Record<UiColor, string>;
-	const terminal = {} as Record<TerminalColor, string>;
-	for (const key of Object.keys(draft.ui) as UiColor[]) {
-		const color = readColor(draft.ui[key]);
-		if (color === undefined) unreadable.push(`ui.${key}`);
-		ui[key] = color ?? start.ui[key];
-	}
-	for (const key of Object.keys(draft.terminal) as TerminalColor[]) {
-		const color = readColor(draft.terminal[key]);
-		if (color === undefined) unreadable.push(`terminal.${key}`);
-		terminal[key] = color ?? start.terminal[key];
-	}
+	const ui = readColors("ui", draft.ui, start.ui, unreadable);
+	const terminal = readColors("terminal", draft.terminal, start.terminal, unreadable);
 	const name = draft.name.trim();
-	let nameError: string | null = null;
-	if (name === "") nameError = "A theme needs a name.";
-	else if (name.length > 80) nameError = "A name can be at most 80 characters long.";
-	else if (!nameIsFree(name, themes, draft.id)) nameError = `There is a theme called ${name} already.`;
+	const nameError = draftNameError(name, themes, draft.id);
 	const preview: Theme = { id: draft.id ?? newThemeId(name, themes), name: name || start.name, appearance: draft.appearance, ui, terminal };
 	const changed = draft.id === null || !sameTheme(preview, start) || name !== start.name;
 	return {
@@ -184,6 +171,28 @@ export function draftModel(draft: ThemeDraft, start: Theme, themes: readonly The
 		warnings: contrastWarnings(preview, CONTRAST_LEVELS[level].minimums),
 		changed,
 	};
+}
+
+/**
+ * One group of a draft's colors read: each that cannot be read keeps the one
+ * from `start`, and its name, as "ui.text", goes on `unreadable`.
+ */
+export function readColors<Key extends string>(group: string, draft: Record<Key, string>, start: Record<Key, string>, unreadable: string[]): Record<Key, string> {
+	const colors = {} as Record<Key, string>;
+	for (const key of Object.keys(draft) as Key[]) {
+		const color = readColor(draft[key]);
+		if (color === undefined) unreadable.push(`${group}.${key}`);
+		colors[key] = color ?? start[key];
+	}
+	return colors;
+}
+
+/** What is wrong with a draft's trimmed name, or null when it can be saved. `id` is the draft's own theme. */
+export function draftNameError(name: string, themes: readonly Theme[], id: string | null): string | null {
+	if (name === "") return "A theme needs a name.";
+	if (name.length > 80) return "A name can be at most 80 characters long.";
+	if (!nameIsFree(name, themes, id)) return `There is a theme called ${name} already.`;
+	return null;
 }
 
 /** The value a color picker takes for a color: the color without its alpha, as six hex digits. */

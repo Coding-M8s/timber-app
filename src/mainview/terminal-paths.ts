@@ -37,15 +37,29 @@ export function findFilePaths(text: string): FoundPath[] {
 	for (const match of text.matchAll(PATH)) {
 		const start = match.index;
 		const end = start + match[0].length;
-		if (start > 0 && !BEFORE.test(text.charAt(start - 1))) continue;
-		if (urls.some(([from, to]) => start < to && end > from)) continue;
-		// An email address or a package name such as `user@host.com` is not a file.
-		if (match[0].includes("@") && !match[0].includes("/")) continue;
-		const colon = match[0].search(/:\d/);
-		const path = colon === -1 ? match[0] : match[0].slice(0, colon);
-		found.push({ start, end, path, line: match[1] === undefined ? null : Number(match[1]), column: match[2] === undefined ? null : Number(match[2]) });
+		if (notAPath(text, start, end, match[0], urls)) continue;
+		found.push(foundPath(start, end, match));
 	}
 	return found;
+}
+
+/**
+ * Whether a match from `start` to `end` is not a file path: it follows part
+ * of a word, sits inside one of the web addresses `urls`, or is an email
+ * address or a package name.
+ */
+export function notAPath(text: string, start: number, end: number, written: string, urls: readonly [number, number][]): boolean {
+	if (start > 0 && !BEFORE.test(text.charAt(start - 1))) return true;
+	if (urls.some(([from, to]) => start < to && end > from)) return true;
+	// An email address or a package name such as `user@host.com` is not a file.
+	return written.includes("@") && !written.includes("/");
+}
+
+/** A path match as found: the path without its `:line:column`, and the line and column as numbers. */
+export function foundPath(start: number, end: number, match: RegExpMatchArray): FoundPath {
+	const colon = match[0].search(/:\d/);
+	const path = colon === -1 ? match[0] : match[0].slice(0, colon);
+	return { start, end, path, line: match[1] === undefined ? null : Number(match[1]), column: match[2] === undefined ? null : Number(match[2]) };
 }
 
 /** Where a found path asks the file to open, for `openFile`: its line and column, or nothing without a line. */

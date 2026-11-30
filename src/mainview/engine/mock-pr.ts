@@ -54,7 +54,8 @@ function takeReviewers(values: readonly string[]): { name: string; kind: "user" 
 /** The number the next acted pull request gets. */
 let nextNumber = 300;
 
-function worktreeRecord(worktree: Worktree): object {
+/** A worktree as Timber writes it in a pull request or rebase record. */
+export function worktreeRecord(worktree: Worktree): object {
 	const { path, canonicalPath, branch, head, detached, pathExists, changes } = worktree;
 	return {
 		path, canonicalPath, branch, head, detached, pathExists,

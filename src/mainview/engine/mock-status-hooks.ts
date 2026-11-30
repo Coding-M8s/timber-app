@@ -28,6 +28,116 @@ export interface StatusHookControls {
 	statusHookFile(agent: AgentId): MockHookFile;
 }
 
+/** What the mock's status hooks keep: the saved agents, and each agent's file. */
+interface StatusHookStore {
+	agents: () => readonly AgentSetting[];
+	files: Map<AgentId, MockHookFile>;
+}
+
+/** An agent's hook as inspected: what is shown, and the file's text once turned on or removed (undefined when it cannot be). */
+export interface InspectedHook {
+	details: HookDetails;
+	installed: string | null;
+	removed: string | null | undefined;
+}
+
+/** What Turn on or Remove answers, and the file it leaves when it changes one. */
+export interface HookStep {
+	outcome: StatusHookResult["outcome"];
+	message: string;
+	file?: MockHookFile;
+}
+
+const fileOf = (store: StatusHookStore, agent: AgentId) => store.files.get(agent) ?? { text: null };
+const tokenOf = (file: MockHookFile) => file.text === null ? "missing" : `text:${file.text.length}:${file.text}`;
+
+function programOf(agent: AgentSetting): AgentId | null {
+	const built = agentCommand(agent);
+	return built.ok ? agentProgram(built.executable, null, agent.agent ?? null) : agent.agent ?? null;
+}
+
+function inspect(store: StatusHookStore, agent: AgentId): InspectedHook | null {
+	const definition = hookedAgent(agent);
+	if (definition === null) return null;
+	const hook = definition.status.hook;
+	const file = fileOf(store, agent);
+	const plan = planHook(file.text, hook, SCRIPT_PATH, agent);
+	const shownFile = `~/${hook.file.join("/")}`;
+	const kind = hookKind(hook);
+	let state: HookState = plan.state;
+	if (kind === "file" && state.kind === "broken") state = { kind: "broken", reason: `${shownFile} is there, but the app did not write it.` };
+	if (kind === "entries" && (state.kind === "on" || state.kind === "changed") && file.scriptMissing) state = { kind: "broken", reason: `The script its entries run, ${SCRIPT_PATH.replace(HOME, "~")}, is missing.` };
+	const byHand = file.byHand ?? (plan.comments ? `${shownFile} holds comments, which the app would drop if it wrote the file.` : plan.unsafe ? `${shownFile} holds a value the app could not write back exactly.` : null);
+	return {
+		details: {
+			agent, agentName: definition.name, file: shownFile, exists: file.text !== null, state, byHand, token: tokenOf(file),
+			entries: plan.entries, present: plan.present, kind,
+			script: kind === "entries" ? STATUS_HOOK_SCRIPT : null, scriptPath: kind === "entries" ? SCRIPT_PATH.replace(HOME, "~") : null,
+			checked: hook.checked, run: hook.run,
+		},
+		installed: byHand === null ? plan.installed : null,
+		removed: byHand === null ? plan.removed : undefined,
+	};
+}
+
+async function statusHooks(store: StatusHookStore): Promise<StatusHookView[]> {
+	return store.agents().map(row => {
+		const agent = programOf(row);
+		const definition = agent === null ? null : agentById(agent);
+		return {
+			name: row.name,
+			agent,
+			source: definition?.status.source ?? "none",
+			reports: definition === null ? [] : reportedStates(definition),
+			hook: agent === null ? null : inspect(store, agent)?.details ?? null,
+		};
+	});
+}
+
+/** Turn on a hook the app writes: only one that is off. */
+export function installStep(found: InspectedHook, file: MockHookFile): HookStep {
+	const { details } = found;
+	if (details.state.kind !== "off" || found.installed === null) return { outcome: "refused", message: `The ${details.agentName} status hook is not off. Nothing was written.` };
+	return { outcome: "done", message: `The ${details.agentName} status hook is on, in ${details.file}.`, file: { ...file, text: found.installed, scriptMissing: false } };
+}
+
+/** Remove a hook the app writes: only one whose entries, or plugin, are there. */
+export function removeStep(found: InspectedHook, file: MockHookFile): HookStep {
+	const { details } = found;
+	const own = details.kind === "file";
+	if (details.present.length === 0 || found.removed === undefined) {
+		return { outcome: "refused", message: own ? `${details.file} is not the app's plugin. Nothing was deleted.` : `The app's entries are not in ${details.file}. Nothing was written.` };
+	}
+	const next = { ...file, text: found.removed };
+	if (own) return { outcome: "done", message: `The ${details.agentName} status hook is off: the app's plugin, ${details.file}, was deleted.`, file: next };
+	return { outcome: "done", message: found.removed === null ? `The ${details.agentName} status hook is off, and ${details.file}, left empty, was deleted.` : `The ${details.agentName} status hook is off. The app's entries were taken out of ${details.file}.`, file: next };
+}
+
+/**
+ * What Turn on or Remove does with an agent's inspected hook, given the token
+ * shown and the agent's file now. Entries the app cannot write still get the
+ * script put in place, for adding them by hand.
+ */
+export function hookChange(found: InspectedHook, token: string, action: "install" | "remove", file: MockHookFile): HookStep {
+	const { details } = found;
+	if (details.token !== token) return { outcome: "changed-since", message: `${details.file} changed since it was shown. Nothing was written; look at it again.` };
+	if (details.kind !== "file" && details.byHand !== null && action === "install" && details.state.kind === "off") {
+		return { outcome: "done", message: `The script is in place at ${details.scriptPath}. Add the entries to ${details.file} by hand.`, file: { ...file, scriptMissing: false } };
+	}
+	if (details.byHand !== null) return { outcome: "refused", message: `${details.byHand} Nothing was written.` };
+	return action === "install" ? installStep(found, file) : removeStep(found, file);
+}
+
+async function change(store: StatusHookStore, request: StatusHookRequest, action: "install" | "remove"): Promise<StatusHookResult> {
+	const answer = async (outcome: StatusHookResult["outcome"], message: string): Promise<StatusHookResult> => ({ outcome, message, hooks: await statusHooks(store) });
+	if (!store.agents().some(row => programOf(row) === request.agent)) return answer("refused", "No saved agent in Settings, Agents runs that agent. Nothing was written.");
+	const found = inspect(store, request.agent);
+	if (found === null) return answer("refused", "That agent has no status hook. Nothing was written.");
+	const step = hookChange(found, request.token, action, fileOf(store, request.agent));
+	if (step.file) store.files.set(request.agent, step.file);
+	return answer(step.outcome, step.message);
+}
+
 /**
  * The status hooks of the mock engine: each agent's file kept in memory,
  * planned and changed as the main process plans and changes it
@@ -36,83 +146,12 @@ export interface StatusHookControls {
  * settings folder has no quote in its path, and the platform is not Windows.
  */
 export function createMockStatusHooks(agents: () => readonly AgentSetting[]): Pick<Engine, "statusHooks" | "installStatusHook" | "removeStatusHook"> & StatusHookControls {
-	const files = new Map<AgentId, MockHookFile>();
-	const fileOf = (agent: AgentId) => files.get(agent) ?? { text: null };
-	const tokenOf = (file: MockHookFile) => file.text === null ? "missing" : `text:${file.text.length}:${file.text}`;
-
-	function programOf(agent: AgentSetting): AgentId | null {
-		const built = agentCommand(agent);
-		return built.ok ? agentProgram(built.executable, null, agent.agent ?? null) : agent.agent ?? null;
-	}
-
-	function inspect(agent: AgentId): { details: HookDetails; installed: string | null; removed: string | null | undefined } | null {
-		const definition = hookedAgent(agent);
-		if (definition === null) return null;
-		const hook = definition.status.hook;
-		const file = fileOf(agent);
-		const plan = planHook(file.text, hook, SCRIPT_PATH, agent);
-		const shownFile = `~/${hook.file.join("/")}`;
-		const kind = hookKind(hook);
-		let state: HookState = plan.state;
-		if (kind === "file" && state.kind === "broken") state = { kind: "broken", reason: `${shownFile} is there, but the app did not write it.` };
-		if (kind === "entries" && (state.kind === "on" || state.kind === "changed") && file.scriptMissing) state = { kind: "broken", reason: `The script its entries run, ${SCRIPT_PATH.replace(HOME, "~")}, is missing.` };
-		const byHand = file.byHand ?? (plan.comments ? `${shownFile} holds comments, which the app would drop if it wrote the file.` : plan.unsafe ? `${shownFile} holds a value the app could not write back exactly.` : null);
-		return {
-			details: {
-				agent, agentName: definition.name, file: shownFile, exists: file.text !== null, state, byHand, token: tokenOf(file),
-				entries: plan.entries, present: plan.present, kind,
-				script: kind === "entries" ? STATUS_HOOK_SCRIPT : null, scriptPath: kind === "entries" ? SCRIPT_PATH.replace(HOME, "~") : null,
-				checked: hook.checked, run: hook.run,
-			},
-			installed: byHand === null ? plan.installed : null,
-			removed: byHand === null ? plan.removed : undefined,
-		};
-	}
-
-	async function statusHooks(): Promise<StatusHookView[]> {
-		return agents().map(row => {
-			const agent = programOf(row);
-			const definition = agent === null ? null : agentById(agent);
-			return {
-				name: row.name,
-				agent,
-				source: definition?.status.source ?? "none",
-				reports: definition === null ? [] : reportedStates(definition),
-				hook: agent === null ? null : inspect(agent)?.details ?? null,
-			};
-		});
-	}
-
-	async function change(request: StatusHookRequest, action: "install" | "remove"): Promise<StatusHookResult> {
-		const answer = async (outcome: StatusHookResult["outcome"], message: string): Promise<StatusHookResult> => ({ outcome, message, hooks: await statusHooks() });
-		if (!agents().some(row => programOf(row) === request.agent)) return answer("refused", "No saved agent in Settings, Agents runs that agent. Nothing was written.");
-		const found = inspect(request.agent);
-		if (found === null) return answer("refused", "That agent has no status hook. Nothing was written.");
-		const { details } = found;
-		if (details.token !== request.token) return answer("changed-since", `${details.file} changed since it was shown. Nothing was written; look at it again.`);
-		const own = details.kind === "file";
-		if (!own && details.byHand !== null && action === "install" && details.state.kind === "off") {
-			files.set(request.agent, { ...fileOf(request.agent), scriptMissing: false });
-			return answer("done", `The script is in place at ${details.scriptPath}. Add the entries to ${details.file} by hand.`);
-		}
-		if (details.byHand !== null) return answer("refused", `${details.byHand} Nothing was written.`);
-		const file = fileOf(request.agent);
-		if (action === "install") {
-			if (details.state.kind !== "off" || found.installed === null) return answer("refused", `The ${details.agentName} status hook is not off. Nothing was written.`);
-			files.set(request.agent, { ...file, text: found.installed, scriptMissing: false });
-			return answer("done", `The ${details.agentName} status hook is on, in ${details.file}.`);
-		}
-		if (details.present.length === 0 || found.removed === undefined) return answer("refused", own ? `${details.file} is not the app's plugin. Nothing was deleted.` : `The app's entries are not in ${details.file}. Nothing was written.`);
-		files.set(request.agent, { ...file, text: found.removed });
-		if (own) return answer("done", `The ${details.agentName} status hook is off: the app's plugin, ${details.file}, was deleted.`);
-		return answer("done", found.removed === null ? `The ${details.agentName} status hook is off, and ${details.file}, left empty, was deleted.` : `The ${details.agentName} status hook is off. The app's entries were taken out of ${details.file}.`);
-	}
-
+	const store: StatusHookStore = { agents, files: new Map() };
 	return {
-		statusHooks,
-		installStatusHook: request => change(request, "install"),
-		removeStatusHook: request => change(request, "remove"),
-		setStatusHookFile: (agent, file) => void files.set(agent, { ...file }),
-		statusHookFile: agent => ({ ...fileOf(agent) }),
+		statusHooks: () => statusHooks(store),
+		installStatusHook: request => change(store, request, "install"),
+		removeStatusHook: request => change(store, request, "remove"),
+		setStatusHookFile: (agent, file) => void store.files.set(agent, { ...file }),
+		statusHookFile: agent => ({ ...fileOf(store, agent) }),
 	};
 }

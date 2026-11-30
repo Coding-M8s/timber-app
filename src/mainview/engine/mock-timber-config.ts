@@ -1,7 +1,8 @@
 import type { Engine } from "../../shared/engine";
 import type { TimberFailure, TimberStatus } from "../../shared/model";
 import {
-	type CredentialChange, type CredentialState, type TimberConfigScope, type TimberCredentialsDraft, type TimberSettingsSnapshot,
+	type ConnectionCheck, type CredentialChange, type CredentialState, type Integration, type TimberConfigScope, type TimberConnectionCheckRequest, type TimberConnectionCheckResult,
+	type TimberCredentialsDraft, type TimberSettingsReadResult, type TimberSettingsRequest, type TimberSettingsSaveRequest, type TimberSettingsSaveResult, type TimberSettingsSnapshot,
 	type TimberValues, PRESERVED_KEYS, REPOSITORY_CONFIG_FILE, TRACKERS, checkConnectionRequest, checkReadRequest, checkSaveRequest, keysLeftOut, readTimberValues,
 	settingsInput, settingsReadArguments, shownApplyArguments, shownCheckArguments,
 } from "../../shared/timber-config";
@@ -70,60 +71,310 @@ const BROKEN: Readonly<Record<string, string>> = {
 const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const blank = (value: unknown) => typeof value !== "string" || value.trim() === "";
 
-/** A few of Timber's checks, enough to act out a refused field. Timber itself checks everything. */
-function invalidFields(values: Record<string, unknown>): string[] {
+/** The plain settings that must not be blank, and the default tracker, which must be one Timber knows. */
+export function pathFields(values: Record<string, unknown>): string[] {
 	const fields: string[] = [];
 	for (const key of ["base_branch", "remote", "worktree_dir"]) if (key in values && blank(values[key])) fields.push(`${key} is invalid`);
 	if ("default_tracker" in values && !TRACKERS.includes(values.default_tracker as never)) fields.push("default_tracker is invalid");
+	return fields;
+}
+
+/** The editor and agent: a command, and arguments that are text. */
+export function launcherFields(values: Record<string, unknown>): string[] {
+	const fields: string[] = [];
 	for (const key of ["editor", "agent"]) {
 		const launcher = values[key];
-		if (isTable(launcher) && blank(launcher.command)) fields.push(`${key}.command is invalid`);
-		if (isTable(launcher) && Array.isArray(launcher.args)) launcher.args.forEach((arg, index) => typeof arg !== "string" && fields.push(`${key}.args.${index} is invalid`));
+		if (!isTable(launcher)) continue;
+		if (blank(launcher.command)) fields.push(`${key}.command is invalid`);
+		if (Array.isArray(launcher.args)) launcher.args.forEach((arg, index) => typeof arg !== "string" && fields.push(`${key}.args.${index} is invalid`));
 	}
-	const { hooks, jira } = values;
-	if (isTable(hooks)) {
-		for (const stage of ["post_create", "pre_delete"]) {
-			const steps = hooks[stage];
-			if (Array.isArray(steps)) steps.forEach((step, index) => blank(step) && fields.push(`hooks.${stage}.${index} is invalid`));
-		}
+	return fields;
+}
+
+/** The hooks: no step of either stage blank. */
+export function hookFields(values: Record<string, unknown>): string[] {
+	const { hooks } = values;
+	if (!isTable(hooks)) return [];
+	const fields: string[] = [];
+	for (const stage of ["post_create", "pre_delete"]) {
+		const steps = hooks[stage];
+		if (Array.isArray(steps)) steps.forEach((step, index) => blank(step) && fields.push(`hooks.${stage}.${index} is invalid`));
 	}
-	if (isTable(jira) && !/^https:\/\/[a-z0-9-]+\.atlassian\.net\/?$/.test(String(jira.site_url))) fields.push("jira.site_url is invalid");
-	if (isTable(jira) && jira.cloud_id !== undefined && !/^[0-9a-f-]{36}$/i.test(String(jira.cloud_id))) fields.push("jira.cloud_id is invalid");
-	if (isTable(jira) && jira.board !== undefined && !(Number.isInteger(jira.board) && (jira.board as number) > 0)) fields.push("jira.board is invalid");
-	if (isTable(jira) && jira.sprint_jql !== undefined && (blank(jira.sprint_jql) || String(jira.sprint_jql).length > 2000)) fields.push("jira.sprint_jql is invalid");
+	return fields;
+}
+
+/** Jira's site and cloud id. */
+export function jiraSiteFields(values: Record<string, unknown>): string[] {
+	const { jira } = values;
+	if (!isTable(jira)) return [];
+	const fields: string[] = [];
+	if (!/^https:\/\/[a-z0-9-]+\.atlassian\.net\/?$/.test(String(jira.site_url))) fields.push("jira.site_url is invalid");
+	if (jira.cloud_id !== undefined && !/^[0-9a-f-]{36}$/i.test(String(jira.cloud_id))) fields.push("jira.cloud_id is invalid");
+	return fields;
+}
+
+/** Jira's board or sprint query, never both, and its project key. */
+export function jiraSprintFields(values: Record<string, unknown>): string[] {
+	const { jira } = values;
+	if (!isTable(jira)) return [];
+	const fields: string[] = [];
+	if (jira.board !== undefined && !(Number.isInteger(jira.board) && (jira.board as number) > 0)) fields.push("jira.board is invalid");
+	if (jira.sprint_jql !== undefined && (blank(jira.sprint_jql) || String(jira.sprint_jql).length > 2000)) fields.push("jira.sprint_jql is invalid");
 	// Timber names the second of the two when both are set.
-	if (isTable(jira) && jira.board !== undefined && jira.sprint_jql !== undefined) fields.push("jira.sprint_jql is invalid");
-	if (isTable(jira) && jira.project !== undefined && !/^[A-Za-z][A-Za-z0-9_]{0,254}$/.test(String(jira.project))) fields.push("jira.project is invalid");
-	const { workflows } = values;
-	if (workflows !== undefined && workflows !== false && !isTable(workflows)) fields.push("workflows is invalid");
-	if (isTable(workflows)) {
-		// Timber never repeats a name it refuses.
-		if (Object.keys(workflows).some(name => !isWorkflowName(name))) fields.push("workflows.<name> is invalid");
-		for (const [name, workflow] of Object.entries(workflows)) {
-			if (workflow === false || !isWorkflowName(name)) continue;
-			if (!isTable(workflow)) {
-				fields.push(`workflows.${name} is invalid`);
-				continue;
-			}
-			if (workflow.description !== undefined && blank(workflow.description)) fields.push(`workflows.${name}.description is invalid`);
-			if (Array.isArray(workflow.post_create)) workflow.post_create.forEach((step, index) => blank(step) && fields.push(`workflows.${name}.post_create.${index} is invalid`));
-			for (const key of ["editor", "agent"]) {
-				const launcher = workflow[key];
-				if (!isTable(launcher)) continue;
-				if (blank(launcher.command)) fields.push(`workflows.${name}.${key}.command is invalid`);
-				// A workflow's launcher has no `enabled`: Timber's tables are strict.
-				if ("enabled" in launcher) fields.push(`workflows.${name}.${key}.enabled is invalid`);
-			}
-		}
+	if (jira.board !== undefined && jira.sprint_jql !== undefined) fields.push("jira.sprint_jql is invalid");
+	if (jira.project !== undefined && !/^[A-Za-z][A-Za-z0-9_]{0,254}$/.test(String(jira.project))) fields.push("jira.project is invalid");
+	return fields;
+}
+
+/** One named workflow that is not switched off: a table, its description and steps not blank, and launchers with a command and no `enabled`. */
+export function oneWorkflowFields(name: string, workflow: unknown): string[] {
+	if (!isTable(workflow)) return [`workflows.${name} is invalid`];
+	const fields: string[] = [];
+	if (workflow.description !== undefined && blank(workflow.description)) fields.push(`workflows.${name}.description is invalid`);
+	if (Array.isArray(workflow.post_create)) workflow.post_create.forEach((step, index) => blank(step) && fields.push(`workflows.${name}.post_create.${index} is invalid`));
+	for (const key of ["editor", "agent"]) {
+		const launcher = workflow[key];
+		if (!isTable(launcher)) continue;
+		if (blank(launcher.command)) fields.push(`workflows.${name}.${key}.command is invalid`);
+		// A workflow's launcher has no `enabled`: Timber's tables are strict.
+		if ("enabled" in launcher) fields.push(`workflows.${name}.${key}.enabled is invalid`);
 	}
+	return fields;
+}
+
+/** The workflows: false, or a table of workflows with names Timber takes. */
+export function workflowFields(values: Record<string, unknown>): string[] {
+	const { workflows } = values;
+	if (workflows !== undefined && workflows !== false && !isTable(workflows)) return ["workflows is invalid"];
+	if (!isTable(workflows)) return [];
+	const fields: string[] = [];
+	// Timber never repeats a name it refuses.
+	if (Object.keys(workflows).some(name => !isWorkflowName(name))) fields.push("workflows.<name> is invalid");
+	for (const [name, workflow] of Object.entries(workflows)) if (workflow !== false && isWorkflowName(name)) fields.push(...oneWorkflowFields(name, workflow));
+	return fields;
+}
+
+/** GitHub's project and milestone, and Linear's team. */
+export function trackerFields(values: Record<string, unknown>): string[] {
 	const { github, linear } = values;
+	const fields: string[] = [];
 	if (isTable(github) && github.project !== undefined && !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[1-9][0-9]{0,8}$/.test(String(github.project))) fields.push("github.project is invalid");
 	if (isTable(github) && github.milestone !== undefined && (blank(github.milestone) || String(github.milestone).length > 255)) fields.push("github.milestone is invalid");
 	if (isTable(linear) && linear.team !== undefined && !/^[A-Za-z][A-Za-z0-9]{0,6}$/.test(String(linear.team))) fields.push("linear.team is invalid");
+	return fields;
+}
+
+/** A few of Timber's checks, enough to act out a refused field. Timber itself checks everything. */
+export function invalidFields(values: Record<string, unknown>): string[] {
+	const fields = [
+		...pathFields(values), ...launcherFields(values), ...hookFields(values), ...jiraSiteFields(values), ...jiraSprintFields(values),
+		...workflowFields(values), ...trackerFields(values),
+	];
 	return [...new Set(fields)];
 }
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+/** The keys a save leaves out that the draft changed anyway. */
+export function preservedFields(sent: Record<string, unknown>, saved: TimberValues, carried: readonly string[]): string[] {
+	return PRESERVED_KEYS.filter(kept => carried.includes(kept) && kept in sent && !same(sent[kept], saved[kept])).map(kept => `${kept} cannot be changed here`);
+}
+
+/** What is wrong with the logins sent: a Jira login needs a Jira site, and neither may be blank. */
+export function credentialProblems(credentials: TimberCredentialsDraft | undefined, site: string | null): string[] {
+	const fields: string[] = [];
+	if (credentials?.jira && site === null) fields.push("credentials.jira needs a configured Jira site");
+	if (credentials?.jira && (credentials.jira.email.trim() === "" || credentials.jira.token.trim() === "")) fields.push("credentials.jira is invalid");
+	if (credentials?.linear && credentials.linear.token.trim() === "") fields.push("credentials.linear is invalid");
+	return fields;
+}
+
+/**
+ * Every field Timber would refuse in a save: the draft as Timber reads it
+ * from the input file (`sent`), the keys left out that it changed, the draft
+ * whole when nothing else is named but it cannot be read, and the logins.
+ */
+export function draftProblems(sent: Record<string, unknown>, saved: TimberValues, carried: readonly string[], draft: TimberValues | null, site: string | null, credentials: TimberCredentialsDraft | undefined): string[] {
+	const fields = [...invalidFields(sent), ...preservedFields(sent, saved, carried)];
+	if (draft === null && fields.length === 0) fields.push("<root> is invalid");
+	return [...fields, ...credentialProblems(credentials, site)];
+}
+
+/** Why a valid draft is still not saved: the file changed since it was read, or it is tracked by Git and that was not allowed. Null to save it. */
+export function saveRefusal(command: string, path: string, stale: boolean, tracked: boolean): TimberSettingsSaveResult | null {
+	if (stale) return { outcome: "conflict", failure: { command, diagnostic: `Settings at ${path} changed since they were read. Read them again before applying; nothing was saved.`, output: null } };
+	if (tracked) return { outcome: "refused", failure: { command, diagnostic: `${path} is tracked by Git. Pass --edit-tracked to change the tracked file (the index stays unchanged), or apply to the global scope; nothing was saved.`, output: null } };
+	return null;
+}
+
+/** What a save does to a login: left out keeps it, null removes it, and one typed is saved. */
+export const credentialChange = (given: TimberCredentialsDraft[keyof TimberCredentialsDraft]): CredentialChange => given === undefined ? "unchanged" : given === null ? "removed" : "saved";
+
+/** How a login stands after a save changed it so. */
+export const credentialAfter = (change: CredentialChange, current: CredentialState): CredentialState => change === "unchanged" ? current : change === "saved" ? "saved" : "none";
+
+/** The values Timber writes for a valid draft, with the keys left out kept as they were saved. */
+export function normalizedValues(draft: TimberValues, saved: TimberValues, carried: readonly string[]): TimberValues {
+	const values = structuredClone(draft);
+	// As Timber does: project and team keys are kept in capitals, and a query and a milestone without the spaces around them.
+	if (isTable(values.jira) && typeof values.jira.project === "string") values.jira.project = values.jira.project.toUpperCase();
+	if (isTable(values.jira) && typeof values.jira.sprint_jql === "string") values.jira.sprint_jql = values.jira.sprint_jql.trim();
+	if (isTable(values.github) && typeof values.github.milestone === "string") values.github.milestone = values.github.milestone.trim();
+	if (isTable(values.linear) && typeof values.linear.team === "string") values.linear.team = values.linear.team.toUpperCase();
+	for (const kept of carried) if (saved[kept] !== undefined) values[kept] = structuredClone(saved[kept]);
+	return values;
+}
+
+/** Where a check's login comes from: the GitHub CLI, a login typed for this check, or the saved one. */
+export function connectionSource(integration: Integration, credentials: TimberCredentialsDraft | undefined): ConnectionCheck["source"] {
+	const typed = integration === "jira" ? credentials?.jira : integration === "linear" ? credentials?.linear : undefined;
+	return integration === "github" ? "github-cli" : typed ? "draft" : "saved";
+}
+
+const integrationName = (integration: Integration) => integration === "jira" ? "Jira" : integration === "linear" ? "Linear" : "GitHub";
+
+/** What a login check that ran answers: GitHub's account when it works, or why it failed. */
+export function connectionCheck(integration: Integration, ok: boolean, source: ConnectionCheck["source"]): ConnectionCheck {
+	if (ok) return { integration, ok, source, account: integration === "github" ? "sam" : null, diagnostic: null };
+	return { integration, ok, source, account: null, diagnostic: `${integrationName(integration)} authentication failed; check the login.` };
+}
+
+/** What the mock keeps of Timber's settings between calls. */
+interface ConfigState {
+	isListed: (path: string) => boolean;
+	timber: () => TimberStatus;
+	onSaved: (scope: TimberConfigScope, repository: string | null) => void;
+	files: Map<string, { values: TimberValues | null; version: number }>;
+	broken: Map<string, string | null>;
+	credentials: { jira: CredentialState; linear: CredentialState };
+	connection: boolean | null;
+}
+
+const keyOf = (scope: TimberConfigScope, repository: string | null) => scope === "machine" ? "machine" : repository!;
+
+function fileOf(state: ConfigState, key: string) {
+	let file = state.files.get(key);
+	if (!file) {
+		const sample = key === "machine" ? sampleMachineValues : sampleRepositoryValues[key] ?? null;
+		file = { values: structuredClone(sample), version: 1 };
+		state.files.set(key, file);
+	}
+	return file;
+}
+
+const pathOf = (key: string) => key === "machine" ? MOCK_MACHINE_CONFIG : `${key}/${REPOSITORY_CONFIG_FILE}`;
+
+function revisionOf(state: ConfigState, key: string) {
+	const file = fileOf(state, key);
+	return file.values === null ? null : `${file.version}`.padStart(64, "0");
+}
+
+const notRun = (diagnostic: string): TimberFailure => ({ command: null, diagnostic, output: null });
+
+function located(state: ConfigState, scope: TimberConfigScope, repository: string | null): string | null {
+	const status = state.timber();
+	if (status.state !== "ready") return "No usable Timber was found. Nothing was run.";
+	if (scope === "repository" && !state.isListed(repository!)) return `${repository} is not a repository in this app's list. Nothing was run.`;
+	return null;
+}
+
+/** The answer to a request refused before anything runs, for `problem` with it, or as `located` refuses it; null when it can run. */
+function refusedRequest(state: ConfigState, problem: string | null, request: TimberSettingsRequest): { outcome: "failed"; failure: TimberFailure } | null {
+	const reason = problem ?? located(state, request.scope, request.repository);
+	return reason === null ? null : { outcome: "failed", failure: notRun(reason) };
+}
+
+function effectiveOf(state: ConfigState, key: string): TimberValues {
+	const own = fileOf(state, key).values ?? {};
+	const machine = key === "machine" ? {} : fileOf(state, "machine").values ?? {};
+	const effective = Object.fromEntries(Object.entries({ ...machine, ...own }).filter(([, value]) => value !== false));
+	// As Timber does: workflows merge by name, a repository's replacing the machine's whole, and every one switched off is left out.
+	delete effective.workflows;
+	if (machine.workflows !== undefined || own.workflows !== undefined) {
+		const merged = own.workflows === false ? {} : { ...(isTable(machine.workflows) ? machine.workflows : {}), ...(isTable(own.workflows) ? own.workflows : {}) };
+		effective.workflows = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== false));
+	}
+	return effective;
+}
+
+const faultOf = (state: ConfigState, key: string): string | null => state.broken.get(key) ?? (state.broken.has(key) ? null : BROKEN[key] ?? null);
+const jiraSite = (values: TimberValues) => isTable(values.jira) ? String(values.jira.site_url) : null;
+/** The Jira site of a draft, with a repository's draft inheriting the machine's. */
+const draftJiraSite = (state: ConfigState, scope: TimberConfigScope, values: TimberValues) => jiraSite(scope === "machine" ? values : { ...fileOf(state, "machine").values, ...values });
+/** Whether a scope's file is a repository's, there, and tracked by Git. */
+const isTracked = (scope: TimberConfigScope, key: string, values: TimberValues | null) => scope === "repository" && TRACKED.has(key) && values !== null;
+
+async function readTimberSettings(state: ConfigState, request: TimberSettingsRequest): Promise<TimberSettingsReadResult> {
+	const problem = checkReadRequest(request);
+	const refused = refusedRequest(state, problem, request);
+	if (refused !== null) return refused;
+	const command = describeTimberCommand(settingsReadArguments(request.scope));
+	const key = keyOf(request.scope, request.repository);
+	const fault = faultOf(state, key);
+	if (fault) return { outcome: "failed", failure: { command, diagnostic: fault, output: null } };
+	const file = fileOf(state, key);
+	const effective = effectiveOf(state, key);
+	const settings: TimberSettingsSnapshot = {
+		scope: request.scope,
+		path: pathOf(key),
+		exists: file.values !== null,
+		tracked: isTracked(request.scope, key, file.values),
+		revision: revisionOf(state, key),
+		values: structuredClone(file.values ?? {}),
+		effective: structuredClone(effective),
+		credentials: {
+			jira: { configured: jiraSite(effective) !== null, state: jiraSite(effective) === null ? "none" : state.credentials.jira, environmentOverride: false },
+			linear: { state: state.credentials.linear, environmentOverride: false },
+		},
+	};
+	return { outcome: "read", command, settings };
+}
+
+async function saveTimberSettings(state: ConfigState, request: TimberSettingsSaveRequest): Promise<TimberSettingsSaveResult> {
+	const command = describeTimberCommand(shownApplyArguments(request.scope, request.editTracked));
+	const problem = checkSaveRequest(request);
+	const refused = refusedRequest(state, problem, request);
+	if (refused !== null) return refused;
+	const key = keyOf(request.scope, request.repository);
+	const file = fileOf(state, key);
+	const saved = file.values ?? {};
+	// What Timber would read from the input file: the app leaves out what it does not edit.
+	const sent = JSON.parse(settingsInput(request.revision, request.values, undefined, request.saveWorkflows === true)).values as Record<string, unknown>;
+	const carried = keysLeftOut(request.saveWorkflows);
+	const draft = readTimberValues(sent);
+	const fields = draftProblems(sent, saved, carried, draft, draftJiraSite(state, request.scope, request.values), request.credentials);
+	if (fields.length > 0) {
+		return { outcome: "invalid", invalidFields: fields, failure: { command, diagnostic: `Invalid settings draft: ${fields.join("; ")}. Nothing was saved.`, output: null } };
+	}
+	const refusal = saveRefusal(command, pathOf(key), request.revision !== revisionOf(state, key), isTracked(request.scope, key, file.values) && !request.editTracked);
+	if (refusal !== null) return refusal;
+	const changes = { jira: credentialChange(request.credentials?.jira), linear: credentialChange(request.credentials?.linear) };
+	state.credentials.jira = credentialAfter(changes.jira, state.credentials.jira);
+	state.credentials.linear = credentialAfter(changes.linear, state.credentials.linear);
+	state.files.set(key, { values: normalizedValues(draft!, saved, carried), version: file.version + 1 });
+	state.onSaved(request.scope, request.repository);
+	return { outcome: "saved", command, revision: revisionOf(state, key), credentials: changes };
+}
+
+async function checkTimberConnection(state: ConfigState, request: TimberConnectionCheckRequest): Promise<TimberConnectionCheckResult> {
+	const command = describeTimberCommand(shownCheckArguments(request.integration, request.scope));
+	const problem = checkConnectionRequest(request);
+	const refused = refusedRequest(state, problem, request);
+	if (refused !== null) return refused;
+	await new Promise(resolve => setTimeout(resolve, 300));
+	const { integration } = request;
+	const source = connectionSource(integration, request.credentials);
+	if (integration === "jira" && draftJiraSite(state, request.scope, request.values) === null) {
+		return { outcome: "checked", command, check: { integration, ok: false, source: null, account: null, diagnostic: "Jira is not configured; add a Jira site first." } };
+	}
+	const ok = state.connection ?? (integration === "github" || integration === "linear");
+	return { outcome: "checked", command, check: connectionCheck(integration, ok, source) };
+}
+
+function effectiveWorkflows(state: ConfigState, repository: string): { ok: true; workflows: unknown } | { ok: false; diagnostic: string } {
+	const fault = faultOf(state, "machine") ?? faultOf(state, repository);
+	return fault ? { ok: false, diagnostic: fault } : { ok: true, workflows: structuredClone(effectiveOf(state, repository).workflows) };
+}
 
 /**
  * Timber's settings acted out from sample data, for the browser build and
@@ -138,157 +389,22 @@ export function createMockTimberConfig(
 	timber: () => TimberStatus = () => ({ state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: "0.1.2" }),
 	onSaved: (scope: TimberConfigScope, repository: string | null) => void = () => {},
 ): TimberConfigCapabilities & TimberConfigControls {
-	const files = new Map<string, { values: TimberValues | null; version: number }>();
-	const broken = new Map<string, string | null>();
-	const credentials: { jira: CredentialState; linear: CredentialState } = { jira: "saved", linear: "none" };
-	let connection: boolean | null = null;
-
-	const keyOf = (scope: TimberConfigScope, repository: string | null) => scope === "machine" ? "machine" : repository!;
-	const fileOf = (key: string) => {
-		let file = files.get(key);
-		if (!file) {
-			const sample = key === "machine" ? sampleMachineValues : sampleRepositoryValues[key] ?? null;
-			file = { values: structuredClone(sample), version: 1 };
-			files.set(key, file);
-		}
-		return file;
-	};
-	const pathOf = (key: string) => key === "machine" ? MOCK_MACHINE_CONFIG : `${key}/${REPOSITORY_CONFIG_FILE}`;
-	const revisionOf = (key: string) => {
-		const file = fileOf(key);
-		return file.values === null ? null : `${file.version}`.padStart(64, "0");
-	};
-	const notRun = (diagnostic: string): TimberFailure => ({ command: null, diagnostic, output: null });
-	const located = (scope: TimberConfigScope, repository: string | null): string | null => {
-		const status = timber();
-		if (status.state !== "ready") return "No usable Timber was found. Nothing was run.";
-		if (scope === "repository" && !isListed(repository!)) return `${repository} is not a repository in this app's list. Nothing was run.`;
-		return null;
-	};
-	const effectiveOf = (key: string): TimberValues => {
-		const own = fileOf(key).values ?? {};
-		const machine = key === "machine" ? {} : fileOf("machine").values ?? {};
-		const effective = Object.fromEntries(Object.entries({ ...machine, ...own }).filter(([, value]) => value !== false));
-		// As Timber does: workflows merge by name, a repository's replacing the machine's whole, and every one switched off is left out.
-		delete effective.workflows;
-		if (machine.workflows !== undefined || own.workflows !== undefined) {
-			const merged = own.workflows === false ? {} : { ...(isTable(machine.workflows) ? machine.workflows : {}), ...(isTable(own.workflows) ? own.workflows : {}) };
-			effective.workflows = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== false));
-		}
-		return effective;
-	};
-	const faultOf = (key: string): string | null => broken.get(key) ?? (broken.has(key) ? null : BROKEN[key] ?? null);
-	const jiraSite = (values: TimberValues) => isTable(values.jira) ? String(values.jira.site_url) : null;
-
+	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none" }, connection: null };
 	return {
-		async readTimberSettings(request) {
-			const problem = checkReadRequest(request);
-			if (problem !== null) return { outcome: "failed", failure: notRun(problem) };
-			const refused = located(request.scope, request.repository);
-			if (refused !== null) return { outcome: "failed", failure: notRun(refused) };
-			const command = describeTimberCommand(settingsReadArguments(request.scope));
-			const key = keyOf(request.scope, request.repository);
-			const fault = faultOf(key);
-			if (fault) return { outcome: "failed", failure: { command, diagnostic: fault, output: null } };
-			const file = fileOf(key);
-			const effective = effectiveOf(key);
-			const settings: TimberSettingsSnapshot = {
-				scope: request.scope,
-				path: pathOf(key),
-				exists: file.values !== null,
-				tracked: request.scope === "repository" && TRACKED.has(key) && file.values !== null,
-				revision: revisionOf(key),
-				values: structuredClone(file.values ?? {}),
-				effective: structuredClone(effective),
-				credentials: {
-					jira: { configured: jiraSite(effective) !== null, state: jiraSite(effective) === null ? "none" : credentials.jira, environmentOverride: false },
-					linear: { state: credentials.linear, environmentOverride: false },
-				},
-			};
-			return { outcome: "read", command, settings };
-		},
-		async saveTimberSettings(request) {
-			const command = describeTimberCommand(shownApplyArguments(request.scope, request.editTracked));
-			const problem = checkSaveRequest(request);
-			if (problem !== null) return { outcome: "failed", failure: notRun(problem) };
-			const refused = located(request.scope, request.repository);
-			if (refused !== null) return { outcome: "failed", failure: notRun(refused) };
-			const key = keyOf(request.scope, request.repository);
-			const file = fileOf(key);
-			const saved = file.values ?? {};
-			// What Timber would read from the input file: the app leaves out what it does not edit.
-			const sent = JSON.parse(settingsInput(request.revision, request.values, undefined, request.saveWorkflows === true)).values as Record<string, unknown>;
-			const fields = invalidFields(sent);
-			const carried = keysLeftOut(request.saveWorkflows);
-			for (const kept of PRESERVED_KEYS) if (carried.includes(kept) && kept in sent && !same(sent[kept], saved[kept])) fields.push(`${kept} cannot be changed here`);
-			const draft = readTimberValues(sent);
-			if (draft === null && fields.length === 0) fields.push("<root> is invalid");
-			const site = jiraSite(request.scope === "machine" ? request.values : { ...fileOf("machine").values, ...request.values });
-			if (request.credentials?.jira && site === null) fields.push("credentials.jira needs a configured Jira site");
-			if (request.credentials?.jira && (request.credentials.jira.email.trim() === "" || request.credentials.jira.token.trim() === "")) fields.push("credentials.jira is invalid");
-			if (request.credentials?.linear && request.credentials.linear.token.trim() === "") fields.push("credentials.linear is invalid");
-			if (fields.length > 0) {
-				return { outcome: "invalid", invalidFields: fields, failure: { command, diagnostic: `Invalid settings draft: ${fields.join("; ")}. Nothing was saved.`, output: null } };
-			}
-			if (request.revision !== revisionOf(key)) {
-				return { outcome: "conflict", failure: { command, diagnostic: `Settings at ${pathOf(key)} changed since they were read. Read them again before applying; nothing was saved.`, output: null } };
-			}
-			if (request.scope === "repository" && TRACKED.has(key) && file.values !== null && !request.editTracked) {
-				return { outcome: "refused", failure: { command, diagnostic: `${pathOf(key)} is tracked by Git. Pass --edit-tracked to change the tracked file (the index stays unchanged), or apply to the global scope; nothing was saved.`, output: null } };
-			}
-			const change = (given: TimberCredentialsDraft[keyof TimberCredentialsDraft]): CredentialChange => given === undefined ? "unchanged" : given === null ? "removed" : "saved";
-			const changes = { jira: change(request.credentials?.jira), linear: change(request.credentials?.linear) };
-			if (changes.jira !== "unchanged") credentials.jira = changes.jira === "saved" ? "saved" : "none";
-			if (changes.linear !== "unchanged") credentials.linear = changes.linear === "saved" ? "saved" : "none";
-			const values = structuredClone(draft!);
-			// As Timber does: project and team keys are kept in capitals, and a query and a milestone without the spaces around them.
-			if (isTable(values.jira) && typeof values.jira.project === "string") values.jira.project = values.jira.project.toUpperCase();
-			if (isTable(values.jira) && typeof values.jira.sprint_jql === "string") values.jira.sprint_jql = values.jira.sprint_jql.trim();
-			if (isTable(values.github) && typeof values.github.milestone === "string") values.github.milestone = values.github.milestone.trim();
-			if (isTable(values.linear) && typeof values.linear.team === "string") values.linear.team = values.linear.team.toUpperCase();
-			for (const kept of carried) if (saved[kept] !== undefined) values[kept] = structuredClone(saved[kept]);
-			files.set(key, { values, version: file.version + 1 });
-			onSaved(request.scope, request.repository);
-			return { outcome: "saved", command, revision: revisionOf(key), credentials: changes };
-		},
-		async checkTimberConnection(request) {
-			const command = describeTimberCommand(shownCheckArguments(request.integration, request.scope));
-			const problem = checkConnectionRequest(request);
-			if (problem !== null) return { outcome: "failed", failure: notRun(problem) };
-			const refused = located(request.scope, request.repository);
-			if (refused !== null) return { outcome: "failed", failure: notRun(refused) };
-			await new Promise(resolve => setTimeout(resolve, 300));
-			const { integration } = request;
-			const typed = integration === "jira" ? request.credentials?.jira : integration === "linear" ? request.credentials?.linear : undefined;
-			const source = integration === "github" ? "github-cli" : typed ? "draft" : "saved";
-			if (integration === "jira" && jiraSite(request.scope === "machine" ? request.values : { ...fileOf("machine").values, ...request.values }) === null) {
-				return { outcome: "checked", command, check: { integration, ok: false, source: null, account: null, diagnostic: "Jira is not configured; add a Jira site first." } };
-			}
-			const ok = connection ?? (integration === "github" || integration === "linear");
-			return {
-				outcome: "checked",
-				command,
-				check: ok
-					? { integration, ok, source, account: integration === "github" ? "sam" : null, diagnostic: null }
-					: { integration, ok, source, account: null, diagnostic: `${integration === "jira" ? "Jira" : integration === "linear" ? "Linear" : "GitHub"} authentication failed; check the login.` },
-			};
-		},
+		readTimberSettings: request => readTimberSettings(state, request),
+		saveTimberSettings: request => saveTimberSettings(state, request),
+		checkTimberConnection: request => checkTimberConnection(state, request),
 		setTimberConfig(file, values) {
-			const current = fileOf(file);
-			files.set(file, { values: structuredClone(values), version: current.version + 1 });
+			const current = fileOf(state, file);
+			state.files.set(file, { values: structuredClone(values), version: current.version + 1 });
 		},
 		breakTimberConfig(file, diagnostic) {
-			broken.set(file, diagnostic);
+			state.broken.set(file, diagnostic);
 		},
 		setConnection(ok) {
-			connection = ok;
+			state.connection = ok;
 		},
-		effectiveTimberSettings(repository) {
-			return effectiveOf(repository);
-		},
-		effectiveWorkflows(repository) {
-			const fault = faultOf("machine") ?? faultOf(repository);
-			return fault ? { ok: false, diagnostic: fault } : { ok: true, workflows: structuredClone(effectiveOf(repository).workflows) };
-		},
+		effectiveTimberSettings: repository => effectiveOf(state, repository),
+		effectiveWorkflows: repository => effectiveWorkflows(state, repository),
 	};
 }

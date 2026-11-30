@@ -113,9 +113,8 @@ function mockVersion(patch: string): string {
 /** A pretend change as the engine answers it: with its counts and version from its patch. */
 const answered = (file: MockFileChange): FileChange => ({ ...structuredClone(file.change), ...mockLineCounts(file.change, file.patch), version: mockVersion(file.patch) });
 
-/** Every kind of change the tab shows, for one worktree of the browser build. */
-function gallery(): MockFileChange[] {
-	const big = Array.from({ length: 6000 }, (_, index) => `export const row${index} = ${index};`);
+/** The gallery's committed changes and its conflict. */
+function galleryBaseAndConflict(): MockFileChange[] {
 	return [
 		tracked("base", "modified", "src/tax/report.ts", samplePatch("src/tax/report.ts")),
 		tracked("base", "added", "docs/tax.md", sampleNewFilePatch("docs/tax.md", ["# Tax rules", "", "Rates come from the finance team."])),
@@ -132,6 +131,12 @@ function gallery(): MockFileChange[] {
 			"++>>>>>>> origin/main",
 			"",
 		].join("\n")),
+	];
+}
+
+/** The gallery's staged changes. */
+function galleryStaged(): MockFileChange[] {
+	return [
 		tracked("staged", "modified", "src/tax/rules.ts", samplePatch("src/tax/rules.ts")),
 		tracked("staged", "renamed", "src/tax/brackets.ts", [
 			"diff --git a/src/tax/bands.ts b/src/tax/brackets.ts",
@@ -171,6 +176,13 @@ function gallery(): MockFileChange[] {
 			"\\ No newline at end of file",
 			"",
 		].join("\n")),
+	];
+}
+
+/** The gallery's unstaged changes, a binary one and one too large to show among them. */
+function galleryUnstaged(): MockFileChange[] {
+	const big = Array.from({ length: 6000 }, (_, index) => `export const row${index} = ${index};`);
+	return [
 		tracked("unstaged", "modified", "src/tax/rules.ts", samplePatch("src/tax/rules.ts").replace("retries = 5", "retries = 8")),
 		tracked("unstaged", "modified", "src/invoice/total.ts", samplePatch("src/invoice/total.ts")),
 		sampleSpreadEdit("src/invoice/lines.ts", 40, [6, 24]),
@@ -218,6 +230,12 @@ function gallery(): MockFileChange[] {
 			"",
 		].join("\n")),
 		tracked("unstaged", "modified", "src/invoice/format.ts", samplePatch("src/invoice/format.ts")),
+	];
+}
+
+/** The gallery's untracked files. */
+function galleryUntracked(): MockFileChange[] {
+	return [
 		tracked("untracked", "untracked", "src/tax/new rules.ts", sampleNewFilePatch("src/tax/new rules.ts")),
 		tracked("untracked", "untracked", "src/tax/zażółć.ts", sampleNewFilePatch("src/tax/zażółć.ts")),
 		tracked("untracked", "untracked", "notes/todo.md", sampleNewFilePatch("notes/todo.md", ["- check rounding", "- ask finance"])),
@@ -235,6 +253,11 @@ function gallery(): MockFileChange[] {
 			"",
 		].join("\n")),
 	];
+}
+
+/** Every kind of change the tab shows, for one worktree of the browser build. */
+function gallery(): MockFileChange[] {
+	return [...galleryBaseAndConflict(), ...galleryStaged(), ...galleryUnstaged(), ...galleryUntracked()];
 }
 
 /** The worktree of the browser build that shows every kind of change. */
@@ -335,33 +358,39 @@ function stagedPatch(file: MockFileChange): string {
 export function writeMockIndex(all: readonly MockFileChange[], action: IndexAction, targets: readonly MockFileChange[]): MockFileChange[] {
 	const moved = (file: MockFileChange) => targets.some(target => sameFileChange(target.change, file.change));
 	const kept = all.filter(file => !moved(file));
-	const has = (area: FileChange["area"], path: string) => kept.some(file => file.change.area === area && file.change.path === path);
 	const added: MockFileChange[] = [];
-	for (const file of targets) {
-		const { path } = file.change;
-		if (action === "stage") {
-			if (has("staged", path)) continue;
-			const kind = file.change.kind === "untracked" ? "added" : file.change.kind === "conflicted" ? "modified" : file.change.kind;
-			added.push({ ...file, change: { ...file.change, area: "staged", kind, previousPath: null }, patch: stagedPatch(file) });
-			continue;
-		}
-		if (file.change.kind === "renamed" && file.change.previousPath !== null) {
-			const previous = file.change.previousPath;
-			added.push(tracked("unstaged", "deleted", previous, `diff --git a/${previous} b/${previous}\ndeleted file mode 100644\nindex 1a2b3c4..0000000\n`));
-			if (!has("untracked", path)) added.push(tracked("untracked", "untracked", path, sampleNewFilePatch(path)));
-			continue;
-		}
-		if (file.change.kind === "added") {
-			// A file edited again after it was staged: its new content is all of it now, untracked.
-			const edited = kept.findIndex(other => other.change.area === "unstaged" && other.change.path === path);
-			if (edited >= 0) kept.splice(edited, 1);
-			added.push({ ...file, change: { ...file.change, area: "untracked", kind: "untracked" }, patch: sampleNewFilePatch(path) });
-			continue;
-		}
-		if (has("unstaged", path)) continue;
-		added.push({ ...file, change: { ...file.change, area: "unstaged" } });
-	}
+	for (const file of targets) added.push(...(action === "stage" ? stagedEntries(file, kept) : unstagedEntries(file, kept)));
 	return [...kept, ...added];
+}
+
+const hasEntry = (files: readonly MockFileChange[], area: FileChange["area"], path: string) => files.some(file => file.change.area === area && file.change.path === path);
+
+/** What staging one file adds to the list: its staged entry, or nothing when it has one already in `kept`. */
+export function stagedEntries(file: MockFileChange, kept: readonly MockFileChange[]): MockFileChange[] {
+	if (hasEntry(kept, "staged", file.change.path)) return [];
+	const kind = file.change.kind === "untracked" ? "added" : file.change.kind === "conflicted" ? "modified" : file.change.kind;
+	return [{ ...file, change: { ...file.change, area: "staged", kind, previousPath: null }, patch: stagedPatch(file) }];
+}
+
+/**
+ * What unstaging one file adds to the list, as `writeMockIndex` tells it.
+ * An added file edited again also takes its unstaged entry out of `kept`.
+ */
+export function unstagedEntries(file: MockFileChange, kept: MockFileChange[]): MockFileChange[] {
+	const { path } = file.change;
+	if (file.change.kind === "renamed" && file.change.previousPath !== null) {
+		const previous = file.change.previousPath;
+		const deleted = tracked("unstaged", "deleted", previous, `diff --git a/${previous} b/${previous}\ndeleted file mode 100644\nindex 1a2b3c4..0000000\n`);
+		return hasEntry(kept, "untracked", path) ? [deleted] : [deleted, tracked("untracked", "untracked", path, sampleNewFilePatch(path))];
+	}
+	if (file.change.kind === "added") {
+		// A file edited again after it was staged: its new content is all of it now, untracked.
+		const edited = kept.findIndex(other => other.change.area === "unstaged" && other.change.path === path);
+		if (edited >= 0) kept.splice(edited, 1);
+		return [{ ...file, change: { ...file.change, area: "untracked", kind: "untracked" }, patch: sampleNewFilePatch(path) }];
+	}
+	if (hasEntry(kept, "unstaged", path)) return [];
+	return [{ ...file, change: { ...file.change, area: "unstaged" } }];
 }
 
 /**

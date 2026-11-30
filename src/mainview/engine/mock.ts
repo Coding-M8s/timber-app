@@ -22,7 +22,7 @@ import {
 	renameGroupIn,
 } from "../../shared/repository-groups";
 import { describeCommandLine } from "../../shared/command-line";
-import { editorCommand, editorSessionName, editorTarget, otherExecutableNames } from "../../shared/editor";
+import { type EditorSetting, editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../../shared/editor";
 import { notFoundOnPath } from "../../shared/search-path";
 import { type Preferences, applyPreferenceChange, defaultPreferences } from "../../shared/preferences";
 import { type RepositoryAgents, forgetRepositoryAgent, pickOf, readRepositoryAgentChange, repositoryAgentsOf, withRepositoryAgents } from "../../shared/repository-agents";
@@ -635,6 +635,67 @@ const MOCK_FETCH_FAILURES: Record<FetchFailureKind, string> = {
 export const EDITOR_ENDINGS = ["opens", "not-found", "fails"] as const;
 export type EditorEnding = typeof EDITOR_ENDINGS[number];
 
+/**
+ * Why "Open in editor" cannot start for this repository and worktree, as the
+ * main process checks, or null when it can. `read` is the repository as the
+ * app reads it, asked only for one that is listed and available.
+ */
+export function editorListedProblem(request: OpenInEditorRequest, repository: Repository | undefined, read: (repository: Repository) => Repository): OpenInEditorResult | null {
+	if (!repository) return { outcome: "not-listed", message: `${request.repository} is not a repository in this app's list. No editor was started.` };
+	if (!repository.available) return { outcome: "not-listed", message: `Git cannot read the repository at ${request.repository}. No editor was started.` };
+	const listed = read(repository);
+	if (listed.failure !== null) return { outcome: "not-listed", message: `Timber could not list the worktrees of ${request.repository}, so no editor was started: ${listed.failure}` };
+	const target = listed.worktrees.find(candidate => candidate.path === request.worktree);
+	if (!target) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. No editor was started. Refresh the list.` };
+	if (!target.pathExists) return { outcome: "not-listed", message: `The folder ${request.worktree} is missing. No editor was started.` };
+	return null;
+}
+
+/** The saved editor's command for the request's folder or file, and how it is shown, or why it cannot be built. */
+export function editorLaunchOf(editor: EditorSetting, request: OpenInEditorRequest):
+	| { ok: true; executable: string; arguments: string[]; command: string }
+	| { ok: false; result: OpenInEditorResult } {
+	const opened = editorTarget(request.worktree, request.file);
+	if (!opened.ok) return { ok: false, result: { outcome: "failed", command: null, message: `${opened.message} No editor was started.` } };
+	const built = editorCommand(editor, opened.path);
+	if (!built.ok) return { ok: false, result: { outcome: "failed", command: null, message: `${built.message} Change it in Settings, Editor.` } };
+	return { ok: true, executable: built.executable, arguments: built.arguments, command: describeCommandLine([built.executable, ...built.arguments]) };
+}
+
+/** The ending acted out: the main process never says "exited right after it started" for a terminal editor, since it opens a session. */
+export const actedEditorEnding = (terminal: boolean, ending: EditorEnding): EditorEnding => terminal && ending === "fails" ? "opens" : ending;
+
+/**
+ * Why Timber refuses to preview removing `target`, in its own words, or null
+ * when it previews. `worktrees` is the repository's list, where the base
+ * branch is looked for.
+ */
+export function donePreviewRefusal(target: Worktree, ignoredHere: readonly string[], options: DoneOptions, worktrees: readonly Worktree[]): string | null {
+	if (target.primary) return "Select an existing linked worktree; the primary worktree cannot be removed.";
+	if (target.locked) return `Worktree at ${target.path} is locked; unlock it explicitly before cleanup.`;
+	if (target.changes.kind !== "known") return "Cannot verify worktree file status.";
+	if (options.keepIgnored && ignoredHere.length > 0) return "Ignored files exist. Move them out of the worktree or choose to discard ignored files.";
+	if (options.base !== null && !worktrees.some(candidate => candidate.branch === options.base)) {
+		return `Base branch ${options.base} is missing or ambiguous. Select an exact branch.`;
+	}
+	if (!options.keepBranch && target.branch !== null && target.branch === options.base) return "The cleanup target is the base branch and cannot be deleted.";
+	return null;
+}
+
+/** What Timber records of a preview of removing the worktree at `path`, before its snapshot and expiry. */
+export function donePreviewFields(repositoryPath: string, path: string, target: Worktree, ignoredHere: readonly string[], options: DoneOptions) {
+	const changes = target.changes.kind === "known" ? target.changes : { modified: [], untracked: [] };
+	return {
+		repository: { commonGitDir: `${repositoryPath}/.git`, primaryWorktreeRoot: repositoryPath, currentWorktreeRoot: repositoryPath },
+		worktree: {
+			path, branch: target.branch, head: target.head, isPrimary: false, locked: null, prunable: null, pathExists: true,
+			status: { kind: "known", modified: changes.modified, untracked: changes.untracked, ignored: ignoredHere },
+			canonicalPath: target.canonicalPath ?? path, detached: target.detached,
+		},
+		options: { keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, ...(options.base === null ? {} : { base: options.base }) },
+	};
+}
+
 export const RESTART_ENDINGS = ["restarts", "fails", "unavailable"] as const;
 export type RestartEnding = typeof RESTART_ENDINGS[number];
 
@@ -874,24 +935,10 @@ export function createMockEngine(
 		const target = asRead(repository).worktrees.find(candidate => candidate.path === path);
 		if (!target) return { refused: `Timber lists no worktree at ${path} in ${repositoryPath}. Nothing was run. Refresh the list.`, ran: false };
 		// From here on Timber runs, and the words are its own.
-		if (target.primary) return { refused: "Select an existing linked worktree; the primary worktree cannot be removed." };
-		if (target.locked) return { refused: `Worktree at ${path} is locked; unlock it explicitly before cleanup.` };
-		if (target.changes.kind !== "known") return { refused: "Cannot verify worktree file status." };
 		const ignoredHere = ignored.get(path) ?? [];
-		if (options.keepIgnored && ignoredHere.length > 0) return { refused: "Ignored files exist. Move them out of the worktree or choose to discard ignored files." };
-		if (options.base !== null && !repository.worktrees.some(candidate => candidate.branch === options.base)) {
-			return { refused: `Base branch ${options.base} is missing or ambiguous. Select an exact branch.` };
-		}
-		if (!options.keepBranch && target.branch !== null && target.branch === options.base) return { refused: "The cleanup target is the base branch and cannot be deleted." };
-		const record = {
-			repository: { commonGitDir: `${repository.path}/.git`, primaryWorktreeRoot: repository.path, currentWorktreeRoot: repository.path },
-			worktree: {
-				path, branch: target.branch, head: target.head, isPrimary: false, locked: null, prunable: null, pathExists: true,
-				status: { kind: "known", modified: target.changes.modified, untracked: target.changes.untracked, ignored: ignoredHere },
-				canonicalPath: target.canonicalPath ?? path, detached: target.detached,
-			},
-			options: { keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, ...(options.base === null ? {} : { base: options.base }) },
-		};
+		const refusal = donePreviewRefusal(target, ignoredHere, options, repository.worktrees);
+		if (refusal !== null) return { refused: refusal };
+		const record = donePreviewFields(repository.path, path, target, ignoredHere, options);
 		const expiresAt = Date.now() + (previewLifetime ?? DONE_PREVIEW_MINUTES * 60_000);
 		return { text: `${JSON.stringify({ schemaVersion: 1, snapshot: fingerprint(JSON.stringify(record)), expiresAt, ...record })}\n` };
 	};
@@ -985,21 +1032,13 @@ export function createMockEngine(
 	const openInEditor = async (request: OpenInEditorRequest): Promise<OpenInEditorResult> => {
 		const { editor } = preferences;
 		if (editor === null) return { outcome: "not-configured" };
-		const repository = current.find(candidate => candidate.path === request.repository);
-		if (!repository) return { outcome: "not-listed", message: `${request.repository} is not a repository in this app's list. No editor was started.` };
-		if (!repository.available) return { outcome: "not-listed", message: `Git cannot read the repository at ${request.repository}. No editor was started.` };
-		const read = asRead(repository);
-		if (read.failure !== null) return { outcome: "not-listed", message: `Timber could not list the worktrees of ${request.repository}, so no editor was started: ${read.failure}` };
-		const target = read.worktrees.find(candidate => candidate.path === request.worktree);
-		if (!target) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. No editor was started. Refresh the list.` };
-		if (!target.pathExists) return { outcome: "not-listed", message: `The folder ${request.worktree} is missing. No editor was started.` };
-		const opened = editorTarget(request.worktree, request.file);
-		if (!opened.ok) return { outcome: "failed", command: null, message: `${opened.message} No editor was started.` };
-		const built = editorCommand(editor, opened.path);
-		if (!built.ok) return { outcome: "failed", command: null, message: `${built.message} Change it in Settings, Editor.` };
-		const command = describeCommandLine([built.executable, ...built.arguments]);
+		const problem = editorListedProblem(request, current.find(candidate => candidate.path === request.repository), asRead);
+		if (problem !== null) return problem;
+		const built = editorLaunchOf(editor, request);
+		if (!built.ok) return built.result;
+		const { command } = built;
 		// The main process never says "exited right after it started" for a terminal editor: it opens a session.
-		switch (editor.terminal && editorEnding === "fails" ? "opens" : editorEnding) {
+		switch (actedEditorEnding(editor.terminal, editorEnding)) {
 			case "not-found":
 				return {
 					outcome: "not-found", command, executable: built.executable,
@@ -1017,13 +1056,7 @@ export function createMockEngine(
 					{ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 },
 					{ name: editorSessionName(built.executable), executable: built.executable, arguments: built.arguments },
 				);
-				switch (started.outcome) {
-					case "opened": return { outcome: "opened", command: started.session.command, session: started.session };
-					case "not-listed": return { outcome: "not-listed", message: started.message };
-					case "not-found": return { outcome: "not-found", command: started.command, executable: started.executable, message: started.message };
-					case "failed": return { outcome: "failed", command: started.command ?? command, message: started.message };
-					default: return { outcome: "failed", command, message: started.message };
-				}
+				return editorStartedResult(started, command);
 			}
 		}
 	};

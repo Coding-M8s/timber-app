@@ -6825,3 +6825,70 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.43.0:
   findings only.
 - Not run: the desktop app, `bun run dev:web` by hand, a real tracker,
   Windows, and macOS.
+
+## Split the complex functions in the store, the mock engine, and the rest of src/mainview (issue 488)
+
+Run on Linux x64 with Bun 1.4.5, Git 2.43, and Fallow 3.51.0.
+
+Scope: every cyclomatic (over 20) and cognitive (over 15) finding in the 31
+files the issue lists, and every function there over 60 lines, except three
+factory closures left as they are by choice (below).
+
+- Before, on main at 6a35bec, each file alone with `bunx --no-install
+  fallow health <file> --complexity --format json --quiet --report-only`:
+  55 cyclomatic or cognitive findings, the issue's count (store.ts 15,
+  terminal-format.ts 3, mock-timber-config.ts 3, two each in
+  timber-settings-format.ts, status-hook-format.ts, palette.ts, mock.ts,
+  mock-commands.ts, and mock-arenas.ts, one in each of the other 22). The
+  worst: mock-terminals.ts `open` (cyclomatic 146, cognitive 158, 192
+  lines), mock-timber-config.ts `invalidFields` (59, 76), and palette.ts
+  `actionEntries` (49, 94, 140 lines).
+- Fallow's JSON lists no function by its length alone, so the long ones
+  were found with the same command and `--max-cyclomatic 0 --max-cognitive
+  0`, which reports every function with its `line_count`. Before: 20
+  functions over 60 lines, 8 of them factory closures (`createAppStore`
+  4308 lines, `createMockEngine` 1148, `createMockTerminals` 578,
+  `createMockArenas` 202, `createMockTimberConfig` 159, `createMockChops`
+  91, `createMockWorktreeFiles` 88, `createMockStatusHooks` 81).
+- After: no cyclomatic or cognitive finding in the 31 files or in the 8
+  new source modules. Over 60 lines, only the three factories kept as they
+  are: `createAppStore` (4395 lines, longer since some of its inner
+  functions were split inside it), `createMockEngine` (1120), and
+  `createMockTerminals` (452). Splitting those means rebuilding each
+  factory, which is left for a follow-up, so the issue's unit-size
+  criterion is met for every other function but not for these three. The
+  other five factories keep their state in one object and call
+  module-level functions, and are under 60 lines.
+- No limit was raised, `.fallowrc.json` is unchanged, and no
+  `fallow-ignore` comment or baseline was added.
+- Pure helpers are exported in place in the format, palette, and mock
+  modules, and are in new modules for the store (`bot-approval.ts`,
+  `changes-read.ts`, `chop-run.ts`, `issue-reads.ts`, `judged-diff.ts`,
+  `open-file.ts`), the window (`src/mainview/app-parts.ts`), and the phone
+  page (`src/phone/app-parts.ts`), tested in 36 new test files. Existing
+  test files are unchanged (`git diff --name-only origin/main -- tests`
+  lists only new files).
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- After a rebase onto main at b9e2749, whose new sample issues needed
+  two expected lists in the new tests/mock-issue-lists.test.ts updated,
+  `bun run coverage`: 6022 passed, 30 skipped, 0 failed
+  across 390 files, and "Wrote coverage/coverage-final.json: 475 files."
+  `bun run test tests/phone-page-browser.test.ts`, the phone page in
+  headless Chrome: 9 passed, 0 failed.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: exit 0, "No introduced issues in 79
+  changed files". The first run exited 1: 3 new clone groups and 3
+  functions over CRAP 30. The clones were copies that were already on main
+  and that the split made Fallow see: the switch that answers "Open in
+  editor" from a started session (now one `editorStartedResult` in
+  src/shared/editor.ts, used by src/bun/editor.ts and the mock engine),
+  `worktreeRecord` in mock-rebase.ts and mock-pr.ts (now one), and the
+  store's "session now shown" fields (now `shownNow`). The CRAP findings
+  were unchanged or moved code with no Bun test: `machineDefault` and the
+  mock arenas' `inspectArena` now have tests, and the zoom keys' decision
+  moved from App.tsx into the tested `zoomStepOf`. One inherited finding
+  is left, a warning only: `open` in src/bun/editor.ts (cognitive 22,
+  issue 489's), shorter than on main.
+- `bun run check:fallow`, and the same with `--coverage
+  coverage/coverage-final.json`: "No issues found", exit 0.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

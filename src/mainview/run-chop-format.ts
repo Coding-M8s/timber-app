@@ -2,7 +2,8 @@ import type { ArrangedChop } from "../shared/chop-order";
 import { type MissingPick, defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { type ChopKind, type ListedChop, chopKindWord, sameChopName } from "../shared/chops";
 import { type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { promptTarget } from "./agent-sessions";
+import { type PromptTarget, promptTarget } from "./agent-sessions";
+import type { TerminalSession } from "../shared/terminal";
 import { type ChopAction, chopAction } from "./chop-format";
 import { chopsPanelModel } from "./chops-panel-format";
 import { worktreeLabel } from "./format";
@@ -172,20 +173,27 @@ function copiedForNoAgent(state: AppState, chop: ListedChop): "none-found" | Mis
 
 /** Where a prompt goes now, in the few words of its row. */
 function promptWords(state: AppState, chop: ListedChop, action: ChopAction): string {
-	if (action === "copy") {
-		const why = copiedForNoAgent(state, chop);
-		if (why === null) return "copied: no agent is saved";
-		return why === "none-found" ? "copied: no agent was found" : `copied: ${why.name} ${why.state === "unusable" ? "cannot start" : why.state === "not-saved" ? "is not saved" : "was not found"}`;
-	}
+	if (action === "copy") return copiedWords(copiedForNoAgent(state, chop));
 	const selection = selectedWorktree(state);
 	const repository = selection?.repository.path ?? offeredChops(state)?.repository;
 	// The chop's agent, or the default agent: the repository's, or the first saved one found, or, while not known, whichever that turns out to be.
 	const found = chop.agent ?? (repository === undefined ? null : defaultAgentName(state.preferences.agents, state.agentLocations, repositoryPick(state, repository)));
 	if (selection === null) return found === null ? "to the first agent found" : `to ${found}`;
-	const target = promptTarget(state.terminals, selection.worktree.id);
+	return targetWords(state.terminals, promptTarget(state.terminals, selection.worktree.id), found);
+}
+
+/** Why a prompt is copied rather than sent, in the few words of its row. */
+export function copiedWords(why: "none-found" | MissingPick | null): string {
+	if (why === null) return "copied: no agent is saved";
+	if (why === "none-found") return "copied: no agent was found";
+	return `copied: ${why.name} ${why.state === "unusable" ? "cannot start" : why.state === "not-saved" ? "is not saved" : "was not found"}`;
+}
+
+/** Where a prompt goes in the selected worktree: the one agent running there, a new session of `found`, or the agent the person picks. */
+export function targetWords(terminals: readonly Pick<TerminalSession, "id" | "name">[], target: PromptTarget, found: string | null): string {
 	switch (target.kind) {
 		case "session":
-			return `to ${state.terminals.find(session => session.id === target.session)?.name ?? found ?? "the agent running"}`;
+			return `to ${terminals.find(session => session.id === target.session)?.name ?? found ?? "the agent running"}`;
 		case "new":
 			return found === null ? "to a new session of the first agent found" : `to a new ${found}`;
 		case "ask":

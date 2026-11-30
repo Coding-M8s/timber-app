@@ -1,0 +1,33 @@
+import { type FileChange, type FileChangeTarget, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
+import type { WorktreeFileResult } from "../../shared/worktree-files";
+import { fileLines, fillUnchanged, linesMatchDiff, unchangedReadable } from "../diff-unchanged";
+
+/** A file's diff, the unchanged lines of its new side, and the diff its notes are judged against (see `readJudgedDiff` in ./store.ts). */
+export interface JudgedDiff {
+	answer: FileDiffResult;
+	unchanged: readonly string[] | null;
+	judged: FileDiff | null;
+}
+
+/**
+ * Whether to read the file from disk beside its diff, to fill in its
+ * unchanged lines. `listed` is the file's comparison as listed, when the
+ * window has it: without it, only a file whose diff compares with the disk
+ * is read.
+ */
+export function mayReadUnchanged(file: FileChangeTarget, listed: readonly FileChange[] | null): boolean {
+	const known = listed?.find(candidate => sameFileChange(candidate, file));
+	return known ? unchangedReadable(known, listed!) : listed === null && (file.area === "unstaged" || file.area === "base");
+}
+
+/** What a diff and the file read beside it (null when not read) come to. */
+export function judgeDiff(answer: FileDiffResult, read: WorktreeFileResult | null, mayRead: boolean, listed: readonly FileChange[] | null): JudgedDiff {
+	if (answer.outcome !== "read") return { answer, unchanged: null, judged: null };
+	// The kind as Git says it now: a file deleted since has nothing on disk to fill in.
+	const readable = mayRead && answer.file !== null && unchangedReadable(answer.file, listed ?? []);
+	const lines = readable && read?.outcome === "read" && read.content.kind === "text" ? fileLines(read.content.text) : null;
+	const unchanged = lines !== null && linesMatchDiff(answer.diff, lines) ? lines : null;
+	// A text diff of a file that should have been read, and was not or changed between the two reads, says nothing of notes on its unchanged lines.
+	const unsure = answer.diff.kind === "text" && readable && unchanged === null && !(read?.outcome === "read" && read.content.kind !== "text");
+	return { answer, unchanged, judged: unsure ? null : fillUnchanged(answer.diff, unchanged) };
+}

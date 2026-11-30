@@ -8,7 +8,7 @@ import { type IssueBoard, boardKey, boardView, emptyBoard, listsToRead, withRead
 import { type Attention, sameAttention } from "../../shared/attention";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
 import type { RestartPlan, RestartResult } from "../../shared/restart";
-import type { AppUpdateInstallRequest, AppUpdateInstallResult } from "../../shared/app-update";
+import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
 import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, ListedBot } from "../../shared/bots";
@@ -18,14 +18,14 @@ import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
-import { botFileInCheckout, describeBotFileUnread, describeCannotApprove } from "../bots-format";
+import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
-import type { WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
-import { type ChopList, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
-import { promptTarget, reviewWaiting } from "../agent-sessions";
+import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
+import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, relativePathProblem, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
@@ -47,7 +47,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type TerminalChange, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
@@ -79,11 +79,17 @@ import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
 import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
+import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
+import { fileFrom, fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "./open-file";
+import { changesAfterRead, emptyChanges, retargetedDiffs, unlistedDropped } from "./changes-read";
+import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
+import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
+import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
 import { RESTORE_CONCURRENCY, RESTORE_QUIET_MILLISECONDS, type RestoreJob, goneSavedWorktrees, restoreJobs, restoreRequest, runLimited } from "./restore";
 import { type SavedSessions, pickShown } from "../../shared/saved-sessions";
-import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, isMarkdownPath, normalCompletePath, textToSave } from "../../shared/worktree-files";
-import { fileLines, fillUnchanged, linesMatchDiff, unchangedReadable } from "../diff-unchanged";
-import { filterFiles, listedOrder, movedEntry, steppedFile } from "../changes-format";
+import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, normalCompletePath, textToSave } from "../../shared/worktree-files";
+import { fillUnchanged } from "../diff-unchanged";
+import { filterFiles, listedOrder, steppedFile } from "../changes-format";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult, commitBlocker } from "../../shared/commit-staged";
 import { commitStateOf } from "../commit-format";
 import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-format";
@@ -91,7 +97,7 @@ import { type GenerateKind, type GenerateTextResult, type GeneratedText, describ
 import { type IndexAction, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand } from "../../shared/index-writes";
 import { type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
-import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, listedOnly, openFileMode, outsideResult, pathInWorktree, sameFileResult, settleTabs, unsavedFileCount } from "../file-view-format";
+import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type GenerationRun, writesWait, repositoryPick } from "./state";
@@ -1094,6 +1100,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const linkedWorktrees = (repository: string) =>
 		state.repositories.find(candidate => candidate.path === repository && candidate.available)?.worktrees.filter(worktree => worktree.issue?.kind === "linked") ?? [];
 
+	/** Ask the engine about the issue a worktree links to. */
+	async function lookUpIssue(repository: string, worktree: Worktree): Promise<IssueLookup> {
+		readingIssues.add(worktree.id);
+		try {
+			return await engine.readIssue({ repository, worktree: worktree.path });
+		} catch (error) {
+			return { ok: false, message: notHeard("the answer", error) };
+		} finally {
+			readingIssues.delete(worktree.id);
+		}
+	}
+
 	const refreshIssues = mergeOverlapping<string>(async repository => {
 		for (;;) {
 			if (!timberReady(state)) return;
@@ -1101,48 +1119,38 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!next || next.issue?.kind !== "linked") return;
 			dueIssues.delete(next.id);
 			const { tracker, key } = next.issue;
-			let lookup: IssueLookup;
-			readingIssues.add(next.id);
-			try {
-				lookup = await engine.readIssue({ repository, worktree: next.path });
-			} catch (error) {
-				lookup = { ok: false, message: notHeard("the answer", error) };
-			} finally {
-				readingIssues.delete(next.id);
-			}
+			const lookup = await lookUpIssue(repository, next);
 			// A worktree that left the list, or whose link changed meanwhile, keeps nothing from this read.
 			const now = linkedWorktrees(repository).find(worktree => worktree.id === next.id);
-			if (now?.issue?.kind !== "linked" || now.issue.tracker !== tracker || now.issue.key !== key) {
+			if (!sameLink(now?.issue, { tracker, key })) {
 				// The catch-up skipped it while this read ran, so a new link is read next.
 				if (now) dueIssues.add(now.id);
 				continue;
 			}
-			if (lookup.ok && lookup.outcome === "found" && (lookup.issue.tracker !== tracker || lookup.issue.key !== key)) {
-				lookup = { ok: false, message: `timber __app-issue answered about ${lookup.issue.tracker} ${lookup.issue.key}, not the saved ${tracker} ${key}.` };
-			}
-			update({ issues: { ...state.issues, [next.id]: { tracker, key, lookup } } });
+			update({ issues: { ...state.issues, [next.id]: { tracker, key, lookup: checkedLookup(lookup, tracker, key) } } });
 		}
 	});
 
+	/** Mark the linked worktrees of a repository whose issue was never read as due. Whether any of them is due. */
+	function markIssuesDue(repository: Repository): boolean {
+		let due = false;
+		for (const worktree of repository.worktrees) {
+			if (worktree.issue?.kind !== "linked") continue;
+			if (!(worktree.id in state.issues) && !readingIssues.has(worktree.id)) dueIssues.add(worktree.id);
+			if (dueIssues.has(worktree.id)) due = true;
+		}
+		return due;
+	}
+
 	/** Forget issues of worktrees no longer listed or linked the same way, and read those never read. */
 	function catchUpIssues(): void {
-		const linked = new Map(state.repositories.flatMap(repository => repository.available ? repository.worktrees : []).flatMap(worktree => worktree.issue?.kind === "linked" ? [[worktree.id, worktree.issue] as const] : []));
-		const kept = keepEntries(state.issues, (id, entry) => {
-			const link = linked.get(id);
-			return link !== undefined && link.tracker === entry.tracker && link.key === entry.key;
-		});
+		const linked = linkedIssues(state.repositories);
+		const kept = keepEntries(state.issues, (id, entry) => sameLink(linked.get(id), entry));
 		if (kept !== state.issues) state = { ...state, issues: kept };
 		for (const id of dueIssues) if (!linked.has(id)) dueIssues.delete(id);
 		if (!timberReady(state)) return;
 		for (const repository of state.repositories) {
-			if (!repository.available) continue;
-			let due = false;
-			for (const worktree of repository.worktrees) {
-				if (worktree.issue?.kind !== "linked") continue;
-				if (!(worktree.id in state.issues) && !readingIssues.has(worktree.id)) dueIssues.add(worktree.id);
-				if (dueIssues.has(worktree.id)) due = true;
-			}
-			if (due) void refreshIssues(repository.path);
+			if (repository.available && markIssuesDue(repository)) void refreshIssues(repository.path);
 		}
 	}
 
@@ -1164,48 +1172,49 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.repositories !== undefined || change.timber !== undefined) botRunner?.look(change.timber !== undefined);
 	}
 
-	function update(change: Partial<AppState>): void {
-		const shownBefore = sessionOnScreen(state)?.id ?? null;
-		const terminalsBefore = state.terminals;
-		state = { ...state, ...change };
-		botsHear(change);
-		// The File and diff tabs never show empty, and open files and diffs leave with their worktree.
-		if (change.tab !== undefined || change.selection !== undefined || change.files !== undefined || change.diffs !== undefined || change.repositories !== undefined) {
-			const settled = settleTabs(state);
-			if (settled) state = { ...state, ...settled };
-			// The editor's memory goes with its file: closed, replaced, or gone with its worktree.
-			for (const [id, memory] of editMemories) if (state.files[id]?.path !== memory.path) forgetEditMemory(id);
-			// The main process asks before quitting while any file holds unsaved edits.
-			const unsaved = unsavedFileCount(state.files);
-			if (unsaved !== reportedUnsaved) {
-				reportedUnsaved = unsaved;
-				try {
-					engine.reportUnsavedFiles(unsaved);
-				} catch {
-					// Told again with the next change.
-					reportedUnsaved = -1;
-				}
-			}
+	/** The File and diff tabs never show empty, and open files and diffs leave with their worktree. */
+	function settleOpenFiles(): void {
+		const settled = settleTabs(state);
+		if (settled) state = { ...state, ...settled };
+		// The editor's memory goes with its file: closed, replaced, or gone with its worktree.
+		for (const [id, memory] of editMemories) if (state.files[id]?.path !== memory.path) forgetEditMemory(id);
+		reportUnsaved();
+	}
+
+	/** The main process asks before quitting while any file holds unsaved edits. */
+	function reportUnsaved(): void {
+		const unsaved = unsavedFileCount(state.files);
+		if (unsaved === reportedUnsaved) return;
+		reportedUnsaved = unsaved;
+		try {
+			engine.reportUnsavedFiles(unsaved);
+		} catch {
+			// Told again with the next change.
+			reportedUnsaved = -1;
 		}
-		// Viewed marks and filters leave with their worktree.
-		if (change.repositories && (Object.keys(state.viewed).length > 0 || Object.keys(state.changeFilters).length > 0)) {
-			const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-			const viewed = listedOnly(state.viewed, listed);
-			const changeFilters = listedOnly(state.changeFilters, listed);
-			if (viewed || changeFilters) state = { ...state, ...(viewed ? { viewed } : {}), ...(changeFilters ? { changeFilters } : {}) };
-		}
-		// A change to the list, or to Timber, may bring links to read or take some away.
-		if (change.repositories || change.timber) catchUpIssues();
-		// A failed removal that no longer matches the list goes with the list change that ended it.
-		if (change.repositories && state.removals.length > 0) {
-			const removals = reconcileRemovals(state.repositories, state.removals);
-			if (removals !== state.removals) state = { ...state, removals };
-		}
-		// A session that moved into Needs you joins the end of the waiting order, and one that left it leaves.
-		if (change.terminals) {
-			const waitingOrder = withWaitingOrder(state.waitingOrder, state.terminals);
-			if (waitingOrder !== state.waitingOrder) state = { ...state, waitingOrder };
-		}
+	}
+
+	/** Viewed marks and filters leave with their worktree. */
+	function dropUnlisted(): void {
+		const dropped = unlistedDropped(state);
+		if (dropped) state = { ...state, ...dropped };
+	}
+
+	/** A failed removal that no longer matches the list goes with the list change that ended it. */
+	function settleRemovals(): void {
+		if (state.removals.length === 0) return;
+		const removals = reconcileRemovals(state.repositories, state.removals);
+		if (removals !== state.removals) state = { ...state, removals };
+	}
+
+	/** A session that moved into Needs you joins the end of the waiting order, and one that left it leaves. */
+	function settleWaitingOrder(): void {
+		const waitingOrder = withWaitingOrder(state.waitingOrder, state.terminals);
+		if (waitingOrder !== state.waitingOrder) state = { ...state, waitingOrder };
+	}
+
+	/** Mark what the session on screen has been seen to do, given the sessions and the one on screen before the change. */
+	function markSeen(terminalsBefore: AppState["terminals"], shownBefore: string | null): void {
 		// A finished session joins the end of its order, and leaves once it was seen: on screen, then not.
 		const onScreen = sessionOnScreen(state);
 		const finishedOrder = withFinishedOrder(state.finishedOrder, {
@@ -1223,6 +1232,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (onScreen && state.unseenSessions.includes(onScreen.id)) {
 			state = { ...state, unseenSessions: state.unseenSessions.filter(id => id !== onScreen.id) };
 		}
+	}
+
+	function update(change: Partial<AppState>): void {
+		const shownBefore = sessionOnScreen(state)?.id ?? null;
+		const terminalsBefore = state.terminals;
+		state = { ...state, ...change };
+		botsHear(change);
+		if (movesOpenFiles(change)) settleOpenFiles();
+		if (change.repositories) dropUnlisted();
+		// A change to the list, or to Timber, may bring links to read or take some away.
+		if (change.repositories || change.timber) catchUpIssues();
+		if (change.repositories) settleRemovals();
+		if (change.terminals) settleWaitingOrder();
+		markSeen(terminalsBefore, shownBefore);
 		for (const listener of [...listeners]) listener();
 		attend();
 		noteForcePush();
@@ -1361,42 +1384,56 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!attending || followingTree) return;
 		followingTree = true;
 		try {
-			const known = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-			const gone = Object.keys(state.fileTree.trees).filter(id => !known.has(id));
-			if (gone.length > 0) update({ fileTree: { ...state.fileTree, trees: Object.fromEntries(Object.entries(state.fileTree.trees).filter(([id]) => known.has(id))) } });
+			forgetGoneTrees();
 			const found = filesPanelShown(state) ? selectedWorktree(state) : null;
 			const target = found && found.worktree.pathExists ? found : null;
-			let watch: WorktreeFolderWatch | null = null;
-			if (target) {
-				const id = target.worktree.id;
-				const tree = state.fileTree.trees[id];
-				if (!tree || tree.worktree !== target.worktree.path || tree.repository !== target.repository.path) {
-					changeTree(id, { repository: target.repository.path, worktree: target.worktree.path, expanded: [], listings: {} });
-					void readFolder(id, "");
-				} else if (watchedTree !== id) {
-					readShownFolders(id);
-				}
-				watchedTree = id;
-				watch = { repository: target.repository.path, worktree: target.worktree.path, folders: shownFolders(state.fileTree.trees[id]!) };
-				if (markedWorktree !== target.worktree) {
-					markedWorktree = target.worktree;
-					readFileMarks(id);
-				}
-			} else {
+			const watch = target ? followTree(target) : null;
+			if (!target) {
 				watchedTree = null;
 				markedWorktree = null;
 			}
-			const key = watch === null ? null : JSON.stringify(watch);
-			if (key === watchedFolders) return;
-			try {
-				engine.watchWorktreeFolders(watch);
-				watchedFolders = key;
-			} catch {
-				// The bridge may not be up yet. The next change tells the engine again.
-				watchedFolders = null;
-			}
+			tellWatchedFolders(watch);
 		} finally {
 			followingTree = false;
+		}
+	}
+
+	/** Trees of worktrees that left the list are forgotten. */
+	function forgetGoneTrees(): void {
+		const known = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		const gone = Object.keys(state.fileTree.trees).filter(id => !known.has(id));
+		if (gone.length > 0) update({ fileTree: { ...state.fileTree, trees: Object.fromEntries(Object.entries(state.fileTree.trees).filter(([id]) => known.has(id))) } });
+	}
+
+	/** Keep the tree of the worktree the file explorer shows, and say which of its folders to watch. */
+	function followTree(target: { repository: Repository; worktree: Worktree }): WorktreeFolderWatch {
+		const id = target.worktree.id;
+		const tree = state.fileTree.trees[id];
+		if (!tree || tree.worktree !== target.worktree.path || tree.repository !== target.repository.path) {
+			changeTree(id, { repository: target.repository.path, worktree: target.worktree.path, expanded: [], listings: {} });
+			void readFolder(id, "");
+		} else if (watchedTree !== id) {
+			readShownFolders(id);
+		}
+		watchedTree = id;
+		const watch = { repository: target.repository.path, worktree: target.worktree.path, folders: shownFolders(state.fileTree.trees[id]!) };
+		if (markedWorktree !== target.worktree) {
+			markedWorktree = target.worktree;
+			readFileMarks(id);
+		}
+		return watch;
+	}
+
+	/** Keep the engine watching the folders that show, or nothing. */
+	function tellWatchedFolders(watch: WorktreeFolderWatch | null): void {
+		const key = watch === null ? null : JSON.stringify(watch);
+		if (key === watchedFolders) return;
+		try {
+			engine.watchWorktreeFolders(watch);
+			watchedFolders = key;
+		} catch {
+			// The bridge may not be up yet. The next change tells the engine again.
+			watchedFolders = null;
 		}
 	}
 
@@ -1943,9 +1980,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * file's comparison as listed, when the window has it: without it, only
 	 * a file whose diff compares with the disk is read.
 	 */
-	async function readJudgedDiff(repository: string, worktreePath: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null): Promise<{ answer: FileDiffResult; unchanged: readonly string[] | null; judged: FileDiff | null }> {
-		const known = listed?.find(candidate => sameFileChange(candidate, file));
-		const mayRead = known ? unchangedReadable(known, listed!) : listed === null && (file.area === "unstaged" || file.area === "base");
+	async function readJudgedDiff(repository: string, worktreePath: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null): Promise<JudgedDiff> {
+		const mayRead = mayReadUnchanged(file, listed);
 		const readText = async (): Promise<WorktreeFileResult | null> => {
 			try {
 				return await engine.readWorktreeFile({ repository, worktree: worktreePath, path: file.path });
@@ -1961,14 +1997,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		};
 		const [answer, read] = await Promise.all([readChangesOf(), mayRead ? readText() : Promise.resolve(null)]);
-		if (answer.outcome !== "read") return { answer, unchanged: null, judged: null };
-		// The kind as Git says it now: a file deleted since has nothing on disk to fill in.
-		const readable = mayRead && answer.file !== null && unchangedReadable(answer.file, listed ?? []);
-		const lines = readable && read?.outcome === "read" && read.content.kind === "text" ? fileLines(read.content.text) : null;
-		const unchanged = lines !== null && linesMatchDiff(answer.diff, lines) ? lines : null;
-		// A text diff of a file that should have been read, and was not or changed between the two reads, says nothing of notes on its unchanged lines.
-		const unsure = answer.diff.kind === "text" && readable && unchanged === null && !(read?.outcome === "read" && read.content.kind !== "text");
-		return { answer, unchanged, judged: unsure ? null : fillUnchanged(answer.diff, unchanged) };
+		return judgeDiff(answer, read, mayRead, listed);
 	}
 
 	async function readDiff(view: ChangesView, file: FileChangeTarget, worktreePath: string): Promise<void> {
@@ -2055,67 +2084,43 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!view) return;
 		const ticket = (fileTickets.get(worktreeId) ?? 0) + 1;
 		fileTickets.set(worktreeId, ticket);
-		let result: WorktreeFileResult;
-		// A link in the worktree that leads out opens its target, read-only, as a file outside it.
-		let leadsTo: string | null = null;
-		// The stamp before the read, so the first check of the file finds it unchanged since, or reads it once more.
-		const check = fileCheckOf(worktreeId, view);
-		if (check !== null) {
-			try {
-				stampsRead.set(worktreeId, { key: check.key, stamp: await engine.readFileStamp(check.request) });
-			} catch {
-				stampsRead.delete(worktreeId);
-			}
-		}
-		try {
-			if (view.outside) {
-				result = await engine.readFileOutside({ path: view.path });
-			} else {
-				result = await engine.readWorktreeFile({ repository: view.repository, worktree: view.worktreePath, path: view.path });
-				if (result.outcome === "outside" && result.target !== undefined) {
-					leadsTo = result.target;
-					result = await engine.readFileOutside({ path: leadsTo });
-				}
-			}
-		} catch (error) {
-			result = { outcome: "failed", message: unheard(`the file ${leadsTo ?? view.path}`, error) };
-		}
+		await stampBeforeRead(worktreeId, view);
+		const { result, leadsTo } = await readFileOf(view);
 		const now = state.files[worktreeId];
 		// A save started or answered since this read began (it takes a ticket too): its answer says what the file is.
-		if (fileTickets.get(worktreeId) !== ticket || !now || now.saving || now.path !== view.path || now.outside !== view.outside || now.worktreePath !== view.worktreePath) return;
-		// A read that failed, or a worktree not listed for a moment, says nothing new about the file: the next check reads
-		// again, and the text shown, and unsaved edits, stay. Only a file never read yet shows why.
-		if (result.outcome === "failed" || result.outcome === "not-listed") {
-			forgetStamp(worktreeId);
-			if (now.result?.outcome === "read" || hasUnsavedEdits(now)) return;
+		if (fileTickets.get(worktreeId) !== ticket || !now || readOutdated(now, view)) return;
+		// A read that failed, or a worktree not listed for a moment, says nothing new about the file: the next check reads again.
+		if (unheardRead(result)) forgetStamp(worktreeId);
+		const step = fileReadStep(now, result, leadsTo);
+		if (step.kind === "change") changeFile(worktreeId, step.change);
+		// A draft of a file that now leads out goes with the editor.
+		if (step.kind === "leads-out") forgetEditMemory(worktreeId);
+		if (step.kind === "leads-out" || step.kind === "show") update({ files: { ...state.files, [worktreeId]: step.view } });
+	}
+
+	/** The stamp before the read, so the first check of the file finds it unchanged since, or reads it once more. */
+	async function stampBeforeRead(worktreeId: string, view: FileView): Promise<void> {
+		const check = fileCheckOf(worktreeId, view);
+		if (check === null) return;
+		try {
+			stampsRead.set(worktreeId, { key: check.key, stamp: await engine.readFileStamp(check.request) });
+		} catch {
+			stampsRead.delete(worktreeId);
 		}
-		// The same as shown: nothing is loaded into the editor again. The disk is back to what the edits started from.
-		if (sameFileResult(now.result, result)) {
-			if (now.diskChange !== null) changeFile(worktreeId, { diskChange: null });
-			return;
+	}
+
+	/** Read an open file. A link in the worktree that leads out opens its target, read-only, as a file outside it: `leadsTo`. */
+	async function readFileOf(view: FileView): Promise<{ result: WorktreeFileResult; leadsTo: string | null }> {
+		let leadsTo: string | null = null;
+		try {
+			if (view.outside) return { result: await engine.readFileOutside({ path: view.path }), leadsTo };
+			const result = await engine.readWorktreeFile({ repository: view.repository, worktree: view.worktreePath, path: view.path });
+			if (result.outcome !== "outside" || result.target === undefined) return { result, leadsTo };
+			leadsTo = result.target;
+			return { result: await engine.readFileOutside({ path: leadsTo }), leadsTo };
+		} catch (error) {
+			return { result: { outcome: "failed", message: unheard(`the file ${leadsTo ?? view.path}`, error) }, leadsTo };
 		}
-		// Unsaved edits are never touched by what happened on disk: the file as read stays what a save checks against, so
-		// newer text is reported as a change, never written over, and the File tab offers Load from disk and Save over it.
-		if (hasUnsavedEdits(now)) {
-			const diskChange = result.outcome === "missing" ? "deleted" : "changed";
-			if (now.diskChange !== diskChange) changeFile(worktreeId, { diskChange });
-			return;
-		}
-		if (leadsTo !== null) {
-			// The file is now a link that leads out: its target shows read-only in its place, and a draft, which holds nothing
-			// unsaved, goes with the editor.
-			forgetEditMemory(worktreeId);
-			const goTo = fileText({ result }) === null ? null : now.goTo;
-			update({ files: { ...state.files, [worktreeId]: { ...now, path: leadsTo, outside: true, mode: openFileMode(leadsTo, goTo), draft: null, diskChange: null, result, goTo } } });
-			return;
-		}
-		// Nothing unsaved: the new text shows in place. The editor's memory stays, so the editor keeps its caret line, scroll,
-		// and search (TextEditor follows `base`). A draft, or Markdown's Edit, follows the file while it can be edited.
-		// A file shown as a notice, such as binary or too large, has no lines to go to.
-		const shown: FileView = { ...now, result, diskChange: null, saveProblem: null, ...(fileText({ result }) === null ? { goTo: null } : {}) };
-		const editing = now.draft !== null || (isMarkdownPath(now.path) && now.mode === "edit");
-		const draft = editing && canEditFile(shown) ? editableFileText(shown) : null;
-		update({ files: { ...state.files, [worktreeId]: { ...shown, draft } } });
 	}
 
 	/** Forget the stamp a worktree's open file was last checked or read at, so its next check reads it again. */
@@ -2217,25 +2222,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// A new object for every link, so the same place asked twice is gone to twice.
 		const place: FilePlace | null = at === undefined ? null : { line: at.line, column: at.column ?? null };
 		// The file open already: shown as it is, edits and all, without reading it again. A place to go to moves the caret there.
-		if (open && wanted !== null && open.path === wanted && open.outside === (outside !== null) && open.worktreePath === worktree.path) {
-			// A click without a line drops a place not gone to yet, so the file shows where it was left.
-			const goTo = place !== null && (open.result === null || fileText(open) !== null || open.draft !== null) ? place : null;
-			// Rendered has no lines: an edited file goes back to Edit, where its draft can be typed in, any other to Source.
-			const mode = goTo !== null && open.mode === "rendered" ? (open.draft !== null ? "edit" : openFileMode(open.path, goTo)) : open.mode;
+		if (open && isOpenAlready(open, wanted, outside !== null, worktree.path)) {
+			const { goTo, mode } = reopened(open, place);
 			const files = goTo !== open.goTo || mode !== open.mode ? { files: { ...state.files, [worktreeId]: { ...open, goTo, mode } } } : {};
 			update({ selection, board: null, tab: "file", ...files });
 			return;
 		}
 		if (!mayDropDraft(worktreeId, { kind: "open", path, ...(place !== null ? { at: place } : {}) })) return;
-		const shownHere = state.selection?.worktree === worktreeId && state.board === null;
-		const from = shownHere && state.tab !== "file" ? state.tab : open?.from ?? "workspace";
-		const shownPath = wanted ?? path;
-		// A path that does not open has no lines to go to.
-		const goTo = wanted === null ? null : place;
-		const view: FileView = {
-			repository: selection.repository, worktreePath: worktree.path, path: shownPath, outside: outside !== null, from, result: wanted === null ? outsideResult(path) : null,
-			mode: openFileMode(shownPath, goTo), draft: null, saving: false, saveProblem: null, diskChange: null, goTo,
-		};
+		const view = newFileView({ repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, from: fileFrom(state, worktreeId, open), place });
 		update({ selection, board: null, files: { ...state.files, [worktreeId]: view }, tab: "file" });
 		if (wanted !== null) void readOpenFile(worktreeId);
 	}
@@ -2419,17 +2413,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!worktree) return;
 		const ticket = ++changesTicket;
 		if (state.changes?.worktree !== worktreeId || state.changes.repository !== repositoryPath) {
-			update({ changes: { repository: repositoryPath, worktree: worktreeId, files: null, more: false, compared: null, base: null, problem: null, hasCommit: true, operation: null, detached: false, writing: false, settledWrites: 0, writeProblem: null, selected: null, diff: null, unchanged: null } });
+			update({ changes: emptyChanges(repositoryPath, worktreeId) });
 		}
-		const compare = chosenComparison(state.layout, worktreeId);
-		let answer!: FileChangesResult;
-		await track({ kind: "read-changes", worktree: worktreeId }, async () => {
-			try {
-				answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktree.path, compare });
-			} catch (error) {
-				answer = { outcome: "failed", message: unheard("the changed files", error) };
-			}
-		});
+		const answer = await readChangedFiles(repositoryPath, worktreeId, worktree.path);
 		const view = state.changes;
 		if (ticket !== changesTicket || view?.worktree !== worktreeId) return;
 		if (answer.outcome !== "read") {
@@ -2438,24 +2424,36 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		// Only the diff tab's diff is read: nothing is read for a file no tab shows.
 		const open = state.diffs[worktreeId];
-		const wanted = open?.file ?? null;
-		const move = movedByWrite?.worktree === worktreeId && ticket > movedByWrite.after ? movedByWrite : null;
-		if (move) movedByWrite = null;
-		const moved = move?.paths ?? [];
-		// A file just staged or unstaged keeps its diff tab, now on its new group's entry.
-		const kept = wanted === null ? undefined : answer.files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? movedEntry(answer.files, wanted.path) : undefined);
-		const selected = kept ? { area: kept.area, path: kept.path, previousPath: kept.previousPath } : null;
-		// The same file keeps its diff on screen until the new one answers, so it does not flicker.
-		const sameComparison = view.compared === answer.compared;
-		const keptDiff = kept && view.selected !== null && sameFileChange(view.selected, kept) && sameComparison ? view.diff : null;
-		const next: ChangesView = { ...view, files: answer.files, more: answer.more, compared: answer.compared, base: answer.base, hasCommit: answer.hasCommit, operation: answer.operation, detached: answer.detached, settledWrites: move ? ++settledWrites : view.settledWrites, problem: null, selected, diff: keptDiff, unchanged: keptDiff === null ? null : view.unchanged };
+		const move = takeMoveFor(worktreeId, ticket);
+		const { next, selected, kept } = changesAfterRead(view, answer, open, move?.paths ?? [], move ? ++settledWrites : view.settledWrites);
 		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
 		const viewed = keptViewed(worktreeId, answer.compared, answer.files);
 		if (viewed !== state.viewed) update({ viewed });
 		// A diff tab whose file is no longer changed has nothing to show: it closes, back to where it was opened from.
-		const retargeted = open && selected !== null && !sameFileChange(open.file, selected) ? { diffs: { ...state.diffs, [worktreeId]: { ...open, file: selected } } } : {};
+		const retargeted = retargetedDiffs(state.diffs, worktreeId, open, selected);
 		update(open && !kept ? { ...closedDiff(worktreeId), changes: next } : { ...retargeted, changes: next });
 		if (selected) await readDiff(next, selected, worktree.path);
+	}
+
+	/** Ask the engine for the changed files of a worktree, in the comparison chosen for it. */
+	async function readChangedFiles(repositoryPath: string, worktreeId: string, worktreePath: string): Promise<FileChangesResult> {
+		const compare = chosenComparison(state.layout, worktreeId);
+		let answer!: FileChangesResult;
+		await track({ kind: "read-changes", worktree: worktreeId }, async () => {
+			try {
+				answer = await engine.readFileChanges({ repository: repositoryPath, worktree: worktreePath, compare });
+			} catch (error) {
+				answer = { outcome: "failed", message: unheard("the changed files", error) };
+			}
+		});
+		return answer;
+	}
+
+	/** The files of the last stage or unstage in a worktree, when the read with `ticket` is the first after it, taken so no later read moves them. */
+	function takeMoveFor(worktreeId: string, ticket: number): { worktree: string; paths: string[]; after: number } | null {
+		const move = movedByWrite?.worktree === worktreeId && ticket > movedByWrite.after ? movedByWrite : null;
+		if (move) movedByWrite = null;
+		return move;
 	}
 
 	const portTickets = new Map<string, number>();
@@ -2704,35 +2702,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function showBotApproval(repositoryPath: string, name: string): Promise<void> {
 		for (let attempt = 0; attempt < 3; attempt += 1) {
 			const before = listedBot(await readBots(repositoryPath), name);
-			if (before === null) {
-				showToast(`No bot called ${name} is listed for this repository now.`, true);
+			const refused = approvalRefusal(before, name);
+			if (refused !== null) {
+				showToast(refused, true);
 				return;
 			}
-			if (before.settings === null) {
-				showToast(`${name} is not a valid bot, so it cannot be approved: ${before.error}`, true);
-				return;
-			}
-			if (before.approval === "cannot-approve") {
-				showToast(describeCannotApprove(before.settings), true);
-				return;
-			}
-			const relative = botFileInCheckout(repositoryPath, before.path);
-			let text: string | null = null;
-			let problem: string | null = null;
-			if (relative === null) problem = describeBotFileUnread(before.path, "it is not a file in .timber/bots of the primary checkout.");
-			else {
-				let read: Awaited<ReturnType<Engine["readWorktreeFile"]>>;
-				try {
-					read = await engine.readWorktreeFile({ repository: repositoryPath, worktree: repositoryPath, path: relative });
-				} catch (error) {
-					read = { outcome: "failed", message: unheard(`the file of ${name}`, error) };
-				}
-				if (read.outcome !== "read") problem = describeBotFileUnread(relative, read.message);
-				else if (read.content.kind !== "text") problem = describeBotFileUnread(relative, read.content.kind === "binary" ? "it is not text." : "it is too large to show.");
-				else text = read.content.text;
-			}
+			const { text, problem } = await readBotText(repositoryPath, name, before!.path);
 			const after = listedBot(await readBots(repositoryPath), name);
-			if (after === null || after.digest !== before.digest || after.workflowDigest !== before.workflowDigest) continue;
+			if (!sameBotDigests(after, before!)) continue;
 			if (state.dialog !== null && state.dialog.kind !== "palette") {
 				showToast(`${name} needs your approval. Turn it on again once this dialog is closed.`, true);
 				return;
@@ -2741,6 +2718,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return;
 		}
 		showToast(`${name} kept changing while it was read. Turn it on again.`, true);
+	}
+
+	/** Read a bot's file, by the path Timber gave, for the approval dialog: its text, or why it shows none. */
+	async function readBotText(repositoryPath: string, name: string, path: string): Promise<{ text: string | null; problem: string | null }> {
+		const relative = botFileInCheckout(repositoryPath, path);
+		if (relative === null) return { text: null, problem: describeBotFileUnread(path, "it is not a file in .timber/bots of the primary checkout.") };
+		let read: Awaited<ReturnType<Engine["readWorktreeFile"]>>;
+		try {
+			read = await engine.readWorktreeFile({ repository: repositoryPath, worktree: repositoryPath, path: relative });
+		} catch (error) {
+			read = { outcome: "failed", message: unheard(`the file of ${name}`, error) };
+		}
+		return botFileText(relative, read);
 	}
 
 	/** Open a bot file, by the absolute path Timber gave, in the File tab of the repository's primary checkout. */
@@ -2810,38 +2800,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function runChop(repositoryPath: string, worktreeId: string, name: string, size: { cols: number; rows: number }, options: RunChopOptions = {}): Promise<void> {
-		const { approve, target, text } = options;
+		const { approve, text } = options;
 		// With "Use chops" off, nothing runs a chop, whatever asked.
 		if (!state.preferences.useChops) return;
 		// Chosen is enough to be the last one, even when it then asks first or cannot start.
 		if (state.lastChops[repositoryPath] !== name) update({ lastChops: { ...state.lastChops, [repositoryPath]: name } });
 		const listed = findListedChop(listedChops(state.chops?.repository === repositoryPath ? state.chops.list : null), name);
-		if (listed?.kind === "prompt") {
-			// With no agent saved, the prompt has nowhere to go: it is copied instead.
-			if (state.preferences.agents.length === 0) return copyPrompt(repositoryPath, name, text);
-			const worktree = worktreeOf(repositoryPath, worktreeId);
-			if (!worktree) return showToast(`${name} was not sent: the worktree is no longer listed.`, true);
-			if (isBeingRemoved(state, repositoryPath, worktree.path)) return showToast(`${name} was not sent: ${BEING_REMOVED_REASON}`, true);
-			const where = target ?? (() => {
-				const chosen = promptTarget(state.terminals, worktreeId);
-				return chosen.kind === "new" ? { session: null } : chosen.kind === "session" ? { session: chosen.session } : null;
-			})();
-			if (where === null) {
-				// Never over a dialog the person opened meanwhile.
-				if (state.dialog === null || state.dialog.kind === "palette") update({ dialog: { kind: "send-prompt", repository: repositoryPath, worktree: worktreeId, chop: name, ...(text === undefined ? {} : { text }) } });
-				return;
-			}
-			if (where.session !== null) return sendPromptChop(repositoryPath, worktreeId, worktree.path, name, size, where.session, approve, text);
-			if (listed.agent === null) {
-				// A new agent, the default one: looked for again now. With none found, or the repository's not there, the prompt is copied, as with none saved.
-				// While not known, the main process, which looks itself, decides.
-				await locateAgents();
-				const { agents } = state.preferences;
-				const pick = repositoryPick(state, repositoryPath);
-				const why = defaultAgent(agents, state.agentLocations, pick) === null ? whyNoDefaultAgent(agents, state.agentLocations, pick) : null;
-				if (why === "none-found" || (why !== null && typeof why === "object")) return copyPrompt(repositoryPath, name, text, why);
-			}
-		}
+		if (listed?.kind === "prompt" && await promptChopTaken(repositoryPath, worktreeId, name, size, listed, options)) return;
 		const worktree = worktreeOf(repositoryPath, worktreeId);
 		// After the approval dialog closed, or for a prompt, whose palette entry does not wait for a starting session,
 		// a run that cannot start says so: nothing else would.
@@ -2851,37 +2816,99 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!worktree) return blocked("the worktree is no longer listed.");
 		if (isBeingRemoved(state, repositoryPath, worktree.path)) return blocked(BEING_REMOVED_REASON);
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktreeId)) return blocked("another session is starting there. Run it again in a moment.");
-		await track({ kind: "open-terminal", worktree: worktreeId, agent: name }, async () => {
-			let message: string;
-			let command: string | null = null;
-			try {
-				const result = await engine.runChop({ repository: repositoryPath, worktree: worktree.path, chop: name, ...size, ...(approve === undefined ? {} : { approve }), ...(text === undefined ? {} : { text }) });
-				if (result.outcome === "opened") {
-					const { session } = result;
-					update({
-						// A change heard meanwhile, such as the prompt being sent, is newer than this answer.
-						terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
-						shownSessions: { ...state.shownSessions, [session.worktree]: session.id },
-						unseenSessions: state.unseenSessions.filter(id => id !== session.id),
-						terminalProblem: state.terminalProblem?.worktree === worktreeId ? null : state.terminalProblem,
-					});
-					return;
-				}
-				if (result.outcome === "needs-approval") {
-					// Never over a dialog the person opened meanwhile.
-					if (state.dialog === null || state.dialog.kind === "palette") update({ dialog: { kind: "approve-chop", repository: repositoryPath, worktree: worktreeId, chop: result.chop, path: result.path, ...(text === undefined ? {} : { text }) } });
-					else showToast(`${name} comes from the repository and needs your approval. Run it again once this dialog is closed.`, true);
-					return;
-				}
-				// A run with no session never answers "sent".
-				if (result.outcome === "sent") return;
-				message = result.message;
-				if ((result.outcome === "not-found" || result.outcome === "failed") && result.command !== undefined) command = result.command;
-			} catch (error) {
-				message = `The app did not hear whether ${name} started: ${messageOf(error)}`;
+		await track({ kind: "open-terminal", worktree: worktreeId, agent: name }, () => openChopSession(repositoryPath, worktreeId, worktree.path, name, size, approve, text));
+	}
+
+	/**
+	 * Run a prompt chop where it goes: copied with no agent saved, sent to a
+	 * running agent, or a dialog that asks where. Whether it was taken care
+	 * of here; false when it starts a new agent, as any other chop starts.
+	 */
+	async function promptChopTaken(repositoryPath: string, worktreeId: string, name: string, size: { cols: number; rows: number }, listed: ListedChop, options: RunChopOptions): Promise<boolean> {
+		const { approve, target, text } = options;
+		// With no agent saved, the prompt has nowhere to go: it is copied instead.
+		if (state.preferences.agents.length === 0) {
+			await copyPrompt(repositoryPath, name, text);
+			return true;
+		}
+		const worktree = worktreeOf(repositoryPath, worktreeId);
+		const unsent = !worktree ? "the worktree is no longer listed." : isBeingRemoved(state, repositoryPath, worktree.path) ? BEING_REMOVED_REASON : null;
+		if (unsent !== null) {
+			showToast(`${name} was not sent: ${unsent}`, true);
+			return true;
+		}
+		const where = target ?? promptPlace(state.terminals, worktreeId);
+		if (where === null) {
+			askWherePrompt(repositoryPath, worktreeId, name, text);
+			return true;
+		}
+		if (where.session !== null) {
+			await sendPromptChop(repositoryPath, worktreeId, worktree!.path, name, size, where.session, approve, text);
+			return true;
+		}
+		if (listed.agent !== null) return false;
+		const why = await missingDefaultAgent(repositoryPath);
+		if (why === null) return false;
+		await copyPrompt(repositoryPath, name, text, why);
+		return true;
+	}
+
+	/** Ask where a prompt chop goes, never over a dialog the person opened meanwhile. */
+	function askWherePrompt(repositoryPath: string, worktreeId: string, name: string, text: string | undefined): void {
+		if (state.dialog === null || state.dialog.kind === "palette") update({ dialog: { kind: "send-prompt", repository: repositoryPath, worktree: worktreeId, chop: name, ...(text === undefined ? {} : { text }) } });
+	}
+
+	/**
+	 * A new agent, the default one: looked for again now. With none found, or the repository's not there, the prompt is copied, as with none saved:
+	 * why. While not known, the main process, which looks itself, decides: null.
+	 */
+	async function missingDefaultAgent(repositoryPath: string): Promise<"none-found" | MissingPick | null> {
+		await locateAgents();
+		const { agents } = state.preferences;
+		const pick = repositoryPick(state, repositoryPath);
+		return copiedFor(defaultAgent(agents, state.agentLocations, pick) === null ? whyNoDefaultAgent(agents, state.agentLocations, pick) : null);
+	}
+
+	/** Start a chop's session in a worktree, and show it, or the dialog that asks to approve it, or why it did not start. */
+	async function openChopSession(repositoryPath: string, worktreeId: string, worktreePath: string, name: string, size: { cols: number; rows: number }, approve: string | undefined, text: string | undefined): Promise<void> {
+		let problem: { message: string; command: string | null };
+		try {
+			const result = await engine.runChop({ repository: repositoryPath, worktree: worktreePath, chop: name, ...size, ...(approve === undefined ? {} : { approve }), ...(text === undefined ? {} : { text }) });
+			if (result.outcome === "opened") {
+				showChopSession(result.session, worktreeId);
+				return;
 			}
-			update({ terminalProblem: { worktree: worktreeId, agent: name, message, command } });
+			if (result.outcome === "needs-approval") {
+				// Never over a dialog the person opened meanwhile.
+				if (state.dialog === null || state.dialog.kind === "palette") update({ dialog: { kind: "approve-chop", repository: repositoryPath, worktree: worktreeId, chop: result.chop, path: result.path, ...(text === undefined ? {} : { text }) } });
+				else showToast(`${name} comes from the repository and needs your approval. Run it again once this dialog is closed.`, true);
+				return;
+			}
+			// A run with no session never answers "sent".
+			if (result.outcome === "sent") return;
+			problem = chopRunProblem(result);
+		} catch (error) {
+			problem = { message: `The app did not hear whether ${name} started: ${messageOf(error)}`, command: null };
+		}
+		update({ terminalProblem: { worktree: worktreeId, agent: name, ...problem } });
+	}
+
+	/** Show the session a chop opened in its worktree. */
+	function showChopSession(session: TerminalSession, worktreeId: string): void {
+		update({
+			// A change heard meanwhile, such as the prompt being sent, is newer than this answer.
+			terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
+			...shownNow(session),
+			terminalProblem: state.terminalProblem?.worktree === worktreeId ? null : state.terminalProblem,
 		});
+	}
+
+	/** A session put on screen in its worktree, and what it printed so far counted as seen. */
+	function shownNow(session: TerminalSession): Pick<AppState, "shownSessions" | "unseenSessions"> {
+		return {
+			shownSessions: { ...state.shownSessions, [session.worktree]: session.id },
+			unseenSessions: state.unseenSessions.filter(id => id !== session.id),
+		};
 	}
 
 	async function insertChop(sessionId: string, name: string): Promise<void> {
@@ -3205,8 +3232,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await readChanges(view.repository, view.worktree);
 	}
 
+	const editorSettings = () => update({ dialog: { kind: "settings", section: "editor" } });
+
 	async function openInEditor(request: OpenInEditorRequest): Promise<OpenInEditorResult | null> {
-		const editorSettings = () => update({ dialog: { kind: "settings", section: "editor" } });
 		// No editor, or one whose command cannot be read: the place to fix that is Settings.
 		if (state.preferences.editor === null || !readableEditorSetting(state.preferences.editor)) {
 			editorSettings();
@@ -3226,26 +3254,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await track({ kind: "open-in-editor", worktree: request.worktree }, async () => {
 			answer = await ask();
 		});
-		const repository = state.repositories.find(candidate => candidate.path === request.repository);
-		const worktree = repository?.worktrees.find(candidate => candidate.path === request.worktree);
+		showEditorAnswer(request, answer, selectedAtPress);
+		return answer;
+	}
+
+	/** Show what opening a worktree or file in the editor came to. `selectedAtPress` is the worktree selected when it was asked for. */
+	function showEditorAnswer(request: OpenInEditorRequest, answer: OpenInEditorResult, selectedAtPress: string | null): void {
 		switch (answer.outcome) {
 			case "opened":
 				if (answer.session !== undefined) {
-					// A terminal editor is a new session: it shows on the Workspace tab and takes the keyboard, so there is no toast.
-					const { session } = answer;
-					update({
-						// A change heard meanwhile is newer than this answer.
-						terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
-						unseenSessions: state.unseenSessions.filter(id => id !== session.id),
-						editorProblem: null,
-					});
-					// Only a person still where they pressed is taken to the session; one who moved to another worktree is not pulled back.
-					if (state.selection?.worktree === session.worktree || (state.selection?.worktree ?? null) === selectedAtPress) revealSession(session.id);
-					else update({ shownSessions: { ...state.shownSessions, [session.worktree]: session.id } });
+					showEditorSession(answer.session, selectedAtPress);
 					break;
 				}
 				update({ editorProblem: null });
-				showToast(describeOpenedInEditor(request.file ?? (worktree ? worktreeLabel(worktree) : folderName(request.worktree))));
+				showToast(describeOpenedInEditor(request.file ?? editedFolder(request)));
 				break;
 			case "not-configured":
 				// Saved somewhere else since this window read the preferences.
@@ -3257,7 +3279,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			default:
 				update({ editorProblem: { kind: answer.outcome, worktree: request.worktree, file: request.file ?? null, command: answer.command, message: answer.message } });
 		}
-		return answer;
+	}
+
+	/** The name of the worktree an editor opened, for its toast. */
+	function editedFolder(request: OpenInEditorRequest): string {
+		const repository = state.repositories.find(candidate => candidate.path === request.repository);
+		const worktree = repository?.worktrees.find(candidate => candidate.path === request.worktree);
+		return worktree ? worktreeLabel(worktree) : folderName(request.worktree);
+	}
+
+	/** A terminal editor is a new session: it shows on the Workspace tab and takes the keyboard, so there is no toast. */
+	function showEditorSession(session: TerminalSession, selectedAtPress: string | null): void {
+		update({
+			// A change heard meanwhile is newer than this answer.
+			terminals: state.terminals.some(known => known.id === session.id) ? state.terminals : withTerminal(state.terminals, session.id, session),
+			unseenSessions: state.unseenSessions.filter(id => id !== session.id),
+			editorProblem: null,
+		});
+		// Only a person still where they pressed is taken to the session; one who moved to another worktree is not pulled back.
+		if (state.selection?.worktree === session.worktree || (state.selection?.worktree ?? null) === selectedAtPress) revealSession(session.id);
+		else update({ shownSessions: { ...state.shownSessions, [session.worktree]: session.id } });
 	}
 
 	function showFetch(status: RepositoryFetch): void {
@@ -3462,40 +3503,45 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			groupChanges--;
 			if (shown && ticket === orderTicket) pendingOrder = null;
-			switch (result.outcome) {
-				case "saved":
-					savedGroups = result.groups;
-					// A later change already on screen answers for itself.
-					if (groupChanges === 0 || !shown) update({ repositoryGroups: result.groups });
-					if (state.groupNameProblem) update({ groupNameProblem: null });
-					onSaved?.(result.groups);
-					return true;
-				case "name-empty":
-					update({ groupNameProblem: { kind: "empty" } });
-					return false;
-				case "name-taken":
-					// A move has no name field to say it under, so the sidebar's notice says it.
-					if (moving) update({ notice: { kind: "group-refused", reason: "name-taken", name: result.name }, repositoryGroups: savedGroups });
-					else update({ groupNameProblem: { kind: "taken", name: result.name } });
-					return false;
-				case "inside-itself":
-				case "too-deep":
-					// Only when the groups changed on the way, as checked before asking.
-					update({ notice: { kind: "group-refused", reason: result.outcome }, repositoryGroups: savedGroups });
-					return false;
-				case "overridden":
-				case "failed":
-					// Put back what is saved, without reading anything again.
-					update({
-						notice: result.outcome === "overridden" ? { kind: "overridden" } : { kind: "failed", action: "group", message: result.message },
-						repositoryGroups: savedGroups,
-						...(shown ? { repositories: applyOrder(state.repositories, shown.before) } : {}),
-					});
-					return false;
-			}
+			return settleGroupChange(result, shown, onSaved, moving);
 		});
 		orderSaves = run.then(() => {}, () => {});
 		return run;
+	}
+
+	/** Take in the engine's answer to a change of the groups. Whether it was saved. */
+	function settleGroupChange(result: RepositoryGroupsResult, shown: { order: string[]; before: string[] } | null, onSaved: ((groups: RepositoryGroups) => void) | undefined, moving: boolean): boolean {
+		switch (result.outcome) {
+			case "saved":
+				savedGroups = result.groups;
+				// A later change already on screen answers for itself.
+				if (groupChanges === 0 || !shown) update({ repositoryGroups: result.groups });
+				if (state.groupNameProblem) update({ groupNameProblem: null });
+				onSaved?.(result.groups);
+				return true;
+			case "name-empty":
+				update({ groupNameProblem: { kind: "empty" } });
+				return false;
+			case "name-taken":
+				// A move has no name field to say it under, so the sidebar's notice says it.
+				if (moving) update({ notice: { kind: "group-refused", reason: "name-taken", name: result.name }, repositoryGroups: savedGroups });
+				else update({ groupNameProblem: { kind: "taken", name: result.name } });
+				return false;
+			case "inside-itself":
+			case "too-deep":
+				// Only when the groups changed on the way, as checked before asking.
+				update({ notice: { kind: "group-refused", reason: result.outcome }, repositoryGroups: savedGroups });
+				return false;
+			case "overridden":
+			case "failed":
+				// Put back what is saved, without reading anything again.
+				update({
+					notice: result.outcome === "overridden" ? { kind: "overridden" } : { kind: "failed", action: "group", message: result.message },
+					repositoryGroups: savedGroups,
+					...(shown ? { repositories: applyOrder(state.repositories, shown.before) } : {}),
+				});
+				return false;
+		}
 	}
 
 	const pathsOnScreen = () => state.repositories.map(repository => repository.path);
@@ -3983,31 +4029,36 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// Nothing new starts in a folder that is being deleted.
 			if (isBeingRemoved(state, job.repository, job.path)) return;
 			const agent = saved.kind === "agent" ? saved.agent : null;
-			let message: string;
-			try {
-				// Straight to the engine: the store's own openTerminal would show each new chip and report each problem.
-				const result = await engine.openTerminal(restoreRequest(job, saved, index));
-				if (result.outcome === "opened") {
-					const { session } = result;
-					quietUntil.set(session.id, Date.now() + RESTORE_QUIET_MILLISECONDS);
-					// The engine reports the session as it changes, and may have reported it ended before this answer: that report is newer.
-					const known = state.terminals.some(candidate => candidate.id === session.id);
-					update({ terminals: known ? state.terminals : withTerminal(state.terminals, session.id, session), unseenSessions: state.unseenSessions.filter(id => id !== session.id) });
-					opened.push(session.id);
-					continue;
-				}
-				message = result.message;
-			} catch (error) {
-				message = `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`;
+			const restored = await restoreSession(job, saved, index, agent);
+			if ("id" in restored) {
+				opened.push(restored.id);
+				continue;
 			}
 			opened.push(null);
-			failures.push({ worktree: job.worktreeId, agent, message });
+			failures.push({ worktree: job.worktreeId, agent, message: restored.message });
 		}
 		// The person's own choice of chip meanwhile wins. Otherwise the saved one shows, or the nearest one before it that opened.
 		if (state.shownSessions[job.worktreeId] !== chosen) return;
 		const shown = opened[pickShown(opened.map((id, index) => id === null ? null : index), job.shown)];
 		const exists = shown && state.terminals.some(session => session.id === shown);
 		if (exists) update({ shownSessions: { ...state.shownSessions, [job.worktreeId]: shown } });
+	}
+
+	/** Start one saved session of a worktree again, as the agent named or a shell: its id, or why it did not start. */
+	async function restoreSession(job: RestoreJob, saved: RestoreJob["sessions"][number], index: number, agent: string | null): Promise<{ id: string } | { message: string }> {
+		try {
+			// Straight to the engine: the store's own openTerminal would show each new chip and report each problem.
+			const result = await engine.openTerminal(restoreRequest(job, saved, index));
+			if (result.outcome !== "opened") return { message: result.message };
+			const { session } = result;
+			quietUntil.set(session.id, Date.now() + RESTORE_QUIET_MILLISECONDS);
+			// The engine reports the session as it changes, and may have reported it ended before this answer: that report is newer.
+			const known = state.terminals.some(candidate => candidate.id === session.id);
+			update({ terminals: known ? state.terminals : withTerminal(state.terminals, session.id, session), unseenSessions: state.unseenSessions.filter(id => id !== session.id) });
+			return { id: session.id };
+		} catch (error) {
+			return { message: `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}` };
+		}
 	}
 
 	/** The request for a session being answered in each worktree, by `terminalKey`. */
@@ -4032,8 +4083,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					update({
 						terminals: withTerminal(state.terminals, session.id, session),
 						// The new session shows. What it printed while this answer was on its way counts as seen.
-						shownSessions: { ...state.shownSessions, [session.worktree]: session.id },
-						unseenSessions: state.unseenSessions.filter(id => id !== session.id),
+						...shownNow(session),
 						// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
 						terminalProblem: state.terminalProblem?.worktree === key && (state.terminalProblem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : state.terminalProblem,
 					});
@@ -4519,6 +4569,194 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	function repositoryChanged(path: string): void {
+		// Only a repository on screen can be refreshed. Reload everything to pick up a new one.
+		if (state.repositories.some(repository => repository.path === path)) void reloadOne(path);
+		// What Git ignores may have changed with it, in folders the watch does not see.
+		if (watchedTree !== null && state.fileTree.trees[watchedTree]?.repository === path) readShownFolders(watchedTree);
+	}
+
+	function worktreeFolderChanged(change: WorktreeFolderChange): void {
+		const id = watchedTree;
+		const tree = id === null ? undefined : state.fileTree.trees[id];
+		if (id === null || tree?.worktree !== change.worktree) return;
+		if (shownFolders(tree).includes(change.folder)) void readFolder(id, change.folder);
+		// A file made, removed, or saved there may change its mark before the repository is read again.
+		readFileMarks(id);
+	}
+
+	/** A session started, changed, or ended, once the first list of sessions answered. */
+	function terminalChanged(change: TerminalChange): void {
+		const stopped = timberSessionStopped(state.terminals, change);
+		const sessionBefore = state.terminals.find(session => session.id === change.id);
+		const promptBefore = sessionBefore?.prompt;
+		fetchIfTurnEnded(sessionBefore, change.session);
+		// A hook is checked again when a session of its agent starts, so Settings never shows an old answer.
+		const isNew = change.session !== null && !state.terminals.some(session => session.id === change.id);
+		if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
+		if (change.session) update({ terminals: withTerminal(state.terminals, change.id, change.session) });
+		else update(withoutSession(state, change.id));
+		botSessionChanged(change.session ?? sessionBefore);
+		// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
+		const prompt = change.session?.prompt;
+		if (change.session === null) forgetReviewOf(change.id);
+		if (prompt && promptBefore?.state === "pending" && prompt.state !== "pending") promptWent(change.id, change.session!, prompt);
+		// What a Timber session such as setup changed shows in the repositories. Read them all again,
+		// since how it ended does not say which ones it touched.
+		if (stopped) void reloadAll("all");
+	}
+
+	/** A session that ended takes the review it was given with it. */
+	function forgetReviewOf(id: string): void {
+		reviewsGiven.delete(id);
+		reviewHeardEarly.delete(id);
+		if (startingReview.size > 0) goneWhileStarting.add(id);
+	}
+
+	/** A new agent's prompt, `prompt`, went or could not. */
+	function promptWent(id: string, session: TerminalSession, prompt: Exclude<PromptDelivery, { state: "pending" }>): void {
+		// A new agent's review: settled here, or, while the answer that started it is on its way, once it comes.
+		if (prompt.what === "review") {
+			const given = reviewsGiven.get(id) ?? null;
+			if (given !== null || !startingReview.has(session.worktree)) reviewSettled(session, given);
+			else reviewHeardEarly.set(id, session.worktree);
+		} else if (prompt.state === "sent") showToast(describePromptSent(null, session.name));
+		else showToast(`The prompt was not sent: ${prompt.message}`, true);
+	}
+
+	function terminalOutput(part: TerminalOutput): void {
+		if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
+		// A chip marks a session that printed while it was not on screen.
+		if (part.data === "" || state.unseenSessions.includes(part.id) || sessionOnScreen(state)?.id === part.id) return;
+		if (quietAfterRestart(part.id)) return;
+		if (state.terminals.some(session => session.id === part.id)) update({ unseenSessions: [...state.unseenSessions, part.id] });
+	}
+
+	/** A session opened again after a restart prints as it starts, which is not news. */
+	function quietAfterRestart(id: string): boolean {
+		const quiet = quietUntil.get(id);
+		if (quiet === undefined) return false;
+		if (quiet > Date.now()) return true;
+		quietUntil.delete(id);
+		return false;
+	}
+
+	function appUpdateChanged(next: AppUpdateState): void {
+		appUpdateChanges += 1;
+		// Another version is on its way, so what Restart to update said about the last one is old.
+		update(next.kind === "downloading" ? { appUpdate: next, appUpdateStep: { kind: "offer" } } : { appUpdate: next });
+	}
+
+	/** The fetch status of every repository, except those `heardFetches` heard of while the answer was on its way. */
+	function readFetchStatuses(heardFetches: ReadonlySet<string>): void {
+		engine.fetchStatuses().then(statuses => {
+			const fetches = { ...state.fetches };
+			for (const status of statuses) {
+				if (!heardFetches.has(status.repository)) fetches[status.repository] = status;
+			}
+			update({ fetches });
+		}, () => {
+			// Nothing is known until the next fetch reports itself.
+		});
+	}
+
+	/** The app's version and how it renders, and its update, unless one was heard meanwhile. */
+	function readAppVersion(): void {
+		engine.appInfo().then(info => update({ appVersion: info.version, rendering: info.rendering }), () => {
+			// About says the version is not known.
+		});
+		const heardBefore = appUpdateChanges;
+		engine.appUpdate().then(next => {
+			if (appUpdateChanges === heardBefore) update({ appUpdate: next });
+		}, () => {
+			// Settings, About can look again.
+		});
+	}
+
+	/** The sessions as first listed, with the changes heard meanwhile on top. */
+	function settleListed(listed: readonly TerminalSession[], changes: readonly TerminalChange[]): void {
+		let terminals = listed;
+		let stopped = false;
+		for (const change of changes) {
+			// The list may already hold the session as it ended, so any ending heard meanwhile counts.
+			const session = change.session ?? terminals.find(candidate => candidate.id === change.id);
+			stopped ||= session?.kind === "timber" && (change.session === null || change.session.state.kind !== "running");
+			terminals = withTerminal(terminals, change.id, change.session);
+		}
+		update({ terminals, unseenSessions: state.unseenSessions.filter(id => terminals.some(session => session.id === id)) });
+		// A Timber session that stopped before the sessions were listed may have changed things after the repositories were read.
+		if (stopped) void reloadAll("all");
+		terminalsListed = true;
+		restoreOnce();
+	}
+
+	function startBots(): BotRunner {
+		return startBotRunner({
+			schedule,
+			now: Date.now,
+			repositories: () => state.repositories.filter(repository => repository.available).map(repository => repository.path),
+			timberReady: () => timberReady(state),
+			readBots,
+			checkBot: (repository, name, skip) => engine.checkBot(repository, name, skip),
+			takeBot: (repository, name, key) => engine.takeBot(repository, name, key),
+			skip: (repository, bot) => [...(state.bots[repository]?.skip[bot] ?? [])],
+			running: botRunning,
+			log: noteBot,
+			items: addBotItems,
+			taken: botTaken,
+			failed(repository, bot, issue, take) {
+				changeBots(repository, view => withSkippedKey(view, bot, issue.key));
+				addBotItems(repository, [{ bot, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url }]);
+				// The engine kept the skip list, and the worktree a failed take left: read them again.
+				void readBotRecords(repository);
+			},
+			advance: (repository, bot) => botLifecycle.advance(repository, bot),
+		});
+	}
+
+	/** Start a new agent with a review of a worktree, given the notes it holds, and show it. Why it did not start, or null. */
+	async function openReviewAgent(listed: { repository: string; worktree: Worktree }, agent: string, given: { worktree: string; notes: readonly ReviewNote[] }, message: string, size: { cols: number; rows: number }): Promise<string | null> {
+		let result: OpenTerminalResult;
+		try {
+			result = await engine.openTerminal({ repository: listed.repository, worktree: listed.worktree.path, ...size, agent, review: message });
+		} catch (error) {
+			return notHeard("back about the new agent", error, ". It may have started: look at the worktree's sessions before you send the review again.");
+		}
+		if (result.outcome !== "opened") return result.message;
+		// A session closed meanwhile stays gone, and has nothing left to settle.
+		if (goneWhileStarting.has(result.session.id)) return null;
+		// A change heard meanwhile, such as the review being pasted, is newer than this answer.
+		const known = state.terminals.find(candidate => candidate.id === result.session.id);
+		reviewHeardEarly.delete(result.session.id);
+		update({
+			terminals: known ? state.terminals : withTerminal(state.terminals, result.session.id, result.session),
+			unseenSessions: state.unseenSessions.filter(id => id !== result.session.id),
+			...(state.dialog?.kind === "send-review" ? { dialog: null } : {}),
+		});
+		revealSession(result.session.id);
+		const session = known ?? result.session;
+		if (session.prompt?.state === "pending") {
+			reviewsGiven.set(session.id, given);
+			showToast(describeReviewAgentStarted(session.name));
+		} else {
+			reviewSettled(session, given);
+		}
+		return null;
+	}
+
+	/** The answer that started a review agent in a worktree came, or was lost. */
+	function reviewStartEnded(worktreeId: string, notes: readonly ReviewNote[]): void {
+		startingReview.delete(worktreeId);
+		if (startingReview.size === 0) goneWhileStarting.clear();
+		// The answer was lost, but the agent was heard: settle what it did with the notes it was given.
+		for (const [id, worktree] of reviewHeardEarly) {
+			if (worktree !== worktreeId) continue;
+			reviewHeardEarly.delete(id);
+			const session = state.terminals.find(candidate => candidate.id === id);
+			if (session) reviewSettled(session, { worktree: worktreeId, notes });
+		}
+	}
+
 	return {
 		getState: () => state,
 		subscribe(listener) {
@@ -4532,76 +4770,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onChopsChanged(repository => {
 					if (state.chops?.repository === repository) void readChops(repository);
 				}),
-				engine.onRepositoryChanged(path => {
-					// Only a repository on screen can be refreshed. Reload everything to pick up a new one.
-					if (state.repositories.some(repository => repository.path === path)) void reloadOne(path);
-					// What Git ignores may have changed with it, in folders the watch does not see.
-					if (watchedTree !== null && state.fileTree.trees[watchedTree]?.repository === path) readShownFolders(watchedTree);
-				}),
+				engine.onRepositoryChanged(repositoryChanged),
 				// A folder the file explorer shows changed: read it again, if it still shows.
-				engine.onWorktreeFolderChanged(change => {
-					const id = watchedTree;
-					const tree = id === null ? undefined : state.fileTree.trees[id];
-					if (id === null || tree?.worktree !== change.worktree) return;
-					if (shownFolders(tree).includes(change.folder)) void readFolder(id, change.folder);
-					// A file made, removed, or saved there may change its mark before the repository is read again.
-					readFileMarks(id);
-				}),
+				engine.onWorktreeFolderChanged(worktreeFolderChanged),
 				engine.onTerminalChanged(change => {
 					// Until the first list answers, changes wait, and are applied on top of it.
 					if (heard !== null) return void heard.push(change);
-					const stopped = timberSessionStopped(state.terminals, change);
-					const sessionBefore = state.terminals.find(session => session.id === change.id);
-					const promptBefore = sessionBefore?.prompt;
-					fetchIfTurnEnded(sessionBefore, change.session);
-					// A hook is checked again when a session of its agent starts, so Settings never shows an old answer.
-					const isNew = change.session !== null && !state.terminals.some(session => session.id === change.id);
-					if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
-					if (change.session) update({ terminals: withTerminal(state.terminals, change.id, change.session) });
-					else update(withoutSession(state, change.id));
-					botSessionChanged(change.session ?? sessionBefore);
-					// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
-					const prompt = change.session?.prompt;
-					if (change.session === null) {
-						reviewsGiven.delete(change.id);
-						reviewHeardEarly.delete(change.id);
-						if (startingReview.size > 0) goneWhileStarting.add(change.id);
-					}
-					if (prompt && promptBefore?.state === "pending" && prompt.state !== "pending") {
-						// A new agent's review: settled here, or, while the answer that started it is on its way, once it comes.
-						if (prompt.what === "review") {
-							const given = reviewsGiven.get(change.id) ?? null;
-							if (given !== null || !startingReview.has(change.session!.worktree)) reviewSettled(change.session!, given);
-							else reviewHeardEarly.set(change.id, change.session!.worktree);
-						} else if (prompt.state === "sent") showToast(describePromptSent(null, change.session!.name));
-						else showToast(`The prompt was not sent: ${prompt.message}`, true);
-					}
-					// What a Timber session such as setup changed shows in the repositories. Read them all again,
-					// since how it ended does not say which ones it touched.
-					if (stopped) void reloadAll("all");
+					terminalChanged(change);
 				}),
-				engine.onTerminalOutput(part => {
-					if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
-					// A chip marks a session that printed while it was not on screen.
-					if (part.data === "" || state.unseenSessions.includes(part.id) || sessionOnScreen(state)?.id === part.id) return;
-					// A session opened again after a restart prints as it starts, which is not news.
-					const quiet = quietUntil.get(part.id);
-					if (quiet !== undefined) {
-						if (quiet > Date.now()) return;
-						quietUntil.delete(part.id);
-					}
-					if (state.terminals.some(session => session.id === part.id)) update({ unseenSessions: [...state.unseenSessions, part.id] });
-				}),
+				engine.onTerminalOutput(terminalOutput),
 				engine.onQuitRequested(live => update({ quitRequest: live })),
 				engine.onShowSession(id => revealSession(id)),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),
-				engine.onAppUpdateChanged(next => {
-					appUpdateChanges += 1;
-					// Another version is on its way, so what Restart to update said about the last one is old.
-					update(next.kind === "downloading" ? { appUpdate: next, appUpdateStep: { kind: "offer" } } : { appUpdate: next });
-				}),
+				engine.onAppUpdateChanged(appUpdateChanged),
 				engine.onFetchChanged(status => {
 					heardFetches.add(status.repository);
 					showFetch(status);
@@ -4609,70 +4792,23 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			];
 			// What was heard while the first answer was on its way is newer than it.
 			const heardFetches = new Set<string>();
-			engine.fetchStatuses().then(statuses => {
-				const fetches = { ...state.fetches };
-				for (const status of statuses) {
-					if (!heardFetches.has(status.repository)) fetches[status.repository] = status;
-				}
-				update({ fetches });
-			}, () => {
-				// Nothing is known until the next fetch reports itself.
-			});
+			readFetchStatuses(heardFetches);
 			void loadLayout();
 			void loadPreferences();
 			void locateAgents();
 			void findTimber(() => engine.timberStatus());
-			engine.appInfo().then(info => update({ appVersion: info.version, rendering: info.rendering }), () => {
-				// About says the version is not known.
-			});
-			const heardBefore = appUpdateChanges;
-			engine.appUpdate().then(next => {
-				if (appUpdateChanges === heardBefore) update({ appUpdate: next });
-			}, () => {
-				// Settings, About can look again.
-			});
+			readAppVersion();
 			// Sessions outlive the window, for example when it reloads. Changes heard meanwhile are newer than this answer.
 			const settle = (listed: readonly TerminalSession[]) => {
-				let terminals = listed;
-				let stopped = false;
-				for (const change of heard ?? []) {
-					// The list may already hold the session as it ended, so any ending heard meanwhile counts.
-					const session = change.session ?? terminals.find(candidate => candidate.id === change.id);
-					stopped ||= session?.kind === "timber" && (change.session === null || change.session.state.kind !== "running");
-					terminals = withTerminal(terminals, change.id, change.session);
-				}
+				const changes = heard ?? [];
 				heard = null;
-				update({ terminals, unseenSessions: state.unseenSessions.filter(id => terminals.some(session => session.id === id)) });
-				// A Timber session that stopped before the sessions were listed may have changed things after the repositories were read.
-				if (stopped) void reloadAll("all");
-				terminalsListed = true;
-				restoreOnce();
+				settleListed(listed, changes);
 			};
 			engine.listTerminals().then(settle, () => settle(state.terminals));
 			attending = true;
 			attend();
 			// Bots run while the app is open, also hidden; each list read, by the runner or the Bots view, starts or stops them.
-			botRunner = startBotRunner({
-				schedule,
-				now: Date.now,
-				repositories: () => state.repositories.filter(repository => repository.available).map(repository => repository.path),
-				timberReady: () => timberReady(state),
-				readBots,
-				checkBot: (repository, name, skip) => engine.checkBot(repository, name, skip),
-				takeBot: (repository, name, key) => engine.takeBot(repository, name, key),
-				skip: (repository, bot) => [...(state.bots[repository]?.skip[bot] ?? [])],
-				running: botRunning,
-				log: noteBot,
-				items: addBotItems,
-				taken: botTaken,
-				failed(repository, bot, issue, take) {
-					changeBots(repository, view => withSkippedKey(view, bot, issue.key));
-					addBotItems(repository, [{ bot, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url }]);
-					// The engine kept the skip list, and the worktree a failed take left: read them again.
-					void readBotRecords(repository);
-				},
-				advance: (repository, bot) => botLifecycle.advance(repository, bot),
-			});
+			botRunner = startBots();
 			fetchTriggersOn = true;
 			return () => {
 				attending = false;
@@ -5055,47 +5191,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			startingReview.add(worktreeId);
 			try {
 				await track({ kind: "open-terminal", worktree: worktreeId, agent: agent.name }, async () => {
-					let result: OpenTerminalResult;
-					try {
-						result = await engine.openTerminal({ repository: listed.repository, worktree: listed.worktree.path, ...size, agent: agent.name, review: message });
-					} catch (error) {
-						problem = notHeard("back about the new agent", error, ". It may have started: look at the worktree's sessions before you send the review again.");
-						return;
-					}
-					if (result.outcome !== "opened") {
-						problem = result.message;
-						return;
-					}
-					// A session closed meanwhile stays gone, and has nothing left to settle.
-					if (goneWhileStarting.has(result.session.id)) return;
-					// A change heard meanwhile, such as the review being pasted, is newer than this answer.
-					const known = state.terminals.find(candidate => candidate.id === result.session.id);
-					reviewHeardEarly.delete(result.session.id);
-					update({
-						terminals: known ? state.terminals : withTerminal(state.terminals, result.session.id, result.session),
-						unseenSessions: state.unseenSessions.filter(id => id !== result.session.id),
-						...(state.dialog?.kind === "send-review" ? { dialog: null } : {}),
-					});
-					revealSession(result.session.id);
-					const session = known ?? result.session;
-					const given = { worktree: worktreeId, notes };
-					if (session.prompt?.state === "pending") {
-						reviewsGiven.set(session.id, given);
-						showToast(describeReviewAgentStarted(session.name));
-					} else {
-						reviewSettled(session, given);
-					}
+					problem = await openReviewAgent(listed, agent.name, { worktree: worktreeId, notes }, message, size);
 				});
 			} finally {
-				startingReview.delete(worktreeId);
-				if (startingReview.size === 0) goneWhileStarting.clear();
-				// The answer was lost, but the agent was heard: settle what it did with the notes it was given.
-				for (const [id, worktree] of reviewHeardEarly) {
-					if (worktree !== worktreeId) continue;
-					reviewHeardEarly.delete(id);
-					const session = state.terminals.find(candidate => candidate.id === id);
-					if (session) reviewSettled(session, { worktree: worktreeId, notes });
-				}
+				reviewStartEnded(worktreeId, notes);
 			}
 			return problem;
 		},

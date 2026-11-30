@@ -29,39 +29,70 @@ export type DiffColors = CodeSpan[][][][];
 export function colorHunk(language: Language, lines: readonly DiffLine[]): CodeSpan[][] {
 	const spans: CodeSpan[][] = lines.map(() => []);
 	for (const side of ["removed", "added"] as const) {
-		const members = lines.flatMap((line, index) => line.kind === side || line.kind === "context" ? [index] : []);
-		if (!members.some(index => lines[index]!.kind === side) && side === "removed") continue;
-		// Context lines are parsed with both sides, and take their colors from the new one.
-		const keeps = (index: number) => lines[index]!.kind === side || side === "added";
-		const starts: number[] = [];
-		let length = 0;
-		for (const index of members) {
-			starts.push(length);
-			length += lines[index]!.text.length + 1;
-		}
+		const members = sideMembers(lines, side);
+		if (members === null) continue;
+		const starts = lineStarts(lines, members);
 		const text = members.map(index => lines[index]!.text).join("\n");
-		const hooks = languageHooks(language);
-		const reader = hooks?.hunkCode?.isCode(text) ? hooks.hunkCode.language(language) : language;
-		const tree = reader.parser.parse(text);
-		const tokens: CodeSpan[] = [];
-		highlightTree(tree, codeHighlightStyle, (from, to, className) => tokens.push({ from, to, className }));
-		const extra = (hooks?.tokenTags?.(tree, (from, to) => text.slice(from, to), 0, text.length) ?? []).flatMap(token => {
-			const className = tokenClass(token.tag);
-			return className === null ? [] : [{ from: token.from, to: token.to, className }];
-		});
-		let at = 0;
-		for (const { from, to, className } of overlay(tokens, extra)) {
-			while (at + 1 < starts.length && starts[at + 1]! <= from) at++;
-			// A token can run over several lines: it is cut at each line's end.
-			for (let line = at; line < starts.length && starts[line]! < to; line++) {
-				const start = starts[line]!;
-				const end = start + lines[members[line]!]!.text.length;
-				const piece = { from: Math.max(from, start) - start, to: Math.min(to, end) - start, className };
-				if (piece.to > piece.from && keeps(members[line]!)) spans[members[line]!]!.push(piece);
-			}
-		}
+		placeTokens(codeTokens(language, text), { lines, members, starts, side }, spans);
 	}
 	return spans;
+}
+
+/** The lines of a hunk that one side holds, by index: its own and the context. Null for an old side with no removed line. */
+export function sideMembers(lines: readonly DiffLine[], side: "removed" | "added"): number[] | null {
+	const members = lines.flatMap((line, index) => line.kind === side || line.kind === "context" ? [index] : []);
+	if (!members.some(index => lines[index]!.kind === side) && side === "removed") return null;
+	return members;
+}
+
+/** Where each of the `members` lines starts in their text joined with newlines. */
+function lineStarts(lines: readonly DiffLine[], members: readonly number[]): number[] {
+	const starts: number[] = [];
+	let length = 0;
+	for (const index of members) {
+		starts.push(length);
+		length += lines[index]!.text.length + 1;
+	}
+	return starts;
+}
+
+/** The colored tokens of a piece of code, with the language's own extra tokens laid over the parser's. */
+function codeTokens(language: Language, text: string): CodeSpan[] {
+	const hooks = languageHooks(language);
+	const reader = hooks?.hunkCode?.isCode(text) ? hooks.hunkCode.language(language) : language;
+	const tree = reader.parser.parse(text);
+	const tokens: CodeSpan[] = [];
+	highlightTree(tree, codeHighlightStyle, (from, to, className) => tokens.push({ from, to, className }));
+	const extra = (hooks?.tokenTags?.(tree, (from, to) => text.slice(from, to), 0, text.length) ?? []).flatMap(token => {
+		const className = tokenClass(token.tag);
+		return className === null ? [] : [{ from: token.from, to: token.to, className }];
+	});
+	return overlay(tokens, extra);
+}
+
+/** One side of a hunk as parsed: its lines, which of them it holds, and where each starts in its text. */
+export interface HunkSide {
+	lines: readonly DiffLine[];
+	members: readonly number[];
+	starts: readonly number[];
+	side: "removed" | "added";
+}
+
+/** Each token of a side's text cut into the lines it covers, onto `spans`, for the lines that take their colors from this side. */
+export function placeTokens(tokens: readonly CodeSpan[], { lines, members, starts, side }: HunkSide, spans: CodeSpan[][]): void {
+	// Context lines are parsed with both sides, and take their colors from the new one.
+	const keeps = (index: number) => lines[index]!.kind === side || side === "added";
+	let at = 0;
+	for (const { from, to, className } of tokens) {
+		while (at + 1 < starts.length && starts[at + 1]! <= from) at++;
+		// A token can run over several lines: it is cut at each line's end.
+		for (let line = at; line < starts.length && starts[line]! < to; line++) {
+			const start = starts[line]!;
+			const end = start + lines[members[line]!]!.text.length;
+			const piece = { from: Math.max(from, start) - start, to: Math.min(to, end) - start, className };
+			if (piece.to > piece.from && keeps(members[line]!)) spans[members[line]!]!.push(piece);
+		}
+	}
 }
 
 /** Spans in order with `top` laid over `base`: where they meet, `top`'s class wins. */
