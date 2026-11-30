@@ -1,6 +1,7 @@
 import { describeCommandLine, splitCommandLine } from "./command-line";
 import { filePathIn, relativePathProblem } from "./file-changes";
-import { cleanSessionName } from "./terminal";
+import type { OpenInEditorResult } from "./model";
+import { type OpenTerminalResult, cleanSessionName } from "./terminal";
 
 /**
  * The editor that "Open in editor" starts, and how its command is built. Pure:
@@ -148,4 +149,15 @@ export function writeEditorSetting(setting: EditorSetting | null): { command: st
 export function sameEditorSetting(one: EditorSetting | null, other: EditorSetting | null): boolean {
 	if (one === null || other === null) return one === other;
 	return one.command === other.command && one.terminal === other.terminal;
+}
+
+/** "Open in editor" answered from the session a terminal editor was started in. `command` is the editor's, for when the session gives none. */
+export function editorStartedResult(started: OpenTerminalResult, command: string): OpenInEditorResult {
+	switch (started.outcome) {
+		case "opened": return { outcome: "opened", command: started.session.command, session: started.session };
+		case "not-listed": return { outcome: "not-listed", message: started.message };
+		case "not-found": return { outcome: "not-found", command: started.command, executable: started.executable, message: started.message };
+		case "failed": return { outcome: "failed", command: started.command ?? command, message: started.message };
+		default: return { outcome: "failed", command, message: started.message };
+	}
 }

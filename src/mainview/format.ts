@@ -294,48 +294,78 @@ function syncMarkers(worktree: Worktree): RowMarker[] {
  * `pullRequestHost` is where the pull requests were read from.
  */
 export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestEntry | null = null, removal: RemovalStatus | null = null, pullRequestHost?: PullRequestHost): RowMarker[] {
-	const { changes } = worktree;
 	const markers = syncMarkers(worktree);
-	const state = (kind: RowMarkerKind, text: string, tooltip: string) => void markers.push({ kind, place: "state", text, tooltip });
-
-	if (removal?.kind === "running") state("removing", "removing", "Timber is removing this worktree. Its actions are off until Timber finishes.");
-	if (removal?.kind === "waiting") state("removal-waiting", "waiting to be removed", "Clean up merged removes this worktree once the ones before it are done. Its actions are off until then.");
-	if (removal?.kind === "failed") state("removal-failed", "removal failed", "Timber did not finish removing this worktree. Details shows what it said.");
-
+	markers.push(...removalMarkers(removal));
 	// How far the worktree is from its saved base, in words, after anything about its removal.
 	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts);
-	if (fromBase !== null) state("base-counts", fromBase.flag, fromBase.sentence);
+	if (fromBase !== null) markers.push(stateMarker("base-counts", fromBase.flag, fromBase.sentence));
+	markers.push(...worktreeStateMarkers(worktree));
+	markers.push(...describePullRequestMarkers(pullRequest, pullRequestHost));
+	markers.push(...changeMarkers(worktree.changes));
+	return markers;
+}
 
+const stateMarker = (kind: RowMarkerKind, text: string, tooltip: string): RowMarker => ({ kind, place: "state", text, tooltip });
+
+/** Where a removal of the worktree that Done started stands, or nothing while none is under way. */
+export function removalMarkers(removal: RemovalStatus | null): RowMarker[] {
+	switch (removal?.kind) {
+		case "running":
+			return [stateMarker("removing", "removing", "Timber is removing this worktree. Its actions are off until Timber finishes.")];
+		case "waiting":
+			return [stateMarker("removal-waiting", "waiting to be removed", "Clean up merged removes this worktree once the ones before it are done. Its actions are off until then.")];
+		case "failed":
+			return [stateMarker("removal-failed", "removal failed", "Timber did not finish removing this worktree. Details shows what it said.")];
+		default:
+			return [];
+	}
+}
+
+/** The markers for the worktree's own state: a detached HEAD, its folder, a lock, a stale record, and a saved base it cannot use. */
+export function worktreeStateMarkers(worktree: Worktree): RowMarker[] {
+	const { changes } = worktree;
+	const markers: RowMarker[] = [];
 	if (worktree.branch === null) {
 		const where = worktree.head ? ` The folder is at commit ${worktree.head.slice(0, 7)}.` : "";
-		state("detached", "detached HEAD", `No branch is checked out here.${where}`);
+		markers.push(stateMarker("detached", "detached HEAD", `No branch is checked out here.${where}`));
 	}
-	if (!worktree.pathExists) {
-		const unknown = changes.kind === "unknown" ? " Its status is unknown." : "";
-		state("folder-missing", "folder missing", `The folder is missing: ${worktree.path}.${unknown}`);
-	} else if (changes.kind === "unknown") {
-		state("status-unknown", "status unknown", `Timber could not read this worktree, so it may hold changes. Timber says: ${asSentence(changes.reason)}`);
-	}
-	if (worktree.locked) state("locked", "locked", "Locked: Git will not prune, move, or remove this worktree until it is unlocked.");
+	markers.push(...folderMarkers(worktree));
+	if (worktree.locked) markers.push(stateMarker("locked", "locked", "Locked: Git will not prune, move, or remove this worktree until it is unlocked."));
 	// A missing folder is why Git calls a worktree prunable, so that marker alone says it.
 	if (worktree.prunable && worktree.pathExists) {
-		state("prunable", "prunable", "Prunable: Git considers the record of this worktree stale, and git worktree prune would remove the record.");
+		markers.push(stateMarker("prunable", "prunable", "Prunable: Git considers the record of this worktree stale, and git worktree prune would remove the record."));
 	}
 	// Unusable metadata is marked: it is a warning. A saved base, or none, is in the row's tooltip, and how far the worktree is from it is the flag above.
 	// Timber calls the base stale whenever it could not verify the worktree, and the marker for that already says so.
 	const { base } = worktree;
-	if (base?.kind === "invalid" && !(base.reason === "stale" && changes.kind === "unknown")) state("base-unknown", SAVED_BASE_UNKNOWN, describeInvalidBase(base.reason));
-	markers.push(...describePullRequestMarkers(pullRequest, pullRequestHost));
+	if (base?.kind === "invalid" && !(base.reason === "stale" && changes.kind === "unknown")) markers.push(stateMarker("base-unknown", SAVED_BASE_UNKNOWN, describeInvalidBase(base.reason)));
+	return markers;
+}
 
-	if (changes.kind === "known") {
-		const modified = changes.modified.length;
-		const untracked = changes.untracked.length;
-		if (modified > 0) {
-			markers.push({ kind: "modified", place: "changes", text: `${modified}M`, tooltip: `${counted(modified, "file")} with uncommitted changes: modified, added, deleted, or renamed.` });
-		}
-		if (untracked > 0) {
-			markers.push({ kind: "untracked", place: "changes", text: `${untracked}U`, tooltip: `${counted(untracked, "untracked file")}: new, and not added to Git.` });
-		}
+/** A missing folder, or a status Timber could not read. */
+function folderMarkers(worktree: Pick<Worktree, "pathExists" | "path" | "changes">): RowMarker[] {
+	const { changes } = worktree;
+	if (!worktree.pathExists) {
+		const unknown = changes.kind === "unknown" ? " Its status is unknown." : "";
+		return [stateMarker("folder-missing", "folder missing", `The folder is missing: ${worktree.path}.${unknown}`)];
+	}
+	if (changes.kind === "unknown") {
+		return [stateMarker("status-unknown", "status unknown", `Timber could not read this worktree, so it may hold changes. Timber says: ${asSentence(changes.reason)}`)];
+	}
+	return [];
+}
+
+/** How many files are modified and untracked, when the status was read. */
+export function changeMarkers(changes: Worktree["changes"]): RowMarker[] {
+	if (changes.kind !== "known") return [];
+	const markers: RowMarker[] = [];
+	const modified = changes.modified.length;
+	const untracked = changes.untracked.length;
+	if (modified > 0) {
+		markers.push({ kind: "modified", place: "changes", text: `${modified}M`, tooltip: `${counted(modified, "file")} with uncommitted changes: modified, added, deleted, or renamed.` });
+	}
+	if (untracked > 0) {
+		markers.push({ kind: "untracked", place: "changes", text: `${untracked}U`, tooltip: `${counted(untracked, "untracked file")}: new, and not added to Git.` });
 	}
 	return markers;
 }

@@ -27,14 +27,7 @@ const indent = (text: string) => text.length - text.trimStart().length;
  * both when the lines are the same or almost entirely different.
  */
 export function wordRanges(removed: string, added: string): [WordRange | null, WordRange | null] {
-	const shortest = Math.min(removed.length, added.length);
-	let start = 0;
-	while (start < shortest && removed[start] === added[start]) start++;
-	let end = 0;
-	while (end < shortest - start && removed[removed.length - 1 - end] === added[added.length - 1 - end]) end++;
-	// A word changed in its middle is marked whole.
-	while (start > 0 && isWord(removed[start - 1]) && (isWord(removed[start]) || isWord(added[start]))) start--;
-	while (end > 0 && isWord(removed[removed.length - end]) && (isWord(removed[removed.length - end - 1]) || isWord(added[added.length - end - 1]))) end--;
+	const [start, end] = wholeWords(removed, added, ...sharedEnds(removed, added));
 
 	const removedRange = removed.length - end > start ? { from: start, to: removed.length - end } : null;
 	const addedRange = added.length - end > start ? { from: start, to: added.length - end } : null;
@@ -44,6 +37,24 @@ export function wordRanges(removed: string, added: string): [WordRange | null, W
 	const shorter = Math.min(removed.trim().length, added.trim().length);
 	if (shared < MIN_SHARED_CHARACTERS || shared < shorter * MIN_SHARED_SHARE) return [null, null];
 	return [removedRange, addedRange];
+}
+
+/** How many characters two lines share at their start, and then at their end, without overlapping. */
+export function sharedEnds(removed: string, added: string): [number, number] {
+	const shortest = Math.min(removed.length, added.length);
+	let start = 0;
+	while (start < shortest && removed[start] === added[start]) start++;
+	let end = 0;
+	while (end < shortest - start && removed[removed.length - 1 - end] === added[added.length - 1 - end]) end++;
+	return [start, end];
+}
+
+/** The shared `start` and `end` shortened so a word changed in its middle is marked whole. */
+export function wholeWords(removed: string, added: string, start: number, end: number): [number, number] {
+	// A word changed in its middle is marked whole.
+	while (start > 0 && isWord(removed[start - 1]) && (isWord(removed[start]) || isWord(added[start]))) start--;
+	while (end > 0 && isWord(removed[removed.length - end]) && (isWord(removed[removed.length - end - 1]) || isWord(added[added.length - end - 1]))) end--;
+	return [start, end];
 }
 
 /** For each line of a hunk, the stretch of it that changed, or null. Lines pair as the Split layout shows them (`hunkParts`), Git's notes skipped. */

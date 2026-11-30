@@ -1,5 +1,6 @@
-import { type Assignment, type BranchSuggestion, type NewWorktreeRequest, type OpenWorktreeRequest, type Repository, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
+import { type Assignment, type BranchSuggestion, type IssueLink, type NewWorktreeRequest, type OpenWorktreeRequest, type Repository, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
 import { isCommitHash } from "../../shared/file-changes";
+import type { Issue } from "../../shared/issues";
 import { RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 import { newWorktreeArguments, openWorktreeArguments, worktreeCommandResult } from "../../shared/worktree-commands";
 import { TRACKER_NAMES } from "../issue-format";
@@ -56,6 +57,8 @@ function stage(command: ResultCommand, repository: Repository, shown: string) {
 		noResult: (printed: string) => read(null, 0, printed),
 	};
 }
+
+type Staged = ReturnType<typeof stage>;
 
 const stoppedDiagnostic = (path: string) =>
 	`Could not save the base association; created worktree retained at ${path}. Setup and launch have not run. Inspect its private Git metadata and permissions, then retry with:\ntimber rebase --base refs/remotes/origin/main -- '${path}'`;
@@ -115,46 +118,37 @@ function newWorktreeIn(repository: Repository, branch: string, base: Worktree["b
 }
 
 /**
- * Act out `timber new`. `created` is the worktree to add to the pretend
- * disk, or null when the command made none. A branch that is checked out
- * already is refused whatever the ending, as Timber does, and so is a
- * workflow that is not in `workflows`, the names the repository has.
+ * What Timber does with the issue `timber new` looked up, before anything is
+ * created: refuse, in its own words and with the record's fields, or go on
+ * with the assignment to write, if one was asked for.
  */
-export function actOutNew(
-	repository: Repository,
-	request: NewWorktreeRequest,
-	ending: CommandEnding,
-	workflows: readonly string[] = [],
-): { result: WorktreeCommandResult; created: Worktree | null } {
-	const acted = stage("new", repository, describeTimberCommand(newWorktreeArguments(request, RESULT_FILE_PLACEHOLDER)));
-	const refused = (diagnostic: string) => ({ result: acted.failed(diagnostic), created: null });
-	if (request.workflow !== undefined && !workflows.includes(request.workflow)) return refused(UNKNOWN_WORKFLOW_DIAGNOSTIC);
-	// An issue the samples know is looked up once, before anything is created, as Timber does, and the new worktree is linked to it.
-	const issue = /^(github|jira|linear):/.test(request.name.trim()) ? sampleIssue(request.name.trim()) : null;
-	const forIssue = request.branch !== undefined || request.assign !== undefined || request.allowClosed === true;
-	if (forIssue && issue === null) return refused(`Could not find ${request.name}. Nothing was created.`);
-	let assignment: Assignment | undefined;
-	if (issue !== null) {
-		const id = issue.tracker === "github" ? `GH-${issue.key}` : issue.key;
-		if (issue.status.category === "closed" && request.allowClosed !== true) return refused(`${TRACKER_NAMES[issue.tracker]} issue ${id} is ${issue.status.name.toLowerCase()}. Rerun with -c to start work on it anyway. Nothing was created.`);
-		if (request.branch !== undefined && !request.branch.startsWith(`${id}-`)) return refused(`Branch name ${request.branch} must start with ${id}-. No worktree was created.`);
-		if (request.assign !== undefined) {
-			const me = sampleLogin[issue.tracker];
-			const previous = issue.assignee === null ? [] : [issue.assignee];
-			if (issue.assignee !== null && issue.assignee !== me && request.assign === "assign") {
-				const notAttempted = { tracker: issue.tracker, key: issue.key, result: "not-attempted", me, previous, diagnostic: null };
-				return { result: acted.failed(`${TRACKER_NAMES[issue.tracker]} issue ${id} is assigned to ${issue.assignee}. Nothing was created.`, { assignment: notAttempted }), created: null };
-			}
-			assignment = { result: issue.assignee === me ? "already-mine" : issue.assignee === null ? "assigned" : "reassigned", me, previous, diagnostic: null };
-		}
+export function issueAssignmentFor(issue: Issue, request: NewWorktreeRequest): { refused: string; fields?: object } | { assignment: Assignment | undefined } {
+	const id = issue.tracker === "github" ? `GH-${issue.key}` : issue.key;
+	if (issue.status.category === "closed" && request.allowClosed !== true) return { refused: `${TRACKER_NAMES[issue.tracker]} issue ${id} is ${issue.status.name.toLowerCase()}. Rerun with -c to start work on it anyway. Nothing was created.` };
+	if (request.branch !== undefined && !request.branch.startsWith(`${id}-`)) return { refused: `Branch name ${request.branch} must start with ${id}-. No worktree was created.` };
+	if (request.assign === undefined) return { assignment: undefined };
+	const me = sampleLogin[issue.tracker];
+	const previous = issue.assignee === null ? [] : [issue.assignee];
+	if (issue.assignee !== null && issue.assignee !== me && request.assign === "assign") {
+		const notAttempted = { tracker: issue.tracker, key: issue.key, result: "not-attempted", me, previous, diagnostic: null };
+		return { refused: `${TRACKER_NAMES[issue.tracker]} issue ${id} is assigned to ${issue.assignee}. Nothing was created.`, fields: { assignment: notAttempted } };
 	}
-	const branch = request.branch ?? branchFor(request.name);
-	if (branch === "") return refused("Invalid branch name: branch name must not be blank.");
-	const existing = repository.worktrees.find(worktree => worktree.branch === branch);
-	if (existing) return refused(`Branch ${branch} is already checked out at ${existing.path}. Use timber open instead.`);
-	if (ending === "refused") return refused(`Base branch ${request.base ?? "main"} is missing or ambiguous. Select an exact branch.`);
-	if (ending === "ambiguous") return refused(ambiguousDiagnostic(request.name));
+	return { assignment: { result: issue.assignee === me ? "already-mine" : issue.assignee === null ? "assigned" : "reassigned", me, previous, diagnostic: null } };
+}
 
+/** Why Timber refuses to create a worktree for `branch`, or null when it goes on. */
+export function newBranchProblem(repository: Repository, branch: string): string | null {
+	if (branch === "") return "Invalid branch name: branch name must not be blank.";
+	const existing = repository.worktrees.find(worktree => worktree.branch === branch);
+	if (existing) return `Branch ${branch} is already checked out at ${existing.path}. Use timber open instead.`;
+	return null;
+}
+
+/** How `timber new` ends once it creates the worktree for `branch`. */
+function createdByNew(
+	acted: Staged, repository: Repository, request: NewWorktreeRequest, ending: Exclude<CommandEnding, "refused" | "ambiguous">,
+	branch: string, issue: Issue | null, assignment: Assignment | undefined,
+): { result: WorktreeCommandResult; created: Worktree | null } {
 	const link = issue === null ? null : sampleIssueLink(request.name.trim());
 	const created = { ...newWorktreeIn(repository, branch, savedBaseFor(request.base)), issue: link };
 	const fields = { materialized: true, worktree: worktreeRecord(created) };
@@ -174,60 +168,87 @@ export function actOutNew(
 }
 
 /**
- * Act out `timber open`. The pretend Timber knows a worktree by its branch or
- * its path, and a branch without a worktree by the name `branches` lists it
- * under. `created` is the worktree to add to the pretend disk, or null when
- * the command made none. A workflow that is not in `workflows` is refused.
+ * Act out `timber new`. `created` is the worktree to add to the pretend
+ * disk, or null when the command made none. A branch that is checked out
+ * already is refused whatever the ending, as Timber does, and so is a
+ * workflow that is not in `workflows`, the names the repository has.
  */
-export function actOutOpen(
+export function actOutNew(
 	repository: Repository,
-	request: OpenWorktreeRequest,
+	request: NewWorktreeRequest,
 	ending: CommandEnding,
-	branches: readonly BranchSuggestion[] = [],
 	workflows: readonly string[] = [],
-): { result: WorktreeCommandResult; created: Worktree | null; replaced?: Worktree } {
-	const acted = stage("open", repository, describeTimberCommand(openWorktreeArguments(request, RESULT_FILE_PLACEHOLDER)));
-	const { selector } = request;
-	const refused = (diagnostic: string) => ({ result: acted.failed(diagnostic), created: null });
+): { result: WorktreeCommandResult; created: Worktree | null } {
+	const acted = stage("new", repository, describeTimberCommand(newWorktreeArguments(request, RESULT_FILE_PLACEHOLDER)));
+	const refused = (diagnostic: string, fields?: object) => ({ result: acted.failed(diagnostic, fields), created: null });
 	if (request.workflow !== undefined && !workflows.includes(request.workflow)) return refused(UNKNOWN_WORKFLOW_DIAGNOSTIC);
-	if (ending === "ambiguous") return refused(ambiguousDiagnostic(selector));
-	// As Timber does with --issue: the issue is looked up once, before anything is created.
-	const link = request.issue === undefined ? null : sampleIssueLink(request.issue);
-	if (request.issue !== undefined && link === null) return refused(`Could not find ${request.issue}. Nothing was changed.`);
-
-	let found = repository.worktrees.find(worktree => worktree.path === selector || worktree.branch === selector);
-	let replaced: Worktree | undefined;
-	if (found && link !== null) {
-		if (found.primary) return refused("The primary worktree cannot be linked to an issue.");
-		const before = found.issue;
-		if (before?.kind === "linked" && (before.tracker !== link.tracker || before.key !== link.key)) {
-			return refused(`This worktree is already linked to ${before.tracker}:${before.key}; nothing was changed. Rerun with --replace-issue to replace the link.`);
-		}
-		found = { ...found, issue: link };
-		replaced = found;
+	// An issue the samples know is looked up once, before anything is created, as Timber does, and the new worktree is linked to it.
+	const issue = /^(github|jira|linear):/.test(request.name.trim()) ? sampleIssue(request.name.trim()) : null;
+	const forIssue = request.branch !== undefined || request.assign !== undefined || request.allowClosed === true;
+	if (forIssue && issue === null) return refused(`Could not find ${request.name}. Nothing was created.`);
+	let assignment: Assignment | undefined;
+	if (issue !== null) {
+		const checked = issueAssignmentFor(issue, request);
+		if ("refused" in checked) return refused(checked.refused, checked.fields);
+		assignment = checked.assignment;
 	}
-	if (found) {
-		const fields = { worktree: worktreeRecord(found) };
-		const printed = `Opened existing worktree at ${found.path}\n`;
-		const linked = replaced === undefined ? {} : { replaced };
-		switch (ending) {
-			case "succeeds":
-				return { result: acted.succeeded(fields, printed), created: null, ...linked };
-			case "refused":
-				return refused(`Worktree ${found.path} is missing or unverifiable. Check it before opening it again.`);
-			case "setup-fails":
-			case "stops-after-create":
-				// An existing worktree runs no setup and creates nothing, so there is nothing to fail.
-				return { result: acted.succeeded(fields, printed), created: null, ...linked };
-			case "no-result":
-				return { result: acted.noResult(printed), created: null };
-		}
-	}
+	const branch = request.branch ?? branchFor(request.name);
+	const problem = newBranchProblem(repository, branch);
+	if (problem !== null) return refused(problem);
+	if (ending === "refused") return refused(`Base branch ${request.base ?? "main"} is missing or ambiguous. Select an exact branch.`);
+	if (ending === "ambiguous") return refused(ambiguousDiagnostic(request.name));
+	return createdByNew(acted, repository, request, ending, branch, issue, assignment);
+}
 
+type LinkedIssue = Extract<IssueLink, { kind: "linked" }>;
+
+type OpenActed = { result: WorktreeCommandResult; created: Worktree | null; replaced?: Worktree };
+
+/**
+ * The worktree `timber open` found, with the issue it was asked to link, as
+ * Timber links it: refused for the primary worktree or one linked to another
+ * issue. `replaced` is the worktree with its new link, when there is one.
+ */
+export function linkFound(found: Worktree | undefined, link: LinkedIssue | null): { refused: string } | { found: Worktree | undefined; replaced: Worktree | undefined } {
+	if (!found || link === null) return { found, replaced: undefined };
+	if (found.primary) return { refused: "The primary worktree cannot be linked to an issue." };
+	const before = found.issue;
+	if (before?.kind === "linked" && (before.tracker !== link.tracker || before.key !== link.key)) {
+		return { refused: `This worktree is already linked to ${before.tracker}:${before.key}; nothing was changed. Rerun with --replace-issue to replace the link.` };
+	}
+	const replaced = { ...found, issue: link };
+	return { found: replaced, replaced };
+}
+
+/** How `timber open` ends for a worktree that is there already. */
+function openedExisting(acted: Staged, found: Worktree, replaced: Worktree | undefined, ending: Exclude<CommandEnding, "ambiguous">): OpenActed {
+	const fields = { worktree: worktreeRecord(found) };
+	const printed = `Opened existing worktree at ${found.path}\n`;
+	const linked = replaced === undefined ? {} : { replaced };
+	switch (ending) {
+		case "succeeds":
+			return { result: acted.succeeded(fields, printed), created: null, ...linked };
+		case "refused":
+			return { result: acted.failed(`Worktree ${found.path} is missing or unverifiable. Check it before opening it again.`), created: null };
+		case "setup-fails":
+		case "stops-after-create":
+			// An existing worktree runs no setup and creates nothing, so there is nothing to fail.
+			return { result: acted.succeeded(fields, printed), created: null, ...linked };
+		case "no-result":
+			return { result: acted.noResult(printed), created: null };
+	}
+}
+
+/** How `timber open` ends for a branch with no worktree, which it then creates, linked to `link`. */
+function openedBranch(
+	acted: Staged, repository: Repository, request: OpenWorktreeRequest, ending: Exclude<CommandEnding, "ambiguous">,
+	branches: readonly BranchSuggestion[], link: LinkedIssue | null,
+): OpenActed {
+	const { selector } = request;
 	// As Timber does: an exact local branch, then an exact remote branch, also when named without its remote.
 	const branch = branches.find(candidate => candidate.selector === selector)
 		?? branches.find(candidate => candidate.kind === "remote" && candidate.selector === `origin/${selector}`);
-	if (!branch || ending === "refused") return refused(`No existing branch or worktree matches "${selector}". Check the exact branch or absolute worktree path.`);
+	if (!branch || ending === "refused") return { result: acted.failed(`No existing branch or worktree matches "${selector}". Check the exact branch or absolute worktree path.`), created: null };
 	// A remote-tracking branch becomes a local branch that follows it. A new worktree always leaves its setup to the app.
 	const name = branch.kind === "remote" ? branch.selector.slice(branch.selector.indexOf("/") + 1) : branch.selector;
 	// As Timber does: opening a branch saves no base. With --issue, it saves the link.
@@ -243,4 +264,32 @@ export function actOutOpen(
 		case "no-result":
 			return { result: acted.noResult(printed), created };
 	}
+}
+
+/**
+ * Act out `timber open`. The pretend Timber knows a worktree by its branch or
+ * its path, and a branch without a worktree by the name `branches` lists it
+ * under. `created` is the worktree to add to the pretend disk, or null when
+ * the command made none. A workflow that is not in `workflows` is refused.
+ */
+export function actOutOpen(
+	repository: Repository,
+	request: OpenWorktreeRequest,
+	ending: CommandEnding,
+	branches: readonly BranchSuggestion[] = [],
+	workflows: readonly string[] = [],
+): OpenActed {
+	const acted = stage("open", repository, describeTimberCommand(openWorktreeArguments(request, RESULT_FILE_PLACEHOLDER)));
+	const { selector } = request;
+	const refused = (diagnostic: string) => ({ result: acted.failed(diagnostic), created: null });
+	if (request.workflow !== undefined && !workflows.includes(request.workflow)) return refused(UNKNOWN_WORKFLOW_DIAGNOSTIC);
+	if (ending === "ambiguous") return refused(ambiguousDiagnostic(selector));
+	// As Timber does with --issue: the issue is looked up once, before anything is created.
+	const link = request.issue === undefined ? null : sampleIssueLink(request.issue);
+	if (request.issue !== undefined && link === null) return refused(`Could not find ${request.issue}. Nothing was changed.`);
+
+	const linked = linkFound(repository.worktrees.find(worktree => worktree.path === selector || worktree.branch === selector), link);
+	if ("refused" in linked) return refused(linked.refused);
+	if (linked.found) return openedExisting(acted, linked.found, linked.replaced, ending);
+	return openedBranch(acted, repository, request, ending, branches, link);
 }

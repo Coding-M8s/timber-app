@@ -1,5 +1,5 @@
 import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
-import { type ChopAction, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
+import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
@@ -14,7 +14,7 @@ import { type AppState, type DialogRequest, botsPanelShown, changesPanelShown, c
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
-import { PULLING_REASON, SYNC_ACTION_WORDS, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
+import { PULLING_REASON, SYNC_ACTION_WORDS, type SyncMenuEntry, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
 
 /** The palette's entry for choosing the selected worktree's tag (issue 409), and the other words that find it. */
 export const SET_TAG_LABEL = "Set tag...";
@@ -196,145 +196,256 @@ interface Owner {
 	repository: Repository | null;
 }
 
+/** The selected worktree and its repository, as the actions for it see them. */
+type Selection = NonNullable<ReturnType<typeof selectedWorktree>>;
+
+const inWorktree = (icon: PaletteIcon, repository: Repository | null): Owner => ({ section: "worktree", icon, repository });
+const inRepository = (icon: PaletteIcon, repository: Repository | null): Owner => ({ section: "repository", icon, repository });
+const inApp = (icon: PaletteIcon): Owner => ({ section: "app", icon, repository: null });
+
+/** One action entry, listed where its owner says. Its label is always one of the words that find it. */
+export function actionEntry(owner: Owner, id: string, label: string, hint: string, disabledReason: string | null, action: PaletteAction, keywords: readonly string[] = [], detail = "", shortcut?: string): PaletteEntry {
+	return {
+		id: `action:${id}`,
+		kind: "action",
+		section: owner.section,
+		icon: owner.icon,
+		label,
+		detail,
+		...(shortcut === undefined ? {} : { shortcut }),
+		repository: owner.repository?.path ?? null,
+		repositoryName: owner.repository?.name ?? "",
+		hint,
+		keywords: [label, ...keywords],
+		disabledReason,
+		action,
+	};
+}
+
 function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const selection = selectedWorktree(state);
-	const entries: PaletteEntry[] = [];
-	const add = (owner: Owner, id: string, label: string, hint: string, disabledReason: string | null, action: PaletteAction, keywords: readonly string[] = [], detail = "", shortcut?: string) =>
-		entries.push({
-			id: `action:${id}`,
-			kind: "action",
-			section: owner.section,
-			icon: owner.icon,
-			label,
-			detail,
-			...(shortcut === undefined ? {} : { shortcut }),
-			repository: owner.repository?.path ?? null,
-			repositoryName: owner.repository?.name ?? "",
-			hint,
-			keywords: [label, ...keywords],
-			disabledReason,
-			action,
-		});
-	const inWorktree = (icon: PaletteIcon): Owner => ({ section: "worktree", icon, repository: selection?.repository ?? null });
-	const inRepository = (icon: PaletteIcon, repository: Repository | null = selection?.repository ?? null): Owner => ({ section: "repository", icon, repository });
-	const inApp = (icon: PaletteIcon): Owner => ({ section: "app", icon, repository: null });
+	return [
+		...(selection ? selectedEntries(state, selection) : idleEntries(state)),
+		...cleanUpEntries(state),
+		...appEntries(state, mac),
+	];
+}
 
-	if (!selection) {
-		const none = NO_WORKTREE_SELECTED;
-		// Without a selection none of these can run, so they share a placeholder action that is never taken.
-		const idle: PaletteAction = { kind: "dialog", request: { kind: "settings" } };
-		add(inWorktree("terminal"), "terminal", "Open terminal", "", none, idle, ["shell", "session"]);
-		for (const agent of state.preferences.agents) add(inWorktree("agent"), `agent:${agent.name}`, `Start ${agent.name}`, "", none, idle, ["agent", "session"]);
-		add(inWorktree("rebase"), "rebase", "Rebase", "", none, idle);
-		add(inWorktree("editor"), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]);
-		add(inWorktree("tag"), "set-tag", SET_TAG_LABEL, "", none, idle, SET_TAG_KEYWORDS);
-		add(inWorktree("done"), "done", "Done", "", none, idle, ["remove", "finish", "delete"]);
-		if (filesPanelShown(state)) add(inWorktree("collapse"), "collapse-folders", COLLAPSE_FOLDERS_LABEL, "", none, idle, COLLAPSE_KEYWORDS);
-		// The chops last read stay listed, so they can be found and say why they cannot run.
-		for (const chop of chopEntries(offeredChops(state)?.list)) {
-			add(inWorktree(chop.kind === "prompt" ? "agent" : "terminal"), `chop:${chop.name}`, runChopLabel(chop.name, chopAction(chop.kind, state.preferences.agents.length)), "", none, idle, [chop.title, "chop", chop.kind]);
-		}
-		add(inRepository("new"), "new", "New worktree", "", none, idle, ["create", "branch"]);
-		add(inRepository("branch"), "open", "Open existing branch", "", none, idle, ["worktree", "checkout"]);
-		add(inRepository("arena"), "arena", NEW_ARENA_LABEL, "", none, idle, ["attempts", "agents", "compare"]);
-		add(inRepository("fetch"), "fetch", "Fetch now", "", none, idle, ["pull", "remote"]);
-	} else {
-		const { repository, worktree } = selection;
-		const name = worktreeLabel(worktree);
-		const starting = state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
-		const sessionReason = !worktree.pathExists ? FOLDER_MISSING_FOR_SESSION : starting ? STARTING_SESSION : null;
-		const session = (agent: string | null): PaletteAction => ({ kind: "terminal", repository: repository.path, worktree: worktree.id, path: worktree.path, agent });
-		add(inWorktree("terminal"), "terminal", "Open terminal", `Starts a shell in ${worktree.path}.`, sessionReason, session(null), ["shell", "session"]);
-		for (const agent of state.preferences.agents) {
-			add(inWorktree("agent"), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"]);
-		}
-		// A chop runs in the active worktree only, as the "+" menu's do.
-		const place = chopPlace(state);
-		const offered = offeredChops(state);
-		const chops = offered?.repository === repository.path ? chopEntries(offered.list) : [];
-		for (const chop of chops) {
-			const action = chopAction(chop.kind, state.preferences.agents.length);
-			const what = chop.title === "" ? chop.name : chop.title.replace(/\.$/, "");
-			const hint = action === "run" ? (chop.title === "" ? `Runs ${chop.name} in ${worktree.path}.` : `${what}. Runs in ${worktree.path}.`) : action === "send" ? `${what}. Goes to an agent in ${worktree.path}.` : `${what}. No agent is saved, so this copies the prompt.`;
-			add(inWorktree(chop.kind === "prompt" ? "agent" : "terminal"), `chop:${chop.name}`, runChopLabel(chop.name, action), hint, chopBlockedReason(action, place),
-				{ kind: "chop", repository: repository.path, worktree: worktree.id, chop: chop.name }, [chop.title, "chop", chop.kind]);
-		}
-		// A sync action is listed only while it applies to the branch, as on the row and in its menu. A primary
-		// checkout whose base is its own upstream lists Pull in place of Rebase, as its More menu does, once.
-		const options = syncOptionsOf(state, repository.path, worktree.path);
-		const pullInstead = pullInsteadOfRebase(repository, worktree, options);
-		const syncEntries = syncMenuEntries(worktree, options).filter(entry => pullInstead === null || entry.action !== "pull");
-		for (const entry of pullInstead === null ? syncEntries : [pullInstead, ...syncEntries]) {
-			const words = SYNC_ACTION_WORDS[entry.action];
-			const hint = entry.opensDialog ? `Opens ${entry.label} for ${name}, which shows ${words.shows}.` : `Pulls into ${name} now, without asking first. The dialog opens only when Git refuses or it fails.`;
-			add(inWorktree(entry.action === "push" ? "push" : "fetch"), `sync:${entry.action}`, entry.label, hint,
-				isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : entry.busy ? PULLING_REASON : null,
-				{ kind: "dialog", request: { kind: "sync-action", action: entry.action, repository: repository.path, worktree: worktree.id } },
-				entry === pullInstead ? [...words.keywords, "rebase"] : words.keywords);
-		}
-		if (pullInstead === null) {
-			add(inWorktree("rebase"), "rebase", "Rebase", `Opens Rebase for ${name}, which shows the Timber command before it runs.`, worktree.pathExists ? null : REBASE_FOLDER_MISSING,
-				{ kind: "dialog", request: { kind: "rebase-worktree", repository: repository.path, worktree: worktree.id } });
-		}
-		const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
-		const editor: EditorAction = describeEditorAction(state.preferences.editor, worktree, running);
-		add(inWorktree("editor"), "editor", OPEN_IN_EDITOR, editor.command === null ? `Opens ${name} in your editor.` : `Opens ${name} in your editor with ${editor.command}.`, editor.available ? null : editor.reason ?? OPENING_IN_EDITOR,
-			{ kind: "editor", repository: repository.path, worktree: worktree.path }, ["code"]);
-		add(inWorktree("tag"), "set-tag", SET_TAG_LABEL, `Chooses the tag of ${name}. It is ${tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path)).name} now.`, null,
-			{ kind: "dialog", request: { kind: "set-tag", repository: repository.path, worktree: worktree.id } }, SET_TAG_KEYWORDS);
-		add(inWorktree("done"), "done", "Done", `Opens Done for ${name}, which shows the Timber command before it runs.`, worktree.primary ? DONE_PRIMARY_NOTE : null,
-			{ kind: "dialog", request: { kind: "done-worktree", repository: repository.path, worktree: worktree.id } }, ["remove", "finish", "delete"]);
-		// Only while the tree it closes shows, as its button.
-		if (filesPanelShown(state)) {
-			add(inWorktree("collapse"), "collapse-folders", COLLAPSE_FOLDERS_LABEL, `Closes every open folder of ${name} in the Files view.`, collapseUnavailable(state),
-				{ kind: "collapse-folders", worktree: worktree.id }, COLLAPSE_KEYWORDS);
-		}
-		add(inRepository("new"), "new", "New worktree", `Opens New worktree for ${repository.name}.`, null,
-			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "new" } }, ["create", "branch"]);
-		add(inRepository("branch"), "open", "Open existing branch", `Opens a worktree for a branch ${repository.name} already has.`, null,
-			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "existing" } }, ["worktree", "checkout"]);
-		add(inRepository("arena"), "arena", NEW_ARENA_LABEL, `Opens New worktree for ${repository.name} on its Arena mode.`, arenasUnavailable(state.arenas[repository.path]),
-			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "arena" } }, ["attempts", "agents", "compare"]);
-		const fetching = state.fetches[repository.path]?.fetching === true
-			|| state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === repository.path);
-		add(inRepository("fetch"), "fetch", "Fetch now", `Fetches ${repository.name} from its remotes.`, fetching ? FETCHING_NOW : fetchUnavailable(repository), { kind: "fetch", repository: repository.path }, ["pull", "remote"]);
+/** The chop's icon: an agent for a prompt, a terminal for a command. */
+const chopIcon = (chop: ChopEntry): PaletteIcon => (chop.kind === "prompt" ? "agent" : "terminal");
+
+/** The worktree and repository actions with no worktree selected: listed, so they can be found, and each says why it cannot run. */
+function idleEntries(state: AppState): PaletteEntry[] {
+	const none = NO_WORKTREE_SELECTED;
+	// Without a selection none of these can run, so they share a placeholder action that is never taken.
+	const idle: PaletteAction = { kind: "dialog", request: { kind: "settings" } };
+	const entries: PaletteEntry[] = [];
+	entries.push(actionEntry(inWorktree("terminal", null), "terminal", "Open terminal", "", none, idle, ["shell", "session"]));
+	for (const agent of state.preferences.agents) entries.push(actionEntry(inWorktree("agent", null), `agent:${agent.name}`, `Start ${agent.name}`, "", none, idle, ["agent", "session"]));
+	entries.push(actionEntry(inWorktree("rebase", null), "rebase", "Rebase", "", none, idle));
+	entries.push(actionEntry(inWorktree("editor", null), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]));
+	entries.push(actionEntry(inWorktree("tag", null), "set-tag", SET_TAG_LABEL, "", none, idle, SET_TAG_KEYWORDS));
+	entries.push(actionEntry(inWorktree("done", null), "done", "Done", "", none, idle, ["remove", "finish", "delete"]));
+	if (filesPanelShown(state)) entries.push(actionEntry(inWorktree("collapse", null), "collapse-folders", COLLAPSE_FOLDERS_LABEL, "", none, idle, COLLAPSE_KEYWORDS));
+	// The chops last read stay listed, so they can be found and say why they cannot run.
+	for (const chop of chopEntries(offeredChops(state)?.list)) {
+		entries.push(actionEntry(inWorktree(chopIcon(chop), null), `chop:${chop.name}`, runChopLabel(chop.name, chopAction(chop.kind, state.preferences.agents.length)), "", none, idle, [chop.title, "chop", chop.kind]));
 	}
-	// One per repository, whatever is selected: it is about the repository, never one worktree.
-	for (const repository of state.repositories) {
-		if (!repository.available) continue;
+	entries.push(actionEntry(inRepository("new", null), "new", "New worktree", "", none, idle, ["create", "branch"]));
+	entries.push(actionEntry(inRepository("branch", null), "open", "Open existing branch", "", none, idle, ["worktree", "checkout"]));
+	entries.push(actionEntry(inRepository("arena", null), "arena", NEW_ARENA_LABEL, "", none, idle, ["attempts", "agents", "compare"]));
+	entries.push(actionEntry(inRepository("fetch", null), "fetch", "Fetch now", "", none, idle, ["pull", "remote"]));
+	return entries;
+}
+
+/** The worktree and repository actions for the selected worktree, in the order the palette lists them. */
+function selectedEntries(state: AppState, selection: Selection): PaletteEntry[] {
+	return [
+		...sessionEntries(state, selection),
+		...chopRunEntries(state, selection),
+		...syncEntries(state, selection),
+		...worktreeToolEntries(state, selection),
+		...repositoryActionEntries(state, selection),
+	];
+}
+
+/** Why a new session cannot start in the worktree, or null when it can. */
+export function sessionBlockedReason(pathExists: boolean, starting: boolean): string | null {
+	if (!pathExists) return FOLDER_MISSING_FOR_SESSION;
+	return starting ? STARTING_SESSION : null;
+}
+
+/** Open terminal, then a Start entry for each saved agent. */
+function sessionEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+	const starting = state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktree.id);
+	const sessionReason = sessionBlockedReason(worktree.pathExists, starting);
+	const session = (agent: string | null): PaletteAction => ({ kind: "terminal", repository: repository.path, worktree: worktree.id, path: worktree.path, agent });
+	const entries = [actionEntry(inWorktree("terminal", repository), "terminal", "Open terminal", `Starts a shell in ${worktree.path}.`, sessionReason, session(null), ["shell", "session"])];
+	for (const agent of state.preferences.agents) {
+		entries.push(actionEntry(inWorktree("agent", repository), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"]));
+	}
+	return entries;
+}
+
+/** What choosing a chop's entry does, in one sentence: run it, send it to an agent, or copy it when no agent is saved. */
+export function chopHint(chop: Pick<ChopEntry, "name" | "title">, action: ChopAction, path: string): string {
+	const what = chop.title === "" ? chop.name : chop.title.replace(/\.$/, "");
+	if (action === "send") return `${what}. Goes to an agent in ${path}.`;
+	if (action !== "run") return `${what}. No agent is saved, so this copies the prompt.`;
+	return chop.title === "" ? `Runs ${chop.name} in ${path}.` : `${what}. Runs in ${path}.`;
+}
+
+/** A "Run chop" entry for each chop of the selected worktree's repository. */
+function chopRunEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+	// A chop runs in the active worktree only, as the "+" menu's do.
+	const place = chopPlace(state);
+	const offered = offeredChops(state);
+	const chops = offered?.repository === repository.path ? chopEntries(offered.list) : [];
+	return chops.map(chop => {
+		const action = chopAction(chop.kind, state.preferences.agents.length);
+		return actionEntry(inWorktree(chopIcon(chop), repository), `chop:${chop.name}`, runChopLabel(chop.name, action), chopHint(chop, action, worktree.path), chopBlockedReason(action, place),
+			{ kind: "chop", repository: repository.path, worktree: worktree.id, chop: chop.name }, [chop.title, "chop", chop.kind]);
+	});
+}
+
+/** What choosing a sync entry does: open its dialog, or pull at once. */
+export function syncHint(entry: Pick<SyncMenuEntry, "action" | "label" | "opensDialog">, name: string): string {
+	return entry.opensDialog
+		? `Opens ${entry.label} for ${name}, which shows ${SYNC_ACTION_WORDS[entry.action].shows}.`
+		: `Pulls into ${name} now, without asking first. The dialog opens only when Git refuses or it fails.`;
+}
+
+/** Why a sync entry cannot be chosen now: the worktree is being removed, or a pull is under way. */
+export function syncBlockedReason(removing: boolean, busy: boolean): string | null {
+	if (removing) return BEING_REMOVED_REASON;
+	return busy ? PULLING_REASON : null;
+}
+
+/** The sync actions that apply to the branch, then Rebase unless Pull stands in for it. */
+function syncEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+	const name = worktreeLabel(worktree);
+	// A sync action is listed only while it applies to the branch, as on the row and in its menu. A primary
+	// checkout whose base is its own upstream lists Pull in place of Rebase, as its More menu does, once.
+	const options = syncOptionsOf(state, repository.path, worktree.path);
+	const pullInstead = pullInsteadOfRebase(repository, worktree, options);
+	const listed = syncMenuEntries(worktree, options).filter(entry => pullInstead === null || entry.action !== "pull");
+	const entries = (pullInstead === null ? listed : [pullInstead, ...listed]).map(entry => {
+		const words = SYNC_ACTION_WORDS[entry.action];
+		return actionEntry(inWorktree(entry.action === "push" ? "push" : "fetch", repository), `sync:${entry.action}`, entry.label, syncHint(entry, name),
+			syncBlockedReason(isBeingRemoved(state, repository.path, worktree.path), entry.busy),
+			{ kind: "dialog", request: { kind: "sync-action", action: entry.action, repository: repository.path, worktree: worktree.id } },
+			entry === pullInstead ? [...words.keywords, "rebase"] : words.keywords);
+	});
+	if (pullInstead === null) {
+		entries.push(actionEntry(inWorktree("rebase", repository), "rebase", "Rebase", `Opens Rebase for ${name}, which shows the Timber command before it runs.`, worktree.pathExists ? null : REBASE_FOLDER_MISSING,
+			{ kind: "dialog", request: { kind: "rebase-worktree", repository: repository.path, worktree: worktree.id } }));
+	}
+	return entries;
+}
+
+/** The Open in editor entry's hint, which names the editor's command when one is set. */
+export function editorHint(editor: Pick<EditorAction, "command">, name: string): string {
+	return editor.command === null ? `Opens ${name} in your editor.` : `Opens ${name} in your editor with ${editor.command}.`;
+}
+
+/** Why Open in editor cannot be chosen now, or null when it can. */
+export function editorBlockedReason(editor: Pick<EditorAction, "available" | "reason">): string | null {
+	return editor.available ? null : editor.reason ?? OPENING_IN_EDITOR;
+}
+
+/** Open in editor, Set tag, Done, and Collapse folders while the Files view shows. */
+function worktreeToolEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+	const name = worktreeLabel(worktree);
+	const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
+	const editor: EditorAction = describeEditorAction(state.preferences.editor, worktree, running);
+	const entries = [
+		actionEntry(inWorktree("editor", repository), "editor", OPEN_IN_EDITOR, editorHint(editor, name), editorBlockedReason(editor),
+			{ kind: "editor", repository: repository.path, worktree: worktree.path }, ["code"]),
+		actionEntry(inWorktree("tag", repository), "set-tag", SET_TAG_LABEL, `Chooses the tag of ${name}. It is ${tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path)).name} now.`, null,
+			{ kind: "dialog", request: { kind: "set-tag", repository: repository.path, worktree: worktree.id } }, SET_TAG_KEYWORDS),
+		actionEntry(inWorktree("done", repository), "done", "Done", `Opens Done for ${name}, which shows the Timber command before it runs.`, worktree.primary ? DONE_PRIMARY_NOTE : null,
+			{ kind: "dialog", request: { kind: "done-worktree", repository: repository.path, worktree: worktree.id } }, ["remove", "finish", "delete"]),
+	];
+	// Only while the tree it closes shows, as its button.
+	if (filesPanelShown(state)) {
+		entries.push(actionEntry(inWorktree("collapse", repository), "collapse-folders", COLLAPSE_FOLDERS_LABEL, `Closes every open folder of ${name} in the Files view.`, collapseUnavailable(state),
+			{ kind: "collapse-folders", worktree: worktree.id }, COLLAPSE_KEYWORDS));
+	}
+	return entries;
+}
+
+/** Whether the repository is being fetched, by the timer or by a fetch someone asked for. */
+function isFetching(state: AppState, repository: string): boolean {
+	return state.fetches[repository]?.fetching === true
+		|| state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === repository);
+}
+
+/** New worktree, Open existing branch, New arena and Fetch now, for the selected worktree's repository. */
+function repositoryActionEntries(state: AppState, { repository }: Selection): PaletteEntry[] {
+	return [
+		actionEntry(inRepository("new", repository), "new", "New worktree", `Opens New worktree for ${repository.name}.`, null,
+			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "new" } }, ["create", "branch"]),
+		actionEntry(inRepository("branch", repository), "open", "Open existing branch", `Opens a worktree for a branch ${repository.name} already has.`, null,
+			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "existing" } }, ["worktree", "checkout"]),
+		actionEntry(inRepository("arena", repository), "arena", NEW_ARENA_LABEL, `Opens New worktree for ${repository.name} on its Arena mode.`, arenasUnavailable(state.arenas[repository.path]),
+			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "arena" } }, ["attempts", "agents", "compare"]),
+		actionEntry(inRepository("fetch", repository), "fetch", "Fetch now", `Fetches ${repository.name} from its remotes.`, isFetching(state, repository.path) ? FETCHING_NOW : fetchUnavailable(repository), { kind: "fetch", repository: repository.path }, ["pull", "remote"]),
+	];
+}
+
+/** One Clean up merged entry per available repository, whatever is selected: it is about the repository, never one worktree. */
+function cleanUpEntries(state: AppState): PaletteEntry[] {
+	return state.repositories.filter(repository => repository.available).map(repository => {
 		const pullRequests = state.pullRequests[repository.path];
 		const merged = mergedCandidates(repository, pullRequests).length;
-		add(inRepository("clean-up", repository), `clean-up:${repository.path}`, CLEAN_UP_LABEL, `${CLEAN_UP_TITLE}.`, cleanUpUnavailableReason(repository, pullRequests),
+		return actionEntry(inRepository("clean-up", repository), `clean-up:${repository.path}`, CLEAN_UP_LABEL, `${CLEAN_UP_TITLE}.`, cleanUpUnavailableReason(repository, pullRequests),
 			{ kind: "dialog", request: { kind: "clean-up-merged", repository: repository.path } }, ["remove", "merged", "pull request", "done", "worktrees", repository.name],
 			merged > 0 ? `${merged} merged` : "");
-	}
-	// About every repository, whatever is selected.
+	});
+}
+
+/** The actions about every repository, whatever is selected. */
+function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const waiting = waitingSessions(state).length;
 	const finished = finishedSessions(state).length;
-	add(inApp("next"), "next-waiting", WAITING_LABEL, "Shows the session that has waited longest, then the one that finished first.", waiting + finished === 0 ? NONE_WAITING : null,
-		{ kind: "next-waiting" }, ["needs you", "waiting", "done", "finished", "agent", "jump", "attention"], describeToVisit(waiting, finished), shortcutKeys(state.preferences.shortcuts, "next-waiting", mac));
+	return [
+		actionEntry(inApp("next"), "next-waiting", WAITING_LABEL, "Shows the session that has waited longest, then the one that finished first.", waiting + finished === 0 ? NONE_WAITING : null,
+			{ kind: "next-waiting" }, ["needs you", "waiting", "done", "finished", "agent", "jump", "attention"], describeToVisit(waiting, finished), shortcutKeys(state.preferences.shortcuts, "next-waiting", mac)),
+		...chopsAppEntries(state, mac),
+		...sidePanelEntries(state, mac),
+		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"]),
+		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
+			{ kind: "add-repository" }, ["folder", "project"]),
+	];
+}
+
+/** Show or hide chops, and Run chop. */
+function chopsAppEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	// Only while chops are in use, as their button and keys are. A "Run chop: <name>" row has no key of its own.
-	if (chopsEnabled(state)) {
-		const chopsShown = chopsPanelShown(state);
-		add(inApp("chops"), "chops", chopsShown ? "Hide chops" : "Show chops", chopsShown ? "Hides the chops panel." : "Shows the chops in the side panel.", null,
-			{ kind: "side-panel", view: "chops" }, ["side panel", "saved commands", "prompts"], "", shortcutKeys(state.preferences.shortcuts, "chops-panel", mac));
-		add(inApp("search"), "run-chop", RUN_CHOP_LABEL, "Opens the chop search, to find a chop and run it.", null,
-			{ kind: "dialog", request: { kind: "run-chop" } }, ["search chops", "find", "saved commands", "prompts"], "", runChopShortcut(state, mac));
-	}
+	if (!chopsEnabled(state)) return [];
+	const chopsShown = chopsPanelShown(state);
+	return [
+		actionEntry(inApp("chops"), "chops", chopsShown ? "Hide chops" : "Show chops", chopsShown ? "Hides the chops panel." : "Shows the chops in the side panel.", null,
+			{ kind: "side-panel", view: "chops" }, ["side panel", "saved commands", "prompts"], "", shortcutKeys(state.preferences.shortcuts, "chops-panel", mac)),
+		actionEntry(inApp("search"), "run-chop", RUN_CHOP_LABEL, "Opens the chop search, to find a chop and run it.", null,
+			{ kind: "dialog", request: { kind: "run-chop" } }, ["search chops", "find", "saved commands", "prompts"], "", runChopShortcut(state, mac)),
+	];
+}
+
+/** Show or hide the Files, Changes and Bots views of the side panel. */
+function sidePanelEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	const filesShown = filesPanelShown(state);
-	add(inApp("files"), "files", filesShown ? "Hide files" : "Show files", filesShown ? "Hides the Files view of the side panel." : "Shows the selected worktree's files in the side panel.", null,
-		{ kind: "side-panel", view: "files" }, ["explorer", "tree", "folders", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "files-panel", mac));
 	const changesShown = changesPanelShown(state);
-	add(inApp("changes"), "changes", changesShown ? "Hide changes" : "Show changes",
-		changesShown ? "Hides the Changes view of the side panel." : "Shows the selected worktree's changes and review in the side panel.", null,
-		{ kind: "side-panel", view: "changes" }, ["diff", "review", "git status", "side panel", "files changed"], "", shortcutKeys(state.preferences.shortcuts, "changes-panel", mac));
 	const botsShown = botsPanelShown(state);
-	add(inApp("bots"), "bots", botsShown ? "Hide bots" : "Show bots", botsShown ? "Hides the Bots view of the side panel." : "Shows the selected worktree's repository's bots in the side panel.", null,
-		{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], "");
-	add(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"]);
-	add(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
-		{ kind: "add-repository" }, ["folder", "project"]);
-	return entries;
+	return [
+		actionEntry(inApp("files"), "files", filesShown ? "Hide files" : "Show files", filesShown ? "Hides the Files view of the side panel." : "Shows the selected worktree's files in the side panel.", null,
+			{ kind: "side-panel", view: "files" }, ["explorer", "tree", "folders", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "files-panel", mac)),
+		actionEntry(inApp("changes"), "changes", changesShown ? "Hide changes" : "Show changes",
+			changesShown ? "Hides the Changes view of the side panel." : "Shows the selected worktree's changes and review in the side panel.", null,
+			{ kind: "side-panel", view: "changes" }, ["diff", "review", "git status", "side panel", "files changed"], "", shortcutKeys(state.preferences.shortcuts, "changes-panel", mac)),
+		actionEntry(inApp("bots"), "bots", botsShown ? "Hide bots" : "Show bots", botsShown ? "Hides the Bots view of the side panel." : "Shows the selected worktree's repository's bots in the side panel.", null,
+			{ kind: "side-panel", view: "bots" }, ["bots", "automation", "tracker", "side panel"], ""),
+	];
 }
 
 /** An entry that matched the query, with where in its label the query's letters fell. */
@@ -362,23 +473,35 @@ const isWordStart = (text: string, index: number) => index === 0 || !/[a-z0-9]/i
 export function fuzzy(text: string, query: string): Fuzzy | null {
 	const haystack = text.toLowerCase();
 	const whole = haystack.indexOf(query);
-	if (whole >= 0) {
-		const positions = Array.from({ length: query.length }, (_, offset) => whole + offset);
-		const bonus = (whole === 0 ? 40 : isWordStart(text, whole) ? 25 : 0) + (query.length === text.length ? 20 : 0);
-		return { score: 100 + query.length * 3 + bonus - text.length * 0.1, positions };
-	}
+	return whole >= 0 ? wholeMatch(text, query, whole) : scatteredMatch(text, haystack, query);
+}
+
+/** The score of `query` found as one piece at `whole` in `text`. */
+export function wholeMatch(text: string, query: string, whole: number): Fuzzy {
+	const positions = Array.from({ length: query.length }, (_, offset) => whole + offset);
+	const bonus = (whole === 0 ? 40 : isWordStart(text, whole) ? 25 : 0) + (query.length === text.length ? 20 : 0);
+	return { score: 100 + query.length * 3 + bonus - text.length * 0.1, positions };
+}
+
+/** The score of the query's letters found in order, apart, in `text` (lower cased as `haystack`), or null when one is missing. */
+export function scatteredMatch(text: string, haystack: string, query: string): Fuzzy | null {
 	const positions: number[] = [];
 	let score = 0;
 	let from = 0;
 	for (const char of query) {
 		const found = haystack.indexOf(char, from);
 		if (found < 0) return null;
-		score += 1 + (isWordStart(text, found) ? 8 : 0) + (positions.length > 0 && found === positions[positions.length - 1]! + 1 ? 5 : 0);
+		score += letterScore(text, found, positions);
 		positions.push(found);
 		from = found + 1;
 	}
 	if (positions[0] === 0) score += 10;
 	return { score: score - text.length * 0.1, positions };
+}
+
+/** What one letter found at `found` adds: more when it begins a word, more again when it follows the last one found. */
+function letterScore(text: string, found: number, positions: readonly number[]): number {
+	return 1 + (isWordStart(text, found) ? 8 : 0) + (positions.length > 0 && found === positions[positions.length - 1]! + 1 ? 5 : 0);
 }
 
 /**

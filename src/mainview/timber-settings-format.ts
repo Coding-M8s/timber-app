@@ -145,29 +145,38 @@ function jiraFields(jira: TimberValues["jira"]): Pick<TrackingDraft, "siteUrl" |
 	};
 }
 
+/** The Scripts group's fields as the `[hooks]` table read has them, or as inherited or off. */
+export function scriptsDraft(hooks: TimberValues["hooks"]): ScriptsDraft {
+	if (hooks === undefined || hooks === false) return { mode: hooks === false ? "off" : "inherit", setup: [], preDone: [], preDoneSet: false };
+	return { mode: "set", setup: [...hooks.post_create], preDone: [...(hooks.pre_delete ?? [])], preDoneSet: hooks.pre_delete !== undefined };
+}
+
+/** The Tracking group's fields as read. Credentials are never read back, so they start blank. */
+export function trackingDraft(values: Pick<TimberValues, "default_tracker" | "jira" | "github" | "linear">): TrackingDraft {
+	const { jira, github, linear } = values;
+	return {
+		tracker: values.default_tracker ?? "",
+		jiraMode: jira === undefined ? "inherit" : jira === false ? "off" : "set",
+		...jiraFields(jira),
+		githubProject: github ? github.project ?? "" : "",
+		githubMilestone: github ? github.milestone ?? "" : "",
+		linearTeam: linear ? linear.team ?? "" : "",
+		jiraEmail: "",
+		jiraToken: "",
+		removeJira: false,
+		linearKey: "",
+		removeLinear: false,
+	};
+}
+
 /** Each group's fields as the settings that were read have them. */
 export function draftsOf(values: TimberValues): GroupDrafts {
-	const { hooks, jira, github, linear } = values;
 	return {
 		editor: launcherDraft(values.editor),
 		agent: launcherDraft(values.agent),
 		git: { base_branch: values.base_branch ?? "", remote: values.remote ?? "", worktree_dir: values.worktree_dir ?? "" },
-		scripts: hooks === undefined || hooks === false
-			? { mode: hooks === false ? "off" : "inherit", setup: [], preDone: [], preDoneSet: false }
-			: { mode: "set", setup: [...hooks.post_create], preDone: [...(hooks.pre_delete ?? [])], preDoneSet: hooks.pre_delete !== undefined },
-		tracking: {
-			tracker: values.default_tracker ?? "",
-			jiraMode: jira === undefined ? "inherit" : jira === false ? "off" : "set",
-			...jiraFields(jira),
-			githubProject: github ? github.project ?? "" : "",
-			githubMilestone: github ? github.milestone ?? "" : "",
-			linearTeam: linear ? linear.team ?? "" : "",
-			jiraEmail: "",
-			jiraToken: "",
-			removeJira: false,
-			linearKey: "",
-			removeLinear: false,
-		},
+		scripts: scriptsDraft(values.hooks),
+		tracking: trackingDraft(values),
 	};
 }
 
@@ -251,36 +260,50 @@ export function valuesWith<Group extends TimberGroup>(group: Group, draft: Group
 		case "agent":
 			put(next, group, launcherValue(draft as LauncherDraft, group, next[group]));
 			break;
-		case "git": {
-			const git = draft as GitDraft;
-			for (const key of GROUP_KEYS.git) put(next, key, git[key as keyof GitDraft] === "" ? undefined : git[key as keyof GitDraft]);
+		case "git":
+			putGit(next, draft as GitDraft);
 			break;
-		}
-		case "scripts": {
-			const scripts = draft as ScriptsDraft;
-			put(next, "hooks", tableValue(scripts.mode, next.hooks, {
-				post_create: [...scripts.setup],
-				pre_delete: scripts.preDone.length > 0 || scripts.preDoneSet ? [...scripts.preDone] : undefined,
-			}));
+		case "scripts":
+			put(next, "hooks", scriptsValue(draft as ScriptsDraft, next.hooks));
 			break;
-		}
-		case "tracking": {
-			const tracking = draft as TrackingDraft;
-			put(next, "default_tracker", tracking.tracker === "" ? undefined : tracking.tracker);
-			put(next, "jira", tableValue(tracking.jiraMode, next.jira, {
-				site_url: tracking.siteUrl,
-				cloud_id: tracking.cloudId === "" ? undefined : tracking.cloudId,
-				// Only the chosen source is drawn, so the app never saves both.
-				board: tracking.sprintSource === "board" ? boardValue(tracking.board) : undefined,
-				sprint_jql: tracking.sprintSource === "jql" ? typed(tracking.sprintJql) : undefined,
-				project: typed(tracking.jiraProject),
-			}));
-			put(next, "github", scopeTableValue(next.github, { project: typed(tracking.githubProject), milestone: typed(tracking.githubMilestone) }));
-			put(next, "linear", scopeTableValue(next.linear, { team: typed(tracking.linearTeam) }));
+		case "tracking":
+			putTracking(next, draft as TrackingDraft);
 			break;
-		}
 	}
 	return next;
+}
+
+/** Each Git key as typed, removed when blank. */
+function putGit(next: TimberValues, git: GitDraft): void {
+	for (const key of GROUP_KEYS.git) put(next, key, git[key as keyof GitDraft] === "" ? undefined : git[key as keyof GitDraft]);
+}
+
+/** The `[hooks]` table as the Scripts group saves it. Pre-done scripts are drawn once any is listed or the table as read set them. */
+export function scriptsValue(scripts: ScriptsDraft, read: unknown): unknown {
+	return tableValue(scripts.mode, read, {
+		post_create: [...scripts.setup],
+		pre_delete: scripts.preDone.length > 0 || scripts.preDoneSet ? [...scripts.preDone] : undefined,
+	});
+}
+
+/** The `[jira]` table as the Tracking group saves it. */
+export function jiraValue(tracking: TrackingDraft, read: unknown): unknown {
+	return tableValue(tracking.jiraMode, read, {
+		site_url: tracking.siteUrl,
+		cloud_id: tracking.cloudId === "" ? undefined : tracking.cloudId,
+		// Only the chosen source is drawn, so the app never saves both.
+		board: tracking.sprintSource === "board" ? boardValue(tracking.board) : undefined,
+		sprint_jql: tracking.sprintSource === "jql" ? typed(tracking.sprintJql) : undefined,
+		project: typed(tracking.jiraProject),
+	});
+}
+
+/** The Tracking group's keys, in the order it has always written them. */
+function putTracking(next: TimberValues, tracking: TrackingDraft): void {
+	put(next, "default_tracker", tracking.tracker === "" ? undefined : tracking.tracker);
+	put(next, "jira", jiraValue(tracking, next.jira));
+	put(next, "github", scopeTableValue(next.github, { project: typed(tracking.githubProject), milestone: typed(tracking.githubMilestone) }));
+	put(next, "linear", scopeTableValue(next.linear, { team: typed(tracking.linearTeam) }));
 }
 
 /** The scope's settings with every group's fields in place of its keys, for one save of them all. Other keys are kept as read. */

@@ -47,6 +47,35 @@ export interface MockSidebarIconOptions {
 	knows(target: IconTarget): boolean;
 }
 
+/** A choice that sets an icon, not one that clears it. */
+type IconChoice = Parameters<Engine["setSidebarIcon"]>[1] & object;
+/** What a choice of icon gives: the icon, or the answer that ends the change. */
+type ChosenIcon = { ok: true; icon: SidebarIcon } | Exclude<SidebarIconResult, { outcome: "saved" }>;
+
+/** A bundled icon, when the app has one of that name. */
+export function bundledIcon(name: string): ChosenIcon {
+	return isBundledIcon(name) ? { ok: true, icon: { kind: "bundled", name } } : { outcome: "failed", message: "The request for an icon is not complete." };
+}
+
+/** An image file's icon from its bytes, or null for a picker closed without a choice. */
+export function fileIcon(bytes: Uint8Array | null): ChosenIcon {
+	if (bytes === null) return { outcome: "cancelled" };
+	const big = tooManyBytes(bytes.length);
+	if (big) return { outcome: "refused", message: big };
+	const made = imageIcon("file", bytes);
+	return made.ok ? made : { outcome: "refused", message: made.message };
+}
+
+/** A repository's icon from its remote, as `remotes` decides what each origin gives. */
+export function remoteIcon(target: IconTarget, remotes: ReadonlyMap<string, MockRemoteIcon | null>): ChosenIcon {
+	if (target.kind !== "repository") return { outcome: "refused", message: "Only a repository can take its icon from a remote." };
+	const remote = remotes.get(target.path) ?? null;
+	if (!remote) return { outcome: "refused", message: "This repository has no GitHub or Bitbucket remote named origin." };
+	if ("failure" in remote) return { outcome: remote.failure.outcome, message: `${remote.failure.message} The icon was not changed.` };
+	const made = imageIcon(remote.source.host, remote.image);
+	return made.ok ? made : { outcome: "refused", message: `${made.message} The icon was not changed.` };
+}
+
 export function createMockSidebarIcons(options: MockSidebarIconOptions): Pick<Engine, "listSidebarIcons" | "readRemoteIconSource" | "setSidebarIcon"> & SidebarIconControls & { forgetIcon(target: IconTarget): void } {
 	let icons: SidebarIcons = emptyIcons();
 	const files: (Uint8Array | null)[] = [];
@@ -54,22 +83,10 @@ export function createMockSidebarIcons(options: MockSidebarIconOptions): Pick<En
 		["/work/timber", { source: { host: "github", owner: "acme", name: "acme/timber", url: "https://github.com/acme.png?size=64" }, image: fromBase64(SAMPLE_AVATAR_PNG)! }],
 	]);
 
-	async function iconOf(target: IconTarget, choice: Parameters<Engine["setSidebarIcon"]>[1] & object): Promise<{ ok: true; icon: SidebarIcon } | Exclude<SidebarIconResult, { outcome: "saved" }>> {
-		if (choice.kind === "bundled") return isBundledIcon(choice.name) ? { ok: true, icon: { kind: "bundled", name: choice.name } } : { outcome: "failed", message: "The request for an icon is not complete." };
-		if (choice.kind === "file") {
-			const bytes = files.length > 0 ? files.shift()! : inBrowser() ? await pickInBrowser() : null;
-			if (bytes === null) return { outcome: "cancelled" };
-			const big = tooManyBytes(bytes.length);
-			if (big) return { outcome: "refused", message: big };
-			const made = imageIcon("file", bytes);
-			return made.ok ? made : { outcome: "refused", message: made.message };
-		}
-		if (target.kind !== "repository") return { outcome: "refused", message: "Only a repository can take its icon from a remote." };
-		const remote = remotes.get(target.path) ?? null;
-		if (!remote) return { outcome: "refused", message: "This repository has no GitHub or Bitbucket remote named origin." };
-		if ("failure" in remote) return { outcome: remote.failure.outcome, message: `${remote.failure.message} The icon was not changed.` };
-		const made = imageIcon(remote.source.host, remote.image);
-		return made.ok ? made : { outcome: "refused", message: `${made.message} The icon was not changed.` };
+	async function iconOf(target: IconTarget, choice: IconChoice): Promise<ChosenIcon> {
+		if (choice.kind === "bundled") return bundledIcon(choice.name);
+		if (choice.kind === "file") return fileIcon(files.length > 0 ? files.shift()! : inBrowser() ? await pickInBrowser() : null);
+		return remoteIcon(target, remotes);
 	}
 
 	return {

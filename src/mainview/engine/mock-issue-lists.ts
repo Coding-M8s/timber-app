@@ -203,23 +203,33 @@ function sprintUnder(tracker: IssueTracker, settings: TimberValues | null): { sp
 	return sampleSprints[tracker];
 }
 
-/** What Timber would answer for one list of one sample tracker, before worktrees are marked. `settings` are the repository's settings after inheritance. */
-export function sampleIssueList(list: IssueList, tracker: IssueTracker, settings: TimberValues | null = null): IssueListResult {
-	const under = sprintUnder(tracker, settings);
+type SprintUnder = ReturnType<typeof sprintUnder>;
+
+/** What Timber would answer for the sprint, or my issues in it, of one sample tracker. */
+export function sampleSprintList(list: "sprint" | "my-sprint", tracker: IssueTracker, under: SprintUnder): IssueListResult {
+	if (under === "no-jira-sprint") return NO_JIRA_SPRINT;
+	if (under === "no-github-sprint") return NO_GITHUB_SPRINT;
+	if (under === null) return NOT_CONFIGURED;
+	const issues = list === "my-sprint" ? under.issues.filter(issue => issue.assignee === sampleLogin[tracker]) : under.issues;
+	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: under.sprint };
+}
+
+/** What Timber would answer for the open issues, or those assigned to me, of one sample tracker. */
+export function sampleOpenList(list: Exclude<IssueList, "sprint" | "my-sprint">, tracker: IssueTracker, under: SprintUnder): IssueListResult {
 	const teamSet = tracker === "linear" && under !== null;
 	const sprint = under === "no-jira-sprint" || under === "no-github-sprint" ? null : under;
-	if (list === "sprint" || list === "my-sprint") {
-		if (under === "no-jira-sprint") return NO_JIRA_SPRINT;
-		if (under === "no-github-sprint") return NO_GITHUB_SPRINT;
-		if (sprint === null) return NOT_CONFIGURED;
-		const issues = list === "my-sprint" ? sprint.issues.filter(issue => issue.assignee === sampleLogin[tracker]) : sprint.issues;
-		return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: sprint.sprint };
-	}
 	// The sprint's issues are still the tracker's open issues when no sprint is set up.
 	const all = [...new Set([...sampleOpen[tracker], ...((sprint ?? sampleSprints[tracker])?.issues ?? [])])].filter(issue => issue.status.category !== "closed");
 	if (list === "open" && tracker === "linear" && !teamSet) return NOT_CONFIGURED;
 	const issues = list === "assigned" ? all.filter(issue => issue.assignee === sampleLogin[tracker]) : all;
 	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: null };
+}
+
+/** What Timber would answer for one list of one sample tracker, before worktrees are marked. `settings` are the repository's settings after inheritance. */
+export function sampleIssueList(list: IssueList, tracker: IssueTracker, settings: TimberValues | null = null): IssueListResult {
+	const under = sprintUnder(tracker, settings);
+	if (list === "sprint" || list === "my-sprint") return sampleSprintList(list, tracker, under);
+	return sampleOpenList(list, tracker, under);
 }
 
 const WORDS = ["Show", "Keep", "Read", "Fix", "Explain", "Fold", "Check", "Remember", "Quiet", "Ports", "Theme", "Sessions", "the", "base", "list", "header", "after", "reload"];

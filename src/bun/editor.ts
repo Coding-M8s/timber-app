@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { describeCommandLine } from "../shared/command-line";
-import { editorCommand, editorSessionName, editorTarget, otherExecutableNames } from "../shared/editor";
+import { editorCommand, editorSessionName, editorStartedResult, editorTarget, otherExecutableNames } from "../shared/editor";
 import type { OpenInEditorRequest, OpenInEditorResult } from "../shared/model";
 import type { Preferences } from "../shared/preferences";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
@@ -118,13 +118,7 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 				name: editorSessionName(executable), executable, arguments: built.arguments, words, section: words.section, otherNames: otherExecutableNames(executable), kind: "editor",
 			};
 			const started = await openSession({ repository: request.repository, worktree: request.worktree, cols: 80, rows: 24 }, launch);
-			switch (started.outcome) {
-				case "opened": return { outcome: "opened", command: started.session.command, session: started.session };
-				case "not-listed": return { outcome: "not-listed", message: started.message };
-				case "not-found": return { outcome: "not-found", command: started.command, executable: started.executable, message: started.message };
-				case "failed": return { outcome: "failed", command: started.command ?? asSet, message: started.message };
-				default: return { outcome: "failed", command: asSet, message: started.message };
-			}
+			return editorStartedResult(started, asSet);
 		}
 
 		const lookup = findExecutable(executable, environment.PATH ?? "", words, otherExecutableNames(executable));

@@ -86,92 +86,125 @@ export interface MockWorktreeFiles {
 	list(worktree: string, folder: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFolderResult;
 }
 
+/** The files set or removed in each worktree, by worktree and then path; `null` is a file removed. */
+type SetFiles = Map<string, Map<string, MockWorktreeFile | null>>;
+
+function fileOf(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[]): MockWorktreeFile | null {
+	const own = set.get(worktree);
+	if (own?.has(path)) return own.get(path)!;
+	const changed = changes.find(change => change.change.path === path && change.change.kind !== "deleted");
+	if (changed) return newSideOf(changed) ?? { kind: "bytes", bytes: [0, 1, 2] };
+	return SAMPLE_FILES[path] ?? null;
+}
+
+function readFile(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[]): WorktreeFileResult {
+	const problem = relativePathProblem(path);
+	if (problem !== null) return { outcome: "outside", path, message: `${problem} The file was not read.` };
+	const file = fileOf(set, worktree, path, changes);
+	if (file === null) return { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted.` };
+	if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
+	if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
+	if (file.kind === "link") return { outcome: "outside", path, message: `${path} leads outside this worktree, to ${file.target}. The file was not read.`, target: file.target };
+	return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
+}
+
+function readOutside(path: string): WorktreeFileResult {
+	if (typeof path !== "string" || !isCompletePath(path) || path.includes("\0")) {
+		return { outcome: "failed", message: `${typeof path === "string" && path !== "" ? path : "That"} is not a complete path, so it is not read outside the worktree. The file was not read.` };
+	}
+	const file = MOCK_OUTSIDE_FILES[normalCompletePath(path) ?? path];
+	if (file === undefined) return { outcome: "missing", path, message: `${path} is not there. It may have been moved or deleted.` };
+	if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
+	if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
+	if (file.kind === "link") return readOutside(file.target);
+	return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
+}
+
+function writeFile(set: SetFiles, { path, text, expected }: Pick<WorktreeFileWriteRequest, "path" | "text" | "expected">, worktree: string, changes: readonly MockFileChange[]): WorktreeFileWriteResult {
+	const tooLarge = textToSaveProblem(text);
+	if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} Nothing was saved.` };
+	const read = readFile(set, worktree, path, changes);
+	if (read.outcome !== "read") return read.outcome === "outside" ? { ...read, message: read.message.replace("The file was not read.", "Nothing was saved.") } : read;
+	const now = read.content;
+	if (expected !== null && (now.kind !== "text" || now.text !== expected)) {
+		return { outcome: "changed", path, content: now, message: `${path} changed on disk since it was opened. Nothing was saved.` };
+	}
+	setFile(set, worktree, path, text);
+	const bytes = new TextEncoder().encode(text);
+	return { outcome: "saved", path, content: fileContentOf(bytes, bytes.length) };
+}
+
+function setFile(set: SetFiles, worktree: string, path: string, file: MockWorktreeFile | null) {
+	const own = set.get(worktree) ?? new Map<string, MockWorktreeFile | null>();
+	own.set(path, file);
+	set.set(worktree, own);
+}
+
+/** Every path that is in a worktree: the sample files and the changed ones, with those set added and those removed taken out. */
+function presentPaths(set: SetFiles, worktree: string, changes: readonly MockFileChange[]): string[] {
+	const paths = new Set<string>(Object.keys(SAMPLE_FILES));
+	for (const change of changes) if (change.change.kind !== "deleted") paths.add(change.change.path);
+	for (const [path, file] of set.get(worktree) ?? []) {
+		if (file === null) paths.delete(path);
+		else paths.add(path);
+	}
+	return [...paths].filter(path => fileOf(set, worktree, path, changes) !== null);
+}
+
+/** The folders among the paths there: each one named as a folder, and each folder something is in. */
+export function foldersOf(present: readonly string[], isFolder: (path: string) => boolean): Set<string> {
+	const folders = new Set(present.filter(isFolder));
+	for (const path of present) {
+		const parts = path.split("/");
+		for (let length = 1; length < parts.length; length++) folders.add(parts.slice(0, length).join("/"));
+	}
+	return folders;
+}
+
+/** Why a folder cannot be listed, as it is not one, or null when it can. The worktree's own folder, "", always can. */
+export function folderMissing(folder: string, folders: ReadonlySet<string>, present: readonly string[]): WorktreeFolderResult | null {
+	if (folder === "" || folders.has(folder)) return null;
+	return present.includes(folder)
+		? { outcome: "missing", folder, message: `${folder} is a file, not a folder.` }
+		: { outcome: "missing", folder, message: `${folder} is not in this worktree. It may have been moved or deleted.` };
+}
+
+/** What is right in a folder, each once, a folder marked as one. */
+export function folderEntries(folder: string, present: readonly string[], folders: ReadonlySet<string>): FolderEntry[] {
+	const prefix = folder === "" ? "" : `${folder}/`;
+	const names = new Set<string>();
+	for (const path of [...present, ...folders]) {
+		if (!path.startsWith(prefix) || path === folder) continue;
+		names.add(path.slice(prefix.length).split("/")[0]!);
+	}
+	return [...names].map(name => {
+		const path = entryPath(folder, name);
+		return { name, path, kind: folders.has(path) ? "folder" : "file", ignored: mockIgnored(path) };
+	});
+}
+
+function listFolder(set: SetFiles, worktree: string, folder: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFolderResult {
+	const problem = folderPathProblem(folder);
+	if (problem !== null) return { outcome: "outside", folder, message: `${problem} The folder was not listed.` };
+	const present = presentPaths(set, worktree, changes);
+	// A folder is there when it is named as one, or when something is in it.
+	const folders = foldersOf(present, path => {
+		const file = fileOf(set, worktree, path, changes);
+		return typeof file !== "string" && file?.kind === "folder";
+	});
+	const missing = folderMissing(folder, folders, present);
+	if (missing !== null) return missing;
+	return { outcome: "listed", folder, ...listedEntries(folderEntries(folder, present, folders), ignored) };
+}
+
 /** The pretend disk of the file viewer, with the same refusals as the main process (see src/bun/worktree-files.ts). */
 export function createMockWorktreeFiles(): MockWorktreeFiles {
-	const set = new Map<string, Map<string, MockWorktreeFile | null>>();
-	const fileOf = (worktree: string, path: string, changes: readonly MockFileChange[]): MockWorktreeFile | null => {
-		const own = set.get(worktree);
-		if (own?.has(path)) return own.get(path)!;
-		const changed = changes.find(change => change.change.path === path && change.change.kind !== "deleted");
-		if (changed) return newSideOf(changed) ?? { kind: "bytes", bytes: [0, 1, 2] };
-		return SAMPLE_FILES[path] ?? null;
+	const set: SetFiles = new Map();
+	return {
+		read: (worktree, path, changes) => readFile(set, worktree, path, changes),
+		readOutside,
+		write: (request, worktree, changes) => writeFile(set, request, worktree, changes),
+		list: (worktree, folder, changes, ignored) => listFolder(set, worktree, folder, changes, ignored),
+		set: (worktree, path, file) => setFile(set, worktree, path, file),
 	};
-	const files: MockWorktreeFiles = {
-		read(worktree, path, changes) {
-			const problem = relativePathProblem(path);
-			if (problem !== null) return { outcome: "outside", path, message: `${problem} The file was not read.` };
-			const file = fileOf(worktree, path, changes);
-			if (file === null) return { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted.` };
-			if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
-			if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
-			if (file.kind === "link") return { outcome: "outside", path, message: `${path} leads outside this worktree, to ${file.target}. The file was not read.`, target: file.target };
-			return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
-		},
-		readOutside(path) {
-			if (typeof path !== "string" || !isCompletePath(path) || path.includes("\0")) {
-				return { outcome: "failed", message: `${typeof path === "string" && path !== "" ? path : "That"} is not a complete path, so it is not read outside the worktree. The file was not read.` };
-			}
-			const file = MOCK_OUTSIDE_FILES[normalCompletePath(path) ?? path];
-			if (file === undefined) return { outcome: "missing", path, message: `${path} is not there. It may have been moved or deleted.` };
-			if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
-			if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
-			if (file.kind === "link") return files.readOutside(file.target);
-			return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
-		},
-		write({ path, text, expected }, worktree, changes) {
-			const tooLarge = textToSaveProblem(text);
-			if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} Nothing was saved.` };
-			const read = files.read(worktree, path, changes);
-			if (read.outcome !== "read") return read.outcome === "outside" ? { ...read, message: read.message.replace("The file was not read.", "Nothing was saved.") } : read;
-			const now = read.content;
-			if (expected !== null && (now.kind !== "text" || now.text !== expected)) {
-				return { outcome: "changed", path, content: now, message: `${path} changed on disk since it was opened. Nothing was saved.` };
-			}
-			files.set(worktree, path, text);
-			const bytes = new TextEncoder().encode(text);
-			return { outcome: "saved", path, content: fileContentOf(bytes, bytes.length) };
-		},
-		list(worktree, folder, changes, ignored) {
-			const problem = folderPathProblem(folder);
-			if (problem !== null) return { outcome: "outside", folder, message: `${problem} The folder was not listed.` };
-			const paths = new Set<string>(Object.keys(SAMPLE_FILES));
-			for (const change of changes) if (change.change.kind !== "deleted") paths.add(change.change.path);
-			for (const [path, file] of set.get(worktree) ?? []) {
-				if (file === null) paths.delete(path);
-				else paths.add(path);
-			}
-			const present = [...paths].filter(path => fileOf(worktree, path, changes) !== null);
-			// A folder is there when it is named as one, or when something is in it.
-			const folders = new Set(present.filter(path => {
-				const file = fileOf(worktree, path, changes);
-				return typeof file !== "string" && file?.kind === "folder";
-			}));
-			for (const path of present) {
-				const parts = path.split("/");
-				for (let length = 1; length < parts.length; length++) folders.add(parts.slice(0, length).join("/"));
-			}
-			if (folder !== "" && !folders.has(folder)) {
-				return present.includes(folder)
-					? { outcome: "missing", folder, message: `${folder} is a file, not a folder.` }
-					: { outcome: "missing", folder, message: `${folder} is not in this worktree. It may have been moved or deleted.` };
-			}
-			const prefix = folder === "" ? "" : `${folder}/`;
-			const names = new Set<string>();
-			for (const path of [...present, ...folders]) {
-				if (!path.startsWith(prefix) || path === folder) continue;
-				names.add(path.slice(prefix.length).split("/")[0]!);
-			}
-			const entries: FolderEntry[] = [...names].map(name => {
-				const path = entryPath(folder, name);
-				return { name, path, kind: folders.has(path) ? "folder" : "file", ignored: mockIgnored(path) };
-			});
-			return { outcome: "listed", folder, ...listedEntries(entries, ignored) };
-		},
-		set(worktree, path, file) {
-			const own = set.get(worktree) ?? new Map<string, MockWorktreeFile | null>();
-			own.set(path, file);
-			set.set(worktree, own);
-		},
-	};
-	return files;
 }

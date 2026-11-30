@@ -157,17 +157,35 @@ function rowExtras(draft: AgentDraft, setting: AgentSetting): Pick<AgentRowModel
 	const executable = command.ok ? command.executable : "";
 	const detected = command.ok ? rowAgent({}, executable) : null;
 	const shared = command.ok && detected === null && sharedName(executable);
-	const detectLabel = `Detect from command (${detected?.name ?? (shared ? "known once it starts" : "not recognized")})`;
+	const detectLabel = detectChoiceLabel(detected?.name ?? null, shared);
 	const agent = draft.agent === "" ? detected : rowAgent({ agent: draft.agent }, executable);
-	const conversations = conversationsOf(agent);
-	const folder = conversations === null ? null : { variable: conversations.folderVariable, placeholder: `Default: ~/${conversations.folder}` };
+	const folder = rowFolder(conversationsOf(agent));
 	const typed = draft.configFolder.trim();
-	let hint: string | null = null;
 	// A command that starts as typed, such as `claude --continue`, still gets the folder, but the app does not take it back to a conversation.
 	const resumes = command.ok && resumableAgent(executable, command.arguments, null, agent?.id ?? null) !== null;
-	if (folder !== null && typed !== "") hint = resumes ? `Starts with ${folder.variable} set to this folder, and goes back to its conversation from there after a restart.` : `Starts with ${folder.variable} set to this folder.`;
-	else if (draft.agent === "" && command.ok && detected === null && !shared) hint = "Not recognized from its command, so it starts fresh after a restart. Pick its agent to go back to its conversation.";
-	return { detectLabel, folder, hint, kept: folder !== null && typed !== "" };
+	const unrecognized = draft.agent === "" && command.ok && detected === null && !shared;
+	return { detectLabel, folder, hint: rowHint(folder, typed !== "", resumes, unrecognized), kept: folder !== null && typed !== "" };
+}
+
+/** The words of the Agent picker's first choice: the agent its command names, if any. `shared` for a name other programs install too. */
+export function detectChoiceLabel(detected: string | null, shared: boolean): string {
+	return `Detect from command (${detected ?? (shared ? "known once it starts" : "not recognized")})`;
+}
+
+/** The Config folder field for an agent that keeps its conversations in a folder, or null. */
+export function rowFolder(conversations: { folderVariable: string; folder: string } | null): AgentRowModel["folder"] {
+	return conversations === null ? null : { variable: conversations.folderVariable, placeholder: `Default: ~/${conversations.folder}` };
+}
+
+/**
+ * What a row says about going back to a conversation: where it starts when a
+ * Config folder is typed, whether it `resumes` there, or, when its command
+ * is `unrecognized` and no agent is picked, that it starts fresh.
+ */
+export function rowHint(folder: AgentRowModel["folder"], typed: boolean, resumes: boolean, unrecognized: boolean): string | null {
+	if (folder !== null && typed) return resumes ? `Starts with ${folder.variable} set to this folder, and goes back to its conversation from there after a restart.` : `Starts with ${folder.variable} set to this folder.`;
+	if (unrecognized) return "Not recognized from its command, so it starts fresh after a restart. Pick its agent to go back to its conversation.";
+	return null;
 }
 
 export interface AgentsDraftModel {

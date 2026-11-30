@@ -12,7 +12,7 @@ import { SidebarResizer } from "./components/SidebarResizer";
 import { TimberNotice } from "./components/TimberNotice";
 import { TimberUpdateBanner } from "./components/TimberUpdateBanner";
 import { AppUpdateBanner } from "./components/AppUpdate";
-import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { sameCustomThemes } from "../shared/custom-themes";
 import { sameThemeChoice } from "../shared/theme";
 import { TitleBar } from "./components/TitleBar";
@@ -22,51 +22,55 @@ import { BotsPanel } from "./components/BotsPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
-import { chopsEnabled, isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import { type AppState, isRunning, sessionOnScreen, sidePanelShown, sidePanelView, timberReady } from "./store/state";
+import type { SidePanelView } from "../shared/layout";
+import { bodyOrder, bodyWidths, zoomStepOf } from "./app-parts";
 import type { AppStore } from "./store/store";
 import { followFocusReturn } from "./focus-return";
 import { wantTerminalFocus } from "./terminal-focus";
 import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
-import { zoomKey } from "./zoom-keys";
 import { isMac } from "./platform";
-import { CHOP_SHORTCUT_IDS, shortcutOf } from "../shared/shortcuts";
 
 function Body() {
 	const store = useStore();
 	const state = useAppState();
 	const { timber } = state;
 
-	if (timber === null) {
-		return (
-			<main className="notice">
-				<p className="notice-hint">Looking for Timber</p>
-			</main>
-		);
-	}
+	if (timber === null) return lookingForTimber();
 	// Nothing that depends on Timber is offered until a usable one is found.
-	if (!timberReady(state)) {
-		return (
-			<TimberNotice
-				status={timber.known ? timber.status : null}
-				failure={timber.known ? null : timber.message}
-				checking={isRunning(state, "find-timber")}
-				onRetry={() => void store.retryTimber()}
-				onChoose={() => store.openDialog({ kind: "settings", section: "executable" })}
-			/>
-		);
-	}
+	if (!timberReady(state)) return timberNotice({ store, state, timber });
+	return readyBody(state);
+}
+
+function lookingForTimber() {
+	return (
+		<main className="notice">
+			<p className="notice-hint">Looking for Timber</p>
+		</main>
+	);
+}
+
+function timberNotice({ store, state, timber }: { store: AppStore; state: AppState; timber: NonNullable<AppState["timber"]> }) {
+	return (
+		<TimberNotice
+			status={timber.known ? timber.status : null}
+			failure={timber.known ? null : timber.message}
+			checking={isRunning(state, "find-timber")}
+			onRetry={() => void store.retryTimber()}
+			onChoose={() => store.openDialog({ kind: "settings", section: "executable" })}
+		/>
+	);
+}
+
+function readyBody(state: AppState) {
 	// The sidebar takes its width from here, so a narrow window can still overrule it in the stylesheet.
 	const shown = sidePanelShown(state);
-	const widths = { "--sidebar-width": `${state.layout.sidebarWidth}px`, ...(shown ? { "--chops-width": `${state.layout.chopsWidth}px` } : {}) } as CSSProperties;
+	const widths = bodyWidths(state.layout, shown);
 	// The parts are put in the order they are seen, so the keyboard reaches them in that order too.
 	// Keys keep each part mounted when the side changes, with whatever it holds, such as the filter.
 	// The side panel, with the chops, the files, or the changes, is always on the workspace's right, wherever the sidebar is.
-	const view = sidePanelView(state);
-	const panel = view === "files" ? <FilesPanel key="files" />
-		: view === "changes" ? <ChangesList key="changes" />
-		: view === "bots" ? <BotsPanel key="bots" />
-		: <ChopsPanel key="chops" />;
+	const panel = sidePanel(sidePanelView(state));
 	const chops = shown ? [<SidePanelResizer key="chops-resizer" />, panel] : [];
 	const sidebar = [<Sidebar key="sidebar" />, <SidebarResizer key="resizer" />];
 	const main = [<Workspace key="workspace" />, ...chops];
@@ -76,10 +80,17 @@ function Body() {
 			<AppUpdateBanner />
 			<TimberUpdateBanner />
 			<div className={right ? "body sidebar-right" : "body"} style={widths}>
-				{right ? [...main, ...sidebar.reverse()] : [...sidebar, ...main]}
+				{bodyOrder(right, sidebar, main)}
 			</div>
 		</>
 	);
+}
+
+function sidePanel(view: SidePanelView) {
+	return view === "files" ? <FilesPanel key="files" />
+		: view === "changes" ? <ChangesList key="changes" />
+		: view === "bots" ? <BotsPanel key="bots" />
+		: <ChopsPanel key="chops" />;
 }
 
 /**
@@ -152,13 +163,8 @@ function ZoomKeys() {
 	useEffect(() => {
 		const mac = isMac();
 		const onKey = (event: KeyboardEvent) => {
-			const step = zoomKey(event, mac);
+			const step = zoomStepOf(event, store.getState, mac, () => event.target instanceof Element && event.target.closest(".shortcut-field") !== null);
 			if (step === null) return;
-			const state = store.getState();
-			const shortcut = shortcutOf(event, state.preferences.shortcuts, mac);
-			// A chop shortcut takes no key while chops are off, so the key zooms.
-			if (shortcut !== null && (chopsEnabled(state) || !CHOP_SHORTCUT_IDS.includes(shortcut))) return;
-			if (event.target instanceof Element && event.target.closest(".shortcut-field") !== null) return;
 			event.preventDefault();
 			event.stopPropagation();
 			void store.changeZoom(step);

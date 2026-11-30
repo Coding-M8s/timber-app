@@ -62,20 +62,29 @@ export function listedOnly<T>(record: Readonly<Record<string, T>>, listed: Reado
  * Workspace tab, so it never shows empty. Null when nothing needs to change.
  */
 export function settleTabs(state: Pick<AppState, "tab" | "selection" | "files" | "diffs" | "repositories">): { tab?: WorkspaceTab; files?: AppState["files"]; diffs?: AppState["diffs"] } | null {
-	const change: { tab?: WorkspaceTab; files?: AppState["files"]; diffs?: AppState["diffs"] } = {};
-	if (Object.keys(state.files).length > 0 || Object.keys(state.diffs).length > 0) {
-		const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const files = listedOnly(state.files, listed);
-		const diffs = listedOnly(state.diffs, listed);
-		if (files) change.files = files;
-		if (diffs) change.diffs = diffs;
-	}
-	const files = change.files ?? state.files;
-	const diffs = change.diffs ?? state.diffs;
-	const worktree = state.selection?.worktree;
-	if (state.tab === "file" && (worktree === undefined || files[worktree] === undefined)) change.tab = "workspace";
-	if (state.tab === "diff" && (worktree === undefined || diffs[worktree] === undefined)) change.tab = "workspace";
+	const change: { tab?: WorkspaceTab; files?: AppState["files"]; diffs?: AppState["diffs"] } = forgetUnlisted(state);
+	const tab = tabGivingWay(state.tab, state.selection?.worktree, change.files ?? state.files, change.diffs ?? state.diffs);
+	if (tab !== undefined) change.tab = tab;
 	return change.tab === undefined && change.files === undefined && change.diffs === undefined ? null : change;
+}
+
+/** The open files and diffs without those of worktrees that left the list, each only when it changes. */
+export function forgetUnlisted(state: Pick<AppState, "files" | "diffs" | "repositories">): { files?: AppState["files"]; diffs?: AppState["diffs"] } {
+	const change: { files?: AppState["files"]; diffs?: AppState["diffs"] } = {};
+	if (Object.keys(state.files).length === 0 && Object.keys(state.diffs).length === 0) return change;
+	const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+	const files = listedOnly(state.files, listed);
+	const diffs = listedOnly(state.diffs, listed);
+	if (files) change.files = files;
+	if (diffs) change.diffs = diffs;
+	return change;
+}
+
+/** "workspace" when the File or diff tab shows and the selected worktree has nothing open in it, else undefined. */
+export function tabGivingWay(tab: WorkspaceTab, worktree: string | undefined, files: Readonly<Record<string, unknown>>, diffs: Readonly<Record<string, unknown>>): WorkspaceTab | undefined {
+	const open = tab === "file" ? files : tab === "diff" ? diffs : null;
+	if (open === null) return undefined;
+	return worktree === undefined || open[worktree] === undefined ? "workspace" : undefined;
 }
 
 /**

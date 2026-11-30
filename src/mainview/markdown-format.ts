@@ -41,14 +41,26 @@ export function markdownLink(href: string, from: string): MarkdownLink {
 	if (address.startsWith("#")) return address.length > 1 ? { kind: "heading", id: headingId(decoded(address.slice(1))) } : { kind: "none" };
 	const web = webLink(address);
 	if (web !== null) return { kind: "web", url: web };
-	// Any other scheme, and an address that names a host (`//host/page`), is not a file of this worktree.
-	if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(address) || address.startsWith("//") || address.startsWith("\\\\")) return { kind: "none" };
+	if (namesOtherPlace(address)) return { kind: "none" };
 	const bare = decoded(address.replace(/[?#].*$/, ""));
 	if (bare === "") return { kind: "none" };
-	if (isCompletePath(from)) {
-		const complete = isCompletePath(bare) ? normalCompletePath(bare) : normalCompletePath(`${from.slice(0, Math.max(from.lastIndexOf("/"), from.lastIndexOf("\\")))}/${bare}`);
-		return complete === null ? { kind: "none" } : { kind: "file", path: complete };
-	}
+	return isCompletePath(from) ? outsideFileLink(bare, from) : worktreeFileLink(bare, from);
+}
+
+/** Whether an address that is not a web page names a place no file of this worktree is at. */
+export function namesOtherPlace(address: string): boolean {
+	// Any other scheme, and an address that names a host (`//host/page`), is not a file of this worktree.
+	return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(address) || address.startsWith("//") || address.startsWith("\\\\");
+}
+
+/** Where the path `bare` leads from a file outside the worktree at the complete path `from`: beside that file, as a complete path. */
+export function outsideFileLink(bare: string, from: string): MarkdownLink {
+	const complete = isCompletePath(bare) ? normalCompletePath(bare) : normalCompletePath(`${from.slice(0, Math.max(from.lastIndexOf("/"), from.lastIndexOf("\\")))}/${bare}`);
+	return complete === null ? { kind: "none" } : { kind: "file", path: complete };
+}
+
+/** Where the path `bare` leads from the worktree file `from`, or nowhere when it goes out of the worktree. */
+export function worktreeFileLink(bare: string, from: string): MarkdownLink {
 	const folder = from.includes("/") ? from.slice(0, from.lastIndexOf("/")) : "";
 	// A path starting with / is from the top of the worktree, as GitHub reads it in a repository.
 	const joined = bare.startsWith("/") ? bare.replace(/^\/+/, "") : folder === "" ? bare : `${folder}/${bare}`;
