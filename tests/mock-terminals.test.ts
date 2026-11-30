@@ -263,6 +263,19 @@ describe("agentStartOf", () => {
 	});
 });
 
+describe("agentStartOf for OpenCode", () => {
+	const opencode: AgentSetting = { name: "OpenCode", command: "opencode" };
+	const SES = "ses_dd5046e40ffe49qTfvkIcYRRNk";
+
+	test("goes back with --session when the conversation is there, and starts as typed with an id of its own otherwise", () => {
+		const back = agentStartOf(opencode, launch({ executable: "opencode", arguments: ["--model", "x"] }), ["--model", "x"], SES, []);
+		expect(back).toEqual({ resumable: "opencode", conversation: SES, args: ["--session", SES, "--model", "x"] });
+		const fresh = agentStartOf(opencode, launch({ executable: "opencode", arguments: ["--model", "x"] }), ["--model", "x"], SES, [SES]);
+		expect(fresh.args).toEqual(["--model", "x"]);
+		expect(fresh.conversation).not.toBeNull();
+	});
+});
+
 describe("commandOf", () => {
 	const launched = { shell: "/usr/local/bin/claude", args: ["-c"] };
 

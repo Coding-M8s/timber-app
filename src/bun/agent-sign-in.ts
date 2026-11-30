@@ -88,7 +88,7 @@ export function createSignInReader(dependencies: SignInReaderDependencies): Sign
 		const command = [path, ...status.arguments];
 		const env = agentRunEnvironment(environment, agent, setting.configFolder);
 		const variable = agent.resume?.conversations.folderVariable;
-		const key = JSON.stringify([command, variable === undefined ? null : env[variable] ?? null]);
+		const key = JSON.stringify([command, variable === undefined || variable === null ? null : env[variable] ?? null]);
 		const running = runs.get(key);
 		if (running !== undefined) return running;
 		const started = run(command, status, env).finally(() => runs.delete(key));

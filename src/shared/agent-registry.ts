@@ -34,10 +34,12 @@ export interface AgentResume {
 	 * src/bun/agent-conversations.ts). `store` names the layout, which needs
 	 * code of its own to read; the folder is `folderVariable` when it is set
 	 * to a full path, else `xdgFolder` in `XDG_CONFIG_HOME` when the agent
-	 * reads that variable and it is set to a full path, else `folder` in the
-	 * home folder.
+	 * reads that variable and it is set to a full path, else `xdgDataFolder`
+	 * in `XDG_DATA_HOME` likewise, else `folder` in the home folder. A null
+	 * `folderVariable` is an agent with no variable that moves its folder
+	 * the app follows: Settings offers no Config folder and none is set.
 	 */
-	conversations: { store: ConversationStore; folderVariable: string; folder: string; xdgFolder?: string };
+	conversations: { store: ConversationStore; folderVariable: string | null; folder: string; xdgFolder?: string; xdgDataFolder?: string };
 }
 
 /**
@@ -69,7 +71,7 @@ export interface AgentSignInStatus {
 }
 
 /** The layouts of conversation folders the app can read. */
-export type ConversationStore = "claude-projects" | "codex-sessions" | "grok-sessions" | "cursor-chats";
+export type ConversationStore = "claude-projects" | "codex-sessions" | "grok-sessions" | "cursor-chats" | "opencode-sessions";
 
 /** One shape of an agent's mark. */
 export interface AgentMarkPath {
@@ -525,7 +527,26 @@ const ROWS = [
 			// A trademark of its maker, shown only to say which agent a session runs.
 			source: "OpenCode's mark, opencode-logo-transparent-light.svg in the brand kit at https://opencode.ai/brand, taken on 2026-11-22.",
 		},
-		resume: null,
+		/*
+		 * Verified with OpenCode 1.19.5, from its own `--help` and by running
+		 * it on Linux x64 on 2026-11-30 (see docs/architecture.md, "Going back
+		 * to a conversation"): `opencode --session <ses_ id>` goes back to a
+		 * conversation, also after a SIGKILL. No flag sets the id of a new one,
+		 * so a fresh OpenCode starts as typed and its id is read at quit from
+		 * its database. Not checked: OpenCode 2. `OPENCODE_DB` and the database
+		 * of another release channel are not followed, so the app looks in the
+		 * default one, finds nothing, and the agent starts fresh. `--prompt`
+		 * sends its prompt again on every return, and the positional project
+		 * path starts it in another folder, where nothing is found: both are
+		 * known limits.
+		 */
+		resume: {
+			fresh: null,
+			resume: ["--session"],
+			picks: ["--session", "-s", "--continue", "-c", "--fork", "--help", "-h", "--version", "-v"],
+			pickingLetters: "schv",
+			conversations: { store: "opencode-sessions", folderVariable: null, folder: ".local/share/opencode", xdgDataFolder: "opencode" },
+		},
 		signIn: { status: null, login: null },
 		generate: null,
 		/*

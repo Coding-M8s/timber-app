@@ -11,6 +11,8 @@ describe("an agent row's extras", () => {
 	test("the Config folder shows only for an agent with a conversations folder", () => {
 		expect(rowFolder(null)).toBeNull();
 		expect(rowFolder({ folderVariable: "CLAUDE_CONFIG_DIR", folder: ".claude" })).toEqual({ variable: "CLAUDE_CONFIG_DIR", placeholder: "Default: ~/.claude" });
+		// OpenCode has no variable the app follows, so it has no folder to offer.
+		expect(rowFolder({ folderVariable: null, folder: ".local/share/opencode" })).toBeNull();
 	});
 
 	test("the hint says where a typed folder starts the agent, and whether it goes back to its conversation", () => {

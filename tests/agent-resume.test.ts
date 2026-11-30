@@ -62,6 +62,14 @@ describe("which agents can go back to their conversation", () => {
 		expect(resumableAgent("cursor-agent", ["-f", "--model", "gpt-5"])).toBe("cursor");
 	});
 
+	test("OpenCode by its executable, and a command that already picks a session, or only asks, is started as typed", () => {
+		expect(resumableAgent("/usr/local/bin/opencode", ["--model", "x"])).toBe("opencode");
+		expect(resumableAgent("opencode", [])).toBe("opencode");
+		for (const args of [["-s", "x"], ["--session", "x"], ["--session=x"], ["-c"], ["--continue"], ["--fork"], ["-h"], ["--help"], ["-v"], ["--version"], ["-cs"], ["-cs", "x"], ["-sc"], ["-hv"], ["run", "hi"], ["fix it"], ["--", "fix it"]]) {
+			expect(resumableAgent("opencode", args)).toBeNull();
+		}
+	});
+
 	test("an option with = that picks a conversation counts", () => {
 		expect(resumableAgent("claude", ["--from-pr=12"])).toBeNull();
 		expect(resumableAgent("claude", ["--model=opus"])).toBe("claude");
@@ -96,8 +104,15 @@ describe("the arguments an agent starts with", () => {
 		expect(agentStartArguments("cursor", ["--model", "gpt-5"], null)).toEqual(["--model", "gpt-5"]);
 	});
 
-	test("Gemini CLI, OpenCode, and GitHub Copilot CLI start as typed: their ways back are not verified yet", () => {
-		for (const executable of ["gemini", "opencode", "copilot"]) expect(resumableAgent(executable, [])).toBeNull();
+	test("OpenCode resumes with --session and starts as typed otherwise", () => {
+		const SES = "ses_dd5046e40ffe49qTfvkIcYRRNk";
+		expect(agentStartArguments("opencode", ["--model", "x"], { resume: SES })).toEqual(["--session", SES, "--model", "x"]);
+		expect(agentStartArguments("opencode", ["--model", "x"], { fresh: ID })).toEqual(["--model", "x"]);
+		expect(agentStartArguments("opencode", ["--model", "x"], null)).toEqual(["--model", "x"]);
+	});
+
+	test("Gemini CLI and GitHub Copilot CLI start as typed: their ways back are not verified yet", () => {
+		for (const executable of ["gemini", "copilot"]) expect(resumableAgent(executable, [])).toBeNull();
 		for (const conversation of [{ resume: ID }, { fresh: ID }]) expect(agentStartArguments(resumableAgent("gemini", []), ["--yolo"], conversation)).toEqual(["--yolo"]);
 	});
 

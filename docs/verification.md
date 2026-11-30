@@ -7077,3 +7077,60 @@ Run on Linux x64 with Bun 1.4.5, Git 2.43.0, and Timber 0.3.0 on PATH.
 - Not run: a click on the button in a browser or the desktop app (the repository
   has no DOM click test outside the browser tests), `bun run dev:web` by hand,
   Windows, and macOS.
+
+## Going back to OpenCode conversations (issue 511)
+
+Run on 2026-11-30, Linux x64 (Fedora 44) with Bun 1.4.2 and OpenCode 1.19.5.
+Only OpenCode's recipe was added; Gemini CLI and GitHub Copilot CLI keep
+`resume: null`.
+
+- `opencode --help` read: `-s, --session` "session id to continue", `-c,
+  --continue` "continue the last session", `--fork` "fork the session when
+  continuing (use with --continue or --session)", `--prompt`, and a
+  positional `[project]` path. No flag sets a new session's id.
+- Ids look like `ses_dd5046e40ffe49qTfvkIcYRRNk`: `ses_` and 26 letters and
+  digits, not a UUID.
+- OpenCode keeps its sessions in `<data>/opencode/opencode.db`, a SQLite
+  database in WAL mode (`<data>` being `XDG_DATA_HOME` or `~/.local/share`),
+  in a `session` table with `id`, `parent_id`, `directory`, `time_created`,
+  and `time_archived`. No row exists until the first message. After a
+  message and a SIGKILL, `opencode --session <id>` showed the conversation
+  again. `opencode --session <missing id>` printed "Error: Session not
+  found: <id>" and exited 1.
+- bun:sqlite, run on a database in WAL mode: a plain `{ readonly: true }`
+  open creates `-wal` and `-shm` files, so it is not used. A `file:` URI
+  opened with `SQLITE_OPEN_READONLY | SQLITE_OPEN_URI` is: `?immutable=1`
+  when there is no `-wal`, `?mode=ro&readonly_shm=1` when there is one.
+- `tests/agent-conversations.test.ts`, on real temporary SQLite databases:
+  a closed database, one a writer holds open (only the `-shm` may change;
+  the database and its `-wal` are byte for byte the same), and a copy of
+  the three files as a crash leaves them (nothing changes) are read; a
+  `-wal` without a `-shm`, a missing, a corrupt, and another database
+  (no `session` table, or a missing column) give false or null without
+  throwing and without creating a file; a subagent's, an archived, another
+  folder's, an older, a taken, and a malformed row are passed over; a
+  folder reached through a link is found both ways; a UUID never reaches
+  OpenCode's check and an OpenCode id never reaches the UUID stores.
+- `tests/agent-resume.test.ts`, `tests/terminals.test.ts` (with stand-in
+  executables), `tests/session-layout.test.ts` (also with a real database),
+  `tests/mock-terminals.test.ts`, `tests/agent-registry.test.ts`,
+  `tests/agent-format.test.ts`, `tests/agent-row-pick.test.tsx`, and
+  `tests/saved-sessions-parse.test.ts`: `--session <id>` first on a return,
+  the arguments as typed otherwise and for `-s`, `--session=x`, `-c`,
+  `--fork`, `-cs`, and the other options that pick a session; no Config
+  folder for OpenCode.
+- Gemini CLI 0.60.0 and 0.71.1: `--session-id <uuid>` was honored in the
+  interactive screen; a return was not run, as Gemini was not signed in.
+  GitHub Copilot CLI 1.0.105: `--session-id <uuid>` makes
+  `~/.copilot/session-state/<uuid>/`, and a return to a session with no
+  `events.jsonl` fails with "Session <id> has no saved events to resume"; a
+  return to one with events was not run.
+- `bun run test tests/agent-conversations.test.ts tests/agent-resume.test.ts
+  tests/agent-registry.test.ts tests/agent-format.test.ts
+  tests/saved-sessions-parse.test.ts tests/session-layout.test.ts
+  tests/terminals.test.ts tests/mock-terminals.test.ts
+  tests/agent-row-pick.test.tsx`: 314 pass, 0 fail, across 9 files.
+- `bun run typecheck`: no errors. `bun run check:fallow`: no issues.
+- Not run: the desktop app by hand, OpenCode 2, `OPENCODE_DB` and a
+  channel's database (not followed), a return to an archived session,
+  Windows (the `file:` URI), and macOS.

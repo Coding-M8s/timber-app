@@ -289,7 +289,7 @@ export interface RunningSession {
 	/**
 	 * The agent of the registry it runs, however it was started: the one
 	 * picked for its row in Settings, else the one its executable is by name.
-	 * A Codex or Cursor CLI started as typed still counts when their conversations are told apart at quit.
+	 * A Codex, Cursor CLI, or OpenCode started as typed still counts when their conversations are told apart at quit.
 	 */
 	program: ResumableAgent | null;
 	/** The agent's own conversation id, when it is known. */
@@ -580,7 +580,7 @@ export function sessionEnvironment(environment: Record<string, string | undefine
  *   conversation is still in the agent's own folder; otherwise the agent
  *   starts fresh and its terminal says so. A fresh agent that takes the id
  *   of a new conversation (Claude Code, Grok Build) gets one, so its
- *   conversation is known from the start. The id is read only as a UUID,
+ *   conversation is known from the start. The id is read only as a UUID or an OpenCode id,
  *   and only ever follows a flag the app adds itself (see
  *   ../shared/agent-resume.ts). A command that already picks a
  *   conversation, or any other agent, starts as typed.
@@ -878,12 +878,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const kept = conversationsOf(program === null ? null : agentById(program));
 		const home = environment.HOME || homedir();
 		// The row's config folder, for an agent that keeps its conversations in one: the agent starts with its variable set to it, and is looked for there.
-		const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, home) : null;
+		const own = settings && kept !== null && kept.folderVariable !== null ? expandConfigFolder(launch.configFolder, home) : null;
 		const folder = kept === null ? null : own ?? conversationFolder(kept, environment, home);
-		const environmentSet = own !== null && kept !== null ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
+		const environmentSet = own !== null && kept?.folderVariable ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
 		const extra = { ...(environmentSet ? { environment: environmentSet } : {}), ...(launch.unset ? { unset: launch.unset } : {}) };
 		if (!settings) return { ok: true, kind: "agent", base: launch.name, argv, command: describeCommandLine(argv), ...extra, ...plain, program, conversationFolder: folder };
-		// The conversation is only ever checked in the agent's own folder, and only a UUID gets that far.
+		// The conversation is only ever checked in the agent's own folder, and only a UUID or an OpenCode id gets that far.
 		const resumable = resumableAgent(launch.executable, launch.arguments, real, launch.chosen);
 		const recipe = resumable === null ? null : agentById(resumable).resume;
 		let conversation: string | null = null;
@@ -1154,7 +1154,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (!setting.ok) return setting.result;
 			launch = setting.launch;
 		}
-		// A conversation, a name, and a restore tag from before a restart are read only as a UUID, a clean name, and a tag, only for an agent from Settings or a shell, and never for a Timber command, an arena attempt, or a workflow's own agent.
+		// A conversation, a name, and a restore tag from before a restart are read only as a UUID or an OpenCode id, a clean name, and a tag, only for an agent from Settings or a shell, and never for a Timber command, an arena attempt, or a workflow's own agent.
 		const ownLaunch = run === null && attempt.launch === null && editor === undefined && (agent !== null || workflowLaunch === null);
 		const resume = ownLaunch && agent !== null && isConversationId(request.resume) ? request.resume : null;
 		const savedName = ownLaunch && chop === undefined ? cleanSessionName(request.name) : null;

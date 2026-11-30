@@ -28,7 +28,7 @@ import type { RunningSession } from "./terminals";
  *   switched only in the selected worktree, which the report names. A
  *   worktree the window never reported keeps the chip that showed before.
  * - The conversation id of an agent that cannot be given the id of a new
- *   one (Codex, Cursor CLI: its recipe has no `fresh`) is read at quit from
+ *   one (Codex, Cursor CLI, OpenCode: its recipe has no `fresh`) is read at quit from
  *   the agent's own files (see ./agent-conversations.ts), in the folder it
  *   started with, only for a session that ran in its worktree with no other
  *   session of the same agent since it started, running with the same

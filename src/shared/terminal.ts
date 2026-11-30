@@ -157,7 +157,7 @@ export interface OpenTerminalRequest {
 	workflowAgent?: { workflow: string; agent?: string };
 	/**
 	 * For an agent from Settings: the conversation to go back to, as saved
-	 * when the app last quit. Only a UUID is read. The main process resumes
+	 * when the app last quit. Only a UUID or an OpenCode id is read. The main process resumes
 	 * it when the agent is one it can resume and the conversation is still
 	 * there, and otherwise starts the agent fresh and says so in the
 	 * terminal. Not for a shell, a Timber command, an arena attempt, or a

@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	claudeConfigFolder, claudeConversationExists, codexConversationExists, codexHomeFolder, conversationExists, conversationFinders, conversationFolder,
-	cursorConversationExists, findCodexConversation, findCursorConversation, grokConversationExists,
+	cursorConversationExists, findCodexConversation, findCursorConversation, findOpenCodeConversation, grokConversationExists, opencodeConversationExists,
 } from "../src/bun/agent-conversations";
 import { agentById } from "../src/shared/agent-registry";
+import { isUuid } from "../src/shared/saved-sessions";
 
 const ONE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const TWO = "01a17995-a303-7160-8d6d-d7587e0d5d50";
@@ -64,9 +66,20 @@ describe("where the agents keep their conversations", () => {
 		expect(conversationFolder(cursor, {}, "/home/a")).toBe(join("/home/a", ".cursor"));
 	});
 
+	test("OpenCode's is the data folder of OpenCode: a full XDG_DATA_HOME, else ~/.local/share/opencode, and no variable of its own", () => {
+		const opencode = agentById("opencode").resume!.conversations;
+		expect(opencode.folderVariable).toBeNull();
+		expect(conversationFolder(opencode, { XDG_DATA_HOME: "/xdg" }, "/home/a")).toBe(join("/xdg", "opencode"));
+		expect(conversationFolder(opencode, { XDG_DATA_HOME: "relative" }, "/home/a")).toBe(join("/home/a", ".local/share/opencode"));
+		expect(conversationFolder(opencode, { XDG_DATA_HOME: " " }, "/home/a")).toBe(join("/home/a", ".local/share/opencode"));
+		// XDG_CONFIG_HOME is for configuration, not data.
+		expect(conversationFolder(opencode, { XDG_CONFIG_HOME: "/cfg" }, "/home/a")).toBe(join("/home/a", ".local/share/opencode"));
+		expect(conversationFolder(opencode, {}, "/home/a")).toBe(join("/home/a", ".local/share/opencode"));
+	});
+
 	test("every layout has its check, and the agents found at quit have their search", () => {
-		expect(Object.keys(conversationExists).sort()).toEqual(["claude-projects", "codex-sessions", "cursor-chats", "grok-sessions"]);
-		expect(Object.keys(conversationFinders).sort()).toEqual(["codex-sessions", "cursor-chats"]);
+		expect(Object.keys(conversationExists).sort()).toEqual(["claude-projects", "codex-sessions", "cursor-chats", "grok-sessions", "opencode-sessions"]);
+		expect(Object.keys(conversationFinders).sort()).toEqual(["codex-sessions", "cursor-chats", "opencode-sessions"]);
 	});
 });
 
@@ -297,5 +310,223 @@ describe("the Codex conversation of a folder since a session started", () => {
 		expect(find({ budget: 25, now: () => (clock += 10) })).toBe(TWO);
 		clock = 0;
 		expect(find({ budget: 15, now: () => (clock += 10) })).toBeNull();
+	});
+});
+
+const SES_ONE = "ses_dd5046e40ffe49qTfvkIcYRRNk";
+const SES_TWO = "ses_dd5046e40ffe49qTfvkIcYRRNl";
+const SES_THREE = "ses_dd5046e40ffe49qTfvkIcYRRNm";
+
+interface OpenCodeRow {
+	id: string;
+	directory: string;
+	created: number;
+	parent?: string | null;
+	archived?: number | null;
+}
+
+/** A database as OpenCode writes it, with the columns the app reads and a title it must never read. */
+function openCodeDatabase(folder: string, rows: OpenCodeRow[], options: { wal?: boolean; schema?: string } = {}): Database {
+	mkdirSync(folder, { recursive: true });
+	const db = new Database(join(folder, "opencode.db"));
+	if (options.wal !== false) {
+		db.run("PRAGMA journal_mode = WAL");
+		db.run("PRAGMA wal_autocheckpoint = 0");
+	}
+	db.run(options.schema ?? "CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT NOT NULL, time_created INTEGER NOT NULL, time_archived INTEGER, title TEXT)");
+	if (options.schema === undefined) {
+		const insert = db.prepare("INSERT INTO session (id, parent_id, directory, time_created, time_archived, title) VALUES (?, ?, ?, ?, ?, 'a secret title')");
+		for (const row of rows) insert.run(row.id, row.parent ?? null, row.directory, row.created, row.archived ?? null);
+	}
+	return db;
+}
+
+/** Every file in a folder, by name, with its bytes. */
+function snapshot(folder: string): Record<string, string> {
+	return Object.fromEntries(readdirSync(folder).sort().map(name => [name, readFileSync(join(folder, name)).toString("hex")]));
+}
+
+describe("whether an OpenCode session is there", () => {
+	const folder = () => join(root, "opencode");
+	const rows: OpenCodeRow[] = [
+		{ id: SES_ONE, directory: "/work", created: 1_000 },
+		{ id: SES_TWO, directory: "/work", created: 2_000, archived: 3_000 },
+	];
+
+	test("found in a database that is closed, and not found when it is not there or is archived", () => {
+		openCodeDatabase(folder(), rows, { wal: false }).close();
+		expect(existsSync(join(folder(), "opencode.db-wal"))).toBe(false);
+		const before = snapshot(folder());
+		expect(opencodeConversationExists(SES_ONE, folder())).toBe(true);
+		expect(opencodeConversationExists(SES_TWO, folder())).toBe(false);
+		expect(opencodeConversationExists(SES_THREE, folder())).toBe(false);
+		expect(snapshot(folder())).toEqual(before);
+	});
+
+	test("an id of another form is never looked for, a UUID included", () => {
+		openCodeDatabase(folder(), [...rows, { id: ONE, directory: "/work", created: 1_000 }], { wal: false }).close();
+		for (const id of [ONE, "ses_short", `${SES_ONE}x`, "ses_dd5046e40ffe49qTfvkIcYRRN'", "' OR 1=1 --", "--session", ""]) expect(opencodeConversationExists(id, folder())).toBe(false);
+	});
+
+	test("a database a live OpenCode holds open is read, and only its -shm may change", () => {
+		const writer = openCodeDatabase(folder(), rows);
+		try {
+			expect(existsSync(join(folder(), "opencode.db-wal"))).toBe(true);
+			const before = snapshot(folder());
+			expect(opencodeConversationExists(SES_ONE, folder())).toBe(true);
+			expect(opencodeConversationExists(SES_THREE, folder())).toBe(false);
+			const after = snapshot(folder());
+			expect(Object.keys(after)).toEqual(Object.keys(before));
+			expect(after["opencode.db"]).toBe(before["opencode.db"]);
+			expect(after["opencode.db-wal"]).toBe(before["opencode.db-wal"]);
+		} finally {
+			writer.close();
+		}
+	});
+
+	test("the files left by a crash are read and nothing changes, not even the -shm", () => {
+		const writer = openCodeDatabase(folder(), rows);
+		const crashed = join(root, "crashed");
+		mkdirSync(crashed);
+		try {
+			for (const name of ["opencode.db", "opencode.db-wal", "opencode.db-shm"]) copyFileSync(join(folder(), name), join(crashed, name));
+		} finally {
+			writer.close();
+		}
+		const before = snapshot(crashed);
+		expect(opencodeConversationExists(SES_ONE, crashed)).toBe(true);
+		expect(snapshot(crashed)).toEqual(before);
+	});
+
+	test("a -wal without a -shm, a missing, a corrupt, or another database gives false and creates nothing", () => {
+		const writer = openCodeDatabase(folder(), rows);
+		const lonely = join(root, "lonely");
+		mkdirSync(lonely);
+		try {
+			for (const name of ["opencode.db", "opencode.db-wal"]) copyFileSync(join(folder(), name), join(lonely, name));
+		} finally {
+			writer.close();
+		}
+		const corrupt = join(root, "corrupt");
+		mkdirSync(corrupt);
+		writeFileSync(join(corrupt, "opencode.db"), Buffer.from("this is not a database at all, ".repeat(200)));
+		const other = join(root, "other");
+		openCodeDatabase(other, [], { wal: false, schema: "CREATE TABLE message (id TEXT)" }).close();
+		const missingColumn = join(root, "missing-column");
+		openCodeDatabase(missingColumn, [], { wal: false, schema: "CREATE TABLE session (id TEXT, directory TEXT)" }).close();
+		for (const place of [lonely, corrupt, other, missingColumn, join(root, "nowhere")]) {
+			const before = existsSync(place) ? snapshot(place) : null;
+			expect(opencodeConversationExists(SES_ONE, place)).toBe(false);
+			if (before !== null) expect(snapshot(place)).toEqual(before);
+			else expect(existsSync(place)).toBe(false);
+		}
+	});
+});
+
+describe("finding the OpenCode session a session is in", () => {
+	const since = 100_000;
+	let work: string;
+	let data: string;
+	beforeEach(() => {
+		work = join(root, "work", "feat");
+		data = join(root, "data");
+		mkdirSync(work, { recursive: true });
+	});
+	const find = (extra: Partial<Parameters<typeof findOpenCodeConversation>[0]> = {}) => findOpenCodeConversation({ folder: data, cwd: work, since, taken: new Set(), ...extra });
+	const make = (rows: OpenCodeRow[], options: { wal?: boolean } = { wal: false }) => openCodeDatabase(data, rows, options).close();
+
+	test("the newest session of the folder, from the start on", () => {
+		make([{ id: SES_ONE, directory: work, created: since + 1_000 }, { id: SES_TWO, directory: work, created: since + 2_000 }]);
+		expect(find()).toBe(SES_TWO);
+	});
+
+	test("a subagent's, an archived, another folder's, an older, a taken, and a malformed id are passed over", () => {
+		make([
+			{ id: SES_ONE, directory: work, created: since + 1_000 },
+			{ id: SES_TWO, directory: work, created: since + 2_000, parent: SES_ONE },
+			{ id: SES_THREE, directory: work, created: since + 3_000, archived: since + 4_000 },
+			{ id: "ses_dd5046e40ffe49qTfvkIcYRRNn", directory: join(root, "elsewhere"), created: since + 5_000 },
+			{ id: "ses_dd5046e40ffe49qTfvkIcYRRNo", directory: work, created: since - 1 },
+			{ id: "not-an-id", directory: work, created: since + 6_000 },
+			{ id: ONE, directory: work, created: since + 7_000 },
+		]);
+		expect(find()).toBe(SES_ONE);
+		expect(find({ taken: new Set([SES_ONE]) })).toBeNull();
+		expect(find({ since: since + 1_001 })).toBeNull();
+	});
+
+	test("a session in a folder reached through a link finds the one filed under the real folder, and the other way round", () => {
+		const link = join(root, "link");
+		symlinkSync(join(root, "work"), link);
+		make([{ id: SES_ONE, directory: work, created: since + 1_000 }]);
+		expect(find({ cwd: join(link, "feat") })).toBe(SES_ONE);
+		const filed = join(link, "feat");
+		rmSync(data, { recursive: true });
+		make([{ id: SES_TWO, directory: filed, created: since + 1_000 }]);
+		expect(find({ cwd: filed })).toBe(SES_TWO);
+	});
+
+	test("a search that is already out of time opens nothing", () => {
+		make([{ id: SES_ONE, directory: work, created: since + 1_000 }]);
+		let clock = 0;
+		expect(find({ budget: 0, now: () => (clock += 10) })).toBeNull();
+		expect(find({ budget: 1_000 })).toBe(SES_ONE);
+	});
+
+	test("a live database, and the files a crash left, are read and nothing changes", () => {
+		const writer = openCodeDatabase(data, [{ id: SES_ONE, directory: work, created: since + 1_000 }]);
+		const crashed = join(root, "crashed");
+		mkdirSync(crashed);
+		try {
+			const before = snapshot(data);
+			expect(find()).toBe(SES_ONE);
+			const after = snapshot(data);
+			expect(Object.keys(after)).toEqual(Object.keys(before));
+			expect(after["opencode.db"]).toBe(before["opencode.db"]);
+			expect(after["opencode.db-wal"]).toBe(before["opencode.db-wal"]);
+			for (const name of ["opencode.db", "opencode.db-wal", "opencode.db-shm"]) copyFileSync(join(data, name), join(crashed, name));
+		} finally {
+			writer.close();
+		}
+		const left = snapshot(crashed);
+		expect(find({ folder: crashed })).toBe(SES_ONE);
+		expect(snapshot(crashed)).toEqual(left);
+	});
+
+	test("a missing, corrupt, or other database finds nothing and does not throw", () => {
+		expect(find()).toBeNull();
+		mkdirSync(data, { recursive: true });
+		writeFileSync(join(data, "opencode.db"), Buffer.from("garbage ".repeat(500)));
+		const before = snapshot(data);
+		expect(find()).toBeNull();
+		expect(snapshot(data)).toEqual(before);
+		rmSync(data, { recursive: true });
+		openCodeDatabase(data, [], { wal: false, schema: "CREATE TABLE message (id TEXT)" }).close();
+		expect(find()).toBeNull();
+		rmSync(data, { recursive: true });
+		openCodeDatabase(data, [], { wal: false, schema: "CREATE TABLE session (id TEXT, directory TEXT)" }).close();
+		expect(find()).toBeNull();
+	});
+
+	test("a directory with quotes or SQL in it is only a value", () => {
+		make([{ id: SES_ONE, directory: work, created: since + 1_000 }]);
+		expect(find({ cwd: "/x' OR '1'='1" })).toBeNull();
+	});
+});
+
+describe("a UUID test that keeps OpenCode's ids out of the other stores", () => {
+	test("only a UUID passes", () => {
+		expect(isUuid(ONE)).toBe(true);
+		for (const value of [SES_ONE, "", 7, null]) expect(isUuid(value)).toBe(false);
+	});
+
+	test("the UUID stores never look for an OpenCode id, even when a file of that name is there", () => {
+		const projects = join(root, "projects", "p");
+		mkdirSync(projects, { recursive: true });
+		writeFileSync(join(projects, `${SES_ONE}.jsonl`), "");
+		expect(claudeConversationExists(SES_ONE, root)).toBe(false);
+		expect(cursorConversationExists(SES_ONE, root)).toBe(false);
+		expect(grokConversationExists(SES_ONE, root)).toBe(false);
+		expect(codexConversationExists(SES_ONE, root)).toBe(false);
 	});
 });

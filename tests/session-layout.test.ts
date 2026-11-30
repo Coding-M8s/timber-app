@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findCodexConversation, findCursorConversation } from "../src/bun/agent-conversations";
+import { Database } from "bun:sqlite";
+import { findCodexConversation, findCursorConversation, findOpenCodeConversation } from "../src/bun/agent-conversations";
 import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, type SessionLayoutDependencies } from "../src/bun/session-layout";
 import type { RunningSession } from "../src/bun/terminals";
 import type { Attention } from "../src/shared/attention";
@@ -51,6 +52,7 @@ const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
 const grok = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Grok Build", resumable: "grok", program: "grok", conversation: CLAUDE, conversationFolder: "/home/a/.grok", ...more });
 const cursor = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Cursor CLI", resumable: "cursor", program: "cursor", conversationFolder: "/home/a/.cursor", ...more });
+const opencode = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "OpenCode", resumable: "opencode", program: "opencode", conversationFolder: "/home/a/.local/share/opencode", ...more });
 const attention = (worktree: string | null, chip: string | null): Attention => ({
 	visible: true, focused: true, selected: worktree === null ? null : { repository: "/r", worktree: `/r/${worktree}`, id: worktree }, session: chip,
 });
@@ -552,6 +554,34 @@ describe("conversations checked at quit", () => {
 		live = [cursor("A", "w1", { path: work, conversationFolder: config, startedAt: 10_000 })];
 		layout({ find: (store, options) => store === "cursor-chats" ? findCursorConversation(options) : null }).save();
 		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "Cursor CLI", conversation: FOUND });
+	});
+
+	test("an OpenCode session is looked for at quit in OpenCode's own layout, and keeps the id it was opened with when none is found", async () => {
+		const stores: string[] = [];
+		live = [opencode("A", "w1", { startedAt: 50_000 })];
+		layout({ now: () => 1_000, find: (store, options) => (stores.push(store), options.folder === "/home/a/.local/share/opencode" ? "ses_dd5046e40ffe49qTfvkIcYRRNk" : null) }).save();
+		expect(stores).toEqual(["opencode-sessions"]);
+		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "OpenCode", conversation: "ses_dd5046e40ffe49qTfvkIcYRRNk" });
+		// Restored with `--session X`: nothing newer is found, so X stays.
+		live = [opencode("B", "w1", { startedAt: 50_000, conversation: "ses_aaaaaaaaaaaaaaaaaaaaaaaaaa" })];
+		layout({ now: () => 1_000, find: () => null }).save();
+		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "OpenCode", conversation: "ses_aaaaaaaaaaaaaaaaaaaaaaaaaa" });
+	});
+
+	test("with a real OpenCode database: the session started in the worktree after the session did is saved", async () => {
+		const data = join(root, "opencode-data");
+		mkdirSync(data, { recursive: true });
+		const work = join(root, "w1");
+		const db = new Database(join(data, "opencode.db"));
+		db.run("PRAGMA journal_mode = WAL");
+		db.run("CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT NOT NULL, time_created INTEGER NOT NULL, time_archived INTEGER, title TEXT)");
+		const insert = db.prepare("INSERT INTO session (id, parent_id, directory, time_created, title) VALUES (?, NULL, ?, ?, 'x')");
+		insert.run("ses_aaaaaaaaaaaaaaaaaaaaaaaaaa", work, 5_000);
+		insert.run("ses_dd5046e40ffe49qTfvkIcYRRNk", work, 12_000);
+		live = [opencode("A", "w1", { path: work, conversationFolder: data, startedAt: 10_000 })];
+		layout({ find: (store, options) => store === "opencode-sessions" ? findOpenCodeConversation(options) : null }).save();
+		db.close();
+		expect((await reopened())?.worktrees.w1!.sessions[0]).toEqual({ kind: "agent", agent: "OpenCode", conversation: "ses_dd5046e40ffe49qTfvkIcYRRNk" });
 	});
 
 	test("a Claude Code check that throws keeps the id", async () => {
