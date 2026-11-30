@@ -7334,3 +7334,24 @@ load average of 5: `bun run test --coverage --coverage-reporter=lcov --coverage-
   blue in it: #4cff00 in the dark themes, #348c00 in Timber Light, and
   #2e7f00 in Solarized Light (OKLCH hue 140, from 147). The lowest green
   contrast is 3.57 in Timber Light.
+
+## Tag tint and stripe together, merged rows by their name
+
+- Tagged rows and colored headers take the tint of PR #481 again, beside
+  their stripe; the worktree on screen keeps its tint under the selected
+  fill with its border. A merged row is no longer tinted purple: its name
+  is in the merged color. `tagTintStrength` holds the merged color to
+  4.5:1 on every tag's tint, so the merged color changed in Timber Light
+  (#9333ea to #6f42c1), Nord (#b48ead to #d0aecb), and Solarized Light
+  (violet to #4a4fa8); without that, Nord's merged name fell to 4.29 and
+  Solarized Light's to 3.34. Strengths: Timber Dark 10%, Timber Light 5%,
+  Catppuccin Mocha 16%, Gruvbox Dark 10%, Nord 12%, Solarized Dark 8%,
+  Solarized Light 6%, with no contrast warnings in any built-in theme.
+- `bun run test tests/theme.test.ts tests/theme-files.test.ts
+  tests/worktree-tags.test.ts tests/worktree-tags-browser.test.ts
+  tests/worktree-tags-ui.test.tsx`: 98 passed, 0 failed. In headless
+  Chrome in Timber Dark and Timber Light: each tag's stripe and tint at the
+  theme's strength, a merged row's name in the merged color with its
+  stripe, tint, and mark, the worktree on screen, hover, focus, and a
+  colored header's tint and stripe.
+- Not run: the desktop app, Windows, and macOS.

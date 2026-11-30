@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-themes";
 import { contrastRatio } from "../src/shared/color";
-import { THEME_STYLE_ID, mergedTintStrength, themeStyleSheet } from "../src/shared/theme";
+import { THEME_STYLE_ID, tagTintStrength, themeStyleSheet } from "../src/shared/theme";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Worktree tags as drawn (issue 409): the stripe of each tag on its row, the
- * merged tint on a merged row, the border of the row on screen, hover and the focus ring, a colored header, and the
+ * Worktree tags as drawn (issue 409): the stripe and the tint of each tag on
+ * its row, the merged name on a merged row, the border of the row on screen, hover and the focus ring, a colored header, and the
  * Tag menu of a row reached by keyboard and by pointer. The styles and the
  * contrast are tested without a window in worktree-tags.test.ts and
  * theme.test.ts. Skipped where no browser is installed.
@@ -24,10 +24,10 @@ const stripe = (path: string) => `(() => {
 	const bar = getComputedStyle(${item(path)}, "::before");
 	return { color: bar.backgroundColor, opacity: Number(bar.opacity), content: bar.content };
 })()`;
-/** What a color at the theme's merged tint strength computes to, drawn on a stand-in element. */
+/** What a color at the theme's tag tint strength computes to, drawn on a stand-in element. */
 const tinted = (variable: string) => `(() => {
 	const probe = document.body.appendChild(document.createElement("div"));
-	probe.style.background = "color-mix(in srgb, var(${variable}) var(--merged-tint), transparent)";
+	probe.style.background = "color-mix(in srgb, var(${variable}) var(--tag-tint), transparent)";
 	const color = getComputedStyle(probe).backgroundColor;
 	probe.remove();
 	return color;
@@ -59,7 +59,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 				await page.hover("main.workspace");
 			});
 
-			test("each tag draws a solid stripe in its own color at the row's left edge, and tints nothing", async () => {
+			test("each tag draws a solid stripe in its own color at the row's left edge, and tints its row in that color", async () => {
 				const review = await page.evaluate<{ color: string; opacity: number; content: string }>(stripe(LOOKUP));
 				const experiment = await page.evaluate<{ color: string }>(stripe(MAC));
 				expect(review.content).toBe('""');
@@ -67,38 +67,41 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 				expect(review.color).not.toBe(experiment.color);
 				expect(contrastRatio(review.color, theme.ui.tag2)).toBeCloseTo(1, 1);
 				expect(await page.evaluate<string>(`getComputedStyle(${item(LOOKUP)}, "::before").width`)).toBe("3px");
-				// Rows that are not on screen or under the pointer have no fill at all.
-				expect(await page.evaluate<string>(fill(MAC))).toBe("rgba(0, 0, 0, 0)");
-				expect(await page.evaluate<string>(fill(SPIKE))).toBe("rgba(0, 0, 0, 0)");
+				expect(await page.evaluate<string>(fill(MAC))).toBe(await page.evaluate<string>(tinted("--tag-3")));
+				expect(await page.evaluate<string>(fill(MAC))).not.toBe(await page.evaluate<string>(fill(SPIKE)));
+				expect(await page.evaluate<string>(`getComputedStyle(document.documentElement).getPropertyValue("--tag-tint").trim()`)).toBe(`${Math.round(tagTintStrength(theme.ui) * 100)}%`);
 			});
 
-			test("a row whose pull request is merged is tinted in the merged color, keeps its tag's stripe, and keeps its merged mark", async () => {
-				expect(await page.evaluate<string>(fill(RATE_LIMIT))).toBe(await page.evaluate<string>(tinted("--merged")));
-				expect(await page.evaluate<string>(`getComputedStyle(document.documentElement).getPropertyValue("--merged-tint").trim()`)).toBe(`${Math.round(mergedTintStrength(theme.ui) * 100)}%`);
+			test("a row whose pull request is merged has its name in the merged color, keeps its tag's stripe and tint, and keeps its merged mark", async () => {
+				const name = (path: string) => `getComputedStyle(${item(path)}.querySelector(".row-name")).color`;
+				expect(contrastRatio(await page.evaluate<string>(name(RATE_LIMIT)), theme.ui.merged)).toBeCloseTo(1, 1);
+				expect(await page.evaluate<string>(name(MAC))).not.toBe(await page.evaluate<string>(name(RATE_LIMIT)));
 				expect((await page.evaluate<{ content: string }>(stripe(RATE_LIMIT))).content).toBe('""');
+				expect(await page.evaluate<string>(fill(RATE_LIMIT))).not.toBe("rgba(0, 0, 0, 0)");
 				expect(await page.evaluate<boolean>(`${item(RATE_LIMIT)}.querySelector(".row-progress.progress-merged, .progress-merged") !== null`)).toBe(true);
 			});
 
-			test("the worktree on screen trades its stripe for a border all around in its tag color, and hover and the focus ring still show", async () => {
+			test("the worktree on screen keeps its tint under the selected fill, trades its stripe for a border all around, and hover and the focus ring still show", async () => {
 				await page.click(`[data-worktree-path="${LOOKUP}"] .row`);
 				await page.hover("main.workspace");
 				expect(await page.evaluate<string>(`getComputedStyle(${item(LOOKUP)}).boxShadow`)).toContain("inset");
+				expect(await page.evaluate<string>(`getComputedStyle(${item(LOOKUP)}).backgroundImage`)).toContain("linear-gradient");
 				expect(await page.evaluate<string>(`getComputedStyle(${item(LOOKUP)}, "::before").display`)).toBe("none");
 				expect(await page.evaluate<string>(`getComputedStyle(${item(SPIKE)}).boxShadow`)).toBe("none");
 				expect(await page.evaluate<string>(`getComputedStyle(${item(SPIKE)}, "::before").display`)).toBe("block");
-				const before = await page.evaluate<string>(fill(SPIKE));
+				const before = await page.evaluate<string>(`getComputedStyle(${item(SPIKE)}).backgroundImage`);
 				await page.hover(`[data-worktree-path="${SPIKE}"] .row`);
-				expect(await page.evaluate<string>(fill(SPIKE))).not.toBe(before);
+				expect(await page.evaluate<string>(`getComputedStyle(${item(SPIKE)}).backgroundImage`)).not.toBe(before);
 				await page.hover("main.workspace");
 				await page.press("Escape");
 				await page.evaluate(`${item(MAC)}.querySelector(".row").focus()`);
 				expect(await page.evaluate<string>(`getComputedStyle(${item(MAC)}).outlineStyle`)).toBe("solid");
 			});
 
-			test("a colored header has the same stripe and keeps its quiet surface", async () => {
+			test("a colored header takes the tint of its color and the same stripe", async () => {
 				const head = `document.querySelector('section.group[aria-label="timber"] .group-head')`;
 				expect(await page.evaluate<boolean>(`${head}.classList.contains("colored")`)).toBe(true);
-				expect(await page.evaluate<string>(`getComputedStyle(${head}).backgroundColor`)).not.toBe("rgba(0, 0, 0, 0)");
+				expect(await page.evaluate<string>(`getComputedStyle(${head}).backgroundColor`)).toBe(await page.evaluate<string>(tinted("--tag-3")));
 				expect(await page.evaluate<string>(`getComputedStyle(${head}, "::before").width`)).toBe("3px");
 			});
 		});

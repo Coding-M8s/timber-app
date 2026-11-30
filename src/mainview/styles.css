@@ -8807,12 +8807,24 @@ pre:focus-visible {
 
 /*
  * Worktree tags (issue 409): a stripe, a narrow solid bar in the worktree's
- * tag color down the row's left edge, inside its padding, so it never
- * touches the hover tint or the focus ring. It is a plain bar with no shape
- * or word of its own, so it never reads as a status: the row's flags, change
- * counts, and pull request marks are words, letters, and shapes. The tag's
- * name is in the row's tooltip and description.
+ * tag color down the row's left edge, inside its padding, and a tint of the
+ * same color over the whole row. The tint is the color at the theme's
+ * --tag-tint, the strongest up to 16% at which the contrast check still
+ * passes every word and mark on it (tagTintStrength in src/shared/theme.ts).
+ * Hover and selection draw their fills over the tint. Neither has a shape
+ * or word of its own, so they never read as a status: the row's flags,
+ * change counts, and pull request marks are words, letters, and shapes. The
+ * tag's name is in the row's tooltip and description.
  */
+.row-item[data-tag] {
+	--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
+	background: var(--row-tint);
+}
+
+.row-item[data-tag]:hover {
+	background: linear-gradient(var(--fill-hover), var(--fill-hover)), var(--row-tint);
+}
+
 .row-item[data-tag]::before {
 	content: "";
 	position: absolute;
@@ -8826,11 +8838,13 @@ pre:focus-visible {
 }
 
 /*
- * The worktree on screen trades its stripe for a border all around in its
- * tag color, over the selected tint, so it stands out from the rows around
- * it. The focus ring is outside the row, so the two never cover each other.
+ * The worktree on screen keeps its tint under the selected fill and trades
+ * its stripe for a border all around in its tag color, so it stands out
+ * from the rows around it. The focus ring is outside the row, so the two
+ * never cover each other.
  */
 .row-item.selected[data-tag] {
+	background: linear-gradient(var(--fill-selected), var(--fill-selected)), var(--row-tint);
 	box-shadow: inset 0 0 0 2px var(--tag);
 }
 
@@ -8839,30 +8853,20 @@ pre:focus-visible {
 }
 
 /*
- * A row whose pull request is merged is tinted with the merged color, so it
- * matches its merged mark. The tint is the color at the theme's
- * --merged-tint, the strongest up to 16% at which the contrast check still
- * passes every word and mark on it (mergedTintStrength in
- * src/shared/theme.ts). Hover and selection draw their fills over the tint,
- * and the tag keeps its stripe or border.
+ * A row whose pull request is merged has its name in the merged color, like
+ * its merged mark. The contrast check holds the merged color to the text
+ * minimum on every tag's tint for this.
  */
-.row-item.merged {
-	--merged-row-tint: color-mix(in srgb, var(--merged) var(--merged-tint, 16%), transparent);
-	background: var(--merged-row-tint);
+.row-item.merged .row-name {
+	color: var(--merged);
 }
 
-.row-item.merged:hover {
-	background: linear-gradient(var(--fill-hover), var(--fill-hover)), var(--merged-row-tint);
-}
-
-.row-item.merged.selected {
-	background: linear-gradient(var(--fill-selected), var(--fill-selected)), var(--merged-row-tint);
-}
-
-/* A colored header gets the same bar in its color. Its own quiet surface stays. */
+/* A colored header takes the same tint and the same bar in its color. */
 .group-head.colored,
 .repository-group-head.colored {
 	position: relative;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);
 }
 
 .group-head.colored::before,

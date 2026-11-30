@@ -117,18 +117,21 @@ describe("a worktree's tag and a header's color", () => {
 	});
 });
 
-describe("the stripe and the merged tint in the stylesheet", () => {
-	test("a tag is a solid stripe, the worktree on screen trades it for a border, and only a merged row is tinted", async () => {
+describe("the stripe, the tint, and the merged name in the stylesheet", () => {
+	test("a tag is a solid stripe and a tint, the worktree on screen trades the stripe for a border, and a merged row's name is in the merged color", async () => {
 		const css = await Bun.file(new URL("../src/mainview/styles.css", import.meta.url)).text();
 		const rule = (selector: string) => new RegExp(`${selector.replace(/[.[\]:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+		expect(rule(".row-item[data-tag]")).toContain("--row-tint: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
+		expect(rule(".row-item[data-tag]")).toContain("background: var(--row-tint);");
 		expect(rule(".row-item[data-tag]::before")).toContain("background: var(--tag);");
 		expect(rule(".row-item[data-tag]::before")).not.toContain("opacity");
 		expect(rule(".row-item.selected[data-tag]")).toContain("box-shadow: inset 0 0 0 2px var(--tag);");
+		expect(rule(".row-item.selected[data-tag]")).toContain("var(--row-tint)");
 		expect(rule(".row-item.selected[data-tag]::before")).toContain("display: none;");
-		expect(rule(".row-item.merged")).toContain("--merged-row-tint: color-mix(in srgb, var(--merged) var(--merged-tint, 16%), transparent);");
-		expect(rule(".row-item.merged")).toContain("background: var(--merged-row-tint);");
+		expect(rule(".row-item.merged .row-name")).toContain("color: var(--merged);");
+		expect(rule(".group-head.colored,\n.repository-group-head.colored")).toContain("background: color-mix(in srgb, var(--tag) var(--tag-tint, 16%), transparent);");
 		expect(rule(".group-head.colored::before,\n.repository-group-head.colored::before")).toContain("background: var(--tag);");
-		// A tag never tints a row or a header.
-		expect(css).not.toMatch(/color-mix\(in srgb, var\(--tag\)/);
+		// A merged row is not tinted in the merged color.
+		expect(css).not.toContain("var(--merged) var(");
 	});
 });

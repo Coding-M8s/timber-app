@@ -22,10 +22,10 @@ import {
 	resolveTheme,
 	sameThemeChoice,
 	themeStyleSheet,
-	MERGED_TINT_FAINTEST,
-	MERGED_TINT_PROPERTY,
-	MERGED_TINT_STRONGEST,
-	mergedTintStrength,
+	TAG_TINT_FAINTEST,
+	TAG_TINT_PROPERTY,
+	TAG_TINT_STRONGEST,
+	tagTintStrength,
 	themeVariables,
 } from "../src/shared/theme";
 
@@ -127,22 +127,22 @@ describe("contrastWarnings", () => {
 	test("name each color that is too close to a surface, with its ratio and the minimum", () => {
 		const faint = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, text3: "#3a3a40", error: "#2a1a1a" } };
 		const warnings = contrastWarnings(faint);
-		expect(warnings.filter(warning => warning.color === "text3").map(warning => warning.on)).toEqual(["bgApp", "bgMain", "bgPane", "bgRaised", "fillField", "merged"]);
+		expect(warnings.filter(warning => warning.color === "text3").map(warning => warning.on)).toEqual(["bgApp", "bgMain", "bgPane", "bgRaised", "fillField", "tag1", "tag2", "tag3", "tag4", "tag5"]);
 		expect(warnings.find(warning => warning.color === "error" && warning.on === "bgMain")).toEqual({ color: "error", on: "bgMain", ratio: expect.any(Number), minimum: 3 });
 		for (const warning of warnings) expect(warning.ratio).toBeLessThan(warning.minimum);
 		expect(warnings.every(warning => warning.color === "text3" || warning.color === "error")).toBe(true);
 	});
 
-	test("tint merged rows as strongly as each theme's words allow, up to 16%", () => {
-		const strengths = Object.fromEntries(BUILT_IN_THEMES.map(theme => [theme.id, mergedTintStrength(theme.ui)]));
-		expect(strengths).toEqual({ "timber-dark": 0.14, "timber-light": 0.07, "catppuccin-mocha": 0.16, "gruvbox-dark": 0.16, nord: 0.16, "solarized-dark": 0.16, "solarized-light": 0.1 });
-		for (const theme of BUILT_IN_THEMES) expect(themeVariables(theme)[MERGED_TINT_PROPERTY]).toBe(`${Math.round(strengths[theme.id]! * 100)}%`);
-		// A theme whose words fail even on the faintest tint gets it, and the check names the tint.
+	test("tint tagged rows as strongly as each theme's words, and a merged name, allow, up to 16%", () => {
+		const strengths = Object.fromEntries(BUILT_IN_THEMES.map(theme => [theme.id, tagTintStrength(theme.ui)]));
+		expect(strengths).toEqual({ "timber-dark": 0.1, "timber-light": 0.05, "catppuccin-mocha": 0.16, "gruvbox-dark": 0.1, nord: 0.12, "solarized-dark": 0.08, "solarized-light": 0.06 });
+		for (const theme of BUILT_IN_THEMES) expect(themeVariables(theme)[TAG_TINT_PROPERTY]).toBe(`${Math.round(strengths[theme.id]! * 100)}%`);
+		// A theme whose words fail even on the faintest tint gets it, and the check names each tint.
 		const faint = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, text3: "#3a3a40" } };
-		expect(mergedTintStrength(faint.ui)).toBe(MERGED_TINT_FAINTEST);
+		expect(tagTintStrength(faint.ui)).toBe(TAG_TINT_FAINTEST);
 		// Where nothing is near its minimum, the strongest.
 		const clear = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, text2: "#ececef", text3: "#ececef" } };
-		expect(mergedTintStrength(clear.ui)).toBe(MERGED_TINT_STRONGEST);
+		expect(tagTintStrength(clear.ui)).toBe(TAG_TINT_STRONGEST);
 	});
 
 	test("check the text on each changed-word tint, laid over its line's tint and the pane", () => {
@@ -269,7 +269,7 @@ describe("the theme's stylesheet", () => {
 	});
 
 	test("defines every custom property the stylesheet uses, and the stylesheet has no color of its own", () => {
-		const defined = new Set([...Object.values(UI_COLOR_PROPERTIES), ...Object.values(TERMINAL_COLOR_PROPERTIES), "--font-ui", "--font-mono", "--font-terminal", "--sidebar-width", "--chops-width", "--steady-height", "--tag", MERGED_TINT_PROPERTY, "--merged-row-tint"]);
+		const defined = new Set([...Object.values(UI_COLOR_PROPERTIES), ...Object.values(TERMINAL_COLOR_PROPERTIES), "--font-ui", "--font-mono", "--font-terminal", "--sidebar-width", "--chops-width", "--steady-height", "--tag", TAG_TINT_PROPERTY, "--row-tint"]);
 		const used = new Set([...STYLES.matchAll(/var\((--[a-z0-9-]+)/g)].map(match => match[1]!));
 		expect([...used].filter(name => !defined.has(name))).toEqual([]);
 		const withoutComments = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");

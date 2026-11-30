@@ -584,7 +584,8 @@ change them here first when they change.
   ("Tag: Review") and at the end of its description, so it is never told by
   color alone, and the stripe has no shape or word of its own, so it never
   reads as a status: flags, counts, and pull request marks are words,
-  letters, and shapes. Only a merged pull request tints a row (see Look).
+  letters, and shapes. The row is also tinted in its tag's color, and a
+  merged pull request draws the row's name in the merged purple (see Look).
 - The row's menu (a right-click, Shift+F10, or the context menu key) has
   "Tag" before Done. It opens the tags beside the menu, each with its color
   and the current one checked, by a click, Enter, Space, Right, or the
@@ -2036,20 +2037,26 @@ before tag colors takes the built-in theme's of its appearance. An A/B
 test of real builds (issue 409) first picked a light wash of the color
 over the row, but even at the strongest wash that kept faint text at
 4.5:1 the rows were hard to tell apart and muddy on a dark ground, so the
-stripe replaced it. Issue 480 then tinted tagged rows and headers too;
-the maintainer asked for the stripe back and for the tint to show only a
-pull request's state.
+stripe replaced it. Issue 480 then tinted tagged rows and headers in place
+of the stripe; the maintainer asked for both, with the tag colors made near
+neon so the tint and the stripe are easy to tell apart.
 
-The tint is for a pull request's state only: a row whose pull request is
-merged is tinted with the merged purple, so the row matches its merged
-mark, and keeps its tag's stripe or border. The tint is as strong as the
-theme allows, up to 16%: the strongest, in steps of 1%, at which every
-word and mark on it over the sidebar keeps 4.5:1 and 3:1
-(`mergedTintStrength`, given to the page as `--merged-tint`). In the
-built-in themes that is 14% in Timber Dark, 7% in Timber Light, 10% in
-Solarized Light, and 16% in the others; a theme whose words fail even at
-4% gets 4%, and its contrast check names the merged tint. Hover and
-selection draw their fills over the tint.
+A tagged row, and a colored header, is tinted with its tag color as well
+as its stripe. The tint is as strong as the theme allows, up to 16%: the
+strongest, in steps of 1%, at which every word and mark on every tag's
+tint over the sidebar keeps 4.5:1 and 3:1 (`tagTintStrength`, given to
+the page as `--tag-tint`). In the built-in themes that is 10% in Timber
+Dark and Gruvbox Dark, 5% in Timber Light, 12% in Nord, 8% in Solarized
+Dark, 6% in Solarized Light, and 16% in Catppuccin Mocha; a theme whose
+words fail even at 4% gets 4%, and its contrast check names each tint.
+Hover and selection draw their fills over the tint, and the worktree on
+screen keeps its tint under the selected fill.
+
+A row whose pull request is merged draws its name in the merged purple,
+like its merged mark and GitHub's. So the merged color is held to the
+text minimum, 4.5:1, on every tag's tint, which is why Timber Light's is
+GitHub's own `#6f42c1`, Nord's a lighter `#d0aecb`, and Solarized Light's
+a deeper `#4a4fa8`.
 
 Every color is a theme's. Timber Dark is the look above and the default;
 Timber Light and a few well known palettes come with the app. A theme keeps
