@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { type MockEngine, type MockEngineOptions, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
-import { RESTORE_CONCURRENCY, goneSavedWorktrees, restoreJobs, restoreRequest, runLimited } from "../src/mainview/store/restore";
-import { sessionsOf, shownSession } from "../src/mainview/store/state";
+import { sleepingChipName } from "../src/mainview/sleeping-chip";
+import { goneSavedWorktrees, restoreJobs } from "../src/mainview/store/restore";
+import { type Chip, chipsOf, runningSessionCount, sessionsOf, shownChip, shownSession } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Attention } from "../src/shared/attention";
 import type { Repository } from "../src/shared/model";
@@ -60,7 +61,18 @@ async function firstRun(storage: MockSessionStorage) {
 	return { engine, store, terminal: terminal!, claude: claude!, codex: codex! };
 }
 
-const kinds = (store: Store, worktree: string) => sessionsOf(store.getState(), worktree).map(session => [session.kind, session.name, session.state.kind]);
+/** The chips of a worktree: a session as its kind, name, and state, a sleeping chip as "sleeping" and its name. */
+const chips = (store: Store, worktree: string) => chipsOf(store.getState(), worktree).map(chip => chip.kind === "session" ? [chip.session.kind, chip.session.name, chip.session.state.kind] : ["sleeping", sleepingChipName(chip.chip.saved)]);
+const sleeping = (store: Store, worktree: string) => chipsOf(store.getState(), worktree).filter((chip): chip is Extract<Chip, { kind: "sleeping" }> => chip.kind === "sleeping");
+
+/** Show every chip of a worktree that sleeps, one after another, and wait until each runs. */
+async function wakeAll(store: Store, worktree: string): Promise<void> {
+	for (const chip of sleeping(store, worktree)) {
+		store.showSession(chip.chip.id);
+		await until(() => !sleeping(store, worktree).some(other => other.chip.id === chip.chip.id));
+	}
+	await settle();
+}
 
 describe("which saved sessions open, and how", () => {
 	const saved: SavedSessions = {
@@ -107,38 +119,10 @@ describe("which saved sessions open, and how", () => {
 		// A missing folder changes its worktree's id, so nothing of that repository is forgotten.
 		expect(goneSavedWorktrees(saved, [a, repo("/b", [{ id: ["/b/.git", "registered", "/b"].join("\0"), pathExists: false }])])).toEqual([id("/a/.git", "/a-old")]);
 	});
-
-	test("the request for a terminal names where it opens and which saved session it is; an agent's names the agent, its conversation, and its name", () => {
-		const job = { repository: TIMBER, worktreeId: featureId, path: FEATURE, shown: 0, sessions: [] };
-		expect(restoreRequest(job, { kind: "terminal" }, 0)).toEqual({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, restore: { worktree: featureId, index: 0 } });
-		expect(restoreRequest(job, { kind: "terminal", name: "dev" }, 1)).toEqual({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, restore: { worktree: featureId, index: 1 }, name: "dev" });
-		expect(restoreRequest(job, { kind: "agent", agent: "Codex", conversation: "01a17995-a303-7160-8d6d-d7587e0d5d50", name: "review" }, 2))
-			.toEqual({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, restore: { worktree: featureId, index: 2 }, agent: "Codex", resume: "01a17995-a303-7160-8d6d-d7587e0d5d50", name: "review" });
-		expect(restoreRequest(job, { kind: "agent", agent: "Aider" }, 3)).toEqual({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, restore: { worktree: featureId, index: 3 }, agent: "Aider" });
-	});
-
-	test("at most a few run at once, all run, in order, and one that fails does not stop the rest", async () => {
-		let running = 0;
-		let most = 0;
-		const started: number[] = [];
-		const tasks = Array.from({ length: 10 }, (_, at) => async () => {
-			started.push(at);
-			running += 1;
-			most = Math.max(most, running);
-			await Bun.sleep(1);
-			running -= 1;
-			if (at === 2) throw new Error("broken");
-		});
-		await runLimited(tasks, 3);
-		expect(most).toBe(3);
-		expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-		await runLimited([], 3);
-		expect(RESTORE_CONCURRENCY).toBe(3);
-	});
 });
 
 describe("sessions after a restart", () => {
-	test("every worktree has its sessions running again, in order, with the same chip showing and the same worktree selected", async () => {
+	test("every worktree has its chips, in order, and only the selected worktree's shown chip runs", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		// Something else is selected in between: the last report of each worktree counts.
@@ -147,15 +131,31 @@ describe("sessions after a restart", () => {
 		await quit(first.engine, first.store);
 		const ids = [first.terminal.id, first.claude.id, first.codex.id];
 
-		const { store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 3 && sessionsOf(store.getState(), primaryId).length === 1);
-		await settle();
-		expect(kinds(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["agent", "Claude Code", "running"], ["agent", "Codex", "running"]]);
+		const { store, engine } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		await settle(20);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"], ["sleeping", "Codex"]]);
+		expect(chips(store, primaryId)).toEqual([["sleeping", "Terminal"]]);
 		expect(shownSession(store.getState(), featureId)!.name).toBe("Claude Code");
 		expect(store.getState().selection!.worktree).toBe(featureId);
-		expect(kinds(store, primaryId)).toEqual([["terminal", "Terminal", "running"]]);
-		expect(sessionsOf(store.getState(), featureId).some(session => ids.includes(session.id))).toBe(false);
+		expect(store.getState().terminals).toHaveLength(1);
+		expect(ids.includes(store.getState().terminals[0]!.id)).toBe(false);
+		expect((await engine.listTerminals()).length).toBe(1);
 		expect(store.getState().toasts).toEqual([]);
+	});
+
+	test("selecting another worktree starts its shown chip, and only that one", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.select(primaryId);
+		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+		await settle();
+		expect(chips(store, primaryId)).toEqual([["terminal", "Terminal", "running"]]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"], ["sleeping", "Codex"]]);
+		expect(shownChip(store.getState(), primaryId)!.kind).toBe("session");
 	});
 
 	test("each agent is back in its own conversation", async () => {
@@ -167,12 +167,34 @@ describe("sessions after a restart", () => {
 		await quit(first.engine, first.store);
 
 		const { engine, store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 3);
-		const [, claude, codex] = sessionsOf(store.getState(), featureId);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		await wakeAll(store, featureId);
+		const [terminal, claude, codex] = chipsOf(store.getState(), featureId).map(chip => chip.kind === "session" ? chip.session : null);
+		expect(terminal!.kind).toBe("terminal");
 		expect(engine.conversationOf(claude!.id)).toBe(claudeConversation);
 		expect(engine.conversationOf(codex!.id)).toBe(codexConversation);
 		expect(claude!.command.endsWith(`--resume ${claudeConversation}`)).toBe(true);
 		expect(codex!.command.endsWith(`resume ${codexConversation}`)).toBe(true);
+	});
+
+	test("showing a sleeping chip starts it, and it takes the chip's place as the shown one", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		const [codex] = sleeping(store, featureId).slice(1);
+		store.showSession(codex!.chip.id);
+		expect(shownChip(store.getState(), featureId)!.kind).toBe("sleeping");
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		await settle();
+		const shown = shownChip(store.getState(), featureId)!;
+		expect(shown.kind === "session" && shown.session.name).toBe("Codex");
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"], ["agent", "Codex", "running"]]);
+		// Showing it again starts nothing more.
+		store.showSession(sessionsOf(store.getState(), featureId)[0]!.id);
+		await settle();
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(2);
 	});
 
 	test("a conversation that is gone starts the agent fresh and says so", async () => {
@@ -182,13 +204,14 @@ describe("sessions after a restart", () => {
 		await quit(first.engine, first.store);
 
 		const { engine, store } = run(storage, sampleRepositories, {}, next => next.missingConversations([gone]));
-		await until(() => sessionsOf(store.getState(), featureId).length === 3);
-		const claude = sessionsOf(store.getState(), featureId)[1]!;
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		await wakeAll(store, featureId);
+		const claude = sessionsOf(store.getState(), featureId).find(session => session.name === "Claude Code")!;
 		expect(claude.state.kind).toBe("running");
 		expect(claude.command).toContain("--session-id");
 		expect(claude.command).not.toContain(gone);
 		expect((await engine.readTerminal(claude.id))!.data).toContain("The saved conversation was not found, so Claude Code started fresh.");
-		const codex = sessionsOf(store.getState(), featureId)[2]!;
+		const codex = sessionsOf(store.getState(), featureId).find(session => session.name === "Codex")!;
 		expect((await engine.readTerminal(codex.id))!.data).not.toContain("not found");
 	});
 
@@ -204,9 +227,12 @@ describe("sessions after a restart", () => {
 		await quit(first.engine, first.store);
 
 		const { store } = run(storage, sampleRepositories, {}, next => void next.savePreferences({ sessionNames: "branch" }));
-		await until(() => sessionsOf(store.getState(), featureId).length === 4);
-		// The default names are made again by the naming Settings choose now.
-		expect(sessionsOf(store.getState(), featureId).map(session => session.name)).toEqual(["dev server", "Claude Code: feat/github-issue-lookup", "Codex: feat/github-issue-lookup", "Codex: feat/github-issue-lookup 2"]);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		// A chip that sleeps says the name it was saved with.
+		expect(chips(store, featureId)[0]).toEqual(["sleeping", "dev server"]);
+		await wakeAll(store, featureId);
+		// The default names are made again by the naming Settings choose now, in the order the chips started: the last Codex showed, so it started first.
+		expect(chips(store, featureId).map(chip => chip[1])).toEqual(["dev server", "Claude Code: feat/github-issue-lookup", "Codex: feat/github-issue-lookup 2", "Codex: feat/github-issue-lookup"]);
 	});
 
 	test("a closed session does not come back", async () => {
@@ -216,9 +242,9 @@ describe("sessions after a restart", () => {
 		await settle();
 		await quit(first.engine, first.store);
 		const { store } = run(storage);
-		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
 		await settle(20);
-		expect(kinds(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["agent", "Claude Code", "running"]]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"]]);
 	});
 
 	test("a session that had ended does not come back", async () => {
@@ -228,9 +254,9 @@ describe("sessions after a restart", () => {
 		await settle();
 		await quit(first.engine, first.store);
 		const { store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
 		await settle(20);
-		expect(kinds(store, featureId)).toEqual([["agent", "Claude Code", "running"], ["agent", "Codex", "running"]]);
+		expect(chips(store, featureId)).toEqual([["agent", "Claude Code", "running"], ["sleeping", "Codex"]]);
 		// The shown chip was the second of three; it is the first of the two now.
 		expect(shownSession(store.getState(), featureId)!.name).toBe("Claude Code");
 	});
@@ -246,23 +272,24 @@ describe("sessions after a restart", () => {
 		await settle();
 		await quit(first.engine, first.store);
 		const { store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		await until(() => chipsOf(store.getState(), featureId).length === 1);
 		await settle(20);
-		expect(kinds(store, featureId)).toEqual([["terminal", "Terminal", "running"]]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"]]);
 	});
 
-	test("a worktree that no longer exists is skipped, and the rest still open", async () => {
+	test("a worktree that no longer exists is skipped, and the rest still show", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
 		const withoutFeature: Repository[] = [{ ...timberRepository, worktrees: timberRepository.worktrees.filter(worktree => worktree.path !== FEATURE) }, sampleRepositories[1]!];
 		const second = run(storage, withoutFeature);
-		await until(() => sessionsOf(second.store.getState(), primaryId).length === 1);
+		await until(() => chipsOf(second.store.getState(), primaryId).length === 1);
 		await settle(20);
+		expect(second.store.getState().savedChips.some(chip => chip.path === FEATURE)).toBe(false);
 		expect(second.store.getState().terminals.some(session => session.path === FEATURE)).toBe(false);
 		expect(second.store.getState().toasts).toEqual([]);
 		await quit(second.engine, second.store);
-		// The save holds only what ran.
+		// The save holds only what is still listed.
 		const read = parseSavedSessions(storage.read()!);
 		expect(read.ok && Object.keys(read.saved.worktrees)).toEqual([primaryId]);
 	});
@@ -275,25 +302,262 @@ describe("sessions after a restart", () => {
 		await until(() => store.getState().loaded);
 		await settle(20);
 		expect(store.getState().terminals).toEqual([]);
+		expect(store.getState().savedChips).toEqual([]);
 		expect(store.getState().toasts).toEqual([]);
 	});
 
-	test("an agent that Settings no longer has is skipped with one toast, and the others open", async () => {
+	test("an agent that Settings no longer has ends its chip, says why in its pane, and the others stay", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
 		const text = storage.read()!.replace("\"agent\":\"Claude Code\"", "\"agent\":\"Gone\"");
 		storage.write(text);
-		const { store } = run(storage);
-		await until(() => store.getState().toasts.length > 0);
+		const { store, engine } = run(storage);
+		await until(() => store.getState().terminalProblem !== null);
 		await settle(20);
-		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Could not open a session from the last time again"]);
-		expect(kinds(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["agent", "Codex", "running"]]);
-		// The saved chip did not open: the nearest one before it shows.
-		expect(shownSession(store.getState(), featureId)!.name).toBe("Terminal");
-		// The selected worktree says why.
+		// It was the shown chip and started at once: it cannot start, so it is gone, and no toast says so.
+		expect(store.getState().toasts).toEqual([]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["sleeping", "Codex"]]);
 		expect(store.getState().terminalProblem).toMatchObject({ worktree: featureId, agent: "Gone" });
 		expect(store.getState().terminalProblem!.message).toContain("No agent called \"Gone\"");
+		expect(store.getState().terminals).toEqual([]);
+		// The next launch does not try it again.
+		engine.requestQuit();
+		const read = parseSavedSessions(storage.read()!);
+		expect(read.ok && read.saved.worktrees[featureId]!.sessions).toEqual([{ kind: "terminal" }, { kind: "agent", agent: "Codex", conversation: expect.any(String) }]);
+	});
+
+	test("a start that failed leaves the chip asleep with why in its pane, and Start tries again", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store, engine } = run(storage, sampleRepositories, {}, next => {
+			const start = next.openTerminal.bind(next);
+			let failures = 1;
+			next.openTerminal = async request => {
+				if (failures-- > 0) return { outcome: "failed", message: "Could not start it today." };
+				return start(request);
+			};
+		});
+		await until(() => store.getState().terminalProblem !== null);
+		await settle(20);
+		expect(store.getState().terminalProblem).toMatchObject({ worktree: featureId, message: "Could not start it today." });
+		expect(store.getState().terminals).toEqual([]);
+		const shown = shownChip(store.getState(), featureId)!;
+		expect(shown.kind).toBe("sleeping");
+		await store.startSavedChip(shown.kind === "sleeping" ? shown.chip.id : "");
+		await settle();
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"], ["sleeping", "Codex"]]);
+		expect(store.getState().terminalProblem).toBeNull();
+		expect((await engine.listTerminals()).length).toBe(1);
+	});
+
+	test("closing a sleeping chip forgets it: it is gone after the next restart", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const second = run(storage);
+		await until(() => sessionsOf(second.store.getState(), featureId).length === 1);
+		const codex = sleeping(second.store, featureId)[1]!;
+		await second.store.closeTerminal(codex.chip.id);
+		expect(chips(second.store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"]]);
+		await quit(second.engine, second.store);
+		const third = run(storage);
+		await until(() => sessionsOf(third.store.getState(), featureId).length === 1);
+		await settle(20);
+		expect(chips(third.store, featureId)).toEqual([["sleeping", "Terminal"], ["agent", "Claude Code", "running"]]);
+	});
+
+	test("closing the shown sleeping chip chooses the one beside it, which stays asleep", async () => {
+		const storage = memorySessionStorage();
+		storage.write(serializeSavedSessions({ selected: primaryId, worktrees: { [featureId]: { shown: 1, sessions: [{ kind: "terminal", name: "one" }, { kind: "terminal", name: "two" }, { kind: "terminal", name: "three" }] } } }));
+		const { store } = run(storage);
+		await until(() => chipsOf(store.getState(), featureId).length === 3);
+		const two = sleeping(store, featureId)[1]!;
+		expect(shownChip(store.getState(), featureId)).toEqual(two);
+		await store.closeTerminal(two.chip.id);
+		await settle(20);
+		expect(chips(store, featureId)).toEqual([["sleeping", "one"], ["sleeping", "three"]]);
+		const shown = shownChip(store.getState(), featureId)!;
+		expect(shown.kind === "sleeping" && shown.chip.saved).toEqual({ kind: "terminal", name: "three" });
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+	});
+
+	test("closing the shown session in the selected worktree leaves its sleeping neighbour asleep, with Start", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		const claude = sessionsOf(store.getState(), featureId)[0]!;
+		// What the strip does: choose the neighbour without starting it, then close.
+		const next = sleeping(store, featureId)[1]!;
+		store.showSession(next.chip.id, false);
+		store.showSession(claude.id, false);
+		store.showSession(next.chip.id, false);
+		await store.closeTerminal(claude.id);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["sleeping", "Codex"]]);
+		expect(shownChip(store.getState(), featureId)!.kind).toBe("sleeping");
+		// Closing the shown running session itself also leaves the next chip asleep.
+		store.showSession(sleeping(store, featureId)[0]!.chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		await store.closeTerminal(sessionsOf(store.getState(), featureId)[0]!.id);
+		await settle(20);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Codex"]]);
+		// Reading the list again, with the same worktree selected, starts nothing.
+		await store.refresh();
+		await store.reloadRepository(TIMBER);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Codex"]]);
+	});
+
+	test("closing a sleeping chip while it starts leaves nothing running", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		let release = () => {};
+		const gate = new Promise<void>(resolve => void (release = resolve));
+		const { store, engine } = run(storage, sampleRepositories, {}, next => {
+			const start = next.openTerminal.bind(next);
+			next.openTerminal = async request => {
+				const result = await start(request);
+				await gate;
+				return result;
+			};
+		});
+		await until(() => store.getState().operations.some(operation => operation.kind === "open-terminal"));
+		// The engine already told the window of the session; the answer is still on its way.
+		const claudeChip = store.getState().savedChips.find(chip => chip.worktree === featureId && chip.index === 1)!;
+		await store.closeTerminal(claudeChip.id);
+		release();
+		await settle(30);
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+		expect(chips(store, featureId).some(chip => chip[1] === "Claude Code")).toBe(false);
+		expect((await engine.listTerminals()).length).toBe(0);
+	});
+
+	test("showing the Workspace tab starts the shown chip of a worktree selected on another tab", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.select(primaryId);
+		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+		await store.closeTerminal(sessionsOf(store.getState(), primaryId)[0]!.id);
+		await settle(10);
+		expect(chips(store, primaryId)).toEqual([]);
+		store.select(featureId);
+		store.showTab("pull-request");
+		store.showSession(sleeping(store, featureId)[0]!.chip.id, false);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
+		store.showTab("workspace");
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+	});
+
+	test("a chip never shown survives two restarts, and its miss count does not grow", async () => {
+		const storage = memorySessionStorage();
+		const saved: SavedSessions = {
+			selected: primaryId,
+			worktrees: {
+				[primaryId]: { shown: 0, sessions: [{ kind: "terminal" }] },
+				[featureId]: { shown: 0, sessions: [{ kind: "terminal", name: "one" }, { kind: "agent", agent: "Codex", missed: 1 }, { kind: "terminal", name: "three", missed: 2 }] },
+			},
+		};
+		storage.write(serializeSavedSessions(saved));
+		for (let launch = 0; launch < 2; launch += 1) {
+			const { store, engine } = run(storage);
+			await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+			await settle(20);
+			expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+			await quit(engine, store);
+			const read = parseSavedSessions(storage.read()!);
+			expect(read.ok && read.saved.worktrees[featureId]).toEqual(saved.worktrees[featureId]);
+		}
+	});
+
+	test("sleeping chips are not running sessions, and do not stop the app from quitting", async () => {
+		const storage = memorySessionStorage();
+		storage.write(serializeSavedSessions({ worktrees: { [featureId]: { shown: 0, sessions: [{ kind: "terminal" }, { kind: "agent", agent: "Codex" }] } } }));
+		const { store, engine } = run(storage);
+		await until(() => chipsOf(store.getState(), featureId).length === 2);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toEqual([]);
+		expect(runningSessionCount(store.getState(), featureId)).toBe(0);
+		// Nothing runs, so the quit goes ahead without a question.
+		expect(engine.requestQuit()).toBe(true);
+		expect(store.getState().quitRequest).toBeNull();
+		const read = parseSavedSessions(storage.read()!);
+		expect(read.ok && read.saved.worktrees[featureId]!.sessions).toHaveLength(2);
+	});
+
+	test("removing a worktree drops its sleeping chips", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store, engine } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		store.select(primaryId);
+		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
+		expect(sleeping(store, featureId)).toHaveLength(2);
+		const preview = await store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null } });
+		if (preview.outcome !== "previewed") throw new Error("No preview");
+		expect((await store.applyDone({ repository: TIMBER, path: FEATURE, preview: preview.id })).outcome).toBe("removed");
+		await settle(20);
+		expect(chipsOf(store.getState(), featureId)).toEqual([]);
+		await quit(engine, store);
+		const read = parseSavedSessions(storage.read()!);
+		expect(read.ok && Object.keys(read.saved.worktrees)).toEqual([primaryId]);
+	});
+
+	test("restored chips keep the saved order when they start out of order", async () => {
+		const storage = memorySessionStorage();
+		const first = await firstRun(storage);
+		await quit(first.engine, first.store);
+		const { store, engine } = run(storage);
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		// Codex first, then the terminal, then a new session of the person's own.
+		const [terminal, codex] = sleeping(store, featureId);
+		store.showSession(codex!.chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		store.showSession(terminal!.chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).length === 3);
+		await open(store, FEATURE);
+		await settle();
+		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["agent", "Claude Code", "running"], ["agent", "Codex", "running"], ["terminal", "Terminal 2", "running"]]);
+		await quit(engine, store);
+		const read = parseSavedSessions(storage.read()!);
+		expect(read.ok && read.saved.worktrees[featureId]!.sessions.map(session => session.kind === "agent" ? session.agent : "terminal")).toEqual(["terminal", "Claude Code", "Codex", "terminal"]);
+	});
+
+	test("a worktree not visited after a restart keeps its shown chip over the next restart", async () => {
+		const storage = memorySessionStorage();
+		storage.write(serializeSavedSessions({
+			selected: primaryId,
+			worktrees: {
+				[primaryId]: { shown: 0, sessions: [{ kind: "terminal" }] },
+				[featureId]: { shown: 2, sessions: [{ kind: "terminal", name: "one" }, { kind: "terminal", name: "two" }, { kind: "terminal", name: "three" }] },
+			},
+		}));
+		const second = run(storage);
+		await until(() => chipsOf(second.store.getState(), featureId).length === 3);
+		await settle(20);
+		expect(second.store.getState().selection!.worktree).toBe(primaryId);
+		await quit(second.engine, second.store);
+		const read = parseSavedSessions(storage.read()!);
+		expect(read.ok && read.saved.worktrees[featureId]!.shown).toBe(2);
+		const third = run(storage);
+		await until(() => chipsOf(third.store.getState(), featureId).length === 3);
+		await settle(20);
+		expect(chips(third.store, featureId)[2]).toEqual(["sleeping", "three"]);
+		expect(shownChip(third.store.getState(), featureId)!.kind).toBe("sleeping");
+		third.store.select(featureId);
+		await until(() => sessionsOf(third.store.getState(), featureId).length === 1);
+		expect(shownSession(third.store.getState(), featureId)!.name).toBe("three");
 	});
 
 	test("a repository that is unavailable keeps its saved sessions for a later launch", async () => {
@@ -307,7 +571,7 @@ describe("sessions after a restart", () => {
 		expect(second.store.getState().terminals).toEqual([]);
 		await quit(second.engine, second.store);
 		const third = run(storage);
-		await until(() => sessionsOf(third.store.getState(), featureId).length === 3 && sessionsOf(third.store.getState(), primaryId).length === 1);
+		await until(() => chipsOf(third.store.getState(), featureId).length === 3 && chipsOf(third.store.getState(), primaryId).length === 1);
 	});
 
 	test("a repository removed from the list keeps its sessions while another worktree's folder is missing, and drops them once every one is read", async () => {
@@ -330,55 +594,36 @@ describe("sessions after a restart", () => {
 		expect(dropped.ok && dropped.saved.worktrees).toEqual({});
 	});
 
-	test("quitting while sessions still open keeps the ones not opened yet, in their order", async () => {
+	test("quitting after a restart keeps every chip that never started, in its order, and the one that ran", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
 		const before = parseSavedSessions(storage.read()!);
-		const second = run(storage, sampleRepositories, { terminalMilliseconds: 50 });
-		await until(() => second.store.getState().terminals.length >= 1, 2000);
-		expect(second.store.getState().terminals.length).toBeLessThan(4);
+		const second = run(storage);
+		await until(() => second.store.getState().terminals.length === 1);
 		await quit(second.engine, second.store);
 		const after = parseSavedSessions(storage.read()!);
 		expect(after.ok && after.saved).toEqual(before.ok && before.saved);
 	});
 
-	test("a worktree not visited after a restart keeps its shown chip over the next restart", async () => {
-		const storage = memorySessionStorage();
-		storage.write(serializeSavedSessions({
-			selected: primaryId,
-			worktrees: {
-				[primaryId]: { shown: 0, sessions: [{ kind: "terminal" }] },
-				[featureId]: { shown: 2, sessions: [{ kind: "terminal", name: "one" }, { kind: "terminal", name: "two" }, { kind: "terminal", name: "three" }] },
-			},
-		}));
-		const second = run(storage);
-		await until(() => sessionsOf(second.store.getState(), featureId).length === 3);
-		await settle(20);
-		expect(second.store.getState().selection!.worktree).toBe(primaryId);
-		await quit(second.engine, second.store);
-		const read = parseSavedSessions(storage.read()!);
-		expect(read.ok && read.saved.worktrees[featureId]!.shown).toBe(2);
-		const third = run(storage);
-		await until(() => sessionsOf(third.store.getState(), featureId).length === 3);
-		await settle(20);
-		expect(shownSession(third.store.getState(), featureId)!.name).toBe("three");
-	});
-
-	test("the sessions are opened once per run", async () => {
+	test("the sessions are shown once per run", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
 		const { engine, store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 3);
-		// The window reloads: a new store on the same engine.
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		// The window reloads: a new store on the same engine. The chips that sleep come back at the next launch, from the carry.
 		const again = createAppStore(engine, () => () => {});
 		again.start();
 		await until(() => again.getState().loaded);
 		await settle(20);
-		expect(sessionsOf(again.getState(), featureId)).toHaveLength(3);
-		expect((await engine.listTerminals()).length).toBe(4);
+		expect(again.getState().savedChips).toEqual([]);
+		expect(sessionsOf(again.getState(), featureId)).toHaveLength(1);
+		expect((await engine.listTerminals()).length).toBe(1);
 		expect(await engine.takeSavedSessions()).toBeNull();
+		await quit(engine, store);
+		const next = run(storage);
+		await until(() => chipsOf(next.store.getState(), featureId).length === 3);
 	});
 
 	test("nothing is saved while the app runs", async () => {
@@ -415,19 +660,19 @@ describe("sessions after a restart", () => {
 		await open(first.store, FEATURE);
 		await quit(first.engine, first.store);
 		const second = run(storage);
-		await until(() => sessionsOf(second.store.getState(), featureId).length === 1);
+		await until(() => chipsOf(second.store.getState(), featureId).length === 1);
 		await open(second.store, FEATURE);
 		await open(second.store, FEATURE);
 		await settle();
-		expect(sessionsOf(second.store.getState(), featureId)).toHaveLength(3);
+		expect(chipsOf(second.store.getState(), featureId)).toHaveLength(3);
 		// Dropped without quitting.
 		const third = run(storage);
-		await until(() => sessionsOf(third.store.getState(), featureId).length === 1);
+		await until(() => chipsOf(third.store.getState(), featureId).length === 1);
 		await settle(20);
-		expect(sessionsOf(third.store.getState(), featureId)).toHaveLength(1);
+		expect(chips(third.store, featureId)).toEqual([["sleeping", "Terminal"]]);
 	});
 
-	test("a damaged or newer save opens nothing and does not throw", async () => {
+	test("a damaged or newer save shows nothing and does not throw", async () => {
 		for (const text of ["{oops", "{\"version\":2,\"worktrees\":{}}"]) {
 			const storage = memorySessionStorage();
 			storage.write(text);
@@ -435,84 +680,23 @@ describe("sessions after a restart", () => {
 			await until(() => store.getState().loaded);
 			await settle(20);
 			expect(store.getState().terminals).toEqual([]);
+			expect(store.getState().savedChips).toEqual([]);
 			expect(store.getState().toasts).toEqual([]);
 		}
 	});
 
-	test("the person's own choice of chip during the restore wins", async () => {
+	test("the person's own choice of chip before the saved ones show wins", async () => {
 		const storage = memorySessionStorage();
 		const first = await firstRun(storage);
 		await quit(first.engine, first.store);
 		const { store } = run(storage, sampleRepositories, { terminalMilliseconds: 20 });
-		await until(() => sessionsOf(store.getState(), featureId).length >= 1);
-		const chosen = sessionsOf(store.getState(), featureId)[0]!;
-		store.showSession(chosen.id);
-		await until(() => sessionsOf(store.getState(), featureId).length === 3);
+		await until(() => chipsOf(store.getState(), featureId).length === 3);
+		const [terminal] = sleeping(store, featureId);
+		store.showSession(terminal!.chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
 		await Bun.sleep(30);
-		expect(shownSession(store.getState(), featureId)!.id).toBe(chosen.id);
-	});
-
-	test("restored sessions do not light the new-output dot", async () => {
-		const storage = memorySessionStorage();
-		const first = await firstRun(storage);
-		await quit(first.engine, first.store);
-		const { engine, store } = run(storage);
-		await until(() => sessionsOf(store.getState(), featureId).length === 3 && sessionsOf(store.getState(), primaryId).length === 1);
-		await settle(20);
-		for (const session of store.getState().terminals) expect((await engine.readTerminal(session.id))!.data).toContain("A pretend");
-		expect(store.getState().unseenSessions).toEqual([]);
-		// A session opened as usual, in a worktree not on screen, is marked when it prints.
-		expect(store.getState().selection!.worktree).toBe(featureId);
-		await open(store, TIMBER);
-		const fresh = sessionsOf(store.getState(), primaryId)[1]!;
-		engine.writeTerminal(fresh.id, "x");
-		await settle();
-		expect(store.getState().unseenSessions).toEqual([fresh.id]);
-	});
-
-	test("twenty saved sessions open without blocking, three worktrees at a time", async () => {
-		const usable = [
-			...timberRepository.worktrees,
-			...sampleRepositories[1]!.worktrees.filter(worktree => worktree.pathExists),
-		].slice(0, 5);
-		expect(usable).toHaveLength(5);
-		const storage = memorySessionStorage();
-		storage.write(serializeSavedSessions({
-			selected: usable[4]!.id,
-			worktrees: Object.fromEntries(usable.map(worktree => [worktree.id, {
-				shown: 2,
-				sessions: [{ kind: "terminal" }, { kind: "agent", agent: "Claude Code", conversation: crypto.randomUUID() }, { kind: "agent", agent: "Codex" }, { kind: "terminal", name: "dev" }],
-			}])),
-		}));
-		const engine = createMockEngine(sampleRepositories, undefined, { savedSessions: storage, terminalMilliseconds: 30 });
-		const store = createAppStore(engine, () => () => {});
-		let gap = 0;
-		let last = performance.now();
-		const ticker = setInterval(() => {
-			const now = performance.now();
-			gap = Math.max(gap, now - last);
-			last = now;
-		}, 5);
-		const began = performance.now();
-		store.start();
-		const startTook = performance.now() - began;
-		try {
-			await until(() => store.getState().terminals.length >= 1, 2000);
-			// The window stays usable: a selection takes effect at once.
-			store.select(usable[0]!.id);
-			expect(store.getState().selection!.worktree).toBe(usable[0]!.id);
-			await until(() => store.getState().terminals.length === 20 && store.getState().terminals.every(session => session.state.kind === "running"), 3000);
-			const took = performance.now() - began;
-			console.log(`restore of 20 sessions in 5 worktrees: start() ${startTook.toFixed(1)} ms, all running after ${took.toFixed(0)} ms, longest event loop gap ${gap.toFixed(1)} ms, at most ${engine.mostOpeningAtOnce()} opening at once`);
-			expect(startTook).toBeLessThan(50);
-			expect(gap).toBeLessThan(100);
-			expect(engine.mostOpeningAtOnce()).toBe(3);
-			expect(took).toBeLessThan(2000);
-			// The saved selected worktree went first; every worktree shows its saved chip.
-			for (const worktree of usable) expect(shownSession(store.getState(), worktree.id)!.kind).toBe("agent");
-		} finally {
-			clearInterval(ticker);
-		}
+		const shown = shownChip(store.getState(), featureId)!;
+		expect(shown.kind === "session" && shown.session.kind).toBe("terminal");
 	});
 
 	test("what the window tells the engine names the selected worktree's id and its shown chip", async () => {

@@ -1659,6 +1659,11 @@ sleep 5
 			await openWith({ timberWorktreeSetup: {}, restore: { worktree: "w1", index: 4 } });
 			expect(sessions.running().map(session => session.restored)).toEqual([{ worktree: "w1", index: 2 }, { worktree: "w1", index: 3 }, null, null]);
 			expect([tagged.kind, agent.kind]).toEqual(["terminal", "agent"]);
+			// The window learns it from the session itself, as it was opened and as listed.
+			expect(tagged.restored).toEqual({ worktree: "w1", index: 2 });
+			expect(sessions.list().find(session => session.id === tagged.id)?.restored).toEqual({ worktree: "w1", index: 2 });
+			expect(sessions.list().find(session => session.id === agent.id)?.restored).toEqual({ worktree: "w1", index: 3 });
+			expect(sessions.list().filter(session => session.restored === undefined)).toHaveLength(3);
 		});
 
 		test("when an agent's session ends or closes is kept by agent and worktree, and nothing for a program the registry does not know", async () => {

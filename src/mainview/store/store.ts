@@ -67,7 +67,7 @@ import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreati
 import type { WorkflowList } from "../../shared/workflows";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import { type Draw, createTerminalFeed } from "../terminal-feed";
-import { describeOrphanTerminal, describeRestoreFailures, liveTerminalCount } from "../terminal-format";
+import { describeOrphanTerminal, liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
@@ -87,8 +87,8 @@ import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargete
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
-import { RESTORE_CONCURRENCY, RESTORE_QUIET_MILLISECONDS, type RestoreJob, goneSavedWorktrees, restoreJobs, restoreRequest, runLimited } from "./restore";
-import { type SavedSessions, pickShown } from "../../shared/saved-sessions";
+import { goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
+import type { SavedSessions } from "../../shared/saved-sessions";
 import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, normalCompletePath, textToSave } from "../../shared/worktree-files";
 import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
@@ -102,7 +102,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownSession, timberReady, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -894,8 +894,18 @@ export interface AppStore {
 	/**
 	 * Choose the chip of a session in its worktree, so its pane shows. The
 	 * other sessions keep running. Nothing happens for a session that is gone.
+	 * A sleeping chip of the last run (a `SavedChip` id) is chosen the same
+	 * way, and starts, unless `wake` is false: closing the chosen chip chooses
+	 * the one beside it, which stays asleep.
 	 */
-	showSession(id: string): void;
+	showSession(id: string, wake?: boolean): void;
+	/**
+	 * Start a sleeping chip of the last run, the one chosen in its worktree,
+	 * again after a start that failed: the agent back in its conversation, or
+	 * the shell. Nothing happens for a chip that is not chosen, or started.
+	 * Never throws.
+	 */
+	startSavedChip(id: string): Promise<void>;
 	/**
 	 * Bring a session to the person, as a click on its desktop notification
 	 * does: select its worktree, show the Workspace tab and its chip, and ask
@@ -925,7 +935,11 @@ export interface AppStore {
 	 * answer leaves the name as it was. Never throws.
 	 */
 	renameTerminal(id: string, name: string): Promise<boolean>;
-	/** End a session and take it away, running or exited. The others are left alone. Never throws. */
+	/**
+	 * End a session and take it away, running or exited. The others are left
+	 * alone. A sleeping chip is forgotten, here and in the save at quit.
+	 * Never throws.
+	 */
 	closeTerminal(id: string): Promise<void>;
 	/**
 	 * Draw what a session printed: first what the engine kept, then every new
@@ -1576,6 +1590,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const shownBefore = state.repositories;
 			// A refresh of everything is the person's: the reads of the changes that follow show it.
 			for (const repository of repositories) loudFollow.add(repository.path);
+			const selectedBefore = selectedId();
 			update({
 				repositories,
 				// With the repositories, so one is never shown without its default agent.
@@ -1586,6 +1601,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				error: null,
 			});
 			endOrphanTerminals();
+			wakeIfMoved(selectedBefore);
 			forgetGoneForms();
 			forgetGoneReviews();
 			catchUpPullRequests();
@@ -1838,6 +1854,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			repositoryTickets.set(path, ticket);
 			const shownBefore = state.repositories;
 			if (state.operations.some(operation => operation.kind === "reload-all" || (operation.kind === "reload-repository" && operation.repository === path))) loudFollow.add(path);
+			const selectedBefore = selectedId();
 			const repositories = state.repositories.map(current => current.path === path ? withPendingWorktrees(keepLastGood(current, repository)) : current);
 			update({
 				repositories,
@@ -1846,6 +1863,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				error: state.error?.repository === path ? null : state.error,
 			});
 			endOrphanTerminals();
+			wakeIfMoved(selectedBefore);
 			forgetGoneForms();
 			forgetGoneReviews();
 			requestBackups(path);
@@ -3480,6 +3498,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function selectRepository(path: string): void {
 		const selection = selectionForRepository(state.repositories, path);
 		if (selection && (selection.worktree !== state.selection?.worktree || state.board !== null)) update({ selection, board: null });
+		wakeShown(selectedId());
 	}
 
 	// One at a time: a second click while the picker is open, or while a repository is being forgotten, does nothing.
@@ -3839,6 +3858,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (selection.worktree !== state.selection?.worktree) update({ selection, board: null, noteInView: null });
 		else if (state.board !== null) update({ board: null });
 		openAgentListOf(selection);
+		wakeShown(selection.worktree);
 	}
 
 	const boardOf = (repository: string): IssueBoard => state.issueBoards[repository] ?? emptyBoard();
@@ -3943,6 +3963,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const worktree = repository?.worktrees.find(candidate => candidate.path === worktreePath);
 		const sessions = worktree ? sessionsOf(state, worktree.id) : state.terminals.filter(candidate => candidate.path === worktreePath && candidate.repository === repositoryPath);
 		for (const session of sessions) void closeTerminal(session.id);
+		dropSleepingChips(chip => chip.repository === repositoryPath && (chip.path === worktreePath || chip.worktree === worktree?.id));
 	}
 
 	async function applyDone(request: DoneApplyRequest): Promise<DoneApplyResult> {
@@ -4089,6 +4110,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (session.state.kind === "running") ended.set(session.path, (ended.get(session.path) ?? 0) + 1);
 		}
 		for (const [path, count] of ended) showToast(describeOrphanTerminal(path, count));
+		// A worktree the list lost has no folder to start a sleeping chip in.
+		dropSleepingChips(chip => {
+			const repository = state.repositories.find(candidate => candidate.path === chip.repository);
+			return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
+				&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
+		});
 	}
 
 	/** Whether Timber is removing the listed worktree with this identity. */
@@ -4104,95 +4131,110 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/*
-	 * Opening the sessions of the last run again (see ./restore.ts and docs/architecture.md, "After a restart"). Once
+	 * Showing the sessions of the last run again (see ./restore.ts and docs/architecture.md, "After a restart"). Once
 	 * per store, when the first full list read ended well and the first list of sessions is in. The engine answers
-	 * the saved sessions once per run, so a reloaded window opens nothing twice. The selected worktree goes first,
-	 * then a few worktrees at a time, the sessions of each one after another, so chips keep their order. Each opens
-	 * through the engine's ordinary `openTerminal`, which makes every check. Nothing here waits for it.
+	 * the saved sessions once per run, so a reloaded window shows them once, and a reload hides the chips that still
+	 * sleep until the next launch. Every saved session is a sleeping chip in its worktree; nothing starts until its
+	 * chip is shown: the selected worktree's shown chip at once, another worktree's when it is selected, any chip when
+	 * it is clicked or Start is. A chip starts through the ordinary `openTerminal`, which makes every check.
 	 */
 	let restoreAsked = false;
 	let terminalsListed = false;
-	/** Sessions opened again, and until when their new output is not marked unseen. */
-	const quietUntil = new Map<string, number>();
 
 	function restoreOnce(): void {
 		if (restoreAsked || !terminalsListed || !state.loaded) return;
 		restoreAsked = true;
 		Promise.resolve().then(() => engine.takeSavedSessions()).then(saved => {
-			if (saved) void restoreSaved(saved);
+			if (saved) restoreSaved(saved);
 		}, () => {
-			// Nothing to open again: the app starts as it always did.
+			// Nothing to show again: the app starts as it always did.
 		});
 	}
 
-	interface RestoreFailure { worktree: string; agent: string | null; message: string }
-
-	async function restoreSaved(saved: SavedSessions): Promise<void> {
-		if (saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
-			select(saved.selected);
-			wantTerminalFocus(saved.selected);
-		}
-		const failures: RestoreFailure[] = [];
-		// The rest of what was saved and not opened now is kept for the next launch by the engine.
+	function restoreSaved(saved: SavedSessions): void {
+		// The rest of what was saved and not shown now is kept for the next launch by the engine.
 		const gone = goneSavedWorktrees(saved, state.repositories);
 		if (gone.length > 0) engine.forgetSavedSessions(gone).catch(() => {
 			// Then they are kept, and the next launch skips them again.
 		});
 		const jobs = restoreJobs(saved, state.repositories);
-		await runLimited(jobs.map(job => () => restoreWorktree(job, failures)), RESTORE_CONCURRENCY);
-		if (failures.length === 0) return;
-		showToast(describeRestoreFailures(failures.length), true);
-		const selected = state.selection?.worktree;
-		const here = failures.find(failure => failure.worktree === selected);
-		if (here) update({ terminalProblem: { worktree: here.worktree, agent: here.agent, message: here.message, command: null } });
+		const chips = savedChipsOf(jobs);
+		// A worktree whose chip the person already chose keeps their choice.
+		const shownSessions = { ...state.shownSessions };
+		for (const job of jobs) {
+			const shown = shownChipOf(job, chips);
+			if (shown !== null && !Object.hasOwn(shownSessions, job.worktreeId)) shownSessions[job.worktreeId] = shown;
+		}
+		update({ savedChips: [...state.savedChips, ...chips], shownSessions });
+		if (saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
+			select(saved.selected);
+			wantTerminalFocus(saved.selected);
+		} else wakeShown(selectedId());
 	}
 
-	async function restoreWorktree(job: RestoreJob, failures: RestoreFailure[]): Promise<void> {
-		const chosen = state.shownSessions[job.worktreeId];
-		const opened: (string | null)[] = [];
-		for (const [index, saved] of job.sessions.entries()) {
-			// Nothing new starts in a folder that is being deleted.
-			if (isBeingRemoved(state, job.repository, job.path)) return;
-			const agent = saved.kind === "agent" ? saved.agent : null;
-			const restored = await restoreSession(job, saved, index, agent);
-			if ("id" in restored) {
-				opened.push(restored.id);
-				continue;
-			}
-			opened.push(null);
-			failures.push({ worktree: job.worktreeId, agent, message: restored.message });
-		}
-		// The person's own choice of chip meanwhile wins. Otherwise the saved one shows, or the nearest one before it that opened.
-		if (state.shownSessions[job.worktreeId] !== chosen) return;
-		const shown = opened[pickShown(opened.map((id, index) => id === null ? null : index), job.shown)];
-		const exists = shown && state.terminals.some(session => session.id === shown);
-		if (exists) update({ shownSessions: { ...state.shownSessions, [job.worktreeId]: shown } });
+	/** The selected worktree's id, or null. */
+	function selectedId(): string | null {
+		return state.selection?.worktree ?? null;
 	}
 
-	/** Start one saved session of a worktree again, as the agent named or a shell: its id, or why it did not start. */
-	async function restoreSession(job: RestoreJob, saved: RestoreJob["sessions"][number], index: number, agent: string | null): Promise<{ id: string } | { message: string }> {
-		try {
-			// Straight to the engine: the store's own openTerminal would show each new chip and report each problem.
-			const result = await engine.openTerminal(restoreRequest(job, saved, index));
-			if (result.outcome !== "opened") return { message: result.message };
-			const { session } = result;
-			quietUntil.set(session.id, Date.now() + RESTORE_QUIET_MILLISECONDS);
-			// The engine reports the session as it changes, and may have reported it ended before this answer: that report is newer.
-			const known = state.terminals.some(candidate => candidate.id === session.id);
-			update({ terminals: known ? state.terminals : withTerminal(state.terminals, session.id, session), unseenSessions: state.unseenSessions.filter(id => id !== session.id) });
-			return { id: session.id };
-		} catch (error) {
-			return { message: `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}` };
-		}
+	/** Only a selection the list moved shows a new chip: a chip left asleep, by a close or a failed start, stays so. */
+	function wakeIfMoved(selectedBefore: string | null): void {
+		if (selectedId() !== selectedBefore) wakeShown(selectedId());
+	}
+
+	/** Start the chip chosen in a worktree if it sleeps and the Workspace tab shows it. Nothing otherwise. */
+	function wakeShown(worktreeId: string | null): void {
+		if (worktreeId === null || state.tab !== "workspace") return;
+		const chip = shownChip(state, worktreeId);
+		if (chip?.kind === "sleeping") void wakeChip(chip.chip.id);
+	}
+
+	/** Whether this chip still sleeps and is the one chosen in its worktree: the only one that starts when its turn comes. */
+	function wantsWaking(chip: SavedChip): boolean {
+		const shown = shownChip(state, chip.worktree);
+		return shown?.kind === "sleeping" && shown.chip.id === chip.id;
+	}
+
+	/** What starting a sleeping chip changes: it sleeps no more, and its session takes its place as the chosen chip, if it still was. */
+	function wokenChip(chip: SavedChip, session: TerminalSession): Pick<AppState, "settledChips" | "shownSessions" | "unseenSessions"> {
+		return {
+			settledChips: state.settledChips.includes(chip.id) ? state.settledChips : [...state.settledChips, chip.id],
+			shownSessions: state.shownSessions[chip.worktree] === chip.id ? { ...state.shownSessions, [chip.worktree]: session.id } : state.shownSessions,
+			unseenSessions: state.unseenSessions.filter(id => id !== session.id),
+		};
+	}
+
+	/**
+	 * Start a sleeping chip's saved session: the agent back in its conversation, or the shell. It starts after any
+	 * session already starting in that worktree, and only if it still sleeps and is still the one chosen then. A start
+	 * that failed leaves it asleep, with why in the pane, and Start tries again; an agent that left Settings ends it.
+	 */
+	async function wakeChip(id: string): Promise<void> {
+		const chip = state.savedChips.find(candidate => candidate.id === id);
+		if (!chip || state.settledChips.includes(id) || !wantsWaking(chip)) return;
+		if (state.tab === "workspace" && state.selection?.worktree === chip.worktree) wantTerminalFocus(chip.worktree);
+		await openTerminalInTurn(restoreRequest(chip), undefined, chip);
+	}
+
+	/** A worktree's sleeping chips go with it: its folder is gone, and nothing of it is saved. */
+	function dropSleepingChips(matches: (chip: SavedChip) => boolean): void {
+		const sleeping = state.savedChips.filter(chip => !state.settledChips.includes(chip.id) && matches(chip));
+		if (sleeping.length === 0) return;
+		update({ settledChips: [...state.settledChips, ...sleeping.map(chip => chip.id)] });
+		engine.forgetSavedSessions([...new Set(sleeping.map(chip => chip.worktree))]).catch(() => {
+			// Then they are kept, and the next launch skips them again.
+		});
 	}
 
 	/** The request for a session being answered in each worktree, by `terminalKey`. */
 	const askingTerminal = new Map<string, Promise<void>>();
 
 	/** Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt. */
-	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request)): Promise<void> {
+	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request), chip?: SavedChip): Promise<void> {
 		// Nothing new starts in a folder that is being deleted.
 		if (isBeingRemoved(state, request.repository, request.worktree)) return;
+		// A sleeping chip starts only while it is the one chosen, as late as its turn.
+		if (!mayStart(chip)) return;
 		const key = terminalKey(request);
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, or setup.
@@ -4204,18 +4246,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				const result = await start();
 				if (result.outcome === "opened") {
-					const { session } = result;
-					update({
-						terminals: withTerminal(state.terminals, session.id, session),
-						// The new session shows. What it printed while this answer was on its way counts as seen.
-						...shownNow(session),
-						// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
-						terminalProblem: state.terminalProblem?.worktree === key && (state.terminalProblem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : state.terminalProblem,
-					});
+					keepOpened(request, key, result.session, chip);
 					return;
 				}
-				message = result.message;
-				if ((result.outcome === "not-found" || result.outcome === "failed") && result.command !== undefined) command = result.command;
+				({ message, command } = notOpened(result, chip));
 			} catch (error) {
 				message = `The app did not hear whether ${agent ?? "the terminal"} started: ${messageOf(error)}`;
 			}
@@ -4229,14 +4263,50 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	/** Whether a request may start now: any request, or a sleeping chip's while it is still the one chosen. */
+	function mayStart(chip: SavedChip | undefined): boolean {
+		return chip === undefined || wantsWaking(chip);
+	}
+
+	/** A session that started shows, or takes the place of the chip that started it; one whose chip was closed meanwhile is not kept. */
+	function keepOpened(request: OpenTerminalRequest, key: string, session: TerminalSession, chip: SavedChip | undefined): void {
+		if (chip !== undefined && state.settledChips.includes(chip.id)) {
+			// The person closed the chip while it started: the session is not wanted, whatever was heard of it meanwhile.
+			update({ terminals: withTerminal(state.terminals, session.id, null) });
+			void engine.closeTerminal(session.id).catch(() => {
+				// The engine reports it as gone when it is.
+			});
+			return;
+		}
+		update({
+			terminals: withTerminal(state.terminals, session.id, session),
+			// What it printed while this answer was on its way counts as seen.
+			...(chip === undefined ? shownNow(session) : wokenChip(chip, session)),
+			// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
+			terminalProblem: state.terminalProblem?.worktree === key && (state.terminalProblem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : state.terminalProblem,
+		});
+	}
+
+	/** Why a session did not start, and the command that did not run when there was one. A chip whose agent left Settings can never start: it goes, and why stays in the pane. */
+	function notOpened(result: Exclude<OpenTerminalResult, { outcome: "opened" }>, chip: SavedChip | undefined): { message: string; command: string | null } {
+		if (chip !== undefined && result.outcome === "not-configured") dropChip(chip);
+		const command = (result.outcome === "not-found" || result.outcome === "failed") && result.command !== undefined ? result.command : null;
+		return { message: result.message, command };
+	}
+
 	/**
 	 * `openTerminal`, after any request already being answered in that
 	 * worktree, instead of being dropped as a second click is: what the New
 	 * worktree dialog asks for must start even while another session starts.
 	 */
-	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>): Promise<void> {
+	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<void> {
 		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
-		await openTerminal(request, start);
+		await openTerminal(request, start, chip);
+	}
+
+	/** A sleeping chip that can never start goes, and the chip beside it is chosen if it was. */
+	function dropChip(chip: SavedChip): void {
+		update(withoutSession(state, chip.id));
 	}
 
 	async function rebaseWorktree(request: RebaseRequest): Promise<RebaseResult> {
@@ -4624,6 +4694,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function closeTerminal(id: string): Promise<void> {
+		const sleeping = state.savedChips.find(chip => chip.id === id);
+		if (sleeping !== undefined) {
+			// Nothing runs: it is forgotten at once, here and in the save at quit.
+			if (state.settledChips.includes(id)) return;
+			update(withoutSession(state, id));
+			engine.dropSavedSession({ worktree: sleeping.worktree, index: sleeping.index }).catch(() => {
+				// Then it comes back at the next launch.
+			});
+			return;
+		}
 		if (state.operations.some(operation => operation.kind === "close-terminal" && operation.session === id)) return;
 		await track({ kind: "close-terminal", session: id }, async () => {
 			try {
@@ -4636,10 +4716,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	}
 
-	function showSession(id: string): void {
+	function showSession(id: string, wake = true): void {
 		const session = state.terminals.find(candidate => candidate.id === id);
-		if (!session || state.shownSessions[session.worktree] === id) return;
-		update({ shownSessions: { ...state.shownSessions, [session.worktree]: id } });
+		const sleeping = session ? undefined : state.savedChips.find(chip => chip.id === id && !state.settledChips.includes(id));
+		const worktree = session?.worktree ?? sleeping?.worktree;
+		if (worktree === undefined || state.shownSessions[worktree] === id) return;
+		update({ shownSessions: { ...state.shownSessions, [worktree]: id } });
+		// Showing a sleeping chip starts it.
+		if (sleeping && wake) void wakeChip(id);
 	}
 
 	function revealSession(id: string): void {
@@ -4661,12 +4745,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function stepSession(id: string, step: 1 | -1): void {
-		const session = state.terminals.find(candidate => candidate.id === id);
-		if (!session) return;
-		const siblings = sessionsOf(state, session.worktree);
-		const at = siblings.findIndex(candidate => candidate.id === id);
+		const worktree = state.terminals.find(candidate => candidate.id === id)?.worktree ?? state.savedChips.find(chip => chip.id === id)?.worktree;
+		if (worktree === undefined) return;
+		const siblings = chipsOf(state, worktree).map(chipId);
+		const at = siblings.indexOf(id);
 		const next = siblings[(at + step + siblings.length) % siblings.length];
-		if (next && next.id !== id) showSession(next.id);
+		if (next !== undefined && next !== id) showSession(next);
 	}
 
 	async function renameTerminal(id: string, name: string): Promise<boolean> {
@@ -4775,17 +4859,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
 		// A chip marks a session that printed while it was not on screen.
 		if (part.data === "" || state.unseenSessions.includes(part.id) || sessionOnScreen(state)?.id === part.id) return;
-		if (quietAfterRestart(part.id)) return;
 		if (state.terminals.some(session => session.id === part.id)) update({ unseenSessions: [...state.unseenSessions, part.id] });
-	}
-
-	/** A session opened again after a restart prints as it starts, which is not news. */
-	function quietAfterRestart(id: string): boolean {
-		const quiet = quietUntil.get(id);
-		if (quiet === undefined) return false;
-		if (quiet > Date.now()) return true;
-		quietUntil.delete(id);
-		return false;
 	}
 
 	function appUpdateChanged(next: AppUpdateState): void {
@@ -5142,6 +5216,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (tab === "file" && (state.selection === null || state.files[state.selection.worktree] === undefined)) return;
 			if (tab === "diff" && (state.selection === null || state.diffs[state.selection.worktree] === undefined)) return;
 			if (tab !== state.tab || state.board !== null) update({ tab, board: null });
+			// The Workspace tab shows the chosen chip, which starts if it sleeps.
+			wakeShown(selectedId());
 		},
 		closeDiff,
 		stepChangedFile,
@@ -5441,6 +5517,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openTerminalIn,
 		resolveRebaseConflicts,
 		showSession,
+		startSavedChip: wakeChip,
 		revealSession,
 		jumpToWaiting,
 		stepSession,

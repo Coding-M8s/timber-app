@@ -1,17 +1,14 @@
 import type { Repository } from "../../shared/model";
 import type { SavedSession, SavedSessions } from "../../shared/saved-sessions";
+import type { SavedChip } from "./state";
 import type { OpenTerminalRequest } from "../../shared/terminal";
 
 /**
- * Opening the sessions of the last run again, after a restart. Pure: the
- * store runs the jobs (see ./store.ts), and every check is made where the
- * sessions open, by `openTerminal`.
+ * Showing the sessions of the last run again, after a restart. Each one is a
+ * sleeping chip (see `SavedChip` in ./state.ts) that starts through the
+ * ordinary `openTerminal` only when it is shown. Pure: the store runs the
+ * wakes (see ./store.ts), and every check is made where the session opens.
  */
-
-/** How many worktrees open their sessions at once. Inside one worktree they open one after another, so chips keep their order. */
-export const RESTORE_CONCURRENCY = 3;
-/** New output of a restored session is not marked unseen for this long after it started, or every worktree would show unread output after a launch. */
-export const RESTORE_QUIET_MILLISECONDS = 3000;
 
 /** The saved sessions of one worktree, and where they open. */
 export interface RestoreJob {
@@ -82,33 +79,28 @@ function commonFolderOf(id: string): string {
 	return end < 0 ? id : id.slice(0, end);
 }
 
-/** The request that opens a saved session again, at the size every new session starts with until its pane fits it. */
-export function restoreRequest(job: RestoreJob, session: SavedSession, index: number): OpenTerminalRequest {
-	const request: OpenTerminalRequest = { repository: job.repository, worktree: job.path, cols: 80, rows: 24, restore: { worktree: job.worktreeId, index } };
-	if (session.kind === "agent") {
-		request.agent = session.agent;
-		if (session.conversation !== undefined) request.resume = session.conversation;
-	}
-	if (session.name !== undefined) request.name = session.name;
-	return request;
+/**
+ * One sleeping chip for each saved session of the jobs, in job order and
+ * saved order, with ids such as `saved-0` that no session ever has.
+ */
+export function savedChipsOf(jobs: readonly RestoreJob[]): SavedChip[] {
+	return jobs.flatMap(job => job.sessions.map((saved, index) => ({ repository: job.repository, worktree: job.worktreeId, path: job.path, index, saved })))
+		.map((chip, number) => ({ id: `saved-${number}`, ...chip }));
 }
 
-/**
- * Run the tasks, at most `limit` at a time, each started in order. Resolves
- * when all ended. A task that rejects does not stop the others.
- */
-export async function runLimited(tasks: readonly (() => Promise<void>)[], limit: number): Promise<void> {
-	let next = 0;
-	async function worker(): Promise<void> {
-		while (next < tasks.length) {
-			const task = tasks[next]!;
-			next += 1;
-			try {
-				await task();
-			} catch {
-				// Each task says what went wrong itself.
-			}
-		}
+/** The chip a worktree shows first: the one that showed at the last quit, as its id, or null when it has none. */
+export function shownChipOf(job: RestoreJob, chips: readonly SavedChip[]): string | null {
+	return chips.find(chip => chip.worktree === job.worktreeId && chip.index === job.shown)?.id ?? null;
+}
+
+/** The request that starts a sleeping chip's saved session again, at the size every new session starts with until its pane fits it. */
+export function restoreRequest(chip: SavedChip): OpenTerminalRequest {
+	const { saved } = chip;
+	const request: OpenTerminalRequest = { repository: chip.repository, worktree: chip.path, cols: 80, rows: 24, restore: { worktree: chip.worktree, index: chip.index } };
+	if (saved.kind === "agent") {
+		request.agent = saved.agent;
+		if (saved.conversation !== undefined) request.resume = saved.conversation;
 	}
-	await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), tasks.length) }, worker));
+	if (saved.name !== undefined) request.name = saved.name;
+	return request;
 }

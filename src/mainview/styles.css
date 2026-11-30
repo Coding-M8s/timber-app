@@ -4518,8 +4518,16 @@ pre:focus-visible {
 	opacity: 0.5;
 }
 
-.session-chip.exited .session-name {
+/* An ended session, or a saved one that has not started: a quiet name. */
+.session-chip.exited .session-name,
+.session-chip.sleeping .session-name {
 	color: var(--text-3);
+}
+
+.sleeping-pane {
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 
 /* New output since the session was last on screen: a small ring beside the name. */

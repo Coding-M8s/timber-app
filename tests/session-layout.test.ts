@@ -361,6 +361,16 @@ describe("saved sessions that did not open again in this run", () => {
 		expect((await reopened())?.worktrees.w1!.sessions).toEqual([T("a")]);
 	});
 
+	test("a sleeping chip the person closed is dropped, one that never started is kept without a miss, and a tag that is not one drops nothing", async () => {
+		saved({ w1: { shown: 0, sessions: [T("a"), { kind: "agent", agent: "Codex", missed: 1 }, T("c")] } });
+		const first = await loaded();
+		first.drop({ worktree: "w1", index: 0 });
+		first.drop({ worktree: "w1", index: -1 });
+		first.drop("w1");
+		first.save();
+		expect((await reopened())?.worktrees.w1!.sessions).toEqual([{ kind: "agent", agent: "Codex", missed: 1 }, T("c")]);
+	});
+
 	test("a worktree the window found gone is dropped; only strings are read", async () => {
 		saved({ w1: { shown: 0, sessions: [T("a")] }, w2: { shown: 0, sessions: [T("b")] } });
 		const first = await loaded();

@@ -14,16 +14,19 @@ import type { RunningSession } from "./terminals";
  * next (see docs/architecture.md, "After a restart").
  *
  * - The file is read once at launch, and the window takes what it holds
- *   once, to open those sessions again through the ordinary `openTerminal`.
+ *   once. It shows each saved session as a sleeping chip, and starts one
+ *   through the ordinary `openTerminal` only when it is shown.
  * - It is written once, at quit, synchronously, from the sessions that run
  *   right then: never while the app runs, so a crash brings back what the
  *   last clean quit saved. A session that was closed is left out, so it
  *   stays closed.
- * - A saved session that was not opened again in this run is kept: one the
- *   window had not reached by quit or by a reload, one in a repository that
+ * - A saved session that was not opened again in this run is kept: a chip
+ *   that never showed (it sleeps, and is no miss), one the window had not
+ *   reached by quit or by a reload, one in a repository that
  *   was unavailable, or one that failed to start, up to `SAVED_MISS_LIMIT`
- *   launches in a row. It is dropped when its agent left Settings, or when
- *   the window found its worktree gone (see ../shared/saved-sessions.ts).
+ *   launches in a row. It is dropped when its agent left Settings, when the
+ *   person closed its sleeping chip (`drop`), or when the window found its
+ *   worktree gone (see ../shared/saved-sessions.ts).
  * - Which chip shows comes from the window's `attend` reports: chips are
  *   switched only in the selected worktree, which the report names. A
  *   worktree the window never reported keeps the chip that showed before.
@@ -80,6 +83,8 @@ export interface SessionLayout {
 	restored(tag: unknown, outcome: OpenTerminalResult["outcome"]): void;
 	/** The window found these saved worktrees gone. */
 	forget(worktrees: unknown): void;
+	/** The person closed a sleeping chip: this saved session is forgotten, not carried. */
+	drop(tag: unknown): void;
 	/** The window said which worktree is selected and which chip shows there. */
 	attend(attention: Attention): void;
 	/** Write the file now, synchronously, from the sessions that run. Does nothing the second time, until `resume`. Never throws. */
@@ -273,6 +278,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		forget(worktrees) {
 			if (Array.isArray(worktrees)) carry.forget(worktrees.filter((worktree): worktree is string => typeof worktree === "string"));
+		},
+		drop(tag) {
+			if (isRestoreTag(tag)) carry.settle(tag);
 		},
 		attend(attention) {
 			if (attention.selected === null) return;

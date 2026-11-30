@@ -53,6 +53,12 @@ export interface TerminalSession {
 	program?: ResumableAgent;
 	/** What was started, as one line for showing, such as `/usr/bin/zsh` or `/usr/local/bin/codex --full-auto`. */
 	command: string;
+	/**
+	 * The saved session this one opened again (`OpenTerminalRequest.restore`),
+	 * so the window knows which of its sleeping chips this one is. Left out for
+	 * every other session.
+	 */
+	restored?: RestoreTag;
 	state: TerminalState;
 	/**
 	 * What the program in the session last reported about itself through the

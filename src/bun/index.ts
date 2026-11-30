@@ -173,7 +173,7 @@ const sidebarTags = createSidebarTags(settings);
 const portAddresses = createPortAddresses(settings);
 const layout = createSavedLayout(settings);
 /*
- * The sessions that ran when the app last quit open again (see ./session-layout.ts and docs/architecture.md, "After a
+ * The sessions that ran when the app last quit come back as sleeping chips (see ./session-layout.ts and docs/architecture.md, "After a
  * restart"). The file is read now, the window takes it once, and it is written only at quit. `terminals` is made
  * further down; the save only runs at quit.
  */
@@ -810,10 +810,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
 			runChop: request => chops.run(request),
 			listTerminals: () => terminals.list(),
-			// Answered once per run, so a reloaded window opens nothing twice. Each is opened with openTerminal, which checks it.
+			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
 			takeSavedSessions: () => sessionLayout.take(),
-			// Starts a shell, an agent from the saved Settings, or timber rebase, only in a worktree Timber lists (see ./terminals.ts).
 			forgetSavedSessions: ({ worktrees }) => sessionLayout.forget(worktrees),
+			// The person closed a sleeping chip: it is forgotten, so the save at quit does not carry it.
+			dropSavedSession: ({ tag }) => sessionLayout.drop(tag),
+			// Starts a shell, an agent from the saved Settings, or timber rebase, only in a worktree Timber lists (see ./terminals.ts).
 			async openTerminal(request) {
 				// What came of opening a saved session again tells the quit save whether to keep the saved one.
 				try {

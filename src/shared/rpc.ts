@@ -18,6 +18,7 @@ import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderWatch }
 import type { Layout } from "./layout";
 import type { PortsRequest } from "./ports";
 import type { RebaseRequest } from "./timber-rebase";
+import type { RestoreTag } from "./saved-sessions";
 import type { SyncActionRequest } from "./sync-actions";
 import type { SetBaseRequest } from "./timber-base";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "./timber-pr";
@@ -186,6 +187,7 @@ export type AppRPC = {
 			listTerminals: { params: {}; response: Answer<"listTerminals"> };
 			takeSavedSessions: { params: {}; response: Answer<"takeSavedSessions"> };
 			forgetSavedSessions: { params: { worktrees: string[] }; response: Answer<"forgetSavedSessions"> };
+			dropSavedSession: { params: { tag: RestoreTag }; response: Answer<"dropSavedSession"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
 			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };

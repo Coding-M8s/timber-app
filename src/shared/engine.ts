@@ -35,7 +35,7 @@ import type { PullRequestList } from "./pull-requests";
 import type { Theme } from "./theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
-import type { SavedSessions } from "./saved-sessions";
+import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalSnapshot } from "./terminal";
@@ -1026,9 +1026,9 @@ export interface Engine {
 	listTerminals(): Promise<TerminalSession[]>;
 	/**
 	 * The sessions that were open when the app last quit, by worktree, for
-	 * opening them again. Answered once per run: null after that, and when
-	 * there are none. Each is opened with `openTerminal`, which is where
-	 * every check is made.
+	 * showing them again as sleeping chips. Answered once per run: null after
+	 * that, and when there are none. Each starts with `openTerminal` when its
+	 * chip is shown, which is where every check is made.
 	 */
 	takeSavedSessions(): Promise<SavedSessions | null>;
 	/**
@@ -1038,6 +1038,12 @@ export interface Engine {
 	 * launch. Nothing is written until quit.
 	 */
 	forgetSavedSessions(worktrees: string[]): Promise<void>;
+	/**
+	 * The person closed a sleeping chip: the saved session with this tag is
+	 * forgotten, so the save at quit no longer carries it. A saved session
+	 * that never started in this run is otherwise carried, with no miss.
+	 */
+	dropSavedSession(tag: RestoreTag): Promise<void>;
 	/**
 	 * Start the person's shell in a worktree of a repository in the list, as
 	 * a new session beside any it has. Each call starts one. `cols` and

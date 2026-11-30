@@ -5591,7 +5591,8 @@ A worktree can have any number of terminal sessions: each is the person's
 shell, running in its folder, drawn in the Workspace tab under a chip of its
 own. Every session keeps running while another one, or another worktree,
 shows, and coming back shows it as it was. The terminal and agent sessions
-that run when the app quits open again when it starts.
+that run when the app quits come back as sleeping chips when it starts, and
+each starts when it is shown.
 
 - **Who owns it.** The main process (`src/bun/terminals.ts`). Each session is
   a pseudo terminal from `Bun.Terminal`, started with `SHELL` when that is a
@@ -5882,10 +5883,11 @@ that run when the app quits open again when it starts.
   question says so: "A session is still running. Quitting stops it and
   everything running in it. It opens again when Timber does, and an agent
   goes back to its conversation."
-- **After a restart.** Every worktree gets back the terminal and agent
-  sessions it had running when the app quit, in the same order, with the
-  same chip showing and the same worktree selected, and each agent goes back
-  into its own conversation (see
+- **After a restart.** Every worktree gets back a chip for each terminal and
+  agent session it had running when the app quit, in the same order, with
+  the same chip showing and the same worktree selected. A chip does not
+  start until it is shown, and an agent then goes back into its own
+  conversation (see
   [going back to a conversation](#going-back-to-a-conversation)).
   - *When it is saved.* Once, at quit, through the quit guard, so also when
     the app restarts itself and when it is uninstalled without its
@@ -5905,7 +5907,7 @@ that run when the app quits open again when it starts.
     person renamed the chip, an agent's name in Settings and the id of its
     own conversation when one is known, and the index of the chip that
     showed. Then the id of the selected worktree. A closed session is left
-    out, so it stays closed; saved sessions that did not open again in this
+    out, so it stays closed; saved sessions that did not start again in this
     run are kept (see *What is carried* below). An example:
 
     ```json
@@ -5944,47 +5946,80 @@ that run when the app quits open again when it starts.
     window no longer answers. A worktree the window never reported in this
     run keeps the chip that showed before, through the restore tags below.
   - *How it opens again.* The file is read once at launch. The window takes
-    it once (`takeSavedSessions`, null after that, so a reloaded window
-    opens nothing twice), after its first list of repositories was read and
-    its first list of sessions came in (`restoreOnce` in
-    `src/mainview/store/store.ts`, the order in
-    `src/mainview/store/restore.ts`). The saved selected worktree is
-    selected and goes first, then the others in list order, three
-    worktrees at a time, the sessions of one worktree one after another so
-    chips keep their order. Each opens through the ordinary
-    `openTerminal`, where every check is made, with `resume` for an
-    agent's conversation, `name` for a renamed chip, and `restore`, the
-    saved worktree id and index it opens again. A shell is a fresh
-    one in the worktree's folder. When a worktree's sessions are open, its
-    saved chip shows, or the nearest one before it that opened, unless the
-    person chose a chip there meanwhile. Session ids are new. A restored
-    session does not light the new-output dot for its first three seconds,
-    or every worktree would show unread output after each launch. Nothing
-    waits for the restore: the window is usable while the sessions start.
+    it once (`takeSavedSessions`, null after that), after its first list of
+    repositories was read and its first list of sessions came in
+    (`restoreOnce` in `src/mainview/store/store.ts`, the jobs and chips in
+    `src/mainview/store/restore.ts`). Every saved session of a listed
+    worktree becomes a sleeping chip (`SavedChip` in
+    `src/mainview/store/state.ts`) in its saved order, with the saved chip
+    of each worktree chosen unless the person chose one there meanwhile.
+    Nothing starts then, for an agent or a shell. A sleeping chip is not a
+    session: it is not in the list of sessions, so it is not counted,
+    notified, or waited for. `chipsOf` puts a worktree's chips in order:
+    the saved ones by saved index, each the session that started from it
+    if there is one, else the sleeping chip; then the sessions that came
+    from none, in the order they started. A session says which saved one it
+    started from by `TerminalSession.restored`, the tag it was opened with,
+    so a chip is never shown twice, and one that started, was closed, or
+    can never start is settled and does not sleep again.
+    A sleeping chip starts when it is shown, by an explicit wake: the saved
+    selected worktree is selected and its chosen chip starts at once;
+    selecting another worktree starts its chosen chip; clicking or
+    stepping to a sleeping chip starts it; and Start in its pane starts it
+    (`wakeChip`). Closing a chip, or the chip beside it, only chooses the
+    chip next to it, which stays asleep and shows its pane. A wake goes
+    through the ordinary `openTerminal`, after any session already starting
+    in that worktree and only if the chip still sleeps and is still the
+    chosen one when its turn comes, so stepping through chips with the
+    keys starts only the one the person stops on. Every check is made
+    there, with `resume` for an agent's conversation, `name` for a renamed
+    chip, and `restore`, the saved worktree id and index it opens again. A
+    shell is a fresh one in the worktree's folder. When it started, the
+    session takes the chip's place and its place as the chosen chip. There
+    is no limit on how many start at once: only chips that are shown start.
+    Session ids are new, and no screen is saved, so a started chip has a
+    fresh screen.
+    The pane of a sleeping chip says what will start, such as "Claude Code,
+    back in its conversation", "Claude Code, in a new conversation", or
+    "Terminal in" the folder, with Start (`describeSleepingChip` in
+    `src/mainview/sleeping-chip.ts`). A start that failed leaves the chip
+    asleep with why in the pane, and Start tries again. Nothing waits for
+    any of this: the window is usable while a session starts.
+    A reloaded window does not get the sleeping chips back: the engine
+    answers `takeSavedSessions` once per run, so a reload hides the chips
+    that still sleep for the rest of the run, and the next launch brings
+    them back from what is carried.
   - *What is skipped.* A saved worktree that Timber no longer lists, whose
     folder is gone, or whose repository was removed or is unavailable, is
-    skipped without a word. An agent that Settings no longer has does not
-    open: one toast, "Could not open a session from the last time again"
-    (with a count for more), and, in the selected worktree, the pane says
-    why, as for any session that did not start.
+    skipped without a word. An agent that Settings no longer has cannot
+    start: its chip is dropped when it is shown and started, and the pane
+    says why, as for any session that did not start. A worktree that is
+    removed while the app runs drops its sleeping chips and its saved
+    sessions (`forgetSavedSessions`), and Start is disabled while Timber
+    removes it.
   - *What is carried.* The main process keeps, in memory, what came of each
     saved session in this run, from the `restore` tag and the outcome of
     its `openTerminal` (`SavedCarry` in `src/shared/saved-sessions.ts`).
     At quit every saved session is either running again, or carried to the
-    next save in its saved order among the others: one the window had not
-    reached by quit or by a reload, one in a repository that was
-    unavailable or a worktree whose folder was missing, and one that failed
-    to start (its agent not on the PATH that day), which counts a miss and
-    is dropped after three launches in a row, so nothing fails at every
-    launch. A saved session is dropped when it opened again (from then on
-    its running session counts, and closing it closes it), when its agent
-    left Settings, or when the window found its worktree gone
-    (`forgetSavedSessions`, `goneSavedWorktrees` in
-    `src/mainview/store/restore.ts`): not listed in a repository that was
-    read well with every worktree's folder there, or, with every repository
-    read well, in none of them. A missing folder changes a worktree's id
-    (`worktreeId`), so while one is missing nothing of that repository is
-    forgotten. Nothing is written until quit.
+    next save in its saved order among the others: a chip that never showed
+    in this run and slept all of it, which is no miss and keeps the miss
+    count it had, one the window had not reached by quit or by a reload, one
+    in a repository that was unavailable or a worktree whose folder was
+    missing, and one that failed to start (its agent not on the PATH that
+    day), which counts a miss and is dropped after three launches in a row,
+    so nothing fails at every launch. The sessions started in an order of
+    their own are saved in the order of their chips: those that came from a
+    saved one by saved index, then the others in the order they started
+    (`buildSavedSessions`). A saved session is dropped when it started again
+    (from then on its running session counts, and closing it closes it),
+    when its agent left Settings, when the person closed its sleeping chip
+    (`dropSavedSession`, which settles it as a started one is settled),
+    or when the window found its worktree gone (`forgetSavedSessions`,
+    `goneSavedWorktrees` in `src/mainview/store/restore.ts`): not listed in
+    a repository that was read well with every worktree's folder there, or,
+    with every repository read well, in none of them. A missing folder
+    changes a worktree's id (`worktreeId`), so while one is missing nothing
+    of that repository is forgotten. Nothing is written until quit.
   - *Versions.* The file has `version: 1`. One that cannot be read is moved
     to `sessions.json.damaged`, with a warning in the log, and nothing
     opens. One of a later version is left as it is, nothing opens, and
@@ -8162,7 +8197,7 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   which sessions run, ends them, and calls Electrobun's `applyUpdate`, which
   asks before quitting like any quit (the guard now says yes), starts its
   helper, and quits. The helper swaps the new app in once the old one is
-  gone and starts it (read in Electrobun's source, not run yet); the saved sessions open again then (see "After a
+  gone and starts it (read in Electrobun's source, not run yet); the saved sessions come back then (see "After a
   restart" under [terminal sessions](#terminal-sessions)). On Windows the
   helper runs as a scheduled task, which Electrobun creates.
 - **Failure leaves the installed app.** The download is unpacked and
