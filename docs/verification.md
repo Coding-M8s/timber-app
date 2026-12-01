@@ -8083,3 +8083,64 @@ Run for Timber Light and agent marks on the phone (issue 457), on
 - Not run: a real iPhone or Android phone (whether the browser takes the
   status bar color from `theme-color` is for a person to check), the app
   started with the bridge on, Windows, macOS.
+
+## Quick open a file with Ctrl+P (issue 528)
+
+Run on 2026-12-01, Linux x64 (kernel 7.3.7) with Bun 1.4.5, Git 2.56.1, and
+headless Google Chrome:
+
+- `tests/worktree-file-list.test.ts`: the pure rules (NUL-separated output,
+  a piece cut short, a nested repository's folder, submodules and
+  conflicted stages in `--stage` output, sorting, the ignored files after
+  the others, the 50,000 limit), then a real temporary repository with a
+  linked worktree: tracked files, untracked ones, a file named `-n`, a
+  deleted tracked file, ignored output in `node_modules` and a `.log`, a
+  tracked file a pattern matches, a nested repository, and a link. Every
+  kind of listing leaves files, refs, worktrees, status, and the index as
+  they were; a worktree Timber does not list and a missing Git are refused.
+- `tests/mock-worktree-files.test.ts`: the mock lists the same sample files,
+  the ignored ones only when asked.
+- `tests/quick-open.test.ts`: `:line` and `:line:column`, ranking by name
+  then path, ignored files last, marked letters in the name and the folder,
+  the box's words while listing, after a failure, with no match, and past
+  the limit, the box's keys, Ctrl+P taken only with a worktree selected
+  whose folder is there and from a terminal then, Cmd+P on macOS,
+  `toggleQuickOpen`, the Files view's ignored choice, and the palette row.
+- `tests/quick-open-browser.test.ts` in headless Chrome over the mock
+  engine: Ctrl+P from anywhere and from a focused terminal, typing and the
+  marked letters, the arrows, `report.txt:42` putting the caret on line 42,
+  ignored files only with the Files view's Ignored on, a file with unsaved
+  edits asking first, the palette row with Ctrl+P on it, and a new key set
+  in Settings, Shortcuts, after which Ctrl+P opens nothing.
+- `bun run test tests/quick-open.test.ts tests/worktree-file-list.test.ts
+  tests/mock-worktree-files.test.ts tests/palette-split.test.ts
+  tests/palette.test.ts tests/command-palette.test.tsx
+  tests/command-palette-parts.test.ts tests/run-chop.test.tsx
+  tests/run-chop-format.test.ts tests/run-chop-dialog-parts.test.tsx
+  tests/shortcuts.test.ts tests/shortcuts-section.test.tsx
+  tests/preferences.test.ts tests/store.test.ts tests/files-panel.test.tsx
+  tests/app-parts.test.ts`: 343 passed, 0 failed.
+- `bun test --timeout=30000 tests/quick-open-browser.test.ts
+  tests/run-chop-browser.test.ts tests/shortcut-keys-browser.test.ts
+  tests/workspace-keys-browser.test.ts tests/files-panel-browser.test.ts
+  tests/focus-return-browser.test.ts`: 43 passed, 0 failed.
+- The other test files that name the shortcuts, the palette's entries, the
+  chop search, or a terminal's keys: `bun run test
+  tests/bots-panel.test.tsx tests/changes-panel.test.tsx
+  tests/chop-run.test.tsx tests/chops-panel.test.tsx
+  tests/clean-up-merged.test.tsx tests/dialogs-parts.test.tsx
+  tests/fetch-store.test.tsx tests/file-tree.test.ts
+  tests/repository-agents.test.tsx tests/seen-status.test.tsx
+  tests/sync-action-ui.test.tsx tests/waiting.test.tsx
+  tests/workspace-keys.test.ts tests/worktree-tags-ui.test.tsx
+  tests/terminal-paths.test.ts`: 344 passed, 0 failed.
+- At real size, `createWorktreeFileList` over this app's own worktree with
+  `node_modules` installed: 1,196 files in 17 ms without ignored ones;
+  9,920 (8,724 ignored) in 33 ms with them, complete, about 790 KB as
+  JSON. `findFiles` over 50,000 made-up paths: 13 to 38 ms a query.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow`: no issues. `bunx fallow audit --base origin/main`:
+  exit 0.
+- Not run: the desktop app (whether its window lets Ctrl+P through rather
+  than printing is not checked), Windows, and macOS. The rest of the suite
+  was left to CI.

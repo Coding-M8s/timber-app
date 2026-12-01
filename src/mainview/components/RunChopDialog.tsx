@@ -1,6 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CHOP_TEXT_LIMIT } from "../../shared/chops";
-import { pointerMoved, type PointerAt } from "../palette";
+import type { PointerAt } from "../palette";
 import { runChopIn } from "../palette-run";
 import { RUN_CHOP_LABEL } from "../chop-format";
 import {
@@ -11,23 +11,12 @@ import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { type Editing, editProblem, editedRunText, runChopListStep, runChopPlace } from "./run-chop-dialog-parts";
 import { estimateTerminalSize } from "./TerminalPanel";
-import { returnFocusToOpener } from "./OperationDialog";
+import { FooterKeys, Marked, onRowPointer, useModalSearch } from "./search-box-parts";
 import { isMac } from "../platform";
-
-/** Text with the letters at `positions` marked, as the palette marks a match. */
-function Marked({ text, positions }: { text: string; positions: readonly number[] }) {
-	if (positions.length === 0) return <>{text}</>;
-	const marked = new Set(positions);
-	return <>{[...text].map((char, index) => marked.has(index) ? <mark key={index} className="palette-mark">{char}</mark> : char)}</>;
-}
 
 /** The keys the footer names, as in the mock: each key, then what it does. */
 function Keys({ keys }: { keys: readonly { keys: string; words: string }[] }) {
-	return (
-		<span className="run-chop-keys">
-			{keys.map(key => <span key={key.keys}><kbd>{key.keys}</kbd> {key.words}</span>)}
-		</span>
-	);
+	return <FooterKeys keys={keys} className="run-chop-keys" />;
 }
 
 /** What the dialog's pieces read and change, from `useRunChop`. */
@@ -84,17 +73,7 @@ interface RunChopElements {
 
 /** Opens the dialog as a modal, keeps the highlighted row in view, and focuses the box or the editor, whichever shows. */
 function useRunChopFocus({ dialog, input, editor }: RunChopElements, current: number, editing: Editing | null, rowId: (index: number) => string) {
-	// Opened as a modal, so the rest of the window is inert. Focus goes back where it was when it closes with nothing new to show.
-	useEffect(() => {
-		const element = dialog.current;
-		const opener = document.activeElement;
-		if (element && !element.open) element.showModal();
-		input.current?.focus();
-		return () => {
-			element?.close();
-			if (opener instanceof HTMLElement) returnFocusToOpener(opener, document);
-		};
-	}, []);
+	useModalSearch(dialog, input);
 
 	useEffect(() => {
 		if (current >= 0 && editing === null) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
@@ -204,12 +183,7 @@ function chopRow(parts: RunChopParts, row: RunChopRow, index: number) {
 			aria-selected={index === current}
 			aria-disabled={row.blocked === null ? undefined : true}
 			className={`palette-row run-chop-row${index === current ? " active" : ""}${row.blocked === null ? "" : " disabled"}`}
-			onMouseMove={event => {
-				const next = { x: event.screenX, y: event.screenY };
-				const moved = pointerMoved(pointer.current, next);
-				pointer.current = next;
-				if (moved) setActive(index);
-			}}
+			onMouseMove={event => onRowPointer(pointer, event, () => setActive(index))}
 			onClick={() => run(parts, row)}
 		>
 			<span className="run-chop-kind">{row.kindWord}</span>

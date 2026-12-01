@@ -107,7 +107,7 @@ describe("a changeable shortcut's chord", () => {
 
 	test("each defaults to the key it always had, and the new ones to theirs or none", () => {
 		expect(DEFAULT_SHORTCUTS).toEqual({
-			palette: "Ctrl+Shift+P", "next-waiting": "Ctrl+Shift+J", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "chops-panel": "Ctrl+Shift+K",
+			palette: "Ctrl+Shift+P", "quick-open": "Ctrl+P", "next-waiting": "Ctrl+Shift+J", "session-chips": "Ctrl+Shift+S", "files-panel": "Ctrl+Shift+E", "changes-panel": "Ctrl+Shift+G", "chops-panel": "Ctrl+Shift+K",
 			"run-chop": "Ctrl+Shift+T", "new-worktree": "Ctrl+N", "new-terminal": "Ctrl+T", "new-agent-session": null, settings: "Ctrl+,",
 		});
 		// Settings lists the new ones last.
@@ -314,6 +314,11 @@ describe("the shortcuts as a preference", () => {
 		expect(readPreferences({ shortcuts: { palette: "Ctrl+T", "files-panel": "Ctrl+5" } }).shortcuts).toEqual({ "files-panel": "Ctrl+5" });
 		expect(readPreferences({ shortcuts: { "run-chop": "Ctrl+N", "next-waiting": "Ctrl+," } }).shortcuts).toEqual({});
 		expect(readPreferences({ shortcuts: { "run-chop": "Ctrl+N", palette: "Ctrl+R" } }).shortcuts).toEqual({ palette: "Ctrl+R" });
+		// Saved before issue 528, when Ctrl+P was free: the shortcut goes back to its default, and quick open has Ctrl+P.
+		expect(readPreferences({ shortcuts: { "new-terminal": "Ctrl+P", "files-panel": "Ctrl+5" } }).shortcuts).toEqual({ "files-panel": "Ctrl+5" });
+		expect(shortcutChord(readPreferences({ shortcuts: { "new-terminal": "Ctrl+P" } }).shortcuts, "quick-open")).toBe("Ctrl+P");
+		// Quick open set aside leaves Ctrl+P free for another.
+		expect(readShortcuts({ "quick-open": "Ctrl+Shift+O", palette: "Ctrl+P" })).toEqual({ "quick-open": "Ctrl+Shift+O", palette: "Ctrl+P" });
 	});
 
 	test("are read when each is a chord, none takes a kept key, and no two share one", () => {

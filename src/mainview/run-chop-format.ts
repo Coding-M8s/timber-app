@@ -7,7 +7,8 @@ import type { TerminalSession } from "../shared/terminal";
 import { type ChopAction, chopAction } from "./chop-format";
 import { chopsPanelModel } from "./chops-panel-format";
 import { worktreeLabel } from "./format";
-import { chopBlockedReason, chopPlace, fuzzy } from "./palette";
+import { fuzzy } from "./fuzzy";
+import { chopBlockedReason, chopPlace } from "./palette";
 import { type AppState, chopsEnabled, offeredChops, repositoryPick, selectedWorktree } from "./store/state";
 
 /**

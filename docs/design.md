@@ -315,9 +315,34 @@ change them here first when they change.
   program, which cannot tell it from Ctrl+T. It is the new-tab key of
   several terminal apps, which Timber has no use for. Chosen by analysis;
   not yet checked against each desktop.
+- Ctrl+P (Cmd+P on macOS) opens quick open, a box on the palette's frame
+  over every file of the selected worktree, named at its right ("in
+  feature-x"), from any focus, also from a terminal. Pressed again, or
+  Escape, it closes. "Quick open a file" in the command palette opens it
+  too, and with no worktree selected says to select one first. Typing
+  finds files by name: a file whose own name has the typed letters in
+  order comes first, then one whose path has them, and a query with a `/`
+  is matched against the whole path; within each, files Git does not
+  ignore come first, then the better match, then the shorter path. The
+  matched letters are marked in the name and in the folder, which shows
+  dimmed after it. Case and spaces are ignored. At most 50 rows show. A
+  query ending in `:line`, or `:line:column`, such as `store.ts:120`,
+  opens the file there, and the line under the list says so ("Enter opens
+  src/store.ts at line 120."). Enter or a click opens the highlighted file
+  in the File tab, as the Files view does; with unsaved edits in the open
+  file, the person is asked first. Ignored files are listed only while
+  the Files view shows them (its Ignored button), after the others and
+  marked "ignored". The files are listed once when the box opens, at most
+  50,000; past that, or when Git takes too long over the ignored ones,
+  the line under the list says only the first are searched. Ctrl+P is
+  taken from shells on purpose, as Ctrl+N and Ctrl+T are: there it
+  recalls the previous command. With no worktree selected, or its folder
+  missing, the key goes on to the program. A settings file with Ctrl+P
+  saved for another shortcut gives that shortcut its default back, as for
+  Ctrl+N and Ctrl+T. The desktop window has not been checked yet.
 - Settings, Shortcuts, under Workflow after Chops, lists the app's
   shortcuts with their keys as set: open the command palette
-  (Ctrl+Shift+P), the next session that needs you (Ctrl+Shift+J), the
+  (Ctrl+Shift+P), quick open a file in the selected worktree (Ctrl+P), the next session that needs you (Ctrl+Shift+J), the
   session chips from a terminal (Ctrl+Shift+S), show or hide the files
   (Ctrl+Shift+E) and the changes (Ctrl+Shift+G), and, while "Use chops" is
   on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T),

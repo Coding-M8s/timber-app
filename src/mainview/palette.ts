@@ -1,4 +1,6 @@
 import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
+import { type Fuzzy, fuzzy } from "./fuzzy";
+import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
 import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
@@ -245,6 +247,7 @@ function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	for (const agent of state.preferences.agents) entries.push(actionEntry(inWorktree("agent", null), `agent:${agent.name}`, `Start ${agent.name}`, "", none, idle, ["agent", "session"]));
 	entries.push(actionEntry(inWorktree("rebase", null), "rebase", "Rebase", "", none, idle));
 	entries.push(actionEntry(inWorktree("editor", null), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]));
+	entries.push(actionEntry(inWorktree("files", null), "quick-open", QUICK_OPEN_PALETTE_LABEL, "", none, idle, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)));
 	entries.push(actionEntry(inWorktree("tag", null), "set-tag", SET_TAG_LABEL, "", none, idle, SET_TAG_KEYWORDS));
 	entries.push(actionEntry(inWorktree("done", null), "done", "Done", "", none, idle, ["remove", "finish", "delete"]));
 	if (filesPanelShown(state)) entries.push(actionEntry(inWorktree("collapse", null), "collapse-folders", COLLAPSE_FOLDERS_LABEL, "", none, idle, COLLAPSE_KEYWORDS));
@@ -265,7 +268,7 @@ function selectedEntries(state: AppState, selection: Selection, mac: boolean): P
 		...sessionEntries(state, selection, mac),
 		...chopRunEntries(state, selection),
 		...syncEntries(state, selection),
-		...worktreeToolEntries(state, selection),
+		...worktreeToolEntries(state, selection, mac),
 		...repositoryActionEntries(state, selection, mac),
 	];
 }
@@ -359,11 +362,13 @@ export function editorBlockedReason(editor: Pick<EditorAction, "available" | "re
 }
 
 /** Open in editor, Set tag, Done, and Collapse folders while the Files view shows. */
-function worktreeToolEntries(state: AppState, { repository, worktree }: Selection): PaletteEntry[] {
+function worktreeToolEntries(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry[] {
 	const name = worktreeLabel(worktree);
 	const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
 	const editor: EditorAction = describeEditorAction(state.preferences.editor, worktree, running);
 	const entries = [
+		actionEntry(inWorktree("files", repository), "quick-open", QUICK_OPEN_PALETTE_LABEL, `Opens quick open, to find a file of ${name} by name and open it in the File tab.`, quickOpenBlockedReason(state),
+			{ kind: "dialog", request: { kind: "quick-open", worktree: worktree.id } }, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)),
 		actionEntry(inWorktree("editor", repository), "editor", OPEN_IN_EDITOR, editorHint(editor, name), editorBlockedReason(editor),
 			{ kind: "editor", repository: repository.path, worktree: worktree.path }, ["code"]),
 		actionEntry(inWorktree("tag", repository), "set-tag", SET_TAG_LABEL, `Chooses the tag of ${name}. It is ${tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path)).name} now.`, null,
@@ -461,53 +466,6 @@ export interface PaletteMatch {
 }
 
 export const PALETTE_LIMIT = 50;
-
-export interface Fuzzy {
-	score: number;
-	positions: number[];
-}
-
-const isWordStart = (text: string, index: number) => index === 0 || !/[a-z0-9]/i.test(text[index - 1]!);
-
-/**
- * A case-insensitive subsequence match of `query` in `text`, or null. A run
- * of the query as one piece scores best, then letters that begin words, then
- * letters that follow each other. A shorter text beats a longer one.
- * `query` is lower case. The chop search uses it too.
- */
-export function fuzzy(text: string, query: string): Fuzzy | null {
-	const haystack = text.toLowerCase();
-	const whole = haystack.indexOf(query);
-	return whole >= 0 ? wholeMatch(text, query, whole) : scatteredMatch(text, haystack, query);
-}
-
-/** The score of `query` found as one piece at `whole` in `text`. */
-export function wholeMatch(text: string, query: string, whole: number): Fuzzy {
-	const positions = Array.from({ length: query.length }, (_, offset) => whole + offset);
-	const bonus = (whole === 0 ? 40 : isWordStart(text, whole) ? 25 : 0) + (query.length === text.length ? 20 : 0);
-	return { score: 100 + query.length * 3 + bonus - text.length * 0.1, positions };
-}
-
-/** The score of the query's letters found in order, apart, in `text` (lower cased as `haystack`), or null when one is missing. */
-export function scatteredMatch(text: string, haystack: string, query: string): Fuzzy | null {
-	const positions: number[] = [];
-	let score = 0;
-	let from = 0;
-	for (const char of query) {
-		const found = haystack.indexOf(char, from);
-		if (found < 0) return null;
-		score += letterScore(text, found, positions);
-		positions.push(found);
-		from = found + 1;
-	}
-	if (positions[0] === 0) score += 10;
-	return { score: score - text.length * 0.1, positions };
-}
-
-/** What one letter found at `found` adds: more when it begins a word, more again when it follows the last one found. */
-function letterScore(text: string, found: number, positions: readonly number[]): number {
-	return 1 + (isWordStart(text, found) ? 8 : 0) + (positions.length > 0 && found === positions[positions.length - 1]! + 1 ? 5 : 0);
-}
 
 /**
  * The entries the query finds, best first, at most `limit`. A match in the

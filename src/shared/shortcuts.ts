@@ -38,7 +38,7 @@
 
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
-	"palette", "next-waiting", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop",
+	"palette", "quick-open", "next-waiting", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop",
 	"new-worktree", "new-terminal", "new-agent-session", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
@@ -58,6 +58,8 @@ export type ChordKeys = Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "shiftK
 /** The chord each shortcut has until another is set, or null for one with no key until one is set. */
 export const DEFAULT_SHORTCUTS = {
 	palette: "Ctrl+Shift+P",
+	// Taken from shells on purpose, as Ctrl+N is below: there Ctrl+P recalls the previous command.
+	"quick-open": "Ctrl+P",
 	"next-waiting": "Ctrl+Shift+J",
 	"session-chips": "Ctrl+Shift+S",
 	"files-panel": "Ctrl+Shift+E",
@@ -82,6 +84,7 @@ export function defaultChord(id: ShortcutId): Chord | null {
 /** Each shortcut's field label in Settings, Shortcuts. */
 export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	palette: "Open the command palette",
+	"quick-open": "Quick open a file in the selected worktree",
 	"next-waiting": "Show the next session that needs you",
 	"session-chips": "Go to the session chips from a terminal",
 	"files-panel": "Show or hide the files",
@@ -97,6 +100,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 /** What each shortcut does, as a clash names it. */
 export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	palette: "opens the command palette",
+	"quick-open": "opens quick open",
 	"next-waiting": "shows the next session that needs you or is done",
 	"session-chips": "goes to the session chips",
 	"files-panel": "shows or hides the files",

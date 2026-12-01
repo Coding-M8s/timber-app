@@ -17,6 +17,7 @@ import type { GenerateTextRequest, GenerateTextResult } from "./generate-text";
 import type { DiscardRequest, DiscardResult } from "./discard-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
+import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
 import type { AddRepositoryResult, BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
@@ -942,6 +943,16 @@ export interface Engine {
 	 * check-ignore`, without optional locks. Safe to call again.
 	 */
 	listWorktreeFolder(request: WorktreeFolderRequest): Promise<WorktreeFolderResult>;
+	/**
+	 * Every file of a worktree of a repository in the list, for quick open:
+	 * the tracked files still on disk and the untracked ones Git does not
+	 * ignore, then, when asked, the ignored ones, marked. Submodules and
+	 * nested repositories are left out. At most `MAX_QUICK_OPEN_FILES`, the
+	 * ignored ones dropped first, and `complete` false when any were left
+	 * out. Writes nothing; Git runs only as `git ls-files`, without optional
+	 * locks. Safe to call again.
+	 */
+	listWorktreeFiles(request: WorktreeFilesRequest): Promise<WorktreeFilesResult>;
 	/**
 	 * The folders of a worktree the file explorer shows, whenever they
 	 * change; null when it shows none. The machine watches each of them,
