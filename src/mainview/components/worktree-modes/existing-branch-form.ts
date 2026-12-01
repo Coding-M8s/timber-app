@@ -1,4 +1,5 @@
 import type { BranchSuggestion, OpenWorktreeRequest, ReportedWorktree } from "../../../shared/model";
+import { setupOwed } from "../../../shared/worktree-commands";
 import { reportedLabel } from "./new-branch-model";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
@@ -20,8 +21,6 @@ export interface KeptWorktree {
 export interface ExistingBranchFormState {
 	/** What to open, as typed or picked. Timber alone decides what it means. */
 	selector: string;
-	/** "Rerun setup": run setup in a session also when the worktree was already there. */
-	setup: boolean;
 	/** The Workflow field as picked, or null for None. What it passes depends on the list (see ./workflow-choice.tsx). */
 	workflow: string | null;
 	/** The branches to pick from. Undefined while they are read, null when they could not be read. */
@@ -40,7 +39,6 @@ export interface ExistingBranchForm {
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
 	setSelector(selector: string): void;
-	setSetup(setup: boolean): void;
 	setWorkflow(workflow: string | null): void;
 	/** Read the branches to pick from. Only the latest read counts. */
 	readBranches(): Promise<void>;
@@ -49,8 +47,9 @@ export interface ExistingBranchForm {
 	 * once: a failure is shown, never tried again. A run that worked reports
 	 * the worktree as created when Timber made it, or when it opens again a
 	 * worktree an earlier run of this form made. A worktree that was already
-	 * there is never reported as created. Setup is asked for when Timber
-	 * left setup scripts, or when "Rerun setup" is ticked. `workflow` is the
+	 * there is never reported as created. Setup is asked for only when the
+	 * worktree is new (`setupOwed`): Timber left setup scripts in one it
+	 * created, or the run finishes a creation of this form. `workflow` is the
 	 * one the command passes, or null for none, and the setup session passes
 	 * it again. A failure that kept a worktree keeps the workflow with it (see
 	 * `KeptWorktree`).
@@ -93,7 +92,7 @@ export function createExistingBranchForm(
 	repository: string,
 	submission: Pick<Submission, "clearFailure">,
 ): ExistingBranchForm {
-	let state: ExistingBranchFormState = { selector: "", setup: false, workflow: null, branches: undefined, kept: null };
+	let state: ExistingBranchFormState = { selector: "", workflow: null, branches: undefined, kept: null };
 	const listeners = new Set<() => void>();
 	let latestRead = 0;
 	/** Counts edits, so a run can tell whether the fields changed while it ran. */
@@ -124,7 +123,6 @@ export function createExistingBranchForm(
 			return () => void listeners.delete(listener);
 		},
 		setSelector: selector => edit({ selector }),
-		setSetup: setup => edit({ setup }),
 		setWorkflow: workflow => edit({ workflow }),
 		readBranches,
 		run(workflow = null, tag) {
@@ -183,13 +181,14 @@ async function runOpen(form: RunContext, workflow: string | null, tag: string | 
 		void form.readBranches();
 		return cancelledRun();
 	}
-	const created = result.created || finishesCreation(before, result.worktree);
-	if (result.outcome === "succeeded") return succeededRun(result, created, result.setupSkipped || form.getState().setup ? result.worktree : null, workflow);
+	const finishing = finishesCreation(before, result.worktree);
+	const created = result.created || finishing;
+	if (result.outcome === "succeeded") return succeededRun(result, created, setupOwed(result, finishing) ? result.worktree : null, workflow);
 	// The command may have made a branch, and the dialog stays open.
 	void form.readBranches();
 	if (result.worktree) {
 		// The worktree is there. The fields now name exactly it, so the next run cannot make another one.
-		form.update({ kept: { worktree: result.worktree, created, workflow }, selector: result.worktree.path, setup: true });
+		form.update({ kept: { worktree: result.worktree, created, workflow }, selector: result.worktree.path });
 	} else {
 		keepBefore();
 	}

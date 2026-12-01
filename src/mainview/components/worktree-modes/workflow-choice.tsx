@@ -49,7 +49,7 @@ export function WorkflowField({ options, chosen, disabled, onPick }: WorkflowFie
 		if (chosen !== null) {
 			return (
 				<p className="field-hint" role="status">
-					Workflows could not be read. Setup runs again with the {chosen} workflow, as the failed run had. {options.message}
+					Workflows could not be read. The next run passes the {chosen} workflow again, as the failed run did. {options.message}
 				</p>
 			);
 		}

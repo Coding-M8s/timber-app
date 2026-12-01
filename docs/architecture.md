@@ -760,9 +760,18 @@ footer buttons never move between modes and steps.
   predicting the branch and the folder, which only Timber can know.
 
 "Existing branch" is the second mode: `timber open` for a branch, a ticket
-key, or a worktree path, with an optional "Rerun setup" that runs the setup
-session also when the worktree was already there. It does not change the
-Timber command, which always has `--no-setup`.
+key, or a worktree path. The Timber command always has `--no-setup`.
+
+- **Setup runs only in a new worktree** (`setupOwed` in
+  `src/shared/worktree-commands.ts`, which Check out PR uses too): one this
+  run created, when Timber says it left setup scripts (`setupSkipped`), or
+  one an earlier failed run of the same dialog created, whose setup never
+  ran. A worktree that was already there counts as set up, whoever made
+  it, also `timber new` in the person's own terminal, which runs the setup
+  scripts itself, so opening it runs no setup again. Nothing is recorded
+  for this: Timber's answer (`created`) is the only source, and the footer
+  says the setup line applies only if the run creates the worktree
+  (`SetupStart` `if-created`). There is no checkbox to run setup again.
 
 - **The selector.** Typed, or picked from the list under the field. The
   spaces around it are left off, as for the name in "New branch", and nothing
@@ -781,9 +790,10 @@ Timber command, which always has `--no-setup`.
 - **A worktree that was already there** is selected, nothing is created, and
   the toast says it was opened.
 - **A failure that still names a worktree** is reported as that, with the
-  worktree selected in the list. The fields change to its exact path with
-  "Rerun setup" ticked, so the next run the person starts cannot create
-  anything, and runs setup in its session.
+  worktree selected in the list. The fields change to its exact path, so
+  the next run the person starts cannot create anything. When the failed
+  run created it, that next run finishes the creation and runs setup in its
+  session; when it was already there, the next run only opens it.
 
 "Arena (Beta)" is the third mode: `timber arena new` with the fields and
 command the New arena dialog had (`worktree-modes/arena.tsx`, its state in

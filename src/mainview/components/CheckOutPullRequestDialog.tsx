@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { LinkedPullRequest } from "../../shared/issue-search";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
-import { openWorktreeArguments } from "../../shared/worktree-commands";
+import { openWorktreeArguments, setupOwed } from "../../shared/worktree-commands";
 import { CHECK_OUT_LABEL, type CheckOutChoice, checkOutChoice, checkOutPlan, checkOutRequest, describeCheckedOut, describePullRequest, describeUnlisted, firstOption } from "../check-out-format";
 import { issueKeyLabel } from "../issue-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
@@ -34,15 +34,17 @@ export interface CheckOutRun {
  * Run `timber open --issue <issue> -- <branch>` once for a pull request, and
  * on success show the worktree on its Pull request tab. The store reads the
  * repository again after every outcome and selects the worktree Timber
- * reported (`openWorktree`). When Timber left setup scripts, they run in a
- * session of their own in the worktree, as Existing branch does, with the
+ * reported (`openWorktree`). When Timber left setup scripts in a worktree it
+ * created, they run in a session of their own there (`setupOwed`), as
+ * Existing branch does, with the
  * request's workflow, since Timber does not remember it. A workflow's agent
  * starts beside it in a worktree this dialog created, without waiting for
  * setup. The Pull request tab shows after those sessions start, since
  * starting one shows the Workspace tab. A failure stays in the dialog with
  * Timber's reason, and nothing is tried again. A failure that left a
  * worktree reports it (`onKept`), so the next run, which then only opens
- * it, still runs its setup and starts the agent, as Existing branch does.
+ * it, still runs its setup and starts the agent when the failed run created
+ * it, as Existing branch does.
  */
 export async function runCheckOut(
 	store: Pick<AppStore, "openWorktree" | "startSessionsIn" | "showTab" | "getState">,
@@ -53,14 +55,15 @@ export async function runCheckOut(
 	const result = await store.openWorktree(request, tag);
 	if (result.outcome === "cancelled") return { ok: false, failure: { command: null, diagnostic: "timber open was cancelled before anything was changed.", output: null } };
 	// Opening again a worktree an earlier run created finishes that creation, though Timber now finds it there.
-	const created = result.created || finishesCreation(kept, result.worktree);
+	const finishing = finishesCreation(kept, result.worktree);
+	const created = result.created || finishing;
 	// A worktree Timber kept although it failed is already selected in the list (`openWorktree`); the failure stays here.
 	if (result.outcome === "failed") {
 		if (result.worktree !== null) onKept?.({ worktree: result.worktree, created, workflow: request.workflow ?? null });
 		return { ok: false, failure: result.failure };
 	}
-	// Timber stopped before setup in the run that created it, so finishing that creation runs setup.
-	const setup = result.setupSkipped || (created && !result.created);
+	// Only a new worktree gets setup: Timber left its scripts, or it stopped before setup in the run that created it.
+	const setup = setupOwed(result, finishing);
 	return showCheckedOut(store, request, describeCheckedOut(pullRequest, result.worktree, created), result.worktree, setup, created ? agent : null);
 }
 
@@ -146,8 +149,8 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 	// A worktree a failed run created gets its setup and agent on the next run, which only opens it; one that was already there gets neither.
 	const agent = checkOutAgent(workflows, workflow, kept);
 	const lines = kept === null
-		? followUps(agent, "if-created", "if-skipped", null, workflow)
-		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "if-skipped", kept.worktree.path, workflow);
+		? followUps(agent, "if-created", "if-created", null, workflow)
+		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "never", kept.worktree.path, workflow);
 	return (
 		<OperationDialog
 			title={`Check out a pull request of ${keyLabel}`}

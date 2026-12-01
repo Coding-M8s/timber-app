@@ -187,9 +187,17 @@ export interface FollowUp {
 /**
  * Whether a mode runs setup in a session after its next run works, as
  * `AgentStart` says for the agent. `if-skipped` when only Timber's answer
- * can say whether there are setup scripts it left for the app to run.
+ * can say whether there are setup scripts it left for the app to run, and
+ * `if-created` when the run may also find the worktree already there, which
+ * counts as set up and gets none (see `setupOwed`).
  */
-export type SetupStart = "always" | "if-skipped" | "never";
+export type SetupStart = "always" | "if-created" | "if-skipped" | "never";
+
+const SETUP_NOTES: Record<Exclude<SetupStart, "never">, string> = {
+	always: "Then runs setup in a terminal in the worktree, without waiting for it:",
+	"if-skipped": "Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:",
+	"if-created": "Then, if this creates the worktree and Timber left setup scripts to run, runs them in a terminal in it, without waiting for them:",
+};
 
 /** The setup session's command, worded for the footer: with the worktree's path when it is known, and the workflow, if any. */
 export function setupCommand(worktree: string | null, workflow: string | null = null): string {
@@ -200,12 +208,7 @@ export function setupCommand(worktree: string | null, workflow: string | null = 
 export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null, start: AgentStart, setup: SetupStart, worktree: string | null = null, workflow: string | null = null): FollowUp[] {
 	const lines: FollowUp[] = [];
 	if (setup !== "never") {
-		lines.push({
-			note: setup === "always"
-				? "Then runs setup in a terminal in the worktree, without waiting for it:"
-				: "Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:",
-			command: setupCommand(worktree, workflow),
-		});
+		lines.push({ note: SETUP_NOTES[setup], command: setupCommand(worktree, workflow) });
 	}
 	if (agent !== null && start !== "never") {
 		const where = start === "always" ? "in the new worktree" : "in it, if this creates a worktree";

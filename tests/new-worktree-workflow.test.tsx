@@ -165,9 +165,8 @@ describe("the command in the footer", () => {
 		form.setSelector("feat/x");
 		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/x");
 		form.setWorkflow("triage");
-		form.setSetup(true);
 		expect(mode().command).toBe("timber open --workflow triage --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/x");
-		// Ticked, the Setup session that follows passes the same workflow.
+		// The Setup session that follows a worktree this creates passes the same workflow.
 		expect(render()).toContain("timber open --setup --workflow triage --no-editor --no-agent -- &lt;worktree&gt;");
 		form.setWorkflow(null);
 		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/x");
@@ -274,7 +273,7 @@ describe("the Setup session passes the workflow again, because Timber does not r
 		engine.setWorkflows(TIMBER, { ok: false, message: "Invalid TOML" });
 		await controller.readWorkflows();
 		expect(mode().command).toContain("--workflow triage --no-setup");
-		expect(render()).toContain("Workflows could not be read. Setup runs again with the triage workflow, as the failed run had. Invalid TOML");
+		expect(render()).toContain("Workflows could not be read. The next run passes the triage workflow again, as the failed run did. Invalid TOML");
 
 		// An edit lets the kept worktree go, and with it the kept workflow.
 		form.setSelector("chore/update-deps");

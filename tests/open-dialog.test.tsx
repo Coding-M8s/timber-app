@@ -151,22 +151,21 @@ describe("the Existing branch fields", () => {
 		const { form, mode, render } = await openedDialog();
 		form.setSelector("feat/github-issue-lookup");
 		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/github-issue-lookup");
-		// Rerun setup does not change what Timber runs: setup follows in a session of its own, shown below it.
-		form.setSetup(true);
-		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/github-issue-lookup");
-		expect(render()).toContain(`<p class="dialog-note">Then runs setup in a terminal in the worktree, without waiting for it:</p><pre class="dialog-command" aria-label="Command that will start next">${escaped("timber open --setup --no-editor --no-agent -- <worktree>")}</pre>`);
+		// Setup follows in a session of its own, shown below it, only when Timber creates the worktree.
+		expect(render()).toContain(`<p class="dialog-note">Then, if this creates the worktree and Timber left setup scripts to run, runs them in a terminal in it, without waiting for them:</p><pre class="dialog-command" aria-label="Command that will start next">${escaped("timber open --setup --no-editor --no-agent -- <worktree>")}</pre>`);
 		form.setSelector("--two words");
 		const command = "timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- '--two words'";
 		expect(mode().command).toBe(command);
 		expect(render()).toContain(`<pre class="dialog-command" aria-label="Command that will run">${escaped(command)}</pre>`);
-		expect(render()).toMatch(/<input type="checkbox" checked=""\/>/);
+		// Nothing asks whether to run setup again: a worktree that is already there is set up.
+		expect(render()).not.toContain("Rerun setup");
+		expect(render()).not.toContain('type="checkbox"');
 	});
 
 	test("the command shown is the command that runs: the engine gets the request the footer was worded from", async () => {
 		const { form, mode, submit, calls } = await openedDialog();
-		for (const [typed, selector, setup] of [["feat/github-issue-lookup", "feat/github-issue-lookup", false], ["  two words \t", "two words", true], ["--setup", "--setup", false]] as const) {
+		for (const [typed, selector] of [["feat/github-issue-lookup", "feat/github-issue-lookup"], ["  two words \t", "two words"], ["--setup", "--setup"]] as const) {
 			form.setSelector(typed);
-			form.setSetup(setup);
 			const shown = mode().command;
 			await submit();
 			const sent = calls.at(-1)!;
@@ -237,16 +236,38 @@ describe("opening from the dialog", () => {
 		expect(reloads).toEqual([TIMBER]);
 	});
 
-	test("Rerun setup opens the existing worktree without setup, then runs setup in a session there", async () => {
+	test("a worktree already in the list only opens: its setup does not run again", async () => {
 		const { form, submit, calls, timberRows, store } = await openedDialog();
 		form.setSelector(FEATURE);
-		form.setSetup(true);
 		expect(await submit()).toBe(true);
 		await settle();
 		expect(calls).toEqual([{ repository: TIMBER, selector: FEATURE }]);
 		expect(openWorktreeArguments(calls[0]!, "/tmp/result.json")).not.toContain("--setup");
 		expect(timberRows()).toBe(4);
-		expect(store.getState().terminals.map(session => [session.name, session.path])).toEqual([["Setup", FEATURE]]);
+		expect(selectedWorktree(store.getState())?.worktree.path).toBe(FEATURE);
+		expect(store.getState().terminals).toEqual([]);
+	});
+
+	test("a failed run that only found a worktree already there owes it no setup on the next run", async () => {
+		const engine = createMockEngine();
+		const opened = engine.openWorktree.bind(engine);
+		let fail = true;
+		engine.openWorktree = async request => {
+			const result = await opened(request);
+			if (!fail || result.outcome !== "succeeded") return result;
+			return { outcome: "failed", failure: { command: null, diagnostic: "Could not link the issue.", output: null }, worktree: result.worktree, created: false, setupSkipped: false };
+		};
+		const { form, submit, render, store } = await openedDialog(engine);
+		form.setSelector("feat/github-issue-lookup");
+		expect(await submit()).toBe(false);
+		expect(form.getState()).toMatchObject({ selector: FEATURE, kept: { created: false } });
+		expect(render()).toContain("The worktree was opened, but Timber did not finish");
+		expect(render()).toContain("Nothing needs to be created again. The fields now name that worktree: once the cause is fixed, submit to open it, or close this dialog. It was already there, so its setup does not run again.");
+		expect(render()).not.toContain("timber open --setup");
+		fail = false;
+		expect(await submit()).toBe(true);
+		await settle();
+		expect(store.getState().terminals).toEqual([]);
 	});
 
 	test("while the command runs the dialog shows progress, is disabled, and a second submit does nothing", async () => {
@@ -323,10 +344,10 @@ describe("a failure in the dialog", () => {
 		expect(markup).toContain('<p class="failure-title">The worktree was created, but Timber stopped before setup</p>');
 		expect(markup).not.toContain("Could not open the worktree");
 		expect(markup).toContain("Could not save the base association; created worktree retained at");
-		expect(markup).toContain("chore/update-deps has its worktree, and it is selected in the list. Nothing needs to be created again.");
+		expect(markup).toContain("chore/update-deps has its worktree, and it is selected in the list. Nothing needs to be created again. The fields now name that worktree: once the cause is fixed, submit to open it and run its setup in a terminal, or close this dialog.");
 
-		// The fields now name exactly that worktree, with setup ticked. Nothing ran by itself.
-		expect(form.getState()).toMatchObject({ selector: SPARE, setup: true });
+		// The fields now name exactly that worktree, whose setup the next run owes. Nothing ran by itself.
+		expect(form.getState()).toMatchObject({ selector: SPARE, kept: { created: true } });
 		expect(mode().command).toBe(`timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- ${SPARE}`);
 		expect(render()).toContain(`${escaped(`timber open --setup --no-editor --no-agent -- ${SPARE}`)}</pre>`);
 		expect(calls.length).toBe(1);
@@ -393,7 +414,7 @@ describe("a failure in the dialog", () => {
 		form.setSelector("chore/update-deps");
 		await submit();
 		expect(submission.getState().failure).not.toBeNull();
-		form.setSetup(false);
+		form.setSelector("chore/update-deps");
 		expect(submission.getState().failure).toBeNull();
 		const markup = render();
 		expect(markup).not.toContain('role="alert"');
@@ -453,7 +474,6 @@ describe("the two modes together", () => {
 		const { form, model, render, select } = await openedDialog();
 		model.edit({ name: "Fix login bug", base: "origin/main" });
 		form.setSelector("feat/github-issue-lookup");
-		form.setSetup(true);
 
 		const existing = render();
 		expect(existing).toMatch(/class="mode-option selected"><input[^>]*checked=""\/><span class="mode-label">Existing branch/);
@@ -473,7 +493,7 @@ describe("the two modes together", () => {
 		// Switching back finds what was typed still there.
 		select(1);
 		expect(render()).toContain('value="feat/github-issue-lookup"');
-		expect(form.getState()).toMatchObject({ selector: "feat/github-issue-lookup", setup: true });
+		expect(form.getState()).toMatchObject({ selector: "feat/github-issue-lookup" });
 		expect(model.getState().fields).toEqual({ name: "Fix login bug", base: "origin/main", workflow: null, tracker: null });
 	});
 
@@ -557,7 +577,7 @@ describe("the two modes together", () => {
 		const markup = render();
 		expect(markup).not.toContain('role="alert"');
 		expect(markup).toContain("chore/update-deps has its worktree, and it is selected in the list.");
-		expect(form.getState()).toMatchObject({ selector: SPARE, setup: true });
+		expect(form.getState()).toMatchObject({ selector: SPARE, kept: { created: true } });
 		expect(mode().command).toBe(`timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- ${SPARE}`);
 	});
 });

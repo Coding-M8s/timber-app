@@ -6,7 +6,7 @@ import { readBranches } from "../src/bun/git-engine";
 import { listWorktrees } from "../src/bun/timber-ls";
 import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { type NewWorktreeRequest, type OpenWorktreeRequest, type TimberStatus, worktreeId } from "../src/shared/model";
-import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../src/shared/worktree-commands";
+import { newWorktreeArguments, openWorktreeArguments, setupOwed, worktreeSetupArguments } from "../src/shared/worktree-commands";
 import { until } from "./support/runtime";
 import { type StandInRun, REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, recordedResult, standInResultTimber } from "./support/timber";
 
@@ -599,6 +599,25 @@ describe.skipIf(realTimber === null)("timber open, with the installed Timber on 
 		} finally {
 			for (const spy of spies) spy.mockRestore();
 		}
+	});
+
+	// Skipped on Windows: the setup script is a POSIX shell command.
+	test.skipIf(process.platform === "win32")("a worktree the CLI made with setup counts as set up: opening it owes no setup and changes nothing", async () => {
+		setupHook("echo ran >> setup.log");
+		// Made as a person does in their own terminal, outside the app: Timber runs the setup scripts itself.
+		const made = Bun.spawnSync([realTimber!, "new", "--no-editor", "--no-agent", "--", "feat/from-cli"], { cwd: primary, env: environment, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		expect(made.exitCode).toBe(0);
+		const path = listedWorktrees(primary).find(candidate => candidate.endsWith("feat-from-cli"))!;
+		expect(readFileSync(join(path, "setup.log"), "utf8")).toBe("ran\n");
+
+		const before = fingerprint();
+		const opened = await open(path);
+		expect(opened).toMatchObject({ outcome: "succeeded", created: false, setupSkipped: false });
+		if (opened.outcome !== "succeeded") return;
+		expect(setupOwed(opened, false)).toBe(false);
+		// Setup did not run a second time, and no file or ref changed.
+		expect(readFileSync(join(path, "setup.log"), "utf8")).toBe("ran\n");
+		expect(fingerprint()).toBe(before);
 	});
 
 	test("an unknown selector fails with Timber's guidance and changes nothing", async () => {

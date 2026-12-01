@@ -53,6 +53,20 @@ export function worktreeSetupArguments(worktree: string, workflow?: string): str
 	return ["open", "--setup", ...workflowArguments(workflow), "--no-editor", "--no-agent", "--", worktree];
 }
 
+/**
+ * Whether a worktree that `timber new` or `timber open` reported still owes
+ * its setup, to run in a session of its own. Only a new worktree does: one
+ * this run created with setup scripts Timber left for the app
+ * (`setupSkipped`), or one an earlier failed run of the same dialog created
+ * (`finishing`), whose setup never ran. A worktree that was already there
+ * counts as set up, whoever made it, also the CLI with its own setup, so
+ * opening it never runs setup again. Nothing is recorded: Timber's answer
+ * says whether a run created the worktree.
+ */
+export function setupOwed(opened: { setupSkipped: boolean }, finishing: boolean): boolean {
+	return opened.setupSkipped || finishing;
+}
+
 /** The worktree in a record, or null when the record names none or does not say which repository it is in. */
 function reportedWorktree(record: ResultRecord | null): ReportedWorktree | null {
 	if (!record?.worktree || !record.repository) return null;

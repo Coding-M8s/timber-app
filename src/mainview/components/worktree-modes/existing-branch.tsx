@@ -24,9 +24,9 @@ export function existingBranchMode(
 	workflows: WorkflowOptions = undefined,
 	tag: TagChoice | null = null,
 ): WorktreeDialogMode {
-	const { selector, setup, branches, kept } = state;
+	const { selector, branches, kept } = state;
 	// The command and the run take the same workflow, so the footer shows what runs.
-	// A kept worktree runs setup again with the workflow of the run that failed, as New branch does.
+	// A kept worktree passes the workflow of the run that failed, as New branch does, also to the setup it owes when that run created it.
 	const workflow = kept ? kept.workflow : chosenWorkflow(workflows, state.workflow);
 
 	const fields = (
@@ -35,17 +35,12 @@ export function existingBranchMode(
 			{/* Only a worktree this run creates takes it: one that is there already keeps its own. */}
 			{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={running} onPick={tag.onPick} />}
 			<WorkflowField options={workflows} chosen={workflow} disabled={running} onPick={form.setWorkflow} />
-			<label className="check">
-				<input type="checkbox" checked={setup} onChange={event => form.setSetup(event.target.checked)} />
-				<span className="check-text">
-					<span>Rerun setup</span>
-					<span className="check-hint">Runs the setup scripts in a terminal also when the worktree already exists. A new worktree always gets them.</span>
-				</span>
-			</label>
 			{kept && (
 				<p className="dialog-note" role="status">
-					{reportedLabel(kept.worktree)} has its worktree, and it is selected in the list. Nothing needs to be created again.
-					The fields now name that worktree with Rerun setup ticked: once the cause is fixed, submit to open it and run setup in a terminal, or close this dialog.
+					{reportedLabel(kept.worktree)} has its worktree, and it is selected in the list. Nothing needs to be created again.{" "}
+					{kept.created
+						? "The fields now name that worktree: once the cause is fixed, submit to open it and run its setup in a terminal, or close this dialog."
+						: "The fields now name that worktree: once the cause is fixed, submit to open it, or close this dialog. It was already there, so its setup does not run again."}
 				</p>
 			)}
 		</>
@@ -65,8 +60,8 @@ export function existingBranchMode(
 			: "Could not open the worktree",
 		// Only Timber knows whether the text names a worktree that is already there. One kept from a failed run is known.
 		agentStart: kept ? (kept.created ? "always" : "never") : "if-created",
-		// Ticked, setup runs whatever Timber says. Otherwise only Timber's answer says whether it left setup scripts.
-		setupStart: setup ? "always" : "if-skipped",
+		// Only a worktree this dialog creates gets setup: one that was already there is set up (`setupOwed`).
+		setupStart: kept ? (kept.created ? "always" : "never") : "if-created",
 		worktree: kept?.worktree.path ?? null,
 		workflow,
 		run: () => form.run(workflow, tag?.chosen),

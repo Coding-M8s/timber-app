@@ -8223,3 +8223,32 @@ request 249):
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows,
   and macOS. Gemini CLI, OpenCode, and Copilot CLI have no discovery in
   Timber, so they list none. The rest of the suite was left to CI.
+
+## Run setup only in new worktrees, without Rerun setup (issue 526)
+
+Run on 2026-12-01, Linux x64 (kernel 7.3.7) with Bun 1.4.5, Git 2.56.1, and Timber
+0.3.0 installed:
+
+- `bun run test tests/worktree-commands-parse.test.ts
+  tests/open-dialog.test.tsx tests/new-worktree-agent.test.tsx
+  tests/new-worktree-workflow.test.tsx tests/check-out-pull-request.test.tsx
+  tests/existing-branch-form-parts.test.ts tests/worktree-commands.test.ts
+  tests/new-worktree-dialog.test.tsx tests/start-work.test.tsx
+  tests/dialogs-parts.test.tsx tests/dialog-footer-browser.test.ts`: 289
+  passed, 0 failed. New: on a
+  real temporary repository with the installed Timber, a worktree made by
+  `timber new` outside the app, whose setup script ran once, opens through
+  the app's `timber open` with `created: false` and `setupSkipped: false`,
+  `setupOwed` is false, the script did not run again, and refs, registered
+  worktrees, and the primary checkout's files are as before. On the mock
+  engine: Existing branch has no checkbox and its footer says setup runs
+  only if the run creates the worktree; opening a worktree already in the
+  list starts no session; a failed run that only found an existing
+  worktree owes it no setup on the next run, while one that created it
+  still gets Setup and the agent; Check out PR on a kept worktree that was
+  already there shows no setup line.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0, no issues in the 16
+  changed files.
+- Not run: the desktop window by eye, Windows, and macOS. The rest of the
+  suite was left to CI.
