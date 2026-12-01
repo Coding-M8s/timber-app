@@ -55,7 +55,7 @@ process.exit(step.exitCode ?? 0);
 `;
 
 interface Step { stdout?: string; stderr?: string; result?: string; exitCode?: number }
-type Plan = Partial<Record<"list" | "launch" | "new" | "pick" | "tools", Step>>;
+type Plan = Partial<Record<"list" | "launch" | "new" | "pick" | "tools" | "models", Step>>;
 interface Run { arguments: string[]; cwd: string; taskFile: string | null; task: string | null; taskMode: number | null; taskFolderMode: number | null }
 
 function arenaStandIn(name: string, plan: Plan): { path: string; runs: () => Run[] } {
@@ -92,6 +92,25 @@ describe("ArenaCommands, with a stand-in Timber", () => {
 		const tools = await commands.tools(folder);
 		expect(tools.state === "listed" && tools.tools.map(tool => tool.tool)).toEqual(["codex", "claude", "cursor", "gemini", "grok", "opencode", "copilot", "qwen", "amp", "pi"]);
 		expect(timber.runs()).toEqual([expect.objectContaining({ arguments: ["__app-arena", "tools"], cwd: folder })]);
+	});
+
+	test("models runs timber __app-arena models <tool> in the repository and reads what it lists", async () => {
+		const timber = arenaStandIn("models", { models: { stdout: recordedArena.modelsCodex } });
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [] });
+		const models = await commands.models({ repository: folder, tool: "codex" });
+		expect(models.state === "listed" && models.models.map(model => model.value)).toContain("my-team-model");
+		expect(timber.runs()).toEqual([expect.objectContaining({ arguments: ["__app-arena", "models", "codex"], cwd: folder })]);
+	});
+
+	test("a Timber without the models action has none to suggest, and models asks only about a registry tool of a listed repository", async () => {
+		const timber = arenaStandIn("models-older", { models: { stderr: recordedArena.toolsOlder, exitCode: 1 } });
+		const commands = createArenaCommands({ timber: async () => ready(timber.path), isListed: listed, endSessionsIn: async () => [] });
+		expect(await commands.models({ repository: folder, tool: "claude" })).toEqual({ state: "none" });
+		for (const tool of ["manual", "wrapper", "--help", "", "codex extra"]) expect((await commands.models({ repository: folder, tool })).state).toBe("failed");
+		expect((await commands.models({ repository: join(root, "elsewhere"), tool: "codex" })).state).toBe("failed");
+		expect((await commands.models({ repository: "", tool: "codex" })).state).toBe("failed");
+		expect((await commands.models(undefined as never)).state).toBe("failed");
+		expect(timber.runs()).toHaveLength(1);
 	});
 
 	test("a Timber without the tools action is older, and tools asks only for a listed repository with Timber ready", async () => {
@@ -253,6 +272,15 @@ describe.skipIf(arenaTimber === null || windows)("ArenaCommands, with the real T
 		const tools = await commands.tools(repository);
 		if (tools.state === "failed") throw new Error(tools.message);
 		if (tools.state === "listed") expect(tools.tools.map(tool => tool.tool)).toEqual(expect.arrayContaining(["codex", "claude", "cursor"]));
+
+		// An older Timber has no models action; a newer one lists Grok Build's, for which it has no discovery, as none, and writes nothing.
+		const unchanged = fingerprint(base);
+		const grok = await commands.models({ repository, tool: "grok" });
+		if (grok.state === "failed") throw new Error(grok.message);
+		if (grok.state === "listed") expect(grok.models).toEqual([]);
+		const codex = await commands.models({ repository, tool: "codex" });
+		if (codex.state === "failed") throw new Error(codex.message);
+		expect(fingerprint(base)).toBe(unchanged);
 
 		const created = await commands.create({ repository, name: "demo", task: TASK, groups, base: null });
 		if (created.outcome !== "created") throw new Error(JSON.stringify(created));

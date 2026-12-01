@@ -455,6 +455,52 @@ export function readArenaTools(stdout: string, stderr: string, exitCode: number 
 	return { state: "listed", tools };
 }
 
+export const arenaModelsArguments = (tool: string): string[] => ["__app-arena", "models", tool];
+export const arenaModelsCommand = (tool: string): string => `timber ${arenaModelsArguments(tool).join(" ")}`;
+
+/** One model `timber __app-arena models <tool>` knows, with only what the app shows. */
+export interface ArenaModel {
+	/** The exact value for `--model`, such as `gpt-5.3-codex`. */
+	value: string;
+	/** Timber's text for it, such as `GPT-5.3 Codex (gpt-5.3-codex)`. */
+	label: string;
+}
+
+/**
+ * The models Timber knows for one tool, to suggest in an arena group's Model
+ * field: those it lists, with its advice (`warning`, which is not a
+ * failure), `none` when this Timber has no such action or does not know the
+ * tool, or why the list could not be read. Any model can be typed whatever
+ * the answer.
+ */
+export type ArenaModelList =
+	| { state: "listed"; models: ArenaModel[]; warning: string | null }
+	| { state: "none" }
+	| { state: "failed"; message: string };
+
+/**
+ * Read what one run of `timber __app-arena models <tool>` printed. Exit 0
+ * is the list, for the tool asked about. Any other exit with nothing on
+ * standard output is no suggestions, as Timber's contract says to read an
+ * older Timber and a tool it does not know: its error text is never read.
+ * A run that was stopped, or a record that cannot be read, is a failure.
+ */
+export function readArenaModels(stdout: string, stderr: string, exitCode: number | null, tool: string): ArenaModelList {
+	const command = arenaModelsCommand(tool);
+	const failed = (message: string): ArenaModelList => ({ state: "failed", message });
+	const unreadable = (detail: string) => failed(`${command} did not answer with a record this app can read: ${detail}.`);
+	if (exitCode === null) return failed(describeFailedRun(command, stderr, exitCode));
+	if (exitCode !== 0) return stdout.trim() === "" ? { state: "none" } : failed(describeFailedRun(command, stderr, exitCode));
+	const envelope = readEnvelope(stdout, command, 1);
+	if (!envelope.ok) return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
+	const { record } = envelope;
+	if (record.tool !== tool) return unreadable("it is about another tool");
+	if (!isTextOrNull(record.warning)) return unreadable("its warning is not text");
+	const models = readAll(record.models, value => isFields(value) && isFilled(value.value) && typeof value.label === "string" ? { value: value.value, label: value.label } : null);
+	if (models === null) return unreadable("a model in it cannot be read");
+	return { state: "listed", models, warning: record.warning === null || record.warning.trim() === "" ? null : displayText(record.warning, 300) };
+}
+
 /** A tool an arena group offers: an agent of the registry that the Timber found runs natively. */
 export interface OfferedArenaTool {
 	tool: string;

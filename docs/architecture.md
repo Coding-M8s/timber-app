@@ -3841,6 +3841,28 @@ run from `src/bun/arenas.ts`.
   effort, stay Timber's to say, so a request it would refuse gets Timber's
   own diagnostic. The Timber version cannot tell them apart: Timber's main
   branch, which has the action, still calls itself 0.2.0.
+- **Which models a group suggests.** `listArenaModels` runs `timber
+  __app-arena models <tool>` in the primary checkout, only for a tool of
+  the registry (never `manual`, `wrapper`, or other text from the bridge),
+  and `readArenaModels` keeps each model's `value` and `label`, in Timber's
+  order, and its `warning`, which is advice and not a failure. Timber may
+  run `cursor-agent models` or `claude --help` for up to 8 seconds to
+  answer, never starts a task, and writes nothing. Exit 0 is the list for
+  the tool asked about; a record about another tool, another schema
+  version, or a model without a value is a failure. Any other exit with
+  nothing on standard output is `none`, as Timber's contract says to read
+  an older Timber (0.2.0 answers `Unknown __app-arena action`) and a tool
+  it does not know, so no message is shown for it. The Arena mode's form
+  (`readModels` in `worktree-modes/arena-form.ts`) asks once a dialog for
+  each tool a group shows, after the tools are read, and never asks a
+  Timber that answered `tools` as older. `ModelField` in
+  `worktree-modes/model-field.tsx` is the field; what it shows and what a
+  key does are pure (`modelListView`, `modelKeyAction`, and `matchModels`
+  over `fuzzy` in `src/mainview/arena-models-format.ts`). The list is in the
+  group's flow, after its fields (`order: 1`), so the dialog's scrolling
+  body never cuts it off, and it scrolls into view as it opens. The mock
+  lists sample models for Codex, Claude Code, and Cursor CLI, none for the
+  other tools, and `none` for a Timber without tools.
 - **Creating.** `newArena` runs `timber arena new` with each group's flags in
   order (a model, effort, or runs count belongs to the tool or preset before
   it), `--base`, `--prompt-file <task file>`, `--no-editor --no-agent

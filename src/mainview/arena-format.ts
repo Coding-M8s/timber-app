@@ -65,6 +65,11 @@ export function takesModel(choice: string): boolean {
 	return choice.startsWith("tool:") && choice !== MANUAL;
 }
 
+/** The `--tool` value whose models a group's Model field suggests, or null for a choice that takes no model. */
+export function modelTool(choice: string): string | null {
+	return takesModel(choice) ? choice.slice("tool:".length) : null;
+}
+
 /** Whether a group's choice takes an effort: only a coding tool Timber can ask for one. */
 export function takesEffort(choice: string, tools: readonly OfferedArenaTool[]): boolean {
 	return offeredOf(choice, tools)?.effort === true;

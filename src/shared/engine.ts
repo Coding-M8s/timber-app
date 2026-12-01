@@ -3,7 +3,7 @@ import type { AgentSignIn } from "./agent-sign-in";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
-import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
+import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
@@ -656,6 +656,15 @@ export interface Engine {
 	 * only. Read-only and safe to call again.
 	 */
 	listArenaTools(repository: string): Promise<ArenaToolList>;
+	/**
+	 * The models Timber knows for one native arena tool, to suggest in a
+	 * group's Model field, read with `timber __app-arena models <tool>` in a
+	 * repository in the list (./arenas.ts): Timber's discovery, then the
+	 * repository's saved presets for the tool. `none` for a Timber without
+	 * that action. Read-only and safe to call again, but it may run the tool
+	 * for several seconds; any model can still be typed.
+	 */
+	listArenaModels(request: { repository: string; tool: string }): Promise<ArenaModelList>;
 	/**
 	 * Compare an arena's attempts with `timber arena pick <arena> --inspect
 	 * --json`: for each, commits since the arena's base, committed and

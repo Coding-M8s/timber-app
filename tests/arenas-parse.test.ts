@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type ArenaGroup, arenaInspectArguments, arenaLaunchArguments, arenaNewArguments, arenaPickArguments, attemptAt, isArenaName, isAttemptLabel, newArenaProblem,
-	offeredArenaTools, readArenaInspection, readArenaLaunch, readArenaList, readArenaPresets, readArenaTools, readNewArenaResult, readPickArenaResult,
+	offeredArenaTools, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult, readPickArenaResult,
 } from "../src/shared/arenas";
 import { RESULT_FILE_PLACEHOLDER, TASK_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { recordedArena } from "./support/timber";
@@ -310,6 +310,40 @@ describe("readArenaTools", () => {
 		expect(readArenaTools(edit(recordedArena.tools, record => { delete record.tools; }), "", 0).state).toBe("failed");
 		expect(readArenaTools("not json", "", 0).state).toBe("failed");
 		expect(readArenaTools(edit(recordedArena.tools, record => { record.tools.push(record.tools[3]); }), "", 0)).toMatchObject({ state: "failed", message: expect.stringContaining("it lists a tool twice") });
+	});
+});
+
+describe("readArenaModels", () => {
+	test("reads the 0.3.0 record: each model's value and label, in Timber's order, a preset's last", () => {
+		const list = readArenaModels(recordedArena.modelsCodex, "", 0, "codex");
+		if (list.state !== "listed") throw new Error(JSON.stringify(list));
+		expect(list.models[0]).toEqual({ value: "gpt-6.2-sol", label: "GPT-6.2-Sol (gpt-6.2-sol)" });
+		expect(list.models.at(-1)).toEqual({ value: "my-team-model", label: "my-team-model (saved preset)" });
+		expect(list.models.filter(model => model.value === "gpt-6-sol")).toHaveLength(1);
+		expect(list.warning).toBeNull();
+	});
+
+	test("keeps Timber's warning as advice beside a full list, and a tool with no discovery lists none", () => {
+		const claude = readArenaModels(recordedArena.modelsClaude, "", 0, "claude");
+		expect(claude.state === "listed" && claude.models.map(model => model.value)).toEqual(["sonnet", "opus", "haiku", "fable"]);
+		expect(claude.state === "listed" && claude.warning).toContain("effort capabilities are unavailable");
+		expect(readArenaModels(recordedArena.modelsGrok, "", 0, "grok")).toEqual({ state: "listed", models: [], warning: null });
+	});
+
+	test("an older Timber, and a tool this one does not know, are no suggestions, read by the exit and empty output only", () => {
+		expect(recordedArena.toolsOlder).toContain("Unknown __app-arena action");
+		expect(readArenaModels("", recordedArena.toolsOlder, 1, "codex")).toEqual({ state: "none" });
+		expect(readArenaModels("", "error: Unknown arena tool. Choices: codex, claude.", 1, "qwen")).toEqual({ state: "none" });
+	});
+
+	test("a stopped run, another tool's record, and one that cannot be read are failures", () => {
+		expect(readArenaModels("", "", null, "codex")).toEqual({ state: "failed", message: "timber __app-arena models codex did not exit by itself without saying why." });
+		expect(readArenaModels("{}", "error: boom", 1, "codex")).toEqual({ state: "failed", message: "timber __app-arena models codex exited with code 1: boom" });
+		expect(readArenaModels(recordedArena.modelsCodex, "", 0, "claude")).toMatchObject({ state: "failed", message: expect.stringContaining("another tool") });
+		expect(readArenaModels(edit(recordedArena.modelsCodex, record => { record.schemaVersion = 2; }), "", 0, "codex")).toMatchObject({ state: "failed", message: expect.stringContaining("schema version 2") });
+		expect(readArenaModels(edit(recordedArena.modelsCodex, record => { record.models[0].value = ""; }), "", 0, "codex")).toMatchObject({ state: "failed", message: expect.stringContaining("a model in it cannot be read") });
+		expect(readArenaModels(edit(recordedArena.modelsCodex, record => { record.warning = 3; }), "", 0, "codex").state).toBe("failed");
+		expect(readArenaModels(edit(recordedArena.modelsCodex, record => { delete record.models; }), "", 0, "codex").state).toBe("failed");
 	});
 });
 

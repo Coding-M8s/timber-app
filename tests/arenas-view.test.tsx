@@ -170,7 +170,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 	type Change = Partial<ArenaFormState> & { submission?: SubmissionState; unavailable?: string | null; selected?: number };
 	const frame = (change: Change = {}) => {
 		const { submission = { running: false, failure: null }, unavailable = null, selected = 2, ...fields } = change;
-		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: "", tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, reserved: null, ...fields };
+		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: "", tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, models: {}, reserved: null, ...fields };
 		const modes = [fake("New branch"), fake("Existing branch"), arenaMode(form, state, TIMBER, unavailable)];
 		const agents = [{ name: "Codex", command: "codex", args: [] }];
 		return renderToStaticMarkup(
@@ -231,10 +231,10 @@ describe("the Arena mode of the New worktree dialog", () => {
 			const markup = frame({ tools: EVERY, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }] });
 			for (const name of ["Gemini CLI", "Grok Build", "OpenCode", "GitHub Copilot CLI", "Qwen Code", "Pi"]) expect(markup).toContain(`>${name}</option>`);
 			expect(markup).toContain(`class="agent-icon agent-icon-${tool}"`);
-			expect(markup).toContain('<input class="field-input" placeholder="Tool default" spellCheck="false" value="some-model"/>');
+			expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="some-model"\/>/);
 			expect(markup).toContain('<input class="field-input" disabled="" placeholder="Not for this tool" spellCheck="false" value=""/>');
 			expect(arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) },
-				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, reserved: null }, TIMBER).command)
+				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null }, TIMBER).command)
 				.toContain(`--tool=${tool} --model=some-model --runs=2`);
 		}
 		// A preset shows its tool's mark when that is an agent of the registry, and a wrapper preset none.
@@ -500,6 +500,50 @@ describe("running the Arena mode through the New worktree dialog", () => {
 		expect(again.form.getState().tools.map(tool => tool.tool)).toEqual(["codex", "claude", "cursor"]);
 		expect(again.form.getState().groups).toEqual([{ choice: "tool:codex", model: "", effort: "", runs: "2" }]);
 		expect(again.form.getState().toolsProblem).toBeNull();
+	});
+
+	test("reads each tool's models from Timber once, only after the tools, and only for a tool a group shows", async () => {
+		const { engine, form } = await opened();
+		const askedModels: string[] = [];
+		const { listArenaModels } = engine;
+		engine.listArenaModels = request => (askedModels.push(request.tool), listArenaModels(request));
+		form.setGroups([{ choice: "tool:claude", model: "", effort: "", runs: "2" }]);
+		expect(askedModels).toEqual([]);
+		await form.readChoices();
+		expect(form.getState().models.claude).toEqual({ state: "reading" });
+		await settle();
+		const claude = form.getState().models.claude;
+		expect(claude?.state === "listed" && claude.models.map(model => model.value)).toEqual(["sonnet", "opus", "haiku"]);
+		expect(claude?.state === "listed" && claude.warning).toContain("effort capabilities are unavailable");
+		// Typing a model, a second group of the same tool, and a manual group ask nothing more.
+		form.setGroups([{ choice: "tool:claude", model: "op", effort: "", runs: "2" }, { choice: "tool:claude", model: "", effort: "", runs: "1" }, { choice: "tool:manual", model: "", effort: "", runs: "1" }]);
+		form.setGroups([{ choice: "tool:grok", model: "", effort: "", runs: "2" }, { choice: "tool:claude", model: "", effort: "", runs: "1" }]);
+		await settle();
+		expect(askedModels).toEqual(["claude", "grok"]);
+		expect(form.getState().models.grok).toEqual({ state: "listed", models: [], warning: null });
+		expect(form.getState().models).not.toHaveProperty("codex");
+		expect(form.getState().models).not.toHaveProperty("manual");
+	});
+
+	test("a Timber without the tools action is not asked for models, and a failed read says why while any model can be typed", async () => {
+		const older = await opened();
+		const askedModels: string[] = [];
+		older.engine.setArenaTools({ state: "older" });
+		older.engine.listArenaModels = async request => (askedModels.push(request.tool), { state: "none" });
+		await older.form.readChoices();
+		expect(askedModels).toEqual([]);
+		expect(older.form.getState().models.codex).toEqual({ state: "none" });
+
+		const broken = await opened();
+		broken.engine.listArenaModels = async () => { throw new Error("gone"); };
+		await broken.form.readChoices();
+		await settle();
+		expect(broken.form.getState().models.codex).toMatchObject({ state: "failed", message: expect.stringContaining("codex models") });
+		broken.form.setName("demo");
+		broken.form.setTask(TASK);
+		broken.form.setGroups([{ choice: "tool:codex", model: "my-own-model", effort: "", runs: "2" }]);
+		expect(broken.mode().canSubmit).toBe(true);
+		expect(broken.mode().command).toContain("--tool=codex --model=my-own-model --runs=2");
 	});
 
 	test("a Timber that cannot be asked for its tools still offers the three, and says why", async () => {

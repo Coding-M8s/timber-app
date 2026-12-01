@@ -142,6 +142,7 @@ export type AppRPC = {
 			listArenaPresets: { params: { repository: string }; response: Answer<"listArenaPresets"> };
 			/** As `listArenas`. */
 			listArenaTools: { params: { repository: string }; response: Answer<"listArenaTools"> };
+			listArenaModels: { params: { repository: string; tool: string }; response: Answer<"listArenaModels"> };
 			/** As `listArenas`. */
 			inspectArena: { params: { repository: string; arena: string }; response: Answer<"inspectArena"> };
 			/** Answers only when Timber and every attempt's setup have ended, so the caller must not time it out. */
