@@ -8171,3 +8171,51 @@ Run for a workflow in Check out PR (issue 539), on 2026-12-01, Linux x64
 - Not run: the desktop window or the browser build by eye, and a check out
   with a workflow against a real tracker and real Timber. The rest of the
   suite was left to CI.
+
+## Suggest models in the arena Model field (issue 249)
+
+Run on 2026-12-01, Linux x64 (kernel 7.3.7) with Bun 1.4.5 and Timber
+0.3.0 installed, which has `timber __app-arena models <tool>` (Timber pull
+request 249):
+
+- `timber __app-arena models <tool>` by hand in a scratch repository with
+  two Codex presets: Codex listed 10 models from its cache, then
+  `my-team-model` from a preset (the other preset's `gpt-6-sol` appeared
+  once, as discovered); Claude Code its 4 aliases with the effort warning;
+  Cursor CLI 274 models; Grok Build none. A missing tool and `bogus` exit 1
+  with nothing on stdout. The Codex, Claude, and Grok records are the new
+  fixtures `tests/fixtures/timber-arena/models-*.json`.
+- `createArenaCommands(...).models` over that repository with the real
+  Timber and this machine's tools: Codex 11 models in 75 ms, Claude Code 4
+  with the warning in 158 ms, Cursor CLI 274 in 917 ms, Grok Build and
+  Gemini CLI none, and `manual` refused without running Timber.
+- `bun run test tests/arena-models-format.test.ts tests/arenas-parse.test.ts
+  tests/arenas.test.ts tests/arenas-view.test.tsx tests/mock-arenas.test.ts
+  tests/agent-registry.test.ts tests/open-dialog.test.tsx
+  tests/dialogs-parts.test.tsx tests/store.test.ts
+  tests/worktree-tags-ui.test.tsx`: 278 passed, 0 failed. They cover the
+  record (the 0.3.0 fixtures, another tool's record, schema 2, a model
+  without a value, a stopped run, and 0.2.0's `Unknown __app-arena action`
+  read as no suggestions), the main process with a stand-in Timber (the
+  arguments and folder, only registry tools sent) and with the real Timber
+  0.3.0 in a real temporary repository (Grok Build lists none, Codex reads,
+  and the repository's files and refs are unchanged), fuzzy matching over
+  value and label, the 50-row cap over 274 models, the keys, the form
+  reading each shown tool once and only after the tools, an older Timber
+  never asked, and a failed read that still takes a typed model.
+- `bun test --timeout=30000 tests/arena-model-field-browser.test.ts
+  tests/arena-form-width-browser.test.ts`: 11 passed, 0 failed. In headless
+  Chrome over the mock: the list shows Codex's models in Timber's order,
+  whole inside the dialog's scrolling body and as wide as the group, with
+  Effort unmoved; `cdxmax` narrows to `gpt-5.1-codex-max`, Arrow Down and
+  Enter fill it and the command shows `--model=gpt-5.1-codex-max` with the
+  dialog still open; a typed `my-own-model` says no model matches and goes
+  into the command; Escape closes the list and not the dialog; Claude Code
+  lists its own models with Timber's advice. The arena form still fits at
+  360 to 1920 px.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+  `bun run check:fallow`: no issues. `bunx fallow audit --base
+  origin/main`: exit 0 (warnings only).
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows,
+  and macOS. Gemini CLI, OpenCode, and Copilot CLI have no discovery in
+  Timber, so they list none. The rest of the suite was left to CI.

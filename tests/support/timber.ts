@@ -307,7 +307,13 @@ const arenaFixture = (name: string) => readFileSync(join(import.meta.dir, "..", 
  * - `tools`: `__app-arena tools` from Timber's main branch at 0d98eeb
  *   (2026-11-25, which still calls itself 0.2.0): every native tool.
  * - `toolsOlder`: its standard error from the released 0.2.0, which has no
- *   `tools` action (exit 1, nothing on stdout).
+ *   `tools` action (exit 1, nothing on stdout). It says the same for
+ *   `models`, the action this Timber does not have either.
+ * - `modelsCodex`, `modelsClaude`, `modelsGrok`: `__app-arena models <tool>`
+ *   from the released 0.3.0 (2026-12-01): Codex's models from its cache,
+ *   then `my-team-model` from a saved preset of the repository (a preset
+ *   naming `gpt-6-sol`, which Codex lists, adds nothing); Claude's aliases
+ *   with its warning; and Grok Build, which Timber has no discovery for.
  */
 export const recordedArena = {
 	newSucceeded: arenaFixture("new-succeeded.json"),
@@ -329,6 +335,9 @@ export const recordedArena = {
 	unknownCommand: arenaFixture("unknown-command-0.1.3.stderr"),
 	tools: arenaFixture("tools.json"),
 	toolsOlder: arenaFixture("tools-older-0.2.0.stderr"),
+	modelsCodex: arenaFixture("models-codex.json"),
+	modelsClaude: arenaFixture("models-claude.json"),
+	modelsGrok: arenaFixture("models-grok.json"),
 };
 
 /**

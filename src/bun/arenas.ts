@@ -1,7 +1,7 @@
 import {
-	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
-	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaNewArguments, arenaOf,
-	arenaPickArguments, isArenaName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaPresets, readArenaTools, readNewArenaResult,
+	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_GROUP_TOOLS, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
+	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
+	arenaPickArguments, isArenaName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult,
 	readPickArenaResult,
 } from "../shared/arenas";
 import type { TimberStatus } from "../shared/model";
@@ -49,6 +49,8 @@ export interface ArenaCommands {
 	presets(repository: string): Promise<ArenaPresetList>;
 	/** `timber __app-arena tools`, run in the repository. Read-only. */
 	tools(repository: string): Promise<ArenaToolList>;
+	/** `timber __app-arena models <tool>`, run in the repository, for one of the registry's arena tools. Read-only. */
+	models(request: { repository: string; tool: string }): Promise<ArenaModelList>;
 	/** `timber arena pick <arena> --inspect --json`. Read-only. */
 	inspect(request: { repository: string; arena: string }): Promise<ArenaInspection>;
 	/** `timber arena new ... --no-editor --no-agent --result-file`, in the repository's turn. */
@@ -125,6 +127,22 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					const output = await record(executable, ARENA_TOOLS_ARGUMENTS, repository, ARENA_TOOLS_COMMAND, "a list of tools holds. The tools were not read.");
 					if (!output.ok) return { state: "failed", message: output.message };
 					return readArenaTools(output.record, output.diagnostic, output.exitCode);
+				},
+			});
+		},
+
+		async models(request) {
+			const { repository, tool } = (request ?? {}) as Partial<{ repository: string; tool: string }>;
+			if (!isFilled(repository)) return { state: "failed", message: "The request for arena models names no repository." };
+			// Only a tool of the registry goes to Timber, never `manual` or other text from the bridge.
+			if (typeof tool !== "string" || tool === "manual" || !ARENA_GROUP_TOOLS.includes(tool)) return { state: "failed", message: "The request for arena models names no arena tool of this app." };
+			return withReadyTimber<ArenaModelList>({
+				timber, isListed, repository, couldNot: `read the ${tool} models for arenas of ${repository}`,
+				fail: message => ({ state: "failed", message }),
+				run: async executable => {
+					const output = await record(executable, arenaModelsArguments(tool), repository, arenaModelsCommand(tool), "a list of models holds. The models were not read.");
+					if (!output.ok) return { state: "failed", message: output.message };
+					return readArenaModels(output.record, output.diagnostic, output.exitCode, tool);
 				},
 			});
 		},

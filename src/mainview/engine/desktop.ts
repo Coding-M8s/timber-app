@@ -161,6 +161,7 @@ export function createDesktopEngine(): Engine {
 		agentWorktreeParents: repository => rpc.request.agentWorktreeParents({ repository }, { maxRequestTime: 60_000 }).catch(() => ({})),
 		listArenaPresets: repository => rpc.request.listArenaPresets({ repository }, { maxRequestTime: 60_000 }),
 		listArenaTools: repository => rpc.request.listArenaTools({ repository }, { maxRequestTime: 60_000 }),
+		listArenaModels: request => rpc.request.listArenaModels(request, { maxRequestTime: 60_000 }),
 		inspectArena: request => rpc.request.inspectArena(request, { maxRequestTime: 60_000 }),
 		// Creating every attempt's worktree and setup, and archiving and removing attempts, take as long as they take.
 		newArena: request => rpc.request.newArena(request, { maxRequestTime: Infinity }),

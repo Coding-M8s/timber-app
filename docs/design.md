@@ -1651,7 +1651,21 @@ logins. The app never reads a tracker login and never signs in.
   which Timber lists as not interactive), then "Manual (no agent)",
   then the presets. The chosen tool's mark sits before its select, and a
   preset shows its tool's mark when that is one of these agents. Every tool
-  takes a model; Effort is off, saying "Not for this tool", for one Timber
+  takes a model. While the Model field has the keyboard, the models Timber
+  knows for the group's tool (`timber __app-arena models <tool>`: Codex's
+  cache, Cursor's and Claude's own lists, then the repository's saved
+  presets for that tool) are listed under the group's fields, the group's
+  full width, each by its value and Timber's label, narrowed by fuzzy search
+  over both as the person types, at most 50 rows at a time. Arrow keys mark
+  a model and Enter takes it; with none marked Enter creates the arena, and
+  Escape closes the list without closing the dialog. The list is only a
+  help: whatever is typed goes to Timber as it is, and the list says when no
+  model it knows matches. Its last line says while the models are read,
+  that a Timber without the action suggests none, why a read failed, or
+  Timber's advice, such as Claude's note that effort levels are unknown. A
+  tool's models are read once a dialog, the first time a group shows it
+  once the tools are read, so a tool no group picks is never asked; the app
+  keeps no list of models of its own. Effort is off, saying "Not for this tool", for one Timber
   cannot ask for an effort, and an effort typed goes when the group changes
   to such a tool. Until the Timber's tools are read, the first time the mode
   shows, only Codex, Claude Code, and Cursor CLI are offered; a group whose

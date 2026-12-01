@@ -1,5 +1,5 @@
 import {
-	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaLaunch, type ArenaList, type ArenaPreset, type ArenaToolList, OLDER_ARENA_TOOLS, type InspectedAttempt, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaOf, arenaPickArguments,
+	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaLaunch, type ArenaList, type ArenaModelList, type ArenaPreset, type ArenaToolList, OLDER_ARENA_TOOLS, type InspectedAttempt, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaOf, arenaPickArguments,
 	type NewArenaRequest, type PickArenaRequest, isArenaName, isAttemptLabel, newArenaProblem, readNewArenaResult, readPickArenaResult,
 } from "../../shared/arenas";
 import { AGENTS } from "../../shared/agent-registry";
@@ -8,7 +8,7 @@ import type { Repository, TimberStatus } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 
 /** The part of the engine about arenas. */
-export type ArenaCapabilities = Pick<Engine, "listArenas" | "listArenaPresets" | "listArenaTools" | "inspectArena" | "newArena" | "pickArena">;
+export type ArenaCapabilities = Pick<Engine, "listArenas" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "inspectArena" | "newArena" | "pickArena">;
 
 /**
  * How an acted create or pick ends: as asked ("works"), with setup that
@@ -25,6 +25,8 @@ export interface ArenaControls {
 	setArenaPresets(repository: string, presets: ArenaPreset[]): void;
 	/** Decide what `timber __app-arena tools` answers from now on, or null for the sample, a Timber that lists every tool. */
 	setArenaTools(list: ArenaToolList | null): void;
+	/** Decide what `timber __app-arena models <tool>` answers for one tool from now on, or null for the sample. */
+	setArenaModels(tool: string, list: ArenaModelList | null): void;
 	/** Decide how creates and picks end from now on. "works" at the start. */
 	endArenaCommands(ending: ArenaEnding): void;
 	/** What the last create was asked, for tests: the command shown, and the task as Timber would get it in its file. */
@@ -67,6 +69,37 @@ export const sampleArenaTools: ArenaToolList = {
 	],
 };
 
+/**
+ * What `timber __app-arena models <tool>` lists for each tool with
+ * discovery, shaped as Timber 0.3.0 printed it: Codex from its cache,
+ * Claude's aliases with Timber's advice about effort, and a few of Cursor's
+ * many. Any other tool lists none.
+ */
+export const sampleArenaModels: Readonly<Record<string, ArenaModelList>> = {
+	codex: {
+		state: "listed",
+		models: ["gpt-5.3-codex", "gpt-5.3-codex-spark", "gpt-5.2", "gpt-5.1-codex-max", "gpt-5.1-codex-mini"].map(value => ({ value, label: `${value.replace(/^gpt/, "GPT").replace(/-codex/, " Codex")} (${value})` })),
+		warning: null,
+	},
+	claude: {
+		state: "listed",
+		models: ["sonnet", "opus", "haiku"].map(value => ({ value, label: `${value} (native alias; account availability checked by Claude)` })),
+		warning: "Claude model-specific effort capabilities are unavailable. Use native effort defaults; select effort inside Claude when supported.",
+	},
+	cursor: {
+		state: "listed",
+		models: [
+			{ value: "auto", label: "Auto (default) (auto)" },
+			{ value: "gpt-5.3-codex", label: "Codex 5.3 (gpt-5.3-codex)" },
+			{ value: "gpt-5.3-codex-high", label: "Codex 5.3 High (gpt-5.3-codex-high)" },
+			{ value: "sonnet-4.5", label: "Claude 4.5 Sonnet (sonnet-4.5)" },
+			{ value: "sonnet-4.5-thinking", label: "Claude 4.5 Sonnet Thinking (sonnet-4.5-thinking)" },
+			{ value: "composer-1", label: "Composer 1 (composer-1)" },
+		],
+		warning: null,
+	},
+};
+
 const COMMIT = "2222222222222222222222222222222222222222";
 /** The program Timber starts for each tool: the registry agent's own executable, as Timber's table has it. */
 const PROGRAMS: Record<string, string> = {
@@ -81,6 +114,7 @@ interface ArenaState {
 	presets: Map<string, ArenaPreset[]>;
 	ending: ArenaEnding;
 	tools: ArenaToolList;
+	models: Map<string, ArenaModelList>;
 	lastTask: { command: string; task: string } | null;
 }
 
@@ -247,6 +281,16 @@ async function listArenaTools(state: ArenaState, repository: string): ArenaAnswe
 	return structuredClone(state.tools);
 }
 
+async function listArenaModels(state: ArenaState, { repository, tool }: Parameters<ArenaCapabilities["listArenaModels"]>[0]): ArenaAnswer<"listArenaModels"> {
+	const problem = problemOf(state, repository);
+	if (problem) return { state: "failed", message: problem };
+	await wait(state);
+	// A Timber that lists no tools has no models action either, and one that does not know the tool exits 1 with nothing printed.
+	if (listOf(state, repository).state === "unsupported" || state.tools.state !== "listed") return { state: "none" };
+	if (!state.tools.tools.some(entry => entry.tool === tool)) return { state: "none" };
+	return structuredClone(state.models.get(tool) ?? sampleArenaModels[tool] ?? { state: "listed", models: [], warning: null });
+}
+
 async function inspectArena(state: ArenaState, { repository, arena }: Parameters<ArenaCapabilities["inspectArena"]>[0]): ArenaAnswer<"inspectArena"> {
 	const problem = problemOf(state, repository);
 	if (problem) return { state: "failed", message: problem };
@@ -329,11 +373,12 @@ export function arenaLaunchOf(list: ArenaList | undefined, repository: string, w
  * one. The task is kept only for `lastArenaTask`, never in a record.
  */
 export function createMockArenas(options: MockArenaOptions): ArenaCapabilities & ArenaControls {
-	const state: ArenaState = { options, lists: new Map(), presets: new Map(), ending: "works", tools: sampleArenaTools, lastTask: null };
+	const state: ArenaState = { options, lists: new Map(), presets: new Map(), ending: "works", tools: sampleArenaTools, models: new Map(), lastTask: null };
 	return {
 		listArenas: repository => listArenas(state, repository),
 		listArenaPresets: repository => listArenaPresets(state, repository),
 		listArenaTools: repository => listArenaTools(state, repository),
+		listArenaModels: request => listArenaModels(state, request),
 		inspectArena: request => inspectArena(state, request),
 		newArena: request => newArena(state, request),
 		pickArena: request => pickArena(state, request),
@@ -346,6 +391,10 @@ export function createMockArenas(options: MockArenaOptions): ArenaCapabilities &
 		},
 		setArenaTools(next) {
 			state.tools = next === null ? sampleArenaTools : structuredClone(next);
+		},
+		setArenaModels(tool, next) {
+			if (next === null) state.models.delete(tool);
+			else state.models.set(tool, structuredClone(next));
 		},
 		endArenaCommands(next) {
 			state.ending = next;

@@ -39,7 +39,7 @@ import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
-import type { ArenaInspection, ArenaList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
+import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
@@ -864,6 +864,8 @@ export interface AppStore {
 	listArenaPresets(repository: string): Promise<ArenaPresetList>;
 	/** The native arena tools of the Timber found. Never throws. */
 	listArenaTools(repository: string): Promise<ArenaToolList>;
+	/** The models Timber knows for one arena tool, to suggest. Never throws. */
+	listArenaModels(request: { repository: string; tool: string }): Promise<ArenaModelList>;
 	/** Compare an arena's attempts with Timber. Read-only. Never throws. */
 	inspectArena(request: { repository: string; arena: string }): Promise<ArenaInspection>;
 	/**
@@ -4506,6 +4508,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	async function listArenaModels(request: { repository: string; tool: string }): Promise<ArenaModelList> {
+		try {
+			return await engine.listArenaModels(request);
+		} catch (error) {
+			return { state: "failed", message: notHeard(`the ${request.tool} models`, error) };
+		}
+	}
+
 	async function inspectArena(request: { repository: string; arena: string }): Promise<ArenaInspection> {
 		try {
 			return await engine.inspectArena(request);
@@ -5487,6 +5497,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		restoreBackup,
 		listArenaPresets,
 		listArenaTools,
+		listArenaModels,
 		inspectArena,
 		newArena,
 		pickArena,

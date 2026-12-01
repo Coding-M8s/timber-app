@@ -4,12 +4,13 @@ import { type ArenaCreation, MAX_ARENA_RUNS, newArenaProblem } from "../../../sh
 import type { Repository } from "../../../shared/model";
 import {
 	AGENTS_FOLLOW_UP, ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent,
-	groupChoices, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
+	groupChoices, modelTool, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
 } from "../../arena-format";
 import { AgentIcon } from "../AgentIcon";
 import { useAppState, useStore } from "../../store/react";
 import type { Submission } from "../../store/submission";
 import { type ArenaForm, type ArenaFormState, arenaRequest, createArenaForm } from "./arena-form";
+import { ModelField } from "./model-field";
 import type { WorktreeDialogMode } from "./mode";
 
 /** What a create that stopped left, for the person to see. Each attempt with how far it got, as Timber said. */
@@ -32,7 +33,7 @@ function Reserved({ arena }: { arena: ArenaCreation }) {
  * why the Timber found cannot make arenas, or is null when it can.
  */
 export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGroups" | "setBase" | "run">, state: ArenaFormState, repository: string, unavailable: string | null = null, tag: TagChoice | null = null): WorktreeDialogMode {
-	const { name, task, groups, base, tools, toolsProblem, presets, presetsProblem, reserved } = state;
+	const { name, task, groups, base, tools, toolsProblem, presets, presetsProblem, models, reserved } = state;
 	const request = arenaRequest(repository, state);
 	const problem = newArenaProblem(request);
 	const taken = reserved !== null && reserved.name === name.trim().toLowerCase();
@@ -60,6 +61,7 @@ export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGrou
 				<legend className="field-label">Attempts</legend>
 				{groups.map((group, index) => {
 					const native = takesModel(group.choice);
+					const tool = modelTool(group.choice);
 					const effort = takesEffort(group.choice, tools);
 					const agent = groupAgent(group.choice, tools, presets);
 					const label = `Group ${index + 1}`;
@@ -74,10 +76,14 @@ export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGrou
 									</select>
 								</span>
 							</label>
-							<label className="field">
-								<span className="field-label">Model</span>
-								<input className="field-input" value={group.model} disabled={!native} placeholder={native ? "Tool default" : "None"} spellCheck={false} onChange={event => change(index, { model: event.target.value })} />
-							</label>
+							<ModelField
+								value={group.model}
+								disabled={!native}
+								placeholder={native ? "Tool default" : "None"}
+								suggestions={tool === null ? undefined : models[tool]}
+								toolName={tools.find(offered => offered.tool === tool)?.name ?? tool ?? ""}
+								onChange={model => change(index, { model })}
+							/>
 							<label className="field">
 								<span className="field-label">Effort</span>
 								<input className="field-input" value={group.effort} disabled={!effort} placeholder={effort ? "Tool default" : native ? "Not for this tool" : "None"} spellCheck={false} onChange={event => change(index, { effort: event.target.value })} />
