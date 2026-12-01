@@ -3562,9 +3562,26 @@ Each repository's board lists issues that Timber reads with its own logins.
   `isIssueLinkSelector` says it is whole. The store reads the repository
   again and selects the worktree Timber reported; setup Timber left starts
   in a session (`startSessionsIn`), and then the Pull request tab shows.
-  When that read does not list the worktree, neither starts and the toast
-  says so (`describeUnlisted`). A failure, also one where Timber kept a
-  worktree, stays in the dialog with Timber's reason. If no branch has the
+  When that read does not list the worktree, nothing starts and the toast
+  says what did not (`describeUnlisted`). A failure, also one where Timber kept a
+  worktree, stays in the dialog with Timber's reason.
+  The dialog reads the workflows through the New worktree dialog's
+  controller (`readWorkflows`, again after a failed run) and shows
+  `WorkflowField`; `checkOutRequest` passes the chosen one as
+  `OpenWorktreeRequest.workflow`, so the footer and the run share it.
+  `checkOutPlan` plans the agent with the pick always None
+  (`plannedAgent`), so only a workflow that sets a command starts one, and
+  `startingAgent` names it; then the locked `AgentField` shows it.
+  `runCheckOut` starts setup (with the workflow) and that agent through one
+  `startSessionsIn`, the agent only in a worktree it created, then shows
+  the Pull request tab. A failure that left a worktree is reported as a
+  `KeptWorktree` with its workflow (`onKept`), and the dialog keeps the
+  agent that run planned beside it (`KeptCheckOut`); the next run passes
+  that workflow (`checkOutWorkflow`) and agent (`checkOutAgent`), also when
+  the list read after the failure cannot say what the workflow sets, and,
+  by `finishesCreation`, treats the worktree as created, so its setup runs
+  and the agent starts. Picking
+  another pull request or workflow forgets it. If no branch has the
   exact name, Timber may open one by its ticket prefix; the toast names the
   branch it opened (`describeCheckedOut`).
   Opening the board again reads it, and Timber's `worktree` field, from the

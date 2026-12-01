@@ -2,15 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHECK_OUT_LABEL, FORK_REFUSAL, allRefused, describeUnlisted, ISSUE_ELSEWHERE_REFUSAL, checkOutChoice, checkOutRequest, describeCheckedOut, describePullRequest, firstOption,
+	CHECK_OUT_LABEL, FORK_REFUSAL, allRefused, describeUnlisted, ISSUE_ELSEWHERE_REFUSAL, checkOutChoice, checkOutPlan, checkOutRequest, describeCheckedOut, describePullRequest, firstOption,
 } from "../src/mainview/check-out-format";
-import { CheckOutDialogView, runCheckOut } from "../src/mainview/components/CheckOutPullRequestDialog";
+import { CheckOutDialogView, type CheckOutDialogViewProps, type KeptCheckOut, checkOutAgent, checkOutWorkflow, runCheckOut } from "../src/mainview/components/CheckOutPullRequestDialog";
+import { startingAgent } from "../src/mainview/components/worktree-modes/agent-choice";
+import type { KeptWorktree } from "../src/mainview/components/worktree-modes/existing-branch-form";
 import { createMockEngine } from "../src/mainview/engine/mock";
+import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { LinkedPullRequest, SuggestedIssue } from "../src/shared/issue-search";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
 import { openWorktreeArguments } from "../src/shared/worktree-commands";
+import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
 
 const TIMBER = "/work/timber";
 const HERE = "example/timber";
@@ -246,5 +250,185 @@ describe("Check out PR on the board", () => {
 		const fork = view(1);
 		expect(fork).toContain(escaped(FORK_REFUSAL));
 		expect(fork).toMatch(/<button type="submit" class="button primary" data-reserve="[^"]*" disabled=""/);
+	});
+});
+
+describe("Check out PR with a workflow (issue 539)", () => {
+	const BRANCH = "feat/linked-issue-header";
+	const choice = checkOutChoice(issue({ pullRequests: [pr(48, BRANCH)] }), HERE)!;
+	const listed = { ok: true as const, workflows: sampleWorkflows };
+	const view = (change: Partial<CheckOutDialogViewProps> = {}) => renderToStaticMarkup(
+		<CheckOutDialogView repository={TIMBER} keyLabel="#42" choice={choice} picked={0} onPick={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} workflows={listed} {...change} />,
+	);
+	const names = (store: ReturnType<typeof createAppStore>) => store.getState().terminals.map(session => session.name);
+	/** The sessions start one after the other, without the dialog waiting for them. */
+	const sessions = async (store: ReturnType<typeof createAppStore>) => {
+		await Bun.sleep(10);
+		return store.getState().terminals;
+	};
+	const run = (store: ReturnType<typeof createAppStore>, workflow: string | null, options: Parameters<typeof runCheckOut>[3] = {}) =>
+		runCheckOut(store, checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest, workflow), choice.options[0]!.pullRequest, { agent: startingAgent(checkOutPlan(listed, workflow)), ...options });
+
+	test("the request passes the workflow as --workflow before the --, and none leaves it out", () => {
+		const request = checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest, "review");
+		expect(request).toEqual({ repository: TIMBER, selector: BRANCH, issue: "github:42", workflow: "review" });
+		expect(openWorktreeArguments(request, "/tmp/r.json")).toEqual(["open", "--issue", "github:42", "--workflow", "review", "--no-setup", "--result-file", "/tmp/r.json", "--no-editor", "--no-agent", "--", BRANCH]);
+		expect(checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest, null)).toEqual({ repository: TIMBER, selector: BRANCH, issue: "github:42" });
+	});
+
+	test("only a workflow that sets an agent's command starts one; none, off, unset, and unlisted start none", () => {
+		expect(startingAgent(checkOutPlan(listed, null))).toBeNull();
+		expect(startingAgent(checkOutPlan(listed, "review"))).toEqual({ label: "the review workflow's agent", command: "claude --permission-mode plan", session: { kind: "workflow", workflow: "review" } });
+		expect(startingAgent(checkOutPlan(listed, "triage"))).toBeNull();
+		expect(startingAgent(checkOutPlan(listed, "explore"))).toBeNull();
+		expect(startingAgent(checkOutPlan(listed, "gone"))).toBeNull();
+		expect(startingAgent(checkOutPlan(undefined, "review"))).toBeNull();
+	});
+
+	test("the field lists the workflows below the pull request and above Tag, None first and picked, and the footer passes none", () => {
+		const markup = view({ tag: { tags: DEFAULT_TAGS, chosen: "review", onPick: () => {} } });
+		expect(markup).toContain('<select class="field-input" name="workflow"><option value="" selected="">None</option><option value="review">review: Check out a pull request to review</option><option value="triage">triage: Look at a bug report</option><option value="explore">explore</option></select>');
+		expect(markup.indexOf("#48 feat/linked-issue-header")).toBeLessThan(markup.indexOf('name="workflow"'));
+		expect(markup.indexOf('name="workflow"')).toBeLessThan(markup.indexOf(">Tag<"));
+		expect(markup).not.toContain("--workflow");
+		expect(markup).not.toContain('name="agent"');
+		expect(markup).not.toContain("starts the");
+	});
+
+	test("a workflow that sets an agent: the footer shows --workflow, setup with it, and its agent, and the locked field says it is set by the workflow", () => {
+		const markup = view({ workflowPick: "review" });
+		expect(markup).toContain(escaped(`timber open --issue github:42 --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- ${BRANCH}`));
+		expect(markup).toContain(escaped("timber open --setup --workflow review --no-editor --no-agent -- <worktree>"));
+		expect(markup).toContain(escaped("And starts the review workflow's agent in it, if this creates a worktree, without waiting for setup:"));
+		expect(markup).toContain(">claude --permission-mode plan</pre>");
+		expect(markup).toContain('<select class="field-input" name="agent" disabled=""><option value="" selected="">claude --permission-mode plan</option></select>');
+		expect(markup).toContain("Set by the review workflow, so it cannot be changed here.");
+	});
+
+	test("a workflow that turns the agent off says so, and one that leaves it unset shows no agent at all", () => {
+		const off = view({ workflowPick: "triage" });
+		expect(off).toContain("None (set by the workflow)");
+		expect(off).toContain("--workflow triage");
+		expect(off).not.toContain("starts the");
+		const unset = view({ workflowPick: "explore" });
+		expect(unset).toContain("--workflow explore");
+		expect(unset).not.toContain('name="agent"');
+		expect(unset).not.toContain("starts the");
+	});
+
+	test("a list that cannot be read, or has no workflows, shows what Existing branch shows, and the command passes none", () => {
+		const failed = view({ workflows: { ok: false, message: "Invalid TOML." }, workflowPick: "review" });
+		expect(failed).toContain("Workflows could not be read, so none can be picked. The worktree is made without one. Invalid TOML.");
+		expect(failed).not.toContain("--workflow");
+		const none = view({ workflows: { ok: true, workflows: [] } });
+		expect(none).not.toContain('name="workflow"');
+		expect(view({ workflows: undefined })).not.toContain('name="workflow"');
+	});
+
+	test("a pull request that cannot be opened here shows no follow-ups, also with a workflow", () => {
+		const refused = checkOutChoice(issue({ pullRequests: [pr(51, "patch-1", { fromFork: true })] }), HERE)!;
+		const markup = view({ choice: refused, workflowPick: "review" });
+		expect(markup).not.toContain("Command that will start next");
+	});
+
+	test("a run with a workflow's agent on the mock engine: setup with the workflow and the agent start, then the Pull request tab shows", async () => {
+		const { store, engine } = await startedStore();
+		const requests: Parameters<typeof engine.openTerminal>[0][] = [];
+		const { openTerminal } = engine;
+		engine.openTerminal = request => (requests.push(structuredClone(request)), openTerminal(request));
+		store.openBoard(TIMBER);
+		await settle();
+		expect(await run(store, "review")).toEqual({ ok: true, toast: `Checked out #48 in ${BRANCH}.` });
+		expect(store.getState().tab).toBe("pull-request");
+		const started = await sessions(store);
+		expect(started.map(session => session.name)).toEqual(["Setup", "review"]);
+		expect(started[0]!.command).toEndWith(`timber open --setup --workflow review --no-editor --no-agent -- ${selectedWorktree(store.getState())!.worktree.path}`);
+		expect(started[1]).toMatchObject({ kind: "agent", command: "/usr/local/bin/claude --permission-mode plan" });
+		expect(requests.map(request => request.timberWorktreeSetup ?? request.workflowAgent ?? null)).toEqual([{ workflow: "review" }, { workflow: "review" }]);
+		expect(store.getState().tab).toBe("pull-request");
+	});
+
+	test("a workflow that turns the agent off or leaves it unset runs its setup, and no agent starts", async () => {
+		for (const workflow of ["triage", "explore"]) {
+			const { store } = await startedStore();
+			expect(await run(store, workflow)).toMatchObject({ ok: true });
+			expect((await sessions(store)).map(session => session.name)).toEqual(["Setup"]);
+			expect(store.getState().tab).toBe("pull-request");
+		}
+	});
+
+	test("the workflow's agent starts only in a worktree this check out created", async () => {
+		const again = await startedStore();
+		const there = { ...choice, options: [{ pullRequest: pr(48, "spike/new-idea"), refused: null }] };
+		const outcome = await runCheckOut(again.store, checkOutRequest(TIMBER, there, there.options[0]!.pullRequest, "review"), there.options[0]!.pullRequest, { agent: startingAgent(checkOutPlan(listed, "review")) });
+		expect(outcome).toMatchObject({ ok: true, toast: expect.stringContaining("Its worktree was already there.") });
+		expect((await sessions(again.store)).map(session => session.name)).toEqual([]);
+		expect(again.store.getState().tab).toBe("pull-request");
+	});
+
+	test("a worktree Timber created before it stopped is kept with the workflow, and the next run finishes it: setup and the agent start", async () => {
+		const { store, engine } = await startedStore();
+		store.openBoard(TIMBER);
+		await settle();
+		engine.endCommands("stops-after-create");
+		let kept: KeptWorktree | null = null;
+		expect(await run(store, "review", { onKept: worktree => (kept = worktree) })).toMatchObject({ ok: false });
+		expect(kept).toMatchObject({ created: true, workflow: "review", worktree: { branch: BRANCH } });
+		expect(names(store)).toEqual([]);
+
+		engine.endCommands("succeeds");
+		// The run then only opens it, and finishes the creation.
+		expect(await run(store, kept!.workflow, { kept })).toEqual({ ok: true, toast: `Checked out #48 in ${BRANCH}.` });
+		expect((await sessions(store)).map(session => session.name)).toEqual(["Setup", "review"]);
+		expect(store.getState().tab).toBe("pull-request");
+	});
+
+	test("a failed run keeps the chosen workflow and its agent when tried again, also when the list read after it fails", () => {
+		const agent = startingAgent(checkOutPlan(listed, "review"));
+		const kept: KeptCheckOut = { worktree: { id: "w", path: "/work/timber-worktrees/feat-linked-issue-header", branch: BRANCH }, created: true, workflow: "review", agent };
+		const unreadable = { ok: false as const, message: "Invalid TOML." };
+		expect(checkOutWorkflow(listed, "review", null)).toBe("review");
+		expect(checkOutWorkflow(unreadable, "review", kept)).toBe("review");
+		expect(checkOutAgent(unreadable, "review", kept)).toEqual(agent);
+		expect(checkOutAgent(unreadable, "review", null)).toBeNull();
+		const markup = view({ workflows: unreadable, kept });
+		expect(markup).toContain("Workflows could not be read. Setup runs again with the review workflow, as the failed run had.");
+		expect(markup).toContain(escaped(`timber open --issue github:42 --workflow review --no-setup`));
+		expect(markup).toContain(escaped(`timber open --setup --workflow review --no-editor --no-agent -- ${kept.worktree.path}`));
+		expect(markup).toContain("Then runs setup in a terminal in the worktree, without waiting for it:");
+		expect(markup).toContain(escaped("And starts the review workflow's agent beside setup, in the new worktree:"));
+	});
+
+	test("a kept worktree that was already there gets setup only if Timber leaves it, and no agent", () => {
+		const kept: KeptCheckOut = { worktree: { id: "w", path: "/work/timber-worktrees/spike-new-idea", branch: "spike/new-idea" }, created: false, workflow: "review", agent: startingAgent(checkOutPlan(listed, "review")) };
+		const markup = view({ kept });
+		expect(markup).toContain("Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:");
+		expect(markup).toContain(escaped(`timber open --setup --workflow review --no-editor --no-agent -- ${kept.worktree.path}`));
+		expect(markup).not.toContain("starts the");
+	});
+
+	test("the kept run's agent starts on the retry even when the list can no longer say what the workflow sets", async () => {
+		const { store, engine } = await startedStore();
+		store.openBoard(TIMBER);
+		await settle();
+		engine.endCommands("stops-after-create");
+		const agent = startingAgent(checkOutPlan(listed, "review"));
+		let kept: KeptCheckOut | null = null;
+		await run(store, "review", { onKept: worktree => (kept = { ...worktree, agent }) });
+		engine.endCommands("succeeds");
+		const request = checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest, checkOutWorkflow({ ok: false, message: "Invalid TOML." }, null, kept));
+		expect(await runCheckOut(store, request, choice.options[0]!.pullRequest, { agent: checkOutAgent({ ok: false, message: "Invalid TOML." }, request.workflow ?? null, kept), kept })).toMatchObject({ ok: true });
+		expect((await sessions(store)).map(session => session.name)).toEqual(["Setup", "review"]);
+	});
+
+	test("not in the list afterwards: the toast names the setup and the agent that did not start", async () => {
+		const { store, engine } = await startedStore();
+		store.openBoard(TIMBER);
+		await settle();
+		engine.failTimber(TIMBER, "Timber could not list the worktrees.");
+		expect(await run(store, "review")).toEqual({ ok: true, toast: `Checked out #48 in ${BRANCH}. ${describeUnlisted(true, "the review workflow's agent")}` });
+		expect(describeUnlisted(true, "the review workflow's agent")).toBe("The list does not show it yet, so its Pull request tab is not shown and setup and the review workflow's agent did not start. Refresh the list.");
+		expect(describeUnlisted(true)).toBe("The list does not show it yet, so its Pull request tab is not shown and setup did not start. Refresh the list.");
+		expect(store.getState().terminals).toEqual([]);
 	});
 });

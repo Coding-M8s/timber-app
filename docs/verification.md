@@ -8144,3 +8144,30 @@ headless Google Chrome:
 - Not run: the desktop app (whether its window lets Ctrl+P through rather
   than printing is not checked), Windows, and macOS. The rest of the suite
   was left to CI.
+
+Run for a workflow in Check out PR (issue 539), on 2026-12-01, Linux x64
+(kernel 7.2.15) with Bun 1.4.5, Git 2.43.0, and Timber 0.3.0 installed:
+
+- `bun run test tests/check-out-pull-request.test.tsx
+  tests/worktree-tags-ui.test.tsx tests/new-worktree-workflow.test.tsx
+  tests/dialogs-parts.test.tsx tests/start-work.test.tsx`: 131 passed, 0
+  failed. The new tests in `tests/check-out-pull-request.test.tsx` check
+  the request and `timber open` arguments with and without a workflow, the
+  agent each sample workflow starts (only `review`, which sets a command),
+  the dialog with the Workflow field between the pull request and Tag, the
+  footer's `--workflow`, setup command, and agent line, the locked Agent
+  field for `review` and `triage`, a list read failure and an empty list,
+  and a refused pull request with no follow-ups. On the mock engine: a
+  check out with `review` starts Setup with the workflow and the review
+  agent, then shows the Pull request tab; `triage` and `explore` start
+  Setup only; an existing worktree starts no agent; a worktree Timber
+  created before it stopped is kept with its workflow, and the next run
+  starts Setup and the agent, also when the list can no longer be read; a
+  worktree the list does not show names both
+  in the toast.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: exited 0.
+  `fallow audit --base origin/main`: exited 0, no issues in the changed
+  files.
+- Not run: the desktop window or the browser build by eye, and a check out
+  with a workflow against a real tracker and real Timber. The rest of the
+  suite was left to CI.
