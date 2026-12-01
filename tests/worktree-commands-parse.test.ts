@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { worktreeId } from "../src/shared/model";
 import { WORKTREE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
-import { newWorktreeArguments, openWorktreeArguments, worktreeCommandResult, worktreeSetupArguments } from "../src/shared/worktree-commands";
+import { newWorktreeArguments, openWorktreeArguments, setupOwed, worktreeCommandResult, worktreeSetupArguments } from "../src/shared/worktree-commands";
 import { recordedResult } from "./support/timber";
 
 const REPOSITORY = "/work/sample";
@@ -166,5 +166,14 @@ describe("worktreeCommandResult", () => {
 		const result = worktreeCommandResult(run("new", text, 0));
 		expect(result.outcome === "succeeded" && result.worktree.id)
 			.toBe(worktreeId("/work/sample/.git", { path: "/work/sample-worktrees/feat-login", canonicalPath: null }));
+	});
+});
+
+describe("setupOwed", () => {
+	test("only a worktree whose creation is being finished, or one Timber made and left setup scripts in, owes setup", () => {
+		expect(setupOwed({ setupSkipped: true }, false)).toBe(true);
+		expect(setupOwed({ setupSkipped: false }, true)).toBe(true);
+		// Already there, made by the app or by the CLI with or without setup: it counts as set up.
+		expect(setupOwed({ setupSkipped: false }, false)).toBe(false);
 	});
 });

@@ -912,7 +912,8 @@ logins. The app never reads a tracker login and never signs in.
   branch, a worktree linked to another issue, or an issue it cannot look up
   fails with Timber's reason, which stays in the dialog. Once the worktree
   exists it is selected on its Pull request tab, and setup scripts Timber
-  left run in a terminal beside it, as for Existing branch.
+  left run in a terminal beside it, as for Existing branch: only in a
+  worktree the check out created, never in one that was already there.
 - Check out PR offers the repository's workflows in the same Workflow field
   as Existing branch, below the pull request and above Tag, on None to
   start with. A picked workflow is `--workflow <name>` in the command, and
@@ -1705,7 +1706,10 @@ logins. The app never reads a tracker login and never signs in.
   window. `timber new` or `timber open` typed in one of the app's terminals
   does the same with a Timber that leaves setup to the app: the new
   worktree gets a "Setup" session first, with the workflow typed, then the
-  agent or a shell, and the terminal it was typed in is free at once. When Timber created the worktree but stopped before setup, the
+  agent or a shell, and the terminal it was typed in is free at once.
+  Setup runs only in a worktree the dialog creates: "Existing branch" on a
+  worktree that is already there, also one made with the CLI, only opens
+  it and selects it, with no setup and no checkbox to run it again. When Timber created the worktree but stopped before setup, the
   dialog says so and offers "Run setup" instead of creating again. A
   Workflow field, None by default, lists the repository's workflows with
   their descriptions; a pick adds `--workflow <name>`, and the Setup

@@ -487,7 +487,7 @@ describe("the keyboard when the dialog opens", () => {
 		const retry = { focus: () => focused.push("retry") };
 		focusAfterFailure([
 			control("back", focused, { localName: "button", type: "button" }),
-			control("rerun", focused, { type: "checkbox" }),
+			control("box", focused, { type: "checkbox" }),
 			control("agent", focused, { localName: "select" }),
 			control("locked", focused, { type: "text", disabled: true }),
 			control("name", focused, { type: "text" }),

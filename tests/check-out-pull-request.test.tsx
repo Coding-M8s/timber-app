@@ -392,18 +392,17 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		expect(checkOutAgent(unreadable, "review", kept)).toEqual(agent);
 		expect(checkOutAgent(unreadable, "review", null)).toBeNull();
 		const markup = view({ workflows: unreadable, kept });
-		expect(markup).toContain("Workflows could not be read. Setup runs again with the review workflow, as the failed run had.");
+		expect(markup).toContain("Workflows could not be read. The next run passes the review workflow again, as the failed run did.");
 		expect(markup).toContain(escaped(`timber open --issue github:42 --workflow review --no-setup`));
 		expect(markup).toContain(escaped(`timber open --setup --workflow review --no-editor --no-agent -- ${kept.worktree.path}`));
 		expect(markup).toContain("Then runs setup in a terminal in the worktree, without waiting for it:");
 		expect(markup).toContain(escaped("And starts the review workflow's agent beside setup, in the new worktree:"));
 	});
 
-	test("a kept worktree that was already there gets setup only if Timber leaves it, and no agent", () => {
+	test("a kept worktree that was already there gets no setup and no agent: it is set up", () => {
 		const kept: KeptCheckOut = { worktree: { id: "w", path: "/work/timber-worktrees/spike-new-idea", branch: "spike/new-idea" }, created: false, workflow: "review", agent: startingAgent(checkOutPlan(listed, "review")) };
 		const markup = view({ kept });
-		expect(markup).toContain("Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:");
-		expect(markup).toContain(escaped(`timber open --setup --workflow review --no-editor --no-agent -- ${kept.worktree.path}`));
+		expect(markup).not.toContain("timber open --setup");
 		expect(markup).not.toContain("starts the");
 	});
 

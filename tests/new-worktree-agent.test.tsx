@@ -144,6 +144,11 @@ describe("the agent to start", () => {
 		expect(followUps(codex, "always", "always")[1]?.note).toBe("And starts Codex beside setup, in the new worktree:");
 		expect(followUps(codex, "if-created", "never")).toEqual([{ note: "Then starts Codex in it, if this creates a worktree:", command: "codex --model 'big one'" }]);
 		expect(followUps(codex, "never", "if-skipped")).toEqual([setup]);
+		// An open that may find the worktree already there runs setup only in one it creates.
+		expect(followUps(codex, "if-created", "if-created")).toEqual([
+			{ note: "Then, if this creates the worktree and Timber left setup scripts to run, runs them in a terminal in it, without waiting for them:", command: "timber open --setup --no-editor --no-agent -- <worktree>" },
+			{ note: "And starts Codex in it, if this creates a worktree, without waiting for setup:", command: "codex --model 'big one'" },
+		]);
 		expect(followUps(null, "always", "never")).toEqual([]);
 		// A command that cannot be read is shown as typed. The main process refuses it when it would start.
 		expect(followUps(startingAgent({ source: "pick", agent: { name: "Odd", command: `odd "open` }, workflow: null, unread: false }), "always", "never")[0]?.command).toBe(`odd "open`);
@@ -571,17 +576,6 @@ describe("opening an existing branch with an agent picked", () => {
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual([`Opened ${FEATURE_BRANCH}. Its worktree was already there.`]);
 	});
 
-	test("Rerun setup on a worktree that was already there starts only setup, in that worktree", async () => {
-		const { form, submit, sessions, selected, select, render, asked } = await openedDialog();
-		select(1);
-		form.setSelector(FEATURE_BRANCH);
-		form.setSetup(true);
-		expect(render()).toContain('<p class="dialog-note">Then runs setup in a terminal in the worktree, without waiting for it:</p>');
-		expect(await submit()).toBe(true);
-		expect(asked).toEqual([{ kind: "open", repository: TIMBER, selector: FEATURE_BRANCH }]);
-		expect(sessions().map(session => [session.name, session.worktree])).toEqual([["Setup", selected()!.id]]);
-	});
-
 	test("after Timber stopped in a worktree it created, the next run starts setup and the agent, even after another failure", async () => {
 		const { engine, form, submit, sessions, select, render, store } = await openedDialog();
 		select(1);
@@ -589,7 +583,7 @@ describe("opening an existing branch with an agent picked", () => {
 		form.setSelector(SPARE_BRANCH);
 		expect(await submit()).toBe(false);
 		expect(form.getState().kept?.created).toBe(true);
-		expect(form.getState().setup).toBe(true);
+		expect(render()).toContain('<p class="dialog-note">Then runs setup in a terminal in the worktree, without waiting for it:</p>');
 		expect(render()).toContain("The worktree was created, but Timber stopped before setup");
 		for (const ending of ["refused", "no-result"] as const) {
 			engine.endCommands(ending);
@@ -613,10 +607,10 @@ describe("opening an existing branch with an agent picked", () => {
 		form.setSelector(SPARE_BRANCH);
 		expect(await submit()).toBe(false);
 		const path = form.getState().selector;
-		// Typed again, the same text now names a worktree that is already there. Rerun setup is still ticked.
+		// Typed again, the same text now names a worktree that is already there, so it only opens.
 		form.setSelector(path);
 		engine.endCommands("succeeds");
 		expect(await submit()).toBe(true);
-		expect(sessions().map(session => session.name)).toEqual(["Setup"]);
+		expect(sessions()).toEqual([]);
 	});
 });
