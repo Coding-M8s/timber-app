@@ -3,6 +3,8 @@ import { issueLinkSelector } from "../shared/issue-trackers";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../shared/model";
 import { displayText } from "../shared/timber-record";
 import { reportedLabel } from "./components/worktree-modes/new-branch-model";
+import { type AgentPlan, plannedAgent } from "./components/worktree-modes/agent-choice";
+import { type WorkflowOptions, workflowPart } from "./components/worktree-modes/workflow-choice";
 
 /**
  * Check out PR on the issues board: which cards offer it, which of an
@@ -92,11 +94,28 @@ export function allRefused(choice: CheckOutChoice): boolean {
 	return choice.options.every(option => option.refused !== null);
 }
 
-/** Added to the toast when the list read after `timber open` does not show the worktree. */
-export function describeUnlisted(setupSkipped: boolean): string {
-	return setupSkipped
-		? "The list does not show it yet, so its Pull request tab is not shown and setup did not start. Refresh the list."
-		: "The list does not show it yet, so its Pull request tab is not shown. Refresh the list.";
+/**
+ * Added to the toast when the list read after `timber open` does not show
+ * the worktree. `agent` names the workflow's agent when it would have
+ * started, or is null.
+ */
+export function describeUnlisted(setupSkipped: boolean, agent: string | null = null): string {
+	const missed = [setupSkipped ? "setup" : null, agent].filter(name => name !== null);
+	return missed.length === 0
+		? "The list does not show it yet, so its Pull request tab is not shown. Refresh the list."
+		: `The list does not show it yet, so its Pull request tab is not shown and ${missed.join(" and ")} did not start. Refresh the list.`;
+}
+
+/**
+ * Where the agent Check out PR starts once it created the worktree comes
+ * from (`startingAgent` names it). The dialog has no Agent field, so the
+ * pick is always None: only a workflow that sets an agent's command starts
+ * one. No workflow, one that turns the agent off, one that leaves it unset,
+ * and one the list does not have start none, as a check out did before
+ * workflows (issue 539).
+ */
+export function checkOutPlan(workflows: WorkflowOptions, workflow: string | null): AgentPlan {
+	return plannedAgent([], null, null, workflows, workflow, null);
 }
 
 /** The pull request the dialog starts on: the first one that can be opened, else the first. */
@@ -105,9 +124,13 @@ export function firstOption(choice: CheckOutChoice): number {
 	return runnable === -1 ? 0 : runnable;
 }
 
-/** The `timber open` request for one pull request: its head branch, exactly as the tracker gave it, and the issue to link. */
-export function checkOutRequest(repository: string, choice: CheckOutChoice, pullRequest: LinkedPullRequest): OpenWorktreeRequest {
-	return { repository, selector: pullRequest.branch, issue: choice.issue };
+/**
+ * The `timber open` request for one pull request: its head branch, exactly
+ * as the tracker gave it, the issue to link, and the workflow, or none when
+ * null.
+ */
+export function checkOutRequest(repository: string, choice: CheckOutChoice, pullRequest: LinkedPullRequest, workflow: string | null = null): OpenWorktreeRequest {
+	return { repository, selector: pullRequest.branch, issue: choice.issue, ...workflowPart(workflow) };
 }
 
 /** A pull request as the dialog names it: "#48 feat/login", with "draft" or "from a fork" when the tracker says so. */

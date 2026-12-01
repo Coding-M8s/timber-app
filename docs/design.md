@@ -913,6 +913,21 @@ logins. The app never reads a tracker login and never signs in.
   fails with Timber's reason, which stays in the dialog. Once the worktree
   exists it is selected on its Pull request tab, and setup scripts Timber
   left run in a terminal beside it, as for Existing branch.
+- Check out PR offers the repository's workflows in the same Workflow field
+  as Existing branch, below the pull request and above Tag, on None to
+  start with. A picked workflow is `--workflow <name>` in the command, and
+  the setup terminal passes it again, since Timber does not remember it.
+  The dialog has no Agent field: with no workflow, or one that leaves the
+  agent unset, no agent starts, as before. A workflow that sets an agent
+  starts it beside setup once the check out created the worktree, never in
+  one that was already there; a workflow that turns the agent off starts
+  none. Either way the locked Agent field of New worktree shows it ("set by
+  the workflow"), and the footer names the agent's command. The Pull
+  request tab shows after those start. A read failure or a repository with
+  no workflows shows what Existing branch shows. A failed run keeps the
+  pick; when Timber created the worktree before it stopped, the next run
+  passes the same workflow, even if the list can no longer be read, and
+  finishes it: setup runs and the workflow's agent starts.
 - A fork's pull request, a github.com pull request of another repository
   (any, when this repository is not on github.com), and every pull request
   of a GitHub issue from another repository (a project's sprint can hold
