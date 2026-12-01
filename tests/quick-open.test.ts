@@ -3,7 +3,7 @@ import { quickOpenStep } from "../src/mainview/components/quick-open-parts";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
-	QUICK_OPEN_LIMIT, describeQuickOpenRow, findFiles, parseQuickOpenQuery, quickOpenBlockedReason, quickOpenModel, takesQuickOpenKey,
+	QUICK_OPEN_LIMIT, describeQuickOpenRow, findFiles, parseQuickOpenQuery, quickOpenBlockedReason, quickOpenModel, quickOpenRowClass, takesQuickOpenKey,
 } from "../src/mainview/quick-open-format";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";
@@ -107,6 +107,13 @@ describe("what quick open says", () => {
 		expect(describeQuickOpenRow(row, { line: 12, column: null })).toBe("Enter opens src/a.ts at line 12.");
 		expect(describeQuickOpenRow(row, { line: 12, column: 3 })).toBe("Enter opens src/a.ts at line 12, column 3.");
 		expect(describeQuickOpenRow(undefined, null)).toBe("");
+	});
+
+	test("a row is marked when highlighted, and when Git ignores its file", () => {
+		const [row] = findFiles(files("src/a.ts"), "a");
+		expect(quickOpenRowClass(row!, false)).toBe("palette-row quick-open-row");
+		expect(quickOpenRowClass(row!, true)).toBe("palette-row quick-open-row active");
+		expect(quickOpenRowClass({ ...row!, ignored: true }, true)).toBe("palette-row quick-open-row active ignored");
 	});
 });
 

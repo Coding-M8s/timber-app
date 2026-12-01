@@ -142,6 +142,11 @@ export function quickOpenModel(list: QuickOpenList, query: string, worktree: str
 	return { rows, at, empty, note };
 }
 
+/** A row's classes: highlighted or not, and dimmed when Git ignores the file. */
+export function quickOpenRowClass(row: QuickOpenRow, active: boolean): string {
+	return ["palette-row", "quick-open-row", ...(active ? ["active"] : []), ...(row.ignored ? ["ignored"] : [])].join(" ");
+}
+
 /** The line under the list for the highlighted file: what Enter does. */
 export function describeQuickOpenRow(row: QuickOpenRow | undefined, at: FilePlace | null): string {
 	if (row === undefined) return "";

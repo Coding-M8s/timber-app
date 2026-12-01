@@ -2,7 +2,7 @@ import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "rea
 import { worktreeLabel } from "../format";
 import type { PointerAt } from "../palette";
 import {
-	QUICK_OPEN_LABEL, QUICK_OPEN_PLACEHOLDER, type QuickOpenList, type QuickOpenModel, type QuickOpenRow, describeQuickOpenRow, quickOpenKeys, quickOpenModel, takesQuickOpenKey,
+	QUICK_OPEN_LABEL, QUICK_OPEN_PLACEHOLDER, type QuickOpenList, type QuickOpenModel, type QuickOpenRow, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenRowClass, takesQuickOpenKey,
 } from "../quick-open-format";
 import { useAppState, useStore } from "../store/react";
 import { selectionFor } from "../store/state";
@@ -124,7 +124,18 @@ function searchBox(parts: QuickOpenParts) {
 	);
 }
 
-/** One file of the list: its name, then the folder it is in, dimmed, with the query's letters marked in both. */
+/** A file's name, then the folder it is in, dimmed, with the query's letters marked in both. */
+function FileRowBody({ row }: { row: QuickOpenRow }) {
+	return (
+		<span className="quick-open-body">
+			<span className="palette-label"><Marked text={row.name} positions={row.namePositions} /></span>
+			{row.folder !== "" && <span className="quick-open-folder"><Marked text={row.folder} positions={row.folderPositions} /></span>}
+			{row.ignored && <span className="quick-open-ignored">ignored</span>}
+		</span>
+	);
+}
+
+/** One file of the list, highlighted as the arrows or the pointer move. */
 function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 	const { current, pointer, setActive, rowId } = parts;
 	const active = index === current;
@@ -134,15 +145,11 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 			id={rowId(index)}
 			role="option"
 			aria-selected={active}
-			className={`palette-row quick-open-row${active ? " active" : ""}${row.ignored ? " ignored" : ""}`}
+			className={quickOpenRowClass(row, active)}
 			onMouseMove={event => onRowPointer(pointer, event, () => setActive(index))}
 			onClick={() => choose(parts, row)}
 		>
-			<span className="quick-open-body">
-				<span className="palette-label"><Marked text={row.name} positions={row.namePositions} /></span>
-				{row.folder !== "" && <span className="quick-open-folder"><Marked text={row.folder} positions={row.folderPositions} /></span>}
-				{row.ignored && <span className="quick-open-ignored">ignored</span>}
-			</span>
+			<FileRowBody row={row} />
 			{active && <kbd className="palette-shortcut">Enter</kbd>}
 		</li>
 	);
