@@ -8204,14 +8204,18 @@ request 249):
   reading each shown tool once and only after the tools, an older Timber
   never asked, and a failed read that still takes a typed model.
 - `bun test --timeout=30000 tests/arena-model-field-browser.test.ts
-  tests/arena-form-width-browser.test.ts`: 11 passed, 0 failed. In headless
+  tests/arena-form-width-browser.test.ts`: 14 passed, 0 failed, twice. In headless
   Chrome over the mock: the list shows Codex's models in Timber's order,
   whole inside the dialog's scrolling body and as wide as the group, with
   Effort unmoved; `cdxmax` narrows to `gpt-5.1-codex-max`, Arrow Down and
   Enter fill it and the command shows `--model=gpt-5.1-codex-max` with the
   dialog still open; a typed `my-own-model` says no model matches and goes
   into the command; Escape closes the list and not the dialog; Claude Code
-  lists its own models with Timber's advice. The arena form still fits at
+  lists its own models with Timber's advice. With the list open, a click on
+  Add a group adds one, on a later group's Remove (with a note showing)
+  removes it, and on Create arena in a 1400 px tall window creates the
+  arena; before the fix the click on Add a group was lost, since the list
+  closed on blur and moved the button. The arena form still fits at
   360 to 1920 px.
 - `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
   `bun run check:fallow`: no issues. `bunx fallow audit --base

@@ -1658,7 +1658,9 @@ logins. The app never reads a tracker login and never signs in.
   full width, each by its value and Timber's label, narrowed by fuzzy search
   over both as the person types, at most 50 rows at a time. Arrow keys mark
   a model and Enter takes it; with none marked Enter creates the arena, and
-  Escape closes the list without closing the dialog. The list is only a
+  Escape closes the list without closing the dialog. A click elsewhere, such
+  as on Add a group or Create arena below the list, lands where it was aimed:
+  the list closes once the press ends. The list is only a
   help: whatever is typed goes to Timber as it is, and the list says when no
   model it knows matches. Its last line says while the models are read,
   that a Timber without the action suggests none, why a read failed, or
