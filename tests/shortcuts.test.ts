@@ -142,6 +142,9 @@ describe("the keys a changeable shortcut cannot take", () => {
 			expect(zoomKey(press, false)).toBe("reset");
 			expect(Object.keys(RESERVED_CHORDS)).toContain(chordOf(press, false)!);
 		}
+	});
+
+	test("each letter: a Ctrl+Shift key the app takes is a default, no Ctrl default is the terminal's or the editor's, and a clipboard key is kept", () => {
 		const defaults = new Set<string | null>(Object.values(DEFAULT_SHORTCUTS));
 		for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 			const taken = isPaletteShortcut(chord(letter), false) || isWaitingShortcut(chord(letter), false) || isFilesPanelShortcut(chord(letter), false) || isChangesPanelShortcut(chord(letter), false)
@@ -151,7 +154,10 @@ describe("the keys a changeable shortcut cannot take", () => {
 			if (defaults.has(`Ctrl+${letter}`)) expect(reservedReason(`Ctrl+${letter}`, false)).toBeNull();
 			if (clipboardKey(chord(letter), false) !== null) expect(Object.keys(RESERVED_CHORDS)).toContain(`Ctrl+Shift+${letter}`);
 		}
-		// No default takes a kept key, and no two share one; one shortcut has none.
+	});
+
+	test("no default takes a kept key, and no two share one; one shortcut has none", () => {
+		const defaults = new Set<string | null>(Object.values(DEFAULT_SHORTCUTS));
 		expect(defaults.size).toBe(SHORTCUT_IDS.length);
 		for (const id of SHORTCUT_IDS) {
 			const fallback = DEFAULT_SHORTCUTS[id];
