@@ -17,6 +17,25 @@ interface ModelFieldProps {
 }
 
 /**
+ * Whether a mouse button or finger is down anywhere, kept while `listening`.
+ * A press outside the Model field blurs it before the press ends.
+ */
+function usePressed(listening: boolean): { readonly current: boolean } {
+	const pressed = useRef(false);
+	useEffect(() => {
+		if (!listening) return;
+		const down = () => void (pressed.current = true);
+		const up = () => void (pressed.current = false);
+		const events = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
+		for (const [name, listener] of events) window.addEventListener(name, listener, true);
+		return () => {
+			for (const [name, listener] of events) window.removeEventListener(name, listener, true);
+		};
+	}, [listening]);
+	return pressed;
+}
+
+/**
  * An arena group's Model field. While it has the keyboard, the models
  * Timber knows for the group's tool are listed under the group's fields, the
  * full width of the group (see .model-list in styles.css), narrowed by
@@ -36,6 +55,7 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 	const [marked, setMarked] = useState(-1);
 	const view = modelListView({ suggestions, toolName, value, focused, closed, disabled, marked });
 	const { matches, shown, note, open, active } = view;
+	const pressed = usePressed(open);
 
 	// The list opens under the group's fields, inside the dialog's scrolling body: show all of it.
 	useEffect(() => {
@@ -51,6 +71,17 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 		onChange(model.value);
 		setMarked(-1);
 		setClosed(true);
+	};
+
+	const onBlur = () => {
+		const close = () => {
+			setFocused(false);
+			setMarked(-1);
+			setClosed(false);
+		};
+		if (!pressed.current) return close();
+		// The list is in the flow: closing it now would move what is below before the press ends, and lose the click there.
+		window.addEventListener("pointerup", () => setTimeout(close), { once: true, capture: true });
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -85,12 +116,8 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 					disabled={disabled}
 					placeholder={placeholder}
 					onFocus={() => setFocused(true)}
-					// A click on a row keeps the keyboard here (see its onMouseDown), so this is Tab or a click elsewhere.
-					onBlur={() => {
-						setFocused(false);
-						setMarked(-1);
-						setClosed(false);
-					}}
+					// A press on the list keeps the keyboard here (see its onMouseDown), so this is Tab or a press elsewhere.
+					onBlur={onBlur}
 					onChange={event => {
 						setMarked(-1);
 						setClosed(false);
@@ -100,7 +127,15 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 				/>
 			</div>
 			{open && (
-				<ul id={listId} ref={list} className="model-list" role="listbox" aria-label={`${toolName} models to pick from`}>
+				<ul
+					id={listId}
+					ref={list}
+					className="model-list"
+					role="listbox"
+					aria-label={`${toolName} models to pick from`}
+					// Keeps the keyboard in the text field, so typing goes on after a pick or a press on a note.
+					onMouseDown={event => event.preventDefault()}
+				>
 					{shown.map((model, index) => {
 						const label = modelNote(model);
 						return (
@@ -110,8 +145,6 @@ export function ModelField({ value, onChange, suggestions, toolName, disabled, p
 								role="option"
 								aria-selected={index === active}
 								className={index === active ? "suggestion active" : "suggestion"}
-								// Keeps the keyboard in the text field, so typing goes on after a pick.
-								onMouseDown={event => event.preventDefault()}
 								onClick={() => pick(model)}
 							>
 								<span className="model-value">{model.value}</span>

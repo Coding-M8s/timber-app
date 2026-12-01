@@ -3860,7 +3860,12 @@ run from `src/bun/arenas.ts`.
   key does are pure (`modelListView`, `modelKeyAction`, and `matchModels`
   over `fuzzy` in `src/mainview/arena-models-format.ts`). The list is in the
   group's flow, after its fields (`order: 1`), so the dialog's scrolling
-  body never cuts it off, and it scrolls into view as it opens. The mock
+  body never cuts it off, and it scrolls into view as it opens. A press
+  outside the field blurs it before the press ends, so a list that closed
+  on blur would move what is below before the release and lose that click:
+  while the list shows, `usePressed` notes whether a pointer is down, and a
+  blur during a press closes the list only after the pointer is released.
+  The mock
   lists sample models for Codex, Claude Code, and Cursor CLI, none for the
   other tools, and `none` for a Timber without tools.
 - **Creating.** `newArena` runs `timber arena new` with each group's flags in

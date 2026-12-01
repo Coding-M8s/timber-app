@@ -99,4 +99,51 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the arena
 		await page.until(`${OPTIONS}[0] === "opus"`, "opus came first");
 		await page.press("Escape");
 	});
+
+	describe("a click below the open list lands where it was aimed", () => {
+		const reopen = async (height: number) => {
+			await page.resize(1280, height);
+			await page.evaluate(`window.timberTestStore.closeDialog()`);
+			await page.until(`document.querySelector("dialog[open]") === null`, "the dialog closed");
+			await page.evaluate(`window.timberTestStore.openDialog({ kind: "new-worktree", repository: ${JSON.stringify(REPOSITORY)}, mode: "arena" })`);
+			await page.until(`${FIELD} !== null && ${FIELD}.value === ""`, "a fresh arena form showed");
+		};
+		const GROUPS = `document.querySelectorAll("dialog[open] .arena-group").length`;
+		const openList = async (group = 0) => {
+			await page.click(`dialog[open] .arena-group:nth-of-type(${group + 1}) .model-field input`);
+			await page.until(`document.querySelector("dialog[open] .model-list") !== null`, "the list showed");
+		};
+
+		test("Add a group, with the models listed", async () => {
+			await reopen(900);
+			await openList();
+			await page.click("dialog[open] .arena-groups > .text-button");
+			await page.until(`${GROUPS} === 2`, "a second group was added");
+			// Once the press ended, the list closed.
+			await page.until(`document.querySelector("dialog[open] .model-list") === null`, "the list closed");
+		});
+
+		test("Remove on a later group, with a typed model that matches none", async () => {
+			await openList();
+			await page.type("nothing-like-it");
+			await page.until(`${NOTES}.some(note => note.startsWith("No Codex model"))`, "the note showed");
+			await page.click(`dialog[open] .arena-group:nth-of-type(2) > .text-button`);
+			await page.until(`${GROUPS} === 1`, "the second group was removed");
+		});
+
+		test("Create arena, in a window tall enough that the dialog does not scroll", async () => {
+			await reopen(1400);
+			await page.evaluate(`(() => {
+				const set = (element, value) => {
+					Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value);
+					element.dispatchEvent(new Event("input", { bubbles: true }));
+				};
+				set(document.querySelector("dialog[open] input[name=name]"), "clicked");
+				set(document.querySelector("dialog[open] textarea[name=task]"), "Fix the login.");
+			})()`);
+			await openList();
+			await page.click("dialog[open] button[type=submit]");
+			await page.until(`document.querySelector("dialog[open]") === null`, "the arena was created and the dialog closed");
+		});
+	});
 });
