@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { folderEntries, folderMissing, foldersOf } from "../src/mainview/engine/mock-worktree-files";
+import { createMockWorktreeFiles, folderEntries, folderMissing, foldersOf } from "../src/mainview/engine/mock-worktree-files";
 
 const present = ["README.md", "docs", "src/tax/rules.ts", "node_modules/left-pad/index.js"];
 const folders = foldersOf(present, path => path === "docs");
@@ -27,5 +27,26 @@ describe("the mock worktree folders' parts", () => {
 		expect(folderEntries("src", present, folders)).toEqual([{ name: "tax", path: "src/tax", kind: "folder", ignored: false }]);
 		expect(folderEntries("src/tax", present, folders)).toEqual([{ name: "rules.ts", path: "src/tax/rules.ts", kind: "file", ignored: false }]);
 		expect(folderEntries("docs", present, folders)).toEqual([]);
+	});
+});
+
+describe("the mock worktree's files for quick open", () => {
+	const shown = (ignored: boolean, set?: (files: ReturnType<typeof createMockWorktreeFiles>) => void) => {
+		const files = createMockWorktreeFiles();
+		set?.(files);
+		const result = files.files("/w", [], ignored);
+		return result.outcome === "listed" ? result.files.map(file => `${file.path}${file.ignored ? " (ignored)" : ""}`) : result;
+	};
+
+	test("lists every sample file, folders left out, the ignored ones only when asked and after the others", () => {
+		expect(shown(false)).toEqual([".gitignore", "README.md", "docs/plan.md", "logo.png", "report.txt", "src/long.ts"]);
+		expect(shown(true)).toEqual([".gitignore", "README.md", "docs/plan.md", "logo.png", "report.txt", "src/long.ts", "debug.log (ignored)", "node_modules/left-pad/index.js (ignored)"]);
+	});
+
+	test("lists a file set and leaves out one removed", () => {
+		expect(shown(false, files => {
+			files.set("/w", "src/new.ts", "export {};\n");
+			files.set("/w", "README.md", null);
+		})).toEqual([".gitignore", "docs/plan.md", "logo.png", "report.txt", "src/long.ts", "src/new.ts"]);
 	});
 });

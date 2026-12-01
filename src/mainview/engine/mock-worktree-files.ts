@@ -1,5 +1,6 @@
 import { relativePathProblem } from "../../shared/file-changes";
 import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProblem, listedEntries } from "../../shared/worktree-folders";
+import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
 import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, isCompletePath, normalCompletePath, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
 
@@ -84,6 +85,8 @@ export interface MockWorktreeFiles {
 	readOutside(path: string): WorktreeFileResult;
 	/** One folder of the pretend disk, as the main process lists one (see src/bun/worktree-folders.ts). */
 	list(worktree: string, folder: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFolderResult;
+	/** Every file of the pretend disk, as the main process lists them for quick open (see src/bun/worktree-file-list.ts). */
+	files(worktree: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFilesResult;
 }
 
 /** The files set or removed in each worktree, by worktree and then path; `null` is a file removed. */
@@ -197,6 +200,15 @@ function listFolder(set: SetFiles, worktree: string, folder: string, changes: re
 	return { outcome: "listed", folder, ...listedEntries(folderEntries(folder, present, folders), ignored) };
 }
 
+/** Every file there, folders left out, the ignored ones after the others when asked. */
+function listFiles(set: SetFiles, worktree: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFilesResult {
+	const files = presentPaths(set, worktree, changes).filter(path => {
+		const file = fileOf(set, worktree, path, changes);
+		return typeof file === "string" || file?.kind !== "folder";
+	});
+	return { outcome: "listed", ...listedFiles(files.filter(path => !mockIgnored(path)), ignored ? files.filter(mockIgnored) : [], false) };
+}
+
 /** The pretend disk of the file viewer, with the same refusals as the main process (see src/bun/worktree-files.ts). */
 export function createMockWorktreeFiles(): MockWorktreeFiles {
 	const set: SetFiles = new Map();
@@ -205,6 +217,7 @@ export function createMockWorktreeFiles(): MockWorktreeFiles {
 		readOutside,
 		write: (request, worktree, changes) => writeFile(set, request, worktree, changes),
 		list: (worktree, folder, changes, ignored) => listFolder(set, worktree, folder, changes, ignored),
+		files: (worktree, changes, ignored) => listFiles(set, worktree, changes, ignored),
 		set: (worktree, path, file) => setFile(set, worktree, path, file),
 	};
 }

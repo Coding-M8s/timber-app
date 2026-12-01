@@ -35,6 +35,7 @@ import { createSignInReader } from "./agent-sign-in";
 import { createGitWrites } from "./git-writes";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
+import { createWorktreeFileList } from "./worktree-file-list";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
 import { readBranches } from "./git-engine";
@@ -368,6 +369,8 @@ const worktreeFolders = createWorktreeFolders({
 	findRepository: path => repositories.findRecent(path),
 	onChange: change => tell(`a change in ${change.folder || "the folder"} of ${change.worktree}`, () => rpc.send.worktreeFolderChanged(change)),
 });
+// Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
+const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
 // A chop's text comes from that read only, never from the window; a repository chop runs once its text is approved (see ./chops.ts).
 const chopApprovals = createSavedChopApprovals(settings);
@@ -812,6 +815,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			writeWorktreeFile: request => worktreeFiles.write(request),
 			// Lists one folder, only inside a worktree Timber lists, never following a link (see ./worktree-folders.ts). Git runs only to ask what it ignores.
 			listWorktreeFolder: request => worktreeFolders.list(request),
+			listWorktreeFiles: request => worktreeFileList.list(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
 			readPorts: request => ports.read(request),
 			listChops: request => chops.list(request),

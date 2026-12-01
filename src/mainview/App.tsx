@@ -6,6 +6,7 @@ import { Dialogs } from "./components/Dialogs";
 import { PaletteShortcut } from "./components/PaletteShortcut";
 import { WorkspaceShortcuts } from "./components/WorkspaceShortcuts";
 import { RunChopShortcut } from "./components/RunChopDialog";
+import { QuickOpenShortcut } from "./components/QuickOpenDialog";
 import { WaitingShortcut } from "./components/WaitingShortcut";
 import { QuitDialog } from "./components/QuitDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -201,6 +202,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<WaitingShortcut />
 				<ChopsShortcut />
 				<RunChopShortcut />
+				<QuickOpenShortcut />
 				<FilesShortcut />
 				<ChangesShortcut />
 				<WorkspaceShortcuts />

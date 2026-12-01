@@ -23,6 +23,8 @@ import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
+import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
@@ -733,6 +735,18 @@ export interface AppStore {
 	 * question is open.
 	 */
 	toggleRunChop(): void;
+	/**
+	 * Open quick open over the selected worktree's files, or close it when it
+	 * is open. It opens only with a worktree selected whose folder is there
+	 * (`quickOpenBlockedReason`) and no other dialog or the quit question open.
+	 */
+	toggleQuickOpen(): void;
+	/**
+	 * Every file of a worktree, for quick open, the ignored ones as the Files
+	 * view shows them (`quickOpenShowsIgnored`). Read-only. Never throws: an
+	 * engine that could not answer is a failure with the reason.
+	 */
+	listWorktreeFiles(worktreeId: string): Promise<WorktreeFilesResult>;
 	/**
 	 * Ask Timber what removing a worktree would do. Read-only. Never throws: an
 	 * engine that could not answer is a failed preview with the reason.
@@ -5439,6 +5453,22 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		toggleRunChop() {
 			if (state.dialog?.kind === "run-chop") update({ dialog: null });
 			else if (state.dialog === null && state.quitRequest === null && chopsEnabled(state)) update({ dialog: { kind: "run-chop" } });
+		},
+		toggleQuickOpen() {
+			if (state.dialog?.kind === "quick-open") update({ dialog: null });
+			else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
+				update({ dialog: { kind: "quick-open", worktree: state.selection.worktree } });
+			}
+		},
+		async listWorktreeFiles(worktreeId) {
+			const selection = selectionFor(state.repositories, worktreeId);
+			const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
+			if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not listed." };
+			try {
+				return await engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored: quickOpenShowsIgnored(state) });
+			} catch (error) {
+				return { outcome: "failed", message: notHeard("back about the files", error, ". The files were not listed.") };
+			}
 		},
 		previewDone,
 		applyDone,

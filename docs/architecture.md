@@ -2087,7 +2087,7 @@ pure functions in `src/mainview/shell.ts`.
   the panel's order), with the panel's empty, reading, and failed states.
   `findChops` ranks them: tiers by where the query matched (a name that
   has it as one piece, a name with its letters in order through the
-  palette's `fuzzy`, the whole text that has it as one piece, the first
+  shared `fuzzy` (`src/mainview/fuzzy.ts`), the whole text that has it as one piece, the first
   line with its letters in order), then the repository's last chop, then
   favorites, then the match's score, then the panel's order. A long
   prompt is never matched letter by letter beyond its first line, which is
@@ -5404,6 +5404,67 @@ wrote and never mentioned can be found.
   the mock counts as ignored. `timberMock.setWorktreeFile` tells the window
   that the folder changed, as the main process does, when that folder is
   watched.
+
+## Quick open
+
+Ctrl+P (Cmd+P), or the key set in Settings, Shortcuts, opens a box over
+every file of the selected worktree, to open one by name in the File tab.
+
+- **The capability.** `listWorktreeFiles({ repository, worktree, ignored })`
+  on the `Engine` contract lists the whole worktree at once. Types and pure
+  rules are in `src/shared/worktree-file-list.ts`, the main process side is
+  `src/bun/worktree-file-list.ts`, and the mock's is `files` in
+  `src/mainview/engine/mock-worktree-files.ts`, over the same pretend disk
+  as the Files view.
+- **What Git lists.** Only a worktree Timber lists, in a repository in the
+  app's list, with its folder there (`findListedWorktree`). Then `git
+  ls-files -z` runs three or four times at once, each with `core.fsmonitor`
+  off and without optional locks (`readGit`): `--stage` for the tracked
+  files, without submodules (mode 160000) and each once though conflicted
+  (`trackedOfStage`); `--others --exclude-standard` for the untracked ones
+  Git does not ignore; `--deleted`, which is taken away from the tracked
+  ones; and, only when asked, `--others --ignored --exclude-standard`. No
+  path is given to Git, so nothing typed reaches it. A nested
+  repository's folder, which Git ends with `/`, a piece cut short, and any
+  path that is not plain and relative are dropped (`pathsOfListing`).
+  `listedFiles` sorts the ones Git does not ignore, then the ignored ones,
+  each once, and keeps at most `MAX_QUICK_OPEN_FILES` (50,000), so the
+  ignored ones go first when there are more. The ignored run has its own
+  limits (10 seconds, 16 MB), as `node_modules` can be large: past them the
+  others are still answered, with the ignored paths read so far, and
+  `complete` is false, as it is past the 50,000. A test on a real
+  repository compares files, refs, worktrees, status, and the index before
+  and after every kind of listing.
+- **The box.** `{ kind: "quick-open", worktree }` in `state.dialog`, the
+  worktree being the one selected when it opened. `QuickOpenShortcut`
+  listens on the window in the capture phase and takes the key only when
+  it acts (`takesQuickOpenKey`): a worktree selected whose folder is there
+  and no other dialog or the quit question open, or its own dialog open,
+  which the key closes (`toggleQuickOpen`). Otherwise the key goes on, and
+  a drawn terminal passes it to its program (`terminalLeavesToApp`).
+  `QuickOpenDialog.tsx`, on the palette's frame and classes, asks the store
+  for the files once (`listWorktreeFiles`), drops an answer that comes
+  after it closed, and closes itself when the worktree leaves the list.
+  Whether ignored files are asked for is `quickOpenShowsIgnored`, the one
+  place that reads the Files view's choice (`fileTree.showIgnored`).
+- **Matching.** `quickOpenModel` and `findFiles` in
+  `src/mainview/quick-open-format.ts`, pure, are memoized on the listing
+  and the query only, so a long listing is not searched again on other
+  changes. `parseQuickOpenQuery` takes a trailing `:line` or
+  `:line:column` off the query. The letters are found with `fuzzy`, which
+  moved from the palette to `src/mainview/fuzzy.ts` so the palette, the
+  chop search, and quick open share it: first in the file's own name,
+  then, or at once for a query with `/`, in the whole path. The positions
+  are split into the folder's and the name's for marking. At most
+  `QUICK_OPEN_LIMIT` (50) rows are drawn.
+- **Opening.** Enter or a click closes the box first, then calls the
+  store's `openFile(worktree, path, at)`, the path terminal links take, so
+  the caret goes to the line and a file with unsaved edits asks first
+  (`mayDropDraft` asks only with no dialog open).
+- **The palette.** "Quick open a file" is a worktree entry with the key
+  shown (`worktreeToolEntries`), blocked by `quickOpenBlockedReason`; with
+  no worktree selected it is listed among the idle entries with
+  `NO_WORKTREE_SELECTED`.
 
 ## Review notes
 

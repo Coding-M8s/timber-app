@@ -442,6 +442,8 @@ export type DialogRequest =
 	| { kind: "approve-bot"; repository: string; bot: ListedBot; text: string | null; problem: string | null }
 	/** Search the chops of the selected worktree's repository and run one, from the keyboard. */
 	| { kind: "run-chop" }
+	/** Search the files of one worktree and open one in the File tab. `worktree` is `Worktree.id`, the one selected when it opened. */
+	| { kind: "quick-open"; worktree: string }
 	/**
 	 * Check out one of an issue's open pull requests from the issues board.
 	 * `repository` is the path of the primary checkout; `issue` is the card as

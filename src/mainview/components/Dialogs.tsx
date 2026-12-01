@@ -9,6 +9,7 @@ import { CleanUpMergedDialog } from "./CleanUpMergedDialog";
 import { ArenaCompareDialog } from "./ArenaCompareDialog";
 import { CommandPalette } from "./CommandPalette";
 import { RunChopDialog } from "./RunChopDialog";
+import { QuickOpenDialog } from "./QuickOpenDialog";
 import { DeleteBackupDialog, RestoreBackupDialog } from "./BackupDialogs";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
@@ -126,6 +127,9 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 			return <PortAddressDialog key={dialog.repository} request={dialog} />;
 		case "run-chop":
 			return <RunChopDialog />;
+		case "quick-open":
+			// A key per worktree, so quick open for another one lists its files anew.
+			return <QuickOpenDialog key={dialog.worktree} worktree={dialog.worktree} />;
 		case "settings":
 			// A key per section asked for, so asking for another one while Settings is open opens it there.
 			return <SettingsDialog key={`${dialog.section ?? ""}\n${dialog.repository ?? ""}\n${dialog.group ?? ""}`} initialSection={dialog.section ?? SETTINGS_SECTIONS[0]} />;

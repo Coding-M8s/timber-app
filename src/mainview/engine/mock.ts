@@ -1807,6 +1807,11 @@ export function createMockEngine(
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The folder was not listed.").replace("so no changes were read", "so the folder was not listed") };
 			return worktreeFiles.list(listed.worktree.path, request.folder, filesOf(listed.worktree), request.ignored);
 		},
+		async listWorktreeFiles(request) {
+			const listed = listedForChanges(request.repository, request.worktree);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not listed.").replace("so no changes were read", "so the files were not listed") };
+			return worktreeFiles.files(listed.worktree.path, filesOf(listed.worktree), request.ignored);
+		},
 		watchWorktreeFolders(folders) {
 			watchedFolders = folders === null ? null : structuredClone(folders);
 		},

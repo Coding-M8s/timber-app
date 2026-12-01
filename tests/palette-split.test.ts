@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
-import { FOLDER_MISSING_FOR_SESSION, OPENING_IN_EDITOR, STARTING_SESSION, actionEntry, chopHint, editorBlockedReason, editorHint, fuzzy, scatteredMatch, sessionBlockedReason, syncBlockedReason, syncHint, wholeMatch } from "../src/mainview/palette";
+import { FOLDER_MISSING_FOR_SESSION, OPENING_IN_EDITOR, STARTING_SESSION, actionEntry, chopHint, editorBlockedReason, editorHint, sessionBlockedReason, syncBlockedReason, syncHint } from "../src/mainview/palette";
+import { fuzzy, scatteredMatch, wholeMatch } from "../src/mainview/fuzzy";
 import { PULLING_REASON } from "../src/mainview/sync-action-format";
 import type { Repository } from "../src/shared/model";
 

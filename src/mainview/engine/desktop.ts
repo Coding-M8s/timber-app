@@ -200,6 +200,7 @@ export function createDesktopEngine(): Engine {
 		readFileStamp: request => rpc.request.readFileStamp(request, { maxRequestTime: 60_000 }),
 		writeWorktreeFile: request => rpc.request.writeWorktreeFile(request, { maxRequestTime: 60_000 }),
 		listWorktreeFolder: request => rpc.request.listWorktreeFolder(request, { maxRequestTime: 60_000 }),
+		listWorktreeFiles: request => rpc.request.listWorktreeFiles(request, { maxRequestTime: 60_000 }),
 		watchWorktreeFolders: folders => rpc.send.watchWorktreeFolders({ folders }),
 		onWorktreeFolderChanged: folderChanges.add,
 		readPorts: request => rpc.request.readPorts(request, { maxRequestTime: 30_000 }),

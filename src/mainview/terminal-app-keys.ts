@@ -2,6 +2,7 @@ import { type ChordKeys, isShortcut } from "../shared/shortcuts";
 import { takesChangesPanelKey } from "./changes-panel-format";
 import { takesChopsPanelKey } from "./chops-panel-format";
 import { takesFilesPanelKey } from "./files-panel-format";
+import { takesQuickOpenKey } from "./quick-open-format";
 import { takesRunChopKey } from "./run-chop-format";
 import type { AppState } from "./store/state";
 import { workspaceShortcutOf } from "./workspace-keys";
@@ -11,8 +12,8 @@ import { workspaceShortcutOf } from "./workspace-keys";
  * sending it to the program: one of the app's shortcuts, by the key set in
  * Settings, Shortcuts. A default set aside is the program's again. The
  * palette's key and the next session's are always the app's, so Ctrl+J
- * never reaches the program as a new line; the panels' keys and the chop
- * search's only while they can do something. The keys for New worktree, a
+ * never reaches the program as a new line; the panels' keys, the chop
+ * search's, and quick open's only while they can do something. The keys for New worktree, a
  * new session, and Settings whenever no other dialog is open, even when
  * they can do nothing then. The session chips' key and
  * the keys that move between sessions are `sessionKey`'s, which the
@@ -24,6 +25,7 @@ export function terminalLeavesToApp(event: ChordKeys, state: AppState, mac: bool
 		|| isShortcut(event, keys, "next-waiting", mac)
 		|| takesChopsPanelKey(event, state, mac)
 		|| takesRunChopKey(event, state, mac)
+		|| takesQuickOpenKey(event, state, mac)
 		|| takesFilesPanelKey(event, state, mac)
 		|| takesChangesPanelKey(event, state, mac)
 		|| workspaceShortcutOf(event, state, mac) !== null;

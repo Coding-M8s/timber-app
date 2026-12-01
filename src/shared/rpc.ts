@@ -15,6 +15,7 @@ import type { GenerateTextRequest } from "./generate-text";
 import type { DiscardRequest } from "./discard-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileWriteRequest } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderWatch } from "./worktree-folders";
+import type { WorktreeFilesRequest } from "./worktree-file-list";
 import type { Layout } from "./layout";
 import type { PortsRequest } from "./ports";
 import type { RebaseRequest } from "./timber-rebase";
@@ -181,6 +182,7 @@ export type AppRPC = {
 			readFileStamp: { params: WorktreeFileRequest | OutsideFileRequest; response: Answer<"readFileStamp"> };
 			writeWorktreeFile: { params: WorktreeFileWriteRequest; response: Answer<"writeWorktreeFile"> };
 			listWorktreeFolder: { params: WorktreeFolderRequest; response: Answer<"listWorktreeFolder"> };
+			listWorktreeFiles: { params: WorktreeFilesRequest; response: Answer<"listWorktreeFiles"> };
 			readPorts: { params: PortsRequest; response: Answer<"readPorts"> };
 			listChops: { params: ChopsRequest; response: Answer<"listChops"> };
 			runChop: { params: RunChopRequest; response: Answer<"runChop"> };
