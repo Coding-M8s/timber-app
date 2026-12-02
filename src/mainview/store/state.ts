@@ -17,6 +17,7 @@ import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
+import type { ListedFile } from "../../shared/worktree-file-list";
 import type { ReviewNote } from "../../shared/review";
 import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
@@ -124,6 +125,14 @@ export interface FilePlace {
 }
 
 /** What a question about unsaved edits holds back until it is answered. */
+/** The files a path clicked in a terminal could mean, such as `LoginTest.php` in two folders, and the line written after it. */
+export interface TerminalPathChoice {
+	/** The path as written. */
+	path: string;
+	files: ListedFile[];
+	at: FilePlace | null;
+}
+
 export type UnsavedFileStep = { kind: "close" } | { kind: "load" } | { kind: "open"; path: string; at?: FilePlace };
 
 /** The file open in a worktree's File tab. */
@@ -443,8 +452,11 @@ export type DialogRequest =
 	| { kind: "approve-bot"; repository: string; bot: ListedBot; text: string | null; problem: string | null }
 	/** Search the chops of the selected worktree's repository and run one, from the keyboard. */
 	| { kind: "run-chop" }
-	/** Search the files of one worktree and open one in the File tab. `worktree` is `Worktree.id`, the one selected when it opened. */
-	| { kind: "quick-open"; worktree: string }
+	/**
+	 * Search the files of one worktree and open one in the File tab. `worktree` is `Worktree.id`, the one selected when it opened.
+	 * `choice`, from a terminal link that several files end in (issue 535): only those files, opening at the link's line.
+	 */
+	| { kind: "quick-open"; worktree: string; choice?: TerminalPathChoice }
 	/**
 	 * Check out one of an issue's open pull requests from the issues board.
 	 * `repository` is the path of the primary checkout; `issue` is the card as

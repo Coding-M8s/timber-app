@@ -8533,3 +8533,49 @@ What the app keeps for a slept session is its entry in the carry, under
 prompt, so the idle timer sees them go quiet; an agent that repaints while
 idle would never count as idle and is never put to sleep by the timer.
 
+## Terminal links to a file name alone (issue 535)
+
+Run on 2026-12-02, Linux x64 (kernel 7.3.6) with Bun 1.4.5:
+
+- `bun run test tests/terminal-path-target.test.ts
+  tests/terminal-path-open.test.ts`: passed. Without a window: a name with
+  one match, the last folders and a name, several matches, none, a path at
+  the top found without listing, an ignored file at the top kept, the
+  shell's folder after the top and before the name, `../` from the
+  shell's folder inside and outside the worktree, complete paths inside
+  and outside never looked up, a failed and an incomplete listing, whole
+  names only (`Test.php` matches nothing), ignored files only when nothing
+  else matches and listed only then, OSC 7 addresses (host, percent-encoding, a Windows drive,
+  and six that are not folders), and the shell's folder by either of the
+  worktree's paths. Through the store on the mock engine:
+  `RegisterTest.php` at line 25 opens `tests/Feature/RegisterTest.php`
+  with the caret's place at line 25; `LoginTest.php` in two folders opens
+  quick open over just the two at the link's line; `Missing.php` opens as
+  before and reads as missing; the shell's folder picks one of two, and
+  one outside the worktree is not used; `README.md`, a complete path
+  outside, and `../outside.md` open as before; only the last of two
+  clicks opens; a listing that throws opens the path as written.
+- `bun run test tests/terminal-bare-path-browser.test.ts`: 4 passed, twice
+  in a row. In headless Chrome over the mock, clicking in a real xterm
+  terminal what the mock shell's `tests` printed: `signup.test.ts:2` opens
+  `tests/feature/signup.test.ts` with the caret at line 2;
+  `login.test.ts:3` opens quick open with the two files and its words, and
+  ArrowDown then Enter opens `tests/unit/login.test.ts` at line 3; after
+  `cd tests/feature`, which reports the folder through OSC 7, the same
+  link opens `tests/feature/login.test.ts` at line 3 with no box;
+  `missing.test.ts:1` opens and reads as missing.
+- The targeted files, 16 of them (the new ones, quick open, the mock
+  files, the file explorer, terminal paths and wrapped paths, the mock
+  terminals, the store, the file tree, and two browser tests over the
+  sample files): 330 passed, and the three new files again (32 passed)
+  after the ignored files came to be listed only when nothing else
+  matches. `mock-worktree-files.test.ts` and
+  `files-panel.test.tsx` first failed on the new sample files under
+  `tests/`, and list them now.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0, after the quick open
+  case of `otherDialog` and the mock shell's `run` came back under their
+  base complexity.
+- Not run: a shell that sends OSC 7 for real (only bash is installed
+  here), the desktop window by hand, Windows, and macOS. The rest of the
+  suite was left to CI.

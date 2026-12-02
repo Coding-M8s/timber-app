@@ -2,7 +2,7 @@ import { type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts
 import { type ListedFile, MAX_QUICK_OPEN_FILES, type WorktreeFilesResult } from "../shared/worktree-file-list";
 import { fuzzy } from "./fuzzy";
 import { worktreeLabel } from "./format";
-import { type AppState, type FilePlace, selectedWorktree } from "./store/state";
+import { type AppState, type FilePlace, type TerminalPathChoice, selectedWorktree } from "./store/state";
 
 /**
  * Quick open without React: a box over every file of the selected
@@ -19,6 +19,28 @@ export const QUICK_OPEN_KEYWORDS = ["go to file", "find file", "open file", "sea
 export const QUICK_OPEN_PLACEHOLDER = "Search files by name, and add :line to go to a line";
 /** At most this many files show, as in the command palette. */
 export const QUICK_OPEN_LIMIT = 50;
+
+/** Its name, as the box is labelled, when it offers the files a terminal link could mean. */
+export const QUICK_OPEN_CHOICE_LABEL = "Choose a file";
+
+/**
+ * The box's label and the words in its empty search box: quick open's own,
+ * or, for the files a path clicked in a terminal could mean, which they are.
+ */
+export function quickOpenWords(choice: TerminalPathChoice | undefined): { label: string; placeholder: string } {
+	if (choice === undefined) return { label: QUICK_OPEN_LABEL, placeholder: QUICK_OPEN_PLACEHOLDER };
+	return { label: QUICK_OPEN_CHOICE_LABEL, placeholder: `${choice.files.length} files end in ${choice.path}. Pick one, or type to narrow them` };
+}
+
+/** Where a picked file opens: at the query's line when it names one, else at the clicked link's. */
+export function quickOpenPlace(queryAt: FilePlace | null, choice: TerminalPathChoice | undefined): FilePlace | null {
+	return queryAt ?? choice?.at ?? null;
+}
+
+/** The files a choice offers, as quick open's listing. */
+export function choiceList(choice: TerminalPathChoice): WorktreeFilesResult {
+	return { outcome: "listed", files: choice.files, complete: true };
+}
 
 /** A query as typed: the letters to look for, and the place to open at when it ends in `:line` or `:line:column`. */
 export interface QuickOpenQuery {

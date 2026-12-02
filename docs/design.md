@@ -1482,6 +1482,19 @@ logins. The app never reads a tracker login and never signs in.
   opens the whole path, with a `:line` that landed on the next row. Two
   short paths on rows next to each other stay apart. An agent CLI's indent
   before the rest of a broken path underlines with it.
+  A relative path that is not at the top of the worktree, such as
+  `RegisterTest.php:25` from a test runner, is looked for: first in the
+  shell's current folder, when the shell reports it through OSC 7, which
+  takes a shell or prompt that sends it, and that folder is in the
+  worktree, then by the end of its path among the worktree's files, so
+  the name alone or `Feature/RegisterTest.php` finds
+  `tests/Feature/RegisterTest.php`. One match opens at the line. Several
+  open quick open over just those files, its box saying how many end in
+  the path; Enter or a click opens the one picked at the link's line, and
+  typing narrows them. Files Git ignores are matched only when no other
+  file is. When nothing matches, the path opens as before and the File
+  tab says it is missing. Complete paths, and paths that step out of the
+  worktree, keep their rules.
   Images (PNG, JPEG, GIF, WebP, BMP, and SVG, told by what the file holds,
   not its name) show as a picture, fit into the panel and never drawn
   larger than they are, centered on a checkerboard in the theme's colors

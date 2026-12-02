@@ -2,10 +2,10 @@ import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "rea
 import { worktreeLabel } from "../format";
 import type { PointerAt } from "../palette";
 import {
-	QUICK_OPEN_LABEL, QUICK_OPEN_PLACEHOLDER, type QuickOpenList, type QuickOpenModel, type QuickOpenRow, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenRowClass, takesQuickOpenKey,
+	type QuickOpenList, type QuickOpenModel, type QuickOpenRow, choiceList, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenPlace, quickOpenRowClass, quickOpenWords, takesQuickOpenKey,
 } from "../quick-open-format";
 import { useAppState, useStore } from "../store/react";
-import { selectionFor } from "../store/state";
+import { type FilePlace, type TerminalPathChoice, selectionFor } from "../store/state";
 import type { AppStore } from "../store/store";
 import { isMac } from "../platform";
 import { useDialogDismiss } from "./dialog-dismiss";
@@ -20,10 +20,11 @@ function useWorktreeName(worktree: string): string | null {
 	return found ? worktreeLabel(found) : null;
 }
 
-/** The files of the worktree, listed once when the box opens; an answer after it closed is dropped. */
-function useFiles(store: AppStore, worktree: string): QuickOpenList {
-	const [list, setList] = useState<QuickOpenList>({ outcome: "listing" });
+/** The files of the worktree, listed once when the box opens; an answer after it closed is dropped. A choice's files are not listed again. */
+function useFiles(store: AppStore, worktree: string, choice: TerminalPathChoice | undefined): QuickOpenList {
+	const [list, setList] = useState<QuickOpenList>(() => choice === undefined ? { outcome: "listing" } : choiceList(choice));
 	useEffect(() => {
+		if (choice !== undefined) return;
 		let open = true;
 		void store.listWorktreeFiles(worktree).then(answer => {
 			if (open) setList(answer);
@@ -41,6 +42,9 @@ interface QuickOpenParts {
 	worktree: string;
 	name: string | null;
 	model: QuickOpenModel;
+	/** Where a file opens: the query's line, else the clicked link's. */
+	at: FilePlace | null;
+	words: { label: string; placeholder: string };
 	query: string;
 	current: number;
 	highlighted: QuickOpenRow | undefined;
@@ -54,10 +58,10 @@ interface QuickOpenParts {
 }
 
 /** The box's state, and the focus and scrolling that follow it. */
-function useQuickOpen(worktree: string): QuickOpenParts {
+function useQuickOpen(worktree: string, choice: TerminalPathChoice | undefined): QuickOpenParts {
 	const store = useStore();
 	const name = useWorktreeName(worktree);
-	const list = useFiles(store, worktree);
+	const list = useFiles(store, worktree, choice);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const pointer = useRef<PointerAt | null>(null);
@@ -78,19 +82,19 @@ function useQuickOpen(worktree: string): QuickOpenParts {
 		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
 	}, [current]);
 	const highlighted = current >= 0 ? model.rows[current] : undefined;
-	return { store, worktree, name, model, query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId };
+	return { store, worktree, name, model, at: quickOpenPlace(model.at, choice), words: quickOpenWords(choice), query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId };
 }
 
 /** Close the box, then open the file, at the query's line when it names one, as the Files view and terminal links open one. */
-function choose({ store, worktree, model }: QuickOpenParts, row: QuickOpenRow | undefined) {
+function choose({ store, worktree, at }: QuickOpenParts, row: QuickOpenRow | undefined) {
 	if (row === undefined) return;
 	store.closeDialog();
-	store.openFile(worktree, row.path, model.at ?? undefined);
+	store.openFile(worktree, row.path, at ?? undefined);
 }
 
 /** The search box, and the worktree whose files it searches. */
 function searchBox(parts: QuickOpenParts) {
-	const { model, query, current, highlighted, id, input, name, setQuery, setActive, rowId } = parts;
+	const { model, query, current, highlighted, id, input, name, words, setQuery, setActive, rowId } = parts;
 	return (
 		<div className="palette-search">
 			<input
@@ -103,8 +107,8 @@ function searchBox(parts: QuickOpenParts) {
 				aria-activedescendant={highlighted !== undefined ? rowId(current) : undefined}
 				aria-describedby={`${id}-hint`}
 				aria-autocomplete="list"
-				aria-label={QUICK_OPEN_LABEL}
-				placeholder={QUICK_OPEN_PLACEHOLDER}
+				aria-label={words.label}
+				placeholder={words.placeholder}
 				autoComplete="off"
 				spellCheck={false}
 				value={query}
@@ -163,17 +167,19 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
  * letters marked; a query ending in `:line`, or `:line:column`, opens the
  * file there. Enter, or a click, opens the highlighted file in the File
  * tab through the store's `openFile`, after the box closes, so a file with
- * unsaved edits asks first as it would from the Files view.
+ * unsaved edits asks first as it would from the Files view. With `choice`,
+ * from a terminal link several files end in, it lists only those, and opens
+ * one at the link's line unless the query names another.
  */
-export function QuickOpenDialog({ worktree }: { worktree: string }) {
-	const parts = useQuickOpen(worktree);
-	const { store, dialog, model, highlighted, id } = parts;
+export function QuickOpenDialog({ worktree, choice }: { worktree: string; choice: TerminalPathChoice | undefined }) {
+	const parts = useQuickOpen(worktree, choice);
+	const { store, dialog, model, at, words, highlighted, id } = parts;
 	const dismiss = useDialogDismiss(() => store.closeDialog());
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog palette quick-open"
-			aria-label={QUICK_OPEN_LABEL}
+			aria-label={words.label}
 			{...dismiss}
 		>
 			{searchBox(parts)}
@@ -182,7 +188,7 @@ export function QuickOpenDialog({ worktree }: { worktree: string }) {
 				{model.empty !== null && <li className="palette-empty" role="presentation">{model.empty}</li>}
 			</ul>
 			<div className="palette-footer">
-				<span className="palette-hint" id={`${id}-hint`}>{model.note ?? describeQuickOpenRow(highlighted, model.at)}</span>
+				<span className="palette-hint" id={`${id}-hint`}>{model.note ?? describeQuickOpenRow(highlighted, at)}</span>
 				<FooterKeys keys={quickOpenKeys()} className="quick-open-keys" />
 			</div>
 		</dialog>
