@@ -129,11 +129,12 @@ export function issueAssignmentFor(issue: Issue, request: NewWorktreeRequest): {
 	if (request.assign === undefined) return { assignment: undefined };
 	const me = sampleLogin[issue.tracker];
 	const previous = issue.assignee === null ? [] : [issue.assignee];
-	if (issue.assignee !== null && issue.assignee !== me && request.assign === "assign") {
+	if (issue.assignee !== null && issue.assignee !== me) {
 		const notAttempted = { tracker: issue.tracker, key: issue.key, result: "not-attempted", me, previous, diagnostic: null };
-		return { refused: `${TRACKER_NAMES[issue.tracker]} issue ${id} is assigned to ${issue.assignee}. Nothing was created.`, fields: { assignment: notAttempted } };
+		// Timber's own words go on to offer --reassign, which the app never passes.
+		return { refused: `${TRACKER_NAMES[issue.tracker]} issue ${id} is assigned to ${issue.assignee}. Nothing was created.\nTo replace them with you, rerun with --reassign.`, fields: { assignment: notAttempted } };
 	}
-	return { assignment: { result: issue.assignee === me ? "already-mine" : issue.assignee === null ? "assigned" : "reassigned", me, previous, diagnostic: null } };
+	return { assignment: { result: issue.assignee === me ? "already-mine" : "assigned", me, previous, diagnostic: null } };
 }
 
 /** Why Timber refuses to create a worktree for `branch`, or null when it goes on. */

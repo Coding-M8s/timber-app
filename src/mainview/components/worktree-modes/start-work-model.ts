@@ -1,8 +1,8 @@
 import type { SuggestedIssue } from "../../../shared/issue-search";
-import type { ReportedWorktree } from "../../../shared/model";
+import type { ReportedWorktree, WorktreeCommandResult } from "../../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
 import { newWorktreeArguments } from "../../../shared/worktree-commands";
-import { REPLACE_THEM_LABEL, START_ANYWAY_LABEL, START_WORK_LABEL, type StartWorkFields, type StartWorkQuestion, assigneeRefusal, describeAssignment, initialQuestion, startWorkRequest, startWorkSubmitLabel } from "../../start-work-format";
+import { START_ANYWAY_LABEL, START_WORK_LABEL, type StartWorkFields, type StartWorkQuestion, assigneeRefusal, describeAssigneeRefusal, describeAssignment, initialQuestion, startWorkRequest, startWorkSubmitLabel } from "../../start-work-format";
 import type { AppStore } from "../../store/store";
 import { type ModeRun, setupCommand } from "./agent-choice";
 import { afterNew, reportedLabel } from "./new-branch-model";
@@ -13,12 +13,11 @@ import { afterNew, reportedLabel } from "./new-branch-model";
  * Plain functions and one small holder of state, so all of it is tested
  * without a window. ../StartWorkDialog.tsx only draws this.
  *
- * What the person must agree to (replacing an assignee, a closed issue) is
- * part of the form from the start, so the footer shows the exact command,
- * `--reassign` and `-c` included, before anything runs. When Timber refuses
- * because someone else has the issue after all, nothing was created, the
- * failure stays on screen, and the question is asked with the names Timber
- * gave.
+ * What the person must agree to (a closed issue) is part of the form from
+ * the start, so the footer shows the exact command, `-c` included, before
+ * anything runs. When Timber refuses because someone else has the issue
+ * after all, nothing was created or assigned, and the failure names them.
+ * The app never offers to replace them.
  */
 
 /** Where the mode is. */
@@ -48,11 +47,20 @@ export function startWorkCommand(repository: string, selector: string, state: St
 /** The words on the dialog for where the mode is. */
 export function describeStartWorkStep(state: StartWorkState): { submitLabel: string; submitLabels: readonly string[]; runningLabel: string; failureTitle: string } {
 	const { step } = state;
-	// A refused assignee can bring a question, and its label, while the dialog is open. The labels that name no one are
-	// reserved ahead; one that names the assignee is only known then, and may widen the button once.
-	const submitLabels = [startWorkSubmitLabel(state.question), START_WORK_LABEL, START_ANYWAY_LABEL, REPLACE_THEM_LABEL, "Run setup"];
+	const submitLabels = [startWorkSubmitLabel(state.question), START_WORK_LABEL, START_ANYWAY_LABEL, "Run setup"];
 	if (step.kind === "form") return { submitLabel: submitLabels[0]!, submitLabels, runningLabel: "Creating the worktree", failureTitle: "Could not start work" };
 	return { submitLabel: "Run setup", submitLabels, runningLabel: "Starting setup", failureTitle: `Created ${reportedLabel(step.worktree)}, but Timber stopped before setup` };
+}
+
+/**
+ * The run with Timber's words replaced when Timber refused because someone
+ * else has the issue: nothing was created or assigned, and Timber's words
+ * offer `--reassign`, which the app never runs. Any other run as it is.
+ */
+function withAssigneeRefusal(run: ModeRun, result: WorktreeCommandResult, issue: SuggestedIssue): ModeRun {
+	const assignees = assigneeRefusal(result);
+	if (assignees === null || run.outcome.ok) return run;
+	return { ...run, outcome: { ok: false, failure: { ...run.outcome.failure, diagnostic: describeAssigneeRefusal(assignees, issue.tracker, issue.key) } } };
 }
 
 export interface StartWorkModel {
@@ -92,10 +100,8 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 			}
 			const request = startWorkRequest(repository, selector, state.fields, state.question, workflow);
 			const result = await store.newWorktree(request, tag);
-			const replace = assigneeRefusal(result, request.assign, issue);
-			// Someone else has the issue after all: nothing was created, so ask, with the names Timber gave. The failure stays on screen.
-			if (replace !== null) update({ question: { ...state.question, replace, partial: false } });
-			const { run, kept } = afterNew(result);
+			const { run: ran, kept } = afterNew(result);
+			const run = withAssigneeRefusal(ran, result, issue);
 			if (kept) {
 				// Only a write Timber says it made, or found unneeded, counts: not attempted, failed, or unsaid is not assigned.
 				const written = result.outcome === "failed" ? result.assignment?.result : undefined;

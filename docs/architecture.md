@@ -658,14 +658,14 @@ capabilities of the `Engine` contract.
   command that runs.
 - **The arguments.** Options first, then `--`, then what the person typed as
   one argument: `new [--base <ref>] [--workflow <name>] [--branch <name>]
-  [-c] [--assign | --reassign] --no-setup --result-file <path> --no-editor
+  [-c] [--assign] --no-setup --result-file <path> --no-editor
   --no-agent -- <name>` and `open
   [--workflow <name>] --no-setup --result-file <path> --no-editor --no-agent
   -- <selector>`. Text that starts with a dash is therefore never read as an
   option. Both launch flags are always passed, so an editor or an agent
-  configured in Timber does not start. `--branch`, `-c`, `--assign`, and
-  `--reassign` come only from Start work on the issues board, beside an
-  issue selector (see [Issues board](#issues-board)).
+  configured in Timber does not start. `--branch`, `-c`, and `--assign`
+  come only from Start work on the issues board, beside an issue selector
+  (see [Issues board](#issues-board)). The app never passes `--reassign`.
 - **Setup never holds the window.** `--no-setup` makes Timber answer as soon
   as the worktree exists, so the dialog never waits for setup scripts, however
   long they take. When Timber skipped configured scripts, its record says
@@ -690,7 +690,8 @@ capabilities of the `Engine` contract.
   of a workflow name, so it can never read as an option; whether one by that
   name exists is Timber's to say. `branch` must be text that is not empty
   and does not start with a dash, since it is an option's value before `--`,
-  `assign` one of `assign` and `reassign`, and `allowClosed` true, and any
+  `assign` only `assign` (a request for `reassign` is refused and runs
+  nothing), and `allowClosed` true, and any
   of them only with a name `isIssueLinkSelector` accepts; Timber judges the
   branch name.
 - **The answer.** A `WorktreeCommandResult` (`src/shared/model.ts`).
@@ -990,8 +991,8 @@ Nothing that depends on Timber is offered until a usable one is found.
   [the newest Timber release is required](#the-newest-timber-release-is-required)),
   and never less than 0.2.0, the first release with the machine interface,
   `__app-config`, one-off workflows, `__app-pr` with each pull request's
-  reviewers, Jira and Linear keys in any case, and `new --branch`,
-  `--assign`, and `--reassign`, which starting work on an issue runs (0.1.1
+  reviewers, Jira and Linear keys in any case, and `new --branch` and
+  `--assign`, which starting work on an issue runs (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`). The
   number and the comparison live in `src/shared/timber-version.ts`. A
@@ -3721,7 +3722,11 @@ Each repository's board lists issues that Timber reads with its own logins.
   that shows. `startWorkChoice` in `src/mainview/start-work-format.ts`
   decides, purely: the selector `issueLinkSelector` makes, or a reason the
   button is off (a key Timber cannot be given whole, a GitHub issue of
-  another repository, then a block). A card is blocked only when Timber's
+  another repository, then a block, then an assignee: "Assigned to <name>.
+  Unassign it in <tracker> to start work." when `assignedToMe` is false
+  and the card names an assignee). The last two lift once the tracker
+  changes and the board is read again. `assignedToMe` null keeps Start
+  work, and Timber decides. A card is blocked only when Timber's
   `blocked` is true; `null`, also from a Timber older than the field,
   keeps Start work. `describeBlock` gives the words for the card's Blocked
   mark and the button: the open blockers' keys from `blockedBy` (the first
@@ -3744,27 +3749,27 @@ Each repository's board lists issues that Timber reads with its own logins.
     not to duplicate its branch resolution, and nothing in it reports the
     name before creation. A typed name passes `--branch <name>`; the hint
     names the prefix Timber requires (`branchPrefix`), and Timber checks it.
-  - **Assignee.** Always `--assign`. `initialQuestion` reads the card:
-    `assignedToMe` false with an assignee asks, from the moment the dialog
-    opens, whether to replace them, naming them, and the command shows
-    `--reassign` (on GitHub the card has the first assignee only, which
-    the question says). Cancel is the dialog's own, so nothing runs. When
-    the card could not tell (`assignedToMe` null), Timber refuses
-    `--assign` on someone else's issue with `assignment.result:
-    "not-attempted"` and their names; `assigneeRefusal` turns that into the
-    same question, with the failure on screen. It counts only a run that
-    passed `--assign`, created nothing, and whose card did not say the issue
-    is the person's, and never names the signed-in account, because Timber
-    also reports `not-attempted` when a later step failed.
-  - **An open pull request.** With someone else assigned and a pull
-    request `checkOutChoice` can open, the question also offers "Check out
-    their pull request", which opens Check out PR for the same card.
-  - **A closed issue** asks the same way and passes `-c`. An issue closed
-    since the board read it fails with Timber's reason, as does an issue a
-    stale card called the person's that someone else took since: Refresh
-    the board and start again. Timber's record names assignees by display
-    name only, so a Jira or Linear assignee who shares the person's
-    display name is not asked about.
+  - **Assignee.** Always `--assign`, never `--reassign`: a card someone
+    else has never opens the dialog (`startWorkChoice` refuses it, and the
+    dialog renders nothing and closes on a refused card). When the card
+    could not tell (`assignedToMe` null), or someone took the issue since
+    the board read it, Timber refuses `--assign` on someone else's
+    issue with `assignment.result: "not-attempted"` and their names.
+    `assigneeRefusal` finds that, and the dialog's failure says, in the
+    app's words (`describeAssigneeRefusal`), "<key> is assigned to <names>.
+    Unassign it in <tracker> to start work. Nothing was created or
+    assigned." Timber's own words go on to offer `--reassign`, so they are
+    replaced; the Details still show what Timber printed. It counts only a
+    run that created nothing and whose assignees, as Timber read them, are
+    all others, and never names the signed-in account, because Timber also
+    reports `not-attempted` when a later step failed. It does not ask the
+    card's `assignedToMe`, which may be stale. Timber's record
+    names assignees by display name only, so a Jira or Linear assignee who
+    shares the person's display name is not named.
+  - **A closed issue** asks first, in a box under the issue, and passes
+    `-c`. An issue closed since the board read it fails with Timber's
+    reason. After either refusal, Refresh the board: a card someone else
+    has then has Start work disabled.
   - **Afterwards.** As for New branch. The toast adds what Timber did about
     the assignee (`describeAssignment`, from the record's `assignment`),
     marked as a problem when the write failed: Timber keeps the worktree
@@ -8895,12 +8900,13 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   they need a Timber built from its main branch, and the issues board says
   the same. Raise the required version
   with the next Timber release, and name it in the board's message.
-- **The Timber that Start work needs.** `timber new --branch`, `--assign`,
-  and `--reassign`, the record's `assignment`, and `assignedToMe` in
+- **The Timber that Start work needs.** `timber new --branch` and
+  `--assign`, the record's `assignment`, and `assignedToMe` in
   `__app-issues` are on Timber's main branch only (Timber's issues 214 and
   215). With Timber 0.1.4, Start work fails with "This Timber does not know
   --assign" and creates nothing, and no card can tell whose an issue is,
-  so the question about another assignee comes only from Timber's refusal.
+  so every card keeps Start work and only Timber's refusal says whose
+  the issue is.
   Raise `REQUIRED_TIMBER_VERSION` to the first release that has them, as
   for `listWorkflows` above.
 - **The Timber that backups need.** `backup list --json`, `backup restore

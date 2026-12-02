@@ -955,7 +955,13 @@ logins. The app never reads a tracker login and never signs in.
   label to start work." When the blockers could not be read it says
   "Blocked in GitHub. Remove the blocked label or finish its blockers to
   start work." A card whose blocks Timber cannot tell keeps Start
-  work. A card whose issue has a
+  work. A card Timber says is assigned to someone else has Start work
+  disabled too, with the tooltip "Assigned to <name>. Unassign it in
+  <tracker> to start work." The app never takes an issue from its
+  assignee; once the issue is unassigned in the tracker and the board is
+  read again, Start work comes back. A blocked card says its block first.
+  A card that is unassigned, the person's, or whose owner Timber cannot
+  tell keeps Start work. A card whose issue has a
   worktree has an Open worktree pill that shows that worktree, with its
   branch in the tooltip. Every other card has Start work (below), and one
   whose issue has an open pull request also has Check out PR (below); a
@@ -969,16 +975,15 @@ logins. The app never reads a tracker login and never signs in.
   with a hint naming the prefix a typed name needs (`GH-42-`, `ENG-42-`);
   a typed name adds `--branch <name>`. The app does not show Timber's name
   ahead of time, since only Timber can make it. The command always has
-  `--assign`, so the issue becomes the person's. When the card says
-  someone else has it, a boxed question under the issue names them before
-  anything runs, the command shows `--reassign`, the button reads "Replace
-  <name> and start work", and Cancel creates and assigns nothing. With an
-  open pull request on the issue, the box also has "Check out their pull
-  request", which opens Check out PR for it. A closed or done issue asks
-  the same way and adds `-c`; the button reads "Start work anyway". When
-  the board could not tell whose the issue is, Timber refuses if it is
-  someone else's, and the box appears then, with Timber's reason above the
-  buttons. A worktree that worked closes the dialog as New worktree does;
+  `--assign`, so the issue becomes the person's, and never `--reassign`.
+  A closed or done issue asks first, in a box under the issue, and adds
+  `-c`; the button reads "Start work anyway", and Cancel creates nothing.
+  When the board could not tell whose the issue is, or someone took it
+  since the board was read, Timber refuses, and the dialog shows the
+  failure "#44 is assigned to jo-park. Unassign it in GitHub to start
+  work. Nothing was created or assigned." It offers no way to replace
+  them; the card's own Check out PR stays for reviewing their work. A
+  worktree that worked closes the dialog as New worktree does;
   the toast also says whom the issue was assigned to, or that Timber could
   not assign it (the worktree stays).
 - Check out PR opens a pull request someone is already working on, for
@@ -1748,8 +1753,7 @@ logins. The app never reads a tracker login and never signs in.
   when taller, and a failure or progress shows under them, always in view.
   The submit button is as wide as the widest label it can show. In a window
   too short for that, the whole dialog scrolls under a footer that stays at
-  the bottom. One exception: Start work's "Replace <name> and start work",
-  which names an assignee only known once Timber refuses, may widen it.
+  the bottom.
 - While the command runs, the dialog shows progress, its controls are
   disabled, and it cannot be submitted again. It cannot be closed either.
   Done and Clean up merged are the exceptions: their removals go on in the

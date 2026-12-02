@@ -27,13 +27,14 @@ const workflowArguments = (workflow: string | undefined): string[] => (workflow 
  * Everything after `timber` for creating a worktree. `resultFile` is put in
  * as it is. Starting work on an issue adds, among the options, the branch
  * picked in place of Timber's (`--branch <name>`), `-c` for a closed issue,
- * and `--assign` or `--reassign`.
+ * and `--assign`.
  */
 export function newWorktreeArguments(request: NewWorktreeRequest, resultFile: string): string[] {
 	const base = request.base === null ? [] : ["--base", request.base];
 	const branch = request.branch === undefined ? [] : ["--branch", request.branch];
 	const closed = request.allowClosed === true ? ["-c"] : [];
-	const assign = request.assign === undefined ? [] : [`--${request.assign}`];
+	// Only ever --assign: the app never takes an issue from its assignee (--reassign).
+	const assign = request.assign === undefined ? [] : ["--assign"];
 	return ["new", ...base, ...workflowArguments(request.workflow), ...branch, ...closed, ...assign, "--no-setup", "--result-file", resultFile, "--no-editor", "--no-agent", "--", request.name];
 }
 
@@ -79,8 +80,9 @@ const NAME_LIMIT = 100;
 
 /**
  * The record's `assignment`, or undefined when there is none or it cannot be
- * read. It is an additive field Timber writes only with `--assign` or
- * `--reassign`, so it never makes a record unreadable.
+ * read. It is an additive field Timber writes only with `--assign` (or
+ * `--reassign`, which the app never passes), so it never makes a record
+ * unreadable.
  */
 export function readAssignment(value: unknown): Assignment | undefined {
 	if (!isFields(value)) return undefined;
@@ -97,7 +99,7 @@ export function readAssignment(value: unknown): Assignment | undefined {
 }
 
 /** What an older Timber says about an option it does not have. */
-const UNKNOWN_OPTION = /error: unknown option '(--branch|--assign|--reassign)'/;
+const UNKNOWN_OPTION = /error: unknown option '(--branch|--assign)'/;
 
 /** Said in place of Timber's own words when it does not know an option Start work passes. */
 export const unknownStartWorkOption = (option: string) =>
