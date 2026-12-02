@@ -122,10 +122,15 @@ change them here first when they change.
   file opens it in the File tab, and its row stays marked while it is
   open; a click, Enter, or the Right and Left arrows open and close a
   folder. Up, Down, Home, and End move through the rows, and Tab reaches
-  the tree as one stop. The Ignored button shows what Git ignores, dimmed,
-  and an ignored folder such as `node_modules` opens too. A folder with
-  more than 1,000 entries shows the first ones and says how many more there
-  are. What shows updates when files are made or removed in a folder that
+  the tree as one stop. What Git ignores shows too, dimmed, and a screen
+  reader hears "Ignored"; an ignored folder such as `node_modules` opens
+  like any other, and is read only when it is opened. The panel's header
+  has no control for it: Settings, Layout, "Show ignored files", on by
+  default and saved, hides ignored entries, and the tree that shows is read
+  again once it is saved. A folder with more than 1,000 entries shows the
+  first ones and says how many more there are; then the ones Git does not
+  ignore come first, so ignored output never pushes a tracked or changed
+  file out of the tree. What shows updates when files are made or removed in a folder that
   is open. Links are listed as links and never opened as folders.
   Each changed file shows its Git status letter at the right edge of its
   row, in the letters and colors of the Changes list: M modified, A added,
@@ -382,9 +387,9 @@ change them here first when they change.
   opens the file there, and the line under the list says so ("Enter opens
   src/store.ts at line 120."). Enter or a click opens the highlighted file
   in the File tab, as the Files view does; with unsaved edits in the open
-  file, the person is asked first. Ignored files are listed only while
-  the Files view shows them (its Ignored button), after the others and
-  marked "ignored". The files are listed once when the box opens, at most
+  file, the person is asked first. Ignored files are listed, as the Files
+  view lists them, while Settings, Layout, "Show ignored files" is on, as
+  it is by default: after the others and marked "ignored". The files are listed once when the box opens, at most
   50,000; past that, or when Git takes too long over the ignored ones,
   the line under the list says only the first are searched. Ctrl+P is
   taken from shells on purpose, as Ctrl+N and Ctrl+T are: there it

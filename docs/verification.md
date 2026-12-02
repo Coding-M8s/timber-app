@@ -8786,3 +8786,32 @@ Run on Linux x64 with Bun 1.4.5:
   --base origin/main`: exit 0, no introduced issues.
 - No em dashes in the added lines.
 - Not run: the desktop window by hand, Windows, and macOS.
+
+## Ignored files shown by default, the option in Settings, Layout (issue 390)
+
+Run on Linux x64 with Bun 1.4.5 and Git 2.56.1:
+
+- `bun run test tests/worktree-folders.test.ts tests/mock-worktree-files.test.ts
+  tests/preferences.test.ts tests/files-panel.test.tsx
+  tests/files-panel-browser.test.ts tests/quick-open.test.ts
+  tests/quick-open-browser.test.ts tests/app-shell.test.tsx
+  tests/file-marks-panel.test.tsx` and every other test file that reads the
+  file tree, quick open, or the full preferences (24 files in all): 479
+  passed, 0 failed. They cover the Files header without an Ignored button,
+  its switch and Close side by side inside it at the narrowest panel in
+  Timber Light and Timber Dark (headless Chrome), ignored rows shown by
+  default with the `ignored` class and "Ignored" for a screen reader,
+  Settings, Layout, "Show ignored files" checked by default, clicked and
+  saved off and on again in headless Chrome with the open tree following
+  each save, a saved off heard after the first read, `node_modules` not
+  listed until it is opened, quick open following the setting, a settings
+  file without `showIgnoredFiles` read as on and off kept across a restart
+  in the main process, and past the 1,000 entry cap the entries Git does
+  not ignore first, in the shared rule, the mock engine, and a real
+  temporary repository of 600 tracked and 600 ignored files that is left
+  unchanged.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: no introduced issues.
+- No em dashes in the added lines.
+- Not run: the desktop window by hand, Windows, and macOS.

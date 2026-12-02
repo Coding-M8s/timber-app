@@ -74,8 +74,6 @@ describe("the file explorer's change marks", () => {
 		engine.setFileChanges(FEATURE.path, [{ change: change("unstaged", "modified", "README.md"), patch: "" }]);
 		engine.announceChange(REPOSITORY.path);
 		await settle();
-		store.toggleIgnoredFiles();
-		await settle();
 		const markup = render(store);
 		expect(rowOf(markup, "README.md")).toContain('aria-description="Modified"');
 		expect(rowOf(markup, "debug.log")).toContain('aria-description="Ignored"');

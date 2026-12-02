@@ -39,6 +39,11 @@ export interface Preferences {
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
 	/**
+	 * Whether the Files view and quick open list what Git ignores, dimmed and
+	 * labeled (issue 390). On by default, and so is a file saved before it.
+	 */
+	showIgnoredFiles: boolean;
+	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
 	 */
@@ -231,6 +236,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	planLimitsPlace: {
 		fallback: () => "title-bar",
 		read: value => PLAN_LIMITS_PLACES.includes(value as PlanLimitsPlace) ? value as PlanLimitsPlace : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	showIgnoredFiles: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

@@ -170,17 +170,17 @@ describe("the quick open shortcut and the store", () => {
 		expect(store.getState().dialog?.kind).toBe("settings");
 	});
 
-	test("lists the worktree's files, the ignored ones only while the Files view shows them", async () => {
+	test("lists the worktree's files, the ignored ones while Show ignored files is on, as it is by default", async () => {
 		const { store } = await startedStore();
 		const listed = async () => {
 			const answer = await store.listWorktreeFiles(FEATURE.id);
 			return answer.outcome === "listed" ? answer.files.map(file => file.path) : [answer.message];
 		};
+		expect(await listed()).toContain("report.txt");
+		expect((await listed()).slice(-2)).toEqual(["debug.log", "node_modules/left-pad/index.js"]);
+		await store.savePreferences({ showIgnoredFiles: false });
 		expect(await listed()).not.toContain("debug.log");
 		expect(await listed()).toContain("report.txt");
-		store.toggleIgnoredFiles();
-		expect(store.getState().fileTree.showIgnored).toBe(true);
-		expect((await listed()).slice(-2)).toEqual(["debug.log", "node_modules/left-pad/index.js"]);
 		expect(await store.listWorktreeFiles("no such worktree")).toMatchObject({ outcome: "not-listed" });
 	});
 

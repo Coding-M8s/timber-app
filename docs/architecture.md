@@ -2296,8 +2296,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   ready to save again. Saved preferences that could not be read on start are
   reported at the top of the dialog. Nothing in the dialog runs Timber, so it
   has no command footer.
-- **Sections today.** Layout: the side of the sidebar, left by default, and
-  the zoom (see [interface zoom](#interface-zoom)). Theme: the colors (see
+- **Sections today.** Layout: the side of the sidebar, left by default,
+  where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
+  by default; see [the file explorer](#the-file-explorer)), and the zoom
+  (see [interface zoom](#interface-zoom)). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)).
@@ -5568,10 +5570,15 @@ wrote and never mentioned can be found.
   optional locks and with `core.fsmonitor` off. Ignored entries are left
   out unless asked for. Entries are sorted folders first, then by name as a
   person reads it (`compareEntries`), and at most `MAX_FOLDER_ENTRIES`
-  (1,000) are answered, with how many more there are. Listing writes
+  (1,000) are answered, with how many more there are. Past that cap,
+  `listedEntries` puts the entries Git does not ignore first, then the
+  ignored ones, each folders first, so ignored output never pushes a
+  tracked or changed file out of the tree; under it the order is unchanged.
+  The mock engine answers through the same `listedEntries`. Listing writes
   nothing; a test on a real repository compares files, refs, worktrees,
   status, and both index files before and after every kind of listing,
-  ignored entries shown and hidden.
+  ignored entries shown and hidden, and another lists a folder of 600
+  tracked and 600 ignored files.
 - **Hearing changes.** `watchWorktreeFolders({ repository, worktree, folders
   })` tells the main process which folders show; null when none do. Each is
   watched alone, never what is below it, at most `MAX_WATCHED_FOLDERS`
@@ -5582,9 +5589,18 @@ wrote and never mentioned can be found.
   folder that shows again when the repository changes, since what Git
   ignores may have changed with it, and when the panel shows a worktree
   again after it was hidden or another worktree was selected.
+- **Showing ignored entries.** The `showIgnoredFiles` preference
+  (`src/shared/preferences.ts`), "Show ignored files" in Settings, Layout,
+  decides whether `readFolder` asks for ignored entries. It is on by
+  default, and a settings file saved before it reads as on. The panel's
+  header has no control for it. `followTree` keeps the value the tree that
+  shows was last read with (`treeShowsIgnored`) and reads its folders again
+  when the preference differs, so both a save and saved preferences heard
+  after a first read take effect at once; another worktree's tree is read
+  again when it shows. Folders are still read one at a time as they open, so
+  `node_modules` costs nothing until it is opened.
 - **In the window.** `fileTree` in the store holds, for each worktree by its
-  identity, which folders are open and what each showed when last read, and
-  whether ignored entries show (not saved). The pure model is
+  identity, which folders are open and what each showed when last read. The pure model is
   `src/mainview/file-tree.ts`: the rows that show (`treeRows`), opening and
   closing a folder (`withFolder`, which forgets what is open below a closed
   one), closing them all (`withAllClosed`, over `withFolder`; the store's
@@ -5635,7 +5651,7 @@ wrote and never mentioned can be found.
   view shows. Both ask `collapseUnavailable`, in `files-panel-format.ts`,
   whether it can be done and why not. It goes by the rows that show
   (`hasOpenFolder`): a folder left open among ignored entries that are
-  hidden again does not turn it on, and is closed with the rest. The button
+  hidden again, once Show ignored files is turned off, does not turn it on, and is closed with the rest. The button
   is `aria-disabled`, not `disabled`, so a press that turns it off keeps the
   keyboard on it. Nothing asks the engine: closing only forgets, the watch
   narrows to the worktree's own folder, and an answer still on its way is
@@ -5727,7 +5743,8 @@ every file of the selected worktree, to open one by name in the File tab.
   for the files once (`listWorktreeFiles`), drops an answer that comes
   after it closed, and closes itself when the worktree leaves the list.
   Whether ignored files are asked for is `quickOpenShowsIgnored`, the one
-  place that reads the Files view's choice (`fileTree.showIgnored`).
+  place that reads the `showIgnoredFiles` preference for quick open, so it
+  lists what the Files view lists.
 - **Matching.** `quickOpenModel` and `findFiles` in
   `src/mainview/quick-open-format.ts`, pure, are memoized on the listing
   and the query only, so a long listing is not searched again on other

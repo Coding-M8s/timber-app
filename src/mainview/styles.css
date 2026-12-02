@@ -740,29 +740,9 @@ pre:focus-visible {
 	background: var(--bg-raised);
 }
 
-.side-panel-view:focus-visible,
-.files-panel-ignored:focus-visible {
+.side-panel-view:focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;
-}
-
-/* Shows or hides what Git ignores. Pressed while it shows. */
-.files-panel-ignored {
-	flex: none;
-	padding: 3px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: none;
-	color: var(--text-3);
-	font: inherit;
-	font-size: 12px;
-	cursor: pointer;
-}
-
-.files-panel-ignored:hover,
-.files-panel-ignored[aria-pressed="true"] {
-	background: var(--fill-hover);
-	color: var(--text);
 }
 
 /* The files' own controls, in a row of their own under the header, at its right edge. The last one ends where Close does. */

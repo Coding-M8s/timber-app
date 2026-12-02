@@ -379,6 +379,17 @@ describe("settings dialog", () => {
 		expect(markup).toContain('<input type="radio" name="sidebar-side" value="right"/>');
 	});
 
+	test("Layout has Show ignored files, on by default, and shows it off once that is saved", async () => {
+		const { store } = await startedStore();
+		store.openDialog({ kind: "settings" });
+		const checkbox = () => /<label class="check"><input type="checkbox"[^>]*\/><span class="check-text">Show ignored files<\/span><\/label>/.exec(render(store))?.[0] ?? null;
+		expect(checkbox()).not.toBeNull();
+		expect(checkbox()).toContain('checked=""');
+		expect(render(store)).toContain("dimmed and labeled Ignored");
+		await store.savePreferences({ showIgnoredFiles: false });
+		expect(checkbox()).not.toContain('checked=""');
+	});
+
 	test("Theme offers every built-in theme with a picture of it, the saved one chosen", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings", section: "theme" });
