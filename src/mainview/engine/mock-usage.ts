@@ -1,7 +1,7 @@
 import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
 import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
-import { type AgentId, agentByExecutable } from "../../shared/agent-registry";
-import { type AgentUsage, type UsageReading, usageSetting } from "../../shared/agent-usage";
+import { type AgentDefinition, type AgentId, agentByExecutable, agentById } from "../../shared/agent-registry";
+import { type AgentUsage, type AgentUsageKeys, NOT_A_KEY, type UsageReading, cleanAgentKey, usageSetting } from "../../shared/agent-usage";
 import type { Engine } from "../../shared/engine";
 
 export interface MockUsageControls {
@@ -11,9 +11,11 @@ export interface MockUsageControls {
 	usageRequests(): number;
 }
 
+
+
 const HOUR = 60 * 60_000;
 
-/** Sample readings, with reset times from now: Claude Code with a model's own limit, Codex near its 5-hour limit and with a model's own limits. */
+/** Sample readings, with reset times from now: Claude Code with a model's own limit, Codex near its 5-hour limit and with a model's own limits, Cursor's month with its parts and on-demand spend. */
 function sampleReading(agent: AgentId, now: number): UsageReading | null {
 	const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
 	if (agent === "claude") return { state: "read", windows: [
@@ -26,6 +28,12 @@ function sampleReading(agent: AgentId, now: number): UsageReading | null {
 		{ label: "Weekly", percentUsed: 31, resetsAt: at(5 * 24 + 2), model: null },
 		{ label: "5-hour", percentUsed: 12, resetsAt: at(3), model: "GPT-5.3-Codex-Spark" },
 	] };
+	if (agent === "cursor") return { state: "read", windows: [
+		{ label: "Included", percentUsed: 37, resetsAt: at(12 * 24), model: null },
+		{ label: "Auto", percentUsed: 21, resetsAt: at(12 * 24), model: null },
+		{ label: "API", percentUsed: 58, resetsAt: at(12 * 24), model: null },
+		{ label: "On-demand", percentUsed: 10, resetsAt: at(12 * 24), model: null },
+	] };
 	return null;
 }
 
@@ -36,17 +44,26 @@ function askedRow(setting: AgentSetting, locations: readonly AgentLocation[]): {
 	const agent = rowAgent(setting, built.executable);
 	const asked = agent === null ? null : usageSetting(setting, agent, agentByExecutable(built.executable)?.id === agent.id);
 	if (agent === null || asked === null) return null;
-	return { agent: agent.id, key: JSON.stringify([asked === setting ? built.executable : asked.command, asked.configFolder ?? ""]) };
+	return { agent: agent.id, key: accountKey(agent, asked === setting ? built.executable : asked.command, asked.configFolder) };
+}
+
+/** An account as the main process tells them apart: the executable and its config folder, or the agent alone when it is read with a key. */
+function accountKey(agent: AgentDefinition & { id: AgentId }, executable: string, configFolder: string | undefined): string {
+	return agent.usage?.source === "key" ? JSON.stringify(["key", agent.id]) : JSON.stringify([executable, configFolder ?? ""]);
 }
 
 /**
  * The plan limits of the mock engine: the rows the main process would ask
- * (src/bun/agent-usage.ts), one for each executable and config folder, with
- * sample readings, so the readout shows with no agent installed. Nothing
- * runs, and there is no 5-minute wait.
+ * (src/bun/agent-usage.ts), one for each executable and config folder, or
+ * one for an agent read with a key, with sample readings, so the readout
+ * shows with no agent installed. Cursor starts with a key saved, so its
+ * sample shows once a Cursor row is added; without its key it reads
+ * "no-key". Nothing runs, and there is no 5-minute wait.
  */
-export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage"> & MockUsageControls {
+export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls {
 	const set = new Map<AgentId, UsageReading>();
+	const keys = new Set<AgentId>(["cursor"]);
+	const keysNow = (problem: string | null = null): AgentUsageKeys => ({ agents: [...keys], problem });
 	let requests = 0;
 	return {
 		async agentUsage() {
@@ -57,11 +74,20 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 			return agents().flatMap((setting): AgentUsage[] => {
 				const asked = askedRow(setting, locations);
 				if (asked === null) return [];
-				const reading = set.get(asked.agent) ?? sampleReading(asked.agent, now);
+				const keyed = agentById(asked.agent).usage?.source === "key";
+				const reading: UsageReading | null = keyed && !keys.has(asked.agent) ? { state: "no-key" } : set.get(asked.agent) ?? sampleReading(asked.agent, now);
 				if (seen.has(asked.key) || reading === null) return [];
 				seen.add(asked.key);
 				return [{ setting: { ...setting }, agent: asked.agent, readAt: now, reading }];
 			});
+		},
+		agentUsageKeys: async () => keysNow(),
+		async setAgentUsageKey({ agent, key }) {
+			const problem = key !== null && cleanAgentKey(key) === null ? NOT_A_KEY : null;
+			if (problem !== null) return keysNow(problem);
+			if (key === null) keys.delete(agent);
+			else keys.add(agent);
+			return keysNow();
 		},
 		setUsage: (agent, reading) => void set.set(agent, reading),
 		usageRequests: () => requests,

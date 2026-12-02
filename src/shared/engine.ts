@@ -1,6 +1,7 @@
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
-import type { AgentUsage } from "./agent-usage";
+import type { AgentId } from "./agent-registry";
+import type { AgentUsage, AgentUsageKeys } from "./agent-usage";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
@@ -449,16 +450,28 @@ export interface Engine {
 	 */
 	agentSignIns(): Promise<AgentSignIn[]>;
 	/**
-	 * The plan limits of each agent saved in Settings, Agents whose agent's
-	 * own client gives them (./agent-usage.ts), one for each account, for rows
-	 * whose limits are on, that were found, and whose executable is named as
-	 * the agent's own. The main process asks each client at most once in 5
-	 * minutes, and answers the last reading in between; a row signed out is
-	 * not asked. The app reads no credential file and calls no usage service
-	 * itself: the agent's client does. Only the windows are answered, never
-	 * what a client printed. Safe to call again.
+	 * The plan limits of each agent saved in Settings, Agents whose limits can
+	 * be read (./agent-usage.ts), one for each account, for rows whose limits
+	 * are on and that were found. Claude Code and Codex: their own executable,
+	 * named as the agent's own, is asked, at most once in 5 minutes, and a row
+	 * signed out is not asked; the app reads no credential file and calls no
+	 * usage service for them. Cursor: the main process asks Cursor itself
+	 * with the API key saved by `setAgentUsageKey` (./cursor-usage.ts), also
+	 * at most once in 5 minutes, and answers "no-key" without a request when
+	 * there is none. The last reading is answered in between. Only the
+	 * windows are answered, never what a client printed or Cursor sent. Safe
+	 * to call again.
 	 */
 	agentUsage(): Promise<AgentUsage[]>;
+	/** Which agents have an API key saved for their plan limits. Never the keys. */
+	agentUsageKeys(): Promise<AgentUsageKeys>;
+	/**
+	 * Save an agent's API key for its plan limits, kept by the main process
+	 * in a file only this user can read, or remove it with null. Its last
+	 * reading is dropped either way. Answers which agents have a key after,
+	 * with the problem when it was not saved.
+	 */
+	setAgentUsageKey(request: { agent: AgentId; key: string | null }): Promise<AgentUsageKeys>;
 	/**
 	 * How each agent saved in Settings, Agents reports its status, in the order
 	 * saved: itself through OSC 7501, a status hook, or neither (see

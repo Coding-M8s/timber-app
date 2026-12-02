@@ -32,6 +32,7 @@ import { createChopsWatcher } from "./chops-watcher";
 import { createFileChanges } from "./file-changes";
 import { createTextGenerator } from "./generate-text";
 import { createSignInReader } from "./agent-sign-in";
+import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { createUsageReader } from "./agent-usage";
 import { createGitWrites } from "./git-writes";
 import { createWorktreeFiles } from "./worktree-files";
@@ -600,11 +601,14 @@ const signIns = createSignInReader({
 	agents: async () => (await preferences.load()).agents,
 	locate: agent => terminals.locateAgent(agent),
 });
-// Asks the saved agents' own clients for their plan limits, at most once in 5 minutes each; never reads their credentials (see ./agent-usage.ts).
+// The API keys pasted in Settings for plan limits read with a key, in a file only this user can read; never sent to the window or logged (see ./agent-keys.ts).
+const agentKeys = createAgentKeys(agentKeysFilePath(settingsFile));
+// Asks the saved agents' own clients for their plan limits, or Cursor with the person's key, at most once in 5 minutes each; never reads an agent's credentials (see ./agent-usage.ts).
 const usage = createUsageReader({
 	agents: async () => (await preferences.load()).agents,
 	locate: agent => terminals.locateAgent(agent),
 	signIn: setting => signIns.readOne(setting),
+	key: agent => agentKeys.key(agent),
 });
 // Ports are read for the selected worktree on request only, never on a timer (see ./ports.ts).
 /* Putting sessions to sleep, by the person or after a while idle (issue 533, see ./session-sleep.ts). */
@@ -745,8 +749,19 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			locateAgents: () => terminals.locateAgents(),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
-			// Runs the saved agents' own clients for their plan limits. Their output can hold an account's id: only the windows leave (see ./agent-usage.ts).
+			// Runs the saved agents' own clients for their plan limits, or asks Cursor with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
 			agentUsage: () => usage.read(),
+			// Which agents have a key, never the key itself (see ./agent-keys.ts).
+			agentUsageKeys: async () => ({ agents: agentKeys.agents(), problem: agentKeys.problem() }),
+			setAgentUsageKey: async ({ agent, key }) => {
+				const before = agentKeys.key(agent);
+				const problem = agentKeys.set(agent, key);
+				if (problem === null) {
+					const after = agentKeys.key(agent);
+					usage.keyChanged(agent, after !== null && after !== before);
+				}
+				return { agents: agentKeys.agents(), problem };
+			},
 			// Reads and writes only the app's entries in an agent's file the registry names, for an agent a saved row runs (see ./status-hook-files.ts).
 			statusHooks: () => statusHooks.list(),
 			installStatusHook: request => statusHooks.install(request),

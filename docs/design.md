@@ -74,7 +74,17 @@ change them here first when they change.
   section, never a dialog: "Not signed in" or "Usage unavailable", each
   saying the app asks again in 5 minutes. Refresh asks again, still at most
   once in 5 minutes for each agent. The foot says each agent's own command
-  reports its limits and the app never reads an agent's sign-in. Escape or a
+  reports its limits, Cursor answers the API key saved in Settings, and the
+  app never reads an agent's sign-in.
+  Cursor (issue 556) shows "Included" (its month's included usage), "Auto",
+  "API", and "On-demand" (spend against its own limit, only when it has
+  one), all resetting at the end of the billing period; its button number
+  is Included. With no key saved its section says "No API key" and how to
+  make one, and it is left out of the button, so it never sits there as a
+  dash; the readout is hidden while every agent is signed out or has no
+  key, so a person with Cursor alone and no key finds the guidance in
+  Settings, Agents. A key Cursor refuses says "Key not accepted", and to
+  remove it and paste a new one. Escape or a
   press outside closes it, and the keyboard goes back to the button. The
   button's description names each agent's 5-hour window and says when it
   is nearly used up.
@@ -1967,7 +1977,7 @@ logins. The app never reads a tracker login and never signs in.
   Presets where they help, but every value is editable free-form, and every
   section has Save.
   Settings, Agents has a "Show plan limits" switch on each row whose agent's
-  own client gives plan limits (Claude Code and Codex), under its Sign-in
+  limits can be read (Claude Code, Codex, and Cursor), under its Sign-in
   and Status lines, on by default and saved with the section. Off, that
   agent's client is never asked and its reading leaves the readout at once.
   Turned on again within 5 minutes of its last question, it is left out of
@@ -1979,6 +1989,19 @@ logins. The app never reads a tracker login and never signs in.
   never run: with a Config folder set it has the switch, and Claude Code's
   own `claude` is asked with that folder, the account the wrapper signs in
   to; without one it has no switch.
+  A Cursor row's switch says it asks Cursor with the API key below. Under
+  the rows, once for Cursor while any row runs it, "Cursor API key for plan
+  limits", also while a key is saved but no row runs Cursor, so it can still
+  be removed: a password field and "Save key", which saves at once, apart from
+  the section's Save, and empties the field; once saved, "Key saved." and
+  "Remove key", which clears Cursor's reading from the readout at once. A
+  key with spaces or line breaks is refused with a message, and the saved
+  one stays. Its hint says where to make a key (Cursor's dashboard, under
+  Integrations, User API Keys), that it is kept in agent-keys.json beside
+  the app's settings, made readable only by you on Linux and macOS, and
+  sent only to Cursor, and
+  that the app never reads Cursor CLI's own sign-in. Cursor has one key,
+  so all its rows share one reading, under the first row's name.
   Settings, Agents gives each row a second line under Name and Command:
   Agent, a picker 280px wide whose first choice, "Detect from command",
   names what it detected in parentheses, says "not recognized", or, for a

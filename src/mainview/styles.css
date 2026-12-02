@@ -6107,6 +6107,22 @@ pre:focus-visible {
 	margin-bottom: 6px;
 }
 
+/* The API key of an agent whose plan limits are read with one, such as Cursor's (issue 556), under the rows. */
+.agent-usage-key-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.agent-usage-key-row .field-input {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.agent-usage-key-row .field-hint {
+	margin: 0;
+}
+
 .agent-add {
 	display: flex;
 	flex-wrap: wrap;

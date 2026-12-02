@@ -1,5 +1,6 @@
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
-import { USAGE_FLOOR_MILLISECONDS } from "../../shared/agent-usage";
+import type { AgentId } from "../../shared/agent-registry";
+import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS } from "../../shared/agent-usage";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
@@ -360,6 +361,16 @@ export interface AppStore {
 	 * engine cannot answer, what was known stays.
 	 */
 	loadAgentUsage(maxAge?: number): Promise<void>;
+	/** Read which agents have an API key saved for their plan limits (`agentUsageKeys`). Never throws: what was known stays. */
+	loadAgentUsageKeys(): Promise<void>;
+	/**
+	 * Save an agent's API key for its plan limits, or remove it with null
+	 * (`setAgentUsageKey`). Once saved or removed, the agent's reading goes at
+	 * once and the limits are asked for again. Answers the engine's answer,
+	 * whose problem says why a key was not saved, or null when the engine
+	 * could not be asked.
+	 */
+	setAgentUsageKey(agent: AgentId, key: string | null): Promise<AgentUsageKeys | null>;
 	/**
 	 * Read again how each saved agent reports its status (`statusHooks`). An
 	 * answer older than the one shown is dropped. Never throws: when the
@@ -2098,6 +2109,31 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	const loadAgentSignIns = slowLook(() => engine.agentSignIns(), agentSignIns => update({ agentSignIns }));
 	const loadAgentUsage = slowLook(() => engine.agentUsage(), agentUsage => update({ agentUsage }), agentUsageLoading => update({ agentUsageLoading }));
+
+	async function loadAgentUsageKeys(): Promise<void> {
+		try {
+			update({ agentUsageKeys: await engine.agentUsageKeys() });
+		} catch {
+			// What was known stays.
+		}
+	}
+
+	async function setAgentUsageKey(agent: AgentId, key: string | null): Promise<AgentUsageKeys | null> {
+		let answer: AgentUsageKeys;
+		try {
+			answer = await engine.setAgentUsageKey({ agent, key });
+		} catch {
+			return null;
+		}
+		update({ agentUsageKeys: answer });
+		if (answer.problem === null) {
+			// The reading of the key before goes at once: it may be another account's, or one the person took away.
+			const kept = state.agentUsage?.filter(entry => entry.agent !== agent) ?? null;
+			if (kept !== null && kept.length !== state.agentUsage?.length) update({ agentUsage: kept });
+			void loadAgentUsage();
+		}
+		return answer;
+	}
 
 	/**
 	 * After a save: agents that changed are looked for and asked again; a
@@ -5499,6 +5535,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		locateAgents,
 		loadAgentSignIns,
 		loadAgentUsage,
+		loadAgentUsageKeys,
+		setAgentUsageKey,
 		loadStatusHooks,
 		installStatusHook: request => changeStatusHook(request, "install"),
 		removeStatusHook: request => changeStatusHook(request, "remove"),

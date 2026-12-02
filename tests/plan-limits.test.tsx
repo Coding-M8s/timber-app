@@ -203,9 +203,9 @@ describe("the switch in Settings, Agents", () => {
 		const wrapper: AgentSetting = { name: "Claude wrapped", command: "claude-work", agent: "claude" };
 		const gemini: AgentSetting = { name: "Gemini CLI", command: "gemini" };
 		const model = agentsDraftModel(agentDraftsOf([CLAUDE, CODEX, wrapper, gemini]), [CLAUDE, CODEX, wrapper, gemini]);
-		expect(model.rows.map(row => row.limits)).toEqual(["Claude Code", "Codex", null, null]);
+		expect(model.rows.map(row => row.limits?.name ?? null)).toEqual(["Claude Code", "Codex", null, null]);
 		const personal: AgentSetting = { ...wrapper, configFolder: "~/.claude-personal" };
-		expect(agentsDraftModel(agentDraftsOf([personal]), [personal]).rows[0]!.limits).toBe("Claude Code");
+		expect(agentsDraftModel(agentDraftsOf([personal]), [personal]).rows[0]!.limits).toEqual({ agent: "claude", name: "Claude Code", source: "client" });
 		const markup = renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf([CLAUDE, CODEX, wrapper, gemini])} saved={[CLAUDE, CODEX, wrapper, gemini]} locations={located(CLAUDE, CODEX, wrapper, gemini)} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} />);
 		expect(markup.match(/Show plan limits</g)).toHaveLength(2);
 		expect(markup).toContain('aria-label="Show plan limits of Codex"');
@@ -233,5 +233,89 @@ describe("the switch in Settings, Agents", () => {
 		expect(sameAgentSettings([CODEX], [{ ...CODEX, planLimits: false }])).toBe(true);
 		expect(sameAgentList([CODEX], [{ ...CODEX, planLimits: false }])).toBe(false);
 		expect(sameAgentList([CODEX], [{ ...CODEX }])).toBe(true);
+	});
+});
+
+describe("Cursor's plan limits, with a key the person gives (issue 556)", () => {
+	const CURSOR: AgentSetting = { name: "Cursor CLI", command: "cursor-agent" };
+	const noop = () => {};
+
+	async function started(agents: AgentSetting[]) {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.savePreferences({ agents });
+		await settle();
+		return { engine, store };
+	}
+
+	test("the mock engine serves a sample Cursor reading: its month, the Auto and API parts, and on-demand spend", async () => {
+		const { store } = await started([CURSOR]);
+		const cursor = store.getState().agentUsage?.find(usage => usage.agent === "cursor");
+		expect(cursor?.reading.state === "read" && cursor.reading.windows.map(window => window.label)).toEqual(["Included", "Auto", "API", "On-demand"]);
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toContain('aria-label="Plan limits. Cursor CLI: 37% of the included limit used"');
+	});
+
+	test("with no key, the popover says how to set one up, and the button leaves Cursor out", () => {
+		expect(readingStatus({ state: "no-key" }, "Cursor CLI")).toEqual({ title: "No API key", hint: "To see Cursor CLI's limits, paste an API key in Settings, Agents, which says where to make one." });
+		expect(readingStatus({ state: "key-rejected" }, "Cursor CLI")?.title).toBe("Key not accepted");
+		const noKey = entry(CURSOR, "cursor", { state: "no-key" });
+		expect(shownUsage({ agentUsage: [noKey] })).toBeNull();
+		const both = [entry(CLAUDE, "claude", read(["5-hour", 42])), noKey];
+		expect(shownUsage({ agentUsage: both })).toEqual(both);
+		const panel = renderToStaticMarkup(<PlanLimitsPanel usage={both} now={0} reading={false} onRefresh={noop} />);
+		expect(panel).toContain("No API key");
+		expect(panel).toContain("paste an API key in Settings, Agents");
+	});
+
+	test("removing the key in Settings clears the reading at once; a key saved again reads again", async () => {
+		const { engine, store } = await started([CLAUDE, CURSOR]);
+		expect(store.getState().agentUsage?.map(usage => [usage.agent, usage.reading.state])).toEqual([["claude", "read"], ["cursor", "read"]]);
+		const requests = engine.usageRequests();
+		const updates: string[][] = [];
+		const unsubscribe = store.subscribe(() => updates.push(store.getState().agentUsage?.map(usage => usage.agent) ?? []));
+		expect(await store.setAgentUsageKey("cursor", null)).toEqual({ agents: [], problem: null });
+		await settle();
+		unsubscribe();
+		// The old reading went before the engine answered again.
+		expect(updates).toContainEqual(["claude"]);
+		expect(engine.usageRequests()).toBe(requests + 1);
+		expect(store.getState().agentUsage?.map(usage => [usage.agent, usage.reading.state])).toEqual([["claude", "read"], ["cursor", "no-key"]]);
+		expect(store.getState().agentUsageKeys).toEqual({ agents: [], problem: null });
+		const header = renderToStaticMarkup(<App store={store} />);
+		expect(header).toContain('aria-label="Plan limits. Claude Code: 42% of the 5-hour limit used"');
+		expect(await store.setAgentUsageKey("cursor", "two words")).toEqual({ agents: [], problem: "That is not a key: paste it as one line, without spaces." });
+		await store.setAgentUsageKey("cursor", "key_abc");
+		await settle();
+		expect(store.getState().agentUsage?.map(usage => [usage.agent, usage.reading.state])).toEqual([["claude", "read"], ["cursor", "read"]]);
+	});
+
+	test("Settings, Agents: the Cursor row's switch asks Cursor with the key, and one key field under the rows", () => {
+		const work: AgentSetting = { name: "Cursor work", command: "cursor-work", agent: "cursor" };
+		const rows = [CLAUDE, CURSOR, work];
+		const model = agentsDraftModel(agentDraftsOf(rows), rows);
+		expect(model.rows.map(row => row.limits)).toEqual([
+			{ agent: "claude", name: "Claude Code", source: "client" },
+			{ agent: "cursor", name: "Cursor CLI", source: "key" },
+			{ agent: "cursor", name: "Cursor CLI", source: "key" },
+		]);
+		const located = rows.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found" as const, path: `/usr/local/bin/${agent.command}` } }));
+		const view = (agents: string[]) => renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf(rows)} saved={rows} locations={located} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} usageKeys={{ keys: { agents: agents as never, problem: null }, onSet: async () => null }} />);
+		const unset = view([]);
+		expect(unset).toContain("Asks Cursor for its limits with the API key below");
+		expect(unset.match(/Cursor API key for plan limits/g)).toHaveLength(1);
+		expect(unset).toContain('type="password"');
+		expect(unset).toContain("Save key");
+		expect(unset).toContain("never reads Cursor CLI&#x27;s own sign-in");
+		const set = view(["cursor"]);
+		expect(set).toContain("Key saved.");
+		expect(set).toContain("Remove key");
+		expect(set).not.toContain('type="password"');
+		// No Cursor row: no key field, unless a key is still saved, so it can be removed.
+		const claudeOnly = (agents: string[]) => renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf([CLAUDE])} saved={[CLAUDE]} locations={located} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} usageKeys={{ keys: { agents: agents as never, problem: null }, onSet: async () => null }} />);
+		expect(claudeOnly([])).not.toContain("API key for plan limits");
+		expect(claudeOnly(["cursor"])).toContain("Remove key");
 	});
 });

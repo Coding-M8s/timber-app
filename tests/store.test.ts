@@ -93,6 +93,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		agentWorktreeParents: async () => ({}),
 		// No agent gives plan limits. Their own tests are in plan-limits.test.tsx.
 		agentUsage: async () => [],
+		agentUsageKeys: async () => ({ agents: [], problem: null }),
+		setAgentUsageKey: async () => ({ agents: [], problem: null }),
 		// Icons as the mock acts them out. Their own tests are in sidebar-icons-ui.test.tsx.
 		...createMockSidebarIcons({ knows: () => true }),
 		// Port addresses as the mock acts them out. Their own tests are in port-addresses-ui.test.tsx.

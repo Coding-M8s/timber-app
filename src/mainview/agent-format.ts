@@ -144,12 +144,13 @@ export interface AgentRowModel {
 	/** What the row says under its fields about going back to a conversation, or null. */
 	hint: string | null;
 	/**
-	 * The name of the agent whose client "Show plan limits" asks, or null when
-	 * the switch is not shown: the row's agent gives no limits, or its
-	 * executable is not named as the agent's own, such as a wrapper, which is
-	 * never asked.
+	 * The agent whose limits "Show plan limits" reads, by its id and name, and
+	 * whether its own client is asked or its vendor with a key the person
+	 * pastes (issue 556), or null when the switch is not shown: the row's
+	 * agent gives no limits, or, for a client, its executable is not named as
+	 * the agent's own, such as a wrapper, which is never asked.
 	 */
-	limits: string | null;
+	limits: { agent: AgentId; name: string; source: "client" | "key" } | null;
 }
 
 /** The choices of a row's Agent picker after "Detect from command": each agent of the registry, by its name. */
@@ -161,11 +162,11 @@ function sharedName(executable: string): boolean {
 	return AGENTS.some(agent => agent.sharedExecutables.includes(name));
 }
 
-/** The agent whose client "Show plan limits" asks for a row, by its name, or null when none is: see usageSetting. */
-function limitsAgent(setting: AgentSetting, agent: (AgentDefinition & { id: AgentId }) | null, executable: string | null, folder: string | null): string | null {
-	if (agent === null || executable === null) return null;
+/** The agent whose limits "Show plan limits" reads for a row, or null when none is: see usageSetting. */
+function limitsAgent(setting: AgentSetting, agent: (AgentDefinition & { id: AgentId }) | null, executable: string | null, folder: string | null): AgentRowModel["limits"] {
+	if (agent === null || executable === null || agent.usage === null) return null;
 	const asked = usageSetting(folder === null ? setting : { ...setting, configFolder: folder }, agent, agentByExecutable(executable)?.id === agent.id);
-	return asked === null ? null : agent.name;
+	return asked === null ? null : { agent: agent.id, name: agent.name, source: agent.usage.source };
 }
 
 /** What a row's Agent picker, Config folder, and hint show, from the row as typed. */

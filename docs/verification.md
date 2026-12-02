@@ -8580,6 +8580,60 @@ Run on 2026-12-02, Linux x64 (kernel 7.3.6) with Bun 1.4.5:
   here), the desktop window by hand, Windows, and macOS. The rest of the
   suite was left to CI.
 
+## Cursor plan limits, with a key the person gives (issue 556)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and cursor-agent
+2026.12.02-5c6ebdc.
+
+- cursor-agent: `--help`, `status --format json`, and `about --format json`
+  give no usage, and `usage` is no command. Its bundled code has a `/usage`
+  command only in the interactive screen, which calls
+  `DashboardService/GetCurrentPeriodUsage`, and logs in with `--api-key` by
+  `POST /auth/exchange_user_api_key`. The requests in
+  `src/shared/cursor-usage.ts` and the answer's fields
+  (`GetCurrentPeriodUsageResponse`: `billing_cycle_start`,
+  `billing_cycle_end`, `plan_usage`, `spend_limit_usage`, and how its
+  `/usage` reads `totalPercentUsed`, `autoPercentUsed`, `apiPercentUsed`,
+  `individualUsed`, and `individualLimit`) were read from that code. Typing
+  `/usage` into it in a pseudo-terminal printed nothing usable.
+- Run against Cursor's service with a Team plan's user API key, by a
+  script outside the repository that read the key from hidden input: the
+  exchange answered 200 with a token, and `GetCurrentPeriodUsage` answered
+  200. That answer is `tests/fixtures/agent-usage/cursor-usage-recorded.json`,
+  as it came; it holds no account or team id, email, or name. Its plan
+  usage has every part (Included 22.1%, Auto 7.3%, API 100%), and
+  `spendLimitUsage` has only `pooledUsed` and `limitType` `team`, with no
+  `individualLimit`, so no On-demand window shows. The other
+  `cursor-*.json` fixtures are written to that schema (the start of a
+  period, no figures, on-demand with a limit, the exchange), and their token
+  is fake. The app itself was not run against Cursor.
+- `bun run test` on the 147 test files that import the agents, the registry,
+  the usage readers, the mock engine, the store, or Settings, Agents
+  (browser tests left out): 3191 passed, 0 failed. Among them
+  `tests/agent-usage-parse.test.ts` (the recorded answer, a full answer, the start of a
+  period with its zero figures left out, an answer with no figures, figures
+  out of range, an end time a Date cannot hold, and the exchange's token,
+  refusal, and failures), `tests/agent-usage-key.test.ts` (a stand-in fetch:
+  no key asks nothing and runs nothing, the key only to the exchange and the
+  token only to the usage, `redirect: "error"`, the 5-minute floor, a
+  refused key, a timeout, a new key asked at once, a removed key, a key
+  changed while asked, a stopped question that leaves its successor
+  stoppable (fails with the ownership check removed), an answer over 64 KiB
+  not used, and limits off), `tests/agent-keys.test.ts` (mode 0600, removal,
+  keys refused, a file made private, an unreadable file replaced, a folder
+  made, a folder that cannot be written), `tests/plan-limits.test.tsx` (the
+  mock's sample, the no-key guidance left out of the button, removal
+  clearing the reading at once, and the key field in Settings, also for a
+  key saved with no Cursor row), and `tests/no-agent-credentials.test.ts`
+  (Cursor's editor database, stored sign-in, and cookie; the one allowed
+  token field; Cursor's host named in one file only).
+- `bun run test` on the 53 browser test files that name Settings, the
+  sidebar, or the title bar: 393 passed, 0 failed.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0, no finding worse than
+  base. No em dashes in the changed files.
+- Not run: the desktop window by hand, Windows, and macOS.
+
 ## Plan limits, read through each agent's own client (issue 555)
 
 Run on 2026-12-02, Linux x64 with Bun 1.4.5, Claude Code 2.1.334, Codex CLI

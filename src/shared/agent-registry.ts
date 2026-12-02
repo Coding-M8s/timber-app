@@ -75,13 +75,33 @@ export interface AgentSignInStatus {
  * a new empty folder, talking the named protocol on standard input and
  * output (see ./agent-usage.ts, `USAGE_PROTOCOLS`).
  */
-export interface AgentUsageRecipe {
+export interface AgentClientUsage {
+	source: "client";
 	arguments: readonly string[];
 	/** How the client is spoken to, and how its answer is read. */
 	protocol: "claude-control" | "codex-app-server";
 	/** The version and system this was run with, and when. */
 	checked: string;
 }
+
+/**
+ * How an agent's plan limits are read with an API key the person pastes in
+ * Settings, Agents, when its own client has no way to print them (issue
+ * 556): the main process asks the vendor with that key alone, never with a
+ * credential of the agent's (see ./cursor-usage.ts).
+ */
+export interface AgentKeyUsage {
+	source: "key";
+	/** How the vendor is asked, and how its answer is read. */
+	protocol: "cursor-dashboard";
+	/** Where the person makes a key, in words for Settings. */
+	keyFrom: string;
+	/** When and how the requests were checked. */
+	checked: string;
+}
+
+/** How an agent's plan limits are read: through its own client, or with a key the person gives. */
+export type AgentUsageRecipe = AgentClientUsage | AgentKeyUsage;
 
 /** The layouts of conversation folders the app can read. */
 export type ConversationStore = "claude-projects" | "codex-sessions" | "grok-sessions" | "cursor-chats" | "qwen-projects" | "pi-sessions";
@@ -294,6 +314,7 @@ const ROWS = [
 		 * `rate_limits_available: false`.
 		 */
 		usage: {
+			source: "client",
 			arguments: ["-p", "--tools", "", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
 			protocol: "claude-control",
 			checked: "Claude Code 2.1.334 on Linux on 2026-12-02",
@@ -355,7 +376,7 @@ const ROWS = [
 		 * open until the answer. Signed out, it answers an error that says
 		 * authentication is required.
 		 */
-		usage: { arguments: ["app-server"], protocol: "codex-app-server", checked: "Codex CLI 0.172.0 on Linux on 2026-12-02" },
+		usage: { source: "client", arguments: ["app-server"], protocol: "codex-app-server", checked: "Codex CLI 0.172.0 on Linux on 2026-12-02" },
 		status: { source: "osc-7501", app: "codex", reports: ["working", "done"] },
 	},
 	{
@@ -425,7 +446,22 @@ const ROWS = [
 		 * commands that never wait. Esc and Ctrl+C run `stop`, so an
 		 * interrupted turn shows done.
 		 */
-		usage: null,
+		/*
+		 * cursor-agent 2026.12.02-5c6ebdc shows usage only in its interactive
+		 * screen (`/usage`); `status` and `about --format json` give none, and
+		 * there is no headless mode for it. So its limits are read with a user
+		 * API key the person pastes, exchanged and asked as cursor-agent itself
+		 * does (see ./cursor-usage.ts). The requests and the answer's fields
+		 * were read from cursor-agent 2026.12.02-5c6ebdc's own code, then run
+		 * with a Team plan's user API key, on 2026-12-02 (see
+		 * docs/verification.md).
+		 */
+		usage: {
+			source: "key",
+			protocol: "cursor-dashboard",
+			keyFrom: "Cursor's dashboard, under Integrations, User API Keys",
+			checked: "cursor-agent 2026.12.02-5c6ebdc's requests, run with a user API key on Linux on 2026-12-02",
+		},
 		status: {
 			source: "hook",
 			app: "cursor",
