@@ -954,6 +954,7 @@ pre:focus-visible {
 	color: var(--text-3);
 	font-size: 12px;
 	font-weight: 600;
+	text-align: left;
 }
 
 .group-header:hover {
@@ -1073,6 +1074,7 @@ pre:focus-visible {
 	color: var(--text-2);
 	font-size: 12.5px;
 	font-weight: 700;
+	text-align: left;
 }
 
 .repository-group-header:hover {
@@ -1266,6 +1268,7 @@ pre:focus-visible {
 	color: var(--text-2);
 	font-size: 12px;
 	font-weight: 500;
+	text-align: left;
 }
 
 .add-repository:hover {
@@ -1319,6 +1322,7 @@ pre:focus-visible {
 	border: 0;
 	border-radius: 7px;
 	background: transparent;
+	text-align: left;
 }
 
 .row:hover {
@@ -1480,6 +1484,7 @@ pre:focus-visible {
 .row-lead-link {
 	max-width: 100%;
 	font: inherit;
+	text-align: left;
 	overflow-wrap: anywhere;
 }
 
@@ -1848,6 +1853,7 @@ pre:focus-visible {
 	border-radius: 7px;
 	font-family: var(--font-mono);
 	font-size: 11.5px;
+	text-align: left;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	user-select: all;
@@ -2199,6 +2205,7 @@ pre:focus-visible {
 	background: transparent;
 	color: var(--text-2);
 	font-size: 13px;
+	text-align: left;
 }
 
 .settings-nav-item:hover {
@@ -4744,6 +4751,7 @@ pre:focus-visible {
 .terminal-problem {
 	max-width: 440px;
 	margin-top: 8px;
+	text-align: left;
 }
 
 .quit-dialog {
@@ -5159,6 +5167,7 @@ pre:focus-visible {
 	border: 0;
 	border-radius: 5px;
 	background: transparent;
+	text-align: left;
 }
 
 .change-file:hover {
@@ -5476,6 +5485,7 @@ pre:focus-visible {
 	color: var(--focus);
 	font: inherit;
 	font-size: 12px;
+	text-align: left;
 	cursor: pointer;
 }
 
@@ -5663,6 +5673,7 @@ pre:focus-visible {
 	color: var(--text);
 	font: inherit;
 	font-size: 12.5px;
+	text-align: left;
 	cursor: pointer;
 }
 
@@ -7506,6 +7517,7 @@ pre:focus-visible {
 	background: var(--fill-hover);
 	color: var(--text-2);
 	font: inherit;
+	text-align: left;
 	cursor: pointer;
 }
 
@@ -7711,6 +7723,7 @@ pre:focus-visible {
 	background: transparent;
 	color: var(--text-2);
 	font-size: 12px;
+	text-align: left;
 }
 
 .arena-head:hover {
@@ -7866,6 +7879,7 @@ pre:focus-visible {
 .arena-compare td {
 	padding: 6px 8px 6px 0;
 	border-bottom: 1px solid var(--line);
+	text-align: left;
 	vertical-align: top;
 }
 
@@ -8724,6 +8738,7 @@ pre:focus-visible {
 .markdown-body td {
 	padding: 5px 10px;
 	border: 1px solid var(--line);
+	text-align: left;
 }
 
 .markdown-body th {
@@ -9137,6 +9152,7 @@ pre:focus-visible {
 	color: var(--text-2);
 	font: inherit;
 	font-size: 12px;
+	text-align: left;
 }
 
 .agent-list-toggle:hover {
