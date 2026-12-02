@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { useAppState, useStore } from "../store/react";
 import { describeQuitQuestion, unsavedFilePaths } from "../file-view-format";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * Asked when the app is about to quit, or its window to close, while
@@ -26,6 +27,7 @@ function QuitQuestion({ live, unsaved, onQuit, onStay }: { live: number; unsaved
 		return () => element?.close();
 	}, []);
 
+	const dismiss = useDialogDismiss(onStay);
 	return (
 		<dialog
 			ref={dialog}
@@ -33,10 +35,7 @@ function QuitQuestion({ live, unsaved, onQuit, onStay }: { live: number; unsaved
 			role="alertdialog"
 			aria-labelledby={titleId}
 			aria-describedby={textId}
-			onCancel={event => {
-				event.preventDefault();
-				onStay();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

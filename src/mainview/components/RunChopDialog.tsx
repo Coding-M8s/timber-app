@@ -10,6 +10,7 @@ import {
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { type Editing, editProblem, editedRunText, runChopListStep, runChopPlace } from "./run-chop-dialog-parts";
+import { useDialogDismiss } from "./dialog-dismiss";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { FooterKeys, Marked, onRowPointer, useModalSearch } from "./search-box-parts";
 import { isMac } from "../platform";
@@ -263,20 +264,17 @@ function editView(parts: RunChopParts, editing: Editing) {
 export function RunChopDialog() {
 	const parts = useRunChop();
 	const { store, dialog, editing, setEditing } = parts;
+	// Escape while editing goes back to the list; from the list it closes. A click outside does nothing while editing, so the text is not lost.
+	const dismiss = useDialogDismiss(() => {
+		if (editing !== null) setEditing(null);
+		else store.closeDialog();
+	}, { searchOnly: true, unsaved: editing !== null });
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog palette run-chop"
 			aria-label={RUN_CHOP_LABEL}
-			onCancel={event => {
-				event.preventDefault();
-				// Escape while editing goes back to the list; from the list it closes.
-				if (editing !== null) setEditing(null);
-				else store.closeDialog();
-			}}
-			onClick={event => {
-				if (event.target === dialog.current) store.closeDialog();
-			}}
+			{...dismiss.props}
 		>
 			{editing === null ? searchView(parts) : editView(parts, editing)}
 		</dialog>

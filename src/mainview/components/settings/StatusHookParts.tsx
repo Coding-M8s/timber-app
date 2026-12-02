@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { HookDetails, StatusHookView } from "../../../shared/status-hooks";
 import { type HookAction, describeHookDialog, describeStatusLine } from "../../status-hook-format";
+import { useDialogDismiss } from "../dialog-dismiss";
 
 /** The status line under a saved agent's row in Settings, Agents, with its buttons. Nothing for an agent that shows none. */
 export function StatusHookLine({ view, rowLabel, idOf, lineId, onOpen }: {
@@ -64,17 +65,16 @@ export function StatusHookDialog({ hook, reports, action, running, problem, onCl
 		return () => element?.close();
 	}, [action]);
 
+	const dismiss = useDialogDismiss(() => {
+		// Escape and a click outside close this dialog only, never Settings under it, and never while it runs.
+		if (!running) onClose();
+	});
 	return createPortal(
 		<dialog
 			ref={dialog}
 			className="dialog status-hook-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				// Escape closes this dialog only, never Settings under it.
-				event.preventDefault();
-				event.stopPropagation();
-				if (!running) onClose();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

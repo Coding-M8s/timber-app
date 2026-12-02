@@ -4,6 +4,7 @@ import { BUNDLED_ICONS, type IconChoice, type IconTarget, type RemoteIconSource,
 import { ICON_FILE_HINT, ICON_FILE_LABEL, ICON_REMOTE_HINT, ICON_SETTINGS_NOTE, NO_REMOTE_ICON, REMOVE_ICON_LABEL, describeCurrentIcon, describeIconDialogTitle } from "../sidebar-icon-format";
 import { useAppState, useStore } from "../store/react";
 import { BundledGlyph, GLYPH_NAMES, SidebarIconView } from "./SidebarIcon";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /** What is being asked of the engine, so its button can say so and the others wait. */
 type Busy = "bundled" | "file" | "remote" | "remove" | null;
@@ -101,15 +102,13 @@ export function SidebarIconDialogView(props: SidebarIconDialogViewProps) {
 	}, []);
 
 	const waiting = busy !== null;
+	const dismiss = useDialogDismiss(onClose, { busy: waiting });
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog sidebar-icon-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				event.preventDefault();
-				onClose();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

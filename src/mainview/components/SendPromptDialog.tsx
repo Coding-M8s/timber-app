@@ -9,6 +9,7 @@ import type { AppStore } from "../store/store";
 import { AgentChoices } from "./AgentChoices";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { type NewPromptAgent, newPromptAgent } from "./send-prompt-dialog-parts";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /** The radio value of the "new agent" choice; session ids never take this form. */
 const NEW_AGENT = "\0new";
@@ -43,15 +44,13 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 
 	const send = () => sendPrompt(store, request, picked);
 
+	const dismiss = useDialogDismiss(() => store.closeDialog());
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog review-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				event.preventDefault();
-				store.closeDialog();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

@@ -9,6 +9,7 @@ import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
 import { type SidebarIcons, repositoryIcon } from "../../shared/sidebar-icons";
 import { followPointer, groupStarts, paletteKeyAction, paletteRowLook } from "./command-palette-parts";
+import { useDialogDismiss } from "./dialog-dismiss";
 import { SidebarIconView } from "./SidebarIcon";
 import { StatusGlyph } from "./StatusGlyph";
 import { estimateTerminalSize } from "./TerminalPanel";
@@ -303,6 +304,8 @@ export function CommandPalette() {
 
 	useModalPalette(dialog, input);
 	useRowInView(current, rowId);
+	// The box only searches, so what is typed in it never keeps the palette open.
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { searchOnly: true });
 
 	const { widen, choose, onKeyDown, onQuery } = paletteHandlers({ store, input, options, current, query, scoped, setQuery, setActive, setWidened });
 	const parts: PaletteParts = { icons: state.sidebarIcons, id, context, scoped, view, current, query, input, pointer, rowId, widen, choose, setActive, onQuery, onKeyDown };
@@ -311,14 +314,7 @@ export function CommandPalette() {
 			ref={dialog}
 			className="dialog palette"
 			aria-label={PALETTE_LABEL}
-			onCancel={event => {
-				event.preventDefault();
-				store.closeDialog();
-			}}
-			onClick={event => {
-				// A click on the backdrop lands on the dialog element itself.
-				if (event.target === dialog.current) store.closeDialog();
-			}}
+			{...dismiss.props}
 		>
 			{searchBox(parts)}
 			{resultsList(parts)}

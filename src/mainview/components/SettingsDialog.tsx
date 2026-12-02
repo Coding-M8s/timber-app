@@ -20,6 +20,7 @@ import { MachineSection, RepositorySection } from "./settings/TimberSections";
 import { TerminalSection } from "./settings/TerminalSection";
 import { TimberExecutableSection } from "./settings/TimberExecutableSection";
 import { ThemeSection } from "./settings/ThemeSection";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * What each section of the Settings dialog draws. A new section is an entry
@@ -75,11 +76,29 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 	const savingCount = useRef(0);
 	const [saving, setSaving] = useState(false);
 
+	const close = () => {
+		if (savingCount.current === 0) store.closeDialog();
+	};
+	// Escape and a click outside ask to close, through the store, so the store stays the one that says what is open.
+	// A click outside leaves it open while a section has changes not yet saved; a section forgets its own once saved.
+	const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+	const dismiss = useDialogDismiss(close, { busy: saving, unsaved: unsaved.size > 0 });
+	const { forget } = dismiss;
+	const reportUnsaved = useCallback((key: string, changed: boolean) => {
+		setUnsaved(current => {
+			if (current.has(key) === changed) return current;
+			const next = new Set(current);
+			if (changed) next.add(key);
+			else next.delete(key);
+			return next;
+		});
+	}, []);
+
 	const reportSaving = useCallback((started: boolean) => {
 		savingCount.current += started ? 1 : -1;
 		setSaving(savingCount.current > 0);
 	}, []);
-	const savingContext = useMemo(() => ({ reportSaving }), [reportSaving]);
+	const savingContext = useMemo(() => ({ reportSaving, reportSaved: forget, reportUnsaved }), [reportSaving, forget, reportUnsaved]);
 
 	// Opened as a modal, so the rest of the window is inert and focus stays inside. Focus starts on the section that shows.
 	useEffect(() => {
@@ -89,9 +108,6 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 		return () => element?.close();
 	}, []);
 
-	const close = () => {
-		if (savingCount.current === 0) store.closeDialog();
-	};
 	const navId = (candidate: SettingsSection) => `${idPrefix}-nav-${candidate}`;
 	const panelId = (candidate: SettingsSection) => `${idPrefix}-panel-${candidate}`;
 	const navItem = (candidate: SettingsSection) => (
@@ -116,11 +132,7 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 			ref={dialog}
 			className="dialog settings-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				// Escape asks to close, through the store, so the store stays the one that says what is open.
-				event.preventDefault();
-				close();
-			}}
+			{...dismiss.props}
 		>
 			<div className="settings-body">
 				<nav className="settings-nav" aria-label="Settings sections">

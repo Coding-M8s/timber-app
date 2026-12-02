@@ -3,6 +3,7 @@ import { DEFAULT_PORT_ADDRESS, checkPortAddress, portAddressOf } from "../../sha
 import { afterPortAddressSave, describePortAddressPreview } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import type { DialogRequest } from "../store/state";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 export interface PortAddressDialogViewProps {
 	/** The repository's name, for the title. */
@@ -33,16 +34,16 @@ export function PortAddressDialogView({ name, text, port, saving, problem, onTex
 	}, []);
 
 	const preview = describePortAddressPreview(text, port);
+	const dismiss = useDialogDismiss(() => {
+		// While a save waits, the dialog stays: its answer closes it or says why.
+		if (!saving) onClose();
+	});
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog port-address-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				event.preventDefault();
-				// While a save waits, the dialog stays: its answer closes it or says why.
-				if (!saving) onClose();
-			}}
+			{...dismiss.props}
 		>
 			<form
 				className="dialog-form"

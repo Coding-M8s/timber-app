@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, type RefObject, type SubmitEvent, useEffect, useId, useRef } from "react";
 import type { SubmissionState } from "../store/submission";
+import { useDialogDismiss } from "./dialog-dismiss";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 
 interface OperationDialogProps {
@@ -39,8 +40,14 @@ interface OperationDialogProps {
 	/** False while the fields do not make a command that can run. */
 	canSubmit?: boolean;
 	onSubmit: () => void;
-	/** Asked for by Cancel and Escape. Never while the command runs. */
+	/** Asked for by Cancel, Escape, and a click outside the dialog. Never while the command runs. */
 	onClose: () => void;
+	/**
+	 * Set while the dialog holds work that typing does not show, such as the
+	 * text an agent is writing or wrote, so a click outside leaves it open.
+	 * What is typed or chosen in the fields counts without it.
+	 */
+	unsaved?: boolean;
 	/**
 	 * For a command that deletes work. The submit button is marked as such,
 	 * and nothing but pressing that button itself submits: Enter in a field
@@ -151,12 +158,16 @@ export function returnFocusToOpener(opener: { readonly isConnected: boolean; foc
  */
 export function OperationDialog(props: OperationDialogProps) {
 	const { title, headerAside, command, submission, submitLabel, runningLabel, failureTitle, canSubmit = true, onSubmit, onClose, children } = props;
-	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel } = props;
+	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel, unsaved = false } = props;
 	const { running, failure } = submission;
 	const closable = !running;
 	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
 	const titleId = useId();
 	const reserve = reservedLabels([submitLabel, RUNNING_LABEL, ...reserveLabels]);
+	// Escape and a click outside ask to close. The dialog decides, and never while the command runs.
+	const dismiss = useDialogDismiss(() => {
+		if (closable) onClose();
+	}, { busy: running, unsaved });
 
 	const run = () => {
 		if (!running && canSubmit) onSubmit();
@@ -172,11 +183,7 @@ export function OperationDialog(props: OperationDialogProps) {
 			ref={dialog}
 			className={className ? `dialog ${className}` : "dialog"}
 			aria-labelledby={titleId}
-			onCancel={event => {
-				// Escape asks to close. The dialog decides, and never while the command runs.
-				event.preventDefault();
-				if (closable) onClose();
-			}}
+			{...dismiss.props}
 		>
 			<form className="dialog-form" aria-busy={running} onSubmit={submit}>
 				<header className="dialog-head">

@@ -18,6 +18,7 @@ import {
 import { NO_NOTES_HINT } from "../changes-panel-format";
 import { NEW_AGENT, type ReviewSendLook, firstReviewPick, reviewSendLook } from "./review-notes-parts";
 import { returnFocusToOpener } from "./OperationDialog";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /** Ctrl+Enter, or Cmd+Enter, saves a note from its text field; Escape cancels. */
 function noteKeys(event: KeyboardEvent<HTMLTextAreaElement>, save: () => void, cancel: () => void): void {
@@ -533,15 +534,15 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 	const look = reviewSendLook({ ...agents, message });
 	const parts: SendReviewParts = { store, worktree, agents, look, message, sending, setSending, setProblem };
 
+	const dismiss = useDialogDismiss(() => {
+		if (!sending) store.closeDialog();
+	});
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog review-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				event.preventDefault();
-				if (!sending) store.closeDialog();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form" aria-busy={sending || !prepared}>
 				<header className="dialog-head">
