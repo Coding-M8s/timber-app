@@ -1,7 +1,8 @@
 import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep, WorkspaceTab } from "./store/state";
 import type { Worktree } from "../shared/model";
 import { describeQuitRequest } from "../shared/terminal";
-import { MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, worktreeRelativePath } from "../shared/worktree-files";
+import { type ImageType, MAX_IMAGE_BYTES, imageAddress } from "../shared/image-files";
+import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, worktreeRelativePath } from "../shared/worktree-files";
 
 /**
  * The File tab's rules and words. Pure, so they can be tested without a
@@ -21,7 +22,8 @@ export function fileTabLabel(view: FileView | undefined): string {
 const sizeWords = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 
 /**
- * What the viewer shows in place of the text, or null when it shows the text.
+ * What the viewer shows in place of the text, or null when it shows the
+ * text, or the picture of an image.
  * Every refusal names the file and what to do instead.
  */
 export function describeFileNotice(result: WorktreeFileResult): { title: string; text: string } | null {
@@ -30,6 +32,10 @@ export function describeFileNotice(result: WorktreeFileResult): { title: string;
 			const { content } = result;
 			if (content.kind === "text") return null;
 			if (content.kind === "binary") return { title: "Not a text file", text: `${result.path} is binary, so it is not shown here. Open it in your editor or another app.` };
+			if (content.kind === "image") {
+				if (content.data !== null) return null;
+				return { title: "Too large to show", text: `${result.path} is too large to show here. It is ${sizeWords(content.bytes)}; the viewer shows images up to ${sizeWords(MAX_IMAGE_BYTES)}. Open it in another app.` };
+			}
 			const limit = content.lines !== null && content.bytes <= MAX_FILE_BYTES
 				? `It has ${content.lines.toLocaleString("en-US")} lines; the viewer shows up to ${MAX_FILE_LINES.toLocaleString("en-US")}.`
 				: `It is ${sizeWords(content.bytes)}; the viewer shows up to ${sizeWords(MAX_FILE_BYTES)}.`;
@@ -46,6 +52,33 @@ export function describeFileNotice(result: WorktreeFileResult): { title: string;
 		case "failed":
 			return { title: "Could not read the file", text: result.message };
 	}
+}
+
+/** The picture of the open file, when it is an image read whole: the address it shows from, its type, and its size. Null otherwise. */
+export function fileImage(view: Pick<FileView, "result">): { address: string; type: ImageType; bytes: number } | null {
+	const { result } = view;
+	if (result?.outcome !== "read" || result.content.kind !== "image" || result.content.data === null) return null;
+	let image = images.get(result.content);
+	if (image === undefined) {
+		const { type, bytes, data } = result.content;
+		image = { address: imageAddress(type, data), type, bytes };
+		images.set(result.content, image);
+	}
+	return image;
+}
+
+// Worked out once per read, since the File tab draws often and an image's address may be 27 MB of text.
+const images = new WeakMap<object, { address: string; type: ImageType; bytes: number }>();
+
+/**
+ * What the File tab's title line says of a picture: its width and height in
+ * pixels once it has drawn, when it has them (an SVG may have none), and its
+ * size on disk.
+ */
+export function describeImageSize(bytes: number, natural: { width: number; height: number } | null): string {
+	const size = bytes < 1024 ? `${bytes} bytes` : sizeWords(bytes);
+	if (natural === null || natural.width === 0 || natural.height === 0) return size;
+	return `${natural.width} × ${natural.height} px, ${size}`;
 }
 
 /** The entries of a record by worktree whose worktree is still listed, or undefined when every one is. */
@@ -110,14 +143,16 @@ export function outsideResult(path: string): WorktreeFileResult {
  */
 export function sameFileResult(left: WorktreeFileResult | null, right: WorktreeFileResult): boolean {
 	if (left === null || left.outcome !== right.outcome) return false;
-	if (left.outcome === "read" && right.outcome === "read") {
-		const [a, b] = [left.content, right.content];
-		if (left.path !== right.path || a.kind !== b.kind) return false;
-		if (a.kind === "text" && b.kind === "text") return a.text === b.text;
-		if (a.kind === "too-large" && b.kind === "too-large") return a.bytes === b.bytes && a.lines === b.lines;
-		return true;
-	}
+	if (left.outcome === "read" && right.outcome === "read") return left.path === right.path && sameContent(left.content, right.content);
 	return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** Whether two reads found the same bytes: the same text, the same picture, or the same kind of content that shows none. */
+function sameContent(a: FileContent, b: FileContent): boolean {
+	if (a.kind === "text" && b.kind === "text") return a.text === b.text;
+	if (a.kind === "too-large" && b.kind === "too-large") return a.bytes === b.bytes && a.lines === b.lines;
+	if (a.kind === "image" && b.kind === "image") return a.type === b.type && a.bytes === b.bytes && a.data === b.data;
+	return a.kind === b.kind;
 }
 
 /** The text of the file as last read or saved, or null when it is not text. */

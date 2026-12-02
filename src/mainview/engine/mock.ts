@@ -1,3 +1,4 @@
+import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { type StatusHookControls, createMockStatusHooks } from "./mock-status-hooks";
 import { type Attention, assumedAttention } from "../../shared/attention";
@@ -1126,6 +1127,10 @@ export function createMockEngine(
 	const fileChangeLists = new Map<string, MockFileChange[]>();
 	let fileChangeFailure: string | null = null;
 	type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
+	/** Why a file was not read, as the main process says it of a worktree that is not listed. */
+	const unreadFile = (listed: Extract<Listed, { ok: false }>): WorktreeFileResult => ({
+		outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The file was not read.").replace("so no changes were read", "so the file was not read"),
+	});
 	const listedForChanges = (repositoryPath: string, worktreePath: string): Listed => {
 		const notListed = (message: string): Listed => ({ ok: false, outcome: "not-listed", message: `${message} No changes were read.` });
 		if (fileChangeFailure !== null) return { ok: false, outcome: "failed", message: fileChangeFailure };
@@ -1779,17 +1784,23 @@ export function createMockEngine(
 		...mockGenerate.controls,
 		async readWorktreeFile(request) {
 			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The file was not read.").replace("so no changes were read", "so the file was not read") };
+			if (!listed.ok) return unreadFile(listed);
 			return worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree));
 		},
 		async readFileOutside(request) {
 			return worktreeFiles.readOutside(request.path);
 		},
-		async readFileStamp(request) {
-			// The pretend disk has no times: the stamp is what a read would answer, so any change of the text or the kind counts.
-			if (!("worktree" in request)) return JSON.stringify(worktreeFiles.readOutside(request.path));
+		async readImageFile(request) {
+			if (!("worktree" in request)) return worktreeFiles.readOutside(request.path, true);
 			const listed = listedForChanges(request.repository, request.worktree);
-			return listed.ok ? JSON.stringify(worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree))) : "not-listed";
+			if (!listed.ok) return unreadFile(listed);
+			return worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree), true);
+		},
+		async readFileStamp(request) {
+			// The pretend disk has no times: the stamp is what a read as a picture would answer, which holds every byte, so any change of the bytes or the kind counts.
+			if (!("worktree" in request)) return JSON.stringify(worktreeFiles.readOutside(request.path, true));
+			const listed = listedForChanges(request.repository, request.worktree);
+			return listed.ok ? JSON.stringify(worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree), true)) : "not-listed";
 		},
 		async writeWorktreeFile(request) {
 			const listed = listedForChanges(request.repository, request.worktree);

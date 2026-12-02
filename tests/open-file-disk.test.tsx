@@ -58,6 +58,7 @@ function started() {
 		readFileOutside: request => (calls.reads++, counted(files.readOutside(request))),
 		writeWorktreeFile: request => files.write(request),
 		readFileStamp: request => (calls.stamps++, counted(files.stamp(request))),
+		readImageFile: request => (calls.reads++, counted(files.readImage(request))),
 	};
 	const clock = manualClock();
 	const store = createAppStore(engine, clock.schedule);
@@ -85,6 +86,10 @@ function started() {
 	const render = () => renderToStaticMarkup(<App store={store} />);
 	return { store, calls, view, text, check, open, render };
 }
+
+/** Two real PNGs of the same size: a red pixel and a blue one. */
+const RED_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+const BLUE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==";
 
 /** Writes `text` with a modification time of its own, so a file written twice within one tick of the disk's clock still changes its stamp. */
 function write(path: string, text: string, seconds: number) {
@@ -114,6 +119,26 @@ describe.skipIf(windows)("the open file keeps up with the disk", () => {
 	beforeEach(() => {
 		write(join(linked, "notes.txt"), "one\ntwo\nthree\n", 1_000);
 		rmSync(join(linked, "link.txt"), { force: true });
+	});
+
+	test("an image written again on disk shows the new picture by itself", async () => {
+		const { view, check, open, render } = await started();
+		const shot = join(linked, "shot.png");
+		writeFileSync(shot, Buffer.from(RED_PNG, "base64"));
+		utimesSync(shot, 1_000, 1_000);
+		await open("shot.png");
+		const picture = () => {
+			const result = view()?.result;
+			return result?.outcome === "read" && result.content.kind === "image" ? result.content.data : null;
+		};
+		expect(picture()).toBe(RED_PNG);
+		expect(render()).toContain(`src="data:image/png;base64,${RED_PNG}"`);
+		writeFileSync(shot, Buffer.from(BLUE_PNG, "base64"));
+		utimesSync(shot, 2_000, 2_000);
+		await check();
+		expect(picture()).toBe(BLUE_PNG);
+		expect(render()).toContain(`src="data:image/png;base64,${BLUE_PNG}"`);
+		rmSync(shot);
 	});
 
 	test("with no unsaved edits, an edit on disk shows by itself, in the same editor", async () => {

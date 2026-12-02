@@ -1,4 +1,5 @@
-import { terminalSample } from "../terminal-sample";
+import { agentWrappedPath, terminalSample } from "../terminal-sample";
+import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand, findAgent } from "../../shared/agent";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
@@ -656,6 +657,8 @@ export function createMockTerminals(
 		else if (name === "clear") print(acted, "\x1b[2J\x1b[H");
 		else if (name === "pwd") print(acted, `\r\n${acted.session.path}\r\n`);
 		else if (name === "sample") print(acted, `\r\n${terminalSample()}`);
+		// A screenshot's long path, broken over rows as Claude Code breaks it, to click whole.
+		else if (name === "screenshot") print(acted, `\r\n${agentWrappedPath("Screenshot saved at", MOCK_SCREENSHOT, acted.size.cols)}`);
 		else if (name === "subagents") print(acted, `\r\n${SUBAGENT_REPORTS}acted out four tasks; type "subagents clear" to clear them\r\n`);
 		else if (name) print(acted, `\r\nmock shell: ${name}: acted out in the browser, nothing runs\r\n`);
 		else print(acted, "\r\n");

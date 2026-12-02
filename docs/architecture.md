@@ -5086,7 +5086,46 @@ edited and saved in a small editor.
   At most `MAX_FILE_BYTES` (1 MiB) and one more byte are read, whatever size
   the file claimed, so a file still growing is refused too. A NUL byte or
   bytes that are not UTF-8 make it binary. More than `MAX_FILE_LINES`
-  (20,000) lines is too large.
+  (20,000) lines is too large. The answer also names the kind of image the
+  opening bytes are (`image` on a "read" answer, from `imageTypeOf` in
+  `src/shared/image-files.ts`), while `content` stays what the bytes are as
+  text, so the diff tab, bot approval, and saving read an SVG as text as
+  before.
+- **Images.** `imageTypeOf` decides by the opening bytes, never the name:
+  the PNG, JPEG, GIF, and WebP signatures, `BM` with a header size BMP
+  files have (so a text that starts with "BM" is not one), and for SVG a
+  first element `<svg` after a byte order mark, white space, an XML
+  declaration, comments, and a document type. When a read names a kind of
+  image, the store reads the same file again with
+  `readImageFile(request)` on the `Engine` contract (`readFileOf` in
+  `src/mainview/store/store.ts`), for a file of the worktree, one outside
+  it, and the target outside of a link that leads out. In the main process
+  it goes through the same `locate` or `locateOutside`, non-blocking open,
+  and plain-file check as the text reads (`readImage` in
+  `src/bun/worktree-files.ts`), runs no Git, and writes nothing; a test on
+  a real temporary repository compares every file, the index, and the refs
+  before and after. It reads at most `MAX_IMAGE_BYTES` (20 MiB) and one
+  more byte into a buffer that grows with the file, and only the opening
+  bytes of a file that claims to be larger. The answer's `content` is
+  `{ kind: "image", type, bytes, data }`, `data` being the bytes in base64,
+  or null over the limit (a "Too large to show" notice); a file that is no
+  image any more is answered as the text read answers it. The File tab
+  shows `data` only as an `<img>` with a `data:` address (`fileImage` in
+  `src/mainview/file-view-format.ts`), never placed in the page, so an
+  SVG's scripts do not run and its links to elsewhere are not fetched.
+  The picture is fit with `max-width` and `max-height`, so it is never
+  drawn larger than it is, on a checkerboard mixed from the theme's
+  `--text` and `--bg-main`. The title line shows `naturalWidth` and
+  `naturalHeight` once it drew, and its size (`describeImageSize`); a
+  picture that does not decode gets a notice until the file changes.
+  Chrome draws as much of a PNG as is there once its header is, so a
+  screenshot half written shows in part, then whole at the next check. An image has no text, so it has no edit mode,
+  no Save, and drops a `goTo` as any notice does. The open image keeps up
+  with the disk through `readFileStamp` like text: a new stamp reads it
+  again, both reads, and `sameFileResult` compares the bytes, so the same
+  picture is not drawn again. Every new stamp sends the whole image again,
+  which is fine for screenshots. The 20 MiB limit has not been tried
+  through the desktop window's RPC yet.
 - **In the window.** The open file of each worktree is in the store
   (`files`, by worktree identity), never saved. The File tab is listed only
   while its worktree has one (`visibleTabs`); when the selected worktree has
@@ -5123,11 +5162,38 @@ edited and saved in a small editor.
   link held back by the question about unsaved edits keeps its place in
   the question's step (`UnsavedFileStep`). A relative path is taken from the
   worktree's folder, not the shell's current folder, which the app does
-  not know. A path that wraps onto the next row is not found. An absolute
+  not know. A path that wraps onto the next rows is found whole (below). An absolute
   path inside the worktree, under its registered or real path, is read as
   its relative path; any other complete path opens read-only through
   `readFileOutside`. A relative path that steps out is refused in the
   window, without a read.
+- **Paths that wrap.** The link provider reads a whole line, not one row
+  (`pathsOnRow` in `src/mainview/terminal-paths.ts`). From the row under
+  the pointer it goes up and down while a row continues the one above
+  (`continuesAbove`): xterm marked it as wrapped (`isWrapped`), or the row
+  above runs into its last column with no space at its end, its last word,
+  after a quote, bracket, or `=` before it, holds only characters a path
+  has, with a `/` in it or at the start of the next row's part
+  (`pathPiece`), and the word
+  across the break, after the row's indent, is longer than the row has
+  room for. A program breaks a word itself only when it does not fit on a
+  row, as Claude Code (Ink) does: recorded in a 60 column terminal, it
+  fills each row to the last column and starts the next past a two column
+  indent by moving the cursor, so the rows are not marked as wrapped. So a
+  short path at the end of a full row, and two short paths on rows next to
+  each other, are not joined, and nor are a rule or a box drawn across a
+  row and the row after it. At most `MAX_JOINED_ROWS` (8) rows on each
+  side are read, and each once per call. `joinRows` makes the rows one
+  text with the row and column of every character, leaving out the indent
+  of a row a program broke and the empty cell a wide character leaves
+  when it goes on to the next row. Each path that has a character on the
+  pointer's row becomes one xterm link whose range runs from its first
+  cell to its last, across rows: xterm hit tests the range in reading
+  order, underlines every row of it (the first from the start, the last to
+  the end), and asks the provider again on each row, which answers the
+  same link. A click on any part opens the whole path, with a `:line` that
+  landed on the next row. The indent cells of a broken row lie inside the
+  range, since a link has one range, so they underline and open it too.
 - **Saving.** `writeWorktreeFile({ repository, worktree, path, text,
   expected })` on the `Engine` contract goes through the same checks as a
   read (`locate` in `src/bun/worktree-files.ts`): a listed worktree, a path
@@ -5318,7 +5384,12 @@ edited and saved in a small editor.
   anything else is not followed.
 - **Trying it.** In `bun run dev:web` every worktree has `docs/plan.md`,
   `report.txt`, `src/long.ts` (10,000 lines, for typing in a long file),
-  `logo.png` (binary), and a `docs` folder, besides its changed files.
+  `logo.png` and `badge.svg` (an SVG with a script and a picture from
+  elsewhere), `docs/shot.txt` (a PNG under a text file's name), and a
+  `docs` folder, besides its changed files. The pretend folder outside
+  every worktree holds a screenshot at a long path (`MOCK_SCREENSHOT`),
+  which the mock shell's `screenshot` prints broken over rows as Claude
+  Code does (`agentWrappedPath` in `src/mainview/terminal-sample.ts`).
   `timberMock.setWorktreeFile(worktreePath, path, text)` puts a file there, `{ kind: "bytes", bytes: [0] }` a binary one, and `null`
   removes it. Changing a file while it is edited acts out an agent writing
   it, and `timberMock.delayFileSaves(milliseconds)` slows saves down. A save

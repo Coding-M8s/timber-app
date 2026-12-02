@@ -39,14 +39,14 @@ describe("the mock worktree's files for quick open", () => {
 	};
 
 	test("lists every sample file, folders left out, the ignored ones only when asked and after the others", () => {
-		expect(shown(false)).toEqual([".gitignore", "README.md", "docs/plan.md", "logo.png", "report.txt", "src/long.ts"]);
-		expect(shown(true)).toEqual([".gitignore", "README.md", "docs/plan.md", "logo.png", "report.txt", "src/long.ts", "debug.log (ignored)", "node_modules/left-pad/index.js (ignored)"]);
+		expect(shown(false)).toEqual([".gitignore", "README.md", "badge.svg", "docs/plan.md", "docs/shot.txt", "logo.png", "report.txt", "src/long.ts"]);
+		expect(shown(true)).toEqual([".gitignore", "README.md", "badge.svg", "docs/plan.md", "docs/shot.txt", "logo.png", "report.txt", "src/long.ts", "debug.log (ignored)", "node_modules/left-pad/index.js (ignored)"]);
 	});
 
 	test("lists a file set and leaves out one removed", () => {
 		expect(shown(false, files => {
 			files.set("/w", "src/new.ts", "export {};\n");
 			files.set("/w", "README.md", null);
-		})).toEqual([".gitignore", "docs/plan.md", "logo.png", "report.txt", "src/long.ts", "src/new.ts"]);
+		})).toEqual([".gitignore", "badge.svg", "docs/plan.md", "docs/shot.txt", "logo.png", "report.txt", "src/long.ts", "src/new.ts"]);
 	});
 });

@@ -3,7 +3,8 @@ import { type FileHandle, lstat, open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { relativePathProblem } from "../shared/file-changes";
 import { messageOf } from "../shared/error-message";
-import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, isCompletePath, textToSaveProblem } from "../shared/worktree-files";
+import { MAX_IMAGE_BYTES } from "../shared/image-files";
+import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, readAnswer, textToSaveProblem } from "../shared/worktree-files";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 
 const NOT_READ = "The file was not read.";
@@ -20,6 +21,8 @@ export interface WorktreeFiles {
 	/** A file anywhere on disk, by its complete path, read-only (see `readFileOutside` in src/shared/engine.ts). */
 	readOutside(request: OutsideFileRequest): Promise<WorktreeFileResult>;
 	write(request: WorktreeFileWriteRequest): Promise<WorktreeFileWriteResult>;
+	/** The picture a read found the file to be, read whole (see `readImageFile` in src/shared/engine.ts). */
+	readImage(request: WorktreeFileRequest | OutsideFileRequest): Promise<WorktreeFileResult>;
 	/** What the file is on disk now, as a short text that changes with it (see `readFileStamp` in src/shared/engine.ts). */
 	stamp(request: WorktreeFileRequest | OutsideFileRequest): Promise<string>;
 }
@@ -130,11 +133,21 @@ async function locateOutside(path: unknown): Promise<Located> {
 	return notPlain === null ? { ok: true, real: found.real } : refused(notPlain);
 }
 
-/** The bytes of an open file, at most `MAX_FILE_BYTES` and one more, whatever size it claimed. */
-async function readStart(handle: FileHandle): Promise<Uint8Array> {
-	const buffer = new Uint8Array(MAX_FILE_BYTES + 1);
+/**
+ * The bytes of an open file, at most `limit` and one more, whatever size it
+ * claimed. The buffer grows with what is there, a mebibyte at a time, so a
+ * small file takes little memory under a large limit.
+ */
+async function readStart(handle: FileHandle, limit = MAX_FILE_BYTES): Promise<Uint8Array> {
+	let buffer = new Uint8Array(Math.min(limit + 1, 1024 * 1024));
 	let length = 0;
-	while (length < buffer.length) {
+	for (;;) {
+		if (length === buffer.length) {
+			if (buffer.length > limit) break;
+			const grown = new Uint8Array(Math.min(limit + 1, buffer.length * 2));
+			grown.set(buffer);
+			buffer = grown;
+		}
 		const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
 		if (bytesRead === 0) break;
 		length += bytesRead;
@@ -145,16 +158,22 @@ async function readStart(handle: FileHandle): Promise<Uint8Array> {
 /**
  * A plain file at its real path, read, answered for `path` as it was asked
  * for. Opened without blocking, in case the file turned into a pipe since it
- * was looked at, and at most `MAX_FILE_BYTES` and one more byte are read.
+ * was looked at, and at most `MAX_FILE_BYTES` and one more byte are read;
+ * as an `image`, at most `MAX_IMAGE_BYTES` and one more.
  */
-async function readPlainFile(real: string, path: string, gone: string): Promise<WorktreeFileResult> {
+async function readPlainFile(real: string, path: string, gone: string, image = false): Promise<WorktreeFileResult> {
 	try {
 		const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
 		try {
 			const opened = await handle.stat();
 			if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not read.` };
-			const bytes = await readStart(handle);
-			return { outcome: "read", path, content: fileContentOf(bytes, Math.max(opened.size, bytes.length)) };
+			if (!image) {
+				const bytes = await readStart(handle);
+				return readAnswer(path, bytes, Math.max(opened.size, bytes.length));
+			}
+			// An image over the limit is not read past its opening bytes, which say what it is.
+			const bytes = await readStart(handle, opened.size > MAX_IMAGE_BYTES ? MAX_FILE_BYTES : MAX_IMAGE_BYTES);
+			return { outcome: "read", path, content: imageContentOf(bytes, Math.max(opened.size, bytes.length)) };
 		} finally {
 			await handle.close();
 		}
@@ -240,6 +259,19 @@ export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): Wo
 		},
 
 		stamp: stampFile,
+
+		async readImage(request) {
+			const asked = request as Partial<WorktreeFileRequest> | null;
+			if (asked === null || typeof asked !== "object" || typeof asked.path !== "string") return { outcome: "failed", message: `That is not a file to read. ${NOT_READ}` };
+			if (!("worktree" in asked)) {
+				const located = await locateOutside(asked.path);
+				if (!located.ok) return located.refusal;
+				return readPlainFile(located.real, asked.path, `${asked.path} is not there. It may have been moved or deleted.`, true);
+			}
+			const located = await locate(findRepository, request as WorktreeFileRequest, NOT_READ);
+			if (!located.ok) return located.refusal;
+			return readPlainFile(located.real, asked.path, `${asked.path} is not in this worktree. It may have been moved or deleted.`, true);
+		},
 
 		async readOutside(request) {
 			const located = await locateOutside((request as Partial<OutsideFileRequest> | null)?.path);

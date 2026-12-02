@@ -1,5 +1,5 @@
 import { isMarkdownPath } from "../../shared/worktree-files";
-import { canEditFile, describeDiskChange, describeFileNotice, editRefusal, editableFileText, hasUnsavedEdits } from "../file-view-format";
+import { canEditFile, describeDiskChange, describeFileNotice, editRefusal, editableFileText, fileImage, hasUnsavedEdits } from "../file-view-format";
 import type { FileMode, FileView } from "../store/state";
 
 /**
@@ -20,6 +20,8 @@ export interface FileViewerLook {
 	unsaved: boolean;
 	/** The file changed on disk while it held unsaved edits, or null. */
 	diskNote: string | null;
+	/** The picture that shows in place of text when the file is an image, view-only, or null. */
+	image: ReturnType<typeof fileImage>;
 }
 
 /** Any file but Markdown is always in the editor; Markdown's Edit waits for its draft. */
@@ -48,6 +50,7 @@ export function describeFileViewer(view: FileView): FileViewerLook {
 		notice: view.result === null || view.draft !== null ? null : describeFileNotice(view.result),
 		unsaved,
 		diskNote: fileViewerDiskNote(view, unsaved),
+		image: view.draft === null ? fileImage(view) : null,
 	};
 }
 

@@ -1,7 +1,7 @@
 import { relativePathProblem } from "../../shared/file-changes";
 import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProblem, listedEntries } from "../../shared/worktree-folders";
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
-import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, isCompletePath, normalCompletePath, textToSaveProblem } from "../../shared/worktree-files";
+import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
 
 /**
@@ -19,6 +19,25 @@ export interface MockLink {
 /** Where the pretend files outside every worktree are, as an agent's scratch folder. */
 export const MOCK_NOTES_FOLDER = "/tmp/timber-notes";
 
+/** A screenshot an agent saved, at a path long enough to wrap in a terminal, as Claude Code's scratchpad paths do. */
+export const MOCK_SCREENSHOT = `${MOCK_NOTES_FOLDER}/claude-1000/-home-me-project/0a1b2c3d-1e2f-4349-adfc-c1a2a631a6a7/scratchpad/shots/dark-AB.png`;
+
+/** The bytes of a real 48 by 32 PNG: blue stripes on a transparent ground. */
+const STRIPES_PNG = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAYAAABU1PscAAAAX0lEQVR42u3WMQrAIBREwX8jz+ipLROwCARjkc6FCVjFYrYQXrU+rq9Tm++0+5WMn/+S8cuANPxrQCL+GZCK//24Y8bCw8PDayEtpIW0kBaCh4eH10JaSAtpIS10Ov4GgCryagpqmDAAAAAASUVORK5CYII=";
+
+/** A pretend file holding the bytes of a base64 text. */
+const bytesOf = (base64: string): MockWorktreeFile => ({ kind: "bytes", bytes: [...atob(base64)].map(character => character.charCodeAt(0)) });
+
+/** An SVG with a script and a picture from elsewhere: the File tab shows it, and neither runs nor loads. */
+const SVG_WITH_SCRIPT = [
+	`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">`,
+	`  <script>window.timberSvgScriptRan = true;</script>`,
+	`  <image href="https://example.invalid/tracker.png" width="1" height="1"/>`,
+	`  <circle cx="32" cy="32" r="24" fill="#e5484d"/>`,
+	`</svg>`,
+	"",
+].join("\n");
+
 /**
  * The pretend disk outside every worktree, by complete path, read-only in
  * the File tab: type one of these paths in a pretend terminal and click it.
@@ -34,6 +53,7 @@ export const MOCK_OUTSIDE_FILES: Record<string, MockWorktreeFile> = {
 	].join("\n"),
 	[`${MOCK_NOTES_FOLDER}/run.log`]: "started\nchecked 120 lines\ndone\n",
 	[`${MOCK_NOTES_FOLDER}/trace.bin`]: { kind: "bytes", bytes: [0x00, 0x01, 0x02] },
+	[MOCK_SCREENSHOT]: bytesOf(STRIPES_PNG),
 	[MOCK_NOTES_FOLDER]: { kind: "folder" },
 };
 
@@ -53,7 +73,10 @@ const SAMPLE_FILES: Record<string, MockWorktreeFile> = {
 	"report.txt": Array.from({ length: 120 }, (_, index) => `line ${index + 1}: checked`).join("\n") + "\n",
 	// A long file, for trying the editor: typing in it should stay smooth.
 	"src/long.ts": Array.from({ length: 10_000 }, (_, index) => `\tconst value${index + 1} = compute(${index + 1}, "a line of the long file");`).join("\n") + "\n",
-	"logo.png": { kind: "bytes", bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00] },
+	"logo.png": bytesOf(STRIPES_PNG),
+	"badge.svg": SVG_WITH_SCRIPT,
+	// A picture under a text file's name: it shows by what it holds.
+	"docs/shot.txt": bytesOf(STRIPES_PNG),
 	docs: { kind: "folder" },
 	".gitignore": "node_modules/\n*.log\n",
 	"node_modules/left-pad/index.js": "module.exports = (text, width) => text.padStart(width);\n",
@@ -77,12 +100,13 @@ export function newSideOf(change: MockFileChange): string | null {
 }
 
 export interface MockWorktreeFiles {
-	read(worktree: string, path: string, changes: readonly MockFileChange[]): WorktreeFileResult;
+	/** A file of a worktree as the main process reads one; with `image`, read whole as a picture (`readImageFile`). */
+	read(worktree: string, path: string, changes: readonly MockFileChange[], image?: boolean): WorktreeFileResult;
 	set(worktree: string, path: string, file: MockWorktreeFile | null): void;
 	/** Save text over a file that is there, as the main process does, refusing as it does. */
 	write(request: Pick<WorktreeFileWriteRequest, "path" | "text" | "expected">, worktree: string, changes: readonly MockFileChange[]): WorktreeFileWriteResult;
-	/** A file outside every worktree by its complete path, as the main process reads one (`readFileOutside`). */
-	readOutside(path: string): WorktreeFileResult;
+	/** A file outside every worktree by its complete path, as the main process reads one (`readFileOutside`), or as a picture with `image`. */
+	readOutside(path: string, image?: boolean): WorktreeFileResult;
 	/** One folder of the pretend disk, as the main process lists one (see src/bun/worktree-folders.ts). */
 	list(worktree: string, folder: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFolderResult;
 	/** Every file of the pretend disk, as the main process lists them for quick open (see src/bun/worktree-file-list.ts). */
@@ -100,27 +124,31 @@ function fileOf(set: SetFiles, worktree: string, path: string, changes: readonly
 	return SAMPLE_FILES[path] ?? null;
 }
 
-function readFile(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[]): WorktreeFileResult {
+/** A file's bytes read, as a read of its first bytes answers, or as `readImageFile` reads a picture whole. */
+function readBytes(path: string, file: string | { bytes: number[] }, image: boolean): WorktreeFileResult {
+	const bytes = typeof file === "string" ? new TextEncoder().encode(file) : new Uint8Array(file.bytes);
+	return image ? { outcome: "read", path, content: imageContentOf(bytes, bytes.length) } : readAnswer(path, bytes, bytes.length);
+}
+
+function readFile(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[], image = false): WorktreeFileResult {
 	const problem = relativePathProblem(path);
 	if (problem !== null) return { outcome: "outside", path, message: `${problem} The file was not read.` };
 	const file = fileOf(set, worktree, path, changes);
 	if (file === null) return { outcome: "missing", path, message: `${path} is not in this worktree. It may have been moved or deleted.` };
-	if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
-	if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
-	if (file.kind === "link") return { outcome: "outside", path, message: `${path} leads outside this worktree, to ${file.target}. The file was not read.`, target: file.target };
-	return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
+	if (typeof file !== "string" && file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
+	if (typeof file !== "string" && file.kind === "link") return { outcome: "outside", path, message: `${path} leads outside this worktree, to ${file.target}. The file was not read.`, target: file.target };
+	return readBytes(path, file, image);
 }
 
-function readOutside(path: string): WorktreeFileResult {
+function readOutside(path: string, image = false): WorktreeFileResult {
 	if (typeof path !== "string" || !isCompletePath(path) || path.includes("\0")) {
 		return { outcome: "failed", message: `${typeof path === "string" && path !== "" ? path : "That"} is not a complete path, so it is not read outside the worktree. The file was not read.` };
 	}
 	const file = MOCK_OUTSIDE_FILES[normalCompletePath(path) ?? path];
 	if (file === undefined) return { outcome: "missing", path, message: `${path} is not there. It may have been moved or deleted.` };
-	if (typeof file === "string") return { outcome: "read", path, content: fileContentOf(new TextEncoder().encode(file), new TextEncoder().encode(file).length) };
-	if (file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
-	if (file.kind === "link") return readOutside(file.target);
-	return { outcome: "read", path, content: fileContentOf(new Uint8Array(file.bytes), file.bytes.length) };
+	if (typeof file !== "string" && file.kind === "folder") return { outcome: "not-a-file", path, message: `${path} is a folder, not a file.` };
+	if (typeof file !== "string" && file.kind === "link") return readOutside(file.target, image);
+	return readBytes(path, file, image);
 }
 
 function writeFile(set: SetFiles, { path, text, expected }: Pick<WorktreeFileWriteRequest, "path" | "text" | "expected">, worktree: string, changes: readonly MockFileChange[]): WorktreeFileWriteResult {
@@ -213,7 +241,7 @@ function listFiles(set: SetFiles, worktree: string, changes: readonly MockFileCh
 export function createMockWorktreeFiles(): MockWorktreeFiles {
 	const set: SetFiles = new Map();
 	return {
-		read: (worktree, path, changes) => readFile(set, worktree, path, changes),
+		read: (worktree, path, changes, image) => readFile(set, worktree, path, changes, image),
 		readOutside,
 		write: (request, worktree, changes) => writeFile(set, request, worktree, changes),
 		list: (worktree, folder, changes, ignored) => listFolder(set, worktree, folder, changes, ignored),
