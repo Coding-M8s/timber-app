@@ -8685,7 +8685,23 @@ temporary settings files.
   tests/settings-buttons-browser.test.ts found Custom's label on 2 lines,
   because its swatch was an element of its own beside the label. The
   swatch is now drawn with `::before` from `--custom-swatch`.
-- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues. No em
-  dashes in the changed files.
+- CI's audit (`fallow audit --base origin/main` with the tests' coverage)
+  first failed: TagColorChoice was too complex, the header color dialog
+  repeated the icon dialog's lines that find the header and close when it
+  is gone, and theme-apply.ts had no test. TagColorChoice is now three
+  parts (the theme radios, Custom, and the panel), both dialogs take the
+  header's name from useHeaderName in
+  src/mainview/components/header-target.ts (pure part tested in
+  tests/header-target.test.ts), and tests/theme-apply.test.ts drives the
+  theme that shows on a stand-in page: saved, previewed, back, and the
+  system turning light.
+- After the rebase onto main at e6f91fd, every CI step was run locally:
+  `bun run coverage` (the whole suite, 7038 passed, 0 failed, 469 files),
+  `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json` (exit 0, no introduced issues; 5
+  inherited findings, such as Sidebar's pointer handlers, excluded),
+  `bun run check:fallow --coverage coverage/coverage-final.json` (exit 0),
+  `bun run typecheck`, `bun run typecheck:desktop`, and `bun run
+  build:web` (each exit 0). No em dashes in the changed files.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows, and
-  macOS. The rest of the suite was left to CI.
+  macOS.

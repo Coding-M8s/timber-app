@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { groupLabel } from "../../shared/repository-groups";
 import { BUNDLED_ICONS, type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIcon, type SidebarIconResult, describeRemoteIconAction, groupIcon, repositoryIcon } from "../../shared/sidebar-icons";
 import { ICON_FILE_HINT, ICON_FILE_LABEL, ICON_REMOTE_HINT, ICON_SETTINGS_NOTE, NO_REMOTE_ICON, REMOVE_ICON_LABEL, describeCurrentIcon, describeIconDialogTitle } from "../sidebar-icon-format";
 import { useAppState, useStore } from "../store/react";
 import { BundledGlyph, GLYPH_NAMES, SidebarIconView } from "./SidebarIcon";
 import { useDialogDismiss } from "./dialog-dismiss";
+import { useHeaderName } from "./header-target";
 
 /** What is being asked of the engine, so its button can say so and the others wait. */
 type Busy = "bundled" | "file" | "remote" | "remove" | null;
@@ -158,13 +158,7 @@ export function SidebarIconDialog({ target }: { target: IconTarget }) {
 	const [problem, setProblem] = useState<string | null>(null);
 	const [remote, setRemote] = useState<RemoteIconSource | null | undefined>(target.kind === "repository" ? undefined : null);
 
-	const repository = target.kind === "repository" ? state.repositories.find(candidate => candidate.path === target.path) : undefined;
-	const group = target.kind === "group" ? state.repositoryGroups.groups.find(candidate => candidate.id === target.id) : undefined;
-	const gone = target.kind === "repository" ? !repository : !group;
-
-	useEffect(() => {
-		if (gone && state.loaded) store.closeDialog();
-	}, [gone, state.loaded, store]);
+	const name = useHeaderName(target);
 
 	useEffect(() => {
 		if (target.kind !== "repository") return;
@@ -177,9 +171,8 @@ export function SidebarIconDialog({ target }: { target: IconTarget }) {
 		};
 	}, [store, target]);
 
-	if (gone) return null;
+	if (name === null) return null;
 	const icon = target.kind === "repository" ? repositoryIcon(state.sidebarIcons, target.path) : groupIcon(state.sidebarIcons, target.id);
-	const name = target.kind === "repository" ? repository!.name : groupLabel(state.repositoryGroups.groups, target.id);
 
 	const choose = (choice: IconChoice | null) => {
 		if (busy) return;

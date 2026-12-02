@@ -131,6 +131,55 @@ interface TagColorChoiceProps {
 	startOpen?: boolean;
 }
 
+/** The theme's five colors, and No color where it can be chosen, as a native radio group. */
+function ThemeColorRadios({ color, onChange, label, allowNone }: Pick<TagColorChoiceProps, "color" | "onChange" | "label"> & { allowNone: boolean }) {
+	const name = useId();
+	const radio = (choice: TagColor | null, description: string) => (
+		<label key={choice ?? "none"} className="tag-color" title={description}>
+			<input type="radio" name={name} checked={color === choice} aria-label={description} onChange={() => onChange(choice)} />
+			<TagSwatch color={choice} />
+		</label>
+	);
+	return (
+		<div className="tag-colors" role="radiogroup" aria-label={`Color of ${label}`}>
+			{TAG_COLOR_NUMBERS.map(theme => radio(theme, describeTagColor(theme)))}
+			{allowNone && radio(null, "No color")}
+		</div>
+	);
+}
+
+interface CustomColorPanelProps {
+	id: string;
+	color: CustomTagColor;
+	/** The custom color chosen, for the notes; null while a theme color is. */
+	chosen: CustomTagColor | null;
+	onChange: (color: CustomTagColor) => void;
+	label: string;
+	onClose: () => void;
+}
+
+/** The picker under Custom, with notes on how the color shows in the built-in themes. Escape puts it away, and not the dialog it is in. */
+function CustomColorPanel({ id, color, chosen, onChange, label, onClose }: CustomColorPanelProps) {
+	const notesId = useId();
+	const notes = chosen === null ? [] : customColorNotes(chosen, BUILT_IN_THEMES);
+	return (
+		<div
+			id={id}
+			className="tag-color-panel"
+			aria-describedby={notes.length > 0 ? notesId : undefined}
+			onKeyDown={event => {
+				if (event.key !== "Escape") return;
+				event.preventDefault();
+				event.stopPropagation();
+				onClose();
+			}}
+		>
+			<ColorPicker value={color} onChange={onChange} label={`Custom color of ${label}`} />
+			{notes.length > 0 && <p id={notesId} className="field-hint tag-color-notes" role="status">{notes.join(" ")}</p>}
+		</div>
+	);
+}
+
 /**
  * The colors a tag or a header can take (issues 409 and 531): the theme's
  * five as a native radio group, then Custom, which shows the color picker
@@ -138,36 +187,21 @@ interface TagColorChoiceProps {
  * Settings, Tags, and a header's color dialog both use it.
  */
 export function TagColorChoice({ color, onChange, label, allowNone = false, startOpen = false }: TagColorChoiceProps) {
-	const name = useId();
 	const panelId = useId();
-	const notesId = useId();
 	const [open, setOpen] = useState(startOpen);
 	const customButton = useRef<HTMLButtonElement>(null);
 	const custom = isCustomTagColor(color) ? color : null;
 	// The last color picked, so closing and opening the picker again starts from it.
 	const [lastCustom, setLastCustom] = useState<CustomTagColor>(custom ?? DEFAULT_CUSTOM_COLOR);
 	const pickerColor = custom ?? lastCustom;
-	const notes = custom === null ? [] : customColorNotes(custom, BUILT_IN_THEMES);
-	const pickCustom = (next: CustomTagColor) => {
-		setLastCustom(next);
-		onChange(next);
+	const toggle = () => {
+		// Opening the picker picks its color, as a press on Custom chooses it.
+		if (!open && custom === null) onChange(pickerColor);
+		setOpen(!open);
 	};
 	return (
 		<div className="tag-color-choice">
-			<div className="tag-colors" role="radiogroup" aria-label={`Color of ${label}`}>
-				{TAG_COLOR_NUMBERS.map(theme => (
-					<label key={theme} className="tag-color" title={describeTagColor(theme)}>
-						<input type="radio" name={name} checked={color === theme} aria-label={describeTagColor(theme)} onChange={() => onChange(theme)} />
-						<TagSwatch color={theme} />
-					</label>
-				))}
-				{allowNone && (
-					<label className="tag-color" title="No color">
-						<input type="radio" name={name} checked={color === null} aria-label="No color" onChange={() => onChange(null)} />
-						<TagSwatch color={null} />
-					</label>
-				)}
-			</div>
+			<ThemeColorRadios color={color} onChange={onChange} label={label} allowNone={allowNone} />
 			<button
 				ref={customButton}
 				type="button"
@@ -177,31 +211,26 @@ export function TagColorChoice({ color, onChange, label, allowNone = false, star
 				aria-pressed={custom !== null}
 				title={custom === null ? "Pick a color of your own" : describeTagColor(custom)}
 				style={{ "--custom-swatch": custom ?? ANY_COLOR_SWATCH } as CSSProperties}
-				onClick={() => {
-					// Opening the picker picks its color, as a press on Custom chooses it.
-					if (!open && custom === null) onChange(pickerColor);
-					setOpen(!open);
-				}}
+				onClick={toggle}
 			>
 				{CUSTOM_COLOR_LABEL}
 			</button>
 			{open && (
-				<div
+				<CustomColorPanel
 					id={panelId}
-					className="tag-color-panel"
-					aria-describedby={notes.length > 0 ? notesId : undefined}
-					onKeyDown={event => {
-						// Escape puts the picker away, and not the dialog it is in, and gives the keyboard back to Custom.
-						if (event.key !== "Escape") return;
-						event.preventDefault();
-						event.stopPropagation();
+					color={pickerColor}
+					chosen={custom}
+					label={label}
+					onChange={next => {
+						setLastCustom(next);
+						onChange(next);
+					}}
+					onClose={() => {
+						// The keyboard goes back to Custom.
 						setOpen(false);
 						customButton.current?.focus();
 					}}
-				>
-					<ColorPicker value={pickerColor} onChange={pickCustom} label={`Custom color of ${label}`} />
-					{notes.length > 0 && <p id={notesId} className="field-hint tag-color-notes" role="status">{notes.join(" ")}</p>}
-				</div>
+				/>
 			)}
 		</div>
 	);
