@@ -9,7 +9,7 @@ import { describeIssue, issueTitlePart } from "../issue-format";
 import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, describeWorktreeKind, worktreeLabel } from "../format";
 import type { SeenStatuses } from "../seen-status";
 import { type RowSessionMark, describeRowSessions } from "../terminal-format";
-import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
+import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
 import { DEFAULT_TAGS, type Tag, describeTag, tagColorVariable } from "../../shared/worktree-tags";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
 import { AgentIcon } from "./AgentIcon";
@@ -231,6 +231,14 @@ interface WorktreeRowProps {
 	onSyncAction?: (action: SyncActionKind) => void;
 	/** Whether Pull asks first here, and whether a pull without a dialog runs now. Asking, and none, by default. */
 	syncOptions?: SyncOptions;
+	/**
+	 * Snoozing (issue 533): whether the worktree is snoozed, so the row says
+	 * only that, and why the menu's Snooze is off, or null when it is on.
+	 * No Snooze entry when left out.
+	 */
+	snooze?: SnoozeEntry;
+	/** The row's menu opens, so what it offers can be checked again, such as whether Snooze can run. */
+	onMenuOpen?: () => void;
 }
 
 /** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. */
@@ -300,8 +308,14 @@ export function rowShowsFlags(flags: number, portClash: string | null, bot: stri
 	return flags > 0 || portClash !== null || bot !== null;
 }
 
-/** What a row says and shows, worked out from its props. */
-export function describeWorktreeRow(p: ResolvedRowProps) {
+/** What a row says and shows, worked out from its props: a snoozed row says only that it is snoozed. */
+export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
+	return p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
+}
+
+type RowLook = ReturnType<typeof describeAwakeRow>;
+
+function describeAwakeRow(p: ResolvedRowProps) {
 	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, movable, onSyncAction, syncOptions } = p;
 	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
 	const linked = describeIssue(worktree.issue, p.issue);
@@ -329,6 +343,36 @@ export function describeWorktreeRow(p: ResolvedRowProps) {
 	};
 }
 
+/** A snoozed row (issue 533): its name, and that it is snoozed, and nothing else until it wakes. */
+function describeSnoozedRow(p: ResolvedRowProps): RowLook {
+	const { worktree, movable, tag } = p;
+	return {
+		running: describeRowSessions([], p.seen),
+		removing: rowRemoving(p.removal),
+		syncControls: [],
+		progress: null,
+		description: SNOOZED_DESCRIPTION,
+		replaced: new Set<RowMarkerKind>(),
+		shown: [],
+		pullMarker: null,
+		lead: describeRowLead(worktree, null, undefined),
+		titleText: `${describeRowTitle(worktree, null)}. ${describeTag(tag)}${movable ? `. ${MOVE_WORKTREE_HINT}` : ""}`,
+		name: p.label ?? worktreeLabel(worktree),
+		kind: describeWorktreeKind(worktree),
+		keyShortcuts: rowKeyShortcuts(movable, p.onMenuChoice !== undefined),
+		itemClass: `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined)} snoozed`,
+	};
+}
+
+/** The moon a snoozed row shows before the word. */
+function Moon() {
+	return (
+		<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M10 7.5A4.5 4.5 0 0 1 4.5 2a4.5 4.5 0 1 0 5.5 5.5z" />
+		</svg>
+	);
+}
+
 /** What the row's pieces read and change. */
 interface RowParts {
 	p: ResolvedRowProps;
@@ -349,19 +393,26 @@ function closeMenu({ button, setMenuAt, openedByKey }: RowParts, backToRow: bool
 	if (backToRow) button.current?.focus();
 }
 
-function onContextMenu({ p, menuAt, setMenuAt, openedByKey }: RowParts, event: MouseEvent<HTMLElement>) {
+/** Open the row's menu at a point, telling the row first, so what the menu offers can be checked again. */
+function openMenu({ p, setMenuAt }: RowParts, at: { left: number; top: number }) {
+	p.onMenuOpen?.();
+	setMenuAt(at);
+}
+
+function onContextMenu(parts: RowParts, event: MouseEvent<HTMLElement>) {
+	const { p, menuAt, openedByKey } = parts;
 	if (!p.onMenuChoice) return;
 	event.preventDefault();
 	if (openedByKey.current && menuAt !== null) return;
-	setMenuAt({ left: event.clientX, top: event.clientY });
+	openMenu(parts, { left: event.clientX, top: event.clientY });
 }
 
-function onRowKeyDown({ p, setMenuAt, openedByKey }: RowParts, event: KeyboardEvent<HTMLButtonElement>) {
-	if (!p.onMenuChoice || !opensWorktreeMenu(event)) return;
+function onRowKeyDown(parts: RowParts, event: KeyboardEvent<HTMLButtonElement>) {
+	if (!parts.p.onMenuChoice || !opensWorktreeMenu(event)) return;
 	event.preventDefault();
 	const box = event.currentTarget.getBoundingClientRect();
-	openedByKey.current = true;
-	setMenuAt({ left: box.left, top: box.bottom });
+	parts.openedByKey.current = true;
+	openMenu(parts, { left: box.left, top: box.bottom });
 }
 
 /**
@@ -451,6 +502,13 @@ function rowSessions(running: RowParts["look"]["running"]) {
 
 function rowMeta(parts: RowParts) {
 	const { p, look, title } = parts;
+	if (p.snooze?.snoozed === true) {
+		return (
+			<div className="row-line row-meta" title={title} onClick={p.onSelect}>
+				<span className="row-sub row-snoozed"><Moon />{SNOOZED_WORD}</span>
+			</div>
+		);
+	}
 	const flags = [...at(parts, "state"), ...at(parts, "pull-request")];
 	return (
 		// The second line sits beside the row's button, not in it, so the pull request's number can be a button of its own.
@@ -497,7 +555,7 @@ function rowMenu(parts: RowParts) {
 	return (
 		<WorktreeMenu
 			label={describeWorktreeMenu(worktree)}
-			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id })}
+			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze)}
 			at={menuAt}
 			onClose={backToRow => closeMenu(parts, backToRow)}
 			onChoose={onMenuChoice}

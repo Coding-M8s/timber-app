@@ -38,6 +38,7 @@ import type { Theme } from "./theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
+import type { SessionsSlept, SleepOutcome, SleepRequest } from "./sleep";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalSnapshot } from "./terminal";
@@ -1089,6 +1090,29 @@ export interface Engine {
 	 * that never started in this run is otherwise carried, with no miss.
 	 */
 	dropSavedSession(tag: RestoreTag): Promise<void>;
+	/**
+	 * Why each of these sessions could not be put to sleep now, or null for
+	 * one that could (issue 533), so Sleep and Snooze are off with the reason
+	 * before they are chosen. Read-only.
+	 */
+	sleepable(sessions: string[]): Promise<Record<string, string | null>>;
+	/**
+	 * Put sessions to sleep, and with `snooze` their worktree too (issue
+	 * 533): each one that can come back whole is kept as a saved session
+	 * marked asleep, told through `onSessionsSlept`, and then closed as
+	 * `closeTerminal` closes it. Its sleeping chip starts it again with
+	 * `openTerminal` and its tag. One that cannot is kept running, with the
+	 * reason; with `snooze`, none sleeps unless all can.
+	 */
+	sleepSessions(request: SleepRequest): Promise<SleepOutcome[]>;
+	/** Snooze a worktree, or wake it, for the save at quit. Starts and closes nothing. */
+	setSnoozed(worktree: string, snoozed: boolean): Promise<void>;
+	/**
+	 * Sessions put to sleep, by the person or after a while idle (Settings,
+	 * Agents), told before they close, so each chip turns into its sleeping
+	 * chip at once.
+	 */
+	onSessionsSlept(listener: (slept: SessionsSlept) => void): () => void;
 	/**
 	 * Start the person's shell in a worktree of a repository in the list, as
 	 * a new session beside any it has. Each call starts one. `cols` and

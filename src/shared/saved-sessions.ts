@@ -15,6 +15,10 @@ import { cleanSessionName } from "./terminal";
  * registry it was, the row in Settings it matched, the name it was typed as,
  * and its conversation, never what was typed after that name. No session
  * ids, folders, commands, shells, states, or output.
+ *
+ * A session the person put to sleep, or that slept after a while idle (issue
+ * 533), is kept the same way, marked `asleep` so its chip stays asleep when
+ * it is shown, and a snoozed worktree is marked `snoozed`.
  */
 
 export const SAVED_SESSIONS_VERSION = 1;
@@ -40,19 +44,36 @@ export interface SavedTyped {
 	conversation: string;
 }
 
-export type SavedSession =
+/**
+ * How a session was put to sleep (issue 533): `asleep` keeps its chip asleep
+ * when it is shown, until Start; `idle` is the minutes it sat idle when the
+ * timer put it to sleep, left out when the person did. An older version
+ * reads neither, and starts the chip when it is shown.
+ */
+export interface SleepMarks {
+	asleep?: true;
+	idle?: number;
+}
+
+/** The most minutes idle a file is read with: a day. */
+const IDLE_LIMIT = 24 * 60;
+
+export type SavedSession = SleepMarks & (
 	/** A shell, or one an agent was typed into (`typed`). `name` only when the person renamed the chip. An older version reads it as a shell. */
 	| { kind: "terminal"; name?: string; missed?: number; typed?: SavedTyped }
 	/**
 	 * An agent by its name in Settings. `conversation` is a UUID, only when one is known.
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
 	 */
-	| { kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number };
+	| { kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number }
+);
 
 export interface SavedWorktree {
 	/** The index into `sessions` of the chip that showed. */
 	shown: number;
 	sessions: SavedSession[];
+	/** The person snoozed the worktree (issue 533): its chips stay asleep until it wakes. */
+	snoozed?: true;
 }
 
 export interface SavedSessions {
@@ -108,6 +129,13 @@ export function readTyped(value: unknown): SavedTyped | null {
 	return { program: agent.id, ...(row === undefined ? {} : { row }), executable, conversation };
 }
 
+/** Whether a saved session was put to sleep (issue 533), and after how many minutes idle: idle only with asleep, in whole minutes up to a day. */
+function readSleepMarks(value: Record<string, unknown>): SleepMarks {
+	if (value.asleep !== true) return {};
+	const idle = value.idle;
+	return Number.isInteger(idle) && (idle as number) >= 1 && (idle as number) <= IDLE_LIMIT ? { asleep: true, idle: idle as number } : { asleep: true };
+}
+
 /** One saved session as read, or null when it cannot be trusted. */
 function readSession(value: unknown): SavedSession | null {
 	if (!isRecord(value)) return null;
@@ -116,6 +144,7 @@ function readSession(value: unknown): SavedSession | null {
 	const extra = {
 		...(name === null ? {} : { name }),
 		...(Number.isInteger(missed) && (missed as number) >= 1 && (missed as number) < SAVED_MISS_LIMIT ? { missed: missed as number } : {}),
+		...readSleepMarks(value),
 	};
 	if (value.kind === "terminal") {
 		const typed = readTyped(value.typed);
@@ -141,7 +170,8 @@ function readWorktree(value: unknown): SavedWorktree | null {
 		if (index <= shownAt) shown = sessions.length;
 		sessions.push(session);
 	}
-	return sessions.length === 0 ? null : { shown, sessions };
+	if (sessions.length === 0) return null;
+	return { shown, sessions, ...(value.snoozed === true ? { snoozed: true as const } : {}) };
 }
 
 /**
@@ -179,7 +209,8 @@ export function parseSavedSessions(text: string): SavedSessionsRead {
 export function serializeSavedSessions(saved: SavedSessions): string {
 	const worktrees = Object.entries(saved.worktrees).map(([id, worktree]) => {
 		const sessions = worktree.sessions.map(session => `\t\t\t\t${JSON.stringify(session)}`).join(",\n");
-		return `\t\t${JSON.stringify(id)}: {\n\t\t\t"shown": ${JSON.stringify(worktree.shown)},\n\t\t\t"sessions": [${sessions === "" ? "" : `\n${sessions}\n\t\t\t`}]\n\t\t}`;
+		const snoozed = worktree.snoozed === true ? `\n\t\t\t"snoozed": true,` : "";
+		return `\t\t${JSON.stringify(id)}: {\n\t\t\t"shown": ${JSON.stringify(worktree.shown)},${snoozed}\n\t\t\t"sessions": [${sessions === "" ? "" : `\n${sessions}\n\t\t\t`}]\n\t\t}`;
 	});
 	const lines = [`\t"version": ${SAVED_SESSIONS_VERSION}`];
 	if (saved.selected !== undefined) lines.push(`\t"selected": ${JSON.stringify(saved.selected)}`);
@@ -232,8 +263,24 @@ export function pickShown(indexes: readonly (number | null)[], shown: number): n
  * today.
  */
 export interface SavedCarry {
-	/** What was read at launch, or null. */
+	/** What was read at launch, with the sessions put to sleep since (`put`), or null when there is neither. */
 	readonly previous: SavedSessions | null;
+	/**
+	 * Keep a session put to sleep in this run (issue 533), to carry like one
+	 * read at launch: at the index it opened again from (`restored`), so
+	 * sleeping and waking one session again and again uses one entry, else
+	 * at a new index of its worktree. Its tag, or null when the worktree has
+	 * no room left in what a file is read with.
+	 */
+	put(worktree: string, session: SavedSession, restored: RestoreTag | null): RestoreTag | null;
+	/** Whether `put` would keep every one of these sessions of a worktree, each by the tag it was restored from, if any. */
+	room(worktree: string, restored: readonly (RestoreTag | null)[]): boolean;
+	/** The chip of a saved session was closed: it is not carried, and a session put to sleep later may take its index. */
+	free(tag: RestoreTag): void;
+	/** Mark a worktree snoozed, or awake (issue 533). */
+	snooze(worktree: string, snoozed: boolean): void;
+	/** The snoozed worktrees: those read at launch, and those snoozed since. */
+	snoozed(): ReadonlySet<string>;
 	/** The saved session opened again, or must not come back (its agent left Settings): it is not carried. */
 	settle(tag: RestoreTag): void;
 	/** The saved session could not open now. It is carried with one more miss, and dropped at `SAVED_MISS_LIMIT`. */
@@ -244,14 +291,54 @@ export interface SavedCarry {
 	pending(): Map<string, { index: number; session: SavedSession }[]>;
 }
 
-export function createSavedCarry(previous: SavedSessions | null): SavedCarry {
+export function createSavedCarry(read: SavedSessions | null): SavedCarry {
+	// A copy, so what is put to sleep never changes what was handed to the window.
+	let previous: SavedSessions | null = read === null ? null : copySaved(read);
 	const settled = new Set<string>();
 	const misses = new Map<string, number>();
 	const forgotten = new Set<string>();
+	/** Indexes of closed chips, by worktree, that a session put to sleep may take again. */
+	const freed = new Map<string, Set<number>>();
+	const snoozed = new Set(read === null ? [] : Object.entries(read.worktrees).flatMap(([id, worktree]) => worktree.snoozed === true ? [id] : []));
 	const key = (tag: RestoreTag) => `${tag.index}\0${tag.worktree}`;
 	const known = (tag: RestoreTag) => previous !== null && Object.hasOwn(previous.worktrees, tag.worktree) && tag.index < previous.worktrees[tag.worktree]!.sessions.length;
 	return {
-		previous,
+		get previous() {
+			return previous;
+		},
+		put(worktree, session, restored) {
+			previous ??= { worktrees: Object.create(null) as Record<string, SavedWorktree> };
+			if (!Object.hasOwn(previous.worktrees, worktree)) previous.worktrees[worktree] = { shown: 0, sessions: [] };
+			const sessions = previous.worktrees[worktree]!.sessions;
+			const reuse = restored !== null && restored.worktree === worktree && known(restored);
+			const free = freed.get(worktree);
+			const reused = reuse ? null : free === undefined || free.size === 0 ? null : Math.min(...free);
+			const index = reuse ? restored.index : reused ?? sessions.length;
+			if (reused !== null) free!.delete(reused);
+			if (index >= SAVED_SESSIONS_PER_WORKTREE) return null;
+			sessions[index] = session;
+			const tag = { worktree, index };
+			settled.delete(key(tag));
+			misses.delete(key(tag));
+			forgotten.delete(worktree);
+			return tag;
+		},
+		room(worktree, restored) {
+			const used = previous !== null && Object.hasOwn(previous.worktrees, worktree) ? previous.worktrees[worktree]!.sessions.length : 0;
+			const added = restored.filter(tag => tag === null || tag.worktree !== worktree || !known(tag)).length;
+			return added <= (freed.get(worktree)?.size ?? 0) + SAVED_SESSIONS_PER_WORKTREE - used;
+		},
+		free(tag) {
+			if (!known(tag)) return;
+			settled.add(key(tag));
+			if (!freed.has(tag.worktree)) freed.set(tag.worktree, new Set());
+			freed.get(tag.worktree)!.add(tag.index);
+		},
+		snooze(worktree, on) {
+			if (on) snoozed.add(worktree);
+			else snoozed.delete(worktree);
+		},
+		snoozed: () => new Set(snoozed),
 		settle(tag) {
 			if (known(tag)) settled.add(key(tag));
 		},
@@ -264,7 +351,13 @@ export function createSavedCarry(previous: SavedSessions | null): SavedCarry {
 			else misses.set(key(tag), before + 1);
 		},
 		forget(worktrees) {
-			for (const worktree of worktrees) forgotten.add(worktree);
+			for (const worktree of worktrees) {
+				forgotten.add(worktree);
+				snoozed.delete(worktree);
+				freed.delete(worktree);
+				// Its entries go, so a worktree made again at the same folder never brings them back.
+				if (previous !== null) delete previous.worktrees[worktree];
+			}
 		},
 		pending() {
 			const carried = new Map<string, { index: number; session: SavedSession }[]>();
@@ -285,8 +378,15 @@ export function createSavedCarry(previous: SavedSessions | null): SavedCarry {
 	};
 }
 
+/** A copy of saved sessions whose lists can grow without changing the original. */
+function copySaved(saved: SavedSessions): SavedSessions {
+	const worktrees: Record<string, SavedWorktree> = Object.create(null);
+	for (const [id, worktree] of Object.entries(saved.worktrees)) worktrees[id] = { ...worktree, sessions: [...worktree.sessions] };
+	return { ...saved, worktrees };
+}
+
 /** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, or a typed agent with its conversation. */
-function savedSessionOf(session: LiveSession): SavedSession {
+export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
 	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
@@ -343,7 +443,8 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 		let at = -1;
 		if (Object.hasOwn(shown, worktree)) at = list.findIndex(item => item.id === shown[worktree]);
 		else if (previous !== null && Object.hasOwn(previous.worktrees, worktree)) at = pickShown(list.map(item => item.index), previous.worktrees[worktree]!.shown);
-		worktrees[worktree] = { shown: at < 0 ? 0 : at, sessions: list.map(item => item.session) };
+		const snoozed = carry?.snoozed().has(worktree) === true;
+		worktrees[worktree] = { shown: at < 0 ? 0 : at, sessions: list.map(item => item.session), ...(snoozed ? { snoozed: true as const } : {}) };
 	}
 	const chosen = selected ?? previous?.selected ?? null;
 	return { ...(chosen === null ? {} : { selected: chosen }), worktrees };

@@ -1,3 +1,4 @@
+import { IDLE_SLEEP_CHOICES, type IdleSleepMinutes, idleSleepLabel, readIdleSleep } from "../../../shared/idle-sleep";
 import { type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
 import { type AgentSetting, configFolderProblem } from "../../../shared/agent";
 import type { AgentLocation } from "../../../shared/agent-lookup";
@@ -33,6 +34,8 @@ export interface AgentsSectionViewProps {
 	blocked?: string | null;
 	/** The row that writes commit messages and pull requests' text, by its key, or "" for the first found that can, and whether it differs from what is saved. The choice is not drawn when left out. */
 	generateWith?: { key: string; changed: boolean; onChange: (key: string) => void };
+	/** "Put idle agents to sleep" (issue 533): the choice shown, whether it differs from the saved one, and how it changes. */
+	idleSleep?: { value: IdleSleepMinutes; changed: boolean; onChange: (value: IdleSleepMinutes) => void };
 	/** "Default agent by repository": a row for each listed repository, and whether any differs from what is saved. Not drawn when left out. */
 	repositoryDefaults?: { rows: readonly RepositoryDefaultRow[]; changed: boolean; onChange: (path: string, key: string) => void };
 	/** How each saved agent reports its status (`AppState.statusHooks`), by name. None shown when left out. */
@@ -62,13 +65,13 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, repositoryDefaults, hooks, onHook, onCopy } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
 	const hintId = useId();
 	const idPrefix = useId();
 	const model = agentsDraftModel(drafts, saved);
 	const presets = presetsToAdd(drafts);
-	const choicesChanged = generateWith?.changed === true || repositoryDefaults?.changed === true;
+	const choicesChanged = generateWith?.changed === true || repositoryDefaults?.changed === true || idleSleep?.changed === true;
 	const addAnotherId = `${idPrefix}-add`;
 	const pendingFocus = usePendingFocus(drafts, idPrefix, addAnotherId);
 	const add = (preset?: AgentSetting) => {
@@ -88,6 +91,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 			canSave={blocked === null && agentsSavable(model, choicesChanged)}
 			onSave={onSave}
 		>
+			{idleSleep && idleSleepField(idleSleep, idPrefix)}
 			<p id={hintId} className="field-hint">
 				The executable first, found on the PATH the app was started with, or a full path. Quotes group words with spaces; nothing else is special.
 				The agent starts in the worktree's folder, and nothing is added to the command.
@@ -346,6 +350,22 @@ function hookDialog({ dialog, hook, reports, closeDialog, confirmHook, onCopy, s
 	);
 }
 
+/** "Put idle agents to sleep" (issue 533): after how long idle an agent session ends, to come back in its conversation. */
+function idleSleepField(idleSleep: NonNullable<AgentsSectionViewProps["idleSleep"]>, idPrefix: string) {
+	return (
+		<div className="field agent-sleep">
+			<label className="field-label" htmlFor={`${idPrefix}-sleep`}>Put idle agents to sleep</label>
+			<select id={`${idPrefix}-sleep`} className="field-input" value={idleSleep.value} onChange={event => idleSleep.onChange(readIdleSleep(Number(event.target.value)) ?? 0)}>
+				{IDLE_SLEEP_CHOICES.map(minutes => <option key={minutes} value={minutes}>{idleSleepLabel(minutes)}</option>)}
+			</select>
+			<p className="field-hint">
+				An agent session that sat idle this long, with nothing printed or typed, is ended to free memory and left as a sleeping chip. Start brings it back in the same conversation.
+				One that is working, waiting for you, or reported an error is never put to sleep, nor one whose status is not known, one on screen, or one Timber could not bring back in its conversation.
+			</p>
+		</div>
+	);
+}
+
 /** "Generate text with": which agent writes commit messages and pull requests' text. */
 function generateWithField(generateWith: NonNullable<AgentsSectionViewProps["generateWith"]>, drafts: readonly AgentDraft[], model: AgentsDraftModel, idPrefix: string) {
 	const options = generateOptions(drafts, model.agents);
@@ -452,7 +472,7 @@ function useAgentDrafts(saved: readonly AgentSetting[]) {
 /** The Agents section of Settings: the list of agents, edited row by row and saved with its own Save. */
 export function AgentsSection() {
 	const store = useStore();
-	const { preferences: { agents: saved, generateWith }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents } = useAppState();
+	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents } = useAppState();
 	useAgentChecks(store);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
 
@@ -460,6 +480,10 @@ export function AgentsSection() {
 	const [pickedKey, setPickedKey] = useState<string | null>(null);
 	const { agents: draftAgents } = agentsDraftModel(drafts, saved);
 	const generate = generatePick(generateWith, fromSaved, drafts, draftAgents, pickedKey);
+
+	// "Put idle agents to sleep" as picked, or null while not changed.
+	const [pickedIdle, setPickedIdle] = useState<IdleSleepMinutes | null>(null);
+	const idleChanged = pickedIdle !== null && pickedIdle !== idleSleep;
 
 	// The rows picked as default agents, by repository, held by key for the same reason. Empty while none was changed.
 	const [pickedDefaults, setPickedDefaults] = useState<Readonly<Record<string, string>>>({});
@@ -469,12 +493,14 @@ export function AgentsSection() {
 	const defaultsChange = repositoryDefaultChange(defaultRows, picks);
 	const defaultsChanged = Object.keys(defaultsChange).length > 0;
 
+	const choicesChanged = generate.changed || defaultsChanged || idleChanged;
 	const onSave = async () => {
 		// A rename saved without its picks would clear them.
 		if (repositoryAgents === null) return;
 		const model = agentsDraftModel(drafts, saved);
-		if (!agentsSavable(model, generate.changed || defaultsChanged)) return;
-		await commit({ agents: model.agents, generateWith: generate.name }, () => {
+		if (!agentsSavable(model, choicesChanged)) return;
+		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: pickedIdle ?? idleSleep }, () => {
+			setPickedIdle(null);
 			setPickedKey(null);
 			setPickedDefaults({});
 		}, defaultsChanged ? defaultsChange : undefined);
@@ -500,6 +526,10 @@ export function AgentsSection() {
 			onRemove={key => change(removeAgentDraft(drafts, key))}
 			onSave={() => void onSave()}
 			generateWith={{ key: generate.key, changed: generate.changed, onChange: pickGenerate }}
+			idleSleep={{ value: pickedIdle ?? idleSleep, changed: idleChanged, onChange: value => {
+				setPickedIdle(value);
+				reset();
+			} }}
 			{...defaultsOrBlocked(repositoryAgents === null, { rows: defaultRows, changed: defaultsChanged, onChange: pickDefault })}
 			hooks={statusHooks}
 			onHook={(action, request) => action === "install" ? store.installStatusHook(request) : store.removeStatusHook(request)}

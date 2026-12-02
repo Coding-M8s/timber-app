@@ -8476,3 +8476,60 @@ closes the dialog, and closed issues are left out.
   changed files.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), a real
   tracker, Windows, and macOS. The rest of the suite was left to CI.
+
+## Put agent sessions and worktrees to sleep (issue 533)
+
+Run on Linux x64 (Pop!_OS 24.04, kernel 7.2.15) with Bun 1.4.5 and Git
+2.43.0, against the mock engine and the main-process modules in tests. The
+desktop app was not run.
+
+- `tests/session-sleep.test.ts`: the sessions file reads back `asleep`,
+  `idle`, and `snoozed`, reads a file from before them as it was, and drops
+  marks it cannot trust; a session slept from a saved chip takes that
+  entry again, so 55 sleeps of one session keep one entry; a new one is
+  added up to 50 a worktree; a closed chip's index is taken again, so 55
+  sleeps and closes use one; a forgotten worktree's entries do not come
+  back when a worktree made again at its folder sleeps; a snooze is read,
+  written, and forgotten with its worktree. Through `createSessionLayout` with real temporary files: an
+  agent with its conversation and a shell can sleep, an agent with none
+  cannot, and a session that is gone is not running; a slept agent is saved
+  at quit with its conversation and idle minutes, also when no file was
+  read; a snooze sleeps none unless all can, also when there is no room
+  for all, and is then not saved; the timer never puts a shell to sleep; a
+  restored session sleeps back into its own entry. The idle timer puts to sleep only agents idle
+  or done for longer than the setting and not on screen, never one working,
+  waiting, with no status, or shown; does nothing set to Never; and does
+  not try one it could not put to sleep again until it was active.
+- `tests/sleep-window.test.tsx`, through the store and the mock engine:
+  Sleep turns the chip into a sleeping chip in its place, still shown,
+  which stays asleep when shown again, and Start brings back the same
+  conversation; a slept chip stays asleep after a restart; Snooze sleeps
+  every session, the worktree shows as snoozed, selecting it starts
+  nothing, and Wake starts every chip; the snooze survives a restart and a
+  new session ends it, also one the window first hears of from the engine; what Sleep, Snooze, and the pane say; a session
+  slept with no saved chip keeps its place among the others.
+- `tests/worktree-row.test.tsx`, `tests/worktree-menu-parts.test.ts`, and
+  `tests/agents.test.tsx`: a snoozed row says only its name and "snoozed",
+  with a moon, is described as "Snoozed.", and shows no marker; Snooze sits
+  before Done, reads Wake while snoozed, and is off with its note; "Put
+  idle agents to sleep" is the first field of Agents, Never by default.
+- `tests/theme.test.ts`: the snoozed color passes 4.5:1 on the sidebar and
+  on every tag's tint in every built-in theme, and a custom theme takes its
+  terminal cyan. `tests/idle-sleep.test.ts`: the setting's choices and the
+  idle rule.
+
+Memory. Each agent was started in a terminal of its own (`script`, with
+nothing typed) and left at its prompt for 15 seconds, then the resident
+memory of its whole process tree was summed from `ps`; then it was ended
+as Close ends a session, and no process of it was left:
+
+| Agent | Before sleep | After sleep |
+| --- | --- | --- |
+| Claude Code 2.1.334 | 195 to 199 MiB | 0 |
+| Codex CLI 0.172.0 | 92 to 112 MiB | 0 |
+
+What the app keeps for a slept session is its entry in the carry, under
+200 bytes. Neither agent printed anything in 25 seconds idle at its
+prompt, so the idle timer sees them go quiet; an agent that repaints while
+idle would never count as idle and is never put to sleep by the timer.
+

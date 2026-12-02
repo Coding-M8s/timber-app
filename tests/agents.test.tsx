@@ -348,3 +348,21 @@ describe("the Agents section of Settings", () => {
 		expect(markup).toMatch(/class="settings-nav-item selected" aria-current="page"[^>]*><svg class="settings-nav-icon"[^]*?<\/svg>Agents</);
 	});
 });
+
+describe("Put idle agents to sleep (issue 533)", () => {
+	const noop = () => {};
+	const view = (value: 0 | 30, changed = false) => renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf(DEFAULT_AGENTS)} saved={DEFAULT_AGENTS} locations={null} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} idleSleep={{ value, changed, onChange: noop }} />);
+
+	test("is the section's first field, Never by default, with every choice", () => {
+		const markup = view(0);
+		expect(markup.indexOf("Put idle agents to sleep")).toBeLessThan(markup.indexOf("The executable first"));
+		expect([...markup.matchAll(/<option value="(\d+)"[^>]*>([^<]*)</g)].slice(0, 5).map(match => [match[1], match[2]])).toEqual([
+			["0", "Never"], ["15", "After 15 minutes idle"], ["30", "After 30 minutes idle"], ["60", "After 1 hour idle"], ["120", "After 2 hours idle"],
+		]);
+		expect(markup).toContain("<option value=\"0\" selected=\"\">Never</option>");
+	});
+
+	test("a changed choice can be saved", () => {
+		expect(view(30, true)).not.toMatch(/<button[^>]*disabled=""[^>]*>Save</);
+	});
+});

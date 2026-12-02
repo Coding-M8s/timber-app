@@ -8937,6 +8937,22 @@ pre:focus-visible {
 	color: var(--merged-name, var(--merged));
 }
 
+/*
+ * A snoozed worktree (issue 533) says only that: its name, and a moon with
+ * the word on the second line, in the theme's snoozed color, which the
+ * contrast check holds to the text minimum on every tag's tint.
+ */
+.row-item.snoozed .row-name,
+.row-snoozed {
+	color: var(--snoozed);
+}
+
+.row-snoozed {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
 /* A colored header takes the same tint and the same bar in its color. */
 .group-head.colored,
 .repository-group-head.colored {

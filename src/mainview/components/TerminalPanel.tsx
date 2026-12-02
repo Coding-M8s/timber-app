@@ -1,3 +1,4 @@
+import { asleepNote, sleepMenuItem } from "../sleep-format";
 import { Fragment, type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
@@ -12,7 +13,7 @@ import { terminalAppearance } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip } from "../store/state";
+import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
 import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, startButtonTitle } from "./terminal-panel-parts";
@@ -154,6 +155,8 @@ interface SessionProps {
 
 interface SessionControlsProps {
 	session: TerminalSession;
+	/** Why it cannot be put to sleep, as last asked, if it cannot (issue 533). */
+	sleepRefusal: string | undefined;
 	onRename: () => void;
 }
 
@@ -161,13 +164,27 @@ interface SessionControlsProps {
  * The shown session's shell, state, Rename, and Close, at the right end of
  * the row of chips, so the terminal below gets the whole height of the pane.
  */
-function SessionControls({ session, onRename }: SessionControlsProps) {
+function SessionControls({ session, sleepRefusal, onRename }: SessionControlsProps) {
 	const store = useStore();
+	const sleep = sleepMenuItem(session, sleepRefusal);
+	// Whether it can sleep is asked again whenever another session shows here.
+	useEffect(() => {
+		if (session.state.kind === "running") void store.checkSleepable([session.id], false);
+	}, [store, session.id, session.state.kind]);
 	return (
 		<div className="session-controls">
 			<span className="session-shell" title={session.command}>{shellName(session.shell)}</span>
 			<span className="session-state" role="status">{describeTerminalState(session)}</span>
 			<ChildTasks session={session} />
+			<button
+				type="button"
+				className="text-button"
+				disabled={sleep.disabled}
+				title={sleep.disabled ? `${session.name} cannot be put to sleep: ${sleep.note}` : `${sleep.description}${sleep.note === null ? "" : ` ${sleep.note}`}`}
+				onClick={() => void store.sleepSession(session.id)}
+			>
+				Sleep
+			</button>
 			<button type="button" className="text-button" title={`Rename ${session.name} (F2 on its chip)`} onClick={onRename}>Rename</button>
 			<button
 				type="button"
@@ -261,6 +278,8 @@ interface ChipProps {
 	closingIds: readonly string[];
 	/** The chops of the session's repository as last read, for "Insert chop". */
 	chops: ChopList | null;
+	/** Why the session cannot be put to sleep, as last asked, if it cannot (issue 533). */
+	sleepRefusal: string | undefined;
 	onRename: () => void;
 }
 
@@ -268,6 +287,7 @@ type MenuAt = { left: number; top: number };
 
 /** A chip's menu: where it was asked to be, or null while it is closed, and how it opens and closes. */
 function useChipMenu(session: TerminalSession) {
+	const store = useStore();
 	// Where its menu was asked to be, or null while it is closed. As for a worktree row, Shift+F10 may be followed by a contextmenu event.
 	const [menuAt, setMenuAt] = useState<MenuAt | null>(null);
 	const openedByKey = useRef(false);
@@ -279,6 +299,7 @@ function useChipMenu(session: TerminalSession) {
 	const onContextMenu = (event: MouseEvent<HTMLElement>) => {
 		event.preventDefault();
 		if (openedByKey.current && menuAt !== null) return;
+		if (menuAt === null) void store.checkSleepable([session.id]);
 		setMenuAt({ left: event.clientX, top: event.clientY });
 	};
 	return { menuAt, setMenuAt, openedByKey, closeMenu, onContextMenu };
@@ -318,6 +339,7 @@ function chipHandlers(store: AppStore, { session, ids, shownId, closing, closing
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
 		if (opensWorktreeMenu(event)) {
 			event.preventDefault();
+			void store.checkSleepable([session.id]);
 			const box = event.currentTarget.getBoundingClientRect();
 			openedByKey.current = true;
 			setMenuAt({ left: box.left, top: box.bottom });
@@ -416,14 +438,16 @@ function chipTab({ store, props, menuOpen, descriptionId, description, onKeyDown
 }
 
 /** A chip's menu, which inserts a chop into its terminal. */
-function chipMenu(store: AppStore, { session, selected, chops }: ChipProps, at: MenuAt, closeMenu: (backToChip: boolean) => void) {
+function chipMenu(store: AppStore, { session, selected, chops, sleepRefusal }: ChipProps, at: MenuAt, closeMenu: (backToChip: boolean) => void) {
 	return (
 		<WorktreeMenu
 			label={describeSessionChipMenu(session.name)}
-			items={sessionChipMenuItems(session.state.kind === "running", chops)}
+			// Sleep first (issue 533), then the chops it can insert.
+			items={[sleepMenuItem(session, sleepRefusal), ...sessionChipMenuItems(session.state.kind === "running", chops)]}
 			at={at}
 			onClose={closeMenu}
 			onChoose={id => {
+				if (id === "sleep") return void store.sleepSession(session.id);
 				const chop = sessionChipMenuChop(id);
 				if (chop === null) return;
 				// The text goes into the terminal, which takes the keyboard so it can be edited at once.
@@ -475,10 +499,11 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 	closingIds: readonly string[];
 }) {
 	const store = useStore();
+	const asleep = staysAsleep(useAppState(), chip);
 	const descriptionId = useId();
 	const name = sleepingChipName(chip.saved);
 	const brand = sleepingChipBrand(chip.saved, agents);
-	const description = `Not started. ${describeSleepingChip(chip.saved, chip.path)}`;
+	const description = `${asleep ? "Asleep" : "Not started"}. ${describeSleepingChip(chip.saved, chip.path)}`;
 	const close = () => closeChip(store, chip.id, ids, { shownId, closing: false, closingIds });
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
 		const next = chipAfterKey(ids, chip.id, event.key);
@@ -538,7 +563,7 @@ function SleepingPane({ chip, parts }: { chip: SavedChip; parts: PanelParts }) {
 		<section className="session sleeping-pane" role="tabpanel" id={SESSION_PANEL_ID} aria-labelledby={sessionChipId(chip.id)}>
 			<div className="empty">
 				<p className="empty-title">{describeSleepingChip(chip.saved, chip.path)}</p>
-				<p className="empty-text">{SLEEPING_NOTE}</p>
+				<p className="empty-text">{staysAsleep(parts.state, chip) ? asleepNote(chip.saved) : SLEEPING_NOTE}</p>
 				<div className="empty-actions">
 					<button
 						type="button"
@@ -953,13 +978,14 @@ function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: Worktree
 								closing={closingIds.includes(session.id)}
 								closingIds={closingIds}
 								chops={offered?.repository === session.repository ? offered.list : null}
+								sleepRefusal={state.sleepRefusals[session.id]}
 								onRename={() => setRenaming(session.id)}
 							/>
 						);
 					})}
 				</div>
 				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
-				{shown.kind === "session" && <SessionControls key={shownId} session={shown.session} onRename={() => setRenaming(shownId)} />}
+				{shown.kind === "session" && <SessionControls key={shownId} session={shown.session} sleepRefusal={state.sleepRefusals[shownId]} onRename={() => setRenaming(shownId)} />}
 			</div>
 			{shownParts(parts, shown, renaming)}
 		</div>

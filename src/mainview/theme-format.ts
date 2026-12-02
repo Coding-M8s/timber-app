@@ -54,6 +54,7 @@ export const UI_COLOR_LABELS: Record<UiColor, string> = {
 	error: "Errors and destructive actions",
 	errorHover: "Destructive button under the pointer",
 	merged: "Merged pull requests",
+	snoozed: "Snoozed worktrees",
 	tag1: "Tag color 1",
 	tag2: "Tag color 2",
 	tag3: "Tag color 3",
@@ -101,7 +102,7 @@ export const TERMINAL_COLOR_LABELS: Record<TerminalColor, string> = {
 export const COLOR_GROUPS: readonly { title: string; part: "ui" | "terminal"; keys: readonly (UiColor | TerminalColor)[] }[] = [
 	{ title: "Surfaces", part: "ui", keys: ["bgApp", "bgMain", "bgPane", "bgRaised"] },
 	{ title: "Text", part: "ui", keys: ["text", "text2", "text3"] },
-	{ title: "Meaning", part: "ui", keys: ["behind", "ahead", "modified", "untracked", "error", "merged", "focus"] },
+	{ title: "Meaning", part: "ui", keys: ["behind", "ahead", "modified", "untracked", "error", "merged", "snoozed", "focus"] },
 	{ title: "Tags", part: "ui", keys: ["tag1", "tag2", "tag3", "tag4", "tag5"] },
 	{ title: "Lines and fills", part: "ui", keys: ["line", "lineRaised", "fillField", "fillHover", "fillSelected", "fillStrong", "primaryHover", "errorHover"] },
 	{ title: "Diffs", part: "ui", keys: ["diffAdded", "diffRemoved", "diffAddedWord", "diffRemovedWord"] },

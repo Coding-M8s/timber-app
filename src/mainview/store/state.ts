@@ -1,3 +1,4 @@
+import type { SessionsSlept } from "../../shared/sleep";
 import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
@@ -626,13 +627,17 @@ export interface AppState {
 	shownSessions: Readonly<Record<string, string>>;
 	/**
 	 * The sessions of the last run, each as a chip that sleeps until it is
-	 * shown (see `chipsOf`). Filled once, when the window learns what was
-	 * saved, and never changed after: what became of a chip is in
-	 * `settledChips`.
+	 * shown (see `chipsOf`), and the sessions put to sleep since (issue 533).
+	 * Filled when the window learns what was saved, and when a session is put
+	 * to sleep: what became of a chip is in `settledChips`.
 	 */
 	savedChips: readonly SavedChip[];
 	/** The ids of the saved chips that started, were closed, or can never start: they sleep no more. */
 	settledChips: readonly string[];
+	/** The snoozed worktrees, by id (issue 533): their chips stay asleep until the worktree wakes. */
+	snoozed: readonly string[];
+	/** Why a session cannot be put to sleep now, by id, as last asked (issue 533). A session missing here can, or was not asked about. */
+	sleepRefusals: Readonly<Record<string, string>>;
 	/** Sessions that printed something since they were last on screen, by id. */
 	unseenSessions: readonly string[];
 	/**
@@ -865,6 +870,8 @@ export const initialState: AppState = {
 	shownSessions: {},
 	savedChips: [],
 	settledChips: [],
+	snoozed: [],
+	sleepRefusals: {},
 	unseenSessions: [],
 	waitingOrder: [],
 	finishedOrder: [],
@@ -1125,6 +1132,12 @@ export interface SavedChip {
 	/** The index into the worktree's saved sessions. */
 	index: number;
 	saved: SavedSession;
+	/**
+	 * For a session put to sleep in this run that had no saved chip (issue
+	 * 533): where its chip stood among the worktree's chips, so it keeps its
+	 * place asleep and once it starts again.
+	 */
+	place?: number;
 }
 
 /** A chip of a worktree: a session that exists, or a saved one that sleeps. */
@@ -1145,16 +1158,69 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
 	const sessions = sessionsOf(state, worktreeId);
 	const used = new Set<string>();
 	const chips: Chip[] = [];
+	/** The chips of sessions put to sleep in this run, with the place each keeps. */
+	const placed: { chip: Chip; place: number }[] = [];
 	const saved = state.savedChips.filter(chip => chip.worktree === worktreeId).sort((a, b) => a.index - b.index);
 	for (const chip of saved) {
 		const session = sessions.find(candidate => candidate.restored?.worktree === worktreeId && candidate.restored.index === chip.index);
+		let shown: Chip | null = null;
 		if (session) {
 			used.add(session.id);
-			chips.push({ kind: "session", session });
-		} else if (!state.settledChips.includes(chip.id)) chips.push({ kind: "sleeping", chip });
+			shown = { kind: "session", session };
+		} else if (!state.settledChips.includes(chip.id)) shown = { kind: "sleeping", chip };
+		if (shown === null) continue;
+		if (chip.place === undefined) chips.push(shown);
+		else placed.push({ chip: shown, place: chip.place });
 	}
 	for (const session of sessions) if (!used.has(session.id)) chips.push({ kind: "session", session });
+	for (const { chip, place } of placed.sort((a, b) => a.place - b.place)) chips.splice(Math.min(place, chips.length), 0, chip);
 	return chips;
+}
+
+/** Whether a sleeping chip stays asleep when it is shown (issue 533): it was put to sleep, or its worktree is snoozed. Only Start wakes it. */
+export function staysAsleep(state: Pick<AppState, "snoozed">, chip: SavedChip): boolean {
+	return chip.saved.asleep === true || state.snoozed.includes(chip.worktree);
+}
+
+/** Whether a worktree shows as snoozed: it was snoozed and still has a chip. Closing its last chip ends the snooze. */
+export function isSnoozed(state: Pick<AppState, "snoozed" | "terminals" | "savedChips" | "settledChips">, worktreeId: string): boolean {
+	return state.snoozed.includes(worktreeId) && chipsOf(state, worktreeId).length > 0;
+}
+
+/**
+ * What sessions put to sleep change (issue 533): each session's chip turns
+ * into its sleeping chip in the same place, chosen if the session was. One
+ * that came from a saved chip takes that chip again; another gets a new chip
+ * with the id `newId` gives, keeping its place. Its worktree is snoozed with
+ * them when `snoozed` names it.
+ */
+export function withSleptSessions(state: Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions" | "unseenSessions" | "snoozed" | "sleepRefusals">, slept: SessionsSlept, newId: () => string): Pick<AppState, "terminals" | "savedChips" | "settledChips" | "shownSessions" | "unseenSessions" | "snoozed" | "sleepRefusals"> {
+	let next = { ...state };
+	for (const { id, tag, saved } of slept.slept) {
+		const session = next.terminals.find(candidate => candidate.id === id);
+		const existing = next.savedChips.find(chip => chip.worktree === tag.worktree && chip.index === tag.index);
+		let chipIdNow: string;
+		if (existing !== undefined) {
+			chipIdNow = existing.id;
+			next.savedChips = next.savedChips.map(chip => chip === existing ? { ...chip, saved } : chip);
+			next.settledChips = next.settledChips.filter(settled => settled !== existing.id);
+		} else {
+			if (session === undefined) continue;
+			chipIdNow = newId();
+			const place = chipsOf(next, tag.worktree).findIndex(chip => chipId(chip) === id);
+			next.savedChips = [...next.savedChips, { id: chipIdNow, repository: session.repository, worktree: tag.worktree, path: session.path, index: tag.index, saved, ...(place < 0 ? {} : { place }) }];
+		}
+		const { [id]: _refusal, ...sleepRefusals } = next.sleepRefusals;
+		next = {
+			...next,
+			terminals: withTerminal(next.terminals, id, null),
+			unseenSessions: next.unseenSessions.filter(candidate => candidate !== id),
+			shownSessions: next.shownSessions[tag.worktree] === id ? { ...next.shownSessions, [tag.worktree]: chipIdNow } : next.shownSessions,
+			sleepRefusals,
+		};
+	}
+	if (slept.snoozed !== null && !next.snoozed.includes(slept.snoozed)) next.snoozed = [...next.snoozed, slept.snoozed];
+	return next;
 }
 
 /**

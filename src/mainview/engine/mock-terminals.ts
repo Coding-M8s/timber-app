@@ -1,3 +1,4 @@
+import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome } from "../../shared/sleep";
 import { agentWrappedPath, terminalSample } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand, findAgent } from "../../shared/agent";
@@ -17,7 +18,7 @@ import { recordsForWindow } from "../../shared/session-status";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
-	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, serializeSavedSessions,
+	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions,
 } from "../../shared/saved-sessions";
 import { notFoundOnPath } from "../../shared/search-path";
 import { type WorkflowList, isWorkflowName } from "../../shared/workflows";
@@ -29,7 +30,7 @@ import { type MockSessionStorage, memorySessionStorage } from "./mock-session-st
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
-	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents"
+	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "onSessionsSlept"
 >;
 
 /** A chop to start a session with, as the main process's `ChopInput`. */
@@ -528,6 +529,7 @@ export function createMockTerminals(
 	const output = new Set<(output: TerminalOutput) => void>();
 	const changes = new Set<(change: TerminalChange) => void>();
 	const quitListeners = new Set<(live: number) => void>();
+	const sleepListeners = new Set<(slept: SessionsSlept) => void>();
 	let failing: Exclude<OpenTerminalResult, { outcome: "opened" }> | null = null;
 	let missing: readonly string[] = [];
 	let confirmed = false;
@@ -551,13 +553,24 @@ export function createMockTerminals(
 	let mostOpening = 0;
 	let holdAgents = false;
 
+	/** A running terminal or agent session as the save keeps it, or null for any other. */
+	function liveOf(acted: Acted): LiveSession | null {
+		const { session } = acted;
+		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return null;
+		return { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name: acted.renamed ? session.name : null, restored: acted.restored };
+	}
+
 	function saveSessions(): void {
-		const running = [...sessions.values()].flatMap((acted): LiveSession[] => {
-			const { session } = acted;
-			if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return [];
-			return [{ id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name: acted.renamed ? session.name : null, restored: acted.restored }];
-		});
+		const running = [...sessions.values()].flatMap(acted => liveOf(acted) ?? []);
 		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
+	}
+
+	/** Why a session could not be put to sleep now, as the main process tells it: an agent must know its conversation. */
+	function sleepRefusal(id: string): string | null {
+		const acted = sessions.get(id);
+		const live = acted === undefined ? null : liveOf(acted);
+		if (live === null) return SLEEP_REFUSALS.notRunning;
+		return live.kind === "agent" && live.conversation === null ? SLEEP_REFUSALS.conversation : null;
 	}
 
 	const later = (task: () => void) => void Promise.resolve().then(task);
@@ -791,7 +804,44 @@ export function createMockTerminals(
 			carry.forget(worktrees);
 		},
 		async dropSavedSession(tag) {
-			if (isRestoreTag(tag)) carry.settle(tag);
+			if (isRestoreTag(tag)) carry.free(tag);
+		},
+		async sleepable(ids) {
+			return Object.fromEntries(ids.map(id => [id, sleepRefusal(id)]));
+		},
+		async sleepSessions(request) {
+			const refusals = request.sessions.map(id => ({ id, refusal: sleepRefusal(id) }));
+			if (request.snooze !== undefined) {
+				const full = !carry.room(request.snooze, request.sessions.map(id => sessions.get(id)?.restored ?? null));
+				if (full || refusals.some(item => item.refusal !== null)) {
+					return refusals.map(({ id, refusal }) => ({ id, outcome: "kept" as const, reason: refusal ?? (full ? SLEEP_REFUSALS.full : SLEEP_REFUSALS.others) }));
+				}
+			}
+			const outcomes: SleepOutcome[] = refusals.map(({ id, refusal }) => {
+				const live = refusal === null ? liveOf(sessions.get(id)!) : null;
+				if (live === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
+				const saved = { ...savedSessionOf(live), asleep: true as const };
+				const tag = carry.put(live.worktree, saved, live.restored ?? null);
+				return tag === null ? { id, outcome: "kept", reason: SLEEP_REFUSALS.full } : { id, outcome: "asleep", tag, saved };
+			});
+			const all = outcomes.every(outcome => outcome.outcome === "asleep");
+			if (request.snooze !== undefined && all) carry.snooze(request.snooze, true);
+			const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [{ id: outcome.id, tag: outcome.tag, saved: outcome.saved }] : []);
+			const told: SessionsSlept = structuredClone({ slept, snoozed: all ? request.snooze ?? null : null });
+			// Told before the sessions close, as the main process does.
+			for (const listener of [...sleepListeners]) listener(told);
+			for (const { id } of slept) {
+				sessions.delete(id);
+				announce({ id, session: null });
+			}
+			return outcomes;
+		},
+		async setSnoozed(worktree, snoozed) {
+			carry.snooze(worktree, snoozed);
+		},
+		onSessionsSlept(listener) {
+			sleepListeners.add(listener);
+			return () => void sleepListeners.delete(listener);
 		},
 		async takeSavedSessions() {
 			const taken = saved;

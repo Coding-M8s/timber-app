@@ -1,3 +1,4 @@
+import type { SessionsSlept } from "../../shared/sleep";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { Electroview } from "electrobun/view";
 import type { Engine } from "../../shared/engine";
@@ -29,6 +30,7 @@ export function createDesktopEngine(): Engine {
 	const terminalOutput = listeners<TerminalOutput>();
 	const terminalChanges = listeners<TerminalChange>();
 	const quitRequests = listeners<number>();
+	const sleeps = listeners<SessionsSlept>();
 	const fetches = listeners<RepositoryFetch>();
 	const timberChanges = listeners<void>();
 	const appUpdates = listeners<AppUpdateState>();
@@ -54,6 +56,7 @@ export function createDesktopEngine(): Engine {
 				worktreeFolderChanged: change => folderChanges.call(change),
 				terminalOutput: output => terminalOutput.call(output),
 				terminalChanged: change => terminalChanges.call(change),
+				sessionsSlept: slept => sleeps.call(slept),
 				showSession: ({ id }) => shownSessions.call(id),
 				worktreeHandedOff: handoff => handoffs.call(handoff),
 				fetchChanged: status => fetches.call(status),
@@ -215,6 +218,10 @@ export function createDesktopEngine(): Engine {
 		takeSavedSessions: () => rpc.request.takeSavedSessions({}),
 		forgetSavedSessions: worktrees => rpc.request.forgetSavedSessions({ worktrees }),
 		dropSavedSession: tag => rpc.request.dropSavedSession({ tag }),
+		sleepable: sessions => rpc.request.sleepable({ sessions }),
+		sleepSessions: request => rpc.request.sleepSessions(request),
+		setSnoozed: (worktree, snoozed) => rpc.request.setSnoozed({ worktree, snoozed }),
+		onSessionsSlept: sleeps.add,
 		// The main process reads the list first.
 		openTerminal: request => rpc.request.openTerminal(request, { maxRequestTime: 60_000 }),
 		// The conflicted files are read with Git before the agent starts, as openTerminal starts it.
