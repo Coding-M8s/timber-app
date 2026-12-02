@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SUGGEST_DEBOUNCE_MS, createIssueSuggestions, pickedName, searchText, suggestionHint, suggestionTracker } from "../src/mainview/components/worktree-modes/issue-suggestions";
+import { OPENING_READ_HINT, SUGGEST_DEBOUNCE_MS, createIssueSuggestions, listedHere, openingNote, pickableHere, pickedName, searchText, suggestionHint, suggestionTracker } from "../src/mainview/components/worktree-modes/issue-suggestions";
+import type { IssueListResult } from "../src/shared/issue-lists";
 import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../src/shared/issue-search";
+import type { IssueTracker } from "../src/shared/model";
 import { manualClock } from "./support/clock";
 
 const settle = () => Bun.sleep(0);
@@ -254,5 +256,253 @@ describe("keys in the Name field", () => {
 		expect(state()).toMatchObject({ highlighted: -1, searching: true });
 		expect(suggestions.key("ArrowDown")).toBe(false);
 		expect(suggestions.key("Enter")).toBe(false);
+	});
+});
+
+/** My issues in the sprint, read by a hand the test answers. */
+function handOpening() {
+	const asked: { tracker: IssueTracker; answer: (result: IssueListResult) => Promise<void> }[] = [];
+	const opening = (tracker: IssueTracker) => new Promise<IssueListResult>(resolve => {
+		asked.push({ tracker, answer: async result => (resolve(result), await settle()) });
+	});
+	return { opening, asked };
+}
+
+type FoundList = Extract<IssueListResult, { outcome: "found" }>;
+const sprint = (...issues: SuggestedIssue[]): FoundList => ({ ok: true, outcome: "found", issues, truncated: false, sprint: { name: "TIM Sprint 14", source: "jira-board" } });
+const done = (key: string): SuggestedIssue => ({ ...issue(key), status: { name: "Done", category: "closed" } });
+
+function setUpOpening() {
+	const clock = manualClock();
+	const hand = handSearch();
+	const list = handOpening();
+	const suggestions = createIssueSuggestions({ search: hand.search, opening: list.opening, repository: "/work/timber", schedule: clock.schedule });
+	return { clock, hand, list, suggestions, state: () => suggestions.getState() };
+}
+
+describe("the opening list of an empty Name", () => {
+	test("is read at once, with no pause, says so while read, and lists my issues still to do under a caption", async () => {
+		const { hand, list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		expect(list.asked.map(entry => entry.tracker)).toEqual(["jira"]);
+		expect(state()).toMatchObject({ open: false, searching: true, hint: OPENING_READ_HINT, caption: null });
+		await list.asked[0]!.answer(sprint(issue("TIM-8"), done("TIM-70"), issue("TIM-80")));
+		expect(state()).toMatchObject({ open: true, highlighted: -1, searching: false, hint: null, caption: "TIM Sprint 14, Jira board, assigned to you, 2 issues" });
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8", "TIM-80"]);
+		expect(hand.asked).toHaveLength(0);
+	});
+
+	test("typing replaces it with search results; clearing brings it back without a second read", async () => {
+		const { clock, hand, list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		suggestions.type("login", "jira");
+		// Sprint rows are not matches, so they leave while the search waits.
+		expect(state()).toMatchObject({ issues: [], open: false, searching: true, caption: null });
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		await hand.asked[0]!.answer(found("ENG-1"));
+		expect(state()).toMatchObject({ open: true, caption: null });
+		expect(state().issues.map(entry => entry.key)).toEqual(["ENG-1"]);
+		suggestions.type("  ", "jira");
+		expect(state()).toMatchObject({ open: true, caption: "TIM Sprint 14, Jira board, assigned to you, 1 issue" });
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8"]);
+		expect(list.asked).toHaveLength(1);
+	});
+
+	test("an answer that comes after typing is kept but not shown, and shows on clearing", async () => {
+		const { clock, hand, list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		suggestions.type("login", "jira");
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		expect(state()).toMatchObject({ issues: [], searching: true, caption: null });
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		expect(hand.texts()).toEqual(["login"]);
+		suggestions.type("", "jira");
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8"]);
+		expect(list.asked).toHaveLength(1);
+	});
+
+	test("another tracker reads its own list once; going back shows the first without a read", async () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		suggestions.type("", "github");
+		expect(state()).toMatchObject({ issues: [], searching: true, hint: OPENING_READ_HINT });
+		suggestions.type("", "jira");
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8"]);
+		await list.asked[1]!.answer({ ok: true, outcome: "none" });
+		// GitHub's answer came while Jira was wanted, so Jira's list stays.
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8"]);
+		suggestions.type("", "github");
+		expect(state()).toMatchObject({ issues: [], hint: "No current sprint in GitHub." });
+		expect(list.asked.map(entry => entry.tracker)).toEqual(["jira", "github"]);
+	});
+
+	test("no tracker, or no opening read, lists nothing and reads nothing", () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", null);
+		expect(list.asked).toHaveLength(0);
+		expect(state()).toMatchObject({ issues: [], open: false, searching: false, hint: null });
+		const { suggestions: plain } = setUp();
+		plain.type("", "jira");
+		expect(plain.getState()).toMatchObject({ issues: [], open: false, searching: false, hint: null });
+	});
+
+	test("the same Name again keeps the list as it is, closed or not", async () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		suggestions.blur();
+		suggestions.type("", "jira");
+		expect(state().open).toBe(false);
+		expect(list.asked).toHaveLength(1);
+	});
+
+	test("paused while read, typed again: the note is back, and the one read fills the list", async () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		suggestions.pause();
+		suggestions.type("", "jira");
+		expect(state()).toMatchObject({ searching: true, hint: OPENING_READ_HINT });
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		expect(state().issues.map(entry => entry.key)).toEqual(["TIM-8"]);
+		expect(list.asked).toHaveLength(1);
+	});
+
+	test("a failure is a quiet note, kept for the dialog's life, and typing still searches", async () => {
+		const { clock, hand, list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer({ ok: true, outcome: "failed", reason: "offline", diagnostic: "x" });
+		expect(state()).toMatchObject({ issues: [], open: false, searching: false, hint: "No suggestions: Jira could not be reached." });
+		suggestions.type("login", "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		expect(hand.texts()).toEqual(["login"]);
+		suggestions.type("", "jira");
+		expect(state().hint).toBe("No suggestions: Jira could not be reached.");
+		expect(list.asked).toHaveLength(1);
+	});
+
+	test("a Timber without the command stops searches too, and a search that found that out reads no list", async () => {
+		const { clock, hand, list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer({ ok: false, unsupported: true, message: "no command" });
+		expect(state().hint).toBe("Issue suggestions need a Timber built from its main branch.");
+		suggestions.type("login", "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		expect(hand.asked).toHaveLength(0);
+
+		const other = setUpOpening();
+		other.suggestions.type("login", "jira");
+		other.clock.advance(SUGGEST_DEBOUNCE_MS);
+		await other.hand.asked[0]!.answer({ ok: false, unsupported: true, message: "no command" });
+		other.suggestions.type("", "jira");
+		expect(other.list.asked).toHaveLength(0);
+		expect(other.state().hint).toBe("Issue suggestions need a Timber built from its main branch.");
+	});
+
+	test("a read that throws is a note, not a crash", async () => {
+		const suggestions = createIssueSuggestions({ search: async () => found(), opening: async () => { throw new Error("bridge gone"); }, repository: "/work/timber", schedule: manualClock().schedule });
+		suggestions.type("", "github");
+		await settle();
+		expect(suggestions.getState().hint).toBe("No suggestions: could not list your GitHub issues.");
+	});
+
+	test("each answer with nothing to list has its own note, and a joined list says it may be incomplete", () => {
+		expect(openingNote("jira", { ok: true, outcome: "none" })).toEqual({ hint: "No current sprint in Jira." });
+		expect(openingNote("github", { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "x" })).toEqual({ hint: "No sprint is set up for GitHub." });
+		expect(openingNote("github", { ok: true, outcome: "failed", reason: "sign-in-needed", diagnostic: "x" })).toEqual({ hint: "No suggestions: GitHub needs a sign-in. Run gh auth login." });
+		expect(openingNote("jira", sprint(done("TIM-70")))).toEqual({ hint: "No issue of yours in the current sprint is left to do in this repository." });
+		expect(openingNote("jira", { ok: false, unsupported: false, message: "x" })).toEqual({ hint: "No suggestions: could not list your Jira issues." });
+		expect(openingNote("jira", { ...sprint(issue("TIM-8")), partial: true } as IssueListResult)).toEqual({ caption: "TIM Sprint 14, Jira board, assigned to you, 1 issue, may be incomplete" });
+	});
+});
+
+describe("the opening list and the keyboard in Name", () => {
+	test("an answer that comes once Name lost the keyboard stays closed until Name has it again", async () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		suggestions.blur();
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		expect(state()).toMatchObject({ open: false, caption: "TIM Sprint 14, Jira board, assigned to you, 1 issue" });
+		expect(state().issues).toHaveLength(1);
+		suggestions.focus();
+		expect(state()).toMatchObject({ open: true, highlighted: -1 });
+	});
+
+	test("another tracker picked below Name lists its issues closed", async () => {
+		const { list, suggestions, state } = setUpOpening();
+		suggestions.type("", "jira");
+		await list.asked[0]!.answer(sprint(issue("TIM-8")));
+		suggestions.blur();
+		suggestions.type("", "github");
+		await list.asked[1]!.answer({ ...sprint(issue("41")), sprint: { name: "v0.3", source: "github-milestone" } });
+		expect(state()).toMatchObject({ open: false });
+		expect(state().issues.map(entry => entry.key)).toEqual(["41"]);
+	});
+
+	test("focus with typed text leaves a search list as Escape or blur left it", async () => {
+		const { clock, hand, suggestions, state } = setUpOpening();
+		suggestions.type("login", "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		await hand.asked[0]!.answer(found("ENG-1"));
+		suggestions.blur();
+		suggestions.focus();
+		expect(state().open).toBe(false);
+	});
+});
+
+describe("issues a pick can name here", () => {
+	const gh = (key: string, url: string): SuggestedIssue => ({ ...issue(key), tracker: "github", url });
+
+	test("a GitHub issue of another repository, a pull request, or a key Timber cannot take is left out", () => {
+		expect(pickableHere(gh("42", "https://github.com/example/timber/issues/42"), "Example/Timber")).toBe(true);
+		expect(pickableHere(gh("42", "https://github.com/other/tools/issues/42"), "example/timber")).toBe(false);
+		expect(pickableHere(gh("42", "https://github.com/example/timber/pull/42"), "example/timber")).toBe(false);
+		expect(pickableHere(gh("42", "https://github.com/example/timber/issues/42"), null)).toBe(false);
+		expect(pickableHere(issue("ENG-42"), null)).toBe(true);
+		expect(pickableHere(issue("not a key"), null)).toBe(false);
+	});
+
+	test("the list keeps only those, and other answers pass as they are", () => {
+		const mixed: FoundList = { ...sprint(gh("41", "https://github.com/example/timber/issues/41"), gh("9", "https://github.com/other/tools/issues/9")), partial: true };
+		expect(listedHere(mixed, "example/timber")).toMatchObject({ partial: true, issues: [{ key: "41" }] });
+		expect(listedHere({ ok: true, outcome: "none" }, null)).toEqual({ ok: true, outcome: "none" });
+	});
+});
+
+describe("keys on the opening list", () => {
+	async function withOpening() {
+		const setup = setUpOpening();
+		setup.suggestions.type("", "jira");
+		await setup.list.asked[0]!.answer(sprint(issue("TIM-8"), issue("TIM-80")));
+		return setup;
+	}
+
+	test("arrows highlight, Enter picks and fills the issue, as for typed suggestions", async () => {
+		const { suggestions, state } = await withOpening();
+		expect(suggestions.key("Enter")).toBe(false);
+		suggestions.key("ArrowDown");
+		suggestions.key("ArrowDown");
+		const picked = suggestions.key("Enter");
+		expect(picked).toMatchObject({ key: "TIM-80" });
+		expect(suggestions.pick(picked as SuggestedIssue)).toBe("jira:TIM-80");
+		expect(state()).toMatchObject({ open: false, issues: [], caption: null });
+	});
+
+	test("Escape with nothing highlighted is left to the dialog; with a highlight it closes only the list", async () => {
+		const { suggestions, state } = await withOpening();
+		expect(suggestions.key("Escape")).toBe(false);
+		suggestions.key("ArrowDown");
+		expect(suggestions.key("Escape")).toBe(true);
+		expect(state()).toMatchObject({ open: false, highlighted: -1 });
+		expect(suggestions.key("Escape")).toBe(false);
+	});
+
+	test("leaving Name closes it, and an arrow opens it again", async () => {
+		const { suggestions, state } = await withOpening();
+		suggestions.blur();
+		expect(state().open).toBe(false);
+		expect(suggestions.key("ArrowDown")).toBe(true);
+		expect(state()).toMatchObject({ open: true, highlighted: 0 });
 	});
 });

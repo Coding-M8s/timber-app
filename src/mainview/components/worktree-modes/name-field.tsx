@@ -5,7 +5,7 @@ import type { IssueSuggestions, SuggestionsState } from "./issue-suggestions";
 
 /** The suggestions controller and what it shows now. */
 export interface Suggestions {
-	controller: Pick<IssueSuggestions, "key" | "pick" | "blur">;
+	controller: Pick<IssueSuggestions, "key" | "pick" | "blur" | "focus">;
 	state: SuggestionsState;
 }
 
@@ -32,25 +32,60 @@ function SuggestionRow({ issue }: { issue: SuggestedIssue }) {
 	);
 }
 
+interface SuggestionListProps {
+	id: string;
+	issues: SuggestedIssue[];
+	/** The highlighted row, or -1. */
+	active: number;
+	/** The line above the opening list, or null for search results. */
+	caption: string | null;
+	onPick: (issue: SuggestedIssue) => void;
+}
+
+/** The list under Name: the caption, when there is one, is its first row, never picked. */
+function SuggestionList({ id, issues, active, caption, onPick }: SuggestionListProps) {
+	const list = useRef<HTMLUListElement>(null);
+	const offset = caption === null ? 0 : 1;
+	useEffect(() => {
+		if (active >= 0) list.current?.children[active + offset]?.scrollIntoView({ block: "nearest" });
+	}, [active, offset]);
+	return (
+		<ul id={id} ref={list} className="suggestion-list" role="listbox" aria-label={caption ?? "Issues to pick from"}>
+			{caption !== null && <li role="presentation" aria-hidden="true" className="suggestion-caption">{caption}</li>}
+			{issues.map((issue, index) => (
+				<li
+					key={`${issue.tracker}:${issue.key}`}
+					id={`${id}-${index}`}
+					role="option"
+					aria-selected={index === active}
+					className={index === active ? "suggestion active" : "suggestion"}
+					// Keeps the focus in the text field, so typing goes on after a pick.
+					onMouseDown={event => event.preventDefault()}
+					onClick={() => onPick(issue)}
+				>
+					<SuggestionRow issue={issue} />
+				</li>
+			))}
+		</ul>
+	);
+}
+
 /**
  * The Name field of "New branch", with the tracker's issues that match the
- * typed text listed under it (see ./issue-suggestions.ts). The list is only a
+ * typed text listed under it, and my issues in the current sprint while it
+ * is empty, under a line saying so (see ./issue-suggestions.ts). The list is only a
  * help: whatever is typed is used as it is. Nothing is marked until an arrow
  * key moves there, so Enter on typed text still creates. Enter takes the
- * marked issue, and Escape closes the list without closing the dialog.
+ * marked issue, and Escape closes the list without closing the dialog,
+ * except on the opening list with nothing marked, where it closes the dialog.
  */
 export function NameField({ value, suggestions, disabled, onChange }: NameFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const hintId = useId();
-	const list = useRef<HTMLUListElement>(null);
 	const state = suggestions?.state ?? null;
 	const open = state !== null && state.open && state.issues.length > 0 && !disabled;
 	const active = open ? state.highlighted : -1;
-
-	useEffect(() => {
-		if (active >= 0) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
-	}, [active]);
 
 	const pick = (issue: SuggestedIssue) => {
 		if (disabled || !suggestions) return;
@@ -89,28 +124,13 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 				onKeyDown={onKeyDown}
 				// A click on a row keeps the keyboard here (see its onMouseDown), so this is Tab or a click elsewhere.
 				onBlur={() => suggestions?.controller.blur()}
+				onFocus={() => suggestions?.controller.focus()}
 			/>
-			{open && (
-				<ul id={listId} ref={list} className="suggestion-list" role="listbox" aria-label="Issues to pick from">
-					{state.issues.map((issue, index) => (
-						<li
-							key={`${issue.tracker}:${issue.key}`}
-							id={`${listId}-${index}`}
-							role="option"
-							aria-selected={index === active}
-							className={index === active ? "suggestion active" : "suggestion"}
-							// Keeps the focus in the text field, so typing goes on after a pick.
-							onMouseDown={event => event.preventDefault()}
-							onClick={() => pick(issue)}
-						>
-							<SuggestionRow issue={issue} />
-						</li>
-					))}
-				</ul>
-			)}
+			{open && <SuggestionList id={listId} issues={state.issues} active={active} caption={state.caption} onPick={pick} />}
 			<span id={hintId} className="field-hint">
 				A branch name, a sentence, or an issue: github:123, jira:ENG-1, or linear:ENG-1. Timber decides the branch and the folder.
-				{state?.hint ? <span className="suggestion-hint"> {state.hint}</span> : null}
+				{/* Always there, so a screen reader hears the note when it changes, as Existing branch's "Reading branches". */}
+				<span role="status" className="suggestion-hint">{state?.hint ? ` ${state.hint}` : ""}</span>
 			</span>
 		</div>
 	);

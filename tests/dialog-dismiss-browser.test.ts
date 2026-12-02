@@ -65,6 +65,22 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 		await page.until(CLOSED(NEW_WORKTREE), "a whole click outside still closed it");
 	}, 30_000);
 
+	test("with my sprint's issues listed under an empty Name, Escape closes the dialog; with one marked, only the list", async () => {
+		await openNewWorktree();
+		await page.until(`document.querySelector("${NEW_WORKTREE}[open] .suggestion-caption") !== null`, "the opening list showed");
+		await page.press("ArrowDown");
+		await page.until(`document.querySelector("${NEW_WORKTREE}[open] .suggestion.active") !== null`, "an issue was marked");
+		await page.press("Escape");
+		await page.until(`document.querySelector("${NEW_WORKTREE}[open] .suggestion-list") === null`, "Escape closed only the list");
+		expect(await page.evaluate<boolean>(OPEN(NEW_WORKTREE))).toBe(true);
+		await page.press("Escape");
+		await page.until(CLOSED(NEW_WORKTREE), "the second Escape closed the dialog");
+		await openNewWorktree();
+		await page.until(`document.querySelector("${NEW_WORKTREE}[open] .suggestion-caption") !== null`, "the opening list showed again");
+		await page.press("Escape");
+		await page.until(CLOSED(NEW_WORKTREE), "Escape with nothing marked closed the dialog at once");
+	}, 30_000);
+
 	test("with a name typed a click outside still closes it", async () => {
 		await openNewWorktree();
 		await page.type("half-typed");

@@ -1,8 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Suggestions, NameField } from "./name-field";
-import { createIssueSuggestions, suggestionTracker } from "./issue-suggestions";
-import type { Repository } from "../../../shared/model";
+import { createIssueSuggestions, listedHere, suggestionTracker } from "./issue-suggestions";
+import type { IssueTracker, Repository } from "../../../shared/model";
 import { useStore } from "../../store/react";
+import type { AppStore } from "../../store/store";
+import type { IssueListResult } from "../../../shared/issue-lists";
 import type { Submission } from "../../store/submission";
 import type { WorktreeDialogMode } from "./mode";
 import { type NewBranchModel, type NewBranchState, canCreate, createNewBranchModel, describeStep, reportedLabel, shownCommand } from "./new-branch-model";
@@ -102,8 +104,29 @@ export function newBranchMode(
 	};
 }
 
-/** The mode for creating a worktree on a new branch with `timber new`, in `repository`. */
-export function useNewBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, tag: TagChoice | null = null): WorktreeDialogMode {
+/**
+ * The tracker issue suggestions come from, or null for none: only while the
+ * mode shows its form, so a dialog opened on another mode, or at its setup
+ * step, reads no issues.
+ */
+export function suggestingTracker(active: boolean, state: Pick<NewBranchState, "step" | "trackers" | "fields">): IssueTracker | null {
+	return active && state.step.kind === "form" ? suggestionTracker(state.trackers, state.fields.tracker) : null;
+}
+
+/**
+ * The opening list's read: my issues in the current sprint, with only those
+ * a pick can name here (see `listedHere`). The trackers are read by the time
+ * a tracker is known, so this repository's GitHub name is known too.
+ */
+export function sprintOpening(store: Pick<AppStore, "listIssues">, repository: string, model: Pick<NewBranchModel, "getState">) {
+	return async (tracker: IssueTracker): Promise<IssueListResult> => {
+		const { trackers } = model.getState();
+		return listedHere(await store.listIssues({ repository, list: "my-sprint", tracker }), trackers?.ok ? trackers.githubRepository : null);
+	};
+}
+
+/** The mode for creating a worktree on a new branch with `timber new`, in `repository`. `active` is whether it is the mode shown. */
+export function useNewBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, active: boolean, tag: TagChoice | null = null): WorktreeDialogMode {
 	const store = useStore();
 	const [model] = useState(() => createNewBranchModel(store, repository.path));
 	const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
@@ -111,13 +134,18 @@ export function useNewBranchMode(repository: Repository, submission: Submission,
 	useEffect(() => {
 		void model.readTrackers();
 	}, [model]);
-	const [suggestions] = useState(() => createIssueSuggestions({ search: request => store.searchIssues(request), repository: repository.path }));
+	const [suggestions] = useState(() => createIssueSuggestions({
+		search: request => store.searchIssues(request),
+		// An empty Name lists my issues in the current sprint, as Existing branch lists the branches.
+		opening: sprintOpening(store, repository.path, model),
+		repository: repository.path,
+	}));
 	const shown = useSyncExternalStore(suggestions.subscribe, suggestions.getState, suggestions.getState);
-	const tracker = suggestionTracker(state.trackers, state.fields.tracker);
+	const tracker = suggestingTracker(active, state);
 	// Typing never waits for this: the field has its new text already, and the list follows when Timber answers.
 	useEffect(() => {
-		suggestions.type(state.step.kind === "form" ? state.fields.name : "", tracker);
-	}, [suggestions, state.fields.name, state.step.kind, tracker]);
+		suggestions.type(state.fields.name, tracker);
+	}, [suggestions, state.fields.name, tracker]);
 	useEffect(() => () => suggestions.pause(), [suggestions]);
 	return newBranchMode(model, state, repository, submission, workflows, { controller: suggestions, state: shown }, tag);
 }

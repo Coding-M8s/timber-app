@@ -172,7 +172,7 @@ export function NewWorktreeDialog({ repository, initialMode = "new" }: { reposit
 		controller.readSignIns();
 	}, [controller]);
 	const modes = [
-		useNewBranchMode(repository, submission, workflows, tagChoice),
+		useNewBranchMode(repository, submission, workflows, selected === MODE_INDEX.new, tagChoice),
 		useExistingBranchMode(repository, submission, workflows, tagChoice),
 		useArenaMode(repository, submission, selected === MODE_INDEX.arena, tagChoice),
 	];
