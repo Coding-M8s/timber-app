@@ -8705,3 +8705,30 @@ temporary settings files.
   build:web` (each exit 0). No em dashes in the changed files.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows, and
   macOS.
+
+## Start work disabled on an issue assigned to someone else (issue 547)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/start-work.test.tsx tests/mock-commands.test.ts
+  tests/worktree-commands.test.ts tests/issue-board.test.tsx
+  tests/check-out-pull-request.test.tsx`: 163 passed, 0 failed. They cover
+  the disabled card and its tooltip in all three trackers ("Assigned to
+  jo-park. Unassign it in GitHub to start work."), Start work kept for an
+  unassigned card, the person's own, and one whose owner is unknown, the
+  block said before the assignee, no dialog for someone else's card,
+  Timber's refusal ending in a failure that names the assignee with
+  nothing created or assigned (from an unknown owner and from a stale card
+  that said the issue was the person's), the closed-issue question, and a
+  `reassign` request refused by the main process without running Timber.
+- `bun run test tests/issue-link.test.tsx tests/mock-issue-lists.test.ts
+  tests/saved-filter-board.test.tsx tests/dialogs-parts.test.tsx
+  tests/new-worktree-dialog.test.tsx tests/new-worktree-workflow.test.tsx
+  tests/open-dialog.test.tsx tests/worktree-commands-parse.test.ts
+  tests/repository-agents.test.tsx tests/issue-lists-parse.test.ts`: 240
+  passed, 0 failed.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: exit 0, no introduced issues.
+- No em dashes in the added lines.
+- Not run: the desktop window by hand, Windows, and macOS.

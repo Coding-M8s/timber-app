@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { Repository } from "../../shared/model";
 import { issueKeyLabel } from "../issue-format";
-import { CHECK_OUT_THEIRS_LABEL, branchPrefix, describeQuestion, offersCheckOut, startWorkChoice } from "../start-work-format";
+import { branchPrefix, describeQuestion, startWorkChoice } from "../start-work-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type DialogRequest, repositoryPick } from "../store/state";
 import type { Submission } from "../store/submission";
@@ -17,9 +17,7 @@ import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./worktree-
 /**
  * The Start work dialog's one mode drawn from its model
  * (./worktree-modes/start-work-model.ts). A plain function, so every state
- * can be rendered in a test. `onCheckOut` is set when the issue has an open
- * pull request that can be opened here: the question about its assignee
- * then also offers checking it out.
+ * can be rendered in a test.
  */
 export function startWorkMode(
 	model: StartWorkModel,
@@ -29,7 +27,6 @@ export function startWorkMode(
 	selector: string,
 	submission: Pick<Submission, "clearFailure" | "getState">,
 	workflows: WorkflowOptions = undefined,
-	onCheckOut: (() => void) | null = null,
 	tag: TagChoice | null = null,
 ): WorktreeDialogMode {
 	const { fields, step, question } = state;
@@ -65,9 +62,6 @@ export function startWorkMode(
 					{asked.length > 0 && (
 						<div className="start-work-question" role="status">
 							{asked.map(line => <p key={line} className="dialog-note">{line}</p>)}
-							{question.replace !== null && onCheckOut !== null && (
-								<button type="button" className="button quiet" disabled={running} onClick={onCheckOut}>{CHECK_OUT_THEIRS_LABEL}</button>
-							)}
 						</div>
 					)}
 					<label className="field">
@@ -148,10 +142,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	}, [controller, selector, store]);
 	if (selector === null) return null;
 
-	const onCheckOut = offersCheckOut(request.issue, githubRepository)
-		? () => store.openDialog({ kind: "check-out-pull-request", repository: request.repository, issue: request.issue })
-		: null;
-	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, onCheckOut, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag });
+	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag });
 	return (
 		<WorktreeDialogFrame
 			title={`Start work on ${issueKeyLabel(request.issue.tracker, request.issue.key)} in ${repository.name}`}

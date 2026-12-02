@@ -26,19 +26,20 @@ describe("issueAssignmentFor", () => {
 		expect(issueAssignmentFor(issue(), request({ branch: "GH-12-a-thing" }))).toEqual({ assignment: undefined });
 	});
 
-	test("an issue assigned to someone else is refused when asked to assign, with the assignment not attempted", () => {
-		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "assign" }))).toEqual({
-			refused: "GitHub issue GH-12 is assigned to someone. Nothing was created.",
+	test("an issue assigned to someone else is refused when asked to assign, with the assignment not attempted, in Timber's words", () => {
+		const refusal = {
+			refused: "GitHub issue GH-12 is assigned to someone. Nothing was created.\nTo replace them with you, rerun with --reassign.",
 			fields: { assignment: { tracker: "github", key: "12", result: "not-attempted", me: "octo-sam", previous: ["someone"], diagnostic: null } },
-		});
+		};
+		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "assign" }))).toEqual(refusal);
+		// The mock never replaces an assignee, whatever it is asked: the app has no such request.
+		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "reassign" } as unknown as Partial<NewWorktreeRequest>))).toEqual(refusal);
 	});
 
 	test("the assignment says whose the issue was", () => {
 		expect(issueAssignmentFor(issue(), request({ assign: "assign" }))).toEqual({ assignment: { result: "assigned", me: "octo-sam", previous: [], diagnostic: null } });
 		expect(issueAssignmentFor(issue({ assignee: "octo-sam" }), request({ assign: "assign" })))
 			.toEqual({ assignment: { result: "already-mine", me: "octo-sam", previous: ["octo-sam"], diagnostic: null } });
-		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "reassign" })))
-			.toEqual({ assignment: { result: "reassigned", me: "octo-sam", previous: ["someone"], diagnostic: null } });
 	});
 });
 

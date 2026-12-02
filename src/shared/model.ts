@@ -362,16 +362,17 @@ export interface NewWorktreeRequest {
 	branch?: string;
 	/**
 	 * Assign the issue to the person's tracker account: `assign` passes
-	 * `--assign`, which Timber refuses when someone else has the issue, and
-	 * `reassign` passes `--reassign`, which replaces them. Only with an issue
-	 * selector as `name`. Left out for no assignment.
+	 * `--assign`, which Timber refuses when someone else has the issue. The
+	 * app never passes `--reassign`, so it never takes an issue from its
+	 * assignee. Only with an issue selector as `name`. Left out for no
+	 * assignment.
 	 */
-	assign?: "assign" | "reassign";
+	assign?: "assign";
 	/** Allow a closed or done issue, passed as `-c`. Only with an issue selector as `name`. Timber never reopens it. */
 	allowClosed?: true;
 }
 
-/** What `timber new --assign` or `--reassign` did about the issue's assignee, from its record. */
+/** What `timber new --assign` did about the issue's assignee, from its record. `reassigned` is Timber's word for `--reassign`, which the app never passes, and is read all the same. */
 export type AssignmentResult = "not-attempted" | "assigned" | "reassigned" | "already-mine" | "failed";
 
 /**
@@ -426,7 +427,7 @@ export interface ReportedWorktree {
  * after, such as a setup script, did not finish: offer to run setup again in
  * `worktree`, never to start over. A failure with `worktree` null says
  * nothing about what exists, so read the list again. `assignment` is there
- * only when `timber new` ran with `--assign` or `--reassign` and its record
+ * only when `timber new` ran with `--assign` and its record
  * says what it did about the assignee.
  */
 export type WorktreeCommandResult =

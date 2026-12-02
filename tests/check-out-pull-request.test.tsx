@@ -123,7 +123,7 @@ describe("Check out PR on the board", () => {
 		// 41 has a worktree and a pull request: it keeps its pill. 7 is done. 42 and 44 have pull requests.
 		expect(cards(markup)).toEqual({ checkOut: ["#42", "#44"], pill: ["#41"] });
 		expect(markup).toContain(`>${CHECK_OUT_LABEL}</button>`);
-		// Start work stays beside it, so the issue can still be started anew.
+		// Start work stays beside it: offered on #42, disabled on #44, which is jo-park's.
 		expect(markup.match(/class="issue-card-start issue-card-start-work"/g)?.length).toBe(3);
 	});
 

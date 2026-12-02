@@ -8,8 +8,8 @@ import { createWorktreeDialogController } from "../src/mainview/components/workt
 import { createStartWorkModel } from "../src/mainview/components/worktree-modes/start-work-model";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import {
-	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssignment, describeBlock, describeQuestion, initialQuestion,
-	offersCheckOut, startWorkChoice, startWorkRequest, startWorkSubmitLabel,
+	START_ELSEWHERE_REFUSAL, START_KEY_REFUSAL, assigneeRefusal, branchPrefix, describeAssigneeRefusal, describeAssignment, describeBlock, describeQuestion,
+	initialQuestion, startWorkChoice, startWorkRequest, startWorkSubmitLabel,
 } from "../src/mainview/start-work-format";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -43,11 +43,11 @@ const failedRun = (change: Partial<Extract<WorktreeCommandResult, { outcome: "fa
 });
 
 describe("newWorktreeArguments for an issue", () => {
-	test("--branch, -c, and --assign or --reassign go among the options, and the issue's selector stays after --", () => {
+	test("--branch, -c, and --assign go among the options, and the issue's selector stays after --", () => {
 		for (const name of ["github:42", "jira:TIM-91", "linear:API-21"]) {
-			const request: NewWorktreeRequest = { repository: TIMBER, name, base: "develop", workflow: "review", branch: "X-1-short", allowClosed: true, assign: "reassign" };
+			const request: NewWorktreeRequest = { repository: TIMBER, name, base: "develop", workflow: "review", branch: "X-1-short", allowClosed: true, assign: "assign" };
 			expect(newWorktreeArguments(request, "/tmp/r.json")).toEqual([
-				"new", "--base", "develop", "--workflow", "review", "--branch", "X-1-short", "-c", "--reassign",
+				"new", "--base", "develop", "--workflow", "review", "--branch", "X-1-short", "-c", "--assign",
 				"--no-setup", "--result-file", "/tmp/r.json", "--no-editor", "--no-agent", "--", name,
 			]);
 		}
@@ -87,7 +87,7 @@ describe("reading what Timber did about the assignee", () => {
 	});
 
 	test("a Timber without the options says Start work needs a newer one", () => {
-		for (const option of ["--assign", "--reassign", "--branch"]) {
+		for (const option of ["--assign", "--branch"]) {
 			const result = worktreeCommandResult({ command: "timber new", result: readTimberResult("new", null, 1), output: { text: `error: unknown option '${option}'\n`, truncated: false } });
 			expect(result.outcome === "failed" && result.failure.diagnostic).toBe(unknownStartWorkOption(option));
 		}
@@ -179,6 +179,29 @@ describe("startWorkChoice", () => {
 		expect(startWorkChoice(jira({ key: "TIM 91" }), HERE)).toEqual({ ok: false, reason: START_KEY_REFUSAL });
 	});
 
+	test("someone else's issue cannot start: the button names the assignee and the tracker", () => {
+		expect(startWorkChoice(issue({ assignee: "jo-park", assignedToMe: false }), HERE))
+			.toEqual({ ok: false, reason: "Assigned to jo-park. Unassign it in GitHub to start work." });
+		expect(startWorkChoice(jira({ assignee: "Sam Okafor", assignedToMe: false }), HERE))
+			.toEqual({ ok: false, reason: "Assigned to Sam Okafor. Unassign it in Jira to start work." });
+		expect(startWorkChoice(linear({ assignee: "Sam", assignedToMe: false }), null))
+			.toEqual({ ok: false, reason: "Assigned to Sam. Unassign it in Linear to start work." });
+	});
+
+	test("unassigned, mine, or an owner nobody can tell still starts", () => {
+		expect(startWorkChoice(issue({ assignee: null, assignedToMe: false }), HERE)).toEqual({ ok: true, selector: "github:42" });
+		expect(startWorkChoice(jira({ assignee: "Alex Doe", assignedToMe: true }), HERE)).toEqual({ ok: true, selector: "jira:TIM-91" });
+		expect(startWorkChoice(linear({ assignee: "Sam", assignedToMe: null }), null)).toEqual({ ok: true, selector: "linear:API-21" });
+	});
+
+	test("a block is said before the assignee, and a refusal that lasts before both", () => {
+		expect(startWorkChoice(jira({ assignee: "Sam Okafor", assignedToMe: false, blocked: true, blockedBy: [] }), HERE))
+			.toEqual({ ok: false, reason: "Labeled blocked. Remove the label to start work." });
+		expect(startWorkChoice(issue({ assignee: "jo-park", assignedToMe: false, url: "https://github.com/other/repo/issues/42" }), HERE))
+			.toEqual({ ok: false, reason: START_ELSEWHERE_REFUSAL });
+		expect(startWorkChoice(jira({ assignee: "Sam Okafor", assignedToMe: false, worktree: { path: "/w", branch: "TIM-91-x" } }), HERE)).toBeNull();
+	});
+
 	test("the branch hint names the ID a typed name must start with", () => {
 		expect(branchPrefix("github", "42")).toBe("GH-42-");
 		expect(branchPrefix("jira", "tim-91")).toBe("TIM-91-");
@@ -186,41 +209,15 @@ describe("startWorkChoice", () => {
 	});
 });
 
-describe("offersCheckOut", () => {
-	const pr = (number: number, change: Partial<NonNullable<SuggestedIssue["pullRequests"]>[number]> = {}) => ({ number, url: `https://github.com/${HERE}/pull/${number}`, branch: `b-${number}`, fromFork: false, draft: false, ...change });
-	test("only an open pull request Check out PR can open here is offered", () => {
-		expect(offersCheckOut(issue({ pullRequests: [pr(48)] }), HERE)).toBe(true);
-		expect(offersCheckOut(issue({ pullRequests: [] }), HERE)).toBe(false);
-		expect(offersCheckOut(issue({ pullRequests: null }), HERE)).toBe(false);
-		expect(offersCheckOut(issue({ pullRequests: [pr(51, { fromFork: true })] }), HERE)).toBe(false);
-		expect(offersCheckOut(issue({ pullRequests: [pr(51, { fromFork: true }), pr(48)] }), HERE)).toBe(true);
-		expect(offersCheckOut(issue({ pullRequests: [pr(48)], status: { name: "Closed", category: "closed" } }), HERE)).toBe(false);
-	});
-});
-
 describe("what Start work asks first", () => {
 	test("unassigned, already mine, or unknown: nothing, and --assign", () => {
 		for (const card of [issue(), jira({ assignee: "Alex Doe", assignedToMe: true }), linear({ assignee: "Sam", assignedToMe: null })]) {
 			const question = initialQuestion(card);
-			expect(question).toEqual({ replace: null, partial: false, closed: null });
+			expect(question).toEqual({ closed: null });
 			expect(describeQuestion(question, card.tracker, card.key)).toEqual([]);
 			expect(startWorkSubmitLabel(question)).toBe("Start work");
 			expect(startWorkRequest(TIMBER, "x:1", { branch: "", base: "" }, question, null).assign).toBe("assign");
 		}
-	});
-
-	test("someone else's issue names them, offers Replace, and passes --reassign", () => {
-		const question = initialQuestion(jira({ assignee: "Sam Okafor", assignedToMe: false }));
-		expect(question).toEqual({ replace: ["Sam Okafor"], partial: false, closed: null });
-		expect(describeQuestion(question, "jira", "TIM-91")).toEqual([
-			"TIM-91 is assigned to Sam Okafor. Starting work replaces that assignee with you (--reassign). Cancel to leave it as it is: nothing is created or assigned.",
-		]);
-		expect(startWorkSubmitLabel(question)).toBe("Replace Sam Okafor and start work");
-		expect(startWorkRequest(TIMBER, "jira:TIM-91", { branch: "", base: "" }, question, null).assign).toBe("reassign");
-		// The board lists a GitHub issue's first assignee only.
-		const github = initialQuestion(issue({ assignee: "jo-park", assignedToMe: false }));
-		expect(github.partial).toBe(true);
-		expect(describeQuestion(github, "github", "42")[0]).toContain("GitHub may list others beside them");
 	});
 
 	test("a closed issue asks too and passes -c", () => {
@@ -242,19 +239,23 @@ describe("what Start work asks first", () => {
 describe("assigneeRefusal", () => {
 	const notAttempted = (previous: string[], me = "octo-sam") => ({ result: "not-attempted" as const, me, previous, diagnostic: null });
 
-	test("Timber's refusal of --assign names whom to ask about", () => {
-		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["jo-park"]) }), "assign", { assignedToMe: null })).toEqual(["jo-park"]);
+	test("Timber's refusal of --assign names the assignees, and the failure says so without offering to replace them", () => {
+		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["jo-park"]) }))).toEqual(["jo-park"]);
+		// A card read before someone took the issue, as unassigned or as the person's, is refused the same way.
+		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["jo-park", "sam"]) }))).toEqual(["jo-park", "sam"]);
+		expect(describeAssigneeRefusal(["jo-park"], "github", "44")).toBe("#44 is assigned to jo-park. Unassign it in GitHub to start work. Nothing was created or assigned.");
+		expect(describeAssigneeRefusal(["Sam Okafor", "Jo Park"], "jira", "TIM-90")).toBe("TIM-90 is assigned to Sam Okafor and Jo Park. Unassign it in Jira to start work. Nothing was created or assigned.");
 	});
 
 	test("anything else is an ordinary failure", () => {
-		// Created anyway, already --reassign, the card said it is mine, no names, or another result.
-		expect(assigneeRefusal(failedRun({ created: true, assignment: notAttempted(["jo-park"]) }), "assign", { assignedToMe: null })).toBeNull();
-		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["jo-park"]) }), "reassign", { assignedToMe: false })).toBeNull();
-		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["octo-sam"]) }), "assign", { assignedToMe: true })).toBeNull();
-		expect(assigneeRefusal(failedRun({ assignment: notAttempted([]) }), "assign", { assignedToMe: false })).toBeNull();
-		expect(assigneeRefusal(failedRun(), "assign", { assignedToMe: false })).toBeNull();
+		// Created anyway, mine, no names, or another result.
+		expect(assigneeRefusal(failedRun({ created: true, assignment: notAttempted(["jo-park"]) }))).toBeNull();
+		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["octo-sam"]) }))).toBeNull();
+		expect(assigneeRefusal(failedRun({ assignment: notAttempted([]) }))).toBeNull();
+		expect(assigneeRefusal(failedRun())).toBeNull();
+		expect(assigneeRefusal(failedRun({ assignment: { ...notAttempted(["jo-park"]), result: "failed" } }))).toBeNull();
 		// A later step failed on an issue that is mine, beside others: Timber did not refuse over the assignee.
-		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["Octo-Sam", "jo-park"]) }), "assign", { assignedToMe: null })).toBeNull();
+		expect(assigneeRefusal(failedRun({ assignment: notAttempted(["Octo-Sam", "jo-park"]) }))).toBeNull();
 	});
 });
 
@@ -296,11 +297,9 @@ async function startWork(pick: (engine: ReturnType<typeof createMockEngine>) => 
 	const submission = createSubmission((toast, problem) => toasts.push({ toast, problem: problem === true }));
 	const model = createStartWorkModel(store, TIMBER, card, choice.selector);
 	const controller = createWorktreeDialogController(store, TIMBER, submission);
-	let checkedOut = 0;
-	const mode = () => startWorkMode(model, model.getState(), repository, card, choice.selector, submission, undefined, () => void checkedOut++);
+	const mode = () => startWorkMode(model, model.getState(), repository, card, choice.selector, submission);
 	return {
 		store, engine, asked, model, toasts, mode, card, controller,
-		checkedOut: () => checkedOut,
 		submit: () => controller.submit(mode()),
 		render: () => renderToStaticMarkup(
 			<WorktreeDialogFrame repositoryAgent={null}
@@ -362,24 +361,22 @@ describe("Start work in the mock app", () => {
 		expect(selectedWorktree(dialog.store.getState())?.worktree?.issue).toMatchObject({ kind: "linked", tracker: "linear", key: "API-21" });
 	});
 
-	test("someone else's Jira issue: the question names them before anything runs, and Replace passes --reassign", async () => {
-		const dialog = await startWork(engine => boardIssue(engine, "jira", "TIM-90"));
-		const markup = dialog.render();
-		expect(markup).toContain("TIM-90 is assigned to Sam Okafor.");
-		expect(markup).toContain("Replace Sam Okafor and start work");
-		// The button keeps room for every label that names no one, and for this one, so it keeps one width.
-		expect(markup).toContain('data-reserve="Replace Sam Okafor and start work\nReplace them and start work\nRun setup\nRunning\nStart work\nStart work anyway">Replace Sam Okafor and start work</button>');
-		expect(markup).toContain(escaped("timber new --reassign --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-90"));
-		// No pull request on TIM-90, but the offer is drawn whenever the dialog is given one.
-		expect(dialog.asked).toEqual([]);
-		expect(await dialog.submit()).toBe(true);
-		expect(dialog.asked[0]?.assign).toBe("reassign");
-		expect(dialog.toasts.at(-1)?.toast).toEndWith("Assigned TIM-90 to Alex Doe, replacing Sam Okafor.");
-	});
-
-	test("someone else's GitHub issue with an open pull request also offers checking it out", async () => {
-		const dialog = await startWork(engine => boardIssue(engine, "github", "44"));
-		expect(dialog.render()).toContain(">Check out their pull request</button>");
+	test("someone else's issue opens no dialog: nothing is asked, run, or assigned", async () => {
+		const engine = createMockEngine();
+		const asked: NewWorktreeRequest[] = [];
+		const { newWorktree } = engine;
+		engine.newWorktree = request => (asked.push(request), newWorktree(request));
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		const card = await boardIssue(engine, "jira", "TIM-90");
+		expect(startWorkChoice(card, HERE)).toEqual({ ok: false, reason: "Assigned to Sam Okafor. Unassign it in Jira to start work." });
+		store.openDialog({ kind: "start-work", repository: TIMBER, issue: card });
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).not.toContain("Start work on TIM-90");
+		expect(markup).not.toContain("--reassign");
+		await settle();
+		expect(asked).toEqual([]);
 	});
 
 	test("Cancel runs nothing: closing the dialog asks Timber for nothing and assigns nothing", async () => {
@@ -390,11 +387,10 @@ describe("Start work in the mock app", () => {
 		const store = createAppStore(engine, () => () => {});
 		store.start();
 		await settle();
-		const card = await boardIssue(engine, "jira", "TIM-90");
+		const card = await boardIssue(engine, "jira", "TIM-91");
 		store.openDialog({ kind: "start-work", repository: TIMBER, issue: card });
 		const markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).toContain("Start work on TIM-90 in timber");
-		expect(markup).toContain("TIM-90 is assigned to Sam Okafor.");
+		expect(markup).toContain("Start work on TIM-91 in timber");
 		const before = store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.length;
 		store.closeDialog();
 		await settle();
@@ -402,22 +398,39 @@ describe("Start work in the mock app", () => {
 		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.length).toBe(before);
 	});
 
-	test("when the board could not tell, Timber's refusal is turned into the question, and nothing was created", async () => {
+	test("a stale card that said the issue was mine gets the same failure once someone else has it", async () => {
+		const dialog = await startWork(async engine => ({ ...await boardIssue(engine, "jira", "TIM-90"), assignedToMe: true }));
+		expect(await dialog.submit()).toBe(false);
+		const shown = dialog.render().replace(/<pre class="failure-output"[\s\S]*?<\/pre>/, "");
+		expect(shown).toContain("TIM-90 is assigned to Sam Okafor. Unassign it in Jira to start work. Nothing was created or assigned.");
+		expect(shown).not.toContain("--reassign");
+	});
+
+	test("when the board could not tell, Timber's refusal ends in a failure that names the assignee, and nothing was created or assigned", async () => {
 		const dialog = await startWork(async engine => ({ ...await boardIssue(engine, "github", "44"), assignedToMe: null }));
+		const worktrees = () => dialog.store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.length;
+		const before = worktrees();
 		expect(dialog.render()).not.toContain("start-work-question");
 		expect(await dialog.submit()).toBe(false);
 		expect(dialog.asked.map(request => request.assign)).toEqual(["assign"]);
 		const markup = dialog.render();
-		expect(markup).toContain("#44 is assigned to jo-park.");
-		expect(markup).toContain(escaped("timber new --reassign --no-setup"));
-		expect(await dialog.submit()).toBe(true);
-		expect(dialog.asked.map(request => request.assign)).toEqual(["assign", "reassign"]);
+		expect(markup).toContain("#44 is assigned to jo-park. Unassign it in GitHub to start work. Nothing was created or assigned.");
+		// Timber's own words offer --reassign. The failure does not, and no button or command does: only the Details keep what Timber printed.
+		const shown = markup.replace(/<pre class="failure-output"[\s\S]*?<\/pre>/, "");
+		expect(markup).toContain("rerun with --reassign");
+		expect(shown).not.toContain("--reassign");
+		expect(shown).toContain(escaped("timber new --assign --no-setup"));
+		expect(dialog.model.getState().step).toEqual({ kind: "form" });
+		await settle();
+		expect(worktrees()).toBe(before);
 	});
 
 	test("a closed issue asks first and passes -c", async () => {
 		const dialog = await startWork(engine => boardIssue(engine, "github", "7"));
 		expect(dialog.render()).toContain("#7 is Closed in GitHub.");
 		expect(dialog.render()).toContain(escaped("timber new -c --assign --no-setup"));
+		// The button keeps room for every label it can show, so it keeps one width.
+		expect(dialog.render()).toContain('data-reserve="Run setup\nRunning\nStart work\nStart work anyway">Start work anyway</button>');
 		expect(await dialog.submit()).toBe(true);
 		expect(dialog.asked[0]).toMatchObject({ allowClosed: true, assign: "assign" });
 	});
