@@ -314,8 +314,6 @@ export interface AppStore {
 	 * again when it opens. The open file is left alone.
 	 */
 	closeAllFolders(worktreeId: string): void;
-	/** Show or hide the entries Git ignores in the file explorer, and read the folders that show again. */
-	toggleIgnoredFiles(): void;
 	/** Read every folder the file explorer shows for a worktree again, as after a failure. */
 	readFoldersAgain(worktreeId: string): void;
 	/**
@@ -1413,6 +1411,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const folderReads = new Map<string, number>();
 	let watchedFolders: string | null = null;
 	let watchedTree: string | null = null;
+	/** Whether the folders of `watchedTree` were last read with ignored entries, so a change of Show ignored files reads them again. */
+	let treeShowsIgnored: boolean | null = null;
 	let followingTree = false;
 	/**
 	 * The worktree, as last listed, whose marks were read last. A reload of its
@@ -1444,7 +1444,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeTree(worktreeId, { ...tree, listings: { ...tree.listings, [folder]: readingListing(tree.listings[folder]) } });
 		let answer: WorktreeFolderResult;
 		try {
-			answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.fileTree.showIgnored });
+			answer = await engine.listWorktreeFolder({ repository: tree.repository, worktree: tree.worktree, folder, ignored: state.preferences.showIgnoredFiles });
 		} catch (error) {
 			answer = { outcome: "failed", message: unheard(`the files in ${folder === "" ? tree.worktree : folder}`, error) };
 		}
@@ -1543,10 +1543,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function followTree(target: { repository: Repository; worktree: Worktree }): WorktreeFolderWatch {
 		const id = target.worktree.id;
 		const tree = state.fileTree.trees[id];
+		// Show ignored files changed in Settings, or the saved choice arrived after a first read.
+		const ignoredChanged = treeShowsIgnored !== state.preferences.showIgnoredFiles;
+		treeShowsIgnored = state.preferences.showIgnoredFiles;
 		if (!tree || tree.worktree !== target.worktree.path || tree.repository !== target.repository.path) {
 			changeTree(id, { repository: target.repository.path, worktree: target.worktree.path, expanded: [], listings: {} });
 			void readFolder(id, "");
-		} else if (watchedTree !== id) {
+		} else if (watchedTree !== id || ignoredChanged) {
 			readShownFolders(id);
 		}
 		watchedTree = id;
@@ -5504,11 +5507,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!tree) return;
 			const next = withAllClosed(tree);
 			if (next !== tree) changeTree(worktreeId, next);
-		},
-		toggleIgnoredFiles() {
-			update({ fileTree: { ...state.fileTree, showIgnored: !state.fileTree.showIgnored } });
-			// Only the worktree on screen is read again now. Another one is read again when it shows (`followFileTree`).
-			if (watchedTree !== null) readShownFolders(watchedTree);
 		},
 		readFoldersAgain: readShownFolders,
 		showSidePanel(view) {

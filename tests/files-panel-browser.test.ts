@@ -54,8 +54,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`window.timberTestEngine.botCalls().some(call => call.method === "listBots" && call.repository === "/work/timber")`, "the bots were listed");
 		await page.press("E", "ctrlShift");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
-		// Tab goes through the switch, Ignored, Close, and Collapse all folders, then reaches the tree's one tab stop: its first row.
-		for (const expected of ["side-panel-view-chops", "side-panel-view-files", "side-panel-view-changes", "side-panel-view-bots", "files-panel-ignored", "Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
+		// Tab goes through the switch, Close, and Collapse all folders, then reaches the tree's one tab stop: its first row.
+		for (const expected of ["side-panel-view-chops", "side-panel-view-files", "side-panel-view-changes", "side-panel-view-bots", "Hide the files panel", COLLAPSE_FOLDERS_LABEL, ".timber"]) {
 			await page.press("Tab");
 			expect(await page.evaluate<string>(ACTIVE)).toBe(expected);
 		}
@@ -93,12 +93,25 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs/plan.md"))}) !== null`, "docs opened");
 	}, 30_000);
 
-	test("Ignored shows what Git ignores, and the switch goes to the chops and back with the keyboard on it", async () => {
+	test("what Git ignores shows dimmed by default, Settings, Layout, Show ignored files hides it once saved, and on again it shows", async () => {
+		const NODE_MODULES = `document.querySelector(${JSON.stringify(ROW("node_modules"))})`;
 		await page.click(BUTTON);
-		await page.until(`document.querySelector(${JSON.stringify(ROW("README.md"))}) !== null`, "the tree was read");
-		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW("node_modules"))}) === null`)).toBe(true);
-		await page.click(".files-panel-ignored");
-		await page.until(`document.querySelector(${JSON.stringify(ROW("node_modules"))}) !== null`, "ignored entries showed");
+		await page.until(`${NODE_MODULES} !== null`, "ignored entries showed");
+		expect(await page.evaluate<boolean>(`${NODE_MODULES}.classList.contains("ignored")`)).toBe(true);
+		expect(await page.evaluate<string | null>(`${NODE_MODULES}.getAttribute("aria-description")`)).toBe("Ignored");
+		// Dimmed by the .ignored class (see .files-tree-row.ignored in styles.css), and heard as Ignored.
+		const CHECKBOX = `[...document.querySelectorAll(".settings-dialog label.check")].find(label => label.textContent === "Show ignored files")?.querySelector("input")`;
+		const SAVE = `[...document.querySelectorAll(".settings-dialog button")].find(button => button.textContent === "Save")`;
+		for (const shown of [false, true]) {
+			await page.evaluate(`${STORE}.openDialog({ kind: "settings" })`);
+			await page.until(`${CHECKBOX} !== undefined`, "Layout showed Show ignored files");
+			expect(await page.evaluate<boolean>(`${CHECKBOX}.checked`)).toBe(!shown);
+			await page.evaluate(`${CHECKBOX}.click()`);
+			await page.evaluate(`${SAVE}.click()`);
+			await page.until(`${STORE}.getState().preferences.showIgnoredFiles === ${shown}`, "the setting was saved");
+			await page.evaluate(`${STORE}.closeDialog()`);
+			await page.until(`(${NODE_MODULES} !== null) === ${shown}`, shown ? "ignored entries showed again" : "ignored entries hid");
+		}
 		await page.click("#side-panel-view-chops");
 		await page.until(`document.querySelector('[data-view="chops"]') !== null`, "the chops showed");
 		await page.until(`document.activeElement?.id === "side-panel-view-chops"`, "the keyboard stayed on the switch");
@@ -152,7 +165,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.click(BUTTON);
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
 		expect(await page.evaluate<boolean>(COLLAPSE_OFF)).toBe(true);
-		await page.click(".files-panel-ignored");
 		for (const path of ["node_modules", "node_modules/left-pad", "docs"]) {
 			await page.until(`document.querySelector(${JSON.stringify(ROW(path))}) !== null`, `${path} showed`);
 			await page.click(ROW(path));
@@ -223,6 +235,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.evaluate(`${STORE}.resizeChopsPanel(${MIN_CHOPS_WIDTH})`);
 		for (const theme of ["timber-light", "timber-dark"]) {
 			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: ${JSON.stringify(theme)} } })`);
+			// The header holds the switch and Close only, side by side inside it, with no Ignored button.
+			const parts = await page.evaluate<{ head: { left: number; right: number }; children: { left: number; right: number; top: number; bottom: number }[]; buttons: string[] }>(`(() => {
+				const head = document.querySelector(".files-panel .chops-panel-head");
+				const box = element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom }; };
+				return { head: box(head), children: [...head.children].map(box), buttons: [...head.querySelectorAll("button")].map(button => button.textContent.trim() || button.getAttribute("aria-label")) };
+			})()`);
+			expect(parts.buttons).not.toContain("Ignored");
+			expect(parts.buttons.at(-1)).toBe("Hide the files panel");
+			for (const [index, child] of parts.children.entries()) {
+				expect(child.left).toBeGreaterThanOrEqual(parts.head.left);
+				expect(child.right).toBeLessThanOrEqual(parts.head.right);
+				const next = parts.children[index + 1];
+				if (next) expect(child.right).toBeLessThanOrEqual(next.left);
+			}
 			const drawn = await page.evaluate<Record<"panel" | "head" | "tools" | "button" | "close" | "body", { left: number; right: number; top: number; bottom: number }> & { reached: boolean }>(`(() => {
 				const box = selector => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return { left, right, top, bottom }; };
 				const button = box("${COLLAPSE}");

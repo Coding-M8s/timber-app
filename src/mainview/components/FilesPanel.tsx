@@ -6,7 +6,7 @@ import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, treeKey
 import { MARKS_INCOMPLETE_NOTE } from "../file-marks";
 import { KindLetter } from "./KindLetter";
 import {
-	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_IGNORED_LABEL, FILES_PANEL_TITLE, FILES_TOOLS_LABEL,
+	COLLAPSE_FOLDERS_LABEL, FILES_CLOSE_LABEL, FILES_PANEL_TITLE, FILES_TOOLS_LABEL,
 	collapseUnavailable, describeFilesPanelEmpty, takesFilesPanelKey,
 } from "../files-panel-format";
 import { worktreeLabel } from "../format";
@@ -210,19 +210,10 @@ function body(parts: FilesParts) {
 	return treeList(parts, tree, root);
 }
 
-function panelHead({ store, state }: FilesParts, titleId: string) {
+function panelHead({ store }: FilesParts, titleId: string) {
 	return (
 		<div className="chops-panel-head">
 			<SidePanelTitle view="files" titleId={titleId} title={FILES_PANEL_TITLE} />
-			<button
-				type="button"
-				className="files-panel-ignored"
-				aria-pressed={state.fileTree.showIgnored}
-				title={FILES_IGNORED_LABEL}
-				onClick={() => store.toggleIgnoredFiles()}
-			>
-				Ignored
-			</button>
 			<button type="button" className="icon-button chops-panel-close" aria-label={FILES_CLOSE_LABEL} title={FILES_CLOSE_LABEL} onClick={() => hideSidePanel(store)}>
 				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
 					<path d="M4 4l8 8M12 4l-8 8" />

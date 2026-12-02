@@ -184,9 +184,9 @@ export function quickOpenKeys(): { keys: string; words: string }[] {
 	];
 }
 
-/** Whether quick open lists the files Git ignores: as the Files view does now. The one place that reads it. */
-export function quickOpenShowsIgnored(state: Pick<AppState, "fileTree">): boolean {
-	return state.fileTree.showIgnored;
+/** Whether quick open lists the files Git ignores: as the Files view does, by Settings, Layout, Show ignored files. */
+export function quickOpenShowsIgnored(state: Pick<AppState, "preferences">): boolean {
+	return state.preferences.showIgnoredFiles;
 }
 
 /**

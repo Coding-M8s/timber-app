@@ -31,7 +31,11 @@ export interface FolderEntry {
 	ignored: boolean;
 }
 
-/** A folder with more entries than this lists the first ones, folders first, and says how many more there are. */
+/**
+ * A folder with more entries than this lists the first ones and says how many
+ * more there are: the ones Git does not ignore first, then the ignored ones,
+ * each folders first.
+ */
 export const MAX_FOLDER_ENTRIES = 1000;
 
 export type WorktreeFolderResult =
@@ -84,10 +88,14 @@ export function compareEntries(one: FolderEntry, other: FolderEntry): number {
 
 /**
  * The entries to answer with: sorted, without ignored ones unless asked,
- * and at most `MAX_FOLDER_ENTRIES`, with how many more there were.
+ * and at most `MAX_FOLDER_ENTRIES`, with how many more there were. Past the
+ * cap, the ones Git does not ignore come first, so a folder full of ignored
+ * output never pushes a tracked or changed file out of the tree.
  */
 export function listedEntries(entries: readonly FolderEntry[], ignored: boolean): { entries: FolderEntry[]; more: number } {
-	const kept = entries.filter(entry => ignored || !entry.ignored).sort(compareEntries);
+	const kept = entries.filter(entry => ignored || !entry.ignored);
+	const over = kept.length > MAX_FOLDER_ENTRIES;
+	kept.sort((one, other) => (over ? Number(one.ignored) - Number(other.ignored) : 0) || compareEntries(one, other));
 	return { entries: kept.slice(0, MAX_FOLDER_ENTRIES), more: Math.max(0, kept.length - MAX_FOLDER_ENTRIES) };
 }
 

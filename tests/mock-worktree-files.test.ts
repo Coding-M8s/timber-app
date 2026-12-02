@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createMockWorktreeFiles, folderEntries, folderMissing, foldersOf } from "../src/mainview/engine/mock-worktree-files";
+import { MAX_FOLDER_ENTRIES } from "../src/shared/worktree-folders";
 
 const present = ["README.md", "docs", "src/tax/rules.ts", "node_modules/left-pad/index.js"];
 const folders = foldersOf(present, path => path === "docs");
@@ -48,5 +49,20 @@ describe("the mock worktree's files for quick open", () => {
 			files.set("/w", "src/new.ts", "export {};\n");
 			files.set("/w", "README.md", null);
 		})).toEqual([".gitignore", "badge.svg", "docs/plan.md", "docs/shot.txt", "logo.png", "report.txt", "src/long.ts", "src/new.ts", "tests/feature/login.test.ts", "tests/feature/signup.test.ts", "tests/unit/login.test.ts"]);
+	});
+});
+
+describe("the mock worktree's folders past the cap", () => {
+	test("list the entries Git does not ignore before the ignored ones, as the main process does", () => {
+		const files = createMockWorktreeFiles();
+		for (let index = 0; index < MAX_FOLDER_ENTRIES; index++) files.set("/w", `crowded/a-${index}.log`, "noise\n");
+		files.set("/w", "crowded/z-kept.ts", "export {};\n");
+		const result = files.list("/w", "crowded", [], true);
+		expect(result.outcome).toBe("listed");
+		if (result.outcome !== "listed") return;
+		expect(result.entries).toHaveLength(MAX_FOLDER_ENTRIES);
+		expect(result.more).toBe(1);
+		expect(result.entries[0]).toMatchObject({ name: "z-kept.ts", ignored: false });
+		expect(result.entries.slice(1).every(entry => entry.ignored)).toBe(true);
 	});
 });

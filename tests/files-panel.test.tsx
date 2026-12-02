@@ -74,14 +74,15 @@ describe("the side panel's views", () => {
 		expect(takesFilesPanelKey(chord, store.getState(), false)).toBe(false);
 	});
 
-	test("drawn, the files view has the switch, the ignored toggle, and the tree of the selected worktree", async () => {
+	test("drawn, the files view has the switch, Close, and the tree of the selected worktree, and no Ignored button", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("files");
 		await settle();
 		const markup = render(store);
 		expect(markup).toContain('aria-pressed="true">Files</button>');
 		expect(markup).toContain('aria-pressed="false">Chops</button>');
-		expect(markup).toMatch(/class="files-panel-ignored" aria-pressed="false"/);
+		expect(markup).not.toContain("files-panel-ignored");
+		expect(markup).not.toMatch(/>Ignored<\/button>/);
 		expect(markup).toContain('role="tree"');
 		expect(markup).toMatch(/role="treeitem" aria-level="1" aria-setsize="\d+" aria-posinset="1" aria-expanded="false"/);
 		expect(markup).toContain(">README.md</span>");
@@ -114,7 +115,6 @@ describe("collapsing all folders", () => {
 	const isOff = (store: ReturnType<typeof createAppStore>) => button(store)!.includes('aria-disabled="true"');
 	async function opened(engine = createMockEngine(), folders = ["node_modules", "node_modules/left-pad", "docs"]) {
 		const started = await startedStore(engine);
-		started.store.toggleIgnoredFiles();
 		started.store.toggleSidePanel("files");
 		await settle();
 		for (const folder of folders) {
@@ -226,12 +226,12 @@ describe("collapsing all folders", () => {
 	test("a folder open among hidden ignored entries does not turn the button on, and is closed with the rest", async () => {
 		const { store } = await opened();
 		store.setFolderOpen(PRIMARY.id, "docs", false);
-		store.toggleIgnoredFiles();
+		await store.savePreferences({ showIgnoredFiles: false });
 		await settle();
 		expect(collapseUnavailable(store.getState())).toBe(NO_FOLDER_OPEN);
 		store.setFolderOpen(PRIMARY.id, "docs", true);
 		store.closeAllFolders(PRIMARY.id);
-		store.toggleIgnoredFiles();
+		await store.savePreferences({ showIgnoredFiles: true });
 		await settle();
 		expect(rowsOf(store)).toContain("node_modules");
 		expect(collapseUnavailable(store.getState())).toBe(NO_FOLDER_OPEN);
@@ -322,12 +322,12 @@ describe("collapsing all folders", () => {
 });
 
 describe("the file explorer's folders", () => {
-	test("shows the selected worktree's own folder, without what Git ignores, and watches only while it shows", async () => {
+	test("shows the selected worktree's own folder, what Git ignores among it, and watches only while it shows", async () => {
 		const { engine, store } = await startedStore();
 		expect(engine.watchedWorktreeFolders()).toBeNull();
 		store.toggleSidePanel("files");
 		await settle();
-		expect(rowsOf(store)).toEqual(["docs", "src", "tests", ".gitignore", "badge.svg", "logo.png", "README.md", "report.txt"]);
+		expect(rowsOf(store)).toEqual(["docs", "node_modules", "src", "tests", ".gitignore", "badge.svg", "debug.log", "logo.png", "README.md", "report.txt"]);
 		expect(engine.watchedWorktreeFolders()).toEqual({ repository: "/work/timber", worktree: PRIMARY.path, folders: [""] });
 		store.hideChopsPanel();
 		expect(engine.watchedWorktreeFolders()).toBeNull();
@@ -360,12 +360,17 @@ describe("the file explorer's folders", () => {
 		expect(rowsOf(store)).not.toContain("README.md");
 	});
 
-	test("ignored entries show when asked, and an ignored folder opens", async () => {
+	test("ignored entries show by default, hide and show again as Show ignored files is saved, and an ignored folder opens", async () => {
 		const { store } = await startedStore();
 		store.toggleSidePanel("files");
 		await settle();
+		expect(rowsOf(store)).toEqual(expect.arrayContaining(["node_modules", "debug.log"]));
+		await store.savePreferences({ showIgnoredFiles: false });
+		await settle();
 		expect(rowsOf(store)).not.toContain("node_modules");
-		store.toggleIgnoredFiles();
+		expect(rowsOf(store)).not.toContain("debug.log");
+		expect(rowsOf(store)).toContain("README.md");
+		await store.savePreferences({ showIgnoredFiles: true });
 		await settle();
 		expect(rowsOf(store)).toEqual(expect.arrayContaining(["node_modules", "debug.log"]));
 		const tree = store.getState().fileTree.trees[PRIMARY.id]!;
@@ -424,12 +429,48 @@ describe("the file explorer's folders", () => {
 		expect(root.entries?.some(entry => entry.path === "README.md")).toBe(true);
 	});
 
+	test("with ignored entries shown, node_modules is not read until it is opened", async () => {
+		const engine = createMockEngine();
+		const asked: string[] = [];
+		const list = engine.listWorktreeFolder.bind(engine);
+		engine.listWorktreeFolder = request => {
+			asked.push(`${request.folder}${request.ignored ? " (ignored too)" : ""}`);
+			return list(request);
+		};
+		const { store } = await startedStore(engine);
+		store.toggleSidePanel("files");
+		await settle();
+		expect(rowsOf(store)).toContain("node_modules");
+		expect(asked).toEqual([" (ignored too)"]);
+		store.setFolderOpen(PRIMARY.id, "node_modules", true);
+		await settle();
+		expect(asked).toEqual([" (ignored too)", "node_modules (ignored too)"]);
+	});
+
+	test("a saved Show ignored files that is off, heard after the first read, reads the tree again without them", async () => {
+		const engine = createMockEngine();
+		await engine.savePreferences({ showIgnoredFiles: false });
+		let loaded: () => void = () => {};
+		const load = engine.loadPreferences.bind(engine);
+		engine.loadPreferences = () => new Promise<void>(done => { loaded = done; }).then(load);
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		store.toggleSidePanel("files");
+		await settle();
+		expect(store.getState().preferences.showIgnoredFiles).toBe(true);
+		expect(rowsOf(store)).toContain("node_modules");
+		loaded();
+		await settle();
+		expect(rowsOf(store)).not.toContain("node_modules");
+		expect(rowsOf(store)).toContain("README.md");
+	});
+
 	test("listing writes nothing on the pretend disk", async () => {
 		const { engine, store } = await startedStore();
 		const before = engine.readWorktreeFileNow(PRIMARY.path, "README.md");
 		store.toggleSidePanel("files");
 		await settle();
-		store.toggleIgnoredFiles();
 		store.setFolderOpen(PRIMARY.id, "docs", true);
 		await settle();
 		expect(engine.readWorktreeFileNow(PRIMARY.path, "README.md")).toBe(before);

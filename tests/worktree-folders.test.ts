@@ -128,6 +128,28 @@ describe.skipIf(windows)("listing a worktree's folders from a real repository", 
 		expect(readFileSync(join(linkedGitDir, "index"))).toEqual(linkedIndex);
 	});
 
+	test("a folder over the cap lists its tracked and untracked entries before the ignored ones, and changes nothing", async () => {
+		const crowded = join(linked, "crowded");
+		mkdirSync(crowded);
+		writeFileSync(join(crowded, ".gitignore"), "*.tmp\n");
+		for (let index = 0; index < 600; index++) writeFileSync(join(crowded, `kept-${index}.txt`), "kept\n");
+		for (let index = 0; index < 600; index++) writeFileSync(join(crowded, `a-${index}.tmp`), "ignored\n");
+		const before = [fingerprint(linked), fingerprint(primary)];
+		const answer = await list("crowded", true);
+		try {
+			expect(answer.outcome).toBe("listed");
+			if (answer.outcome !== "listed") return;
+			expect(answer.entries).toHaveLength(MAX_FOLDER_ENTRIES);
+			expect(answer.more).toBe(201);
+			// .gitignore and the 600 kept files, then as many ignored ones as fit.
+			expect(answer.entries.slice(0, 601).every(entry => !entry.ignored)).toBe(true);
+			expect(answer.entries.slice(601).every(entry => entry.ignored)).toBe(true);
+			expect([fingerprint(linked), fingerprint(primary)]).toEqual(before);
+		} finally {
+			rmSync(crowded, { recursive: true, force: true });
+		}
+	});
+
 	test("hears an untracked and an ignored file made and removed in a watched folder", async () => {
 		const heard: WorktreeFolderChange[] = [];
 		const watcher = folders({ onChange: change => heard.push(change), quietMilliseconds: 20 });
@@ -229,5 +251,22 @@ describe("ordering and capping entries", () => {
 		const capped = listedEntries(many, false);
 		expect(capped.entries).toHaveLength(MAX_FOLDER_ENTRIES);
 		expect(capped.more).toBe(3);
+	});
+
+	test("under the cap, ignored entries sort among the others", () => {
+		const listed = listedEntries([entry("b"), entry("a", "file", true), entry("c", "folder", true)], true);
+		expect(listed.entries.map(one => one.name)).toEqual(["c", "a", "b"]);
+	});
+
+	test("over the cap, every entry Git does not ignore comes first, so ignored ones cannot push them out", () => {
+		const ignoredOnes = Array.from({ length: MAX_FOLDER_ENTRIES }, (_, index) => entry(`a${index}`, index % 2 === 0 ? "folder" : "file", true));
+		const kept = [entry("z-tracked"), entry("y-folder", "folder")];
+		const listed = listedEntries([...ignoredOnes, ...kept], true);
+		expect(listed.entries).toHaveLength(MAX_FOLDER_ENTRIES);
+		expect(listed.more).toBe(2);
+		expect(listed.entries.slice(0, 2).map(one => one.name)).toEqual(["y-folder", "z-tracked"]);
+		expect(listed.entries.slice(2).every(one => one.ignored)).toBe(true);
+		// Each part keeps folders first.
+		expect(listed.entries[2]!.kind).toBe("folder");
 	});
 });

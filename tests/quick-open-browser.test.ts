@@ -84,18 +84,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("quick ope
 		await page.until(`${STATUS} === "Ln 42, Col 1"`, "the caret went to line 42");
 	}, 30_000);
 
-	test("ignored files are listed only while the Files view shows them", async () => {
-		await openBox();
-		await page.type("debug");
-		await page.until(`${ROWS} === ""`, "debug.log was not listed");
-		expect(await page.evaluate<string>(`${BOX}.querySelector(".palette-empty").textContent`)).toBe(`No files match "debug".`);
-		await page.press("Escape");
-		await page.until(CLOSED, "quick open closed");
-		await page.evaluate(`${STORE}.toggleIgnoredFiles()`);
+	test("ignored files are listed, marked, by default, and not once Show ignored files is turned off", async () => {
 		await openBox();
 		await page.type("debug");
 		await page.until(`${ROWS} === "debug.log"`, "debug.log was listed");
 		expect(await page.evaluate<boolean>(`${BOX}.querySelector(".quick-open-row.ignored .quick-open-ignored") !== null`)).toBe(true);
+		await page.press("Escape");
+		await page.until(CLOSED, "quick open closed");
+		await page.evaluate(`${STORE}.savePreferences({ showIgnoredFiles: false })`);
+		await openBox();
+		await page.type("debug");
+		await page.until(`${ROWS} === ""`, "debug.log was not listed");
+		expect(await page.evaluate<string>(`${BOX}.querySelector(".palette-empty").textContent`)).toBe(`No files match "debug".`);
 	}, 30_000);
 
 	test("Ctrl+P from a focused terminal opens it", async () => {

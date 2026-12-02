@@ -33,13 +33,11 @@ export interface WorktreeTree {
 }
 
 export interface FileTreeState {
-	/** Whether entries Git ignores show. Not saved: each start hides them. */
-	showIgnored: boolean;
 	/** By the worktree's identity (`Worktree.id`). Kept in the window only, and forgotten when the worktree leaves the list. */
 	trees: Readonly<Record<string, WorktreeTree>>;
 }
 
-export const emptyFileTree = (): FileTreeState => ({ showIgnored: false, trees: {} });
+export const emptyFileTree = (): FileTreeState => ({ trees: {} });
 
 export const readingListing = (before?: FolderListing): FolderListing => ({ entries: before?.entries ?? null, more: before?.more ?? 0, reading: true, failure: null });
 
@@ -123,7 +121,7 @@ export function treeRows(tree: WorktreeTree): TreeRow[] {
 
 /**
  * Whether a folder that shows is open. By the rows, since a folder can be
- * open and not show: an ignored one, once ignored entries are hidden again.
+ * open and not show: an ignored one, once Show ignored files is turned off.
  */
 export function hasOpenFolder(rows: readonly TreeRow[]): boolean {
 	return rows.some(row => row.kind === "entry" && row.expanded === true);
