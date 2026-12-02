@@ -1,0 +1,202 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createSignInReader } from "../src/bun/agent-sign-in";
+import { createUsageReader } from "../src/bun/agent-usage";
+import { locateAgent } from "../src/bun/find-executable";
+import type { AgentSetting } from "../src/shared/agent";
+import { USAGE_FLOOR_MILLISECONDS } from "../src/shared/agent-usage";
+import { HANDOFF_VARIABLE } from "../src/shared/handoff";
+import { STATUS_VARIABLE } from "../src/shared/status-hooks";
+import { until, windows } from "./support/runtime";
+
+const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
+const CODEX: AgentSetting = { name: "Codex", command: "codex" };
+const fixture = (name: string) => join(import.meta.dir, "fixtures", "agent-usage", name);
+
+let root: string;
+
+/*
+ * Stand-ins for the agents' own executables, as shell scripts: each answers
+ * its status command, and for its usage recipe reads what it is sent, prints
+ * a recorded answer, then waits as the real clients do, until it is stopped.
+ */
+const RECORD = `echo "$*" >> "$OUT/runs"; env > "$OUT/env"; pwd > "$OUT/cwd"`;
+const claudeScript = (answer: string, signedIn = true) => `
+if [ "$1" = auth ]; then ${signedIn ? `echo '{"loggedIn":true}'` : `echo '{"loggedIn":false}'; exit 1`}; exit 0; fi
+${RECORD}
+read line; echo "$line" > "$OUT/stdin"
+sleep 60 & echo $! > "$OUT/child"
+cat '${fixture(answer)}'; wait`;
+const codexScript = (answer: string) => `
+if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
+${RECORD}
+while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits*) cat '${fixture(answer)}';; esac; done
+echo ended > "$OUT/ended"`;
+
+function sample(name: string, scripts: Record<string, string>, initial: readonly AgentSetting[], { timeout }: { timeout?: number } = {}) {
+	const folder = join(root, name);
+	const bin = join(folder, "bin");
+	const temporaryRoot = join(folder, "tmp");
+	for (const made of [bin, temporaryRoot]) mkdirSync(made, { recursive: true });
+	for (const [executable, script] of Object.entries(scripts)) {
+		const out = join(folder, executable);
+		mkdirSync(out);
+		writeFileSync(join(bin, executable), `#!/bin/sh\nOUT='${out}'\n${script}\n`);
+		chmodSync(join(bin, executable), 0o755);
+	}
+	let agents = initial;
+	let time = 1_000_000;
+	const locate = (agent: AgentSetting) => locateAgent(agent, bin, false);
+	const environment = { ...process.env, HOME: "/home/sam", [HANDOFF_VARIABLE]: "/handoff", [STATUS_VARIABLE]: "/status" };
+	const signIns = createSignInReader({ agents: async () => agents, locate, environment, temporaryRoot });
+	const reader = createUsageReader({
+		agents: async () => agents, locate, signIn: setting => signIns.readOne(setting), environment, temporaryRoot, now: () => time,
+		...(timeout === undefined ? {} : { timeoutMilliseconds: timeout }),
+	});
+	return {
+		reader,
+		save: (next: readonly AgentSetting[]) => void (agents = next),
+		pass: (milliseconds: number) => void (time += milliseconds),
+		read: (executable: string, file: string) => readFileSync(join(folder, executable, file), "utf8"),
+		runs: (executable: string) => existsSync(join(folder, executable, "runs")) ? readFileSync(join(folder, executable, "runs"), "utf8").trim().split("\n") : [],
+		left: () => readdirSync(temporaryRoot),
+	};
+}
+
+async function gone(pid: number): Promise<boolean> {
+	return until(() => {
+		const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]).stdout.toString().trim();
+		return state === "" || state.startsWith("Z");
+	});
+}
+
+// The stand-ins are shell scripts, and Windows has no process groups: not tried there.
+describe.skipIf(windows)("asking the agents' own clients for their plan limits, with stand-ins", () => {
+	beforeAll(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-usage-test-")));
+	});
+	afterAll(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	test("Claude Code with get_usage, Codex with its app server: the registry's arguments, an empty folder, stopped once answered", async () => {
+		const s = sample("both", { claude: claudeScript("claude-get-usage.jsonl"), codex: codexScript("codex-rate-limits-plus.jsonl") }, [CLAUDE, CODEX]);
+		const start = Date.now();
+		const usage = await s.reader.read();
+		expect(Date.now() - start).toBeLessThan(10_000);
+		expect(usage.map(entry => [entry.setting.name, entry.agent, entry.readAt, entry.reading.state])).toEqual([["Claude Code", "claude", 1_000_000, "read"], ["Codex", "codex", 1_000_000, "read"]]);
+		expect(s.runs("claude")).toEqual(["-p --tools  --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose"]);
+		expect(JSON.parse(s.read("claude", "stdin"))).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage" } });
+		expect(s.runs("codex")).toEqual(["app-server"]);
+		expect(s.read("codex", "stdin").trim().split("\n").map(line => JSON.parse(line).method)).toEqual(["initialize", "initialized", "account/rateLimits/read"]);
+		// Stopped once it answered, with what it started.
+		expect(await gone(Number(s.read("claude", "child")))).toBe(true);
+		// What a client printed never leaves: the account's id is dropped.
+		expect(JSON.stringify(usage)).not.toContain("00000000-0000-4000-8000-000000000000");
+		expect(s.read("claude", "cwd").trim()).toStartWith(join(root, "both", "tmp", "timber-app-usage-"));
+		const env = s.read("claude", "env").split("\n");
+		expect(env.some(line => line.startsWith(`${HANDOFF_VARIABLE}=`) || line.startsWith(`${STATUS_VARIABLE}=`))).toBe(false);
+		expect(s.left()).toEqual([]);
+	}, 30_000);
+
+	test("asked at most once in 5 minutes: the last reading is answered until then", async () => {
+		const s = sample("floor", { claude: claudeScript("claude-get-usage.jsonl") }, [CLAUDE]);
+		const first = await s.reader.read();
+		s.pass(USAGE_FLOOR_MILLISECONDS - 1);
+		expect(await s.reader.read()).toEqual(first);
+		expect(s.runs("claude")).toHaveLength(1);
+		s.pass(1);
+		const later = await s.reader.read();
+		expect(s.runs("claude")).toHaveLength(2);
+		expect(later[0]?.readAt).toBe(1_000_000 + USAGE_FLOOR_MILLISECONDS);
+	}, 30_000);
+
+	test("a read during another shares its question; rows of one account give one reading", async () => {
+		const again: AgentSetting = { name: "Claude again", command: "claude --continue" };
+		const work: AgentSetting = { name: "Claude work", command: "claude", configFolder: "/home/sam/work" };
+		const s = sample("shared", { claude: claudeScript("claude-get-usage.jsonl") }, [CLAUDE, again, work]);
+		const [one, other] = await Promise.all([s.reader.read(), s.reader.read()]);
+		expect(one).toEqual(other);
+		expect(one.map(entry => entry.setting.name)).toEqual(["Claude Code", "Claude work"]);
+		expect(s.runs("claude")).toHaveLength(2);
+	}, 30_000);
+
+	test("an agent not installed, a wrapper, and one signed out are not asked", async () => {
+		const wrapper: AgentSetting = { name: "Claude wrapped", command: "claude-work", agent: "claude" };
+		const s = sample("skipped", { claude: claudeScript("claude-get-usage.jsonl", false), "claude-work": claudeScript("claude-get-usage.jsonl") }, [CLAUDE, wrapper, CODEX]);
+		expect((await s.reader.read()).map(entry => [entry.setting.name, entry.reading])).toEqual([["Claude Code", { state: "not-signed-in" }]]);
+		expect(s.runs("claude")).toEqual([]);
+		expect(s.runs("claude-work")).toEqual([]);
+	}, 30_000);
+
+	test("a wrapper with a config folder: the agent's own executable is asked with that folder, never the wrapper", async () => {
+		const personal: AgentSetting = { name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: "/home/sam/personal" };
+		const same: AgentSetting = { name: "Claude personal again", command: "claude", configFolder: "/home/sam/personal" };
+		const s = sample("wrapped-folder", { claude: claudeScript("claude-get-usage.jsonl"), "claude-personal": claudeScript("claude-get-usage.jsonl") }, [personal, same]);
+		const read = await s.reader.read();
+		expect(read.map(entry => [entry.setting.name, entry.agent, entry.reading.state])).toEqual([["Claude Personal", "claude", "read"]]);
+		expect(s.runs("claude-personal")).toEqual([]);
+		expect(s.runs("claude")).toHaveLength(1);
+		expect(s.read("claude", "env").split("\n")).toContain("CLAUDE_CONFIG_DIR=/home/sam/personal");
+	}, 30_000);
+
+	test("one that hangs is killed once its time is up and is unavailable, and still waits 5 minutes", async () => {
+		const s = sample("hang", { claude: `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi\n${RECORD}\ntrap '' TERM\nsleep 60 & echo $! > "$OUT/child"; wait` }, [CLAUDE], { timeout: 1500 });
+		const start = Date.now();
+		expect((await s.reader.read()).map(entry => entry.reading)).toEqual([{ state: "unavailable" }]);
+		expect(Date.now() - start).toBeLessThan(10_000);
+		expect(await gone(Number(s.read("claude", "child")))).toBe(true);
+		await s.reader.read();
+		expect(s.runs("claude")).toHaveLength(1);
+		expect(s.left()).toEqual([]);
+	}, 30_000);
+
+	test("turned off: never asked, the reading is dropped, and on again it still waits 5 minutes", async () => {
+		const off: AgentSetting = { ...CLAUDE, planLimits: false };
+		const s = sample("off", { claude: claudeScript("claude-get-usage.jsonl") }, [off]);
+		expect(await s.reader.read()).toEqual([]);
+		expect(s.runs("claude")).toEqual([]);
+		s.save([CLAUDE]);
+		expect(await s.reader.read()).toHaveLength(1);
+		s.save([off]);
+		expect(await s.reader.read()).toEqual([]);
+		s.save([CLAUDE]);
+		expect(await s.reader.read()).toEqual([]);
+		expect(s.runs("claude")).toHaveLength(1);
+		s.pass(USAGE_FLOOR_MILLISECONDS);
+		expect(await s.reader.read()).toHaveLength(1);
+		expect(s.runs("claude")).toHaveLength(2);
+	}, 30_000);
+
+	test("turned off while it is being asked: the question is killed and keeps nothing", async () => {
+		const s = sample("off-running", { claude: `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi\n${RECORD}\nsleep 60 & echo $! > "$OUT/child"; wait` }, [CLAUDE], { timeout: 20_000 });
+		const asking = s.reader.read();
+		expect(await until(() => existsSync(join(root, "off-running", "claude", "child")))).toBe(true);
+		s.save([{ ...CLAUDE, planLimits: false }]);
+		expect(await s.reader.read()).toEqual([]);
+		expect(await asking).toEqual([]);
+		expect(await gone(Number(s.read("claude", "child")))).toBe(true);
+	}, 30_000);
+
+	test("turned off while its status command runs: the client is never started", async () => {
+		const status = `if [ "$1" = auth ]; then touch "$OUT/status"; while [ ! -e "$OUT/go" ]; do sleep 0.05; done; echo '{"loggedIn":true}'; exit 0; fi`;
+		const s = sample("off-signing-in", { claude: `${status}\n${RECORD}\ncat '${fixture("claude-get-usage.jsonl")}'` }, [CLAUDE], { timeout: 20_000 });
+		const folder = join(root, "off-signing-in", "claude");
+		const asking = s.reader.read();
+		expect(await until(() => existsSync(join(folder, "status")))).toBe(true);
+		s.save([{ ...CLAUDE, planLimits: false }]);
+		expect(await s.reader.read()).toEqual([]);
+		writeFileSync(join(folder, "go"), "");
+		expect(await asking).toEqual([]);
+		expect(s.runs("claude")).toEqual([]);
+	}, 30_000);
+
+	test("after stopAll nothing is asked", async () => {
+		const s = sample("stopped", { claude: claudeScript("claude-get-usage.jsonl") }, [CLAUDE]);
+		s.reader.stopAll();
+		expect(await s.reader.read()).toEqual([]);
+		expect(s.runs("claude")).toEqual([]);
+	});
+});

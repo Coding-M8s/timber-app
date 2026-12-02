@@ -1,4 +1,5 @@
-import { sameAgentSettings } from "../../shared/agent";
+import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
+import { USAGE_FLOOR_MILLISECONDS } from "../../shared/agent-usage";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
@@ -351,6 +352,14 @@ export interface AppStore {
 	 * stays.
 	 */
 	loadAgentSignIns(maxAge?: number): Promise<void>;
+	/**
+	 * Ask again for the saved agents' plan limits (`agentUsage`). With
+	 * `maxAge`, in milliseconds, only when the last time it asked is older.
+	 * The main process still asks each client at most once in 5 minutes. An
+	 * answer older than the one shown is dropped. Never throws: when the
+	 * engine cannot answer, what was known stays.
+	 */
+	loadAgentUsage(maxAge?: number): Promise<void>;
 	/**
 	 * Read again how each saved agent reports its status (`statusHooks`). An
 	 * answer older than the one shown is dropped. Never throws: when the
@@ -2026,14 +2035,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "saved" && ticket > shownPreferenceTicket) {
 			shownPreferenceTicket = ticket;
 			preferencesSaved = true;
-			const agentsChanged = !sameAgentSettings(state.preferences.agents, result.preferences.agents);
+			const before = state.preferences.agents;
 			if (result.repositoryAgents !== undefined) pickAnswers++;
 			update({ preferences: result.preferences, preferencesProblem: null, ...(result.repositoryAgents === undefined ? {} : { repositoryAgents: result.repositoryAgents }) });
-			if (agentsChanged) {
-				void locateAgents();
-				void loadStatusHooks();
-				void loadAgentSignIns();
-			}
+			followSavedAgents(before, result.preferences.agents);
 			// A tag removed moved its worktrees back to Work in the same save.
 			if (change.tags !== undefined) void readSidebarTags();
 		}
@@ -2058,25 +2063,62 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	let lastSignInLook = 0;
-	let shownSignInLook = 0;
-	/** When the engine was last asked, or null before that and once a look failed. */
-	let signInsAskedAt: number | null = null;
+	/**
+	 * A look at something the engine answers slowly: with `maxAge`, in
+	 * milliseconds, asked only when the last time it asked is older. Looks
+	 * take a ticket when they ask, so an older answer that arrives last never
+	 * replaces a newer one. When the engine cannot answer, what was known
+	 * stays, and the next look asks again.
+	 */
+	function slowLook<Answer>(ask: () => Promise<Answer>, show: (answer: Answer) => void, asking?: (busy: boolean) => void): (maxAge?: number) => Promise<void> {
+		let last = 0;
+		let shown = 0;
+		/** When the engine was last asked, or null before that and once a look failed. */
+		let askedAt: number | null = null;
+		const look = async (ticket: number) => {
+			try {
+				const answer = await ask();
+				if (ticket < shown) return;
+				shown = ticket;
+				show(answer);
+			} catch {
+				if (ticket === last) askedAt = null;
+			}
+		};
+		return async (maxAge = 0) => {
+			const now = Date.now();
+			if (maxAge > 0 && askedAt !== null && now >= askedAt && now - askedAt < maxAge) return;
+			const ticket = ++last;
+			askedAt = now;
+			asking?.(true);
+			await look(ticket);
+			if (ticket === last) asking?.(false);
+		};
+	}
 
-	async function loadAgentSignIns(maxAge = 0): Promise<void> {
-		const now = Date.now();
-		if (maxAge > 0 && signInsAskedAt !== null && now >= signInsAskedAt && now - signInsAskedAt < maxAge) return;
-		const ticket = ++lastSignInLook;
-		signInsAskedAt = now;
-		try {
-			const agentSignIns = await engine.agentSignIns();
-			if (ticket < shownSignInLook) return;
-			shownSignInLook = ticket;
-			update({ agentSignIns });
-		} catch {
-			// What was known stays, and the next to show it asks again.
-			if (ticket === lastSignInLook) signInsAskedAt = null;
+	const loadAgentSignIns = slowLook(() => engine.agentSignIns(), agentSignIns => update({ agentSignIns }));
+	const loadAgentUsage = slowLook(() => engine.agentUsage(), agentUsage => update({ agentUsage }), agentUsageLoading => update({ agentUsageLoading }));
+
+	/**
+	 * After a save: agents that changed are looked for and asked again; a
+	 * change to them or only to their plan limits asks for the limits again.
+	 */
+	function followSavedAgents(before: readonly AgentSetting[], after: readonly AgentSetting[]): void {
+		const agentsChanged = !sameAgentSettings(before, after);
+		if (agentsChanged) {
+			void locateAgents();
+			void loadStatusHooks();
+			void loadAgentSignIns();
 		}
+		if (agentsChanged || !samePlanLimits(before, after)) followPlanLimits(after);
+	}
+
+	/** Readings of rows no longer saved with their limits on go at once, and the engine is asked again. */
+	function followPlanLimits(agents: readonly AgentSetting[]): void {
+		const on = agents.filter(agent => agent.planLimits !== false);
+		const kept = state.agentUsage?.filter(entry => on.some(agent => sameAgentSettings([agent], [entry.setting]))) ?? null;
+		if (kept !== null && kept.length !== state.agentUsage?.length) update({ agentUsage: kept });
+		void loadAgentUsage();
 	}
 
 	let lastHookLook = 0;
@@ -5264,6 +5306,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void loadLayout();
 			void loadPreferences();
 			void locateAgents();
+			void loadAgentUsage();
 			void findTimber(() => engine.timberStatus());
 			readAppVersion();
 			// Sessions outlive the window, for example when it reloads. Changes heard meanwhile are newer than this answer.
@@ -5291,6 +5334,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		windowChanged(next) {
 			if (next.visible === windowState.visible && next.focused === windowState.focused) return;
+			// The focus back asks for plan limits when the last ask is 5 minutes old.
+			if (next.focused && !windowState.focused) void loadAgentUsage(USAGE_FLOOR_MILLISECONDS);
 			windowState = { visible: next.visible, focused: next.focused };
 			// Through `update`, which tells the engine and repaints: the focus coming back may make a status seen.
 			update({});
@@ -5453,6 +5498,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		savePreferences,
 		locateAgents,
 		loadAgentSignIns,
+		loadAgentUsage,
 		loadStatusHooks,
 		installStatusHook: request => changeStatusHook(request, "install"),
 		removeStatusHook: request => changeStatusHook(request, "remove"),

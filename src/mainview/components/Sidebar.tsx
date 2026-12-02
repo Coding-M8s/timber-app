@@ -25,6 +25,7 @@ import { isMac } from "../platform";
 import { withKeys } from "../workspace-keys";
 import { revealWishedRow } from "../sidebar-reveal";
 import { shortcutKeys } from "../../shared/shortcuts";
+import { PlanLimits } from "./PlanLimits";
 
 /** Where a menu is asked to be. */
 type MenuPlace = { left: number; top: number };
@@ -640,20 +641,24 @@ function sidebarBottom({ state, store }: SidebarView) {
 					<button type="button" className="text-button" onClick={() => store.dismissLayoutProblem()}>Dismiss</button>
 				</div>
 			)}
-			<button
-				type="button"
-				className="icon-button sidebar-settings"
-				aria-label={SETTINGS_LABEL}
-				title={withKeys(SETTINGS_LABEL, shortcutKeys(state.preferences.shortcuts, "settings", isMac()))}
-				aria-haspopup="dialog"
-				onClick={() => store.openDialog({ kind: "settings" })}
-			>
-				<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-					<circle cx="8" cy="8" r="4.3" />
-					<circle cx="8" cy="8" r="1.5" />
-					<path strokeWidth="2.2" d="M8 1.3v2.4M8 12.3v2.4M1.3 8h2.4M12.3 8h2.4M3.26 3.26l1.7 1.7M11.04 11.04l1.7 1.7M12.74 3.26l-1.7 1.7M4.96 11.04l-1.7 1.7" />
-				</svg>
-			</button>
+			<div className="sidebar-bottom-row">
+				<button
+					type="button"
+					className="icon-button sidebar-settings"
+					aria-label={SETTINGS_LABEL}
+					title={withKeys(SETTINGS_LABEL, shortcutKeys(state.preferences.shortcuts, "settings", isMac()))}
+					aria-haspopup="dialog"
+					onClick={() => store.openDialog({ kind: "settings" })}
+				>
+					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+						<circle cx="8" cy="8" r="4.3" />
+						<circle cx="8" cy="8" r="1.5" />
+						<path strokeWidth="2.2" d="M8 1.3v2.4M8 12.3v2.4M1.3 8h2.4M12.3 8h2.4M3.26 3.26l1.7 1.7M11.04 11.04l1.7 1.7M12.74 3.26l-1.7 1.7M4.96 11.04l-1.7 1.7" />
+					</svg>
+				</button>
+				{/* Beside Settings when Settings, Layout puts the plan limits here. */}
+				<PlanLimits place="sidebar" />
+			</div>
 		</div>
 	);
 }

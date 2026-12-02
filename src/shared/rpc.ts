@@ -103,6 +103,7 @@ export type AppRPC = {
 			savePreferences: { params: { change: Partial<Preferences>; repositoryAgents: RepositoryAgentChange | null }; response: Answer<"savePreferences"> };
 			locateAgents: { params: {}; response: Answer<"locateAgents"> };
 			agentSignIns: { params: {}; response: Answer<"agentSignIns"> };
+			agentUsage: { params: {}; response: Answer<"agentUsage"> };
 			statusHooks: { params: {}; response: Answer<"statusHooks"> };
 			installStatusHook: { params: StatusHookRequest; response: Answer<"installStatusHook"> };
 			removeStatusHook: { params: StatusHookRequest; response: Answer<"removeStatusHook"> };

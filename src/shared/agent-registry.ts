@@ -68,6 +68,21 @@ export interface AgentSignInStatus {
 	checked: string;
 }
 
+/**
+ * How an agent's own client is asked for its plan limits (issue 555), without
+ * the app reading its credentials or calling a usage endpoint itself: only
+ * these arguments after its executable, never the ones typed in Settings, in
+ * a new empty folder, talking the named protocol on standard input and
+ * output (see ./agent-usage.ts, `USAGE_PROTOCOLS`).
+ */
+export interface AgentUsageRecipe {
+	arguments: readonly string[];
+	/** How the client is spoken to, and how its answer is read. */
+	protocol: "claude-control" | "codex-app-server";
+	/** The version and system this was run with, and when. */
+	checked: string;
+}
+
 /** The layouts of conversation folders the app can read. */
 export type ConversationStore = "claude-projects" | "codex-sessions" | "grok-sessions" | "cursor-chats" | "qwen-projects" | "pi-sessions";
 
@@ -143,6 +158,11 @@ export interface AgentDefinition {
 	 * or null when that is not known yet. Given only after running it.
 	 */
 	generate: AgentGenerate | null;
+	/**
+	 * How its own client gives its plan limits (./agent-usage.ts), or null
+	 * when it gives none the app may use. Given only after running it.
+	 */
+	usage: AgentUsageRecipe | null;
 	/**
 	 * How it reports its status: the Program Status Protocol (OSC 7501), a
 	 * status hook the person turns on in Settings, Agents, or not at all, and
@@ -266,6 +286,18 @@ const ROWS = [
 			checked: "Claude Code 2.1.331 on 2026-11-24",
 			caveat: null,
 		},
+		/*
+		 * `get_usage` on its stream-json input: one control_response line,
+		 * after which the app kills it. These arguments run no hooks,
+		 * MCP servers, or tools, and keep no conversation. Claude Code makes
+		 * the request; signed out, or with an API key, it answers
+		 * `rate_limits_available: false`.
+		 */
+		usage: {
+			arguments: ["-p", "--tools", "", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+			protocol: "claude-control",
+			checked: "Claude Code 2.1.334 on Linux on 2026-12-02",
+		},
 		status: { source: "osc-7501", app: "claude", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -317,6 +349,13 @@ const ROWS = [
 			checked: "Codex CLI 0.169.0 on 2026-11-24",
 			caveat: "Codex cannot switch off every tool. Its shell, web search, and apps are off, and a read-only sandbox is under the rest.",
 		},
+		/*
+		 * `account/rateLimits/read` over JSON-RPC lines, after `initialize`.
+		 * It ends when its input closes, before answering, so the input stays
+		 * open until the answer. Signed out, it answers an error that says
+		 * authentication is required.
+		 */
+		usage: { arguments: ["app-server"], protocol: "codex-app-server", checked: "Codex CLI 0.172.0 on Linux on 2026-12-02" },
 		status: { source: "osc-7501", app: "codex", reports: ["working", "done"] },
 	},
 	{
@@ -386,6 +425,7 @@ const ROWS = [
 		 * commands that never wait. Esc and Ctrl+C run `stop`, so an
 		 * interrupted turn shows done.
 		 */
+		usage: null,
 		status: {
 			source: "hook",
 			app: "cursor",
@@ -438,6 +478,7 @@ const ROWS = [
 		 * approved turn back to working. `Notification` runs as it asks, and
 		 * takes no matcher in 0.70.0; `ToolPermission` is its only kind.
 		 */
+		usage: null,
 		status: {
 			source: "hook",
 			app: "gemini",
@@ -507,6 +548,7 @@ const ROWS = [
 		 * app's own sessions (see docs/verification.md): it reports an approval,
 		 * a question, and the end of a turn itself, so it gets no status hook.
 		 */
+		usage: null,
 		status: { source: "osc-7501", app: "grok", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -546,6 +588,7 @@ const ROWS = [
 		 * 2026-11-25, reports itself through OSC 7501 as `opencode`, with
 		 * `idle` where others say `done` (see ./program-status.ts).
 		 */
+		usage: null,
 		status: {
 			source: "hook",
 			app: "opencode",
@@ -596,6 +639,7 @@ const ROWS = [
 		 * this in 1.0.106, which was not run, so an older one should show only
 		 * running or exited. While it asks whether to trust a folder it reports `idle`.
 		 */
+		usage: null,
 		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -643,6 +687,7 @@ const ROWS = [
 		 * `qwen-code`, with no probe, so it gets no status hook. It reports
 		 * working, a permission it asks for, and the end of a turn.
 		 */
+		usage: null,
 		status: { source: "osc-7501", app: "qwen", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -682,6 +727,7 @@ const ROWS = [
 		 * reports nothing, not even `idle`, until it gets its first input, so
 		 * `silentUntilInput` lets a prompt wait for its bracketed paste instead.
 		 */
+		usage: null,
 		status: { source: "osc-7501", app: "amp", reports: ["working", "blocked", "done"], silentUntilInput: true },
 	},
 	{
@@ -732,6 +778,7 @@ const ROWS = [
 		 * "Agent status"): it reports after the app answers its probe, working and
 		 * the end of a turn, and `blocked` only for a dialog of an extension.
 		 */
+		usage: null,
 		status: { source: "osc-7501", app: "pi", reports: ["working", "done"] },
 	},
 ] as const satisfies readonly AgentDefinition[];

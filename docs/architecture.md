@@ -7106,6 +7106,92 @@ command. Their rows have `signIn.status` null.
   macOS an agent may keep its login in the system keychain, and the system
   may then show a dialog of its own, which the app cannot keep from showing.
 
+### Plan limits
+
+`Engine.agentUsage` gives the plan limits of the saved agents whose own
+client reports them (issue 555), read through that client, never around
+it. The rule holds for every agent: the app never reads an agent's
+credentials, from a file or the system keychain, and never calls a vendor's
+usage service itself (such as `api.anthropic.com/api/oauth/usage` or
+ChatGPT's `backend-api/wham/usage`, which other tools call with the
+agent's stored token). The agent's own executable is asked, and makes any
+request it needs. An agent gets a usage recipe in the registry
+(`AgentDefinition.usage`) only when its own client gives the numbers.
+`tests/no-agent-credentials.test.ts` fails if any file under `src/bun`
+names a credentials file, a keychain item, or such an endpoint, so the
+names are kept out of the code and its comments.
+
+| Agent | Run | Sent on standard input | Answer |
+| --- | --- | --- | --- |
+| Claude Code 2.1.334 | `claude -p --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose` | one `control_request` with `subtype` `get_usage` | a `control_response` line: `rate_limits_available`, and `rate_limits` with `five_hour`, `seven_day`, and `model_scoped` windows, each `utilization` (0 to 100) and `resets_at` |
+| Codex CLI 0.172.0 | `codex app-server` | JSON-RPC lines: `initialize`, `initialized`, `account/rateLimits/read` | `rateLimitsByLimitId` (`codex` is the plan's, others a model's) and `rateLimits`, each with `primary` and `secondary` windows: `usedPercent`, `windowDurationMins`, `resetsAt` in seconds |
+
+Run on Linux on 2026-12-02. Claude Code with these arguments ran no hooks,
+MCP servers, or tools, and kept no conversation; with its input closed it
+answered and ended in about 1.6 seconds. The app keeps its input open and
+kills it once it answered, as for Codex; signed out, or with an API key, it answers
+`rate_limits_available: false`. Codex ends when its input closes, before
+it answers, so the input stays open; signed out, it answers an error that
+says authentication is required. Its answer also holds the account's id and
+its reset credits, which are dropped.
+
+- **The shape.** `src/shared/agent-usage.ts` is pure: the window model
+  (`label`, `percentUsed`, `resetsAt`, `model`, null for the plan's own),
+  a reading (`read` with its windows, `not-signed-in`, or `unavailable`),
+  and `USAGE_PROTOCOLS`, one entry per protocol a recipe names: what is
+  written, when the answer is there, and its reader (`readClaudeUsage`,
+  `readCodexUsage`). Claude's windows are "5-hour" and "Weekly", and each
+  `model_scoped` entry a weekly window of its `display_name`. Codex labels a
+  window from `windowDurationMins` (300 is "5-hour", a week "Weekly", 28
+  days or more "Monthly"); without it, a Free or Go plan's primary window is
+  monthly, else 5-hour, and the secondary weekly. A percent is held to 0 to
+  100. Anything else is `unavailable`. Another agent, such as Cursor, adds a
+  recipe and a protocol entry; the reader, the store, and the readout stay.
+- **Which rows.** As for signing in (`src/bun/agent-ask.ts`, shared with
+  `src/bun/agent-sign-in.ts`): rows whose agent has a recipe, whose
+  executable was found and is named as the agent's own, with "Show plan
+  limits" on (`AgentSetting.planLimits`, saved only when false; a value that
+  is not false leaves it on and never costs the list). A wrapper is never
+  run, since it could start a session; one with a config folder, such as a
+  `claude-personal` script that sets `CLAUDE_CONFIG_DIR`, is asked through
+  the agent's own executable found on the PATH with that folder in its
+  place (`usageSetting` in `src/shared/agent-usage.ts`), its status command
+  too. Rows that run the same executable with the same config folder are
+  one account and one reading, under the first row's name.
+- **How it runs** (`src/bun/agent-usage.ts`). First the row's status command
+  (`SignInReader.readOne`): signed out gives `not-signed-in` and the client
+  is not run; not known still asks. Then the found executable with the
+  recipe's arguments, without a shell or a terminal, in a new empty folder
+  only this user can open, with the app's environment and the row's config
+  folder and without the session variables. `runOnce` gained `stopWhen`:
+  the input stays open, and once the answer is in what the client printed it
+  is killed with its process group, which is not late. One that takes over
+  20 seconds is killed and `unavailable`.
+- **The 5-minute floor.** Each account is asked at most once in 5 minutes,
+  whatever came of it: an answer, a failure, a timeout, or the limits turned
+  off and on. In between the last reading is answered. A read during another
+  shares its question.
+- **Off.** Turning a row's limits off drops its reading, kills a question
+  under way, and keeps nothing it answers. The store drops it from the
+  readout at once.
+- **What leaves.** Only the windows. What a client printed stays in the main
+  process's memory, is never logged or stored, and no part of it is in the
+  answer.
+- **When.** The store (`agentUsage`) asks at start, when the window gets the
+  focus back and it last asked 5 minutes ago or more, when the readout opens
+  (the same), on Refresh, and after a save that changed the agents or their
+  switches. Never on a timer. Saving only a switch does not look for the
+  agents again or ask whether they are signed in.
+- **The readout** (`src/mainview/components/PlanLimits.tsx`, words in
+  `src/mainview/agent-usage-format.ts`): see docs/design.md, "Plan limits".
+  `Preferences.planLimitsPlace` puts it in the title bar or at the foot of
+  the sidebar. The sidebar scrolls, so there the popover is fixed to the
+  window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
+  answers sample readings for the rows that would be asked.
+- **Platforms.** Run on Linux only. On macOS an agent's own client may read
+  its login from the keychain, and the system may then show a dialog of its
+  own.
+
 ### Going back to a conversation
 
 After a restart an agent session goes back into the conversation it was in,

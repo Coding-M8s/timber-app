@@ -114,9 +114,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.press("K", "ctrlShift");
 		await page.until(PANEL_SHOWN, "the panel showed");
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "chops" })`);
-		await page.until(`document.querySelector('.settings-dialog input[role="switch"]') !== null`, "Settings showed the Chops section");
-		expect(await page.evaluate<boolean>(`document.querySelector('.settings-dialog input[role="switch"]').checked`)).toBe(true);
-		await page.click(`.settings-dialog input[role="switch"]`);
+		await page.until(`document.querySelector('.settings-dialog .settings-panel:not([hidden]) input[role="switch"]') !== null`, "Settings showed the Chops section");
+		expect(await page.evaluate<boolean>(`document.querySelector('.settings-dialog .settings-panel:not([hidden]) input[role="switch"]').checked`)).toBe(true);
+		await page.click(`.settings-dialog .settings-panel:not([hidden]) input[role="switch"]`);
 		await page.click(`.settings-dialog button[type="submit"][aria-disabled="false"]`);
 		await page.until(`${STORE}.getState().preferences.useChops === false`, "Use chops was saved off");
 		await page.evaluate(`${STORE}.closeDialog()`);

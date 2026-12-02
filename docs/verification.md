@@ -8579,3 +8579,60 @@ Run on 2026-12-02, Linux x64 (kernel 7.3.6) with Bun 1.4.5:
 - Not run: a shell that sends OSC 7 for real (only bash is installed
   here), the desktop window by hand, Windows, and macOS. The rest of the
   suite was left to CI.
+
+## Plan limits, read through each agent's own client (issue 555)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5, Claude Code 2.1.334, Codex CLI
+0.172.0, and headless Google Chrome. By the owner's choice the readout can
+sit in the title bar (the default) or at the foot of the sidebar, and a
+model's own limits are shown under "<model> only".
+
+- The real clients, signed in and signed out: Claude Code with the recipe's
+  arguments and one `get_usage` control request answered one
+  `control_response` line in about 1.6 seconds, ran no hooks, and kept no
+  conversation; signed out it answered `rate_limits_available: false`.
+  `codex app-server` answered `account/rateLimits/read` only while its input
+  stayed open; signed out it answered an error saying authentication is
+  required. The answers were recorded, scrubbed of account ids and emails,
+  into `tests/fixtures/agent-usage/`.
+- After the rebase onto the sleep change (issue 533), `bun run test` on the
+  194 test files that were changed or added, or that import the agents,
+  preferences, store, mock engine, title bar, sidebar, or Settings sections
+  (browser tests left out): 3897 passed, 0 failed.
+- `bun run test` on the 52 browser test files that name the sidebar, the
+  title bar, Settings, or preferences: 388 passed, 1 failed.
+  `tests/chops-panel-browser.test.ts` clicked the first switch in Settings,
+  which every section keeps mounted, and so hit "Show plan limits" in the
+  hidden Agents section; it now looks in the panel shown, and passes (19).
+- `tests/agent-usage-parse.test.ts` reads every fixture: Claude's 5-hour,
+  weekly, and Fable windows, no rate limits, and signed out; Codex Plus,
+  Free and Go (monthly, also without a window length), a model's own
+  limits, and signed out.
+- `tests/agent-usage-reader.test.ts` runs stand-in executables: the
+  registry's arguments, what is sent, an empty folder removed afterwards,
+  the session variables left out, the client and its child killed once it
+  answered, the 5-minute floor (also after a failure and after off and on),
+  one account for rows that share it, a wrapper without a config folder
+  and a signed-out row not run, a wrapper with one asked through `claude`
+  with `CLAUDE_CONFIG_DIR` set to it and never run itself, a timeout killed, off while asked killed, off during the status
+  command never started (this test failed with the generation check
+  removed), and nothing after `stopAll`. Run 4 times at once to check a
+  race in a stand-in: all passed.
+- `tests/plan-limits.test.tsx`: the words (the 5-hour window in the
+  button, by the owner's choice; 80% warning, local reset times, read ago,
+  statuses), two accounts of one agent named in the button by what is left
+  of their rows' names ("Personal"), when the readout shows, the
+  popover's rows, and on the mock engine the title bar and sidebar places,
+  the dash, hiding while all are signed out, a switch turned off saved
+  without asking sign-in again, and the focus refresh at 5 minutes.
+- `tests/no-agent-credentials.test.ts`: no file under `src` names an agent's
+  credentials file, a keychain item, or a private usage endpoint.
+- Screenshots in headless Chrome over the sample page, in Timber Dark: the
+  title bar button and popover, the sidebar foot on the left and the right,
+  each matching the approved mock.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0. No em dashes in the
+  changed files.
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows,
+  and macOS, where an agent's client may read its login from the keychain.
+  The rest of the suite was left to CI.
