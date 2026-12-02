@@ -10,9 +10,10 @@ import "../../src/mainview/stylesheets";
  * `bun run dev:web` lists, merged pull requests among them, for the browser
  * tests that need those rows. Otherwise as ./sidebar-page.tsx.
  */
-const store = createAppStore(createMockEngine(browserSampleRepositories));
+const engine = createMockEngine(browserSampleRepositories);
+const store = createAppStore(engine);
 store.start();
-Object.assign(window, { timberTestStore: store });
+Object.assign(window, { timberTestStore: store, timberTestEngine: engine });
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<App store={store} />

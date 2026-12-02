@@ -275,3 +275,26 @@ export function toggleAgentList(layout: Layout, worktree: string): Layout {
 		: [...layout.openAgentLists, worktree];
 	return { ...layout, openAgentLists };
 }
+
+/** What hides a worktree's row in the sidebar: its repository's section, the groups around it, and the list of agent worktrees it sits in. */
+export interface RowPlace {
+	/** The repository, by the path of its primary checkout. */
+	repository: string;
+	/** The ids of the repository's group and each group around it. */
+	groups: readonly string[];
+	/** The path of the worktree whose list of agent worktrees holds the row, or null when the row is not in one. */
+	agentList: string | null;
+}
+
+/**
+ * The layout with the row at `place` in sight: its repository's section
+ * expanded, every group around it unfolded, and its list of agent worktrees
+ * open. The same layout when nothing hid it.
+ */
+export function revealRow(layout: Layout, place: RowPlace): Layout {
+	const collapsed = layout.collapsed.includes(place.repository) ? layout.collapsed.filter(path => path !== place.repository) : layout.collapsed;
+	const collapsedGroups = place.groups.some(group => layout.collapsedGroups.includes(group)) ? layout.collapsedGroups.filter(group => !place.groups.includes(group)) : layout.collapsedGroups;
+	const openAgentLists = place.agentList !== null && !layout.openAgentLists.includes(place.agentList) ? [...layout.openAgentLists, place.agentList] : layout.openAgentLists;
+	if (collapsed === layout.collapsed && collapsedGroups === layout.collapsedGroups && openAgentLists === layout.openAgentLists) return layout;
+	return { ...layout, collapsed, collapsedGroups, openAgentLists };
+}

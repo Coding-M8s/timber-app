@@ -15,6 +15,7 @@ import {
 	forgetGroup,
 	forgetRepository,
 	readLayout,
+	revealRow,
 	sameLayout,
 	toggleCollapsed,
 	toggleAgentList,
@@ -309,5 +310,32 @@ describe("the open lists of agent worktrees in the layout", () => {
 	test("are read as distinct paths, dropping anything else", () => {
 		expect(readLayout({ openAgentLists: [feature, feature, "", 3, null, "/work/timber"] }).openAgentLists).toEqual([feature, "/work/timber"]);
 		expect(readLayout({ openAgentLists: "not a list" }).openAgentLists).toEqual([]);
+	});
+});
+
+describe("revealRow", () => {
+	const place = { repository: "/work/docs-site", groups: ["inner", "outer"], agentList: "/work/docs-site-worktrees/feat-search-page" };
+
+	test("expands the repository, unfolds every group around it, and opens its agent list, leaving the rest", () => {
+		const layout = { ...defaultLayout(), collapsed: ["/work/docs-site", "/work/timber"], collapsedGroups: ["outer", "other", "inner"], openAgentLists: ["/work/elsewhere"] };
+		const shown = revealRow(layout, place);
+		expect(shown.collapsed).toEqual(["/work/timber"]);
+		expect(shown.collapsedGroups).toEqual(["other"]);
+		expect(shown.openAgentLists).toEqual(["/work/elsewhere", place.agentList]);
+		expect(layout.collapsed).toEqual(["/work/docs-site", "/work/timber"]);
+	});
+
+	test("answers the same layout when nothing hid the row", () => {
+		const layout = { ...defaultLayout(), collapsed: ["/work/timber"], collapsedGroups: ["other"], openAgentLists: [place.agentList] };
+		expect(revealRow(layout, place)).toBe(layout);
+		expect(revealRow(layout, { repository: "/work/docs-site", groups: [], agentList: null })).toBe(layout);
+	});
+
+	test("changes only what hid the row", () => {
+		const layout = { ...defaultLayout(), collapsed: ["/work/docs-site"] };
+		const shown = revealRow(layout, { repository: "/work/docs-site", groups: [], agentList: null });
+		expect(shown).toEqual({ ...layout, collapsed: [] });
+		expect(shown.collapsedGroups).toBe(layout.collapsedGroups);
+		expect(shown.openAgentLists).toBe(layout.openAgentLists);
 	});
 });
