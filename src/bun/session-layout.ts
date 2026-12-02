@@ -7,7 +7,8 @@ import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, rowAgent } from "../shared/agent";
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
-import { type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, serializeSavedSessions } from "../shared/saved-sessions";
+import { type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
+import { SLEEP_REFUSALS, type SleepOutcome } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
@@ -56,6 +57,14 @@ import type { RunningSession } from "./terminals";
  *   folder and only one conversation fits. It must use the folder it would
  *   use when started again, from its row or by its name. Otherwise the chip
  *   is saved as a shell, so it never comes back in the wrong conversation.
+ * - A session put to sleep (issue 533) is found the same way, at once, and
+ *   kept in the carry like one read at launch, marked asleep, so its chip
+ *   comes back asleep after a restart too. One that could not come back
+ *   whole is not put to sleep: an agent whose conversation is not known
+ *   (one given an id it never wrote is fine: it had none yet), or a
+ *   Terminal chip with a program in front that is not a typed agent found
+ *   in its conversation. Snoozed worktrees are kept with their sessions.
+ *   As for the rest, the file is written only at quit.
  */
 
 /** The key of `endedAgents`: the agent of the registry and the worktree's id. */
@@ -133,6 +142,17 @@ export interface SessionLayout {
 	resume(): void;
 	/** Delete the file and its leftovers and save nothing from now on. For uninstalling with settings. */
 	discard(): void;
+	/** Why each of these sessions could not be put to sleep now, or null for one that could. Read-only. */
+	sleepable(ids: readonly string[]): Record<string, string | null>;
+	/**
+	 * Keep these sessions as asleep, to come back when their chips start
+	 * (issue 533). The caller then closes those that are asleep. With
+	 * `snooze`, none is kept unless all can be, and the worktree is snoozed
+	 * then. `idle`: the minutes they sat idle, when the timer asks.
+	 */
+	sleep(ids: readonly string[], options?: { snooze?: string; idle?: number }): SleepOutcome[];
+	/** Snooze a worktree, or wake it. */
+	snooze(worktree: string, snoozed: boolean): void;
 }
 
 function messageOf(error: unknown): string {
@@ -143,6 +163,18 @@ function messageOf(error: unknown): string {
  * The sessions of agents whose conversations are found at quit that are
  * alone in their group, in order.
  */
+/** A running session as `sleep` reads it: as it would be saved, and why it could not sleep, or null. */
+interface Inspected {
+	id: string;
+	refusal: string | null;
+	session: RunningSession | null;
+}
+
+/** A shell, or a Terminal chip with no typed agent known in its conversation: never put to sleep by the timer. */
+function isShell(session: RunningSession | null): boolean {
+	return session?.kind === "terminal" && !(session.typed != null && session.conversation !== null);
+}
+
 export function loneSessions(live: RunningSession[]): RunningSession[] {
 	// Every session of an agent found at quit, by agent, worktree, and folder, however it was started, so one started as typed is never taken for another. Sessions with different folders keep their conversations apart.
 	const groups = new Map<string, RunningSession[]>();
@@ -246,12 +278,14 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * back to a conversation, and the folder it uses is the one it would use
 	 * when started again.
 	 */
-	function typedAgents(live: RunningSession[]): Map<string, Typed> {
+	function typedAgents(live: RunningSession[], fronted?: Set<string>): Map<string, Typed> {
 		const leaders = live.filter(session => session.kind === "terminal" && session.typed === null).map(session => session.pid);
 		const self = live.filter(session => session.typed !== null).map(session => session.pid);
 		const typed = new Map<string, Typed>();
 		if (leaders.length === 0 && self.length === 0) return typed;
 		const programs = foreground(leaders, self, FOLDER_VARIABLES);
+		// The Terminal chips with a program in front of the shell, for sleeping.
+		for (const session of live) if (session.kind === "terminal" && session.typed === null && (programs.get(session.pid)?.length ?? 0) > 0) fronted?.add(session.id);
 		const rows = agents();
 		for (const session of live) {
 			const processes = programs.get(session.pid);
@@ -287,9 +321,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return [...agent.executables, ...agent.sharedExecutables].includes(found.executable) && defaultFolder(found.program) === folder;
 	}
 
-	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. */
-	function withConversations(all: RunningSession[]): RunningSession[] {
-		const typed = typedAgents(all);
+	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. `fronted` gets the Terminal chips with a program in front. */
+	function withConversations(all: RunningSession[], fronted?: Set<string>): RunningSession[] {
+		const typed = typedAgents(all, fronted);
 		// A typed agent counts as a session of its agent, in its folder, so no other session takes its conversation; it is never searched for as a launched one.
 		const live = all.map(session => {
 			const found = typed.get(session.id);
@@ -405,6 +439,56 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return id === null || own.has(id) ? null : id;
 	}
 
+	/**
+	 * The running sessions asked for, each with the session as it would be
+	 * saved, and why it could not come back whole if it slept now, or null.
+	 * Every session is read, so the rules that tell conversations apart see
+	 * all of them, as at quit.
+	 */
+	function inspect(ids: readonly string[]): Inspected[] {
+		const all = running();
+		const fronted = new Set<string>();
+		const live = withConversations(all, fronted);
+		return ids.map(id => {
+			const before = all.find(session => session.id === id);
+			const after = live.find(session => session.id === id);
+			if (before === undefined || after === undefined) return { id, refusal: SLEEP_REFUSALS.notRunning, session: null };
+			return { id, refusal: sleepRefusal(before, after, fronted.has(id)), session: after };
+		});
+	}
+
+	/** Why a session, as it runs (`before`) and as it would be saved (`after`), could not come back whole, or null. */
+	function sleepRefusal(before: RunningSession, after: RunningSession, fronted: boolean): string | null {
+		if (before.kind === "agent") {
+			if (after.agent === null) return SLEEP_REFUSALS.conversation;
+			if (after.conversation !== null) return null;
+			// An id the app gave that the agent never wrote: it had no conversation yet, so nothing is lost.
+			const recipe = before.resumable === null ? null : agentById(before.resumable).resume;
+			return recipe !== null && recipe.fresh !== null && before.conversation !== null ? null : SLEEP_REFUSALS.conversation;
+		}
+		// A typed agent that comes back in its conversation is whole; anything else in front of the shell would be lost.
+		if (after.typed != null && after.conversation !== null) return null;
+		return fronted || before.typed !== null ? SLEEP_REFUSALS.program : null;
+	}
+
+	/** A snooze puts none to sleep unless all can, and the worktree has room for all: then every one is kept, with why. Null when all can. */
+	function refuseSnooze(worktree: string, inspected: Inspected[]): SleepOutcome[] | null {
+		const full = !carry.room(worktree, inspected.map(item => item.session?.restored ?? null));
+		if (!full && inspected.every(item => item.refusal === null)) return null;
+		return inspected.map(({ id, refusal }) => ({ id, outcome: "kept", reason: refusal ?? (full ? SLEEP_REFUSALS.full : SLEEP_REFUSALS.others) }));
+	}
+
+	/** Keep one inspected session as asleep in the carry, or say why it was not. */
+	function sleepOne({ id, refusal, session }: Inspected, idle: number | undefined): SleepOutcome {
+		if (refusal !== null || session === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
+		const saved = { ...savedSessionOf(session), asleep: true as const, ...(idle === undefined ? {} : { idle }) };
+		const tag = carry.put(session.worktree, saved, session.restored);
+		if (tag === null) return { id, outcome: "kept", reason: SLEEP_REFUSALS.full };
+		// A typed agent slept again is handed out again when its chip starts.
+		typedTaken.delete(`${tag.index}\0${tag.worktree}`);
+		return { id, outcome: "asleep", tag, saved };
+	}
+
 	/** The file's text, or null when it is too large to be one the app wrote. */
 	async function readLimited(path: string): Promise<string | null> {
 		const handle = await open(path, "r");
@@ -495,7 +579,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (Array.isArray(worktrees)) carry.forget(worktrees.filter((worktree): worktree is string => typeof worktree === "string"));
 		},
 		drop(tag) {
-			if (isRestoreTag(tag)) carry.settle(tag);
+			if (isRestoreTag(tag)) carry.free(tag);
 		},
 		attend(attention) {
 			if (attention.selected === null) return;
@@ -514,6 +598,22 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		resume() {
 			saved = false;
+		},
+		sleepable(ids) {
+			return Object.fromEntries(inspect(ids).map(({ id, refusal }) => [id, refusal]));
+		},
+		sleep(ids, options = {}) {
+			const inspected = inspect(ids);
+			// The timer puts only agents to sleep, never a shell: one an agent was typed into counts only while it runs with its conversation.
+			if (options.idle !== undefined) for (const item of inspected) if (item.refusal === null && isShell(item.session)) item.refusal = SLEEP_REFUSALS.shell;
+			const refused = options.snooze === undefined ? null : refuseSnooze(options.snooze, inspected);
+			if (refused !== null) return refused;
+			const outcomes = inspected.map(item => sleepOne(item, options.idle));
+			if (options.snooze !== undefined && outcomes.every(outcome => outcome.outcome === "asleep")) carry.snooze(options.snooze, true);
+			return outcomes;
+		},
+		snooze(worktree, on) {
+			carry.snooze(worktree, on);
 		},
 		discard() {
 			discarded = true;

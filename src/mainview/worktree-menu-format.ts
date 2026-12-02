@@ -25,7 +25,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = "done" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}`;
+export type WorktreeMenuItemId = "done" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}`;
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {
@@ -54,7 +54,7 @@ export interface WorktreeMenuItem {
  * the workspace header, Done is never offered for a primary checkout, nor
  * while Timber removes the worktree.
  */
-export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }): WorktreeMenuItem[] {
+export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry): WorktreeMenuItem[] {
 	const reason = worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
 	const sync = syncMenuEntries(worktree, options).map((entry): WorktreeMenuItem => {
 		const off = removing ? BEING_REMOVED_REASON : entry.busy ? PULLING_REASON : null;
@@ -69,7 +69,25 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 		description: `Choose the tag of ${worktreeLabel(worktree)}. It is ${tagOf(tags.tags, tags.current).name} now.`,
 		submenu: { label: `Tag of ${worktreeLabel(worktree)}`, items: tagMenuItems(tags.tags, tags.current) },
 	}];
-	return [...sync, ...tag, { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	return [...sync, ...tag, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+}
+
+/** What a snoozed row says, and its description (issue 533). */
+export const SNOOZED_WORD = "snoozed";
+export const SNOOZED_DESCRIPTION = "Snoozed.";
+
+/** Snoozing in a row's menu (issue 533): whether the worktree is snoozed, and why Snooze is off, or null when it is on. */
+export interface SnoozeEntry {
+	snoozed: boolean;
+	note: string | null;
+}
+
+/** Snooze, or Wake on a snoozed worktree, before Done. None when the row offers neither. */
+function snoozeMenuItems(worktree: Worktree, snooze: SnoozeEntry | undefined): WorktreeMenuItem[] {
+	if (snooze === undefined) return [];
+	const name = worktreeLabel(worktree);
+	if (snooze.snoozed) return [{ id: "wake", label: "Wake", disabled: false, note: null, description: `Start every sleeping session of ${name} again` }];
+	return [{ id: "snooze", label: "Snooze", disabled: snooze.note !== null, note: snooze.note, description: snooze.note === null ? `Put every session of ${name} to sleep to free memory. Start brings each back in its conversation.` : null }];
 }
 
 /** The tags as entries of a Tag menu, each with its color and the current one checked. */

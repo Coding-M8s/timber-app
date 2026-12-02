@@ -63,6 +63,7 @@ import { createTerminalSessions } from "./terminals";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { readForeground } from "./foreground";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
+import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
@@ -599,6 +600,14 @@ const signIns = createSignInReader({
 	locate: agent => terminals.locateAgent(agent),
 });
 // Ports are read for the selected worktree on request only, never on a timer (see ./ports.ts).
+/* Putting sessions to sleep, by the person or after a while idle (issue 533, see ./session-sleep.ts). */
+const sessionSleep = createSessionSleep({
+	layout: sessionLayout,
+	terminals,
+	tell: slept => tell("sessions put to sleep", () => rpc.send.sessionsSlept(slept)),
+	idleMinutes: async () => (await preferences.load()).idleSleep,
+	attention: () => attention,
+});
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => attention });
 
 
@@ -832,6 +841,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			forgetSavedSessions: ({ worktrees }) => sessionLayout.forget(worktrees),
 			// The person closed a sleeping chip: it is forgotten, so the save at quit does not carry it.
 			dropSavedSession: ({ tag }) => sessionLayout.drop(tag),
+			// Read-only: whether each session could come back whole if it slept now (see ./session-layout.ts).
+			sleepable: async ({ sessions }) => sessionSleep.sleepable(sessions),
+			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
+			sleepSessions: request => sessionSleep.sleep(request),
+			setSnoozed: async ({ worktree, snoozed }) => {
+				if (typeof worktree === "string" && worktree !== "") sessionLayout.snooze(worktree, snoozed === true);
+			},
 			// Starts a shell, an agent from the saved Settings, or timber rebase, only in a worktree Timber lists (see ./terminals.ts).
 			async openTerminal(request) {
 				// What came of opening a saved session again tells the quit save whether to keep the saved one.
@@ -959,6 +975,8 @@ async function lookForTimberAgain(): Promise<void> {
 const checkTimberRelease = (check: Promise<boolean>) => void check.then(changed => changed ? lookForTimberAgain() : undefined);
 checkTimberRelease(releaseAtStart);
 setInterval(() => checkTimberRelease(timberRelease.check()), TIMBER_RELEASE_INTERVAL_MS);
+// Agents idle for longer than Settings allow are put to sleep (issue 533). Off unless chosen in Settings, Agents.
+setInterval(() => void sessionSleep.tick().catch(error => console.warn(`Could not put idle sessions to sleep: ${messageOf(error)}`)), IDLE_CHECK_MILLISECONDS);
 
 /*
  * A newer release of the app is looked for a little after start, so it never competes with the first listing, and

@@ -19,6 +19,7 @@ import { agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
+import type { SessionsSlept, SleepOutcome } from "../../shared/sleep";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
@@ -107,7 +108,7 @@ import { type FileEditMemory, createFileEditMemory } from "../text-editor-format
 import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -939,6 +940,27 @@ export interface AppStore {
 	 */
 	startSavedChip(id: string): Promise<void>;
 	/**
+	 * Ask why each of these sessions could not be put to sleep now (issue
+	 * 533), for Sleep and Snooze to be off with the reason. The answer goes
+	 * to `sleepRefusals`. Never throws.
+	 */
+	checkSleepable(ids: readonly string[], fresh?: boolean): Promise<void>;
+	/**
+	 * Put a session to sleep (issue 533): it ends, and its chip sleeps in its
+	 * place until Start opens it again, an agent in its conversation. One
+	 * that could not come back keeps running, and why shows in the pane.
+	 * Never throws.
+	 */
+	sleepSession(id: string): Promise<void>;
+	/**
+	 * Snooze a worktree (issue 533): every session of it sleeps, and the
+	 * worktree is marked snoozed, so selecting it starts nothing. Ended
+	 * sessions are closed. None sleeps unless all can. Never throws.
+	 */
+	snoozeWorktree(worktreeId: string): Promise<void>;
+	/** Wake a snoozed worktree: every sleeping chip of it starts, one after another. Never throws. */
+	wakeWorktree(worktreeId: string): Promise<void>;
+	/**
 	 * Bring a session to the person, as a click on its desktop notification
 	 * does: select its worktree, show the Workspace tab and its chip, and ask
 	 * its terminal to take the keyboard (see ../terminal-focus.ts). Nothing happens for
@@ -1325,6 +1347,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.repositories || change.timber) catchUpIssues();
 		if (change.repositories) settleRemovals();
 		if (change.terminals) settleWaitingOrder();
+		if (change.terminals) wakeRunningSnoozes();
 		markSeen(terminalsBefore, shownBefore);
 		for (const listener of [...listeners]) listener();
 		attend();
@@ -4207,7 +4230,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const shown = shownChipOf(job, chips);
 			if (shown !== null && !Object.hasOwn(shownSessions, job.worktreeId)) shownSessions[job.worktreeId] = shown;
 		}
-		update({ savedChips: [...state.savedChips, ...chips], shownSessions });
+		// A snoozed worktree's chips stay asleep, whichever shows (issue 533).
+		const snoozed = jobs.filter(job => saved.worktrees[job.worktreeId]?.snoozed === true && !state.snoozed.includes(job.worktreeId)).map(job => job.worktreeId);
+		update({ savedChips: [...state.savedChips, ...chips], shownSessions, snoozed: [...state.snoozed, ...snoozed] });
 		if (saved.selected !== undefined && selectionFor(state.repositories, saved.selected)) {
 			select(saved.selected);
 			wantTerminalFocus(saved.selected);
@@ -4228,13 +4253,119 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function wakeShown(worktreeId: string | null): void {
 		if (worktreeId === null || state.tab !== "workspace") return;
 		const chip = shownChip(state, worktreeId);
-		if (chip?.kind === "sleeping") void wakeChip(chip.chip.id);
+		// One put to sleep, or of a snoozed worktree, stays asleep until Start (issue 533).
+		if (chip?.kind === "sleeping" && !staysAsleep(state, chip.chip)) void wakeChip(chip.chip.id);
 	}
 
-	/** Whether this chip still sleeps and is the one chosen in its worktree: the only one that starts when its turn comes. */
+	/** The chips Wake starts though they are not chosen, by id, while they start. */
+	const waking = new Set<string>();
+
+	/** Whether this chip still sleeps and is the one chosen in its worktree, or one Wake starts: the only ones that start when their turn comes. */
 	function wantsWaking(chip: SavedChip): boolean {
+		if (state.settledChips.includes(chip.id)) return false;
+		if (waking.has(chip.id)) return chipsOf(state, chip.worktree).some(candidate => candidate.kind === "sleeping" && candidate.chip.id === chip.id);
 		const shown = shownChip(state, chip.worktree);
 		return shown?.kind === "sleeping" && shown.chip.id === chip.id;
+	}
+
+	/** A session running in a snoozed worktree, however it started, wakes the worktree (issue 533). */
+	function wakeRunningSnoozes(): void {
+		for (const worktreeId of state.snoozed) if (state.terminals.some(session => session.worktree === worktreeId && session.state.kind === "running")) unsnooze(worktreeId);
+	}
+
+	/** A snoozed worktree wakes: a session starts in it, or the person asked. The engine forgets it for the save at quit. */
+	function unsnooze(worktreeId: string): void {
+		if (!state.snoozed.includes(worktreeId)) return;
+		update({ snoozed: state.snoozed.filter(id => id !== worktreeId) });
+		engine.setSnoozed(worktreeId, false).catch(() => {
+			// Then the save at quit keeps it snoozed, and it wakes as its chips start.
+		});
+	}
+
+	/** When each session was last asked about, so showing chips one after another does not ask again and again. */
+	const sleepChecked = new Map<string, number>();
+	async function checkSleepable(ids: readonly string[], fresh = true): Promise<void> {
+		const at = Date.now();
+		// Asking reads every session's processes and conversations in the main process: at most every 10 seconds unless a menu opens.
+		ids = fresh ? ids : ids.filter(id => at - (sleepChecked.get(id) ?? -Infinity) > 10_000);
+		if (ids.length === 0) return;
+		for (const id of ids) sleepChecked.set(id, at);
+		let answer: Record<string, string | null>;
+		try {
+			answer = await engine.sleepable([...ids]);
+		} catch {
+			return;
+		}
+		const sleepRefusals = { ...state.sleepRefusals };
+		for (const id of ids) {
+			const reason = answer[id];
+			if (typeof reason === "string") sleepRefusals[id] = reason;
+			else delete sleepRefusals[id];
+		}
+		update({ sleepRefusals });
+	}
+
+	/** Sessions put to sleep were told by the engine, before they close: their chips sleep at once (see `withSleptSessions`). */
+	let sleptChips = 0;
+	function sessionsSlept(slept: SessionsSlept): void {
+		update(withSleptSessions(state, slept, () => `slept-${sleptChips++}`));
+	}
+
+	/** Why sessions were not put to sleep, in the pane of their worktree, as a start that failed shows. */
+	function keptAwake(outcomes: readonly SleepOutcome[]): void {
+		const kept = outcomes.find((outcome): outcome is Extract<SleepOutcome, { outcome: "kept" }> => outcome.outcome === "kept");
+		const session = kept && state.terminals.find(candidate => candidate.id === kept.id);
+		if (!kept || !session) return;
+		update({
+			terminalProblem: { worktree: terminalKey({ repository: session.repository, worktree: session.path }), agent: null, message: `${session.name} was not put to sleep: ${kept.reason}`, command: null },
+			sleepRefusals: { ...state.sleepRefusals, [kept.id]: kept.reason },
+		});
+	}
+
+	async function sleepSession(id: string): Promise<void> {
+		const session = state.terminals.find(candidate => candidate.id === id);
+		if (!session || session.state.kind !== "running") return;
+		let outcomes: SleepOutcome[];
+		try {
+			outcomes = await engine.sleepSessions({ sessions: [id] });
+		} catch (error) {
+			outcomes = [{ id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }];
+		}
+		keptAwake(outcomes);
+	}
+
+	async function snoozeWorktree(worktreeId: string): Promise<void> {
+		if (state.snoozed.includes(worktreeId)) return;
+		const sessions = sessionsOf(state, worktreeId);
+		const running = sessions.filter(session => session.state.kind === "running");
+		let outcomes: SleepOutcome[];
+		try {
+			outcomes = await engine.sleepSessions({ sessions: running.map(session => session.id), snooze: worktreeId });
+		} catch (error) {
+			outcomes = running.map(session => ({ id: session.id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }));
+		}
+		if (outcomes.some(outcome => outcome.outcome === "kept")) {
+			keptAwake(outcomes);
+			return;
+		}
+		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
+		for (const session of sessions) if (session.state.kind !== "running") await closeTerminal(session.id);
+		// The engine told the snooze with the sessions; with none running, it is marked here.
+		if (!state.snoozed.includes(worktreeId)) update({ snoozed: [...state.snoozed, worktreeId] });
+	}
+
+	async function wakeWorktree(worktreeId: string): Promise<void> {
+		unsnooze(worktreeId);
+		const sleeping = chipsOf(state, worktreeId).flatMap(chip => chip.kind === "sleeping" ? [chip.chip] : []);
+		for (const chip of sleeping) waking.add(chip.id);
+		try {
+			for (const chip of sleeping) {
+				if (!wantsWaking(chip)) continue;
+				await openTerminalInTurn(restoreRequest(chip), undefined, chip);
+			}
+		} finally {
+			for (const chip of sleeping) waking.delete(chip.id);
+		}
 	}
 
 	/** What starting a sleeping chip changes: it sleeps no more, and its session takes its place as the chosen chip, if it still was. */
@@ -4254,6 +4385,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function wakeChip(id: string): Promise<void> {
 		const chip = state.savedChips.find(candidate => candidate.id === id);
 		if (!chip || state.settledChips.includes(id) || !wantsWaking(chip)) return;
+		// Starting a chip of a snoozed worktree wakes the worktree (issue 533).
+		unsnooze(chip.worktree);
 		if (state.tab === "workspace" && state.selection?.worktree === chip.worktree) wantTerminalFocus(chip.worktree);
 		await openTerminalInTurn(restoreRequest(chip), undefined, chip);
 	}
@@ -4262,7 +4395,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function dropSleepingChips(matches: (chip: SavedChip) => boolean): void {
 		const sleeping = state.savedChips.filter(chip => !state.settledChips.includes(chip.id) && matches(chip));
 		if (sleeping.length === 0) return;
-		update({ settledChips: [...state.settledChips, ...sleeping.map(chip => chip.id)] });
+		const gone = new Set(sleeping.map(chip => chip.worktree));
+		update({ settledChips: [...state.settledChips, ...sleeping.map(chip => chip.id)], snoozed: state.snoozed.filter(id => !gone.has(id)) });
 		engine.forgetSavedSessions([...new Set(sleeping.map(chip => chip.worktree))]).catch(() => {
 			// Then they are kept, and the next launch skips them again.
 		});
@@ -4772,8 +4906,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const worktree = session?.worktree ?? sleeping?.worktree;
 		if (worktree === undefined || state.shownSessions[worktree] === id) return;
 		update({ shownSessions: { ...state.shownSessions, [worktree]: id } });
-		// Showing a sleeping chip starts it.
-		if (sleeping && wake) void wakeChip(id);
+		// Showing a sleeping chip starts it, unless it was put to sleep or its worktree is snoozed (issue 533).
+		if (sleeping && wake && !staysAsleep(state, sleeping)) void wakeChip(id);
 	}
 
 	function revealSession(id: string): void {
@@ -5061,6 +5195,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				engine.onTerminalOutput(terminalOutput),
 				engine.onQuitRequested(live => update({ quitRequest: live })),
+				engine.onSessionsSlept(sessionsSlept),
 				engine.onShowSession(id => revealSession(id)),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
 				// A newer Timber release came out: ask for the status again, so the banner shows.
@@ -5603,6 +5738,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		resolveRebaseConflicts,
 		showSession,
 		startSavedChip: wakeChip,
+		checkSleepable,
+		sleepSession,
+		snoozeWorktree,
+		wakeWorktree,
 		revealSession,
 		jumpToWaiting,
 		stepSession,

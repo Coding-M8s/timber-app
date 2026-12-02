@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { sampleRepositories } from "../src/mainview/engine/mock";
+import { worktreeMenuItems } from "../src/mainview/worktree-menu-format";
 import { type MenuEntry, checkedSubmenuIndex, isChoosable, opensSubmenu } from "../src/mainview/components/WorktreeMenu";
 
 type Id = "done" | "tag" | "tag:red" | "tag:blue";
@@ -41,5 +43,18 @@ describe("the entry of an inner menu that takes the keyboard", () => {
 		expect(checkedSubmenuIndex(items, 1)).toBe(0);
 		expect(checkedSubmenuIndex(items, 0)).toBe(0);
 		expect(checkedSubmenuIndex(items, 5)).toBe(0);
+	});
+});
+
+describe("Snooze in a row's menu (issue 533)", () => {
+	const menuWorktree = sampleRepositories[0]!.worktrees[1]!;
+	const ids = (items: { id: string }[]) => items.map(item => item.id);
+	test("sits just before Done, reads Wake while snoozed, and is off with its note", () => {
+		const awake = worktreeMenuItems(menuWorktree, false, undefined, undefined, { snoozed: false, note: null });
+		expect(ids(awake).slice(-2)).toEqual(["snooze", "done"]);
+		expect(ids(worktreeMenuItems(menuWorktree, false, undefined, undefined, { snoozed: true, note: null })).slice(-2)).toEqual(["wake", "done"]);
+		const off = worktreeMenuItems(menuWorktree, false, undefined, undefined, { snoozed: false, note: "It has no sessions to put to sleep." }).find(item => item.id === "snooze")!;
+		expect(off).toMatchObject({ disabled: true, note: "It has no sessions to put to sleep." });
+		expect(ids(worktreeMenuItems(menuWorktree))).not.toContain("snooze");
 	});
 });

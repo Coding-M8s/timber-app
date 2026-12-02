@@ -4,6 +4,7 @@
  * behaves, never how Timber is configured. They are the `preferences` part of
  * the app's settings file. Everything here is pure.
  */
+import { type IdleSleepMinutes, readIdleSleep } from "./idle-sleep";
 import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentSettings, writeAgentSettings } from "./agent";
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
@@ -58,6 +59,11 @@ export interface Preferences {
 	 * its agent is removed.
 	 */
 	generateWith: string;
+	/**
+	 * After how many minutes idle an agent session is put to sleep (issue
+	 * 533), or 0 for never, the default (see ./idle-sleep.ts).
+	 */
+	idleSleep: IdleSleepMinutes;
 	/**
 	 * The person's own chops (./chops.ts), for every repository or for one,
 	 * in the order of Settings, Chops. None until some are saved. An entry
@@ -245,6 +251,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		fallback: () => "",
 		// "" or a clean name, as an agent's is.
 		read: value => typeof value === "string" && (value === "" || cleanSessionName(value) === value) ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	idleSleep: {
+		fallback: () => 0,
+		read: readIdleSleep,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

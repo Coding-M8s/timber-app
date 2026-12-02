@@ -257,3 +257,19 @@ describe("what leads the second line (issue 477)", () => {
 		expect(markup.match(/<button/g)?.length).toBe(1);
 	});
 });
+
+describe("a snoozed row (issue 533)", () => {
+	const snoozed = renderToStaticMarkup(<WorktreeRow worktree={busy} selected={false} onSelect={() => {}} snooze={{ snoozed: true, note: null }} />);
+
+	test("says only its name and snoozed, with a moon, and is described as Snoozed.", () => {
+		expect(snoozed).toContain("row-item snoozed");
+		expect(snoozed).toContain("<span class=\"row-sub row-snoozed\"><svg");
+		expect(snoozed).toContain("</svg>snoozed</span>");
+		expect(snoozed).toContain(">Snoozed.</span>");
+		expect(markersIn(snoozed)).toEqual([]);
+	});
+
+	test("an awake row with a Snooze entry looks as it did", () => {
+		expect(renderToStaticMarkup(<WorktreeRow worktree={busy} selected={false} onSelect={() => {}} snooze={{ snoozed: false, note: null }} />)).toBe(render(busy));
+	});
+});

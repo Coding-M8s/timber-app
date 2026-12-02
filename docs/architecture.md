@@ -6448,6 +6448,66 @@ each starts when it is shown.
     under 100 KB and under 10 ms in the tests, after a Codex search that
     may take 300 ms in all (see below), so a quit waits under half a
     second. The existing two second close wait is unchanged.
+- **Sleep and snooze (issue 533).** A session can be put to sleep to free
+  memory: it ends as Close ends it, and its chip stays in its place as a
+  sleeping chip, which Start brings back as a chip of the last run starts,
+  an agent in its own conversation. What it printed is not kept.
+  - *Who can sleep.* `SessionLayout.sleepable` and `sleep`
+    (`src/bun/session-layout.ts`) read every running session as a save at
+    quit would, so the same rules tell conversations apart. An agent sleeps
+    when its conversation is known, or when the app gave it an id its
+    agent never wrote, so it had none yet; a shell sleeps unless a program
+    runs in front of it that is not a typed agent with a known
+    conversation. Otherwise the reason is said (`SLEEP_REFUSALS` in
+    `src/shared/sleep.ts`), and the chip menu's Sleep, the session
+    controls' Sleep, and the worktree menu's Snooze are off with it. A
+    Timber command or an editor session never sleeps, so a worktree with
+    one running cannot be snoozed.
+  - *How.* `createSessionSleep` (`src/bun/session-sleep.ts`) takes one
+    request at a time. The layout keeps each slept session in the carry
+    (`SavedCarry.put`, `src/shared/saved-sessions.ts`) with `asleep`, at the
+    index it was restored from if it came from a saved chip, so sleeping one
+    session again and again uses one entry, else at the index of a chip
+    closed in this run, else at a new index, up to 50 a worktree. A
+    worktree the window finds gone loses its entries, so one made again at
+    the same folder never brings them back. The window is told (`sessionsSlept`) before the sessions
+    close, so each chip turns into its sleeping chip in one update
+    (`withSleptSessions` in `src/mainview/store/state.ts`), and then each
+    closes. A snooze sleeps every running session of the worktree or none,
+    also none when the worktree has no room for all of them, closes the
+    ones that had ended, and marks the worktree `snoozed`.
+  - *Staying asleep.* Showing a chip that was put to sleep, or any chip of a
+    snoozed worktree, starts nothing (`staysAsleep`); only Start does.
+    Wake in the worktree menu starts every sleeping chip of the worktree, one
+    after another. Start on one chip, or any session that runs in the
+    worktree however it started, such as a chop's, ends the snooze, and a removed worktree's snooze is forgotten with it. A
+    snoozed row says only its name and "snoozed", in the theme's
+    `--snoozed`, and is described as "Snoozed."
+  - *Idle.* Settings, Agents, "Put idle agents to sleep" (`idleSleep`,
+    `src/shared/idle-sleep.ts`): Never by default, or 15, 30, 60, or 120
+    minutes. Once a minute the main process puts to sleep each agent whose
+    status hook says idle or done, as do its subagents, with nothing
+    printed or typed for that long (`lastActive`, set by output, typing,
+    and paste in `src/bun/terminals.ts`), not shown in a visible window,
+    and that could come back. Working, Needs you, Error, an unknown status,
+    and shells are never put to sleep by the timer: a Terminal chip only
+    while an agent typed into it runs with its known conversation. One it could not put to
+    sleep is not tried again until it was active. Its chip says "Put to
+    sleep after N minutes idle."
+  - *Saved.* `asleep`, `idle` (whole minutes, 1 to 1440, only with
+    `asleep`), and a worktree's `snoozed` are written to `sessions.json` at
+    quit with the rest, so both survive a restart; a file without them
+    reads as before. As with every save, it is written only at quit: a
+    crash loses the sleeps since the last clean quit, and those sessions
+    are gone with the app rather than kept as chips.
+  - *Limits.* A window that reloads while the app runs loses the chips put
+    to sleep in this run, as it loses the saved chips; they come back after
+    a restart. A session woken from a sleeping chip and then closed keeps
+    its index taken until the next launch. Whether a session can sleep is
+    asked when a menu opens, and at most every 10 seconds when its chip
+    shows, since it reads every session's processes and conversations. After a restart the chips follow the file's order, in which a
+    session put to sleep that had no saved chip comes before the sessions
+    that ran, so the order may differ from the one before.
 - **Windows.** Sessions run on ConPTY through node-pty 1.1.0, with the
   `conpty.dll` and `OpenConsole.exe` it ships (ConPTY 1.23.251008001 from
   Windows Terminal), not the ConPTY in Windows: that one drops the status

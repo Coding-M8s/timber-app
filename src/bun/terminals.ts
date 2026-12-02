@@ -1,3 +1,4 @@
+import type { IdleCandidate } from "../shared/idle-sleep";
 import { accessSync, constants, realpathSync } from "node:fs";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../shared/arenas";
 import { homedir } from "node:os";
@@ -247,6 +248,8 @@ export interface TerminalSessions {
 	leaders(): SessionLeader[];
 	/** Every running terminal and agent session in chip order, as the quit save needs them. */
 	running(): RunningSession[];
+	/** What the idle timer reads of every running terminal and agent session (see ../shared/idle-sleep.ts), apart from whether it is on screen. */
+	activity(): Omit<IdleCandidate, "onScreen">[];
 	/** The agent rows in Settings as last read, for the quit save, which cannot wait. */
 	knownAgents(): readonly AgentSetting[];
 	/**
@@ -362,6 +365,8 @@ interface Live {
 	conversation: string | null;
 	conversationFolder: string | null;
 	startedAt: number;
+	/** When it last printed something or was typed into, for putting idle agents to sleep (issue 533). */
+	lastActive: number;
 	/** Whether the name is one the person gave, not a default. */
 	renamed: boolean;
 	/** What a terminal of this worktree is called before it is numbered, for the name a chip takes once its agent ended and a shell went on. */
@@ -690,6 +695,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * itself is not changed.
 	 */
 	function take(live: Live, text: string): void {
+		if (text !== "") live.lastActive = now();
 		live.pasteMode.scan(text);
 		if (live.prompt !== null) live.prompt.lastOutput = Date.now();
 		takeChop(live);
@@ -741,6 +747,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (problem !== null) return { outcome: "refused", message: problem };
 		const bytes = promptBytes(text, live.pasteMode.on());
 		if (bytes === null) return { outcome: "not-ready", message: PASTE_NOT_READY };
+		live.lastActive = now();
 		live.process.write(bytes.paste);
 		if (enter) {
 			// The Enter belongs to the program that got the paste, not to a shell that took the session over.
@@ -1311,7 +1318,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
 			environment: baseEnvironment, cols, rows, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
-			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
+			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 		};
 		keep(live, plan, start.missing, start.shellInstead === true);
 		return { outcome: "opened", session: { ...session } };
@@ -1473,6 +1480,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		write(id, data) {
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running" || typeof data !== "string" || data === "") return;
+			live.lastActive = now();
 			live.process.write(data);
 		},
 		paste(id, text) {
@@ -1524,6 +1532,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed ? session.name : null, restored: live.restored,
 				pid: live.process.pid, typed: live.typed,
 			}];
+		}),
+		activity: () => [...sessions.values()].flatMap(live => {
+			const { session } = live;
+			if (session.kind !== "terminal" && session.kind !== "agent") return [];
+			return [{ id: session.id, running: session.state.kind === "running", status: live.records.root(), children: live.records.children(), lastActive: live.lastActive }];
 		}),
 		knownAgents: () => lastAgents,
 		endedAgents: () => new Map(agentsEnded),

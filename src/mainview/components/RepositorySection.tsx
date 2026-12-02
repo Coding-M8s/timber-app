@@ -5,7 +5,8 @@ import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from
 import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent } from "../../shared/session-status";
-import { type AppState, type Removal, botOfWorktree, isBeingRemoved, removalAt, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, type Removal, botOfWorktree, chipsOf, isBeingRemoved, isSnoozed, removalAt, sessionsOf, syncOptionsOf } from "../store/state";
+import { snoozeEntry } from "../sleep-format";
 import type { AppStore } from "../store/store";
 import { describeRemovalFailed } from "../done-format";
 import { type PortClashMark, describePortClash } from "../ports-format";
@@ -18,7 +19,7 @@ import { WorktreeRows } from "./WorktreeRows";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
-import { WORKTREE_MENU_SHORTCUTS, tagOfMenuItem, worktreeMenuChoice } from "../worktree-menu-format";
+import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, tagOfMenuItem, worktreeMenuChoice } from "../worktree-menu-format";
 import { tagColorVariable, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
 import { type SectionHeadLook, describeSectionHead, sectionHeaderTitle } from "./repository-section-parts";
@@ -262,6 +263,14 @@ function rowActions({ store, repository }: RepositorySectionProps, worktree: Wor
 	);
 }
 
+/** Snooze and Wake act at once, with no dialog (issue 533). Whether the entry chosen was one of them. */
+function snoozeChosen(store: RepositorySectionProps["store"], worktreeId: string, id: WorktreeMenuItemId): boolean {
+	if (id === "snooze") void store.snoozeWorktree(worktreeId);
+	else if (id === "wake") void store.wakeWorktree(worktreeId);
+	else return false;
+	return true;
+}
+
 function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string, canMove = false) {
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
@@ -291,7 +300,10 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			actions={rowActions(props, worktree, removal)}
 			onSyncAction={action => store.openDialog({ kind: "sync-action", action, repository: repository.path, worktree: worktree.id })}
 			syncOptions={syncOptionsOf(state, repository.path, worktree.path)}
+			snooze={snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals)}
+			onMenuOpen={() => void store.checkSleepable(sessionsOf(state, worktree.id).filter(session => session.state.kind === "running").map(session => session.id))}
 			onMenuChoice={id => {
+				if (snoozeChosen(store, worktree.id, id)) return;
 				// A tag is set at once, with no dialog.
 				const tag = tagOfMenuItem(id);
 				if (tag !== null) return void store.setWorktreeTag(repository.path, worktree.path, tag);

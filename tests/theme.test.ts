@@ -133,7 +133,19 @@ describe("contrastWarnings", () => {
 		expect(warnings.every(warning => warning.color === "text3" || warning.color === "error")).toBe(true);
 	});
 
-	test("tint tagged rows as strongly as each theme's words, and a merged name, allow, up to 16%", () => {
+	test("hold a snoozed row's color to the text minimum on the sidebar and on every tag's tint, in every built-in theme (issue 533)", () => {
+		for (const theme of BUILT_IN_THEMES) {
+			expect(contrastWarnings(theme).filter(warning => warning.color === "snoozed")).toEqual([]);
+			const strength = tagTintStrength(theme.ui);
+			expect(strength).toBeGreaterThan(0);
+		}
+		// Too faint on the tint is a warning at the text minimum, as for a merged name.
+		const faint = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, snoozed: "#2a2a2e" } };
+		const warnings = contrastWarnings(faint).filter(warning => warning.color === "snoozed");
+		expect(warnings.some(warning => warning.on === "tag1" && warning.minimum === 4.5)).toBe(true);
+	});
+
+	test("tint tagged rows as strongly as each theme's words, and a merged or snoozed name, allow, up to 16%", () => {
 		const strengths = Object.fromEntries(BUILT_IN_THEMES.map(theme => [theme.id, tagTintStrength(theme.ui)]));
 		expect(strengths).toEqual({ "timber-dark": 0.12, "timber-light": 0.05, "catppuccin-mocha": 0.16, "gruvbox-dark": 0.13, nord: 0.14, "solarized-dark": 0.1, "solarized-light": 0.06 });
 		for (const theme of BUILT_IN_THEMES) expect(themeVariables(theme)[TAG_TINT_PROPERTY]).toBe(`${Math.round(strengths[theme.id]! * 100)}%`);
@@ -202,6 +214,16 @@ describe("readTheme", () => {
 		expect(theme.ui.merged).toBe("#bb88ee");
 		expect(readTheme({ ...DEFAULT_DARK_THEME, ui: { ...older, merged: "#aa77dd" } }).theme.ui.merged).toBe("#aa77dd");
 		expect(readTheme({ ...DEFAULT_DARK_THEME, ui: { ...older, merged: "purple-ish" } }).replaced).toEqual(["ui.merged"]);
+	});
+
+	test("a theme saved before snoozed worktrees had a color reads whole, with its own terminal cyan for them (issue 533)", () => {
+		const { snoozed: _snoozed, ...older } = DEFAULT_DARK_THEME.ui;
+		const terminal = { ...DEFAULT_DARK_THEME.terminal, cyan: "#55ccdd" };
+		const { theme, replaced } = readTheme({ ...DEFAULT_DARK_THEME, id: "custom-old", ui: older, terminal });
+		expect(replaced).toEqual([]);
+		expect(theme.ui.snoozed).toBe("#55ccdd");
+		expect(readTheme({ ...DEFAULT_DARK_THEME, ui: { ...older, snoozed: "#44bbcc" } }).theme.ui.snoozed).toBe("#44bbcc");
+		expect(readTheme({ ...DEFAULT_DARK_THEME, ui: { ...older, snoozed: "teal-ish" } }).replaced).toEqual(["ui.snoozed"]);
 	});
 
 	test("never fails, and gives the default theme for what is not a theme at all", () => {

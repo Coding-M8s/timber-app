@@ -1,0 +1,191 @@
+import { describe, expect, test } from "bun:test";
+import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { type MockSessionStorage, memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
+import { BUSY_NOTE, asleepNote, sleepMenuItem, snoozeEntry } from "../src/mainview/sleep-format";
+import { sleepingChipName } from "../src/mainview/sleeping-chip";
+import { type SavedChip, chipsOf, isSnoozed, sessionsOf, shownChip, withSleptSessions } from "../src/mainview/store/state";
+import { createAppStore } from "../src/mainview/store/store";
+import type { TerminalSession } from "../src/shared/terminal";
+
+const settle = async (rounds = 8) => {
+	for (let round = 0; round < rounds; round += 1) await Bun.sleep(0);
+};
+async function until(check: () => boolean, milliseconds = 1000): Promise<void> {
+	const end = Date.now() + milliseconds;
+	while (!check() && Date.now() < end) await Bun.sleep(1);
+	if (!check()) throw new Error("did not happen in time");
+}
+
+const TIMBER = "/work/timber";
+const FEATURE = "/work/timber-worktrees/feat-github-issue-lookup";
+const timberRepository = sampleRepositories[0]!;
+const featureId = timberRepository.worktrees.find(worktree => worktree.path === FEATURE)!.id;
+const primaryId = timberRepository.worktrees.find(worktree => worktree.path === TIMBER)!.id;
+type Store = ReturnType<typeof createAppStore>;
+
+function run(storage: MockSessionStorage) {
+	const engine = createMockEngine(sampleRepositories, undefined, { savedSessions: storage });
+	const store = createAppStore(engine, () => () => {});
+	store.start();
+	return { engine, store };
+}
+const open = (store: Store, worktree: string, agent?: string) => store.openTerminal({ repository: TIMBER, worktree, cols: 80, rows: 24, ...(agent ? { agent } : {}) });
+const quit = async (engine: MockEngine, store: Store) => {
+	if (!engine.requestQuit()) await store.confirmQuit();
+};
+const chips = (store: Store, worktree: string) => chipsOf(store.getState(), worktree).map(chip => chip.kind === "session" ? [chip.session.name, chip.session.state.kind] : ["sleeping", sleepingChipName(chip.chip.saved)]);
+
+/** FEATURE with a terminal and Claude Code, Claude Code shown and selected. */
+async function started(storage = memorySessionStorage()) {
+	const { engine, store } = run(storage);
+	await settle();
+	store.select(featureId);
+	await open(store, FEATURE);
+	await open(store, FEATURE, "Claude Code");
+	await settle();
+	const [terminal, claude] = sessionsOf(store.getState(), featureId);
+	store.showSession(claude!.id);
+	return { engine, store, storage, terminal: terminal!, claude: claude! };
+}
+
+describe("putting a session to sleep", () => {
+	test("its chip sleeps in its place, stays shown, and stays asleep when shown again; Start brings back the same conversation", async () => {
+		const { engine, store, claude } = await started();
+		const conversation = engine.conversationOf(claude.id);
+		await store.sleepSession(claude.id);
+		await settle();
+		expect(chips(store, featureId)).toEqual([["Terminal", "running"], ["sleeping", "Claude Code"]]);
+		const shown = shownChip(store.getState(), featureId)!;
+		expect(shown.kind).toBe("sleeping");
+		const chip = (shown as { chip: SavedChip }).chip;
+		expect(chip.saved.asleep).toBe(true);
+		store.showSession(sessionsOf(store.getState(), featureId)[0]!.id);
+		store.showSession(chip.id);
+		await settle();
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(1);
+		await store.startSavedChip(chip.id);
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		expect(chips(store, featureId)).toEqual([["Terminal", "running"], ["Claude Code", "running"]]);
+		const woken = sessionsOf(store.getState(), featureId)[1]!;
+		expect(engine.conversationOf(woken.id)).toBe(conversation);
+	});
+
+	test("one that could not sleep keeps running, says why in its pane, and Sleep is off with the reason", async () => {
+		const { engine, store, claude } = await started();
+		engine.sleepSessions = async request => request.sessions.map(id => ({ id, outcome: "kept" as const, reason: "No." }));
+		await store.sleepSession(claude.id);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(2);
+		expect(store.getState().terminalProblem?.message).toBe("Claude Code was not put to sleep: No.");
+		expect(store.getState().sleepRefusals[claude.id]).toBe("No.");
+	});
+
+	test("asking whether sessions can sleep keeps each answer, and asks again at most every 10 seconds unless a menu opens", async () => {
+		const { engine, store, claude, terminal } = await started();
+		const asked: string[][] = [];
+		engine.sleepable = async ids => (asked.push([...ids]), Object.fromEntries(ids.map(id => [id, id === terminal.id ? "No." : null])));
+		await store.checkSleepable([claude.id, terminal.id]);
+		expect(store.getState().sleepRefusals).toEqual({ [terminal.id]: "No." });
+		await store.checkSleepable([claude.id], false);
+		await store.checkSleepable([], true);
+		expect(asked).toHaveLength(1);
+		engine.sleepable = async () => {
+			throw new Error("gone");
+		};
+		await store.checkSleepable([terminal.id]);
+		expect(store.getState().sleepRefusals).toEqual({ [terminal.id]: "No." });
+	});
+
+	test("a slept chip stays asleep after a restart until Start", async () => {
+		const first = await started();
+		await first.store.sleepSession(first.claude.id);
+		await settle();
+		await quit(first.engine, first.store);
+		const { store } = run(first.storage);
+		await until(() => chipsOf(store.getState(), featureId).length === 2);
+		store.select(featureId);
+		for (const chip of chipsOf(store.getState(), featureId)) if (chip.kind === "sleeping") store.showSession(chip.chip.id);
+		await settle(20);
+		// After a restart the order is the file's: what slept comes first (see docs/architecture.md).
+		expect(chips(store, featureId)).toContainEqual(["sleeping", "Claude Code"]);
+		expect(sessionsOf(store.getState(), featureId).map(session => session.name)).toEqual(["Terminal"]);
+	});
+});
+
+describe("snoozing a worktree", () => {
+	test("every session sleeps, the worktree shows as snoozed, selecting it starts nothing, and Wake starts every chip", async () => {
+		const { store } = await started();
+		await store.snoozeWorktree(featureId);
+		await settle();
+		expect(isSnoozed(store.getState(), featureId)).toBe(true);
+		expect(chips(store, featureId)).toEqual([["sleeping", "Terminal"], ["sleeping", "Claude Code"]]);
+		store.select(primaryId);
+		store.select(featureId);
+		await settle(20);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(0);
+		await store.wakeWorktree(featureId);
+		await until(() => sessionsOf(store.getState(), featureId).length === 2);
+		expect(isSnoozed(store.getState(), featureId)).toBe(false);
+		expect(chips(store, featureId)).toEqual([["Terminal", "running"], ["Claude Code", "running"]]);
+	});
+
+	test("the snooze survives a restart, and a new session there ends it", async () => {
+		const first = await started();
+		await first.store.snoozeWorktree(featureId);
+		await settle();
+		await quit(first.engine, first.store);
+		const { store } = run(first.storage);
+		await until(() => chipsOf(store.getState(), featureId).length === 2);
+		store.select(featureId);
+		await settle(20);
+		expect(isSnoozed(store.getState(), featureId)).toBe(true);
+		expect(sessionsOf(store.getState(), featureId)).toHaveLength(0);
+		await open(store, FEATURE);
+		await settle();
+		expect(isSnoozed(store.getState(), featureId)).toBe(false);
+	});
+
+	test("any session that runs there ends the snooze, as one the engine reports", async () => {
+		const { engine, store } = await started();
+		await store.snoozeWorktree(featureId);
+		await settle();
+		// A session the window first hears of from the engine, such as a chop's.
+		await engine.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24 });
+		await until(() => sessionsOf(store.getState(), featureId).length === 1);
+		expect(isSnoozed(store.getState(), featureId)).toBe(false);
+	});
+
+	test("a worktree with no chips cannot be snoozed", () => {
+		expect(snoozeEntry(false, 0, [], {}).note).toBe("It has no sessions to put to sleep.");
+	});
+});
+
+describe("what Sleep and Snooze say", () => {
+	const session = (more: Partial<TerminalSession> = {}) => ({ id: "s", name: "Claude Code", kind: "agent", state: { kind: "running" }, status: null, ...more }) as TerminalSession;
+
+	test("Sleep is on with no note, warns for a busy session, and is off with the reason", () => {
+		expect(sleepMenuItem(session(), undefined)).toMatchObject({ id: "sleep", disabled: false, note: null });
+		expect(sleepMenuItem(session({ status: { state: "working" } } as Partial<TerminalSession>), undefined).note).toBe(BUSY_NOTE);
+		expect(sleepMenuItem(session({ status: { state: "blocked" } } as Partial<TerminalSession>), undefined).note).toBe(BUSY_NOTE);
+		expect(sleepMenuItem(session(), "Timber does not know its conversation, so it could not come back to it.")).toMatchObject({ disabled: true, note: "Timber does not know its conversation, so it could not come back to it." });
+		expect(sleepMenuItem(session({ kind: "timber" } as Partial<TerminalSession>), undefined).disabled).toBe(true);
+	});
+
+	test("Snooze is off with the first session's reason", () => {
+		expect(snoozeEntry(false, 1, [session()], { s: "No." }).note).toBe("Claude Code: No.");
+		expect(snoozeEntry(true, 1, [], {})).toEqual({ snoozed: true, note: null });
+	});
+
+	test("the pane of a slept chip says what Start does, and how long it was idle", () => {
+		expect(asleepNote({ kind: "agent", agent: "Claude Code", asleep: true })).toBe("Asleep to free memory. Start brings it back in the same conversation. What it printed is not kept.");
+		expect(asleepNote({ kind: "agent", agent: "Claude Code", asleep: true, idle: 30 })).toBe("Put to sleep after 30 minutes idle. Start brings it back in the same conversation. What it printed is not kept.");
+		expect(asleepNote({ kind: "terminal", asleep: true })).toBe("Asleep to free memory. Start opens a new shell in its folder. What it printed is not kept.");
+	});
+
+	test("a slept session with no saved chip keeps its place among the others", () => {
+		const terminal = (id: string) => ({ id, worktree: "w", repository: "/r", path: "/r/w", kind: "terminal", name: id, state: { kind: "running" } }) as unknown as TerminalSession;
+		const state = { terminals: [terminal("a"), terminal("b"), terminal("c")], savedChips: [], settledChips: [], shownSessions: { w: "b" }, unseenSessions: [], snoozed: [], sleepRefusals: {} };
+		const next = withSleptSessions(state, { slept: [{ id: "b", tag: { worktree: "w", index: 0 }, saved: { kind: "terminal", asleep: true } }], snoozed: null }, () => "slept-0");
+		expect(chipsOf(next, "w").map(chip => chip.kind === "session" ? chip.session.id : chip.chip.id)).toEqual(["a", "slept-0", "c"]);
+		expect(next.shownSessions.w).toBe("slept-0");
+	});
+});

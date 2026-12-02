@@ -2317,6 +2317,27 @@ text minimum, 4.5:1, on every tag's tint, which is why Timber Light's is
 GitHub's own `#6f42c1`, Nord's a lighter `#d0aecb`, and Solarized Light's
 a deeper `#4a4fa8`.
 
+A session can be put to sleep, and a worktree snoozed, to free memory
+(issue 533). Sleep is the first entry of a chip's menu and a button beside
+Rename in the session controls; a slept chip keeps its place with a hollow
+dot, and its pane says "Asleep to free memory. Start brings it back in the
+same conversation. What it printed is not kept.", or for a shell "Start
+opens a new shell in its folder." Sleep is off, with the
+reason under it, for an agent whose conversation Timber does not know; for
+a session that is working or waits for the person it says "It is working:
+sleeping stops it." and asks nothing more. Snooze sits before Done in a
+worktree's menu and reads Wake while the worktree is snoozed. A snoozed row
+shows only its name, and a moon with "snoozed" under it, both in the
+theme's snoozed color, `--snoozed`, a theme color of its own: Timber Dark
+`#6ccfd8`, Timber Light `#0c6a84` (5.60:1 on the sidebar), Solarized Dark
+`#33b0a6` (6.05:1), Solarized Light `#14625c` (5.85:1), Nord `#8fbcbb`,
+Gruvbox Dark `#8ec07c`, and Catppuccin Mocha `#94e2d5`, each held to 4.5:1
+on the sidebar and on every tag's tint, as merged is. A custom theme
+without one takes its terminal cyan. Settings, Agents begins with "Put idle
+agents to sleep": Never, or after 15 minutes, 30 minutes, 1 hour, or 2
+hours idle; a chip the timer put to sleep says "Put to sleep after 30
+minutes idle."
+
 Every color is a theme's. Timber Dark is the look above and the default;
 Timber Light and a few well known palettes come with the app. A theme keeps
 the meanings: each has its own incoming, outgoing, change, and error colors,

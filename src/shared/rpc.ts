@@ -1,3 +1,4 @@
+import type { SessionsSlept, SleepRequest } from "./sleep";
 import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
@@ -195,6 +196,9 @@ export type AppRPC = {
 			takeSavedSessions: { params: {}; response: Answer<"takeSavedSessions"> };
 			forgetSavedSessions: { params: { worktrees: string[] }; response: Answer<"forgetSavedSessions"> };
 			dropSavedSession: { params: { tag: RestoreTag }; response: Answer<"dropSavedSession"> };
+			sleepable: { params: { sessions: string[] }; response: Answer<"sleepable"> };
+			sleepSessions: { params: SleepRequest; response: Answer<"sleepSessions"> };
+			setSnoozed: { params: { worktree: string; snoozed: boolean }; response: Answer<"setSnoozed"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
 			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };
@@ -257,6 +261,8 @@ export type AppRPC = {
 			/** Part of what a session printed. */
 			terminalOutput: TerminalOutput;
 			terminalChanged: TerminalChange;
+			/** Sessions put to sleep, before they close (see `Engine.onSessionsSlept`). */
+			sessionsSlept: SessionsSlept;
 			/** The person clicked the desktop notification of a session: show it. */
 			showSession: { id: string };
 			/** `timber new` in a terminal handed over the worktree it created: open its session. */

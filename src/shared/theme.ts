@@ -58,6 +58,8 @@ export const UI_COLOR_PROPERTIES = {
 	errorHover: "--error-hover",
 	/** Merged pull requests. */
 	merged: "--merged",
+	/** A snoozed worktree's row (issue 533): its name and the word "snoozed". */
+	snoozed: "--snoozed",
 	/**
 	 * The five tag colors (issue 409): what a worktree's tag, and a sidebar
 	 * header's color, are drawn in. They tell worktrees apart and carry no
@@ -155,7 +157,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The colors a theme may leave out: they follow from its other colors, as in a theme saved before they were added. */
-const DERIVED_UI_COLORS = ["diffAddedWord", "diffRemovedWord", "merged"] as const satisfies readonly UiColor[];
+const DERIVED_UI_COLORS = ["diffAddedWord", "diffRemovedWord", "merged", "snoozed"] as const satisfies readonly UiColor[];
 /** The tag colors, in order. A theme saved before they existed takes the built-in theme's of its appearance. */
 export const TAG_COLORS = ["tag1", "tag2", "tag3", "tag4", "tag5"] as const satisfies readonly UiColor[];
 
@@ -204,8 +206,8 @@ export function readTheme(value: unknown): { theme: Theme; replaced: string[] } 
 	};
 	const ui = readColors("ui", UI_COLORS, fallback.ui);
 	const terminal = readColors("terminal", TERMINAL_COLORS, fallback.terminal);
-	// Merged pull requests, left out of a theme saved before they had a color, take the theme's own terminal magenta.
-	const derived = { ...diffWordTints(appearance ?? fallback.appearance, ui), merged: terminal.magenta };
+	// Merged pull requests and snoozed worktrees, left out of a theme saved before they had a color, take the theme's own terminal magenta and cyan.
+	const derived = { ...diffWordTints(appearance ?? fallback.appearance, ui), merged: terminal.magenta, snoozed: terminal.cyan };
 	for (const key of DERIVED_UI_COLORS) ui[key] ??= derived[key];
 	return {
 		theme: {
@@ -327,7 +329,9 @@ export interface ContrastWarning {
 }
 
 const TEXT_COLORS: readonly UiColor[] = ["text", "text2", "text3"];
-const MEANING_COLORS: readonly UiColor[] = ["behind", "ahead", "modified", "untracked", "error", "merged", ...TAG_COLORS, "focus"];
+const MEANING_COLORS: readonly UiColor[] = ["behind", "ahead", "modified", "untracked", "error", "merged", "snoozed", ...TAG_COLORS, "focus"];
+/** The meaning colors a row's name is drawn in, so they are held to the text minimum on a tinted row. */
+const NAME_COLORS: readonly UiColor[] = ["merged", "snoozed"];
 /** The fill of a text field is also the tint of a repository's header row in the sidebar, drawn over bgApp. */
 const SURFACES: readonly UiColor[] = ["bgApp", "bgMain", "bgPane", "bgRaised", "fillField"];
 
@@ -362,14 +366,15 @@ function tintRatio(ui: Record<UiColor, string>, color: string, tint: UiColor, st
 
 /**
  * The words and meaning colors drawn on a tinted row: every text color, the
- * merged color as text too, since a merged row's name is drawn in it, and
- * every other meaning color but the tag colors, which only draw the stripe.
+ * merged and snoozed colors as text too, since a merged or snoozed row's
+ * name is drawn in them, and every other meaning color but the tag colors,
+ * which only draw the stripe.
  */
 function tintChecks(minimums: { text: number; meaning: number }): readonly (readonly [UiColor, number])[] {
 	return [
 		...TEXT_COLORS.map(color => [color, minimums.text] as const),
-		["merged", minimums.text] as const,
-		...MEANING_COLORS.filter(color => color !== "merged" && !(TAG_COLORS as readonly UiColor[]).includes(color)).map(color => [color, minimums.meaning] as const),
+		...NAME_COLORS.map(color => [color, minimums.text] as const),
+		...MEANING_COLORS.filter(color => !NAME_COLORS.includes(color) && !(TAG_COLORS as readonly UiColor[]).includes(color)).map(color => [color, minimums.meaning] as const),
 	];
 }
 

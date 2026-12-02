@@ -28,6 +28,8 @@ interface Palette {
 	errorHover: string;
 	/** Merged pull requests: a purple, as the hosts draw them. */
 	merged: string;
+	/** A snoozed worktree's row (issue 533): the theme's own cyan or teal, apart from ahead's blue and merged's purple, held to the text minimum. */
+	snoozed: string;
 	/** The five tag colors (issue 409), each apart from the status colors. */
 	tags: readonly [string, string, string, string, string];
 	/** The focus ring. The incoming color unless the palette says otherwise. */
@@ -131,6 +133,7 @@ export const DEFAULT_DARK_THEME: Theme = theme("timber-dark", "Timber Dark", "da
 	error: "#f08b80",
 	errorHover: "#f6a399",
 	merged: "#c79bf2",
+	snoozed: "#6ccfd8",
 	// Blue, pink, orange, green, and a deep purple, mostly after the Okabe-Ito palette, which is made to be told apart, color blindness included.
 	tags: ["#2f7dff", "#f0509f", "#dcc232", "#55c91c", "#b44dff"],
 	ansi: [
@@ -157,6 +160,7 @@ export const DEFAULT_LIGHT_THEME: Theme = theme("timber-light", "Timber Light", 
 	error: "#c62828",
 	errorHover: "#a51f1f",
 	merged: "#6f42c1",
+	snoozed: "#0c6a84",
 	// The same five, darker for a light ground.
 	tags: ["#0050ff", "#d4007a", "#a08000", "#348c00", "#8a00e6"],
 	ansi: [
@@ -185,6 +189,7 @@ const SOLARIZED_DARK = theme("solarized-dark", "Solarized Dark", "dark", {
 	errorHover: "#f07c79",
 	// Solarized violet is too faint on the dark ground; a lighter shade of it.
 	merged: "#8d91d6",
+	snoozed: "#33b0a6",
 	// Bright magenta is Solarized violet, too faint here; a lighter magenta is used, and green and yellow shades apart from the status colors.
 	tags: ["#5c9dff", "#f06aac", "#dcc232", "#55c91c", "#c77dff"],
 	ansi: [
@@ -210,6 +215,7 @@ const SOLARIZED_LIGHT = theme("solarized-light", "Solarized Light", "light", {
 	error: "#c42b28",
 	errorHover: "#a82422",
 	merged: "#4a4fa8",
+	snoozed: "#14625c",
 	// Solarized's cyan, green, and orange are too faint on the light ground; darker shades of them, apart from its status colors.
 	tags: ["#0050ff", "#d4007a", "#8a6e00", "#2e7f00", "#8a00e6"],
 	ansi: [
@@ -235,6 +241,7 @@ const NORD = theme("nord", "Nord", "dark", {
 	error: "#d97b84",
 	errorHover: "#e3949b",
 	merged: "#d0aecb",
+	snoozed: "#8fbcbb",
 	// Frost, then shades of the aurora, apart from the status colors.
 	tags: ["#5c9dff", "#f06aac", "#dcc232", "#55c91c", "#c77dff"],
 	ansi: [
@@ -260,6 +267,7 @@ const GRUVBOX_DARK = theme("gruvbox-dark", "Gruvbox Dark", "dark", {
 	error: "#fb4934",
 	errorHover: "#fc6d5c",
 	merged: "#d3869b",
+	snoozed: "#8ec07c",
 	// Aqua, then shades of the palette's pink, blue, green, and orange, apart from the status colors.
 	tags: ["#5c9dff", "#f06aac", "#dcc232", "#55c91c", "#c77dff"],
 	ansi: [
@@ -285,6 +293,7 @@ const CATPPUCCIN_MOCHA = theme("catppuccin-mocha", "Catppuccin Mocha", "dark", {
 	error: "#f38ba8",
 	errorHover: "#f5a3ba",
 	merged: "#cba6f7",
+	snoozed: "#94e2d5",
 	// Teal, pink, lavender, sky, and flamingo, apart from the status colors.
 	tags: ["#5c9dff", "#f06aac", "#dcc232", "#55c91c", "#c77dff"],
 	ansi: [
