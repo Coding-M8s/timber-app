@@ -1455,6 +1455,7 @@ export function createMockEngine(
 		...sidebarTagEngine,
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),
+		readPullSetting: async () => structuredClone(preferences.pull),
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,

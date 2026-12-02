@@ -6,7 +6,7 @@ import { build } from "vite";
 import { type FileChanges, createFileChanges } from "../src/bun/file-changes";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
-import { otherReads } from "./support/phone";
+import { noSyncSources, otherReads } from "./support/phone";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { createRecentListings } from "../src/bun/recent-listings";
@@ -140,6 +140,7 @@ const realHandlers = () => phoneHandlers({
 	loadRepository: async () => null,
 	fileChanges,
 	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data) },
+	...noSyncSources,
 });
 
 const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };

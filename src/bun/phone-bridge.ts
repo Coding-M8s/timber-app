@@ -286,10 +286,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const connected = new Map<string, Socket>();
 	const waiting = new Set<Socket>();
 	let stopped = false;
-	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. */
+	/** Reads in flight, by method and params, so the same read asked again while it runs shares it. A write is never in here. */
 	const inFlight = new Map<string, Promise<unknown>>();
 	/**
-	 * Reads asked for and not answered yet, shared ones included, over every socket: a handler runs on after its
+	 * Reads and writes asked for and not answered yet, shared reads included, over every socket: a handler runs on after its
 	 * socket closes, so a phone that pairs again does not start afresh.
 	 */
 	let reads = 0;
@@ -506,7 +506,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const entry = PHONE_METHODS[method];
 		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
 		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params as string, reply, request.id);
-		// A write is typed input: never held up by reads, and never counted with them.
+		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
 		reads += 1;

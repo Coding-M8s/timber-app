@@ -60,12 +60,27 @@ export interface SocketEngineOptions {
 	timeoutMs?: number;
 	/** How long the Changes reads may wait, as long as the window gives them. */
 	readTimeoutMs?: number;
+	/** How long a write may wait: hooks, signing, and a push can take long, and the window gives them no limit. Longer than the desktop's own limits, so the desktop answers first. */
+	writeTimeoutMs?: number;
 }
 
 export const NOT_CONNECTED = "Not connected to Timber.";
 
 /** A request that got no answer in time, told apart from an error the desktop answered. */
 class TimedOut extends Error {}
+
+/** A request sent before the connection was lost, so it got no answer. */
+class Lost extends Error {}
+
+/**
+ * The longest a write waits: a Pull's fetch and merge may each take the
+ * desktop's ten minutes (`FETCH_MILLISECONDS`, `COMMIT_MILLISECONDS`), and a
+ * little more, so the phone never gives up on a write the desktop still runs.
+ */
+export const WRITE_TIMEOUT_MS = 25 * 60_000;
+
+/** What a write says when it was sent and no answer came: it may have run on the desktop. */
+export const writeUnknown = (cause: string) => `Timber did not say how it ended, so it may still have run on the desktop: ${cause}`;
 
 interface Waiting {
 	done: (value: unknown) => void;
@@ -74,7 +89,7 @@ interface Waiting {
 }
 
 export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
-	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000 } = options;
+	const { origin, desktopKey, phoneKeys, deviceId, token, name, build, timeoutMs = 15_000, readTimeoutMs = 60_000, writeTimeoutMs = WRITE_TIMEOUT_MS } = options;
 	const socketUrl = `${origin.replace(/^http/, "ws")}${PHONE_SOCKET_PATH}`;
 	let connection: Connection = { state: "lost", replaced: false };
 	let socket: WebSocket | null = null;
@@ -105,7 +120,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	function failAll(): void {
 		for (const [id, entry] of waiting) {
 			clearTimeout(entry.timer);
-			entry.failed(new Error(NOT_CONNECTED));
+			entry.failed(new Lost(NOT_CONNECTED));
 			waiting.delete(id);
 		}
 	}
@@ -126,6 +141,13 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	function call(method: PhoneEngineMethod | PhoneSocketMethod, params?: unknown, waitMs?: number): Promise<unknown> {
 		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
 		return send(socket, channel, method, params, waitMs);
+	}
+
+	/** A write: one that was sent and got no answer says it may still have run, since the desktop runs on without the phone. */
+	function write(method: PhoneEngineMethod, params: unknown): Promise<unknown> {
+		return call(method, params, writeTimeoutMs).catch((error: unknown) => {
+			throw error instanceof TimedOut || error instanceof Lost ? new Error(writeUnknown(error.message)) : error;
+		});
 	}
 
 	function connect(): Promise<Connection> {
@@ -284,6 +306,11 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		unsubscribeTerminal: id => void call("unsubscribeTerminal", id).catch(() => undefined),
 		onTerminalOutput: listener => listen("terminalOutput", listener),
 		onTerminalSize: listener => listen("terminalSize", listener),
+		readPullSetting: () => call("readPullSetting") as ReturnType<PhoneEngine["readPullSetting"]>,
+		stageFiles: request => write("stageFiles", request) as ReturnType<PhoneEngine["stageFiles"]>,
+		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
+		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,
+		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
 	};
 }
 

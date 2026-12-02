@@ -2326,8 +2326,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 450, 451, 453, 456, and 457, see
-[docs/phone.md](phone.md)) has six screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 454, 456, and 457, see
+[docs/phone.md](phone.md)) has seven screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, rows, and footer on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -2420,7 +2420,23 @@ at least 44px, except the 36px Disconnect button the design asks for.
   (a renamed file adds "from old/path" there); then `+n` in `untracked` and
   `−n` in `error`, 12px, each only when more than zero. "Reading changes…"
   while it loads, "No changes" for a clean worktree, and the message in
-  `error` when the read fails. Pull down to read the list again.
+  `error` when the read fails. Pull down to read the list again. Under the
+  list, a "Commit…" main button opens the Commit screen.
+- **Commit** (issue 454): the title "Commit to <worktree>" at 18px, weight
+  600. Its rows are in a `bgRaised` box with 12px radius and padding 4px 14px,
+  one per entry of the Changes list, each at least 44px tall with a 1px `line`
+  divider. A row has an 18px box in the `ahead` accent, then the path in mono
+  at 13px, with its group ("Staged", "Unstaged", and so on) in 11px `text3`
+  under it. Then "Message" in 13px `text2` and an 88px field in Geist 14px, on
+  `bgRaised` with a 1px `line` border and 10px radius. "Runs on the desktop" is
+  in 13px `text2`, and the commands sit in a box of Geist Mono 12px at line
+  height 1.6 on `bgPane`, with 10px radius, one line per command. A failure
+  shows in mono in `error` above the button. The 48px Commit main button comes
+  next, and when it is off the reason is under it in 13px `text2`. Pull and
+  Push are 44px `bgRaised` buttons with 12px radius, side by side, with their
+  labels in 14px `text`. A bottom sheet over a dimmed `bgApp` backdrop lists the
+  steps and Run. After a commit, Changes shows `Committed “<subject>”.` in 13px
+  `untracked` above the list.
 - **Diff**: a header like the worktree's with a 44px back chevron ("Back to
   Changes"), the file's path in mono at 14px, weight 500, and under it
   "Read-only · +n −n" at 12px in `text2` with the counts in `untracked` and

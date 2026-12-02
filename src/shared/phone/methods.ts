@@ -1,12 +1,15 @@
 import type { Engine } from "../engine";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams } from "./changes-params";
+import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
 /**
  * Everything a phone may ask the desktop, as data. The bridge refuses any
  * other method, and refuses to start with a handler that is not here, or
  * without one for a method here that is the desktop's own call. Each later
  * phone issue adds its calls here and a handler in src/bun/phone-handlers.ts.
+ * Writes came with issue 450 (typing) and issue 454 (stage, commit, pull,
+ * push).
  *
  * `kind` says who answers: "engine" for a call the main process's own handler
  * answers, as the window's does (the handlers table, see
@@ -24,6 +27,11 @@ import { readChangesParams, readDiffParams } from "./changes-params";
  * readFileChanges and readFileDiff are the window's own Changes reads, for
  * the uncommitted comparison only (see ./changes-params.ts). Their params
  * say why a request was refused.
+ *
+ * stageFiles, unstageFiles, commitStaged, and runSyncAction are the window's
+ * own writes, with the same request: `shown` or `target` as the phone showed
+ * them (see ./write-params.ts). readPullSetting answers whether Pull asks
+ * first, so the phone asks where the window does.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -70,6 +78,12 @@ export const PHONE_METHODS = {
 	writeTerminal: { kind: "engine", writes: true, params: typed },
 	subscribeTerminal: { kind: "socket", writes: false, params: sessionId },
 	unsubscribeTerminal: { kind: "socket", writes: false, params: sessionId },
+	// Issue 454: the Pull setting, staging, committing, and Pull and Push.
+	readPullSetting: { kind: "engine", writes: false, params: none },
+	stageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
+	unstageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
+	commitStaged: { kind: "engine", writes: true, params: (params: unknown) => checked(readCommitParams, params) },
+	runSyncAction: { kind: "engine", writes: true, params: (params: unknown) => checked(readSyncParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;

@@ -1,4 +1,4 @@
-import type { ChangeArea, FileChangesRequest, FileDiffRequest } from "../file-changes";
+import type { ChangeArea, FileChangeTarget, FileChangesRequest, FileDiffRequest } from "../file-changes";
 
 /**
  * Reads what a phone sent for readFileChanges and readFileDiff. The phone
@@ -10,9 +10,9 @@ import type { ChangeArea, FileChangesRequest, FileDiffRequest } from "../file-ch
 
 const PHONE_AREAS: readonly ChangeArea[] = ["conflicted", "staged", "unstaged", "untracked"];
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-function text(record: Record<string, unknown>, key: string): string {
+export function text(record: Record<string, unknown>, key: string): string {
 	const value = record[key];
 	if (typeof value !== "string") throw new Error(`The request needs ${key} as text.`);
 	return value;
@@ -30,12 +30,16 @@ export function readChangesParams(params: unknown): FileChangesRequest {
 /** The request for the diff of one listed file. Throws when it is not exactly that. */
 export function readDiffParams(params: unknown): FileDiffRequest {
 	const request = readChangesParams(params);
-	const file = (params as Record<string, unknown>).file;
+	return { ...request, file: readFileTarget((params as Record<string, unknown>).file) };
+}
+
+/** One file of the Uncommitted list as the phone names it. Throws when it is not exactly that. */
+export function readFileTarget(file: unknown): FileChangeTarget {
 	if (!isRecord(file)) throw new Error("The request needs file with area, path, and previousPath.");
 	const area = file.area;
 	if (typeof area !== "string" || !PHONE_AREAS.includes(area as ChangeArea)) throw new Error("A phone may only ask for the conflicted, staged, unstaged, or untracked area.");
 	const path = text(file, "path");
 	const previousPath = file.previousPath;
 	if (previousPath !== null && typeof previousPath !== "string") throw new Error("The request needs previousPath as text or null.");
-	return { ...request, file: { area: area as ChangeArea, path, previousPath } };
+	return { area: area as ChangeArea, path, previousPath };
 }

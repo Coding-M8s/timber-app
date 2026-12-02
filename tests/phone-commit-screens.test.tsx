@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
+import type { Worktree } from "../src/shared/model";
+import type { PhoneEngine } from "../src/shared/phone/methods";
+import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { type ReadChanges, TOO_LARGE, commitPlan, commitRows } from "../src/phone/commit-plan";
+import { ChangesPanel } from "../src/phone/screens/ChangesPanel";
+import { CommitFiles, CommitFooter, CommitScreen } from "../src/phone/screens/CommitScreen";
+import { WorktreeScreen } from "../src/phone/screens/WorktreeScreen";
+
+/**
+ * The Commit screen and the Changes tab as they first draw, in Bun, so the
+ * functions the browser tests run in Chrome are measured too (see
+ * docs/architecture.md, "Test coverage for Fallow").
+ */
+
+const repository = sampleRepositories[0]!;
+const tracking = (ahead: number, behind: number): Worktree["sync"] => ({ kind: "tracking", upstream: "origin/x", remote: "origin", upstreamRef: "refs/remotes/origin/x", ahead, behind });
+const worktree: Worktree = { ...repository.worktrees[1]!, sync: tracking(0, 2) };
+const file = (area: ChangeArea, path: string): FileChange => ({ area, kind: "modified", path, previousPath: null, added: 1, removed: 0, version: "" });
+const base: BaseComparison = { usable: false, reason: "No base." };
+const read = (files: FileChange[]): ReadChanges => ({ outcome: "read", files, more: false, compared: "uncommitted", base, hasCommit: true, operation: null, detached: false });
+const engine = createMockEngine() as unknown as PhoneEngine;
+const ignore = () => {};
+const place = { repository: repository.path, worktree: worktree.path };
+
+describe("the Commit screen as it first draws", () => {
+	test("a box per entry, as the index is, the commit line, Commit off until there is a message, and Pull on a branch behind", () => {
+		const markup = renderToStaticMarkup(
+			<CommitScreen engine={engine} repository={repository} worktree={worktree} read={read([file("staged", "a.ts"), file("unstaged", "b.ts")])} status="connected" onBack={ignore} onCommitted={ignore} onChanged={ignore} />,
+		);
+		expect(markup).toContain('data-screen="commit"');
+		expect(markup).toContain('data-file-path="a.ts" data-file-area="staged"');
+		expect(markup).toContain("git commit -F -");
+		expect(markup).toMatch(/data-action="commit" disabled=""/);
+		expect(markup).toContain('data-blocker="commit"');
+		expect(markup).toContain('data-sync="pull"');
+		expect(markup).not.toContain('data-sync="push"');
+		expect(markup).not.toContain('data-sheet="sync"');
+	});
+
+	test("the boxes start as the index is and follow the ticks", () => {
+		const rows = commitRows([file("staged", "a.ts"), file("unstaged", "b.ts")]);
+		const markup = renderToStaticMarkup(<CommitFiles rows={rows} toggled={new Set([rows[1]!.key])} running={false} onToggle={ignore} />);
+		expect(markup.match(/checked=""/g)).toHaveLength(2);
+		expect(renderToStaticMarkup(<CommitFiles rows={rows} toggled={new Set()} running onToggle={ignore} />).match(/disabled=""/g)).toHaveLength(2);
+	});
+
+	test("the footer shows a problem, how an action ended, why Commit may not run, and Working while one runs", () => {
+		const blocked = commitPlan(place, read([file("staged", "a.ts")]), new Set(), "");
+		const ready = commitPlan(place, read([file("staged", "a.ts")]), new Set(), "Fix");
+		const footer = (props: Partial<Parameters<typeof CommitFooter>[0]>) =>
+			renderToStaticMarkup(<CommitFooter plan={ready} problem={null} outcome={null} running={false} buttons={[]} onCommit={ignore} onSync={ignore} {...props} />);
+		expect(footer({ problem: "hook failed" })).toContain('data-problem="commit"');
+		expect(footer({ outcome: { tone: "done", text: "Pulled." } })).toContain('role="status" data-outcome="done"');
+		expect(footer({ outcome: { tone: "failed", text: "No answer." } })).toContain('role="alert" data-outcome="failed"');
+		expect(footer({ outcome: { tone: "done", text: "" } })).not.toContain("data-outcome");
+		expect(footer({ plan: blocked })).toContain('data-blocker="commit"');
+		expect(footer({ plan: { ...ready, blocker: TOO_LARGE } })).toContain(TOO_LARGE.split(",")[0]!);
+		expect(footer({ running: true })).toContain("Working…");
+		expect(footer({})).not.toContain("sync-buttons");
+		expect(footer({ buttons: [{ action: "push", label: "Publish" }] })).toContain('data-sync="push"');
+	});
+});
+
+describe("the Changes tab and the worktree", () => {
+	const panel = (props: Partial<Parameters<typeof ChangesPanel>[0]>) =>
+		renderToStaticMarkup(<ChangesPanel read={{ result: null, problem: null, reading: true }} onRefresh={ignore} onOpen={ignore} onCommit={ignore} note={null} scrollTop={{ current: 0 }} {...props} />);
+
+	test("Commit… shows under a list with a file that takes a box, and the line after a commit shows above it", () => {
+		const listed = { result: read([file("unstaged", "b.ts")]), problem: null, reading: false };
+		expect(panel({ read: listed })).toContain('data-action="open-commit"');
+		expect(panel({ read: listed, note: "Committed “Fix”." })).toContain('data-note="committed"');
+		expect(panel({ read: { result: read([file("base", "b.ts")]), problem: null, reading: false } })).not.toContain("open-commit");
+		expect(panel({ read: { result: read([]), problem: null, reading: false } })).toContain("No changes");
+		expect(panel({})).toContain('data-loading="true"');
+		expect(panel({ read: { result: null, problem: "Not connected.", reading: false } })).toContain('role="alert"');
+	});
+
+	test("the worktree opens on its sessions", () => {
+		const markup = renderToStaticMarkup(
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} />,
+		);
+		expect(markup).toContain('data-screen="worktree"');
+		expect(markup).toContain("No sessions are open in this worktree.");
+	});
+});

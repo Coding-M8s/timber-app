@@ -91,14 +91,14 @@ export interface AppProps {
 
 export function App({ platform, build, startInDemo = false }: AppProps) {
 	const phone = usePhoneState();
-	const { load, connect } = useConnection(phone, platform, build);
+	const { load, reload, connect } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone, load);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
 	// Welcome and Confirm have no header.
 	const appearance = useAppearance(platform, phone.screen.name === "workspace" || phone.screen.name === "worktree");
-	return screenOf({ phone, platform, load, connect, openLink, startDemo, appearance });
+	return screenOf({ phone, platform, load, reload, connect, openLink, startDemo, appearance });
 }
 
 /**
@@ -217,7 +217,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		await load();
 	}, [build, load, platform, settle]);
 
-	return { load, connect };
+	return { load, reload, connect };
 }
 
 /** Follows the engine's connection, and forgets the desktop when it says in an encrypted frame that this phone was removed. */
@@ -383,6 +383,7 @@ interface ScreenView {
 	phone: PhoneState;
 	platform: PhonePlatform;
 	load: () => Promise<void>;
+	reload: (current: PhoneEngine, path: string) => Promise<void>;
 	connect: Connect;
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
@@ -402,12 +403,12 @@ function screenOf(view: ScreenView) {
 }
 
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
-function worktreeScreen({ phone, appearance }: ScreenView, screen: Screen) {
+function worktreeScreen({ phone, appearance, reload }: ScreenView, screen: Screen) {
 	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} />;
+	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} />;
 }
 
 function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {

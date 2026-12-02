@@ -264,16 +264,21 @@ traffic metadata named above.
 
 ## What a phone may call
 
-The allowlist holds `hello`, `listRepositories`, `listTerminals`,
-`listSidebarTags`, `listTags`, and `loadRepository` (issue 452),
-`readFileChanges` and `readFileDiff` (issue 453), and `readTerminal`,
-`subscribeTerminal`, `unsubscribeTerminal`, and `writeTerminal` (issue 450).
-`writeTerminal` is the one call that writes. Until issue 450 a phone could
-only read; every other call still changes nothing on the desktop beyond the
-housekeeping the window's own list does: forgetting the tags and saved
-worktree order of worktrees that are no longer listed, and the force-push
-marks it shows. Every call and event goes inside the encrypted session, and
-the bridge answers a writing call only on an encrypted, paired connection.
+The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
+`listRepositories`, `listTerminals`, `listSidebarTags`, `listTags`, and
+`loadRepository` (issue 452), `readFileChanges` and `readFileDiff` (issue
+453), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
+450), and `readPullSetting` (issue 454). It also holds the writes
+`writeTerminal` (issue 450), and `stageFiles`, `unstageFiles`,
+`commitStaged`, and `runSyncAction` (issue 454), each marked `writes: true`.
+Every call and event goes inside the encrypted session, and the bridge
+answers a writing call only on an encrypted, paired connection. A write is
+never shared with another call as a read is, and never counts against the
+reads in flight.
+
+The reads change nothing on the desktop beyond the housekeeping the window's
+own list does: forgetting the tags and saved worktree order of worktrees that
+are no longer listed, and the force-push marks it shows.
 
 **Typing is running commands.** `writeTerminal` types into a session as a
 person at the desktop would, so a paired phone can run any command in any
@@ -287,6 +292,13 @@ Known gaps: a paired phone's typing has no rate or volume cap beyond the
 64 KiB message limit and 8,192 characters a request, and nothing on the
 desktop shows that a phone typed, or which one. What is typed is never
 logged.
+
+**Staging, committing, Pull, and Push** change the repository only for a
+request the window would send. `src/shared/phone/write-params.ts` accepts
+exactly that request, with `shown` or `target` as the phone showed them, and
+refuses any other shape with a reason, without calling the handler. The main
+process then refuses what it refuses for the window. See the next section
+for the screens.
 
 ## What a phone's calls run
 
@@ -367,6 +379,68 @@ files of the worktree and opens the diff of one, and writes nothing.
   read says "No longer changed", and after 1.5 seconds the screen goes back to
   the list and reads it again. A list is also read again when the phone reloads
   the workspace and on a pull down.
+
+## Issue 454: stage, commit, pull and push
+
+The Changes tab has a "Commit…" button under its list. It opens the Commit
+screen, where the person stages, unstages, and commits, and where Pull and
+Push run. The phone sends the same commands the window runs, and shows them
+first.
+
+- **The Commit screen.** Its title is "Commit to <worktree>". It has a box
+  for each entry of the Changes list, in the list's order, and each box starts
+  as the index is. A file staged in part has a box in each group, so it shows
+  twice, as the list does. "Message" is an 88px box. "Runs on the desktop"
+  lists the commands in order: `git add` for the boxes turned on, `git restore
+  --staged` for the boxes turned off (`git rm --cached -f` before the first
+  commit), and `git commit -F -`, with the message on standard input. Commit
+  is off when the desktop's `commitBlocker` says why, and that reason shows
+  under it. A file staged in part whose Unstaged box is turned on is staged
+  whole by `git add`, so turning its Staged box off adds no unstage for it.
+  Commit is also off when a request would not fit in one message to the
+  bridge (`MAX_MESSAGE_BYTES`, about 48 KiB of JSON once sealed), and says to
+  change fewer boxes or commit on the desktop.
+- **The screen keeps its list.** The Commit screen shows the last list read,
+  so a reload that fails or is still waiting does not close it or lose the
+  message and the boxes.
+- **Commit runs three steps.** It stages, then unstages, then commits, and it
+  stops at the first step that does not work. Git's text shows in `error`. A
+  failed commit, such as one a hook or signing stops, leaves what was staged
+  still staged, and the list is read again. After a commit, the screen goes
+  back to Changes with `Committed “<subject>”.` in `untracked`. The subject is
+  the message's first line only.
+- **Pull and Push.** Below Commit, each one that applies is a 44px `bgRaised`
+  button, as `syncActionApplies` decides. Push shows Publish on a branch that
+  has no upstream and has commits, since Push runs `timber publish` there. Each
+  opens a bottom sheet with its steps (`syncActionSteps`, described by
+  `describeSyncStep`) and a Run button. A Pull runs at once when the desktop's
+  Pull setting skips its dialog. The phone reads that one setting with the
+  read `readPullSetting`, which answers `Preferences.pull`. The phone never
+  gets the whole preferences.
+- **Results.** A done action says in `untracked` what the desktop's toast
+  says. A refusal says why in its own words (`describeSyncRefusalNote`, and
+  Git's or Timber's line) in text. A failure is in `error`. After any action,
+  the Changes list and the repository's ahead and behind counts are read again.
+- **Writes are checked twice.** The bridge checks the request's shape, as
+  above. The main process then refuses a worktree or file that is no longer
+  listed, a command that differs from the one shown, and an upstream that
+  changed.
+- **Timeouts.** A write waits up to 25 minutes on the phone, for hooks,
+  signing, and push (`WRITE_TIMEOUT_MS` in `src/phone/socket-engine.ts`).
+  That is longer than the desktop's own worst case, a Pull's 10-minute fetch
+  and 10-minute merge, so the desktop answers first. The window gives them no
+  limit. The reads keep their own timeouts.
+- **A write with no answer.** A write that was sent and got no answer, by
+  time or because the connection was lost (the phone locked, say), says it may
+  still have run on the desktop, and the list and the branch are read again.
+  A write that was never sent says "Not connected to Timber."
+- **No command text in `src/phone/`.** Every command and request comes from
+  the shared builders: `indexCommand`, `COMMIT_ARGUMENTS` and
+  `COMMIT_COMMAND_LINE`, `syncActionSteps`, and `actionTargetOf`.
+- **Deviations from the issue's mock.** The mock showed `git add` with paths
+  and `git commit -m`, and a separate Publish button. The real commit is
+  `git commit -F -`. Publish is what Push does on an unpublished branch. Rows
+  are one per entry of the Changes list, not one per path.
 
 ## Timber Light and agent marks
 
@@ -513,8 +587,8 @@ key row and a field for typing.
 
 ## Not yet
 
-Committing (454), new worktrees and actions (455), and Done and discard
-(458). Watching and typing in terminals (450) is above. Timber Light and agent marks
+New worktrees and actions (455), and Done and discard (458). Watching and
+typing in terminals (450), committing (454), Timber Light and agent marks
 (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification.md) when it is done.

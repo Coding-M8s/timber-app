@@ -1,0 +1,56 @@
+import type { CommitRequest } from "../commit-staged";
+import type { IndexWriteRequest } from "../index-writes";
+import { type ActionTarget, type SyncActionRequest, NO_UPSTREAM, isSyncActionKind } from "../sync-actions";
+import { isRecord, readFileTarget, text } from "./changes-params";
+
+/**
+ * Reads what a phone sent for the writes of issue 454: stageFiles,
+ * unstageFiles, commitStaged, and runSyncAction. Each must be exactly the
+ * request the window sends, with `shown` or `target` as the phone showed
+ * them; the main process then checks it again as it does for the window
+ * (the worktree is listed, each file is listed now, the command is the one
+ * shown, the upstream is the one shown). Pure; a bad shape throws an Error,
+ * which the bridge answers as an error without calling the handler.
+ */
+
+/** The arguments the phone showed: a list of words, at least one. */
+function shown(record: Record<string, unknown>): string[] {
+	const words = record.shown;
+	if (!Array.isArray(words) || words.length === 0 || !words.every(word => typeof word === "string")) throw new Error("The request needs shown as the command's words.");
+	return [...words] as string[];
+}
+
+/** Where a write runs: the repository's primary checkout and the worktree's registered path. */
+function place(params: unknown): { record: Record<string, unknown>; repository: string; worktree: string } {
+	if (!isRecord(params)) throw new Error("The request needs repository and worktree.");
+	return { record: params, repository: text(params, "repository"), worktree: text(params, "worktree") };
+}
+
+/** A stage or unstage of files of the Uncommitted list. Throws when it is not exactly that. */
+export function readIndexWriteParams(params: unknown): IndexWriteRequest {
+	const { record, repository, worktree } = place(params);
+	const files = record.files;
+	if (!Array.isArray(files) || files.length === 0) throw new Error("The request needs files, at least one.");
+	return { repository, worktree, files: files.map(readFileTarget), shown: shown(record) };
+}
+
+/** A commit of what is staged. Throws when it is not exactly that. */
+export function readCommitParams(params: unknown): CommitRequest {
+	const { record, repository, worktree } = place(params);
+	return { repository, worktree, message: text(record, "message"), shown: shown(record) };
+}
+
+/** What the shown commands named: an upstream on a remote, or no upstream yet. */
+function readTarget(target: unknown): ActionTarget {
+	if (!isRecord(target)) throw new Error("The request needs target.");
+	if (target.kind === "no-upstream" && Object.keys(target).length === 1) return NO_UPSTREAM;
+	if (Object.keys(target).length !== 2) throw new Error("The request needs target as remote and upstreamRef, or no upstream.");
+	return { remote: text(target, "remote"), upstreamRef: text(target, "upstreamRef") };
+}
+
+/** A Pull or a Push of one worktree. Throws when it is not exactly that. */
+export function readSyncParams(params: unknown): SyncActionRequest {
+	const { record, repository, worktree } = place(params);
+	if (!isSyncActionKind(record.action)) throw new Error("The request needs action as pull or push.");
+	return { action: record.action, repository, worktree, target: readTarget(record.target) };
+}

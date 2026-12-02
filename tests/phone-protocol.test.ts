@@ -27,8 +27,9 @@ describe("the messages between the phone and the desktop", () => {
 });
 
 describe("the allowlist", () => {
-	test("holds hello, the reads, and following and typing in a terminal (issue 450), and only typing writes", () => {
+	test("holds hello, the reads, following and typing in a terminal (issue 450), and the writes of issue 454, and only typing and those write", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
+			"commitStaged",
 			"hello",
 			"listRepositories",
 			"listSidebarTags",
@@ -37,12 +38,17 @@ describe("the allowlist", () => {
 			"loadRepository",
 			"readFileChanges",
 			"readFileDiff",
+			"readPullSetting",
 			"readTerminal",
+			"runSyncAction",
+			"stageFiles",
 			"subscribeTerminal",
+			"unstageFiles",
 			"unsubscribeTerminal",
 			"writeTerminal",
 		]);
-		expect(Object.entries(PHONE_METHODS).filter(([, method]) => method.writes).map(([name]) => name)).toEqual(["writeTerminal"]);
+		const writes = Object.entries(PHONE_METHODS).filter(([, method]) => method.writes).map(([name]) => name).sort();
+		expect(writes).toEqual(["commitStaged", "runSyncAction", "stageFiles", "unstageFiles", "writeTerminal"]);
 	});
 
 	test("nothing else is a phone method, not even what Object has", () => {

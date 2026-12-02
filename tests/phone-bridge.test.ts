@@ -9,7 +9,7 @@ import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { readOffer } from "../src/shared/phone/offer";
-import { noTerminals, otherReads } from "./support/phone";
+import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
@@ -217,19 +217,25 @@ describe("choosing the address and the handlers", () => {
 		expect(phoneHost({}, { lo: interfaces.lo, docker0: interfaces.docker0 }).ok).toBe(false);
 	});
 
-	test("refuses a handler table with a method off the allowlist, or one the bridge answers itself", () => {
+	test("refuses a handler table with a method off the allowlist, or one the bridge answers itself, and accepts the methods that write", () => {
 		expect(() => checkHandlers({ ...handlers, addRepository: async () => null } as unknown as PhoneHandlers)).toThrow("addRepository is not on the phone allowlist");
 		expect(() => checkHandlers({ ...handlers, subscribeTerminal: async () => null } as unknown as PhoneHandlers)).toThrow("subscribeTerminal is not on the phone allowlist as a call of the main process");
 		expect(() => checkHandlers(handlers, { hello: { kind: "hello" }, listRepositories: { kind: "engine" }, listTerminals: { kind: "socket" } })).toThrow("listTerminals is not on the phone allowlist");
+		expect(() => checkHandlers(handlers)).not.toThrow();
+		for (const name of ["stageFiles", "unstageFiles", "commitStaged", "runSyncAction"] as const) {
+			expect(PHONE_METHODS[name].writes).toBe(true);
+			expect(Object.hasOwn(handlers, name)).toBe(true);
+		}
+		expect(PHONE_METHODS.readPullSetting.writes).toBe(false);
 		expect(() => start({ handlers: { ...handlers, removeRepository: async () => null } as unknown as PhoneHandlers }).bridge).toThrow();
 	});
 
-	test("the Changes reads and the terminal reads write nothing; typing into a terminal is the one write, and resizing is not allowed", () => {
+	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, and Pull and Push write, and resizing is not allowed", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name)).toEqual(["writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "runSyncAction", "stageFiles", "unstageFiles", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -535,7 +541,9 @@ describe("the encrypted session", () => {
 			listTags: () => otherReads.listTags(undefined),
 			includes: async () => false,
 			loadRepository: async () => null,
+			...noSyncSources,
 			fileChanges: {
+				...noFileChanges,
 				read: async request => {
 					seen.push(request);
 					return { outcome: "not-listed", message: "none" };
@@ -557,6 +565,35 @@ describe("the encrypted session", () => {
 		expect(await client.ask("readFileDiff", { ...list, file: { ...file, area: "base" } })).toMatchObject({ error: expect.stringContaining("area") });
 		expect(await client.ask("readFileChanges", "nope")).toMatchObject({ error: expect.any(String) });
 		expect(seen).toHaveLength(2);
+		expect(client.closed()).toBeNull();
+		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
+	});
+
+	test("a write asked twice at once calls its handler twice, and a write with bad params is an error that does not call it", async () => {
+		const calls: unknown[] = [];
+		const releases: Array<() => void> = [];
+		const { client } = await paired({
+			handlers: {
+				...handlers,
+				stageFiles: params => {
+					calls.push(params);
+					return new Promise(resolve => releases.push(() => resolve({ outcome: "written", command: "git add" })));
+				},
+			},
+		});
+		const request = { repository: "/r", worktree: "/w", files: [{ area: "unstaged", path: "a.txt", previousPath: null }], shown: ["add", "--", "a.txt"] };
+		const first = client.ask("stageFiles", request);
+		const second = client.ask("stageFiles", request);
+		await Bun.sleep(50);
+		expect(calls).toEqual([request, request]);
+		for (const release of releases) release();
+		expect(await first).toMatchObject({ result: { outcome: "written" } });
+		expect(await second).toMatchObject({ result: { outcome: "written" } });
+		expect(await client.ask("stageFiles", { ...request, shown: [] })).toMatchObject({ error: expect.stringContaining("shown") });
+		expect(await client.ask("stageFiles", { ...request, files: [] })).toMatchObject({ error: expect.stringContaining("files") });
+		expect(await client.ask("commitStaged", { repository: "/r", worktree: "/w", message: "m" })).toMatchObject({ error: expect.stringContaining("shown") });
+		expect(await client.ask("runSyncAction", { action: "rebase", repository: "/r", worktree: "/w", target: { kind: "no-upstream" } })).toMatchObject({ error: expect.stringContaining("pull or push") });
+		expect(calls).toHaveLength(2);
 		expect(client.closed()).toBeNull();
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
 	});

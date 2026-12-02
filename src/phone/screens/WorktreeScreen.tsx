@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FileChangeTarget, FileChangesRequest } from "../../shared/file-changes";
+import type { FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
+import type { ReadChanges } from "../commit-plan";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { useRead } from "../use-read";
 import { ChangesPanel } from "./ChangesPanel";
+import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
 import { TerminalScreen } from "./TerminalScreen";
 import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
@@ -23,24 +25,35 @@ export interface WorktreeScreenProps {
 	/** The page's light or dark choice, which the Terminal screen's xterm draws in. */
 	appearance: PhoneAppearance;
 	onBack: () => void;
+	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
+	onReload: () => void;
 }
 
 type Tab = "sessions" | "changes";
 
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
- * read-only diff of each file. Actions comes in a later issue. A session closed on the desktop while open here goes
- * back to the list with a note.
+ * read-only diff of each file, and Commit with Pull and Push (issue 454). Actions comes in a later issue. A session
+ * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack }: WorktreeScreenProps) {
+export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
 	const { request, opened, setOpened } = changes;
+	const commit = useCommit(changes.read.result);
 
 	if (shownSession !== null) {
 		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
+	}
+
+	if (onChanges && commit.shown !== null) {
+		const changed = () => {
+			changes.load();
+			onReload();
+		};
+		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
 	}
 
 	if (opened !== null) {
@@ -52,7 +65,7 @@ export function WorktreeScreen({ engine, repository, worktree, sessions, status,
 			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
 			<Tabs tab={tab} onTab={setTab} />
 			{onChanges
-				? <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} scrollTop={changes.listTop} />
+				? <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} />
 				: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />}
 		</main>
 	);
@@ -80,6 +93,33 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 	}, [load]);
 	// A diff shows only on the Changes tab.
 	return { request, read, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff };
+}
+
+/**
+ * The Commit screen's state: whether it is open, the list it shows, and the note Changes shows after a commit. It
+ * keeps the last list read, so a reload that fails or is still waiting does not close it and lose the message and
+ * the boxes.
+ */
+function useCommit(result: FileChangesResult | null) {
+	const [committing, setCommitting] = useState(false);
+	const [note, setNote] = useState<string | null>(null);
+	const listed: ReadChanges | null = result?.outcome === "read" ? result : null;
+	const lastListed = useRef(listed);
+	if (listed !== null) lastListed.current = listed;
+	const forCommit = listed ?? lastListed.current;
+	return {
+		shown: committing ? forCommit : null,
+		note,
+		start: () => {
+			setNote(null);
+			setCommitting(true);
+		},
+		cancel: () => setCommitting(false),
+		committed: (said: string) => {
+			setCommitting(false);
+			setNote(said);
+		},
+	};
 }
 
 function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {

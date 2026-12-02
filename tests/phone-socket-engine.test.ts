@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import nacl from "tweetnacl";
-import { type Connection, createSocketEngine } from "../src/phone/socket-engine";
+import { type Connection, NOT_CONNECTED, createSocketEngine, writeUnknown } from "../src/phone/socket-engine";
 import type { FileChangesResult, FileDiffResult } from "../src/shared/file-changes";
 import { PHONE_CLOSE, parseRequest } from "../src/shared/phone/protocol";
 import {
@@ -44,6 +44,11 @@ const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, ro
 const answers: Record<string, unknown> = {
 	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed,
 	readTerminal: { data: "hello", seq: 4 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, writeTerminal: null,
+	readPullSetting: { ask: true, skip: [] },
+	stageFiles: { outcome: "written", command: "git add -- a.txt" },
+	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
+	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
+	runSyncAction: { outcome: "done", action: "pull", moved: true, fetchFailure: null },
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -168,6 +173,46 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
 		expect(asked).toEqual([list, { ...list, file }]);
 		engine.close();
+	});
+
+	test("the Pull setting and the four writes go over the socket and return the handler's answers", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
+		const index = { repository: "/r", worktree: "/w", files: [file], shown: ["add", "--", "a.txt"] };
+		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
+		const sync = { action: "pull", repository: "/r", worktree: "/w", target: { remote: "origin", upstreamRef: "refs/remotes/origin/main" } } as const;
+		expect(await engine.readPullSetting()).toEqual({ ask: true, skip: [] });
+		expect(await engine.stageFiles(index)).toEqual({ outcome: "written", command: "git add -- a.txt" });
+		expect(await engine.unstageFiles(index)).toMatchObject({ outcome: "written" });
+		expect(await engine.commitStaged(commit)).toMatchObject({ outcome: "committed", short: "abc" });
+		expect(await engine.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
+		expect(asked).toEqual([undefined, index, index, commit, sync]);
+		engine.close();
+	});
+
+	test("the writes wait for writeTimeoutMs, past timeoutMs and readTimeoutMs, and the Pull setting waits for timeoutMs only", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 150, writeTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
+		expect(await engine.commitStaged(commit)).toMatchObject({ outcome: "committed" });
+		await expect(engine.readPullSetting()).rejects.toThrow("Timber did not answer in time.");
+		engine.close();
+	});
+
+	test("a write sent and not answered, by time or a lost connection, says it may still have run; one never sent says not connected", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { writeTimeoutMs: 100 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		const commit = { repository: "/r", worktree: "/w", message: "Fix", shown: ["commit", "-F", "-"] };
+		await expect(engine.commitStaged(commit)).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		const lost = engine.commitStaged(commit);
+		engine.close();
+		await expect(lost).rejects.toThrow(writeUnknown(NOT_CONNECTED));
+		await expect(engine.commitStaged(commit)).rejects.toThrow(new Error(NOT_CONNECTED));
 	});
 
 	test("the Changes reads wait for readTimeoutMs, past timeoutMs, and the other reads do not", async () => {
