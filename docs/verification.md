@@ -8636,3 +8636,50 @@ model's own limits are shown under "<model> only".
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows,
   and macOS, where an agent's client may read its login from the keychain.
   The rest of the suite was left to CI.
+
+## Color picker for tags and headers (issue 531)
+
+Run on Linux x64 with Bun 1.4.5, against the mock engine and real
+temporary settings files.
+
+- `bun run test` with the 24 files that cover the change
+  (tests/color-picker.test.ts, tests/tag-color-picker-browser.test.ts,
+  tests/theme.test.ts, tests/worktree-tags.test.ts,
+  tests/worktree-tags-ui.test.tsx, tests/sidebar-tags.test.ts,
+  tests/worktree-tags-browser.test.ts, tests/repository-groups-browser.test.ts,
+  tests/dialog-dismiss.test.ts, tests/dialog-dismiss-browser.test.ts, and the
+  other sidebar, menu, Settings, theme, and preference tests that import a
+  changed module): 337 passed, 0 failed.
+- Contrast: tests/theme.test.ts checks custom colors (a 216-color grid of
+  6 steps of red, green, and blue, plus black, white, gray, and the primaries) in each
+  of the 7 built-in themes. Each tints no stronger than the theme's own
+  strength, at 0 or at least 4%, and has no word or meaning color under
+  4.5:1 or 3:1 on its tint. A theme's own tag color picked as a custom one
+  tints as the theme does.
+- Survives a restart: a header's custom color, and a tag list with a
+  custom color, are saved by the main process (`createSidebarTags`,
+  `createSavedPreferences`) into a real settings file and read back the same
+  by a new settings holder; a bad color (`#ZZZZZZ`, `#FF8800`, 3 or 8
+  digits) is refused and leaves what was saved.
+- Survives a theme change: in headless Chrome, a Work tag saved as
+  `#ff8800` draws its rows with `--tag: #ff8800` and the dark theme's
+  custom tint, and after the theme is saved as Timber Light the same rows
+  take the light theme's tint and keep the color.
+- In headless Chrome: Custom in Settings, Tags opens the picker; a press in
+  the square picks a color and gives it the keyboard; ArrowDown lowers the
+  brightness by 1%; `#FF8800` typed in the hex field updates Custom's
+  swatch; Escape puts the picker away, gives the keyboard back to Custom,
+  and leaves Settings open; the Tags section's Save saves it. A group's
+  own menu, More, then Color, then Custom..., opens its color dialog with
+  the keyboard in the square; `#3366ff` typed and Save color the group's
+  header. The repository menu's Custom... is checked without a window, by
+  the request it opens.
+- A regression found and fixed on the way: Sidebar calls
+  `RepositorySection` as a function, so a hook in it counted among the
+  sidebar's own and broke tests/repository-groups-browser.test.ts (a drag
+  into a folded group). It takes the theme as a prop instead; the test
+  passes again, as it did on main.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues. No em
+  dashes in the changed files.
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows, and
+  macOS. The rest of the suite was left to CI.

@@ -9337,6 +9337,120 @@ pre:focus-visible {
 	cursor: pointer;
 }
 
+/*
+ * The color picker of tags and headers (issue 531): Custom beside the
+ * theme's five swatches, and under them, the picker. The square and the hue
+ * strip are painted from script, since they show every color and not the
+ * theme's. In a tag row the picker takes a line of its own, after the name.
+ */
+.tag-color-choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.tag-row .tag-color-choice {
+	display: contents;
+}
+
+.tag-color-custom {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.tag-color-custom .tag-swatch {
+	width: 12px;
+	height: 12px;
+}
+
+.tag-color-custom.chosen {
+	box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.tag-color-panel {
+	order: 1;
+	flex: 1 0 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-width: 280px;
+	padding: 10px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	box-shadow: 0 6px 18px var(--shadow);
+}
+
+.color-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.color-picker-square {
+	position: relative;
+	height: 150px;
+	border-radius: 6px;
+	cursor: crosshair;
+	touch-action: none;
+}
+
+.color-picker-square:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.color-picker-thumb {
+	position: absolute;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--text);
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+}
+
+.color-picker-hue {
+	width: 100%;
+	height: 14px;
+	margin: 0;
+	border-radius: 7px;
+	appearance: none;
+	cursor: pointer;
+}
+
+.color-picker-hue::-webkit-slider-thumb {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--text);
+	appearance: none;
+}
+
+.color-picker-hue:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.color-picker-hex {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.color-picker-hex .field-input {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-mono);
+}
+
+.header-color-dialog .tag-color-panel {
+	max-width: none;
+}
+
 .tag-name {
 	flex: 1 1 160px;
 	min-width: 0;

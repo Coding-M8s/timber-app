@@ -20,7 +20,9 @@ import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, tagOfMenuItem, worktreeMenuChoice } from "../worktree-menu-format";
-import { tagColorVariable, tagOf, worktreeTagId } from "../../shared/worktree-tags";
+import { tagOf, worktreeTagId } from "../../shared/worktree-tags";
+import type { Theme } from "../../shared/theme";
+import { tagStyle } from "../tag-style";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
 import { type SectionHeadLook, describeSectionHead, sectionHeaderTitle } from "./repository-section-parts";
 import { isMac } from "../platform";
@@ -32,6 +34,12 @@ import { describeAgentList } from "./agent-worktrees-parts";
 
 export interface RepositorySectionProps {
 	state: AppState;
+	/**
+	 * The theme that shows, for a header in a custom color's own tint. The
+	 * sidebar calls this as a function, not as a component, so it takes the
+	 * theme from the sidebar's hook rather than one of its own.
+	 */
+	theme: Pick<Theme, "ui">;
 	store: AppStore;
 	repository: Repository;
 	/** The worktrees that match the filter, all of them when none is typed. */
@@ -179,14 +187,14 @@ function fetchAndNew({ state, store, repository }: RepositorySectionProps, { fet
 	);
 }
 
-function sectionHead(props: RepositorySectionProps, look: SectionHeadLook) {
+function sectionHead(props: RepositorySectionProps, look: SectionHeadLook, style: CSSProperties | undefined) {
 	const { repository, more, onHeadContextMenu } = props;
 	const { color } = look;
 	return (
 		<div
 			className={[repository.available ? "group-head" : "group-head unavailable", color !== null ? "colored" : ""].filter(Boolean).join(" ")}
 			// A header's color colors only the header. It has no tag, so it says nothing to assistive technology.
-			style={color === null ? undefined : { "--tag": tagColorVariable(color) } as CSSProperties}
+			style={style}
 			onContextMenu={onHeadContextMenu}
 		>
 			{headerButton(props, look)}
@@ -415,6 +423,7 @@ function missingFolder({ store, repository, removing }: RepositorySectionProps) 
 export function RepositorySection(props: RepositorySectionProps) {
 	const { state, repository, open, query, now, marks, sectionRef } = props;
 	const look = describeSectionHead(props);
+	const headStyle = look.color === null ? undefined : tagStyle(look.color, props.theme);
 	const rows = open && repository.available ? shownRowsOf(props) : null;
 	return (
 		<section
@@ -423,7 +432,7 @@ export function RepositorySection(props: RepositorySectionProps) {
 			aria-label={repository.name}
 			data-repository={repository.path}
 		>
-			{sectionHead(props, look)}
+			{sectionHead(props, look, headStyle)}
 			{listFailure(repository)}
 			{state.removals
 				// A removal whose row does not show, because the worktree left the list, the group or its list of agent worktrees

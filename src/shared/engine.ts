@@ -221,7 +221,8 @@ export interface Engine {
 	setWorktreeTag(request: SetWorktreeTagRequest): Promise<SidebarTagsResult>;
 	/**
 	 * Give the header of a repository in the list, or of a group, one of the
-	 * theme's tag colors, or with null take it away. A header has no tag and
+	 * theme's tag colors or a custom lowercase `#rrggbb` (issue 531), or with
+	 * null take it away. A header has no tag and
 	 * no default color. Only the app's settings change.
 	 */
 	setHeaderColor(target: HeaderTarget, color: TagColor | null): Promise<SidebarTagsResult>;

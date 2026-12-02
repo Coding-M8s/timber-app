@@ -1,9 +1,9 @@
 import { useId, useState } from "react";
 import { MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, type MergedNameColor } from "../../../shared/merged-name";
-import { MAX_TAG_NAME, MAX_TAGS, TAG_COLOR_NUMBERS, type Tag, WORK_TAG_ID, describeTagColor } from "../../../shared/worktree-tags";
+import { MAX_TAG_NAME, MAX_TAGS, type Tag, WORK_TAG_ID } from "../../../shared/worktree-tags";
 import { useAppState } from "../../store/react";
 import { MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
-import { TagSwatch } from "../TagField";
+import { TagColorChoice } from "../TagColorPicker";
 import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface TagsSectionViewProps {
@@ -26,14 +26,7 @@ function TagRow({ draft, problem, onEdit, onRemove }: { draft: TagDraft; problem
 	const label = draft.name.trim() === "" ? "the new tag" : draft.name.trim();
 	return (
 		<li className="tag-row">
-			<div className="tag-colors" role="radiogroup" aria-label={`Color of ${label}`}>
-				{TAG_COLOR_NUMBERS.map(color => (
-					<label key={color} className="tag-color" title={describeTagColor(color)}>
-						<input type="radio" name={`${nameId}-color`} checked={draft.color === color} aria-label={describeTagColor(color)} onChange={() => onEdit({ color })} />
-						<TagSwatch color={color} />
-					</label>
-				))}
-			</div>
+			<TagColorChoice color={draft.color} label={label} onChange={color => color !== null && onEdit({ color })} />
 			<input
 				id={nameId}
 				className="field-input tag-name"

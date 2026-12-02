@@ -22,6 +22,7 @@ import { SetBaseDialog } from "./SetBaseDialog";
 import { SendPromptDialog } from "./SendPromptDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { SidebarIconDialog } from "./SidebarIconDialog";
+import { HeaderColorDialog } from "./HeaderColorDialog";
 import { SetTagDialog } from "./TagField";
 import { StartWorkDialog } from "./StartWorkDialog";
 import { SetupWizardDialog } from "./SetupWizardDialog";
@@ -122,6 +123,9 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 		case "sidebar-icon":
 			// A key per repository or group, so another one starts from nothing. It closes itself when that leaves the list.
 			return <SidebarIconDialog key={JSON.stringify(dialog.target)} target={dialog.target} />;
+		case "header-color":
+			// A key per repository or group, so another one starts from nothing. It closes itself when that leaves the list.
+			return <HeaderColorDialog key={JSON.stringify(dialog.target)} target={dialog.target} />;
 		case "port-address":
 			// A key per repository, so another one starts from nothing. It closes itself when that leaves the list.
 			return <PortAddressDialog key={dialog.repository} request={dialog} />;

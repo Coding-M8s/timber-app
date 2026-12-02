@@ -14,6 +14,9 @@ import {
 	TERMINAL_COLOR_PROPERTIES,
 	UI_COLOR_PROPERTIES,
 	contrastWarnings,
+	customStripeClear,
+	customTagTintStrength,
+	customTagTintWarnings,
 	defaultThemeChoice,
 	TAG_COLORS,
 	findTheme,
@@ -155,6 +158,36 @@ describe("contrastWarnings", () => {
 		// Where nothing is near its minimum, the strongest.
 		const clear = { ...DEFAULT_DARK_THEME, ui: { ...DEFAULT_DARK_THEME.ui, text2: "#ececef", text3: "#ececef" } };
 		expect(tagTintStrength(clear.ui)).toBe(TAG_TINT_STRONGEST);
+	});
+
+	test("tint a custom color only as strongly as the words on it allow, in every built-in theme (issue 531)", () => {
+		// A grid over the hues and the lightnesses, with black, white, and the primaries.
+		const grid: string[] = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#808080"];
+		for (let red = 0; red <= 255; red += 51) for (let green = 0; green <= 255; green += 51) for (let blue = 0; blue <= 255; blue += 51) {
+			grid.push(`#${[red, green, blue].map(channel => channel.toString(16).padStart(2, "0")).join("")}`);
+		}
+		for (const theme of BUILT_IN_THEMES) {
+			const strongest = tagTintStrength(theme.ui);
+			for (const color of grid) {
+				const strength = customTagTintStrength(theme.ui, color);
+				expect({ theme: theme.id, color, warnings: customTagTintWarnings(theme.ui, color) }).toEqual({ theme: theme.id, color, warnings: [] });
+				expect(strength).toBeLessThanOrEqual(strongest);
+				expect(strength === 0 || strength >= TAG_TINT_FAINTEST).toBe(true);
+			}
+			// A theme's own tag color, picked as a custom one, tints as the theme does.
+			for (const tag of TAG_COLORS) expect(customTagTintStrength(theme.ui, theme.ui[tag])).toBe(strongest);
+		}
+		// Text the faintest tint is too strong for gets no tint at all, a stripe on the sidebar's own ground.
+		const faint = { ...DEFAULT_LIGHT_THEME.ui, text3: "#767676" };
+		expect(customTagTintStrength(faint, "#000000")).toBe(0);
+		expect(customTagTintStrength(DEFAULT_DARK_THEME.ui, "not a color")).toBe(0);
+	});
+
+	test("say whether a custom color's stripe stands out from the sidebar's ground", () => {
+		expect(customStripeClear(DEFAULT_DARK_THEME.ui, "#00ee55")).toBe(true);
+		expect(customStripeClear(DEFAULT_DARK_THEME.ui, "#1a1a1a")).toBe(false);
+		expect(customStripeClear(DEFAULT_LIGHT_THEME.ui, "#00ee55")).toBe(false);
+		expect(customStripeClear(DEFAULT_LIGHT_THEME.ui, "#1a1a1a")).toBe(true);
 	});
 
 	test("check the text on each changed-word tint, laid over its line's tint and the pane", () => {

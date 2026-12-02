@@ -645,7 +645,8 @@ change them here first when they change.
   repository or deleting a group drops its icon.
 - Worktrees have tags (issue 409), so the sidebar tells kinds of worktrees
   apart, such as the person's own work and pull requests they review. A tag
-  is a name and one of the theme's five tag colors. Work, in the first tag
+  is a name and one of the theme's five tag colors, or a color of the
+  person's own from the color picker (issue 531). Work, in the first tag
   color, is the default: a worktree with no other tag, such as one made with
   `timber new` in a terminal or by a bot, is Work. Review is in the second.
   More are made in Settings, Tags. Each row has a stripe in its tag's color
@@ -663,7 +664,12 @@ change them here first when they change.
   one sets it at once, with no dialog. The palette's "Set tag..." does the
   same for the selected worktree in a small dialog.
 - A repository's menu and a group's menu have "Color", which opens the five
-  tag colors, named "Color 1" to "Color 5", and "No color". Headers have no
+  tag colors, named "Color 1" to "Color 5", "Custom...", and "No color".
+  Custom... opens a small dialog, "Color of <name>", with the same choice as
+  Settings, Tags, plus No color, the color picker open and the keyboard in
+  its square, starting on the header's custom color or a green; Save saves
+  it and closes, Cancel or Escape leaves it. A custom color checks Custom...
+  in the menu, with its swatch. Headers have no
   tags and no default: a header has no color until one is picked, and its
   color colors only the header; each worktree keeps its own tag.
 - Tags are kept in the app's settings, never in Timber's metadata: the list
@@ -2151,7 +2157,19 @@ logins. The app never reads a tracker login and never signs in.
   after it; open sessions keep their names, and any session can still be
   renamed.
 - **Tags:** a Settings section listing the tags, Work first, each with its
-  five tag colors to pick from, its name, and Remove. "Add tag" adds one
+  five tag colors to pick from, then Custom, its name, and Remove. Custom
+  (issue 531) chooses a color of one's own and shows the color picker on a
+  line of its own under the tag: a square of saturation, growing to the
+  right, and brightness, growing to the top, which takes the pointer and the
+  arrows (1%, 10% with Shift; Home and End for the ends of saturation); a
+  strip of hues, a native range; and the color in hex, which takes three or
+  six digits with or without the #. Custom is pressed while a custom color
+  is chosen, with its swatch; before that its swatch shows every hue.
+  Pressing it again, or Escape in the picker, puts the picker away and
+  leaves Settings open. Under the picker, notes name the built-in themes
+  where the color's stripe is faint on the sidebar (under 3:1), which is
+  allowed, and where its tint is lighter than the theme's so the words on
+  it stay clear. "Add tag" adds one
   with no name yet and the color fewest tags have, up to 20. Work is marked
   Default and has no Remove, since it is the default; it can be renamed and
   recolored. A name is one line of at most 40 characters, and two tags
@@ -2360,6 +2378,14 @@ Solarized Dark, 6% in Solarized Light, and 16% in Catppuccin Mocha; a theme whos
 words fail even at 4% gets 4%, and its contrast check names each tint.
 Hover and selection draw their fills over the tint, and the worktree on
 screen keeps its tint under the selected fill.
+
+A custom color (issue 531) has no tint chosen for it by a theme, so it
+takes its own in each theme: the strongest, from the theme's strength down
+to 4%, at which every word and mark on it keeps 4.5:1 and 3:1, or no tint
+at all, only the stripe, where even 4% does not. So every color the picker
+gives passes the contrast check for the row's words over its tint, in every
+theme; a theme change only changes the tint. Its stripe is the color as
+picked and may be faint in some themes, which the picker says.
 
 A row whose pull request is merged draws its name in the merged purple,
 like its merged mark and GitHub's. Settings, Tags has "Merged worktree
