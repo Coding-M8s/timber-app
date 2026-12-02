@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dragsNow, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
@@ -23,6 +23,7 @@ import { headerColor, tagColorVariable } from "../../shared/worktree-tags";
 import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
 import { isMac } from "../platform";
 import { withKeys } from "../workspace-keys";
+import { revealWishedRow } from "../sidebar-reveal";
 import { shortcutKeys } from "../../shared/shortcuts";
 
 /** Where a menu is asked to be. */
@@ -659,7 +660,11 @@ function sidebarBottom({ state, store }: SidebarView) {
 
 export function Sidebar() {
 	const view = sidebarView(useSidebarHooks());
-	const { arranged, naming } = view;
+	const { arranged, naming, selectedId, query } = view;
+	// After each draw, before it shows: a row a session was brought to scrolls into sight once it is drawn (see ../sidebar-reveal.ts).
+	useLayoutEffect(() => {
+		revealWishedRow(selectedId, query !== "");
+	});
 	return (
 		<aside id={SIDEBAR_ID} className="sidebar" aria-label="Worktrees">
 			{sidebarTools(view)}

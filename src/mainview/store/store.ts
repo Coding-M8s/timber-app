@@ -33,7 +33,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, relativePathProblem, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueFilter, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueFilter, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -47,7 +47,7 @@ import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
 import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTagsResult, type TagColor, WORK_TAG_ID, describeTagsProblem } from "../../shared/worktree-tags";
-import { type RepositoryGroups, emptyGroups, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
+import { type RepositoryGroups, emptyGroups, groupChainOf, moveGroupAmong, placeInOrder, shownOrder, stepAmongSiblings, stepGroupAmongSiblings } from "../../shared/repository-groups";
 import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
@@ -80,6 +80,7 @@ import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../fo
 import { workflowAgentLabel } from "../agent-format";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
+import { wantSidebarReveal } from "../sidebar-reveal";
 import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
 import { mergeOverlapping } from "./merge";
@@ -1832,7 +1833,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const selection = state.selection?.repository === path ? state.selection : null;
 		const before = selection && agentListHolding(state, path, selection.worktree);
 		update({ agentParents: { ...state.agentParents, [path]: answer } });
-		if (selection && before === null && state.selection === selection) openAgentListOf(selection);
+		if (selection && before === null && state.selection === selection && agentListHolding(state, path, selection.worktree) !== null) {
+			openAgentListOf(selection);
+			// The row moved into the list, so the sidebar follows it there (see ../sidebar-reveal.ts).
+			wantSidebarReveal(selection.worktree);
+		}
 	});
 
 	/** Read every listed repository's agent worktrees again, and forget those of repositories no longer listed. */
@@ -4771,9 +4776,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const selection = session && selectionFor(state.repositories, session.worktree);
 		if (!session || !selection) return;
 		wantTerminalFocus(session.worktree);
+		wantSidebarReveal(session.worktree);
+		// Its row comes into sight: its repository expanded, the groups around it unfolded, and its agent list open.
+		const layout = revealRow(state.layout, {
+			repository: selection.repository,
+			groups: groupChainOf(state.repositoryGroups, selection.repository),
+			agentList: agentListHolding(state, selection.repository, selection.worktree),
+		});
+		const opened = layout !== state.layout;
+		if (opened) layoutTouched = true;
 		// Showing a session puts any issues board away, so the session is what shows.
-		update({ selection, board: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id } });
-		openAgentListOf(selection);
+		// One update, so the sidebar draws the selection and the opened layout together.
+		update({ selection, board: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, layout });
+		if (opened) void saveLayout("layout");
 	}
 
 	function jumpToWaiting(): boolean {

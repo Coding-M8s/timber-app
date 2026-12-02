@@ -1976,6 +1976,29 @@ pure functions in `src/mainview/shell.ts`.
   needs you" or "2 need you", a sentence, where a collapsed header's summary
   keeps "2 needs you", and its accessible name joins the parts with a comma.
   Not verified that a desktop webview leaves Ctrl+Shift+J to the page.
+- **Bringing a session's row into sight.** `revealSession` in
+  `src/mainview/store/store.ts`, which every jump to a session goes through
+  (the next session that needs you, a notification click, a session just
+  started or sent a prompt chop or a review), also makes its worktree's
+  sidebar row visible (issue 524). It works out a layout with `revealRow`
+  in `src/shared/layout.ts`: the repository taken out of `collapsed`, each
+  group of `groupChainOf` taken out of `collapsedGroups`, and the parent
+  from `agentListHolding` added to `openAgentLists`, the same layout when
+  nothing hid the row. It goes out in the same `update` as the selection,
+  so the sidebar draws both at once, and is saved as any layout change is.
+  It also calls `wantSidebarReveal` in `src/mainview/sidebar-reveal.ts`, a
+  wish kept outside the state, as `src/mainview/terminal-focus.ts` keeps
+  the keyboard's. After each draw, before it is painted
+  (`useLayoutEffect`), the sidebar calls `revealWishedRow` with the
+  selected worktree: the wish scrolls the selected row
+  (`.row-item.selected[data-worktree-path]`) with
+  `scrollIntoView({ block: "nearest" })` and is used up; it waits while
+  the row is not drawn yet, and is dropped once another worktree is
+  selected or while a typed filter hides the row. Before the transcripts
+  are read, an agent worktree's row is at the top level; when
+  `refreshAgentParents` then moves the selected row into a list and opens
+  it, it asks for the scroll again, so the row stays in sight. `select`,
+  which a plain click on a row calls, asks for nothing.
 - **Chops panel.** `src/mainview/components/ChopsPanel.tsx`, with its
   words and key in `src/mainview/chops-panel-format.ts`. It is one of the
   side panel's three views; the others are [the file explorer](#the-file-explorer)
@@ -7680,7 +7703,9 @@ What the agent prints on screen is still never read, parsed, or answered.
     brings the window forward and sends `showSession`, and the store selects
     the worktree, shows the Workspace tab and the session's chip, and asks
     for its terminal to take the keyboard (`revealSession`, through
-    `src/mainview/terminal-focus.ts`); an open dialog stays open over it.
+    `src/mainview/terminal-focus.ts`), and scrolls the sidebar to the
+    worktree's row (`src/mainview/sidebar-reveal.ts`); an open dialog stays
+    open over it.
     `NotificationClosed` forgets the id. The operations for one session run
     in order, since the server answers an id only later. A lost bus is
     connected again on the next notification, and a server replaced by

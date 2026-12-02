@@ -8394,3 +8394,46 @@ the mock engine only.
   files.
 - Not run: a real Jira site, the desktop window by hand (Electrobun's
   WebKitGTK), Windows, and macOS. The rest of the suite was left to CI.
+
+## Scroll the sidebar to the worktree when jumping to an agent (issue 524)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Google Chrome,
+over the mock engine.
+
+- `bun run test tests/sidebar-reveal.test.tsx tests/layout.test.ts`: the
+  wish scrolls the selected row once with `block: "nearest"`, waits for a
+  row not drawn yet, is dropped once another worktree is selected or while
+  a typed filter hides the row, and still scrolls a row the filter shows;
+  on the mock engine, with docs-site in a group inside another, both
+  folded, docs-site collapsed, and the agent list under feat/search-page
+  closed, Ctrl+Shift+J's `jumpToWaiting`, the palette's entry, and a
+  notification click each expand the repository, unfold both groups, open
+  the list, save that in the layout, and ask for the agent worktree's row
+  to scroll; `select` expands nothing and asks for no scroll. `revealRow`
+  changes only what hid the row and answers the same layout when nothing
+  did. 53 passed, 0 failed.
+- `bun run test tests/sidebar-reveal-browser.test.ts` in headless Chrome
+  over the browser sample at 1000 by 520: with docs-site collapsed, its
+  agent list closed, and the list scrolled to the top, Ctrl+Shift+J and a
+  click on the title bar's "1 needs you" each showed the agent worktree's
+  row, selected, wholly inside the sidebar's list; jumping again with the
+  row in sight left `scrollTop` as it was; a plain `select` of the row out
+  of sight and a click on the timber row left `scrollTop` at 0. 4 passed,
+  0 failed. With the sidebar's call to `revealWishedRow` taken out, 3 of
+  the 4 failed.
+- The 107 other test files importing the changed modules (the store, the
+  layout, the sidebar, and the app), not counting browser tests: 2396
+  passed, 0 failed. The browser tests over the sidebar, agent marks,
+  groups, shortcuts, workspace keys, focus, and worktree order (10 files):
+  57 passed, 0 failed.
+- `bun run typecheck`: exited 0. `bunx fallow audit --base origin/main`:
+  exited 0, with only inherited complexity warnings. `bun run
+  check:fallow`: no issues. No em dashes in the changed files.
+- Not tested: the scroll asked for again when the selected row moves into
+  an agent list once the transcripts are read, since the mock answers the
+  agent worktrees before anything is selected; and a real scroll after the
+  palette entry or a notification click, which take the same
+  `revealSession` as the shortcut (checked on the store only).
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), a real
+  desktop notification, Windows, and macOS. The rest of the suite was left
+  to CI.

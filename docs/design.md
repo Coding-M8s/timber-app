@@ -47,6 +47,17 @@ change them here first when they change.
   click does the same as the shortcut. With none the key does nothing and
   the title bar shows nothing. The command palette has "Show next session
   that needs you or is done", with the shortcut beside it.
+- Whenever a session is brought to the person (the shortcut, the title bar
+  item, the palette entry, a click on a desktop notification, a session
+  just started, or a prompt chop or review sent to a running agent), its worktree's row comes into sight in the sidebar (issue
+  524): its repository's section expands if it was collapsed, every
+  repository group around it unfolds, its list of agent worktrees opens,
+  and the sidebar scrolls the row into view once it is drawn, only as far
+  as needed, so a row already in sight does not move. What was expanded or
+  opened is saved in the layout, as if the person had done it. A filter
+  typed in the sidebar is left as it is: a row it hides stays hidden, and
+  nothing scrolls. A plain click on a row does not scroll, since that row
+  is in sight already.
 - The side panel sits on the workspace's right, wherever the sidebar is,
   and shows the chops, the selected worktree's files, its changes, or its
   repository's bots. A switch in its header, Chops, Files, Changes, and
@@ -504,7 +515,10 @@ change them here first when they change.
   agent worktree by other means (the command palette, a notification, the
   next session that needs you), or a selection that turns out to be one
   once the transcripts are read, opens its list, so the selected row is in
-  sight; the list can still be closed with it selected.
+  sight; the list can still be closed with it selected. When a session
+  was brought to the person, the sidebar also scrolls to the row, and a
+  selected row that moves into a list once the transcripts are read is
+  scrolled to there.
 - Agent worktrees keep the repository's saved order among themselves and
   never move: they cannot be dragged, Alt+Up and Alt+Down do nothing on
   them, and their rows say nothing about moving. Dragging the parent moves
