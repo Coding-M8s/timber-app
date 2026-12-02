@@ -9360,9 +9360,14 @@ pre:focus-visible {
 	gap: 6px;
 }
 
-.tag-color-custom .tag-swatch {
+/* The swatch is drawn before the label, not as an element in it, so the button's text is its label alone and sits on one line. */
+.tag-color-custom::before {
+	content: "";
+	flex: none;
 	width: 12px;
 	height: 12px;
+	border-radius: 50%;
+	background: var(--custom-swatch);
 }
 
 .tag-color-custom.chosen {

@@ -304,7 +304,7 @@ describe("Settings, Tags", () => {
 	test("each tag offers Custom beside the five colors, and a custom color shows pressed with its swatch (issue 531)", () => {
 		const custom: Tag[] = [{ id: "work", name: "Work", color: "#00ee55" }];
 		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(custom)} saved={custom} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
-		expect(markup).toMatch(/<button type="button" class="button quiet tag-color-custom chosen" aria-expanded="false" aria-pressed="true" title="Custom color #00ee55"><span class="tag-swatch" style="background:#00ee55" aria-hidden="true"><\/span><span>Custom<\/span><\/button>/);
+		expect(markup).toMatch(/<button type="button" class="button quiet tag-color-custom chosen" aria-expanded="false" aria-pressed="true" title="Custom color #00ee55" style="--custom-swatch:#00ee55">Custom<\/button>/);
 		expect(markup).not.toMatch(/type="radio"[^>]*checked=""/);
 		// Not picked yet: Custom is not pressed, and one of the five is checked.
 		const plain = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);

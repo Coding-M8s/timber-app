@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react";
 import { BUILT_IN_THEMES } from "../../shared/builtin-themes";
 import { type CustomTagColor, TAG_COLOR_NUMBERS, type TagColor, describeTagColor, isCustomTagColor } from "../../shared/worktree-tags";
 import {
@@ -176,14 +176,14 @@ export function TagColorChoice({ color, onChange, label, allowNone = false, star
 				aria-controls={open ? panelId : undefined}
 				aria-pressed={custom !== null}
 				title={custom === null ? "Pick a color of your own" : describeTagColor(custom)}
+				style={{ "--custom-swatch": custom ?? ANY_COLOR_SWATCH } as CSSProperties}
 				onClick={() => {
 					// Opening the picker picks its color, as a press on Custom chooses it.
 					if (!open && custom === null) onChange(pickerColor);
 					setOpen(!open);
 				}}
 			>
-				<span className="tag-swatch" style={{ background: custom ?? ANY_COLOR_SWATCH }} aria-hidden="true" />
-				<span>{CUSTOM_COLOR_LABEL}</span>
+				{CUSTOM_COLOR_LABEL}
 			</button>
 			{open && (
 				<div
