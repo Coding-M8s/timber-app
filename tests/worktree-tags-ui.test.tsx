@@ -136,8 +136,8 @@ describe("the menus", () => {
 
 	test("a row's menu offers Tag before Done, opening the tags with their colors and the current one checked", () => {
 		const items = worktreeMenuItems(worktree, false, undefined, { tags: BOTS, current: "review" });
-		expect(items.map(item => item.label).slice(-2)).toEqual(["Tag", "Done"]);
-		const tag = items.at(-2)!;
+		expect(items.map(item => item.label).slice(-3)).toEqual(["Tag", "Run setup", "Done"]);
+		const tag = items.at(-3)!;
 		expect(tag.submenu?.items.map(item => [item.label, item.swatch, item.checked])).toEqual([["Work", 1, false], ["Review", 2, true], ["Bots", 5, false]]);
 		expect(tagOfMenuItem("tag:review")).toBe("review");
 		expect(tagOfMenuItem("done")).toBeNull();

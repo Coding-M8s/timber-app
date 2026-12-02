@@ -83,7 +83,8 @@ describe("the dialog for a request", () => {
 			[{ kind: "new-bot", repository: R }, NewBotDialog, R],
 			[{ kind: "check-out-pull-request", repository: R, issue: { url: "u" } }, CheckOutPullRequestDialog, `${R}\nu`],
 			[{ kind: "start-work", repository: R, issue: { url: "u" } }, StartWorkDialog, `${R}\nu`],
-			[{ kind: "set-up-timber", repository: R }, SetupWizardDialog, R],
+			[{ kind: "set-up-timber", repository: R }, SetupWizardDialog, `${R}\n`],
+			[{ kind: "set-up-timber", repository: R, scope: "machine" }, SetupWizardDialog, `${R}\nmachine`],
 		];
 		for (const [request, type, key] of cases) {
 			const element = shown(request);
@@ -93,5 +94,6 @@ describe("the dialog for a request", () => {
 			expect(shown(request, [{ ...REPOSITORY, available: false }])).toBeNull();
 		}
 		expect(shown({ kind: "new-worktree", repository: R, mode: "existing" })?.props).toEqual({ repository: REPOSITORY, initialMode: "existing" });
+		expect(shown({ kind: "set-up-timber", repository: R, scope: "machine" })?.props).toEqual({ repository: REPOSITORY, initialScope: "machine" });
 	});
 });

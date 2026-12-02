@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
+import { type SetupWait, waitsForSetup } from "../../shared/setup-wait";
 import type { AgentSetting } from "../../shared/agent";
 import type { Repository } from "../../shared/model";
 import { arenasUnavailable } from "../arena-format";
@@ -83,6 +84,8 @@ interface WorktreeDialogFrameProps {
 	plan: (workflow: string | null) => AgentPlan;
 	/** The agent the repository names as its default (`repositoryPick`). */
 	repositoryAgent: RepositoryPick;
+	/** Whether an agent waits for setup, as Timber's settings were last read (`AppState.setupWaits`). Both ways are said while unread. */
+	setupWait?: SetupWait | undefined;
 	onSelect: (index: number) => void;
 	onPickAgent: (pick: string | null) => void;
 	/** Run the mode on screen. */
@@ -117,7 +120,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 				/>
 			)}
 			command={mode.command}
-			followUps={mode.ownFollowUps ?? followUps(startingAgent(plan), mode.agentStart, mode.setupStart, mode.worktree, mode.workflow)}
+			followUps={mode.ownFollowUps ?? followUps(startingAgent(plan), mode.agentStart, mode.setupStart, mode.worktree, mode.workflow, props.setupWait ? waitsForSetup(props.setupWait, mode.workflow) : null)}
 			failureNote={mode.failureNote}
 			submission={submission}
 			submitLabel={mode.submitLabel}
@@ -189,6 +192,7 @@ export function NewWorktreeDialog({ repository, initialMode = "new" }: { reposit
 			agentSignIns={agentSignIns}
 			plan={controller.plan}
 			repositoryAgent={repositoryPick(app, repository.path)}
+			setupWait={app.setupWaits[repository.path]}
 			onSelect={controller.select}
 			onPickAgent={controller.pickAgent}
 			onSubmit={mode => void controller.submit(mode)}

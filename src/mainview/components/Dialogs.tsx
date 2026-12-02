@@ -17,6 +17,7 @@ import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
 import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { PortAddressDialog } from "./PortAddressDialog";
 import { RebaseDialog } from "./RebaseDialog";
+import { RunSetupDialog } from "./RunSetupDialog";
 import { SendReviewDialog } from "./ReviewNotes";
 import { SetBaseDialog } from "./SetBaseDialog";
 import { SendPromptDialog } from "./SendPromptDialog";
@@ -66,12 +67,12 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 			return <StartWorkDialog key={`${dialog.repository}\n${dialog.issue.url}`} request={dialog} repository={repository} />;
 		case "set-up-timber":
 			// Timber reads and saves the repository's settings in its folder, so it has to be listed and there.
-			return <SetupWizardDialog key={repository.path} repository={repository} />;
+			return <SetupWizardDialog key={[repository.path, dialog.scope].join("\n")} repository={repository} initialScope={dialog.scope} />;
 	}
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["done-worktree", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -86,6 +87,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 		case "done-worktree":
 			// A key per worktree, so a dialog for another one starts from nothing.
 			return <DoneDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
+		case "run-setup":
+			// A key per worktree, so a dialog for another one starts from nothing.
+			return <RunSetupDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "rebase-worktree":
 			return <RebaseDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "sync-action":

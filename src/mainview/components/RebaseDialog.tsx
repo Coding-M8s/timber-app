@@ -17,6 +17,7 @@ import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
+import { useListedWorktree } from "./listed-worktree";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 import { rebaseFailureWords } from "./rebase-dialog-parts";
 import { useDialogDismiss } from "./dialog-dismiss";
@@ -191,21 +192,13 @@ function RebaseConflictsView({ label, conflicts, onOpenTerminal, resolve, onReso
 export function RebaseDialog({ request }: { request: Extract<DialogRequest, { kind: "rebase-worktree" }> }) {
 	const store = useStore();
 	const state = useAppState();
-	const repository = state.repositories.find(candidate => candidate.path === request.repository);
-	const worktree = repository?.worktrees.find(candidate => candidate.id === request.worktree) ?? null;
-	// The path the dialog opened for, so the footer still names it if the worktree leaves the list.
-	const [path] = useState(() => worktree?.path ?? "");
+	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
 	const [onto, setOnto] = useState(() => initialOnto(worktree?.base ?? null));
 	const [failureKind, setFailureKind] = useState<RebaseFailureKind | null>(null);
 	const [conflicts, setConflicts] = useState<RebaseConflicts | null>(null);
 	const [conflictsLabel, setConflictsLabel] = useState<string | null>(null);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
-
-	useEffect(() => {
-		// A dialog for a worktree that was never in the list has nothing to show.
-		if (!worktree && path === "") store.closeDialog();
-	}, [worktree, path, store]);
 
 	const bases = useRebaseBases(store, request.repository, repository);
 	const resolve = resolveChoice(state.preferences.agents, state.agentLocations, repositoryPick(state, request.repository));
@@ -214,7 +207,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 		if (conflicts !== null) void store.locateAgents();
 	}, [conflicts, store]);
 
-	if (!worktree && path === "") return null;
+	if (never) return null;
 
 	const run = () => {
 		if (!worktree) return;

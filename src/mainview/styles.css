@@ -3346,6 +3346,13 @@ pre:focus-visible {
 	gap: 10px;
 }
 
+.timber-head-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
 .settings-section .mono {
 	font-family: var(--font-mono);
 	font-size: 12px;

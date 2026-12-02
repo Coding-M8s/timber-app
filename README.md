@@ -140,6 +140,7 @@ When the app does not start, run
 
 - [Architecture](docs/architecture.md): layers, the boundary with Timber, milestones, and what has been verified
 - [Design](docs/design.md): the agreed interface decisions
+- [Setting up a repository](docs/setup.md): settings, setup scripts, and what runs in a new worktree, also for a repository first used with the CLI
 - [Timber on a phone](docs/phone.md): the phone bridge, pairing, and why it only reads for now
 - [Installing on Windows](docs/install-windows.md): from a release or from source, where it goes, and removing it
 - [Releasing](docs/releasing.md): one tag builds unsigned Linux and Windows installers into a draft release

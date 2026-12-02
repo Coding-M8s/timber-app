@@ -73,6 +73,29 @@ describe("palette shortcuts", () => {
 		expect(keys(none, false)).toMatchObject({ "action:new": "Ctrl+Shift+W", "action:terminal": "Ctrl+3", "action:settings": "Ctrl+U" });
 	});
 
+	test("Run setup opens its dialog for a selected linked worktree, and is not listed for a primary checkout (issue 527)", async () => {
+		const { store } = await sampleState();
+		store.select(FEATURE_ID);
+		const entry = paletteEntries(store.getState()).find(candidate => candidate.id === "action:run-setup")!;
+		expect(entry).toMatchObject({ label: "Run setup", disabledReason: null, action: { kind: "dialog", request: { kind: "run-setup", repository: TIMBER, worktree: FEATURE_ID } } });
+		expect(entry.hint).toBe("Opens Run setup for feat/github-issue-lookup, which shows the Timber command before it runs.");
+		store.select(sampleRepositories[0]!.worktrees[0]!.id);
+		expect(paletteEntries(store.getState()).map(candidate => candidate.id)).not.toContain("action:run-setup");
+	});
+
+	test("Set up Timber opens the setup wizard for the selected repository, also one already set up (issue 527)", async () => {
+		const { store } = await sampleState();
+		store.select(FEATURE_ID);
+		const state = store.getState();
+		expect(state.repositories.find(repository => repository.path === TIMBER)!.setup).not.toBeNull();
+		const entry = paletteEntries(state).find(candidate => candidate.id === "action:set-up-timber")!;
+		expect(entry).toMatchObject({ label: "Set up Timber", disabledReason: null, action: { kind: "dialog", request: { kind: "set-up-timber", repository: TIMBER } } });
+		expect(entry.hint).toBe("Opens the setup wizard for timber, which asks what timber setup asks and shows the Timber command before it saves.");
+		// With no worktree selected it is listed and says why it cannot run.
+		const idle = paletteEntries({ ...state, selection: null } as AppState).find(candidate => candidate.id === "action:set-up-timber")!;
+		expect(idle.disabledReason).not.toBeNull();
+	});
+
 	test("no session starts from the palette in a worktree Timber is removing, as the Workspace tab's buttons say", async () => {
 		const { store } = await sampleState();
 		const state = store.getState();
@@ -129,7 +152,7 @@ describe("palette entries", () => {
 		expect(feature.action).toEqual({ kind: "select", worktree: FEATURE_ID });
 		const labels = entries.filter(entry => entry.kind === "action").map(entry => entry.label);
 		expect(labels).toEqual([
-			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Open in editor", "Set tag...", "Done", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now",
+			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Open in editor", "Set tag...", "Done", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
 			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Settings", "Add repository",
 		]);
 	});

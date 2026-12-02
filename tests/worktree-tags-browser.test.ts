@@ -129,7 +129,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("worktree 
 		await page.evaluate(`${item(MAC)}.querySelector(".row").focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('.worktree-menu[role="menu"]') !== null`, "the row's menu opened");
-		// Up from the first entry wraps to Done; past Snooze, two more up is Tag.
+		// Up from the first entry wraps to Done; past Snooze and Run setup, three more up is Tag.
+		await page.press("ArrowUp");
 		await page.press("ArrowUp");
 		await page.press("ArrowUp");
 		await page.press("ArrowUp");

@@ -299,7 +299,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		const markup = view({ workflowPick: "review" });
 		expect(markup).toContain(escaped(`timber open --issue github:42 --workflow review --no-setup --result-file <temporary file> --no-editor --no-agent -- ${BRANCH}`));
 		expect(markup).toContain(escaped("timber open --setup --workflow review --no-editor --no-agent -- <worktree>"));
-		expect(markup).toContain(escaped("And starts the review workflow's agent in it, if this creates a worktree, without waiting for setup:"));
+		expect(markup).toContain(escaped("And starts the review workflow's agent in it, if this creates a worktree, beside setup, or once setup succeeds if Timber's agent settings say wait_for_setup:"));
 		expect(markup).toContain(">claude --permission-mode plan</pre>");
 		expect(markup).toContain('<select class="field-input" name="agent" disabled=""><option value="" selected="">claude --permission-mode plan</option></select>');
 		expect(markup).toContain("Set by the review workflow, so it cannot be changed here.");
@@ -396,7 +396,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		expect(markup).toContain(escaped(`timber open --issue github:42 --workflow review --no-setup`));
 		expect(markup).toContain(escaped(`timber open --setup --workflow review --no-editor --no-agent -- ${kept.worktree.path}`));
 		expect(markup).toContain("Then runs setup in a terminal in the worktree, without waiting for it:");
-		expect(markup).toContain(escaped("And starts the review workflow's agent beside setup, in the new worktree:"));
+		expect(markup).toContain(escaped("And starts the review workflow's agent in the new worktree, beside setup, or once setup succeeds if Timber's agent settings say wait_for_setup:"));
 	});
 
 	test("a kept worktree that was already there gets no setup and no agent: it is set up", () => {

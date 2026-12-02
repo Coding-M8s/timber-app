@@ -1,4 +1,5 @@
 import type { SessionsSlept } from "../../shared/sleep";
+import type { TimberConfigScope } from "../../shared/timber-config";
 import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
@@ -44,6 +45,7 @@ import type { SyncActionKind, SyncActionResult } from "../../shared/sync-actions
 import { type RepositoryAgents, pickOf } from "../../shared/repository-agents";
 import { confirmsPull } from "../../shared/pull-confirm-setting";
 import type { SyncOptions } from "../sync-action-format";
+import type { SetupWait } from "../../shared/setup-wait";
 
 /** Null until the first look for Timber has answered. */
 export type TimberState =
@@ -409,8 +411,17 @@ export type DialogRequest =
 	| { kind: "port-address"; repository: string; port: number | null }
 	/** Choose the tag of a worktree (issue 409), from the palette. `worktree` is `Worktree.id`. */
 	| { kind: "set-tag"; repository: string; worktree: string }
-	/** The setup wizard of a repository new to Timber, named by the path of its primary checkout. */
-	| { kind: "set-up-timber"; repository: string }
+	/**
+	 * Run a worktree's setup scripts again in a session of their own, after
+	 * showing the command, from its menu or the palette. `worktree` is `Worktree.id`.
+	 */
+	| { kind: "run-setup"; repository: string; worktree: string }
+	/**
+	 * The setup wizard, for the repository named by the path of its primary
+	 * checkout, starting on `scope`: the repository's own settings unless it
+	 * says machine, as `timber setup --global`.
+	 */
+	| { kind: "set-up-timber"; repository: string; scope?: TimberConfigScope }
 	/**
 	 * A worktree's open file has unsaved edits, and something would drop
 	 * them: closing it, loading it from disk, or opening another file in its
@@ -538,6 +549,13 @@ export interface AppState {
 	 * known then, so none starts (`repositoryPick`).
 	 */
 	repositoryAgents: RepositoryAgents | null;
+	/**
+	 * Whether an agent started beside a new worktree's setup waits for it
+	 * (`wait_for_setup`, issue 527), by primary checkout, as Timber's
+	 * settings were last read. Missing until read: the New worktree dialog
+	 * then words both ways.
+	 */
+	setupWaits: Record<string, SetupWait>;
 	/** The icons of repositories and groups, as the engine last saved them. */
 	sidebarIcons: SidebarIcons;
 	/** The address templates of repositories' ports (issue 514), by primary checkout, as the engine last read or saved them. */
@@ -875,6 +893,7 @@ export const initialState: AppState = {
 	repositoryGroups: emptyGroups(),
 	groupNameProblem: null,
 	repositoryAgents: null,
+	setupWaits: {},
 	sidebarIcons: emptyIcons(),
 	portAddresses: {},
 	sidebarTags: emptySidebarTags(),
