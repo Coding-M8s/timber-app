@@ -1,15 +1,19 @@
 /**
  * Worktree tags (issue 409): a name and one of the theme's five tag colors,
- * so the sidebar tells kinds of worktrees apart, such as the person's own
+ * or a custom color (issue 531), so the sidebar tells kinds of worktrees apart, such as the person's own
  * work and pull requests they review. Work is the default: a worktree with no
  * other tag is a Work worktree. Repository and group headers take a color of
  * their own, never a tag. Everything is kept in the app's settings, never in
  * Timber's metadata. Everything here is pure.
  */
 
-/** One of the theme's five tag colors, `--tag-1` to `--tag-5`. */
-export type TagColor = 1 | 2 | 3 | 4 | 5;
-export const TAG_COLOR_NUMBERS: readonly TagColor[] = [1, 2, 3, 4, 5];
+/** One of the theme's five tag colors, `--tag-1` to `--tag-5`, which follow the theme. */
+export type ThemeTagColor = 1 | 2 | 3 | 4 | 5;
+export const TAG_COLOR_NUMBERS: readonly ThemeTagColor[] = [1, 2, 3, 4, 5];
+/** A color picked with the color picker (issue 531), as lowercase `#rrggbb`. It stays the same in every theme. */
+export type CustomTagColor = `#${string}`;
+/** A tag's or a header's color: a theme's tag color, or a custom one. */
+export type TagColor = ThemeTagColor | CustomTagColor;
 
 export interface Tag {
 	/** Stays the same when the tag is renamed or recolored, so a worktree's tag follows it. */
@@ -32,14 +36,16 @@ export const DEFAULT_TAGS: readonly Tag[] = [
 export const MAX_TAGS = 20;
 export const MAX_TAG_NAME = 40;
 
-export const isTagColor = (value: unknown): value is TagColor => typeof value === "number" && (TAG_COLOR_NUMBERS as readonly number[]).includes(value);
+export const isThemeTagColor = (value: unknown): value is ThemeTagColor => typeof value === "number" && (TAG_COLOR_NUMBERS as readonly number[]).includes(value);
+export const isCustomTagColor = (value: unknown): value is CustomTagColor => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
+export const isTagColor = (value: unknown): value is TagColor => isThemeTagColor(value) || isCustomTagColor(value);
 
-/** The custom property a tag color is drawn with. */
-export const tagColorVariable = (color: TagColor) => `var(--tag-${color})`;
+/** What a tag color is drawn with: the theme's custom property, or the custom color itself. */
+export const tagColorVariable = (color: TagColor) => isCustomTagColor(color) ? color : `var(--tag-${color})`;
 
 /** What a tag color is called where it is offered: in Settings, in the Color menu of a header. */
 export function describeTagColor(color: TagColor): string {
-	return `Color ${color}`;
+	return isCustomTagColor(color) ? `Custom color ${color}` : `Color ${color}`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -129,8 +135,8 @@ export function newTagId(tags: readonly Tag[]): string {
 	}
 }
 
-/** The color a new tag starts with: the first no tag has yet, else the one fewest tags have. */
-export function nextTagColor(tags: readonly Tag[]): TagColor {
+/** The theme color a new tag starts with: the first no tag has yet, else the one fewest tags have. */
+export function nextTagColor(tags: readonly Tag[]): ThemeTagColor {
 	const count = (color: TagColor) => tags.filter(tag => tag.color === color).length;
 	return [...TAG_COLOR_NUMBERS].sort((one, other) => count(one) - count(other))[0]!;
 }

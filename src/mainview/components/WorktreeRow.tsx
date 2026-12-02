@@ -1,4 +1,4 @@
-import { type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
@@ -10,7 +10,8 @@ import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, de
 import type { SeenStatuses } from "../seen-status";
 import { type RowSessionMark, describeRowSessions } from "../terminal-format";
 import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
-import { DEFAULT_TAGS, type Tag, describeTag, tagColorVariable } from "../../shared/worktree-tags";
+import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags";
+import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
 import { AgentIcon } from "./AgentIcon";
 import { ChildBadge } from "./ChildTasks";
@@ -575,13 +576,14 @@ export function WorktreeRow(props: WorktreeRowProps) {
 	// the desktop window's engine. There the menu Shift+F10 opened was seen to stay under the row.
 	const openedByKey = useRef(false);
 	const look = describeWorktreeRow(p);
+	const tagStyle = useTagStyle(p.tag.color);
 	const onSyncControl = useSyncControlFocus(look.syncControls.length, button);
 	const title = menuAt !== null ? undefined : look.titleText;
 	const parts: RowParts = { p, look, descriptionId, button, menuAt, setMenuAt, openedByKey, onSyncControl, title };
 	return (
 		// A right-click anywhere on the row, its actions included, opens its menu.
 		// A removal that failed keeps its Details in view (see styles.css).
-		<div className={look.itemClass} data-worktree-path={p.worktree.path} data-tag={p.tag.id} style={{ "--tag": tagColorVariable(p.tag.color) } as CSSProperties} onContextMenu={event => onContextMenu(parts, event)}>
+		<div className={look.itemClass} data-worktree-path={p.worktree.path} data-tag={p.tag.id} style={tagStyle} onContextMenu={event => onContextMenu(parts, event)}>
 			{rowButton(parts)}
 			{rowMeta(parts)}
 			{syncButtons(parts)}

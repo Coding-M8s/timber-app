@@ -6,11 +6,14 @@ import {
 	DEFAULT_TAGS,
 	MAX_TAGS,
 	REVIEW_TAG_ID,
+	type Tag,
 	WORK_TAG_ID,
 	cleanTagName,
 	describeTag,
 	emptySidebarTags,
+	describeTagColor,
 	headerColor,
+	isTagColor,
 	newTagId,
 	nextTagColor,
 	readTags,
@@ -19,6 +22,7 @@ import {
 	salvageTags,
 	tagNameProblem,
 	tagOf,
+	tagColorVariable,
 	withWorktreeTag,
 	worktreeTagId,
 } from "../src/shared/worktree-tags";
@@ -45,6 +49,18 @@ describe("the tags", () => {
 			"Work",
 		]) expect(readTags(bad)).toBeUndefined();
 		expect(readTags(Array.from({ length: MAX_TAGS + 1 }, (_, index) => ({ id: index === 0 ? "work" : `tag-${index}`, name: `T${index}`, color: 1 })))).toBeUndefined();
+	});
+
+	test("a color is one of the theme's five, or a custom lowercase #rrggbb that stays the same in every theme (issue 531)", () => {
+		for (const good of [1, 5, "#00ee55", "#000000"]) expect(isTagColor(good)).toBe(true);
+		for (const bad of [0, 6, 1.5, "1", "#00EE55", "#0e5", "#00ee5500", "red", "var(--tag-1)", null]) expect(isTagColor(bad)).toBe(false);
+		expect(tagColorVariable(2)).toBe("var(--tag-2)");
+		expect(tagColorVariable("#00ee55")).toBe("#00ee55");
+		expect([describeTagColor(3), describeTagColor("#00ee55")]).toEqual(["Color 3", "Custom color #00ee55"]);
+		const tags: Tag[] = [{ id: "work", name: "Work", color: "#00ee55" }, { id: "review", name: "Review", color: 2 }];
+		expect(readTags(tags)).toEqual(tags);
+		expect(readPreferences(JSON.parse(JSON.stringify({ tags }))).tags).toEqual(tags);
+		expect(readTags([{ id: "work", name: "Work", color: "#GGGGGG" }])).toBeUndefined();
 	});
 
 	test("salvage keeps each tag that reads, and puts Work back first", () => {
@@ -102,7 +118,7 @@ describe("a worktree's tag and a header's color", () => {
 	test("are kept beside the saved repository and group, and an older file stays as it was", () => {
 		const settings = {
 			repositories: [{ ...one, worktreeTags: { "/work/timber-worktrees/a": "review" }, color: 3 as const }],
-			groups: [{ id: "g-1", name: "Clients", color: 2 as const }],
+			groups: [{ id: "g-1", name: "Clients", color: 2 as const }, { id: "g-2", name: "Own", color: "#00ee55" as const }],
 		};
 		const text = serializeSettings(settings);
 		expect(JSON.parse(text)).toEqual({ version: 1, ...settings });
@@ -114,6 +130,7 @@ describe("a worktree's tag and a header's color", () => {
 
 	test("a group's color stays when the group moves to the top level", () => {
 		expect(readGroups([{ id: "g-1", name: "Clients", color: 4, parent: "missing" }])).toEqual([{ id: "g-1", name: "Clients", color: 4 }]);
+		expect(readGroups([{ id: "g-1", name: "Clients", color: "#00ee55", parent: "missing" }])).toEqual([{ id: "g-1", name: "Clients", color: "#00ee55" }]);
 	});
 });
 

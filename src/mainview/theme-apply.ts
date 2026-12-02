@@ -19,6 +19,9 @@ let listening = false;
 /** Whether the theme that shows is a dark or a light one, for what picks its drawing by it, such as the Files panel's icons. */
 let appearance: Appearance = "dark";
 const appearanceListeners = new Set<() => void>();
+/** The theme that shows, saved or previewed, for what is drawn from its colors in script, such as a custom tag color's tint. */
+let shown: Theme = resolveTheme(saved, true, themes);
+const themeListeners = new Set<() => void>();
 
 function systemIsDark(): boolean {
 	return typeof matchMedia === "function" ? matchMedia(SYSTEM_DARK).matches : true;
@@ -37,6 +40,10 @@ function styleElement(): HTMLStyleElement {
 function followTheme(): void {
 	const theme = resolveTheme(preview ?? saved, systemIsDark(), themes);
 	setTerminalColors(theme.terminal);
+	if (theme !== shown) {
+		shown = theme;
+		for (const listener of themeListeners) listener();
+	}
 	if (theme.appearance === appearance) return;
 	appearance = theme.appearance;
 	for (const listener of appearanceListeners) listener();
@@ -45,6 +52,17 @@ function followTheme(): void {
 /** Whether the theme that shows, saved or previewed, is dark or light. */
 export function currentAppearance(): Appearance {
 	return appearance;
+}
+
+/** The theme that shows, saved or previewed. */
+export function currentTheme(): Theme {
+	return shown;
+}
+
+/** Hear when the theme that shows changes. Returns the way to stop. */
+export function onThemeChange(listener: () => void): () => void {
+	themeListeners.add(listener);
+	return () => themeListeners.delete(listener);
 }
 
 /** Hear when the theme that shows turns from dark to light or back. Returns the way to stop. */

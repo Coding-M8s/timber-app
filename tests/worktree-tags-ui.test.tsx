@@ -6,6 +6,11 @@ import { repositoryMenuEntries } from "../src/mainview/components/RepositoryMenu
 import { SetTagDialogView, TagField } from "../src/mainview/components/TagField";
 import { CheckOutDialogView } from "../src/mainview/components/CheckOutPullRequestDialog";
 import { TagsSectionView } from "../src/mainview/components/settings/TagsSection";
+import { HeaderColorDialogView } from "../src/mainview/components/HeaderColorDialog";
+import { TagColorChoice } from "../src/mainview/components/TagColorPicker";
+import { tagStyle } from "../src/mainview/tag-style";
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-themes";
+import { customTagTintStrength } from "../src/shared/theme";
 import { browserSampleRepositories, browserSampleTags, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { paletteEntries } from "../src/mainview/palette";
 import { groupMenuItems, repositoryMenuItems } from "../src/mainview/repository-menu-format";
@@ -79,6 +84,24 @@ describe("tags in the sidebar", () => {
 		expect(render(store)).not.toContain('class="group-head colored"');
 	});
 
+	test("a custom color draws in itself with its own tint, and Custom... opens the color dialog (issue 531)", async () => {
+		const { store } = await startedStore();
+		chooseFromRepositoryMenu(store, TIMBER, { kind: "custom-color" }, () => {});
+		expect(store.getState().dialog).toEqual({ kind: "header-color", target: { kind: "repository", path: TIMBER } });
+		store.closeDialog();
+		await store.setHeaderColor({ kind: "repository", path: TIMBER }, "#00ee55");
+		await store.savePreferences({ tags: [{ id: "work", name: "Work", color: "#ff8800" }] });
+		await settle();
+		const markup = render(store);
+		expect(markup).toMatch(/class="group-head colored" style="--tag:#00ee55;--tag-tint:\d+%"/);
+		expect(rowOf(markup, LOOKUP)).toMatch(/style="--tag:#ff8800;--tag-tint:\d+%"/);
+		// The tint follows the theme that shows: each theme's own, so the words stay clear in it.
+		for (const theme of [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME]) {
+			expect(tagStyle("#00ee55", theme) as Record<string, string>).toEqual({ "--tag": "#00ee55", "--tag-tint": `${Math.round(customTagTintStrength(theme.ui, "#00ee55") * 100)}%` });
+		}
+		expect(tagStyle(2, DEFAULT_LIGHT_THEME) as Record<string, string>).toEqual({ "--tag": "var(--tag-2)" });
+	});
+
 	test("a worktree removed with Done loses its tag, so one made later at its path is Work", async () => {
 		const { store, engine } = await startedStore();
 		await store.setWorktreeTag(TIMBER, LOOKUP, "review");
@@ -145,12 +168,17 @@ describe("the menus", () => {
 		expect(worktreeMenuKeyAction(3, 2, "ArrowDown", { inner: true })).toEqual({ kind: "move", index: 0 });
 	});
 
-	test("a repository's and a group's menus offer Color: the five tag colors and No color, none checked until one is picked", () => {
+	test("a repository's and a group's menus offer Color: the five tag colors, Custom..., and No color, none checked until one is picked", () => {
 		const groups = { groups: [{ id: "g", name: "Clients" }], membership: {} };
 		const color = repositoryMenuItems(groups, TIMBER, undefined, { name: "timber", current: null }).find(item => item.id === "color")!;
 		expect(color.submenu!.items.map(item => [item.label, item.swatch, item.checked])).toEqual([
-			["Color 1", 1, false], ["Color 2", 2, false], ["Color 3", 3, false], ["Color 4", 4, false], ["Color 5", 5, false], ["No color", "none", true],
+			["Color 1", 1, false], ["Color 2", 2, false], ["Color 3", 3, false], ["Color 4", 4, false], ["Color 5", 5, false], ["Custom...", undefined, false], ["No color", "none", true],
 		]);
+		expect(color.submenu!.items.find(item => item.label === "Custom...")!.choice).toEqual({ kind: "custom-color" });
+		// A custom color checks Custom..., with its swatch, and says the color in words.
+		const custom = groupMenuItems(groups.groups, "g", "#00ee55").find(item => item.id === "color")!;
+		expect(custom.submenu!.items.filter(item => item.checked).map(item => [item.label, item.swatch])).toEqual([["Custom...", "#00ee55"]]);
+		expect(custom.description).toBe("Choose the color of the header of Clients. It is custom color #00ee55 now.");
 		const entries = repositoryMenuEntries(repositoryMenuItems(groups, TIMBER, undefined, { name: "timber", current: 4 }));
 		expect(entries.find(entry => entry.id === "color")!.submenu!.items.find(entry => entry.checked)?.label).toBe("Color 4");
 		const group = groupMenuItems(groups.groups, "g", 2).find(item => item.id === "color")!;
@@ -271,6 +299,36 @@ describe("Settings, Tags", () => {
 		expect(markup).toContain(">Merged worktree name</label>");
 		expect(markup).toContain('<option value="purple" selected="">Purple (the merged color)</option>');
 		for (const word of ["Blue", "Pink", "Yellow", "Green", "No color"]) expect(markup).toContain(`>${word}</option>`);
+	});
+
+	test("each tag offers Custom beside the five colors, and a custom color shows pressed with its swatch (issue 531)", () => {
+		const custom: Tag[] = [{ id: "work", name: "Work", color: "#00ee55" }];
+		const markup = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(custom)} saved={custom} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		expect(markup).toMatch(/<button type="button" class="button quiet tag-color-custom chosen" aria-expanded="false" aria-pressed="true" title="Custom color #00ee55"><span class="tag-swatch" style="background:#00ee55" aria-hidden="true"><\/span><span>Custom<\/span><\/button>/);
+		expect(markup).not.toMatch(/type="radio"[^>]*checked=""/);
+		// Not picked yet: Custom is not pressed, and one of the five is checked.
+		const plain = renderToStaticMarkup(<TagsSectionView drafts={tagDraftsOf(BOTS)} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		expect(plain).toContain('aria-pressed="false"');
+	});
+
+	test("the open picker has a square, a hue strip, and a hex field, and notes where the color shows faint", () => {
+		const markup = renderToStaticMarkup(<TagColorChoice color="#ffffff" onChange={() => {}} label="Review" startOpen />);
+		expect(markup).toContain('role="group" aria-label="Custom color of Review"');
+		expect(markup).toContain('role="slider" tabindex="0" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Saturation 0%, brightness 100%"');
+		expect(markup).toMatch(/type="range" class="color-picker-hue"[^>]*aria-label="Hue" min="0" max="359"/);
+		expect(markup).toMatch(/<input id="[^"]+" class="field-input"[^>]*value="#ffffff"\/>/);
+		expect(markup).toContain("The stripe is faint on the sidebar in Timber Light and Solarized Light.");
+	});
+
+	test("a header's color dialog offers the same choice with No color, the picker open, and Save only once it changed", () => {
+		const view = (color: "#00ee55" | null, saved: boolean) => renderToStaticMarkup(<HeaderColorDialogView name="timber" color={color} saved={saved} busy={false} onChange={() => {}} onSave={() => {}} onClose={() => {}} />);
+		const markup = view("#00ee55", false);
+		expect(markup).toContain(">Color of timber</h2>");
+		expect(markup).toContain('aria-label="Color of the header of timber"');
+		expect(markup).toContain('aria-label="No color"');
+		expect(markup).toContain('aria-label="Custom color of the header of timber"');
+		expect(markup).toContain('<button type="submit" class="button primary">Save</button>');
+		expect(view(null, true)).toContain('<button type="submit" class="button primary" disabled="">Save</button>');
 	});
 
 	test("saves the merged worktree's name color through the preferences, and the next start reads it", async () => {

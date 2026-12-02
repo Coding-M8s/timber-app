@@ -1278,7 +1278,25 @@ The app keeps its own list of repositories, so it is the same after a restart.
   are not offered.
 - **Worktree tags and header colors (issue 409).** The tags themselves are
   a preference, `tags`: Work first, which cannot be removed, then each tag
-  by a stable id, name, and tag color 1 to 5 (`src/shared/worktree-tags.ts`).
+  by a stable id, name, and tag color: 1 to 5 for the theme's `--tag-1` to
+  `--tag-5`, or a custom lowercase `#rrggbb` from the color picker (issue
+  531), kept as picked so it is the same in every theme
+  (`src/shared/worktree-tags.ts`). A header's color takes the same values.
+  `isTagColor` reads both, in the main process, the mock engine, and the
+  settings file; a color that cannot be read costs a header only its color,
+  and the tag list as a whole, as before. A theme's tag color tints with the
+  theme's `--tag-tint`. A custom color tints with its own:
+  `customTagTintStrength` in `src/shared/theme.ts` gives the strongest
+  strength, from the theme's down to 4%, at which every word and meaning
+  color on it keeps the contrast minimums, or 0, the stripe alone, when none
+  does. `src/mainview/tag-style.ts` sets it inline as `--tag-tint` on the
+  row or header, from the theme that shows (`currentTheme` and
+  `onThemeChange` in `src/mainview/theme-apply.ts`), so it is drawn again
+  when the theme changes. The picker (`TagColorPicker.tsx`, with its pure
+  parts in `src/mainview/color-picker-format.ts`) is used by Settings, Tags,
+  and by the header color dialog (`HeaderColorDialog.tsx`), which a
+  header's Color menu opens from Custom...; its square and hue strip are
+  painted inline, as the stylesheet holds only theme colors.
   A worktree's tag is kept beside its saved repository, as `worktreeTags`
   by the worktree's path as Git registered it, and a header's color as
   `color` on the saved repository or group, each written only once set, so

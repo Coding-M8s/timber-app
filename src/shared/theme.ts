@@ -360,8 +360,8 @@ export const TAG_TINT_FAINTEST = 0.04;
  * The ratio of a color over a tag's tint on the sidebar's ground. Like the
  * surfaces above, it leaves out the hover and selected fills drawn over a row.
  */
-function tintRatio(ui: Record<UiColor, string>, color: string, tint: UiColor, strength: number): number {
-	return contrastRatio(color, layered([withAlpha(ui[tint], strength), ui.bgApp]), ui.bgApp);
+function tintRatio(ui: Record<UiColor, string>, color: string, tint: string, strength: number): number {
+	return contrastRatio(color, layered([withAlpha(tint, strength), ui.bgApp]), ui.bgApp);
 }
 
 /**
@@ -389,9 +389,44 @@ export function tagTintStrength(ui: Record<UiColor, string>): number {
 	const checks = tintChecks(CONTRAST_MINIMUMS);
 	for (let percent = Math.round(TAG_TINT_STRONGEST * 100); percent > Math.round(TAG_TINT_FAINTEST * 100); percent--) {
 		const strength = percent / 100;
-		if (TAG_COLORS.every(tint => checks.every(([color, minimum]) => tintRatio(ui, ui[color], tint, strength) >= minimum))) return strength;
+		if (TAG_COLORS.every(tint => checks.every(([color, minimum]) => tintRatio(ui, ui[color], ui[tint], strength) >= minimum))) return strength;
 	}
 	return TAG_TINT_FAINTEST;
+}
+
+/**
+ * How strongly a theme tints a row or a header in a custom color (issue
+ * 531): the strongest tint, in steps of 1%, from the theme's own strength
+ * down to TAG_TINT_FAINTEST, at which every word and meaning color on it
+ * keeps the contrast minimums, as for the theme's tag colors. Zero, a stripe
+ * with no tint, when even the faintest does not, so every color passes.
+ */
+export function customTagTintStrength(ui: Record<UiColor, string>, color: string): number {
+	if (parseColor(color) === undefined) return 0;
+	const checks = tintChecks(CONTRAST_MINIMUMS);
+	for (let percent = Math.round(tagTintStrength(ui) * 100); percent >= Math.round(TAG_TINT_FAINTEST * 100); percent--) {
+		const strength = percent / 100;
+		if (checks.every(([word, minimum]) => tintRatio(ui, ui[word], color, strength) >= minimum)) return strength;
+	}
+	return 0;
+}
+
+/**
+ * The words and meaning colors on a custom color's tint that fall under the
+ * minimums, as `contrastWarnings` gives them for the theme's tag colors, at
+ * the strength `customTagTintStrength` picks. Empty for every color: the test
+ * of issue 531 holds it so.
+ */
+export function customTagTintWarnings(ui: Record<UiColor, string>, color: string): { color: UiColor; ratio: number; minimum: number }[] {
+	const strength = customTagTintStrength(ui, color);
+	return tintChecks(CONTRAST_MINIMUMS)
+		.map(([word, minimum]) => ({ color: word, ratio: Math.floor(tintRatio(ui, ui[word], color, strength) * 100) / 100, minimum }))
+		.filter(warning => warning.ratio < warning.minimum);
+}
+
+/** Whether a custom color's stripe stands out from the sidebar's ground as a meaning color must. */
+export function customStripeClear(ui: Record<UiColor, string>, color: string): boolean {
+	return contrastRatio(color, ui.bgApp, ui.bgApp) >= CONTRAST_MINIMUMS.meaning;
 }
 
 /**
@@ -414,7 +449,7 @@ export function contrastWarnings(theme: Theme, minimums: { text: number; meaning
 	const strength = tagTintStrength(theme.ui);
 	for (const tint of TAG_COLORS) {
 		for (const [color, minimum] of tintChecks(minimums)) {
-			const ratio = Math.floor(tintRatio(theme.ui, theme.ui[color], tint, strength) * 100) / 100;
+			const ratio = Math.floor(tintRatio(theme.ui, theme.ui[color], theme.ui[tint], strength) * 100) / 100;
 			if (ratio < minimum) warnings.push({ color, on: tint, ratio, minimum });
 		}
 	}

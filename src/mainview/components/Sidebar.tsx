@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dragsNow, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
@@ -19,7 +19,8 @@ import { RepositoryMenu } from "./RepositoryMenu";
 import { RepositoryGroupName } from "./RepositoryGroupName";
 import { SidebarIconView } from "./SidebarIcon";
 import { groupIcon } from "../../shared/sidebar-icons";
-import { headerColor, tagColorVariable } from "../../shared/worktree-tags";
+import { headerColor } from "../../shared/worktree-tags";
+import { tagStyle, useShownTheme } from "../tag-style";
 import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
 import { isMac } from "../platform";
 import { withKeys } from "../workspace-keys";
@@ -77,7 +78,9 @@ function useSidebarHooks() {
 	const clashMarks = useMemo(() => clashMarksOf(state.portClashes, state.repositories), [state.portClashes, state.repositories]);
 	const [filter, setFilter] = useState("");
 	const idBase = useId();
-	return { store, state, clashMarks, filter, setFilter, idBase, ...useSidebarDrags(), ...useSidebarControls() };
+	// A header in a custom color takes its tint from the theme that shows.
+	const theme = useShownTheme();
+	return { store, state, clashMarks, filter, setFilter, idBase, theme, ...useSidebarDrags(), ...useSidebarControls() };
 }
 
 /** What the sidebar draws from: what it keeps, and what is worked out from that anew on each draw. */
@@ -370,7 +373,7 @@ function section(view: SidebarView, { repository, matches }: Row) {
 	return (
 		<Fragment key={repository.path}>
 			{RepositorySection({
-				state, store, repository, matches, query, now: view.now, idBase: view.idBase, index, selectedId: view.selectedId, open,
+				state, store, theme: view.theme, repository, matches, query, now: view.now, idBase: view.idBase, index, selectedId: view.selectedId, open,
 				marks: repositoryMarks(repository.path, view.drag, view.dropMark),
 				sectionRef: keep(view.groupElements.current, repository.path),
 				movable: repositories.length > 1,
@@ -478,6 +481,9 @@ const GROUP_MENU_CHOICES: { [Kind in GroupMenuChoice["kind"]]: (view: SidebarVie
 	color(view, group, choice) {
 		void view.store.setHeaderColor({ kind: "group", id: group.id }, choice.color);
 	},
+	"custom-color"(view, group) {
+		view.store.openDialog({ kind: "header-color", target: { kind: "group", id: group.id } });
+	},
 	"new-subgroup"(view, group) {
 		// The field goes at the end of the group, so a folded one opens.
 		if (view.collapsedGroups.includes(group.id)) view.store.toggleRepositoryGroup(group.id);
@@ -518,7 +524,7 @@ function groupHead(view: SidebarView, shown: ShownGroup<Row>, look: GroupLook) {
 	return (
 		<div
 			className={look.color !== null ? "repository-group-head colored" : "repository-group-head"}
-			style={look.color === null ? undefined : { "--tag": tagColorVariable(look.color) } as CSSProperties}
+			style={look.color === null ? undefined : tagStyle(look.color, view.theme)}
 			ref={keep(view.repositoryGroupHeads.current, group.id)}
 			onContextMenu={event => openMenuAt(view, { kind: "group", id: group.id, at: { left: event.clientX, top: event.clientY } }, event)}
 		>

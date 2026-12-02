@@ -86,6 +86,22 @@ describe("worktree tags in the settings file", () => {
 		expect(saved().groups).toEqual([{ id: "g-1", name: "Clients" }]);
 		expect(await store.setHeaderColor({ kind: "group", id: "g-9" }, 1)).toEqual({ outcome: "unknown" });
 		expect((await store.setHeaderColor({ kind: "group", id: "g-1" }, 6 as 1)).outcome).toBe("failed");
+		expect((await store.setHeaderColor({ kind: "group", id: "g-1" }, "#ZZZZZZ")).outcome).toBe("failed");
+		// A custom color is kept as it was picked, and read back the same after a restart.
+		expect(await store.setHeaderColor({ kind: "repository", path: other }, "#00ee55")).toMatchObject({ outcome: "saved", tags: { repositories: { [other]: "#00ee55" } } });
+		expect(saved().repositories[1]!.color).toBe("#00ee55");
+		const restarted = createSidebarTags(createSettingsHolder(settingsFile, () => {}), {});
+		expect((await restarted.list()).repositories).toEqual({ [other]: "#00ee55" });
+	});
+
+	test("a tag in a custom color is saved by the main process and read back the same after a restart (issue 531)", async () => {
+		const tags = [{ id: "work", name: "Work", color: "#ff8800" as const }, { id: "review", name: "Review", color: 2 as const }];
+		expect((await createSavedPreferences(holder, {}).save({ tags })).outcome).toBe("saved");
+		const restarted = createSavedPreferences(createSettingsHolder(settingsFile, () => {}), {});
+		expect((await restarted.load()).tags).toEqual(tags);
+		// A color the picker cannot give is refused, and what was saved stays.
+		expect((await restarted.save({ tags: [{ id: "work", name: "Work", color: "#FF8800" as "#ff8800" }] })).outcome).toBe("failed");
+		expect((await createSavedPreferences(createSettingsHolder(settingsFile, () => {}), {}).load()).tags).toEqual(tags);
 	});
 
 	test("removing a tag in Settings moves its worktrees back to Work in the same save", async () => {

@@ -1,7 +1,7 @@
 import { MAX_GROUP_DEPTH, type RepositoryGroup, type RepositoryGroups, depthOf, descendantsOf, groupLabel, moveGroupAmong, preorder, stepGroupAmongSiblings } from "../shared/repository-groups";
 import { DELETE_GROUP_HINT, GROUP_TOO_DEEP, REMOVE_REPOSITORY_HINT, describeGroupNameThere } from "./format";
 import type { WorktreeMenuItem } from "./worktree-menu-format";
-import { TAG_COLOR_NUMBERS, type TagColor, describeTagColor } from "../shared/worktree-tags";
+import { TAG_COLOR_NUMBERS, type TagColor, describeTagColor, isCustomTagColor } from "../shared/worktree-tags";
 
 /**
  * Words and rules for the menu a repository header opens, from its More
@@ -19,6 +19,8 @@ export type RepositoryMenuChoice =
 	| { kind: "icon" }
 	/** Pick a color for the header, or null for none. The Color entry itself only opens its menu. */
 	| { kind: "color"; color: TagColor | null }
+	/** Open the header's color dialog, to pick a color of one's own (issue 531). */
+	| { kind: "custom-color" }
 	| { kind: "remove" };
 
 export interface RepositoryMenuItem {
@@ -39,10 +41,12 @@ export interface RepositoryMenuItem {
 
 /**
  * The Color entry of a header's menu (issue 409) and its menu: the theme's
- * five tag colors, by number, and No color, with the current one checked. A
- * header has no color until one is picked.
+ * five tag colors, by number, Custom..., which opens the color picker
+ * (issue 531), and No color, with the current one checked. A header has no
+ * color until one is picked.
  */
-export function colorMenuItem<Choice>(name: string, current: TagColor | null, choice: (color: TagColor | null) => Choice): { id: string; label: string; description: string; choice: Choice; submenu: { label: string; items: { id: string; label: string; swatch: TagColor | "none"; checked: boolean; choice: Choice }[] } } {
+export function colorMenuItem<Choice>(name: string, current: TagColor | null, choice: (color: TagColor | null) => Choice, custom: Choice): { id: string; label: string; description: string; choice: Choice; submenu: { label: string; items: { id: string; label: string; swatch?: TagColor | "none"; checked: boolean; choice: Choice }[] } } {
+	const own = isCustomTagColor(current) ? current : null;
 	return {
 		id: "color",
 		label: "Color",
@@ -53,6 +57,7 @@ export function colorMenuItem<Choice>(name: string, current: TagColor | null, ch
 			label: `Color of ${name}`,
 			items: [
 				...TAG_COLOR_NUMBERS.map(color => ({ id: `color-${color}`, label: describeTagColor(color), swatch: color, checked: current === color, choice: choice(color) })),
+				{ id: "color-custom", label: "Custom...", ...(own === null ? {} : { swatch: own }), checked: own !== null, choice: custom },
 				{ id: "color-none", label: "No color", swatch: "none" as const, checked: current === null, choice: choice(null) },
 			],
 		},
@@ -77,12 +82,12 @@ export function repositoryMenuItems(groups: RepositoryGroups, repository: string
 		{ id: "new-group", label: "New group...", choice: { kind: "new-group" } },
 		...(own ? [{ id: "take-out", label: `Take out of ${own.name}`, choice: { kind: "take-out" } } satisfies RepositoryMenuItem] : []),
 		{ id: "icon", label: "Icon...", description: "Set, change, or remove the icon before its name", choice: { kind: "icon" } },
-		...(color ? [colorMenuItem<RepositoryMenuChoice>(color.name, color.current, picked => ({ kind: "color", color: picked }))] : []),
+		...(color ? [colorMenuItem<RepositoryMenuChoice>(color.name, color.current, picked => ({ kind: "color", color: picked }), { kind: "custom-color" })] : []),
 		{ id: "remove", label: "Remove from the list", description: REMOVE_REPOSITORY_HINT, choice: { kind: "remove" } },
 	];
 }
 
-export type GroupMenuChoice = { kind: "rename" } | { kind: "icon" } | { kind: "color"; color: TagColor | null } | { kind: "new-subgroup" } | { kind: "step"; step: -1 | 1 } | { kind: "move"; parent: string | null } | { kind: "delete" };
+export type GroupMenuChoice = { kind: "rename" } | { kind: "icon" } | { kind: "color"; color: TagColor | null } | { kind: "custom-color" } | { kind: "new-subgroup" } | { kind: "step"; step: -1 | 1 } | { kind: "move"; parent: string | null } | { kind: "delete" };
 
 export interface GroupMenuItem {
 	id: string;
@@ -124,7 +129,7 @@ export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, c
 	return [
 		{ id: "rename", label: "Rename", choice: { kind: "rename" } },
 		{ id: "icon", label: "Icon...", description: "Set, change, or remove the icon before its name", choice: { kind: "icon" } },
-		...(color !== undefined ? [colorMenuItem<GroupMenuChoice>(group?.name ?? "the group", color, picked => ({ kind: "color", color: picked }))] : []),
+		...(color !== undefined ? [colorMenuItem<GroupMenuChoice>(group?.name ?? "the group", color, picked => ({ kind: "color", color: picked }), { kind: "custom-color" })] : []),
 		{ id: "new-subgroup", label: "New subgroup...", ...(deepest ? { disabled: true, note: GROUP_TOO_DEEP } : {}), choice: { kind: "new-subgroup" } },
 		...(stepGroupAmongSiblings(groups, id, -1) ? [{ id: "move-up", label: "Move up", choice: { kind: "step", step: -1 } } satisfies GroupMenuItem] : []),
 		...(stepGroupAmongSiblings(groups, id, 1) ? [{ id: "move-down", label: "Move down", choice: { kind: "step", step: 1 } } satisfies GroupMenuItem] : []),
