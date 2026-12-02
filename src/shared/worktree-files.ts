@@ -6,6 +6,7 @@
  */
 
 import { relativePathProblem } from "./file-changes";
+import { type ImageType, MAX_IMAGE_BYTES, imageTypeOf } from "./image-files";
 
 /** Ask for one file of a worktree in a repository from the app's list. */
 export interface WorktreeFileRequest {
@@ -61,11 +62,21 @@ export type FileContent =
 	/** A NUL byte, or bytes that are not UTF-8. */
 	| { kind: "binary" }
 	/** More than `MAX_FILE_BYTES` or `MAX_FILE_LINES`. `bytes` is the size the file had when it was looked at. */
-	| { kind: "too-large"; bytes: number; lines: number | null };
+	| { kind: "too-large"; bytes: number; lines: number | null }
+	/**
+	 * A picture, as only `readImageFile` answers: its type, its size, and its
+	 * bytes in base64, or null when it is over `MAX_IMAGE_BYTES`.
+	 */
+	| { kind: "image"; type: ImageType; bytes: number; data: string | null };
 
 export type WorktreeFileResult =
-	/** `path` is the file's path relative to the worktree, as asked. */
-	| { outcome: "read"; path: string; content: FileContent }
+	/**
+	 * `path` is the file's path relative to the worktree, as asked. `image` is
+	 * the kind of image the file's opening bytes are, when they are one, so
+	 * the File tab reads the picture with `readImageFile`; `content` is what
+	 * the bytes are as text all the same.
+	 */
+	| { outcome: "read"; path: string; content: FileContent; image?: ImageType }
 	/** Nothing is at that path. */
 	| { outcome: "missing"; path: string; message: string }
 	/** Something is there, but not a plain file: a folder, a device, or a pipe. */
@@ -112,6 +123,33 @@ export function fileContentOf(bytes: Uint8Array, size: number): FileContent {
 	const lines = countLines(text);
 	if (lines > MAX_FILE_LINES) return { kind: "too-large", bytes: bytes.length, lines };
 	return { kind: "text", text, lines };
+}
+
+/** The answer of a read of a file's first bytes: what they are as text, and the kind of image they are, if one. */
+export function readAnswer(path: string, bytes: Uint8Array, size: number): WorktreeFileResult {
+	const image = imageTypeOf(bytes);
+	return { outcome: "read", path, content: fileContentOf(bytes, size), ...(image === null ? {} : { image }) };
+}
+
+/** Bytes as base64, in pieces, so a large image does not overflow the call stack. */
+export function base64Of(bytes: Uint8Array): string {
+	let binary = "";
+	for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+	return btoa(binary);
+}
+
+/**
+ * What a file read as an image is: the picture, with its bytes, when its
+ * opening bytes are an image the File tab shows and it is not over
+ * `MAX_IMAGE_BYTES`; the picture without bytes when it is; otherwise, as
+ * when it was written over with something else since, what its first bytes
+ * are as text. `bytes` may hold only the start when `size` is over the limit.
+ */
+export function imageContentOf(bytes: Uint8Array, size: number): FileContent {
+	const type = imageTypeOf(bytes);
+	if (type === null) return fileContentOf(bytes.subarray(0, MAX_FILE_BYTES + 1), size);
+	if (size > MAX_IMAGE_BYTES || bytes.length > MAX_IMAGE_BYTES) return { kind: "image", type, bytes: Math.max(size, bytes.length), data: null };
+	return { kind: "image", type, bytes: bytes.length, data: base64Of(bytes) };
 }
 
 /** Folders split by either slash, so a Windows path is read as one too. */

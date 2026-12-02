@@ -181,6 +181,7 @@ export type AppRPC = {
 			readWorktreeFile: { params: WorktreeFileRequest; response: Answer<"readWorktreeFile"> };
 			readFileOutside: { params: OutsideFileRequest; response: Answer<"readFileOutside"> };
 			readFileStamp: { params: WorktreeFileRequest | OutsideFileRequest; response: Answer<"readFileStamp"> };
+			readImageFile: { params: WorktreeFileRequest | OutsideFileRequest; response: Answer<"readImageFile"> };
 			writeWorktreeFile: { params: WorktreeFileWriteRequest; response: Answer<"writeWorktreeFile"> };
 			listWorktreeFolder: { params: WorktreeFolderRequest; response: Answer<"listWorktreeFolder"> };
 			listWorktreeFiles: { params: WorktreeFilesRequest; response: Answer<"listWorktreeFiles"> };

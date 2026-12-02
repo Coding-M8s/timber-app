@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { terminalFontStack } from "../../shared/terminal-appearance";
 import { type EditorAction, OPEN_IN_EDITOR } from "../editor-format";
-import { hasUnsavedEdits } from "../file-view-format";
+import { describeImageSize, hasUnsavedEdits } from "../file-view-format";
 import { useStore } from "../store/react";
 import type { FileMode, FileView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -34,6 +34,17 @@ interface FileViewerParts {
 	editor: { action: EditorAction; open: () => void };
 	font: { fontFamily: string; fontSize: number };
 	save: () => void;
+	/** How the picture drew, for the picture that shows now, or null before it has. */
+	drawn: Drawn | null;
+	setDrawn: (drawn: Drawn) => void;
+}
+
+/** How a picture drew: its size in pixels, or that it could not be drawn. `address` names the picture, so a new one starts again. */
+interface Drawn {
+	address: string;
+	width: number;
+	height: number;
+	broken: boolean;
 }
 
 function modeControls({ store, id, view, look }: FileViewerParts) {
@@ -91,6 +102,7 @@ function titleBar(parts: FileViewerParts) {
 		<div className="diff-title file-viewer-title">
 			<span className="diff-path" title={view.path}>{view.path}</span>
 			{modeControls(parts)}
+			{look.image !== null && <span className="diff-area file-image-size">{describeImageSize(look.image.bytes, parts.drawn?.broken === false ? parts.drawn : null)}</span>}
 			{look.unsaved && <span className="file-unsaved">Unsaved</span>}
 			{saveButtons(parts)}
 			{view.result?.outcome === "read" && !view.outside && (
@@ -158,6 +170,36 @@ function fileNotices({ view, look }: FileViewerParts) {
 	);
 }
 
+/**
+ * An image, fit into the panel and never drawn larger than it is, centered
+ * on a checkerboard so a transparent one stays readable in any theme. Only
+ * ever an `<img>` of its bytes, so an SVG's scripts never run and it loads
+ * nothing from elsewhere.
+ */
+function imageBody({ view, look, drawn, setDrawn }: FileViewerParts) {
+	const { image } = look;
+	if (image === null) return null;
+	const { address } = image;
+	return (
+		<div className="file-viewer-body file-image" tabIndex={0} aria-label={`${view.path}, picture`}>
+			{drawn?.broken ? (
+				<div className="diff-notice" role="status">
+					<p className="empty-title">Could not show the picture</p>
+					<p className="empty-text">{view.path} could not be drawn. It may still be being written, or be damaged; it shows again once it changes on disk.</p>
+				</div>
+			) : (
+				<img
+					src={address}
+					alt={view.path}
+					draggable={false}
+					onLoad={event => setDrawn({ address, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight, broken: false })}
+					onError={() => setDrawn({ address, width: 0, height: 0, broken: true })}
+				/>
+			)}
+		</div>
+	);
+}
+
 function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory: FileEditMemory | null) {
 	const { text, mode } = look;
 	if (text === null) return null;
@@ -192,7 +234,8 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
  * not be saved as they were. A Markdown file shows rendered first, with a
  * switch to its source, read-only, and to Edit when it can be edited. A file
  * outside the worktree shows its complete path above it, and has no Save and
- * no Open in editor, which opens only files of the worktree.
+ * no Open in editor, which opens only files of the worktree. An image shows
+ * as a picture, view-only, with its size in pixels and on disk.
  */
 export function FileViewer({ repository, worktree, view }: { repository: string; worktree: Worktree; view: FileView }) {
 	const store = useStore();
@@ -208,7 +251,10 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 		const now = store.getState().files[id];
 		if (now && hasUnsavedEdits(now) && !now.saving) void store.saveFile(id);
 	};
-	const parts: FileViewerParts = { store, id, view, look, editor, font, save };
+	const [drawnAs, setDrawn] = useState<Drawn | null>(null);
+	// What drew is of the picture that shows now only: a new one, as after the file changed on disk, starts again.
+	const drawn = drawnAs !== null && drawnAs.address === look.image?.address ? drawnAs : null;
+	const parts: FileViewerParts = { store, id, view, look, editor, font, save, drawn, setDrawn };
 
 	return (
 		<section className="file-viewer" aria-label={`File ${view.path}`}>
@@ -217,6 +263,7 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 			{diskChangeNote(parts)}
 			{fileNotices(parts)}
 			{fileBody(parts, memory)}
+			{imageBody(parts)}
 		</section>
 	);
 }

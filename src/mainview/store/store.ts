@@ -2255,15 +2255,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	/** Read an open file. A link in the worktree that leads out opens its target, read-only, as a file outside it: `leadsTo`. */
+	/**
+	 * Read an open file. A link in the worktree that leads out opens its target, read-only, as a file outside it: `leadsTo`.
+	 * A file whose opening bytes are an image is read again whole, as a picture (`readImageFile`).
+	 */
 	async function readFileOf(view: FileView): Promise<{ result: WorktreeFileResult; leadsTo: string | null }> {
 		let leadsTo: string | null = null;
+		const asPicture = async (request: WorktreeFileRequest | OutsideFileRequest, result: WorktreeFileResult) =>
+			result.outcome === "read" && result.image !== undefined ? engine.readImageFile(request) : result;
 		try {
-			if (view.outside) return { result: await engine.readFileOutside({ path: view.path }), leadsTo };
-			const result = await engine.readWorktreeFile({ repository: view.repository, worktree: view.worktreePath, path: view.path });
-			if (result.outcome !== "outside" || result.target === undefined) return { result, leadsTo };
+			if (view.outside) return { result: await asPicture({ path: view.path }, await engine.readFileOutside({ path: view.path })), leadsTo };
+			const inside = { repository: view.repository, worktree: view.worktreePath, path: view.path };
+			const result = await engine.readWorktreeFile(inside);
+			if (result.outcome !== "outside" || result.target === undefined) return { result: await asPicture(inside, result), leadsTo };
 			leadsTo = result.target;
-			return { result: await engine.readFileOutside({ path: leadsTo }), leadsTo };
+			return { result: await asPicture({ path: leadsTo }, await engine.readFileOutside({ path: leadsTo })), leadsTo };
 		} catch (error) {
 			return { result: { outcome: "failed", message: unheard(`the file ${leadsTo ?? view.path}`, error) }, leadsTo };
 		}

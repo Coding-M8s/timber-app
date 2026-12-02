@@ -8286,3 +8286,62 @@ the issue's "never while a form has unsaved input" was dropped.
   dashes in the changed files.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows,
   and macOS. The rest of the suite was left to CI.
+
+## Images in the File tab, and terminal paths that wrap (issue 440)
+
+Run on 2026-12-02, Linux x64 (kernel 7.2.15) with Bun 1.4.5:
+
+- Claude Code, run by hand with `--model haiku` in a 60 by 30 pseudo
+  terminal and asked to say where a screenshot was saved, drew the path
+  `/tmp/claude-1000/-home-me-project/0a1b2c3d-1e2f-4349-adfc-c1a2a631a6a7/scratchpad/shots/dark-AB.png`
+  as `\x1b[2C\x1b[1B/tmp/claude-1000/-home-me-project/0a1b2c3d-1e2f-4349-adfc-\r\x1b[2C\x1b[1Bc1a2a631a6a7/scratchpad/shots/dark-AB.png`:
+  the first row filled to the last column, the next started past a two
+  column indent by moving the cursor, and neither marked as wrapped. Those
+  rows are the fixture of `tests/terminal-paths.test.ts`, and the mock
+  shell's `screenshot` draws the same way.
+- `bun run test tests/image-files.test.ts tests/worktree-files-image.test.ts
+  tests/file-viewer-image.test.tsx tests/terminal-paths.test.ts
+  tests/open-file-disk.test.tsx`: passed. They cover each image type by its
+  opening bytes, a text that starts with "BM", an SVG after a declaration,
+  comments, and a document type; the main process on a real temporary
+  repository (a tracked PNG, a PNG named `.txt`, a `.png` that is text, an
+  SVG with a script, an image over 20 MiB read no further than its start, a
+  file outside by its complete path, a link that leads out, missing, a
+  folder, a pipe, a path that steps out, an unlisted worktree, and every
+  file, the index, and the refs unchanged after all of them); the File tab
+  over the mock (a picture with its size, no Edit and no Save, a `:line`
+  dropped, a screenshot outside the worktree, notices); a PNG rewritten on
+  disk showing the new bytes after the next check; and the row joining
+  (two and three wrapped rows, the Claude Code rows, a wide character that
+  went on to the next row, also in a path a program broke, `:line` on the
+  next row, a broken path behind a quote, bracket, or `=`, a short path at
+  the end of a full row, two short paths on rows
+  next to each other, and a rule, a box, or a full row of words above a
+  path kept apart, and at most 8 rows each way).
+- `bun run test tests/terminal-wrapped-path-browser.test.ts
+  tests/file-image-browser.test.ts`: 6 passed. In headless Chrome over the
+  mock: the path the mock shell's `screenshot` broke over rows shows the
+  link pointer on its first and last rows, the WebGL link layer has an
+  underline on every row of the path and none on the row above, and a
+  click on the last row opens the whole path, whose picture draws at
+  48 by 32. A path the terminal wrapped is one link from either row. With
+  the joining turned off (`MAX_JOINED_ROWS` 0) both tests failed. The image
+  draws at its own 48 by 32, centered, with "48 × 32 px, 152 bytes" in the
+  title line and no Save or Edit, in Timber Light and Timber Dark, whose
+  checkerboards differ; a 4000 by 1000 and a 500 by 4000 SVG are fit into
+  the panel keeping their shape; an SVG whose script sets a flag and
+  fetches, with an `href` and an `xlink:href` to a local server, draws at
+  64 by 64, the flag stays unset, and the server got no request. A PNG cut
+  at 20 bytes shows "Could not show the picture" with "20 bytes", and
+  written whole it draws at the next check; one cut at 60 bytes, past its
+  header, Chrome draws in part instead.
+- The targeted files, 74 of them (the file viewer, file explorer, quick
+  open, changes, bot approval, diff, store, terminal, mock terminal, theme,
+  and the new ones): all passed after the fixes, with `theme.test.ts`
+  first catching a custom property of the stylesheet's own.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+  `bun run check:fallow`: no issues. `bunx fallow audit --base
+  origin/main`: exit 0.
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), so a
+  20 MiB image through its RPC is untried; Windows and macOS. The rest of
+  the suite was left to CI.

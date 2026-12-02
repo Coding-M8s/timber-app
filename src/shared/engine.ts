@@ -934,6 +934,19 @@ export interface Engine {
 	 */
 	readFileStamp(request: WorktreeFileRequest | OutsideFileRequest): Promise<string>;
 	/**
+	 * A picture for the File tab: the file a `readWorktreeFile` or
+	 * `readFileOutside` request names, read whole when its opening bytes are
+	 * a PNG, JPEG, GIF, WebP, BMP, or SVG image (`imageTypeOf` in
+	 * ./image-files.ts), whatever its name. Under every rule of those reads:
+	 * a worktree file only in a listed worktree, never through a link that
+	 * leads out, a file outside only by its complete path, only a plain file,
+	 * opened without blocking. Answers `content` of kind "image" with the
+	 * bytes in base64, or without them over `MAX_IMAGE_BYTES`; a file that is
+	 * no image (any more) is answered as the text read answers it. Writes
+	 * nothing and runs no Git. Safe to call again.
+	 */
+	readImageFile(request: WorktreeFileRequest | OutsideFileRequest): Promise<WorktreeFileResult>;
+	/**
 	 * Save new text into one file of a worktree, from the File tab's edit
 	 * mode, under the same rules as `readWorktreeFile`: only a plain file
 	 * that is there already, inside the worktree, links included. Writes only

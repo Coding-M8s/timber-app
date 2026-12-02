@@ -216,15 +216,16 @@ describe("the File tab", () => {
 	test("says clearly when a file is missing, binary, or too large", async () => {
 		const engine = createMockEngine();
 		engine.setWorktreeFile(FEATURE.path, "big.log", "x".repeat(MAX_FILE_BYTES + 1));
+		engine.setWorktreeFile(FEATURE.path, "trace.bin", { kind: "bytes", bytes: [0, 1, 2] });
 		const store = await started(engine);
 
 		store.openFile(FEATURE.id, "gone.md");
 		await settle();
 		expect(render(store)).toContain("File not found");
 
-		store.openFile(FEATURE.id, "logo.png");
+		store.openFile(FEATURE.id, "trace.bin");
 		await settle();
-		expect(render(store)).toContain("logo.png is binary, so it is not shown here.");
+		expect(render(store)).toContain("trace.bin is binary, so it is not shown here.");
 
 		store.openFile(FEATURE.id, "big.log");
 		await settle();

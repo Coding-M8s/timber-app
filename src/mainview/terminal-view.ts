@@ -12,7 +12,7 @@ import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { NEW_LINE_INPUT, clipboardKey, leftInAlternateScreen, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
-import { type Cell, findFilePaths, placeOf, rowText } from "./terminal-paths";
+import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { isMac } from "./platform";
 
 /**
@@ -107,20 +107,22 @@ function createView(store: AppStore, id: string): TerminalView {
 		links.activate(event, uri);
 	}, { hover: () => links.hover(), leave: () => links.leave() }));
 	// File paths, such as `docs/plan.md` or `src/a.ts:45` an agent wrote, open in the file viewer of the session's worktree with a plain click: they stay in the app.
-	// A path that wraps onto the next row is not found: each row is read on its own.
+	// A path that wraps onto the next rows is one link over all of them (`pathsOnRow`), whichever row the pointer is on.
+	const rowAt = (index: number): TerminalRow | undefined => {
+		const line = index < 0 ? undefined : terminal.buffer.active.getLine(index);
+		if (!line) return undefined;
+		const cells: Cell[] = [];
+		for (let column = 0; column < line.length; column++) {
+			const cell = line.getCell(column);
+			cells.push({ chars: cell?.getChars() ?? "", width: cell?.getWidth() ?? 1 });
+		}
+		return { cells, wrapped: line.isWrapped };
+	};
 	terminal.registerLinkProvider({
 		provideLinks(row, callback) {
-			const line = terminal.buffer.active.getLine(row - 1);
-			if (!line) return callback(undefined);
-			const cells: Cell[] = [];
-			for (let column = 0; column < line.length; column++) {
-				const cell = line.getCell(column);
-				cells.push({ chars: cell?.getChars() ?? "", width: cell?.getWidth() ?? 1 });
-			}
-			const { text, columns } = rowText(cells);
-			const found = findFilePaths(text);
-			callback(found.length === 0 ? undefined : found.map(path => ({
-				range: { start: { x: columns[path.start]!, y: row }, end: { x: columns[path.end - 1]!, y: row } },
+			const found = pathsOnRow(rowAt, row - 1);
+			callback(found.length === 0 ? undefined : found.map(({ found: path, start, end }) => ({
+				range: { start, end },
 				text: path.path,
 				activate: (event: MouseEvent) => links.activateFile(event, () => {
 					event.preventDefault();

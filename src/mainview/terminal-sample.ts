@@ -23,3 +23,17 @@ export function terminalSample(): string {
 		"",
 	].join("\r\n");
 }
+
+/**
+ * A line and a long path under it as Claude Code draws them in a terminal
+ * `cols` wide, which the mock shell's `screenshot` prints: each row starts
+ * past a two column indent by moving the cursor, not by writing spaces, and
+ * the path is cut wherever a row is full and goes on, after the indent, on a
+ * row of its own, so the terminal never marks the rows as wrapped.
+ */
+export function agentWrappedPath(lead: string, path: string, cols: number): string {
+	const room = Math.max(1, cols - 2);
+	const rows = [`\x1b[2C${lead}`];
+	for (let at = 0; at < path.length; at += room) rows.push(`\x1b[2C${path.slice(at, at + room)}`);
+	return `${rows.join("\r\n")}\r\n`;
+}

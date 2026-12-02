@@ -1429,7 +1429,23 @@ logins. The app never reads a tracker login and never signs in.
   the start of the last line, and a column past a line's end to its end. A
   file shown as a notice ignores the line. A web link still needs
   Ctrl+click (Cmd+click on macOS), since it leaves the app; a file stays
-  in it. Binary files, files over 1 MB or 20,000 lines,
+  in it. A path that wraps onto the next rows, as a terminal wraps a long
+  line or as an agent CLI breaks a long path itself, is one link: the
+  pointer over any part underlines all of it, and a click on any part
+  opens the whole path, with a `:line` that landed on the next row. Two
+  short paths on rows next to each other stay apart. An agent CLI's indent
+  before the rest of a broken path underlines with it.
+  Images (PNG, JPEG, GIF, WebP, BMP, and SVG, told by what the file holds,
+  not its name) show as a picture, fit into the panel and never drawn
+  larger than they are, centered on a checkerboard in the theme's colors
+  so a transparent one stays readable, inside the worktree and outside it.
+  The title line shows the width and height in pixels and the size. An
+  image is view-only: no Edit, no Save, and a line in its link is ignored.
+  An SVG shows only as a picture, so a script in it never runs and nothing
+  it links to loads; it no longer opens as text in the File tab, though a
+  diff still shows its text. An image rewritten on disk, such as a
+  screenshot an agent takes again, shows the new picture by itself. One
+  over 20 MB, other binary files, files over 1 MB or 20,000 lines,
   missing files, and folders get a plain notice in place of the text.
   The open file keeps up with the disk by itself, as other editors do, so
   there is no button to read it again. While its File tab shows, it is
