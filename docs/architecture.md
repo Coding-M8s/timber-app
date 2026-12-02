@@ -5254,9 +5254,9 @@ edited and saved in a small editor.
   switched to Rendered. One still waiting when the person left the File
   tab before the read answered is followed when the tab shows again. A
   link held back by the question about unsaved edits keeps its place in
-  the question's step (`UnsavedFileStep`). A relative path is taken from the
-  worktree's folder, not the shell's current folder, which the app does
-  not know. A path that wraps onto the next rows is found whole (below). An absolute
+  the question's step (`UnsavedFileStep`). A path clicked in a terminal goes
+  through the store's `openTerminalPath`, which settles which file it means
+  (below) and then calls `openFile`. A path that wraps onto the next rows is found whole (below). An absolute
   path inside the worktree, under its registered or real path, is read as
   its relative path; any other complete path opens read-only through
   `readFileOutside`. A relative path that steps out is refused in the
@@ -5288,6 +5288,31 @@ edited and saved in a small editor.
   same link. A click on any part opens the whole path, with a `:line` that
   landed on the next row. The indent cells of a broken row lie inside the
   range, since a link has one range, so they underline and open it too.
+- **Paths not at the top (issue 535).** `terminalPathTarget` in
+  `src/mainview/terminal-path-target.ts` decides what a clicked path opens,
+  from lookups the store gives it. A complete path opens as written. A
+  relative one opens as written when something is at the top of the
+  worktree: `readWorktreeFile` answered anything but "missing", so an
+  ignored file there, a folder, or a read that failed keeps today's
+  behavior. Else, with the shell's current folder known and in the
+  worktree, the path joined to it opens when something is there; from
+  there `../x` may stay in the worktree. Else `listWorktreeFiles` lists
+  the worktree, and the files whose path is the path or ends in `/` and
+  the path (`filesEndingIn`) decide; only when none does is it asked again
+  with the ignored files, which can take Git far longer, and then they
+  decide: one opens, several are a
+  `TerminalPathChoice` on the quick open dialog request, and none, a
+  failed listing, or a path that steps out opens as written. A listing
+  that is not complete is still used for what it has. The view keeps the
+  shell's folder from OSC 7 (`terminal.parser.registerOscHandler(7)`,
+  read by `shellFolderOfOsc7`: a `file://` address, percent-decoded, the
+  host not checked), and `shellFolderInWorktree` makes it relative, or
+  null outside the worktree. Only the last click's lookup opens anything,
+  and none opens once the worktree left the list. Quick open with a
+  choice lists only its files, without asking the engine, and opens the
+  one picked at the query's line or else the link's (`quickOpenPlace`).
+  The Engine contract is unchanged. The mock shell's `tests` prints
+  failures by name, and its `cd` reports a folder through OSC 7.
 - **Saving.** `writeWorktreeFile({ repository, worktree, path, text,
   expected })` on the `Engine` contract goes through the same checks as a
   read (`locate` in `src/bun/worktree-files.ts`): a listed worktree, a path

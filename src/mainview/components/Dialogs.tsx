@@ -128,8 +128,8 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 		case "run-chop":
 			return <RunChopDialog />;
 		case "quick-open":
-			// A key per worktree, so quick open for another one lists its files anew.
-			return <QuickOpenDialog key={dialog.worktree} worktree={dialog.worktree} />;
+			// A key per worktree and choice, so quick open for another one, or another link, lists its files anew.
+			return <QuickOpenDialog key={JSON.stringify([dialog.worktree, dialog.choice])} worktree={dialog.worktree} choice={dialog.choice} />;
 		case "settings":
 			// A key per section asked for, so asking for another one while Settings is open opens it there.
 			return <SettingsDialog key={`${dialog.section ?? ""}\n${dialog.repository ?? ""}\n${dialog.group ?? ""}`} initialSection={dialog.section ?? SETTINGS_SECTIONS[0]} />;

@@ -27,6 +27,7 @@ import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
+import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
@@ -404,6 +405,16 @@ export interface AppStore {
 	 * keeps its unsaved edits and only moves the caret.
 	 */
 	openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }): void;
+	/**
+	 * Open a path clicked in a session's terminal (issue 535). A relative one
+	 * not at the top of the worktree is looked for in `shellFolder`, the
+	 * shell's current folder as it reported it through OSC 7 (null when it
+	 * did not), then by its name among the worktree's files: one match opens,
+	 * several open quick open over just those (`terminalPathTarget`). Then
+	 * `openFile`, so its rules and questions apply. A later click, or the
+	 * worktree leaving the list, drops the lookup. Read-only.
+	 */
+	openTerminalPath(worktreeId: string, path: string, at: { line: number; column: number | null } | undefined, shellFolder: string | null): Promise<void>;
 	/**
 	 * Drop the open file's draft and show the file as it is on disk now, as
 	 * the File tab offers once it changed on disk while it held unsaved
@@ -2393,6 +2404,47 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			update({ ...(selection ? { selection, board: null, tab: "file" as const } : {}), dialog: { kind: "unsaved-file", worktree: worktreeId, then } });
 		}
 		return false;
+	}
+
+	/** Every file of a worktree, the ignored ones when asked. Never throws. */
+	async function listFilesOf(worktreeId: string, ignored: boolean): Promise<WorktreeFilesResult> {
+		const selection = selectionFor(state.repositories, worktreeId);
+		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
+		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not listed." };
+		try {
+			return await engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored });
+		} catch (error) {
+			return { outcome: "failed", message: notHeard("back about the files", error, ". The files were not listed.") };
+		}
+	}
+
+	/** Counts terminal path clicks, so only the last one's lookup opens anything. */
+	let terminalPathClicks = 0;
+
+	async function openTerminalPath(worktreeId: string, path: string, at: { line: number; column: number | null } | undefined, shellFolder: string | null): Promise<void> {
+		const click = ++terminalPathClicks;
+		const selection = selectionFor(state.repositories, worktreeId);
+		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
+		if (!selection || !worktree) return;
+		const target = await terminalPathTarget(worktree, path, shellFolderInWorktree(worktree, shellFolder), {
+			async exists(relative) {
+				try {
+					const read = await engine.readWorktreeFile({ repository: selection.repository, worktree: worktree.path, path: relative });
+					return read.outcome !== "missing";
+				} catch {
+					// Not heard: open the path as written, as before.
+					return true;
+				}
+			},
+			listFiles: ignored => listFilesOf(worktreeId, ignored),
+		});
+		if (click !== terminalPathClicks || selectionFor(state.repositories, worktreeId) === null) return;
+		if (target.kind === "open") {
+			openFile(worktreeId, target.path, at);
+			return;
+		}
+		if (state.dialog !== null || state.quitRequest !== null) return;
+		update({ dialog: { kind: "quick-open", worktree: worktreeId, choice: { path, files: target.files, at: at ?? null } } });
 	}
 
 	function openFile(worktreeId: string, path: string, at?: { line: number; column?: number | null }): void {
@@ -5701,16 +5753,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				update({ dialog: { kind: "quick-open", worktree: state.selection.worktree } });
 			}
 		},
-		async listWorktreeFiles(worktreeId) {
-			const selection = selectionFor(state.repositories, worktreeId);
-			const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
-			if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not listed." };
-			try {
-				return await engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored: quickOpenShowsIgnored(state) });
-			} catch (error) {
-				return { outcome: "failed", message: notHeard("back about the files", error, ". The files were not listed.") };
-			}
-		},
+		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
+		openTerminalPath,
 		previewDone,
 		applyDone,
 		removeWorktree,

@@ -78,6 +78,10 @@ const SAMPLE_FILES: Record<string, MockWorktreeFile> = {
 	// A picture under a text file's name: it shows by what it holds.
 	"docs/shot.txt": bytesOf(STRIPES_PNG),
 	docs: { kind: "folder" },
+	// Tests the mock shell's `tests` names by file name alone: one name is one file here, one is two (issue 535).
+	"tests/feature/signup.test.ts": "test(\"signs up\", () => {\n\texpect(signUp()).toBe(true);\n});\n",
+	"tests/feature/login.test.ts": "test(\"logs in\", () => {\n\texpect(login()).toBe(true);\n\texpect(session()).toBe(true);\n});\n",
+	"tests/unit/login.test.ts": "test(\"checks the password\", () => {\n\texpect(check(\"x\")).toBe(false);\n\texpect(check(\"secret\")).toBe(true);\n});\n",
 	".gitignore": "node_modules/\n*.log\n",
 	"node_modules/left-pad/index.js": "module.exports = (text, width) => text.padStart(width);\n",
 	"debug.log": "checked 120 lines\n",

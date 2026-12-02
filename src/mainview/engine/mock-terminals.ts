@@ -1,5 +1,5 @@
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome } from "../../shared/sleep";
-import { agentWrappedPath, terminalSample } from "../terminal-sample";
+import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand, findAgent } from "../../shared/agent";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../../shared/arenas";
@@ -133,6 +133,20 @@ export interface MockTerminalOptions {
 	 */
 	openPullRequest?: (repository: string, worktree: string) => string | null;
 }
+
+/** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
+const folderOf = (top: string, folder: string | undefined) => folder === undefined || folder === "" ? top : `${top}/${folder.replace(/^\.\/|\/+$/g, "")}`;
+
+/** What the mock shell prints for a command that only prints, from the session and the command's arguments. */
+const PRINTED: Record<string, (acted: Pick<Acted, "session" | "size">, args: readonly string[]) => string> = {
+	pwd: acted => `${acted.session.path}\r\n`,
+	sample: () => terminalSample(),
+	// A screenshot's long path, broken over rows as Claude Code breaks it, to click whole.
+	screenshot: acted => agentWrappedPath("Screenshot saved at", MOCK_SCREENSHOT, acted.size.cols),
+	// Test failures by file name alone, and a pretend `cd` that reports the folder through OSC 7, for terminal links (issue 535).
+	tests: () => testFailures(),
+	cd: (acted, args) => currentFolderReport(folderOf(acted.session.path, args[0])),
+};
 
 interface Acted {
 	session: TerminalSession;
@@ -668,10 +682,7 @@ export function createMockTerminals(
 		}
 		if (name === "subagents" && command.trim().split(/\s+/)[1] === "clear") print(acted, `\r\n${SUBAGENT_CLEAR}cleared the tasks\r\n`);
 		else if (name === "clear") print(acted, "\x1b[2J\x1b[H");
-		else if (name === "pwd") print(acted, `\r\n${acted.session.path}\r\n`);
-		else if (name === "sample") print(acted, `\r\n${terminalSample()}`);
-		// A screenshot's long path, broken over rows as Claude Code breaks it, to click whole.
-		else if (name === "screenshot") print(acted, `\r\n${agentWrappedPath("Screenshot saved at", MOCK_SCREENSHOT, acted.size.cols)}`);
+		else if (name !== undefined && Object.hasOwn(PRINTED, name)) print(acted, `\r\n${PRINTED[name]!(acted, command.trim().split(/\s+/).slice(1))}`);
 		else if (name === "subagents") print(acted, `\r\n${SUBAGENT_REPORTS}acted out four tasks; type "subagents clear" to clear them\r\n`);
 		else if (name) print(acted, `\r\nmock shell: ${name}: acted out in the browser, nothing runs\r\n`);
 		else print(acted, "\r\n");

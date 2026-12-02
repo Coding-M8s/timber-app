@@ -37,3 +37,22 @@ export function agentWrappedPath(lead: string, path: string, cols: number): stri
 	for (let at = 0; at < path.length; at += room) rows.push(`\x1b[2C${path.slice(at, at + room)}`);
 	return `${rows.join("\r\n")}\r\n`;
 }
+
+/**
+ * What the mock shell's `tests` prints: failures as a test runner reports
+ * them, by file name alone with a line, as PHPUnit and Pest do. One name is
+ * one file of the pretend worktree, one is two, and one is none (issue 535).
+ */
+export function testFailures(): string {
+	return [
+		"FAIL  signup.test.ts:2",
+		"FAIL  login.test.ts:3",
+		"FAIL  missing.test.ts:1",
+		"",
+	].join("\r\n");
+}
+
+/** What a shell set up for it prints to say its current folder is `folder`: OSC 7 with the folder as a file address. */
+export function currentFolderReport(folder: string): string {
+	return `\x1b]7;file://localhost${encodeURI(folder)}\x07`;
+}

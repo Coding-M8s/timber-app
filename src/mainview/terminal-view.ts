@@ -13,6 +13,7 @@ import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
 import { NEW_LINE_INPUT, clipboardKey, leftInAlternateScreen, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
+import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { isMac } from "./platform";
 
 /**
@@ -118,6 +119,12 @@ function createView(store: AppStore, id: string): TerminalView {
 		}
 		return { cells, wrapped: line.isWrapped };
 	};
+	// The shell's current folder, when it reports it through OSC 7 (only shells and prompts set up to send it do), so a path it prints relative to it opens (issue 535).
+	let shellFolder: string | null = null;
+	terminal.parser.registerOscHandler(7, data => {
+		shellFolder = shellFolderOfOsc7(data);
+		return true;
+	});
 	terminal.registerLinkProvider({
 		provideLinks(row, callback) {
 			const found = pathsOnRow(rowAt, row - 1);
@@ -127,8 +134,8 @@ function createView(store: AppStore, id: string): TerminalView {
 				activate: (event: MouseEvent) => links.activateFile(event, () => {
 					event.preventDefault();
 					const worktree = store.getState().terminals.find(session => session.id === id)?.worktree;
-					// A line written after the path, as in `src/a.ts:45:4`, puts the caret there.
-					if (worktree) store.openFile(worktree, path.path, placeOf(path));
+					// A line written after the path, as in `src/a.ts:45:4`, puts the caret there. A bare name, as `RegisterTest.php:25`, is looked for.
+					if (worktree) void store.openTerminalPath(worktree, path.path, placeOf(path), shellFolder);
 				}),
 				hover: () => links.hover("file"),
 				leave: () => links.leave(),
