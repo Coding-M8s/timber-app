@@ -20,6 +20,8 @@ const ACTIVE = `(() => {
 	if (!active || active === document.body) return "nothing";
 	return active.dataset.row || active.id || active.getAttribute("aria-label") || active.className;
 })()`;
+/** The sum of the page background's red, green, and blue: over 600 once a light theme shows, under 200 for a dark one. */
+const BRIGHTNESS = `getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number).reduce((sum, part) => sum + part, 0)`;
 const ROW = (path: string) => `[data-row=${JSON.stringify(path)}]`;
 const OPEN_FILE = `(() => { const state = ${STORE}.getState(); const id = state.selection?.worktree; return state.tab === "file" && id ? state.files[id]?.path ?? null : null; })()`;
 
@@ -99,8 +101,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`${NODE_MODULES} !== null`, "ignored entries showed");
 		expect(await page.evaluate<boolean>(`${NODE_MODULES}.classList.contains("ignored")`)).toBe(true);
 		expect(await page.evaluate<string | null>(`${NODE_MODULES}.getAttribute("aria-description")`)).toBe("Ignored");
-		// Dimmed by the .ignored class (see .files-tree-row.ignored in styles.css), and heard as Ignored.
-		const CHECKBOX = `[...document.querySelectorAll(".settings-dialog label.check")].find(label => label.textContent === "Show ignored files")?.querySelector("input")`;
+		// Dimmed: in each theme, drawn in another color than a tracked row.
+		for (const theme of ["timber-light", "timber-dark"]) {
+			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: ${JSON.stringify(theme)} } })`);
+			await page.until(theme === "timber-light" ? `${BRIGHTNESS} > 600` : `${BRIGHTNESS} < 200`, `${theme} showed`);
+			expect(await page.evaluate<boolean>(`getComputedStyle(${NODE_MODULES}).color !== getComputedStyle(document.querySelector(${JSON.stringify(ROW("docs"))})).color`)).toBe(true);
+		}
+		const CHECKBOX = `[...document.querySelectorAll(".settings-dialog label.check")].find(label => label.querySelector(".check-text")?.firstChild?.textContent === "Show ignored files")?.querySelector("input")`;
 		const SAVE = `[...document.querySelectorAll(".settings-dialog button")].find(button => button.textContent === "Save")`;
 		for (const shown of [false, true]) {
 			await page.evaluate(`${STORE}.openDialog({ kind: "settings" })`);
@@ -235,6 +242,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.evaluate(`${STORE}.resizeChopsPanel(${MIN_CHOPS_WIDTH})`);
 		for (const theme of ["timber-light", "timber-dark"]) {
 			await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: ${JSON.stringify(theme)} } })`);
+			await page.until(theme === "timber-light" ? `${BRIGHTNESS} > 600` : `${BRIGHTNESS} < 200`, `${theme} showed`);
 			// The header holds the switch and Close only, side by side inside it, with no Ignored button.
 			const parts = await page.evaluate<{ head: { left: number; right: number }; children: { left: number; right: number; top: number; bottom: number }[]; buttons: string[] }>(`(() => {
 				const head = document.querySelector(".files-panel .chops-panel-head");
