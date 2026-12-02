@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { type SetupWait, waitsForSetup } from "../../shared/setup-wait";
 import type { LinkedPullRequest } from "../../shared/issue-search";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
@@ -110,6 +111,8 @@ export interface CheckOutDialogViewProps {
 	onPickWorkflow?: (pick: string | null) => void;
 	/** The worktree a failed run left, while the dialog still names it. */
 	kept?: KeptCheckOut | null;
+	/** Whether an agent waits for setup, as Timber's settings were last read (`AppState.setupWaits`). Both ways are said while unread. */
+	setupWait?: SetupWait | undefined;
 	onSubmit: () => void;
 	onClose: () => void;
 }
@@ -148,9 +151,10 @@ export function CheckOutDialogView(props: CheckOutDialogViewProps) {
 	const several = choice.options.length > 1;
 	// A worktree a failed run created gets its setup and agent on the next run, which only opens it; one that was already there gets neither.
 	const agent = checkOutAgent(workflows, workflow, kept);
+	const waits = props.setupWait ? waitsForSetup(props.setupWait, workflow) : null;
 	const lines = kept === null
-		? followUps(agent, "if-created", "if-created", null, workflow)
-		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "never", kept.worktree.path, workflow);
+		? followUps(agent, "if-created", "if-created", null, workflow, waits)
+		: followUps(agent, kept.created ? "always" : "never", kept.created ? "always" : "never", kept.worktree.path, workflow, waits);
 	return (
 		<OperationDialog
 			title={`Check out a pull request of ${keyLabel}`}
@@ -263,6 +267,7 @@ export function CheckOutPullRequestDialog({ request }: { request: Extract<Dialog
 				edit();
 			}}
 			kept={kept}
+			setupWait={state.setupWaits[request.repository]}
 			onSubmit={run}
 			onClose={() => store.closeDialog()}
 		/>

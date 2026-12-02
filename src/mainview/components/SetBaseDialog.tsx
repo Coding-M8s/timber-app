@@ -14,6 +14,7 @@ import type { DialogRequest } from "../store/state";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
+import { useListedWorktree } from "./listed-worktree";
 
 /**
  * The command the dialog shows, worded from the same arguments the main
@@ -89,20 +90,12 @@ export function SetBaseDialogView(props: SetBaseDialogViewProps) {
 export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { kind: "set-base" }> }) {
 	const store = useStore();
 	const state = useAppState();
-	const repository = state.repositories.find(candidate => candidate.path === request.repository);
-	const worktree = repository?.worktrees.find(candidate => candidate.id === request.worktree) ?? null;
-	// The path the dialog opened for, so the footer still names it if the worktree leaves the list.
-	const [path] = useState(() => worktree?.path ?? "");
+	const { repository, worktree, path, never } = useListedWorktree(store, state, request);
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
 	const [base, setBase] = useState(() => initialOnto(worktree?.base ?? null));
 	const [failureKind, setFailureKind] = useState<BaseFailureKind | null>(null);
 	const [bases, setBases] = useState<BranchSuggestion[] | null | undefined>(undefined);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
-
-	useEffect(() => {
-		// A dialog for a worktree that was never in the list has nothing to show.
-		if (!worktree && path === "") store.closeDialog();
-	}, [worktree, path, store]);
 
 	// Read when the dialog opens, and again whenever the repository was read again.
 	useEffect(() => {
@@ -115,7 +108,7 @@ export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { k
 		};
 	}, [store, request.repository, repository]);
 
-	if (!worktree && path === "") return null;
+	if (never) return null;
 
 	const run = () => {
 		const typed = baseFromText(base);

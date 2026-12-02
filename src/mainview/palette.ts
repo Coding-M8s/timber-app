@@ -5,6 +5,7 @@ import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntrie
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
 import { fetchUnavailable } from "./fetch-format";
 import { COLLAPSE_FOLDERS_LABEL, collapseUnavailable } from "./files-panel-format";
 import { worktreeLabel } from "./format";
@@ -206,6 +207,11 @@ const inWorktree = (icon: PaletteIcon, repository: Repository | null): Owner => 
 const inRepository = (icon: PaletteIcon, repository: Repository | null): Owner => ({ section: "repository", icon, repository });
 const inApp = (icon: PaletteIcon): Owner => ({ section: "app", icon, repository: null });
 
+/** The setup wizard's entry: what `timber setup` asks, for the selected worktree's repository. */
+export const SET_UP_TIMBER_LABEL = "Set up Timber";
+const SET_UP_TIMBER_KEYWORDS = ["timber setup", "wizard", "settings", "configure", ".timber.toml"];
+export const setUpTimberHint = (name: string) => `Opens the setup wizard for ${name}, which asks what timber setup asks and shows the Timber command before it saves.`;
+
 /** One action entry, listed where its owner says. Its label is always one of the words that find it. */
 export function actionEntry(owner: Owner, id: string, label: string, hint: string, disabledReason: string | null, action: PaletteAction, keywords: readonly string[] = [], detail = "", shortcut?: string): PaletteEntry {
 	return {
@@ -259,6 +265,7 @@ function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	entries.push(actionEntry(inRepository("branch", null), "open", "Open existing branch", "", none, idle, ["worktree", "checkout"]));
 	entries.push(actionEntry(inRepository("arena", null), "arena", NEW_ARENA_LABEL, "", none, idle, ["attempts", "agents", "compare"]));
 	entries.push(actionEntry(inRepository("fetch", null), "fetch", "Fetch now", "", none, idle, ["pull", "remote"]));
+	entries.push(actionEntry(inRepository("settings", null), "set-up-timber", SET_UP_TIMBER_LABEL, "", none, idle, SET_UP_TIMBER_KEYWORDS));
 	return entries;
 }
 
@@ -361,7 +368,7 @@ export function editorBlockedReason(editor: Pick<EditorAction, "available" | "re
 	return editor.available ? null : editor.reason ?? OPENING_IN_EDITOR;
 }
 
-/** Open in editor, Set tag, Done, and Collapse folders while the Files view shows. */
+/** Open in editor, Set tag, Run setup, Done, and Collapse folders while the Files view shows. */
 function worktreeToolEntries(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry[] {
 	const name = worktreeLabel(worktree);
 	const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
@@ -376,6 +383,11 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 		actionEntry(inWorktree("done", repository), "done", "Done", `Opens Done for ${name}, which shows the Timber command before it runs.`, worktree.primary ? DONE_PRIMARY_NOTE : null,
 			{ kind: "dialog", request: { kind: "done-worktree", repository: repository.path, worktree: worktree.id } }, ["remove", "finish", "delete"]),
 	];
+	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
+	if (!worktree.primary) {
+		entries.splice(entries.length - 1, 0, actionEntry(inWorktree("terminal", repository), "run-setup", RUN_SETUP_LABEL, runSetupHint(name), isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING,
+			{ kind: "dialog", request: { kind: "run-setup", repository: repository.path, worktree: worktree.id } }, ["setup", "hooks", "post_create", "install"]));
+	}
 	// Only while the tree it closes shows, as its button.
 	if (filesPanelShown(state)) {
 		entries.push(actionEntry(inWorktree("collapse", repository), "collapse-folders", COLLAPSE_FOLDERS_LABEL, `Closes every open folder of ${name} in the Files view.`, collapseUnavailable(state),
@@ -400,6 +412,9 @@ function repositoryActionEntries(state: AppState, { repository }: Selection, mac
 		actionEntry(inRepository("arena", repository), "arena", NEW_ARENA_LABEL, `Opens New worktree for ${repository.name} on its Arena mode.`, arenasUnavailable(state.arenas[repository.path]),
 			{ kind: "dialog", request: { kind: "new-worktree", repository: repository.path, mode: "arena" } }, ["attempts", "agents", "compare"]),
 		actionEntry(inRepository("fetch", repository), "fetch", "Fetch now", `Fetches ${repository.name} from its remotes.`, isFetching(state, repository.path) ? FETCHING_NOW : fetchUnavailable(repository), { kind: "fetch", repository: repository.path }, ["pull", "remote"]),
+		// Also once the repository is set up or its prompt was dismissed, since the prompt is the wizard's only other way in.
+		actionEntry(inRepository("settings", repository), "set-up-timber", SET_UP_TIMBER_LABEL, setUpTimberHint(repository.name), null,
+			{ kind: "dialog", request: { kind: "set-up-timber", repository: repository.path } }, SET_UP_TIMBER_KEYWORDS),
 	];
 }
 

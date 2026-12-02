@@ -2,14 +2,14 @@ import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } 
 import type { Repository } from "../../shared/model";
 import { type Integration, type TimberConfigScope, type TimberSettingsReadResult, REPOSITORY_CONFIG_FILE, shownApplyArguments } from "../../shared/timber-config";
 import { describeTimberCommand } from "../../shared/timber-result";
-import { WIZARD_STEPS, WIZARD_STEP_TITLES, type WizardStep, describeChoices, describeScope, firstStepOf, wizardSaveRequest } from "../setup-wizard-format";
+import { WIZARD_STEPS, WIZARD_STEP_TITLES, type WizardStep, describeChoices, describeScope } from "../setup-wizard-format";
 import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { type GroupDrafts, type GroupOutcome, type TimberGroup, DRAWN_PATHS, IDLE_OUTCOME as IDLE, TIMBER_GROUP_TITLES, groupMessages, outcomeOfSave } from "../timber-settings-format";
 import { GitFields, LauncherFields, SaveOutcomeNotes, ScriptsFields, TrackingFields, useTimberDrafts, useTimberRead } from "./settings/TimberSections";
 import { reservedLabels } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
-import { type WizardBody, type WizardLook, describeWizard, wizardBodyKind, wizardFoot, wizardSubmit } from "./setup-wizard-dialog-parts";
+import { type WizardBody, type WizardLook, describeWizard, stepAfterSave, wizardBodyKind, wizardFoot, wizardSaveOf, wizardSubmit } from "./setup-wizard-dialog-parts";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /** How long the last step shows before Save acts, so a double click on Next cannot save unseen. */
@@ -34,7 +34,7 @@ function useWizardRefs() {
 type WizardRefs = ReturnType<typeof useWizardRefs>;
 
 function useWizardIds() {
-	return { titleId: useId(), stepTitleId: useId(), trackedId: useId() };
+	return { titleId: useId(), stepTitleId: useId() };
 }
 
 function useWizardEffects({ dialog, stepShownAt, stepTitle, firstRender }: WizardRefs, step: WizardStep) {
@@ -69,8 +69,6 @@ interface WizardState {
 	timberDrafts: ReturnType<typeof useTimberDrafts>;
 	outcome: GroupOutcome;
 	setOutcome: (outcome: GroupOutcome) => void;
-	editTracked: boolean;
-	setEditTracked: (editTracked: boolean) => void;
 	read: ReturnType<typeof useTimberRead>[0];
 	readAgain: () => Promise<void>;
 	look: WizardLook;
@@ -81,7 +79,7 @@ interface WizardParts extends WizardState {
 }
 
 /** What the wizard does when the person closes it, changes a field, or picks where to save. */
-function wizardEdits({ store, scope, setScope, outcome, setOutcome, setEditTracked, timberDrafts, refs }: WizardState) {
+function wizardEdits({ store, scope, setScope, outcome, setOutcome, timberDrafts, refs }: WizardState) {
 	const close = () => {
 		if (!refs.saving.current) store.closeDialog();
 	};
@@ -93,20 +91,18 @@ function wizardEdits({ store, scope, setScope, outcome, setOutcome, setEditTrack
 		setScope(next);
 		setOutcome(IDLE);
 		timberDrafts.clearChecks();
-		setEditTracked(false);
 	};
 	return { close, change, chooseScope };
 }
 
 /** What the wizard does when the person checks a connection, moves on, or saves. */
 function wizardActions(state: WizardState) {
-	const { store, repository, scope, step, setStep, setOutcome, editTracked, timberDrafts, refs, look } = state;
-	const { settings, drafts, machine, needsTracked, index } = look;
+	const { store, repository, scope, step, setStep, setOutcome, timberDrafts, refs, look } = state;
+	const { settings, drafts, machine, index } = look;
 	const saving = refs.saving;
 
 	const save = async () => {
-		if (saving.current || settings === null || drafts === null || needsTracked) return;
-		const request = wizardSaveRequest(scope, repository.path, settings, drafts, editTracked, machine);
+		const request = saving.current ? null : wizardSaveOf(look, scope, repository.path);
 		if (request === null) return;
 		saving.current = true;
 		setOutcome({ state: "saving" });
@@ -118,7 +114,7 @@ function wizardActions(state: WizardState) {
 				return;
 			}
 			setOutcome(outcomeOfSave(answer));
-			if (answer.outcome === "invalid") setStep(firstStepOf(answer.invalidFields));
+			setStep(stepAfterSave(answer, step));
 		} finally {
 			saving.current = false;
 		}
@@ -199,17 +195,13 @@ function introBody(parts: WizardParts) {
 	);
 }
 
-function trackedFileNote({ look, ids, editTracked, setEditTracked }: WizardParts) {
+function trackedFileNote({ look }: WizardParts) {
 	return look.settings!.tracked && (
 		<div className="sidebar-error info" role="status">
 			<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
 			<p className="sidebar-error-text">
 				Saving changes the file in the working tree, so the change shows in Git status for everyone's next commit. The index is left alone.
 			</p>
-			<label className="check">
-				<input id={ids.trackedId} type="checkbox" checked={editTracked} onChange={event => setEditTracked(event.target.checked)} />
-				<span className="check-text">Change the tracked file</span>
-			</label>
 		</div>
 	);
 }
@@ -270,15 +262,14 @@ function savingStatus() {
 	);
 }
 
-function wizardFooter({ scope, step, setStep, editTracked, look, actions }: WizardParts) {
-	const foot = wizardFoot(look, step, editTracked);
+function wizardFooter({ scope, step, setStep, look, actions }: WizardParts) {
+	const foot = wizardFoot(look, step);
 	return (
 		<footer className="dialog-foot">
 			{step === "review" && (
 				<pre className="dialog-command" aria-label="Command that will run">{describeTimberCommand(shownApplyArguments(scope, foot.editsTracked))}</pre>
 			)}
 			{foot.tokenNote && <p className="dialog-note">The Jira API token looks like the site address. Go back to {TIMBER_GROUP_TITLES.tracking} to correct it.</p>}
-			{foot.trackedNote && <p className="dialog-note">Tick "Change the tracked file" above to save.</p>}
 			<div className="dialog-buttons">
 				<button type="button" className="button quiet" disabled={look.busy} onClick={actions.close}>Cancel</button>
 				<button type="button" className="button quiet" disabled={foot.backDisabled} onClick={() => setStep(WIZARD_STEPS[look.index - 1]!)}>Back</button>
@@ -291,11 +282,11 @@ function wizardFooter({ scope, step, setStep, editTracked, look, actions }: Wiza
 }
 
 function wizardForm(parts: WizardParts) {
-	const { repository, ids, refs, step, read, look, actions } = parts;
+	const { repository, scope, ids, refs, step, read, look, actions } = parts;
 	return (
 		<form className="dialog-form" aria-busy={look.busy} aria-describedby={ids.stepTitleId} onSubmit={actions.submit} noValidate>
 			<header className="dialog-head">
-				<h2 id={ids.titleId} className="dialog-title">Set up Timber for {repository.name}</h2>
+				<h2 id={ids.titleId} className="dialog-title">{scope === "machine" ? "Set up Timber for this machine" : `Set up Timber for ${repository.name}`}</h2>
 			</header>
 			<p id={ids.stepTitleId} ref={refs.stepTitle} tabIndex={-1} className="wizard-step" aria-live="polite">
 				Step {look.index + 1} of {WIZARD_STEPS.length}: {WIZARD_STEP_TITLES[step]}
@@ -311,33 +302,36 @@ function wizardForm(parts: WizardParts) {
 }
 
 /**
- * "Set up Timber" for a repository new to Timber: the choices of `timber
- * setup`, one step at a time, saved once at the end through Timber's
- * settings commands, as Settings > Repository saves them. The last step
- * shows the exact command before it runs. Cancel, Escape, or closing saves
- * nothing, and the setup prompt stays. Once Timber saved, the store has
- * read the repositories again, so the prompt is gone when the wizard closes.
+ * "Set up Timber": the choices of `timber setup`, one step at a time,
+ * saved once at the end through Timber's settings commands, as Settings
+ * saves them. The last step shows the exact command before it runs. Cancel,
+ * Escape, or closing saves nothing, and a setup prompt stays. Once Timber
+ * saved, the store has read the repositories again, so the prompt is gone
+ * when the wizard closes.
  *
- * The settings go to the repository's `.timber.toml`, or, as `timber setup
- * --global` offers, to the machine defaults. Each scope is read through
- * Timber when chosen, and what was typed carries over between them.
+ * It opens from the setup prompt of a repository new to Timber, and at any
+ * time from the palette and from Settings, for a repository already set up
+ * too. The settings go to the repository's `.timber.toml`, or, as `timber
+ * setup --global` offers, to the machine defaults. It starts on
+ * `initialScope`: the machine defaults when Settings, Machine opened it,
+ * otherwise the repository. Each scope is read through Timber when chosen,
+ * and what was typed carries over between them.
  */
-export function SetupWizardDialog({ repository }: { repository: Repository }) {
+export function SetupWizardDialog({ repository, initialScope = "repository" }: { repository: Repository; initialScope?: TimberConfigScope | undefined }) {
 	const store = useStore();
 	const refs = useWizardRefs();
 	const ids = useWizardIds();
-	const [scope, setScope] = useState<TimberConfigScope>("repository");
+	const [scope, setScope] = useState<TimberConfigScope>(initialScope);
 	const [step, setStep] = useState<WizardStep>("scope");
 	const timberDrafts = useTimberDrafts();
 	const [outcome, setOutcome] = useState<GroupOutcome>(IDLE);
-	const [editTracked, setEditTracked] = useState(false);
 
 	const [read, readAgain] = useTimberRead({ scope, repository: scope === "repository" ? repository.path : null }, scope);
 	const [machineRead] = useTimberRead(scope === "repository" ? { scope: "machine", repository: null } : null, scope);
 	useWizardEffects(refs, step);
 
-	const look = describeWizard({ scope, step, result: read.result, machineResult: machineRead.result, edited: timberDrafts.edited, outcome, editTracked });
-	const state: WizardState = { store, repository, refs, ids, scope, setScope, step, setStep, timberDrafts, outcome, setOutcome, editTracked, setEditTracked, read, readAgain, look };
+	const look = describeWizard({ scope, step, result: read.result, machineResult: machineRead.result, edited: timberDrafts.edited, outcome });
+	const state: WizardState = { store, repository, refs, ids, scope, setScope, step, setStep, timberDrafts, outcome, setOutcome, read, readAgain, look };
 	const parts: WizardParts = { ...state, actions: wizardActions(state) };
 
 	const dismiss = useDialogDismiss(() => {

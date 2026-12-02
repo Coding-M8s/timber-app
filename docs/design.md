@@ -20,7 +20,8 @@ change them here first when they change.
   - With nothing typed, entries are in sections: In the worktree (terminal,
     agents, Rebase, Open in editor, Done, and Collapse all folders while the
     Files view shows), In the repository (New worktree,
-    Open existing branch, New arena, Fetch now, Clean up merged), the
+    Open existing branch, New arena, Fetch now, Set up Timber, Clean up
+    merged), the
     repository's worktrees with the current one marked and their sessions'
     marks, and App (next session, Show chops, Run a chop, Show files,
     Show changes, Settings, Add repository). Actions that cannot run now are
@@ -1743,8 +1744,19 @@ logins. The app never reads a tracker login and never signs in.
   `timber setup`, one step at a time (where to save, editor, coding
   assistant, branch and remote and folder, scripts, issue tracking), and a
   last step that lists them and shows the exact save command before Save.
+  When Git tracks the `.timber.toml`, that step says Save changes it in
+  the working tree, and Save passes `--edit-tracked` with no box to tick.
   It saves once, through Timber, as Settings > Repository does. Cancel
   saves nothing. The prompt goes once settings exist or it is dismissed.
+  The wizard stays reachable after that: "Set up Timber" in the palette's
+  repository section opens it for the selected worktree's repository, and
+  a "Set up Timber" button beside Read again in Settings, Repository and
+  Settings, Machine opens it in place of Settings. From Machine it starts
+  on the machine defaults, as `timber setup --global`, and is titled "Set
+  up Timber for this machine"; it opens from the selected worktree's
+  repository, else the first that is there, and the button is off with a
+  tooltip saying why when there is none, or when the repository shown in
+  Settings, Repository is not there.
 - With no repository yet, the workspace makes "Add repository" the first
   step.
 
@@ -1858,8 +1870,14 @@ logins. The app never reads a tracker login and never signs in.
   and a list that cannot be read leaves a short note. An Agent field, the
   repository's default agent, or the first saved agent whose executable was
   found, or None, starts
-  that agent beside setup, without waiting for it, once the dialog has
-  created the worktree. An agent that was not found is marked "(not
+  that agent, by default beside setup without waiting for it, once the
+  dialog has created the worktree. When Timber's agent settings that apply to the run
+  say `wait_for_setup = true` (the workflow's agent table, else `[agent]`),
+  the agent starts only once setup ended with exit code 0; after a failed or
+  closed setup it does not start, and a toast says why and to use Run setup
+  and then the "+" menu. The footer says which: "without waiting for
+  setup", "once setup succeeds, as wait_for_setup asks", or, before the
+  settings are read, both ways (issue 527). An agent that was not found is marked "(not
   found)", or "(cannot start)" for a relative path or a batch file on
   Windows, and can still be picked; the hint then says it will not start.
   One that was found but says it is signed out is marked "(signed out)", and
@@ -2452,6 +2470,19 @@ without one takes its terminal cyan. Settings, Agents begins with "Put idle
 agents to sleep": Never, or after 15 minutes, 30 minutes, 1 hour, or 2
 hours idle; a chip the timer put to sleep says "Put to sleep after 30
 minutes idle."
+
+Run setup sits before Snooze in a linked worktree's menu, and in the
+palette as "Run setup" (issue 527). It opens a small dialog titled "Run
+setup in <worktree>": one note that it runs the worktree's setup scripts
+again in a terminal of its own and that scripts not safe to run twice may
+fail, and the `timber open --setup` command in the footer. It has no
+Workflow field: it runs the repository's setup scripts with no workflow. "Run setup" starts the Setup terminal and closes the dialog; no
+agent starts. It is off with "Timber is removing this worktree." or "The
+worktree's folder is missing.", and a primary checkout has none. The
+"Wait for setup scripts first" box under Coding assistant in Settings,
+Repository and Machine says: "In a new
+worktree, the app and Orca terminals start the agent only once setup
+succeeds, not beside it." docs/setup.md is the guide for people.
 
 Every color is a theme's. Timber Dark is the look above and the default;
 Timber Light and a few well known palettes come with the app. A theme keeps

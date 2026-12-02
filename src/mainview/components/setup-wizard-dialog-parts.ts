@@ -1,5 +1,5 @@
-import type { TimberConfigScope, TimberSettingsReadResult, TimberSettingsSnapshot, TimberValues } from "../../shared/timber-config";
-import { WIZARD_STEPS, type WizardStep } from "../setup-wizard-format";
+import type { TimberConfigScope, TimberSettingsReadResult, TimberSettingsSaveRequest, TimberSettingsSaveResult, TimberSettingsSnapshot, TimberValues } from "../../shared/timber-config";
+import { WIZARD_STEPS, type WizardStep, firstStepOf, wizardSaveRequest } from "../setup-wizard-format";
 import { type GroupDrafts, type GroupOutcome, draftsOf, jiraTokenProblem } from "../timber-settings-format";
 
 /** What the wizard reads and holds, as its pieces need it. */
@@ -12,7 +12,6 @@ export interface WizardInput {
 	machineResult: TimberSettingsReadResult | null;
 	edited: Partial<GroupDrafts>;
 	outcome: GroupOutcome;
-	editTracked: boolean;
 }
 
 /**
@@ -27,12 +26,10 @@ export interface WizardLook {
 	/** The shown step's position, from 0. */
 	index: number;
 	messages: readonly string[];
-	/** Git tracks the file, and the person has not said to change it. */
-	needsTracked: boolean;
 	tokenRefused: boolean;
 }
 
-export function describeWizard({ scope, step, result, machineResult, edited, outcome, editTracked }: WizardInput): WizardLook {
+export function describeWizard({ scope, step, result, machineResult, edited, outcome }: WizardInput): WizardLook {
 	const settings = result?.outcome === "read" ? result.settings : null;
 	const machine = scope === "repository" && machineResult?.outcome === "read" ? machineResult.settings.values : null;
 	const drafts: GroupDrafts | null = settings === null ? null : { ...draftsOf(settings.values), ...edited };
@@ -43,7 +40,6 @@ export function describeWizard({ scope, step, result, machineResult, edited, out
 		busy: outcome.state === "saving",
 		index: WIZARD_STEPS.indexOf(step),
 		messages: outcome.state === "invalid" ? outcome.fields : [],
-		needsTracked: settings !== null && settings.tracked && !editTracked,
 		tokenRefused: drafts !== null && jiraTokenProblem(drafts.tracking, machine) !== null,
 	};
 }
@@ -59,15 +55,14 @@ export function wizardBodyKind(result: TimberSettingsReadResult | null, step: Wi
 }
 
 /** The foot of the wizard: the notes under the command, and what Back and the last button do. */
-export function wizardFoot(look: WizardLook, step: WizardStep, editTracked: boolean) {
+export function wizardFoot(look: WizardLook, step: WizardStep) {
 	const review = step === "review";
 	return {
 		/** Whether the command shown passes `--edit-tracked`. */
-		editsTracked: look.settings?.tracked === true && editTracked,
+		editsTracked: look.settings?.tracked === true,
 		tokenNote: review && look.tokenRefused,
-		trackedNote: review && look.needsTracked,
 		backDisabled: look.busy || look.index === 0,
-		nextDisabled: look.busy || look.settings === null || (review && (look.needsTracked || look.tokenRefused)),
+		nextDisabled: look.busy || look.settings === null || (review && look.tokenRefused),
 		nextLabel: review ? (look.busy ? "Saving" : "Save") : "Next",
 	};
 }
@@ -81,4 +76,18 @@ export function wizardSubmit(look: WizardLook, step: WizardStep, shownFor: numbe
 	if (look.busy || look.settings === null) return null;
 	if (step !== "review") return "next";
 	return shownFor >= delay ? "save" : null;
+}
+
+/**
+ * What Save sends, or null when it may not run yet: the settings or drafts
+ * are still being read, or a login typed is refused.
+ */
+export function wizardSaveOf(look: Pick<WizardLook, "settings" | "drafts" | "machine">, scope: TimberConfigScope, repository: string): TimberSettingsSaveRequest | null {
+	if (look.settings === null || look.drafts === null) return null;
+	return wizardSaveRequest(scope, repository, look.settings, look.drafts, look.machine);
+}
+
+/** The step to show after a save that did not go through: the first that draws a field Timber refused, else the same one. */
+export function stepAfterSave(answer: TimberSettingsSaveResult, step: WizardStep): WizardStep {
+	return answer.outcome === "invalid" ? firstStepOf(answer.invalidFields) : step;
 }

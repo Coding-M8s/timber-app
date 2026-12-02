@@ -926,9 +926,11 @@ with `--no-agent`. The app starts the picked agent itself
 - **When it starts.** Only after a run worked and the worktree is one this
   dialog created: `timber new` that worked, `timber open` that Timber says
   created the worktree, or "Run setup" (or Existing branch run again on the
-  kept path) in a worktree an earlier run of this dialog created. It starts
-  beside the setup session at once and does not wait for setup: a script
-  that is still installing does not stop the person from writing a prompt. A failed run starts nothing, and a
+  kept path) in a worktree an earlier run of this dialog created. By
+  default it starts beside the setup session at once and does not wait for
+  setup: a script that is still installing does not stop the person from
+  writing a prompt. When Timber's agent settings say `wait_for_setup = true`
+  it waits for setup to succeed (see "Waiting for setup" below). A failed run starts nothing, and a
   worktree that was already there never gets an agent. A run in between
   that names no worktree, such as a refusal, does not forget that the
   dialog created it; an edit to the Existing branch fields does.
@@ -6920,8 +6922,9 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   session runs `timber open --setup [--workflow <name>] --no-editor
   --no-agent -- <path>` first, with the Timber the app found (which may
   differ from the one typed in the terminal; every supported Timber has
-  that command), then the agent or the shell starts after it, without
-  waiting for setup to end, as the dialog's do; the agent's or the shell's
+  that command), then the agent or the shell starts after it, as the
+  dialog's do (an agent waits for setup only under `wait_for_setup`; see
+  "Waiting for setup"); the agent's or the shell's
   pane shows. A setup that fails to start shows in the pane as the
   dialog's does, and stays while the agent or shell beside it starts.
   Timber says whether an agent starts, the app says which; Timber's own
@@ -8542,6 +8545,18 @@ surprise, and never insists on it.
   do there. Timber's messages about a field send the wizard back to the step
   that draws it (`firstStepOf`). The button waits until Timber is ready,
   since the wizard reads and saves through it.
+- **Other ways in.** The request carries an optional `scope`, which
+  `Dialogs.tsx` passes as the wizard's `initialScope` and puts in its key.
+  The palette's repository section lists "Set up Timber" for the selected
+  worktree's repository (`palette.ts`). Settings, Repository and Settings,
+  Machine draw a "Set up Timber" button beside Read again (`scopeHead` in
+  `TimberSections.tsx`), off while a group saves, that replaces Settings
+  with the wizard on that scope. `wizardRepository` picks the repository it
+  opens from: the one shown, only while it is there, or for the machine
+  defaults the selected worktree's repository, else the first that is
+  there. The wizard is a repository dialog (`REPOSITORY_DIALOG_KINDS`), so
+  with none the button is off and `setUpBlockedReason` says why. On the
+  machine scope the wizard is titled "Set up Timber for this machine".
 - **When it goes.** Once a save went through, the store reads the
   repository again, or every repository for the machine defaults, before
   the wizard closes (`saveTimberSettings` in the store), so the prompt goes
@@ -8555,8 +8570,8 @@ surprise, and never insists on it.
   (`setupDismissed`), so the prompt stays away after a restart, and
   forgotten when the repository leaves the list. Nothing else changes: the
   worktrees, terminals, and Timber commands work as before. There is no way
-  back to the prompt in the app yet; Settings > Repository, or
-  `timber setup` in a terminal, still sets the repository up.
+  back to the prompt in the app yet; the wizard still opens from the palette
+  and Settings, and `timber setup` in a terminal still sets the repository up.
 - **The empty state.** With no repository in the list, the workspace says
   so and makes "Add repository" the first step, mentioning that a repository
   new to Timber gets the offer to set it up.
@@ -8564,6 +8579,67 @@ In `bun run dev:web` the mock engine's folder picker adds `docs-site`, which
 was never set up. Its setup wizard reads and saves through the mock's
 Timber settings, and a save there sets it up: with the repository scope it
 alone, with the machine defaults every repository without settings.
+
+### A repository first used with the CLI (issue 527)
+
+The whole path was walked with the installed Timber 0.3.0 on temporary
+repositories (docs/verification.md): `timber setup` in a terminal saves
+`.timber.toml` in the primary checkout and adds it to `.git/info/exclude`,
+so the app reads `repository` and shows no prompt; `timber setup --global`
+gives `machine`. A worktree `timber new` made in a terminal ran its setup
+scripts there, and counts as set up (`setupOwed` in
+`src/shared/worktree-commands.ts`, issue 526: nothing is recorded per
+worktree; Timber's answer says whether a run created the worktree). A save
+from Settings goes through `timber __app-config apply`, which keeps
+`[hooks]` and named workflows the draft leaves out. Three gaps were found
+and closed:
+
+- **Waiting for setup.** Timber's agent tables take `wait_for_setup`
+  (`timber setup` asks for it when the editor is an Orca or VS Code
+  terminal, and the CLI itself honors it only there), but the app ignored
+  it. `startSessionsIn` in
+  the store now reads the repository's settings through Timber
+  (`readSetupWait`, `__app-config read --scope repository`) beside the
+  setup session's start, so an agent that does not wait is held only until
+  that one read answers, and takes
+  what applies after inheritance (`effective`), so the app does not merge
+  the scopes itself. `setupWaitOf` and `waitsForSetup` in
+  `src/shared/setup-wait.ts` pick the table: the run's workflow's own
+  agent table when it has one, which replaces `[agent]` whole, otherwise
+  `[agent]`; a table switched off waits for nothing. When the agent waits,
+  `openTerminal` answers the setup session's id, and the store keeps the
+  agent in `setupEndings` until `terminalChanged` hears that session end:
+  exit code 0 starts the agent; another code, a close, a signal, or a setup
+  session that did not start leaves it unstarted, with a toast
+  (`describeAgentHeldBack` in `src/mainview/setup-format.ts`), except in a
+  worktree that is being removed or gone. While it waits, a toast says it
+  starts once setup succeeds (`describeAgentWaiting`). The end of setup is
+  listened for before the settings read answers, so a setup that ends or
+  is closed meanwhile is heard. An agent started by hand meanwhile does not
+  cancel the wait. The wait is
+  in memory only: an app that quits meanwhile starts no agent. A settings
+  read that fails starts the agent beside setup, Timber's default. The
+  handoff from the app's own terminals goes through the same
+  `startSessionsIn`. Bots start their sessions on a path of their own and
+  do not wait. A session that ended before the answer of its start
+  arrived stays ended in the store (`keepOpened`), so the wait cannot miss
+  it.
+- **The footer says it.** The dialogs' controller reads the same settings
+  when it reads the workflows (`readWorkflows`), into
+  `AppState.setupWaits`, and `followUps` words the agent's line from it
+  (`agentAfterSetupNote`); before the read it says both ways.
+- **Run setup.** #526 kept Run setup as the deliberate way to run setup
+  again, but no worktree action offered it. A linked worktree's menu and
+  the palette now open a `run-setup` dialog (`RunSetupDialog.tsx`) that
+  says what it does, shows `timber open --setup --no-editor --no-agent --
+  <path>` with no workflow, and starts it through `startSessionsIn` with no
+  agent. It is off while Timber removes the worktree or its folder is
+  missing, and not offered for a primary checkout.
+
+What the app still does differently from the CLI: it starts the agent
+picked in the app, never the command in Timber's `[agent]`, from which it
+reads only `wait_for_setup`; and by default the agent starts beside setup,
+where the plain CLI runs setup first. docs/setup.md says both.
 
 ## App identity
 

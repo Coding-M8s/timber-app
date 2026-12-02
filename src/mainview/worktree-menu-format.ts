@@ -4,6 +4,7 @@ import { menuIndexAfterKey } from "./agent-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./done-format";
 import { worktreeLabel } from "./format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
 import { type Tag, type TagColor, tagOf } from "../shared/worktree-tags";
 import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
@@ -25,7 +26,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = "done" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}`;
+export type WorktreeMenuItemId = "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}`;
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {
@@ -69,7 +70,9 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 		description: `Choose the tag of ${worktreeLabel(worktree)}. It is ${tagOf(tags.tags, tags.current).name} now.`,
 		submenu: { label: `Tag of ${worktreeLabel(worktree)}`, items: tagMenuItems(tags.tags, tags.current) },
 	}];
-	return [...sync, ...tag, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
+	const setup = worktree.primary ? [] : [runSetupMenuItem(worktree, removing)];
+	return [...sync, ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }
 
 /** What a snoozed row says, and its description (issue 533). */
@@ -117,6 +120,12 @@ export function repositoryMenuChoice(repository: Repository, pullRequests: PullR
 	return { kind: "clean-up-merged", repository: repository.path };
 }
 
+/** Run setup, which opens a dialog that shows the command (issue 527). Off while Timber removes the worktree or its folder is missing. */
+function runSetupMenuItem(worktree: Worktree, removing: boolean): WorktreeMenuItem {
+	const off = removing ? BEING_REMOVED_REASON : worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING;
+	return { id: "run-setup", label: RUN_SETUP_LABEL, disabled: off !== null, note: off, description: off === null ? runSetupHint(worktreeLabel(worktree)) : null };
+}
+
 /** The name of a worktree's menu, for assistive technology. */
 export function describeWorktreeMenu(worktree: Worktree): string {
 	return `Actions for ${worktreeLabel(worktree)}`;
@@ -134,6 +143,7 @@ export function worktreeMenuChoice(repository: string, worktree: Worktree, id: W
 		const action = item.id.slice("sync:".length);
 		return isSyncActionKind(action) ? { kind: "sync-action", action, repository, worktree: worktree.id } : null;
 	}
+	if (item.id === "run-setup") return { kind: "run-setup", repository, worktree: worktree.id };
 	return { kind: "done-worktree", repository, worktree: worktree.id };
 }
 

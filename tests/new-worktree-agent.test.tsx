@@ -140,12 +140,16 @@ describe("the agent to start", () => {
 	test("is shown under the Timber command as its own line, after setup, worded for when it starts", () => {
 		const codex = startingAgent({ source: "pick", agent: { name: "Codex", command: `codex --model "big one"` }, workflow: null, unread: false });
 		const setup = { note: "Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:", command: "timber open --setup --no-editor --no-agent -- <worktree>" };
-		expect(followUps(codex, "always", "if-skipped")).toEqual([setup, { note: "And starts Codex in the new worktree, without waiting for setup:", command: "codex --model 'big one'" }]);
-		expect(followUps(codex, "always", "always")[1]?.note).toBe("And starts Codex beside setup, in the new worktree:");
+		expect(followUps(codex, "always", "if-skipped", null, null, false)).toEqual([setup, { note: "And starts Codex in the new worktree, without waiting for setup:", command: "codex --model 'big one'" }]);
+		expect(followUps(codex, "always", "always", null, null, false)[1]?.note).toBe("And starts Codex in the new worktree, without waiting for setup:");
+		// Timber's agent settings say wait_for_setup (issue 527): the agent starts once setup succeeds.
+		expect(followUps(codex, "always", "always", null, null, true)[1]?.note).toBe("And starts Codex in the new worktree once setup succeeds, as wait_for_setup asks:");
+		// While the settings are not read, both ways are said.
+		expect(followUps(codex, "always", "always")[1]?.note).toBe("And starts Codex in the new worktree, beside setup, or once setup succeeds if Timber's agent settings say wait_for_setup:");
 		expect(followUps(codex, "if-created", "never")).toEqual([{ note: "Then starts Codex in it, if this creates a worktree:", command: "codex --model 'big one'" }]);
 		expect(followUps(codex, "never", "if-skipped")).toEqual([setup]);
 		// An open that may find the worktree already there runs setup only in one it creates.
-		expect(followUps(codex, "if-created", "if-created")).toEqual([
+		expect(followUps(codex, "if-created", "if-created", null, null, false)).toEqual([
 			{ note: "Then, if this creates the worktree and Timber left setup scripts to run, runs them in a terminal in it, without waiting for them:", command: "timber open --setup --no-editor --no-agent -- <worktree>" },
 			{ note: "And starts Codex in it, if this creates a worktree, without waiting for setup:", command: "codex --model 'big one'" },
 		]);
@@ -218,9 +222,9 @@ describe("the agent a workflow sets", () => {
 
 	test("is shown under the Timber command with the workflow's command as Timber reports it", () => {
 		const agent = startingAgent(plannedAgent(DEFAULT_AGENTS, FOUND, "Codex", WORKFLOWS, "review", null));
-		expect(followUps(agent, "always", "always", null, "review")).toEqual([
+		expect(followUps(agent, "always", "always", null, "review", false)).toEqual([
 			{ note: "Then runs setup in a terminal in the worktree, without waiting for it:", command: "timber open --setup --workflow review --no-editor --no-agent -- <worktree>" },
-			{ note: "And starts the review workflow's agent beside setup, in the new worktree:", command: "claude --permission-mode plan --note 'two words'" },
+			{ note: "And starts the review workflow's agent in the new worktree, without waiting for setup:", command: "claude --permission-mode plan --note 'two words'" },
 		]);
 		expect(followUps(agent, "if-created", "never")[0]?.note).toBe("Then starts the review workflow's agent in it, if this creates a worktree:");
 	});
@@ -241,7 +245,7 @@ describe("the dialog's wiring", () => {
 		const { store } = await openedDialog();
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain('<select class="field-input" name="agent"><option value="Claude Code" selected="">Claude Code</option>');
-		expect(markup).toContain('<p class="dialog-note">And starts Claude Code in the new worktree, without waiting for setup:</p><pre class="dialog-command" aria-label="Command that will start next">claude</pre>');
+		expect(markup).toContain('<p class="dialog-note">And starts Claude Code in the new worktree, beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p><pre class="dialog-command" aria-label="Command that will start next">claude</pre>');
 	});
 
 	test("reads the empty option as None and any other as the agent's name", () => {
@@ -296,9 +300,9 @@ describe("the Agent field", () => {
 		const created = render();
 		expect(created).toContain('<pre class="dialog-command" aria-label="Command that will run">timber new --no-setup --result-file &lt;temporary file&gt; --no-editor --no-agent -- feat/login</pre>'
 			+ '<p class="dialog-note">Then, if Timber left setup scripts to run, runs them in a terminal in the worktree, without waiting for them:</p><pre class="dialog-command" aria-label="Command that will start next">timber open --setup --no-editor --no-agent -- &lt;worktree&gt;</pre>'
-			+ '<p class="dialog-note">And starts Claude Code in the new worktree, without waiting for setup:</p><pre class="dialog-command" aria-label="Command that will start next">claude</pre>');
+			+ '<p class="dialog-note">And starts Claude Code in the new worktree, beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p><pre class="dialog-command" aria-label="Command that will start next">claude</pre>');
 		select(1);
-		expect(render()).toContain('<p class="dialog-note">And starts Claude Code in it, if this creates a worktree, without waiting for setup:</p>');
+		expect(render()).toContain('<p class="dialog-note">And starts Claude Code in it, if this creates a worktree, beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p>');
 	});
 
 	test("with None picked, shows no agent command", async () => {
@@ -590,7 +594,7 @@ describe("opening an existing branch with an agent picked", () => {
 			expect(await submit()).toBe(false);
 			// A run that names no worktree does not forget that the dialog created it.
 			expect(form.getState().kept?.created).toBe(true);
-			expect(render()).toContain('<p class="dialog-note">And starts Claude Code beside setup, in the new worktree:</p>');
+			expect(render()).toContain('<p class="dialog-note">And starts Claude Code in the new worktree, beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p>');
 		}
 		expect(sessions()).toEqual([]);
 

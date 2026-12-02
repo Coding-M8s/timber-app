@@ -339,7 +339,7 @@ describe("a workflow that sets the agent", () => {
 		const { model, render, submit, store } = await withCodex();
 		model.edit({ name: "feat/login", workflow: "review" });
 		const markup = render();
-		expect(markup).toContain("And starts the review workflow&#x27;s agent in the new worktree, without waiting for setup:</p>"
+		expect(markup).toContain("And starts the review workflow&#x27;s agent in the new worktree, beside setup, or once setup succeeds if Timber&#x27;s agent settings say wait_for_setup:</p>"
 			+ '<pre class="dialog-command" aria-label="Command that will start next">claude --permission-mode plan</pre>');
 		expect(markup).not.toContain(">codex</pre>");
 		expect(await submit()).toBe(true);

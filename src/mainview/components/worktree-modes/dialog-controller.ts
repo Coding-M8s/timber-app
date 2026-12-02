@@ -73,7 +73,7 @@ export function pickOfOption(value: string): string | null {
 
 /** `repository` is the path of the primary checkout. */
 export function createWorktreeDialogController(
-	store: Pick<AppStore, "getState" | "startSessionsIn" | "listWorkflows" | "locateAgents" | "loadAgentSignIns">,
+	store: Pick<AppStore, "getState" | "startSessionsIn" | "listWorkflows" | "locateAgents" | "loadAgentSignIns"> & Partial<Pick<AppStore, "readSetupWait">>,
 	repository: string,
 	submission: Pick<Submission, "getState" | "submit" | "clearFailure">,
 	/** The mode to start on, by position. The first unless given. */
@@ -90,6 +90,8 @@ export function createWorktreeDialogController(
 
 	async function readWorkflows(): Promise<void> {
 		const read = ++latestRead;
+		// Whether the agent waits for setup comes from the same settings, so the footer says it (`followUps`).
+		void store.readSetupWait?.(repository);
 		const workflows = await store.listWorkflows(repository);
 		if (read === latestRead) update({ workflows });
 	}

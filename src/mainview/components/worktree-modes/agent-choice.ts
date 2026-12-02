@@ -8,6 +8,7 @@ import { worktreeSetupArguments } from "../../../shared/worktree-commands";
 import type { SessionAgent } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import type { SubmissionOutcome } from "../../store/submission";
+import { agentAfterSetupNote } from "../../setup-format";
 import type { WorkflowOptions } from "./workflow-choice";
 
 /**
@@ -204,8 +205,12 @@ export function setupCommand(worktree: string | null, workflow: string | null = 
 	return describeTimberCommand(worktreeSetupArguments(worktree ?? WORKTREE_PLACEHOLDER, workflow ?? undefined));
 }
 
-/** The notes and commands shown under the Timber command, in the order they start: setup, then the agent. */
-export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null, start: AgentStart, setup: SetupStart, worktree: string | null = null, workflow: string | null = null): FollowUp[] {
+/**
+ * The notes and commands shown under the Timber command, in the order they
+ * start: setup, then the agent. `waits` is whether the agent waits for setup
+ * (`waitsForSetup`), or null while Timber's settings are not read.
+ */
+export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null, start: AgentStart, setup: SetupStart, worktree: string | null = null, workflow: string | null = null, waits: boolean | null = null): FollowUp[] {
 	const lines: FollowUp[] = [];
 	if (setup !== "never") {
 		lines.push({ note: SETUP_NOTES[setup], command: setupCommand(worktree, workflow) });
@@ -213,9 +218,7 @@ export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null
 	if (agent !== null && start !== "never") {
 		const where = start === "always" ? "in the new worktree" : "in it, if this creates a worktree";
 		lines.push({
-			note: setup === "never" ? `Then starts ${agent.label} ${where}:`
-				: setup === "always" ? `And starts ${agent.label} beside setup, ${where}:`
-				: `And starts ${agent.label} ${where}, without waiting for setup:`,
+			note: setup === "never" ? `Then starts ${agent.label} ${where}:` : agentAfterSetupNote(agent.label, where, waits),
 			command: agent.command,
 		});
 	}
@@ -224,8 +227,9 @@ export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null
 
 /**
  * Run a mode, then start setup and the agent in the worktree it opened. They
- * start without waiting, so the dialog closes at once, and the agent does not
- * wait for setup either. A session that cannot start is shown in the
+ * start without waiting, so the dialog closes at once. The agent waits for
+ * setup only when Timber's agent settings say `wait_for_setup`
+ * (`startSessionsIn`). A session that cannot start is shown in the
  * worktree's pane, never as a failure of the dialog: the worktree is there
  * either way. When the list does not have the worktree, so there is no pane,
  * the toast says what did not start.

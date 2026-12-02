@@ -6,6 +6,7 @@ import {
 import type { TimberFailure } from "../../../shared/model";
 import { describeTimberCommand } from "../../../shared/timber-result";
 import { useAppState, useStore } from "../../store/react";
+import type { AppState } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
@@ -306,7 +307,7 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 							<input type="checkbox" checked={draft.waitForSetup === true} onChange={event => set({ waitForSetup: event.target.checked })} />
 							<span className="check-text">
 								Wait for setup scripts first
-								<span className="check-hint">Used with Orca terminals.</span>
+								<span className="check-hint">In a new worktree, the app and Orca terminals start the agent only once setup succeeds, not beside it.</span>
 								<FieldMessages messages={at(`${path}.wait_for_setup`)} />
 							</span>
 						</label>
@@ -877,13 +878,50 @@ function readFailure(failure: TimberFailure, reading: boolean, readAgain: () => 
 	);
 }
 
-/** Where the file is, Read again, and the say-so a file that Git tracks needs. */
-function scopeHead({ settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts) {
+/** Set up Timber's tooltip in Settings, Machine and Repository. */
+export const SET_UP_TIMBER_TITLE = "Opens the setup wizard, which asks what timber setup asks and shows the Timber command before it saves. Settings closes.";
+/**
+ * Why Set up Timber cannot open: the wizard opens from a listed repository
+ * that is there, which it also offers to set up, even for the machine defaults.
+ */
+export const setUpBlockedReason = (scope: TimberConfigScope) => scope === "machine"
+	? "Add a repository first: the setup wizard opens from a repository, and also offers to set that repository up."
+	: "This repository's folder is not there, so the setup wizard cannot open for it.";
+
+/**
+ * The repository the setup wizard opens in: the one shown, or for the
+ * machine defaults the selected worktree's repository, else the first that
+ * is there. Null when there is none, or the one shown is not there, as the
+ * wizard shows only for a listed repository that is there.
+ */
+export function wizardRepository(state: Pick<AppState, "repositories" | "selection">, scope: TimberConfigScope, repository: string | null): string | null {
+	const available = state.repositories.filter(candidate => candidate.available);
+	const wanted = scope === "repository" ? repository : state.selection?.repository;
+	const shown = available.find(candidate => candidate.path === wanted)?.path ?? null;
+	return scope === "repository" ? shown : shown ?? available[0]?.path ?? null;
+}
+
+/**
+ * Set up Timber in Settings: the setup wizard in place of Settings, on this
+ * scope, set up or not, as the sidebar's prompt is gone once a repository
+ * is. Off while a group saves, and, with its reason, when `wizard`, the
+ * repository it opens from, is null.
+ */
+export function SetUpTimberButton({ scope, wizard, saving, onOpen }: { scope: TimberConfigScope; wizard: string | null; saving: boolean; onOpen: (repository: string) => void }) {
+	if (wizard === null) return <button type="button" className="button quiet" disabled title={setUpBlockedReason(scope)}>Set up Timber</button>;
+	return <button type="button" className="button quiet" disabled={saving} title={SET_UP_TIMBER_TITLE} onClick={() => onOpen(wizard)}>Set up Timber</button>;
+}
+
+/** Where the file is, Set up Timber, Read again, and the say-so a file that Git tracks needs. */
+function scopeHead({ store, scope, settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts, wizard: string | null) {
 	return (
 		<>
 			<div className="timber-head">
 				<FileNote settings={settings} />
-				<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
+				<div className="timber-head-actions">
+					<SetUpTimberButton scope={scope} wizard={wizard} saving={anySaving} onOpen={repository => store.openDialog({ kind: "set-up-timber", repository, scope })} />
+					<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
+				</div>
 			</div>
 			{settings.tracked && (
 				<div className="sidebar-error info" role="status">
@@ -1119,6 +1157,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	focusGroup?: TimberGroup | null;
 }) {
 	const store = useStore();
+	const state = useAppState();
 	const { reportSaving } = useContext(SettingsSavingContext);
 	const key = `${scope}:${repository ?? ""}`;
 	const [read, readAgain] = useTimberRead({ scope, repository }, key);
@@ -1132,7 +1171,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 
 	return (
 		<>
-			{scopeHead(parts)}
+			{scopeHead(parts, wizardRepository(state, scope, repository))}
 			{SETTINGS_GROUPS.map(group => group === "workflows" ? workflowsGroup(parts) : timberGroup(parts, group))}
 			<p className="dialog-note">Arena presets are not edited here. Saving keeps them as they are.</p>
 		</>

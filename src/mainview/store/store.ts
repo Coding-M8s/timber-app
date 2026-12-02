@@ -82,6 +82,8 @@ import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { workflowAgentLabel } from "../agent-format";
+import { describeAgentHeldBack, describeAgentWaiting, sessionAgentLabel, setupWaitReason } from "../setup-format";
+import { type SetupWait, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
 import { wantSidebarReveal } from "../sidebar-reveal";
@@ -944,15 +946,27 @@ export interface AppStore {
 	 * Workspace tab, where each session or why it did not start shows. With
 	 * `setup`, the worktree's setup scripts run first in a session of their
 	 * own (`timberWorktreeSetup`), with `workflow` when the worktree was made
-	 * with one. With `agent`, that agent starts beside it at once, without
-	 * waiting for setup, and its pane shows: one from the saved Settings by
-	 * name, or a workflow's agent (`workflowAgent`), which the main process
-	 * reads again from Timber. With `shell` and no agent, a shell starts
-	 * after setup is there, as an agent would. The worktree is looked up as `newWorktree` selects it.
+	 * with one. With `agent`, that agent starts beside it at once, and its
+	 * pane shows: one from the saved Settings by name, or a workflow's agent
+	 * (`workflowAgent`), which the main process reads again from Timber.
+	 * When Timber's agent settings for that run say `wait_for_setup = true`
+	 * (`readSetupWait`, read beside the setup session's start), the agent
+	 * starts only once setup ended with exit code 0; when setup failed, was
+	 * closed, or did not start, it does not start and a toast says why and
+	 * how to start it. The wait is kept in memory only. With `shell` and no
+	 * agent, a shell starts after setup is there, as an agent would, never
+	 * waiting. The worktree is looked up as `newWorktree` selects it.
 	 * Answers at once, without waiting for the sessions: false when the list
 	 * does not have the worktree, and then nothing starts. Never throws.
 	 */
 	startSessionsIn(repository: string, worktree: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }): boolean;
+	/**
+	 * Read whether an agent started beside a new worktree's setup waits for it
+	 * (`wait_for_setup`), from the settings that apply to the repository
+	 * through Timber, and keep it in `setupWaits`. Null, and nothing kept,
+	 * when Timber could not read them. Never throws.
+	 */
+	readSetupWait(repository: string): Promise<SetupWait | null>;
 	/**
 	 * Choose the chip of a session in its worktree, so its pane shows. The
 	 * other sessions keep running. Nothing happens for a session that is gone.
@@ -4537,15 +4551,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The request for a session being answered in each worktree, by `terminalKey`. */
 	const askingTerminal = new Map<string, Promise<void>>();
+	/** Agents waiting for a setup session to end (`wait_for_setup`), by the setup session's id. */
+	const setupEndings = new Map<string, ((exit: number | null) => void)[]>();
 
-	/** Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt. */
-	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request), chip?: SavedChip): Promise<void> {
+	/**
+	 * Start a session as asked, through the engine's `openTerminal` unless `start` asks another way, such as a bot's agent with its prompt.
+	 * Answers the id of the session that started and was kept, or null.
+	 */
+	async function openTerminal(request: OpenTerminalRequest, start: () => Promise<OpenTerminalResult> = () => engine.openTerminal(request), chip?: SavedChip): Promise<string | null> {
 		// Nothing new starts in a folder that is being deleted.
-		if (isBeingRemoved(state, request.repository, request.worktree)) return;
+		if (isBeingRemoved(state, request.repository, request.worktree)) return null;
 		// A sleeping chip starts only while it is the one chosen, as late as its turn.
-		if (!mayStart(chip)) return;
+		if (!mayStart(chip)) return null;
 		const key = terminalKey(request);
-		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return;
+		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
+		let opened: string | null = null;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, or setup.
 		const agent = request.agent ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null)
 			?? (request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : null);
@@ -4555,7 +4575,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				const result = await start();
 				if (result.outcome === "opened") {
-					keepOpened(request, key, result.session, chip);
+					if (keepOpened(request, key, result.session, chip)) opened = result.session.id;
 					return;
 				}
 				({ message, command } = notOpened(result, chip));
@@ -4570,6 +4590,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} finally {
 			if (askingTerminal.get(key) === asking) askingTerminal.delete(key);
 		}
+		return opened;
 	}
 
 	/** Whether a request may start now: any request, or a sleeping chip's while it is still the one chosen. */
@@ -4577,23 +4598,27 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return chip === undefined || wantsWaking(chip);
 	}
 
-	/** A session that started shows, or takes the place of the chip that started it; one whose chip was closed meanwhile is not kept. */
-	function keepOpened(request: OpenTerminalRequest, key: string, session: TerminalSession, chip: SavedChip | undefined): void {
+	/** A session that started shows, or takes the place of the chip that started it; one whose chip was closed meanwhile is not kept. Answers whether it was kept. */
+	function keepOpened(request: OpenTerminalRequest, key: string, session: TerminalSession, chip: SavedChip | undefined): boolean {
 		if (chip !== undefined && state.settledChips.includes(chip.id)) {
 			// The person closed the chip while it started: the session is not wanted, whatever was heard of it meanwhile.
 			update({ terminals: withTerminal(state.terminals, session.id, null) });
 			void engine.closeTerminal(session.id).catch(() => {
 				// The engine reports it as gone when it is.
 			});
-			return;
+			return false;
 		}
+		// A session that already ended while this answer was on its way stays ended, so an agent waiting for setup hears it.
+		const known = state.terminals.find(candidate => candidate.id === session.id);
+		const kept = known?.state.kind === "exited" ? { ...session, state: known.state } : session;
 		update({
-			terminals: withTerminal(state.terminals, session.id, session),
+			terminals: withTerminal(state.terminals, session.id, kept),
 			// What it printed while this answer was on its way counts as seen.
 			...(chip === undefined ? shownNow(session) : wokenChip(chip, session)),
 			// Setup that did not start stays reported while the agent beside it starts: only another setup answers it.
 			terminalProblem: state.terminalProblem?.worktree === key && (state.terminalProblem.agent !== WORKTREE_SETUP_SESSION_NAME || request.timberWorktreeSetup !== undefined) ? null : state.terminalProblem,
 		});
+		return true;
 	}
 
 	/** Why a session did not start, and the command that did not run when there was one. A chip whose agent left Settings can never start: it goes, and why stays in the pane. */
@@ -4608,9 +4633,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * worktree, instead of being dropped as a second click is: what the New
 	 * worktree dialog asks for must start even while another session starts.
 	 */
-	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<void> {
+	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<string | null> {
 		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
-		await openTerminal(request, start, chip);
+		return openTerminal(request, start, chip);
 	}
 
 	/** A sleeping chip that can never start goes, and the chip beside it is chosen if it was. */
@@ -4988,14 +5013,65 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		select(worktree.id);
 		// The pane gives each session its real size once it shows.
 		const request = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 };
+		const agent = sessions.agent;
+		const workflow = sessions.workflow ?? null;
 		void (async () => {
+			// Read beside setup's start, so the agent waits for at most this one settings read when it does not wait for setup.
+			const wait = sessions.setup && agent !== null ? readSetupWait(repositoryPath) : Promise.resolve(null);
 			// One request at a time per worktree, so the agent is asked for once the setup session is there. Setup keeps running.
-			if (sessions.setup) await openTerminalInTurn({ ...request, timberWorktreeSetup: sessions.workflow === undefined ? {} : { workflow: sessions.workflow } });
-			const agent = sessions.agent;
-			if (agent !== null) await openTerminalInTurn({ ...request, ...agentRequest(agent) });
+			const setupId = sessions.setup ? await openTerminalInTurn({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } }) : null;
+			if (agent !== null) await startAgentAfterSetup(request, worktreeLabel(worktree), agent, { wait, workflow, setupId });
 			else if (sessions.shell === true) await openTerminalInTurn(request);
 		})();
 		return true;
+	}
+
+	/**
+	 * Start the agent of `startSessionsIn`: at once, or, when Timber's agent
+	 * settings say `wait_for_setup`, once the setup session ended with exit
+	 * code 0. Otherwise a toast says why it did not start.
+	 */
+	async function startAgentAfterSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { wait: Promise<SetupWait | null>; workflow: string | null; setupId: string | null }): Promise<void> {
+		// Listened for before the read answers, so a setup that ends, or is closed, meanwhile is still heard.
+		const ended = setup.setupId === null ? Promise.resolve(undefined) : setupEnded(setup.setupId);
+		const rule = await setup.wait;
+		if (rule !== null && waitsForSetup(rule, setup.workflow)) {
+			const name = sessionAgentLabel(agent);
+			showToast(describeAgentWaiting(name, label));
+			const reason = setupWaitReason(await ended);
+			if (reason !== null) {
+				// A worktree that is being removed, or is gone, took its setup with it: nothing to say.
+				if (!isBeingRemoved(state, request.repository, request.worktree) && state.repositories.some(repository => repository.path === request.repository && repository.worktrees.some(candidate => candidate.path === request.worktree))) {
+					showToast(describeAgentHeldBack(name, label, reason), true);
+				}
+				return;
+			}
+		}
+		await openTerminalInTurn({ ...request, ...agentRequest(agent) });
+	}
+
+	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
+		let read: TimberSettingsReadResult;
+		try {
+			read = await engine.readTimberSettings({ scope: "repository", repository: repositoryPath });
+		} catch {
+			return null;
+		}
+		if (read.outcome !== "read") return null;
+		const rule = setupWaitOf(read.settings.effective);
+		update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule } });
+		return rule;
+	}
+
+	/** How a setup session ended: its exit code, null when a signal stopped it or it was closed, or undefined when it is not known here. */
+	function setupEnded(id: string): Promise<number | null | undefined> {
+		const session = state.terminals.find(candidate => candidate.id === id);
+		if (session === undefined) return Promise.resolve(undefined);
+		if (session.state.kind === "exited") return Promise.resolve(session.state.exitCode);
+		return new Promise(resolve => {
+			const waiting = setupEndings.get(id) ?? [];
+			setupEndings.set(id, [...waiting, resolve]);
+		});
 	}
 
 	/**
@@ -5154,6 +5230,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (isNew && change.session?.program !== undefined && hookedAgent(change.session.program) !== null) void loadStatusHooks();
 		if (change.session) update({ terminals: withTerminal(state.terminals, change.id, change.session) });
 		else update(withoutSession(state, change.id));
+		settleSetupEnding(change);
 		botSessionChanged(change.session ?? sessionBefore);
 		// A new agent's prompt went, or could not: say so, since the person may be looking elsewhere.
 		const prompt = change.session?.prompt;
@@ -5162,6 +5239,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// What a Timber session such as setup changed shows in the repositories. Read them all again,
 		// since how it ended does not say which ones it touched.
 		if (stopped) void reloadAll("all");
+	}
+
+	/** An agent waiting for this setup session hears how it ended: its exit code, or null when it was closed or a signal stopped it. */
+	function settleSetupEnding(change: TerminalChange): void {
+		const waiting = setupEndings.get(change.id);
+		if (waiting === undefined || change.session?.state.kind === "running") return;
+		setupEndings.delete(change.id);
+		const exit = change.session?.state.kind === "exited" ? change.session.state.exitCode : null;
+		for (const resolve of waiting) resolve(exit);
 	}
 
 	/** A session that ended takes the review it was given with it. */
@@ -5842,8 +5928,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		removeWorktree,
 		cleanUpMerged,
 		dismissRemoval,
-		openTerminal,
+		async openTerminal(request) {
+			await openTerminal(request);
+		},
 		startSessionsIn,
+		readSetupWait,
 		rebaseWorktree,
 		runSyncAction,
 		setWorktreeBase,

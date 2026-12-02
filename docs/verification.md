@@ -8823,5 +8823,99 @@ Run on Linux x64 with Bun 1.4.5 and Git 2.56.1:
 - `bun run typecheck`: no errors.
 - `bun run check:fallow`: no issues. `bunx --no-install fallow audit
   --base origin/main`: no introduced issues.
+
+## Setup end to end, also for a repository first used with the CLI (issue 527)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0,
+on temporary repositories with a home folder of their own. The owner chose
+to follow `wait_for_setup` rather than always waiting for setup.
+
+- By hand: `timber setup` in a repository, driven in a pseudo terminal with
+  every choice left as it was, saved `.timber.toml` (comments only) in the
+  primary checkout and added `/.timber.toml` to `.git/info/exclude`.
+  `timber setup` without a terminal refuses: "timber setup requires an
+  interactive terminal with CI disabled". `timber new --no-setup
+  --result-file` answered `setupSkipped: true`; `timber open --setup` on a
+  worktree made with `timber new -w review` ran only the ordinary hooks,
+  and `timber ls --json` has no workflow field, so Timber does not remember
+  a worktree's workflow. `timber __app-config read --scope repository`
+  gives `effective` with `[agent].wait_for_setup` and each workflow's own
+  agent table, `agent = false` included.
+- The issue's symptoms, hooks that do not run and an agent that does not
+  open in the worktree, did not reproduce on Timber 0.3.0 by this walk: the
+  hooks ran in the new worktree from the CLI and from the app's Setup
+  session, and every session the app starts is asked for the worktree's
+  path. The gaps found and closed are in docs/architecture.md. The handoff
+  from a Timber newer than 0.3.0 was not run.
+- `tests/cli-first-setup.test.ts` on the installed Timber: a repository
+  with a copy of the `.timber.toml` that run saved (the test cannot drive
+  `timber setup`, which needs a terminal, so a change in what it writes is
+  not caught there) plus hooks, a workflow, and
+  `wait_for_setup` reads as `repository`, shows no setup prompt, and the
+  read leaves files and refs as they were; a save of the agent table
+  through the app's settings service keeps `[hooks]` and the workflow;
+  `timber new` in a terminal runs the hooks in the new worktree and not in
+  the primary checkout; and the app's Setup session runs the hooks and the
+  picked workflow's in a worktree `timber new --no-setup` made, exit code
+  0, with the primary checkout, its refs, and its index unchanged. 4 passed.
+- `tests/setup-wait.test.ts`: the wait rule (`setupWaitOf`,
+  `waitsForSetup`), the words, and on the mock engine an agent that starts
+  beside setup without `wait_for_setup`, and with it starts only after
+  setup exits 0, not after exit code 1 or a close, with the toasts; a
+  workflow whose own agent table does not wait; and settings that cannot
+  be read starting the agent beside setup. 9 passed.
+- `tests/run-setup-dialog.test.tsx` (4, a worktree being removed included) and new cases in
+  `tests/palette.test.ts` and `tests/worktree-menu.test.tsx`: Run setup's
+  words, command, workflow, a missing folder, and a worktree gone; its
+  entry for linked worktrees only.
+- `bun run test` on the 171 non-browser test files that import the store,
+  the mock engine, the palette, the worktree menu, the dialogs changed, or
+  the setup code: 3343 passed, 0 failed. On the 31 browser test files that
+  name a menu, the palette, Rebase, a base, setup, or the worktree dialogs:
+  291 passed, 5 failed, all from the new menu entry
+  (`tests/sync-action-browser.test.ts`, `tests/worktree-tags-browser.test.ts`);
+  after updating them those two files passed (27).
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0 (warn: one inherited
+  function, `worktreeDialog` in Dialogs.tsx, one branch more). The
+  worktree lookup that Rebase, Set base, and Run setup share moved into
+  `useListedWorktree`. No em dashes in the changed files.
+- Not run: the desktop window by hand, the handoff with a Timber newer than
+  0.3.0, Windows, and macOS. The rest of the suite was left to CI.
+
+### Set up Timber from the palette and from Settings (issue 527)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5, after the setup prompt was
+found to be the wizard's only way in.
+
+- `bun run test tests/dialogs-parts.test.tsx tests/setup-prompt.test.tsx
+  tests/settings-set-up-timber-browser.test.ts
+  tests/settings-buttons-browser.test.ts tests/timber-settings.test.tsx
+  tests/palette.test.ts tests/command-palette.test.tsx
+  tests/palette-split.test.ts tests/fetch-store.test.tsx
+  tests/setup-wait.test.ts tests/run-setup-dialog.test.tsx
+  tests/worktree-menu.test.tsx`: 228 passed, 0 failed. They cover the
+  palette's "Set up Timber" for a repository already set up and its reason
+  with nothing selected; `wizardRepository` and `setUpBlockedReason`; the
+  wizard opened on the machine defaults and titled for the machine; the
+  wizard's key and `initialScope`; and, in headless Chrome, the button in
+  Settings, Machine opening the wizard on the machine scope with that radio
+  checked, the button in Settings, Repository opening it for the repository
+  shown, and every Settings button still fitting on one line at each width.
+- `bun run typecheck`: no errors, after the wizard's `initialScope` took
+  `undefined` under `exactOptionalPropertyTypes`.
+- `bun run check:fallow`: no issues. `bunx --no-install fallow audit --base
+  origin/main`: exit 0 (warn: `worktreeDialog` in Dialogs.tsx, one branch
+  more, from the change above). CI's audit, which scores CRAP from the
+  test shards' coverage, then failed on `save` in SetupWizardDialog.tsx
+  (cyclomatic 8, CRAP 72) and `scopeHead` in TimberSections.tsx (CRAP 42),
+  both untested in a window. Save's guards moved into `wizardSaveOf` and
+  `stepAfterSave` (setup-wizard-dialog-parts.ts), the button into
+  `SetUpTimberButton`, each tested: `bun run test
+  tests/setup-wizard-dialog-parts.test.ts tests/setup-wizard.test.ts
+  tests/setup-prompt.test.tsx tests/dialogs-parts.test.tsx
+  tests/timber-settings.test.tsx tests/settings-set-up-timber-browser.test.ts
+  tests/settings-buttons-browser.test.ts`: 118 passed, 0 failed. The local
+  audit (no coverage) no longer lists either function: exit 0.
 - No em dashes in the added lines.
 - Not run: the desktop window by hand, Windows, and macOS.

@@ -100,7 +100,7 @@ export function describeChoices(drafts: GroupDrafts, scope: TimberConfigScope): 
  * The one save at the end of the wizard: every group's fields on top of the
  * scope's settings as last read, with the revision they were read at, so a
  * change made outside the app in between is refused as a conflict. A
- * tracked file changes only with the person's say-so. Null when a login
+ * tracked file is changed too: the review step says so before Save. Null when a login
  * typed is refused (`credentialsToSave`): then nothing may be sent.
  */
 export function wizardSaveRequest(
@@ -108,7 +108,6 @@ export function wizardSaveRequest(
 	repository: string,
 	settings: Pick<TimberSettingsSnapshot, "revision" | "values" | "tracked">,
 	drafts: GroupDrafts,
-	editTracked: boolean,
 	machine: TimberValues | null,
 ): TimberSettingsSaveRequest | null {
 	const logins = credentialsToSave(drafts.tracking, machine);
@@ -119,6 +118,6 @@ export function wizardSaveRequest(
 		revision: settings.revision,
 		values: valuesWithAll(drafts, settings.values),
 		...logins,
-		editTracked: settings.tracked && editTracked,
+		editTracked: settings.tracked,
 	};
 }

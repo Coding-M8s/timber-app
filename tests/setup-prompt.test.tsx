@@ -6,6 +6,8 @@ import { wizardSaveRequest } from "../src/mainview/setup-wizard-format";
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { draftsOf } from "../src/mainview/timber-settings-format";
+import { SetUpTimberButton, setUpBlockedReason, wizardRepository } from "../src/mainview/components/settings/TimberSections";
+import type { Repository } from "../src/shared/model";
 import type { TimberConfigScope } from "../src/shared/timber-config";
 
 const settle = async () => {
@@ -46,7 +48,7 @@ async function saveFromWizard(store: Store, scope: TimberConfigScope, edit: (dra
 	if (read.outcome !== "read") throw new Error(`Not read: ${JSON.stringify(read)}`);
 	const drafts = draftsOf(read.settings.values);
 	edit(drafts);
-	const request = wizardSaveRequest(scope, DOCS, read.settings, drafts, false, null);
+	const request = wizardSaveRequest(scope, DOCS, read.settings, drafts, null);
 	if (request === null) throw new Error("A login was refused.");
 	return store.saveTimberSettings(request);
 }
@@ -204,5 +206,40 @@ describe("a fresh install with no repositories", () => {
 		expect(markup).toContain("Start by adding a Git repository.");
 		expect(markup).toMatch(/class="button"[^>]*>Add repository</);
 		expect(markup).not.toContain(ANY_PROMPT);
+	});
+});
+
+describe("the setup wizard opened from Settings (issue 527)", () => {
+	test("Machine opens it on the machine defaults in the selected worktree's repository, else the first that is there; Repository only in one that is there", async () => {
+		const repositories = [
+			{ path: "/a", available: false },
+			{ path: "/b", available: true },
+			{ path: "/c", available: true },
+		] as unknown as Repository[];
+		expect(wizardRepository({ repositories, selection: { repository: "/c", worktree: "x" } }, "machine", null)).toBe("/c");
+		expect(wizardRepository({ repositories, selection: { repository: "/a", worktree: "x" } }, "machine", null)).toBe("/b");
+		expect(wizardRepository({ repositories, selection: null }, "machine", null)).toBe("/b");
+		expect(wizardRepository({ repositories: [], selection: null }, "machine", null)).toBeNull();
+		// The repository shown in Settings, Repository, only while it is there.
+		expect(wizardRepository({ repositories, selection: null }, "repository", "/b")).toBe("/b");
+		expect(wizardRepository({ repositories, selection: null }, "repository", "/a")).toBeNull();
+		expect(setUpBlockedReason("machine")).toBe("Add a repository first: the setup wizard opens from a repository, and also offers to set that repository up.");
+		expect(setUpBlockedReason("repository")).toBe("This repository's folder is not there, so the setup wizard cannot open for it.");
+	});
+
+	test("on the machine defaults the wizard starts there and is titled for the machine", async () => {
+		const { store } = await withNewRepository();
+		store.openDialog({ kind: "set-up-timber", repository: DOCS, scope: "machine" });
+		await settle();
+		const markup = render(store);
+		expect(markup).toContain("Set up Timber for this machine");
+		expect(markup).not.toContain(WIZARD);
+	});
+
+	test("the Settings button opens the wizard from its repository, and is off while saving or with none, saying why", () => {
+		const open = (wizard: string | null, saving: boolean) => renderToStaticMarkup(<SetUpTimberButton scope="machine" wizard={wizard} saving={saving} onOpen={() => {}} />);
+		expect(open("/r", false)).toBe(`<button type="button" class="button quiet" title="Opens the setup wizard, which asks what timber setup asks and shows the Timber command before it saves. Settings closes.">Set up Timber</button>`);
+		expect(open("/r", true)).toContain("disabled");
+		expect(open(null, false)).toBe(`<button type="button" class="button quiet" disabled="" title="Add a repository first: the setup wizard opens from a repository, and also offers to set that repository up.">Set up Timber</button>`);
 	});
 });

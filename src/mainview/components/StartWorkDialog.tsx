@@ -155,6 +155,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 			agentSignIns={state.agentSignIns}
 			plan={controller.plan}
 			repositoryAgent={repositoryPick(state, repository.path)}
+			setupWait={state.setupWaits[repository.path]}
 			onSelect={controller.select}
 			onPickAgent={controller.pickAgent}
 			onSubmit={chosen => void controller.submit(chosen)}
