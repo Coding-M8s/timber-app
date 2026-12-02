@@ -1,10 +1,12 @@
 import type { IssueTracker } from "./model";
 import { APP_ISSUES_COMMAND, type IssueSearchFailureReason, type SuggestedIssue, SUPPORTED_APP_ISSUES_SCHEMA_VERSION, readListedIssue } from "./issue-search";
-import { describeExit, describeFailedRun, displayText, isFields, readEnvelope } from "./timber-record";
+import { type FilterRef, filterName } from "./saved-filters";
+import { type Fields, describeExit, displayText, failureText, isFields, openRecord } from "./timber-record";
 
 /**
  * Reading a list of a tracker's issues with `timber __app-issues sprint`,
- * `sprint --assigned`, `assigned`, or `open`, version 1 of Timber's issue list record
+ * `sprint --assigned`, `assigned`, or `open`, or one saved Jira filter's
+ * issues with `filter <id>`, version 1 of Timber's issue list record
  * (docs/ide-contract.md in the Timber repository), for the issues board.
  * Pure: the main process runs Timber and hands the output here (see
  * src/bun/issue-lists.ts).
@@ -48,17 +50,32 @@ export const queryOf = (list: IssueList): "sprint" | "assigned" | "open" => list
 /** How many issues `assigned` and `open` ask for. A sprint is listed whole, up to Timber's 500. */
 export const LIST_LIMIT = 50;
 
-/** The list's arguments. The tracker is always named, so the board never depends on a default the app did not see. */
-export function issueListArguments(list: IssueList, tracker: IssueTracker): string[] {
+/**
+ * The list's arguments. The tracker is always named, so the board never
+ * depends on a default the app did not see. With a saved filter's ID, the
+ * filter's issues are listed instead, narrowed by the toggles the list
+ * stands for: `--assigned` and `--sprint`. A filter list is capped at
+ * `LIST_LIMIT`, also with `--sprint`.
+ */
+export function issueListArguments(list: IssueList, tracker: IssueTracker, filter?: string): string[] {
+	if (filter !== undefined) {
+		const toggles = togglesOf(list);
+		return ["__app-issues", "filter", filter, "--tracker", tracker, ...(toggles.assigned ? ["--assigned"] : []), ...(toggles.sprint ? ["--sprint"] : []), "--limit", String(LIST_LIMIT)];
+	}
 	const options = list === "my-sprint" ? ["--assigned"] : list === "sprint" ? [] : ["--limit", String(LIST_LIMIT)];
 	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options];
 }
 
-/** What to list: a repository in the app's list, by its primary checkout, one list, and one tracker. */
+/**
+ * What to list: a repository in the app's list, by its primary checkout, one
+ * list, and one tracker. With `filter`, a saved Jira filter's ID, the list
+ * is that filter's issues, narrowed by the list's toggles.
+ */
 export interface IssueListRequest {
 	repository: string;
 	list: IssueList;
 	tracker: IssueTracker;
+	filter?: string;
 }
 
 /** Where a sprint came from, as Timber names it. */
@@ -80,10 +97,11 @@ export type IssueListResult =
 	 * true when the tracker had more issues than listed. `partial` is set only
 	 * on `my-sprint` from a Timber without `--assigned`: the app kept the
 	 * sprint's issues found in the `assigned` list, which can miss some of
-	 * mine (see `intersectMySprint`).
+	 * mine (see `intersectMySprint`). `filter` is set only on a saved
+	 * filter's list: the filter, as Timber named it.
 	 */
-	| { ok: true; outcome: "found"; issues: SuggestedIssue[]; truncated: boolean; sprint: Sprint | null; partial?: true }
-	/** For a sprint: it is set up, but nothing is current. For the other lists: nothing in them. */
+	| { ok: true; outcome: "found"; issues: SuggestedIssue[]; truncated: boolean; sprint: Sprint | null; partial?: true; filter?: FilterRef }
+	/** For a sprint, or a filter with Current sprint on: it is set up, but nothing is current. For the other lists: nothing in them. */
 	| { ok: true; outcome: "none" }
 	| { ok: true; outcome: "failed"; reason: IssueListFailureReason; diagnostic: string }
 	/** The Timber found has no `__app-issues`. */
@@ -125,10 +143,16 @@ function readSprint(value: unknown): Sprint | null {
 	return { name: shown === "" ? null : shown, source: value.source };
 }
 
+/** Null when the value is not the filter asked about. */
+function readFilterRef(value: unknown, id: string): FilterRef | null {
+	if (!isFields(value) || value.id !== id || typeof value.name !== "string") return null;
+	return { id, name: filterName(value.name, id) };
+}
+
 /**
- * Read what one run of `timber __app-issues <list> --tracker <tracker>`
- * printed. `exitCode` is that process's, or null when it did not exit by
- * itself.
+ * Read what one run of `timber __app-issues <list> --tracker <tracker>`, or
+ * of `filter <id>` when `filter` names a saved filter's ID, printed.
+ * `exitCode` is that process's, or null when it did not exit by itself.
  *
  * Timber exits with 0 for found or none and with 1 for failed, printing its
  * record either way. An answer is accepted only when it is one version 1
@@ -136,50 +160,51 @@ function readSprint(value: unknown): Sprint | null {
  * code agree, with every issue readable. Anything else is a failure, never a
  * guess.
  */
-export function readIssueListRecord(stdout: string, stderr: string, exitCode: number | null, list: IssueList, tracker: IssueTracker): IssueListResult {
+export function readIssueListRecord(stdout: string, stderr: string, exitCode: number | null, list: IssueList, tracker: IssueTracker, filter?: string): IssueListResult {
 	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr)) {
 		return { ok: false, unsupported: true, message: UNSUPPORTED_LIST_MESSAGE };
 	}
-	const explained = () => failed(describeFailedRun(APP_ISSUES_COMMAND, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-
-	const envelope = readEnvelope(stdout, APP_ISSUES_COMMAND, SUPPORTED_APP_ISSUES_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { query, outcome, issues, truncated, reason, diagnostic, sprint } = envelope.record;
-	if (query !== queryOf(list)) return unreadable("it is about another list");
-	if (envelope.record.tracker !== tracker) return unreadable("it is about another tracker");
+	const opened = openRecord(stdout, stderr, exitCode, APP_ISSUES_COMMAND, SUPPORTED_APP_ISSUES_SCHEMA_VERSION);
+	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const { record } = opened;
+	const { query, outcome, issues, truncated, reason, diagnostic, sprint } = record;
+	if (query !== (filter === undefined ? queryOf(list) : "filter")) return unreadable("it is about another list");
+	if (record.tracker !== tracker) return unreadable("it is about another tracker");
 	if (!Array.isArray(issues) || typeof truncated !== "boolean") return unreadable("its issues cannot be read");
+	if (outcome !== "found" && outcome !== "none" && outcome !== "failed") return unreadable("its outcome is not one this app knows");
+	if (exitCode !== (outcome === "failed" ? 1 : 0)) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
 
-	if (outcome === "found" || outcome === "none") {
-		if (exitCode !== 0) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
-		if (reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
-		if (outcome === "none") {
-			if (issues.length !== 0 || sprint !== null) return unreadable("its fields do not match its outcome");
-			return { ok: true, outcome };
-		}
-		let read: Sprint | null = null;
-		if (isSprintList(list)) {
-			read = readSprint(sprint);
-			if (read === null) return unreadable("its sprint cannot be read");
-		} else if (sprint !== null) {
-			return unreadable("its fields do not match its outcome");
-		}
-		const listed = issues.map(readListedIssue);
-		if (listed.some(issue => issue === null)) return unreadable("an issue in it cannot be read");
-		// The record of `sprint --assigned` is shaped as `sprint`'s, so only this shows the filter was applied: Timber marks every issue in it as mine.
-		if (list === "my-sprint" && listed.some(issue => issue!.assignedToMe !== true)) return unreadable("an issue in it is not assigned to you");
-		return { ok: true, outcome, issues: listed as SuggestedIssue[], truncated, sprint: read };
-	}
 	if (outcome === "failed") {
-		if (exitCode !== 1) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
 		if (issues.length !== 0 || sprint !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
-		const text = diagnostic.trim() === "" ? "Timber did not say why." : displayText(diagnostic.trim(), DIAGNOSTIC_LIMIT);
-		return { ok: true, outcome, reason, diagnostic: text };
+		return { ok: true, outcome, reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 	}
-	return unreadable("its outcome is not one this app knows");
+	if (reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
+	if (outcome === "none") {
+		// A filter's list is none only when its sprint toggle asked for a sprint and none is current.
+		if (issues.length !== 0 || sprint !== null || (filter !== undefined && !isSprintList(list))) return unreadable("its fields do not match its outcome");
+		return { ok: true, outcome };
+	}
+	return readFoundList(record, issues, truncated, list, filter);
+}
+
+/** A found list's sprint, filter, and issues, checked against the list and the filter asked about. */
+function readFoundList(record: Fields, issues: unknown[], truncated: boolean, list: IssueList, filter: string | undefined): IssueListResult {
+	let read: Sprint | null = null;
+	if (isSprintList(list)) {
+		read = readSprint(record.sprint);
+		if (read === null) return unreadable("its sprint cannot be read");
+	} else if (record.sprint !== null) {
+		return unreadable("its fields do not match its outcome");
+	}
+	const named = filter === undefined ? null : readFilterRef(record.filter, filter);
+	if (filter !== undefined && named === null) return unreadable("it is about another filter");
+	const listed = issues.map(readListedIssue);
+	if (listed.some(issue => issue === null)) return unreadable("an issue in it cannot be read");
+	// The record of `sprint --assigned` is shaped as `sprint`'s, so only this shows the filter was applied: Timber marks every issue in it as mine. The same holds for `filter --assigned`.
+	const assignedOnly = list === "my-sprint" || (filter !== undefined && togglesOf(list).assigned);
+	if (assignedOnly && listed.some(issue => issue!.assignedToMe !== true)) return unreadable("an issue in it is not assigned to you");
+	const found: IssueListResult = { ok: true, outcome: "found", issues: listed as SuggestedIssue[], truncated, sprint: read };
+	return named === null ? found : { ...found, filter: named };
 }
 
 /**

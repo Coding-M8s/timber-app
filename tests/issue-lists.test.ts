@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createIssueLister, listIssues } from "../src/bun/issue-lists";
+import { createIssueLister, listIssues, listSavedFilters } from "../src/bun/issue-lists";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { REAL_TIMBER_TIMEOUT_MS, bunStandIn, fingerprint, git, readyAt, realTimber, standIn } from "./support/timber";
 
@@ -169,6 +169,47 @@ describe("createIssueLister", () => {
 	test("nothing runs while Timber is not ready", async () => {
 		const lister = createIssueLister({ timber: async () => ({ state: "not-found", source: "path", path: null }), isListed: listed([folder]) });
 		expect(await lister.list({ repository: folder, list: "open", tracker: "github" })).toEqual({ ok: false, unsupported: false, message: "Timber was not found on PATH." });
+	});
+});
+
+describe("saved Jira filters with a stand-in Timber", () => {
+	const filtersRecord = JSON.stringify({ schemaVersion: 1, repository: null, query: "filters", tracker: "jira", outcome: "found", sprint: null, filter: null,
+		filters: [{ id: "10", name: "Release 3.2 blockers", owner: "Owner 10", starred: true, ownedByMe: true }], issues: [], truncated: false, unblockedPartial: false, reason: null, diagnostic: null });
+
+	test("lists the account's filters with filters and the tracker, in the repository folder, with standard input closed", async () => {
+		const timber = standIn(root, "filters", { stdout: `${filtersRecord}\n` });
+		expect(await listSavedFilters(timber.path, folder, "jira")).toEqual({ ok: true, outcome: "found", filters: [{ id: "10", name: "Release 3.2 blockers", owner: "Owner 10", starred: true, ownedByMe: true }] });
+		const notes = timber.notes()!;
+		expect(notes.arguments).toEqual(["__app-issues", "filters", "--tracker", "jira"]);
+		expect(realpathSync(notes.cwd)).toBe(folder);
+		expect(notes.input).toBe(0);
+	});
+
+	test("a Timber without filters, such as 0.3.0, cannot list them", async () => {
+		const timber = standIn(root, "filters-old", { stdout: fixture("filters-unknown-query-0.3.0.json"), exitCode: 1 });
+		expect(await listSavedFilters(timber.path, folder, "jira")).toMatchObject({ ok: false, unsupported: true });
+	});
+
+	test("one filter's issues are read with filter <id> and the toggles, and never fall back to two lists", async () => {
+		const timber = standIn(root, "filter", { stdout: fixture("filter-jira-sign-in-needed.json"), exitCode: 1 });
+		expect(await listIssues(timber.path, folder, "my-sprint", "jira", undefined, undefined, "77")).toMatchObject({ ok: true, outcome: "failed", reason: "sign-in-needed" });
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "filter", "77", "--tracker", "jira", "--assigned", "--sprint", "--limit", "50"]);
+		const refused = standIn(root, "filter-refused", { stdout: "", stderr: fixture("unknown-option-0.1.4.stderr"), exitCode: 1 });
+		expect(await listIssues(refused.path, folder, "my-sprint", "jira", undefined, undefined, "77")).toMatchObject({ ok: false, unsupported: false });
+		expect(refused.notes()!.arguments[1]).toBe("filter");
+	});
+
+	test("the lister refuses a filter ID that is not Timber's, and a request without a known tracker, and Timber is not run", async () => {
+		const timber = standIn(root, "filter-shapes", { stdout: `${filtersRecord}\n` });
+		const lister = createIssueLister({ timber: async () => ready(timber.path), isListed: async () => true });
+		for (const filter of ["0", "7 OR 1=1", "--sprint", 77]) {
+			expect((await lister.list({ repository: folder, list: "open", tracker: "jira", filter } as never)).ok).toBe(false);
+		}
+		for (const request of [null, {}, { repository: folder }, { repository: folder, tracker: "gitlab" }, { repository: "", tracker: "jira" }]) {
+			expect((await lister.filters(request as never)).ok).toBe(false);
+		}
+		expect(timber.notes()).toBeNull();
+		expect(await lister.filters({ repository: folder, tracker: "jira" })).toMatchObject({ ok: true, outcome: "found" });
 	});
 });
 

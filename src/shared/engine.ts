@@ -30,6 +30,7 @@ import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResul
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
+import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { PullRequestList } from "./pull-requests";
@@ -587,6 +588,17 @@ export interface Engine {
 	 * only. Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
 	listIssues(request: IssueListRequest): Promise<IssueListResult>;
+	/**
+	 * The signed-in Jira account's saved filters, for the issues board's
+	 * Saved filter select: its starred filters, then the others it owns, each
+	 * once, read by `timber __app-issues filters` with Timber's own login
+	 * (./saved-filters.ts). A filter's issues are then listed by `listIssues`
+	 * with the filter's ID. Other trackers answer `not-configured`. Marked
+	 * unsupported when the Timber found cannot list saved filters, and then
+	 * the select is hidden. Names are text from the tracker: show them as
+	 * text only. Read-only: no file, ref, or issue changes. Safe to call again.
+	 */
+	listSavedFilters(request: SavedFiltersRequest): Promise<SavedFiltersResult>;
 	/**
 	 * Timber's recovery backups of a repository in the list, named by the path
 	 * of its primary checkout, read by `timber backup list --json`

@@ -1,5 +1,6 @@
 import type { Comparison } from "./file-changes";
 import { ISSUE_LISTS, type IssueList } from "./issue-lists";
+import { FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./saved-filters";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -28,6 +29,13 @@ export interface Layout {
 	 * current sprint.
 	 */
 	issueLists: Record<string, IssueList>;
+	/**
+	 * The saved Jira filter each repository's issues board shows, by the path
+	 * of its primary checkout, with its name, so a filter that is gone can be
+	 * named. A repository not named here shows the toggles alone. The
+	 * toggles in `issueLists` narrow the filter.
+	 */
+	issueFilters: Record<string, FilterRef>;
 	/** The repository groups that are folded, each named by its id. */
 	collapsedGroups: string[];
 	/**
@@ -81,6 +89,7 @@ export function defaultLayout(): Layout {
 		setupDismissed: [],
 		uncommittedChanges: [],
 		issueLists: {},
+		issueFilters: {},
 		collapsedGroups: [],
 		openAgentLists: [],
 		chopsOpen: false,
@@ -114,7 +123,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -124,6 +133,7 @@ export function readLayout(value: unknown): Layout {
 	layout.setupDismissed = readPaths(setupDismissed);
 	layout.uncommittedChanges = readPaths(uncommittedChanges);
 	layout.issueLists = readIssueLists(issueLists);
+	layout.issueFilters = readIssueFilters(issueFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
 	layout.openAgentLists = readPaths(openAgentLists);
 	return layout;
@@ -141,6 +151,21 @@ function readIssueLists(value: unknown): Record<string, IssueList> {
 
 const sameIssueLists = (one: Readonly<Record<string, IssueList>>, other: Readonly<Record<string, IssueList>>) =>
 	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, list]) => other[path] === list);
+
+/** The filters remembered for each repository. A path that is empty, or a filter without a valid ID and a name, is left out. */
+function readIssueFilters(value: unknown): Record<string, FilterRef> {
+	const filters: Record<string, FilterRef> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return filters;
+	for (const [path, filter] of Object.entries(value)) {
+		if (path === "" || typeof filter !== "object" || filter === null) continue;
+		const { id, name } = filter as Record<string, unknown>;
+		if (isFilterId(id) && typeof name === "string" && name.trim() !== "") filters[path] = { id, name: name.trim().slice(0, FILTER_NAME_LIMIT) };
+	}
+	return filters;
+}
+
+const sameIssueFilters = (one: Readonly<Record<string, FilterRef>>, other: Readonly<Record<string, FilterRef>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, filter]) => other[path]?.id === filter.id && other[path]?.name === filter.name);
 
 /** The distinct non-empty paths (or group ids) of a list from outside. Anything else in it is left out. */
 function readPaths(value: unknown): string[] {
@@ -161,6 +186,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.setupDismissed, other.setupDismissed)
 		&& samePaths(one.uncommittedChanges, other.uncommittedChanges)
 		&& sameIssueLists(one.issueLists, other.issueLists)
+		&& sameIssueFilters(one.issueFilters, other.issueFilters)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
 		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& one.chopsOpen === other.chopsOpen
@@ -201,15 +227,30 @@ export function chooseIssueList(layout: Layout, repository: string, list: IssueL
 	return layout.issueLists[repository] === list ? layout : { ...layout, issueLists: { ...layout.issueLists, [repository]: list } };
 }
 
+/** The layout with this saved filter remembered for the repository's issues board, or none (null) remembered. */
+export function chooseIssueFilter(layout: Layout, repository: string, filter: FilterRef | null): Layout {
+	const now = layout.issueFilters[repository];
+	if (filter === null) {
+		if (now === undefined) return layout;
+		const { [repository]: _forgotten, ...issueFilters } = layout.issueFilters;
+		return { ...layout, issueFilters };
+	}
+	if (now?.id === filter.id && now.name === filter.name) return layout;
+	return { ...layout, issueFilters: { ...layout.issueFilters, [repository]: { id: filter.id, name: filter.name } } };
+}
+
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	if (!layout.collapsed.includes(repository) && !layout.setupDismissed.includes(repository) && !(repository in layout.issueLists)) return layout;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters;
+	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
+	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
 	return {
 		...layout,
 		collapsed: layout.collapsed.filter(path => path !== repository),
 		setupDismissed: layout.setupDismissed.filter(path => path !== repository),
 		issueLists,
+		issueFilters,
 	};
 }
 

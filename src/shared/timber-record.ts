@@ -55,6 +55,29 @@ export type Envelope =
 	| { ok: false; problem: "version"; message: string };
 
 /**
+ * One run of a Timber command that prints its record whether it exits with
+ * 0 or 1: the record, or the whole message of a run that cannot be read
+ * (`message`), or what finishes "did not answer with a record this app can
+ * read: ..." (`detail`). A run that printed no JSON and did not exit with 0
+ * is said in its own words from standard error.
+ */
+export type OpenedRecord = { ok: true; record: Fields } | { ok: false; message: string } | { ok: false; detail: string };
+
+export function openRecord(stdout: string, stderr: string, exitCode: number | null, command: string, version: number): OpenedRecord {
+	const explained = () => ({ ok: false as const, message: describeFailedRun(command, stderr, exitCode) });
+	if (exitCode !== 0 && exitCode !== 1) return explained();
+	const envelope = readEnvelope(stdout, command, version);
+	if (envelope.ok) return envelope;
+	if (envelope.problem === "not-json" && exitCode !== 0) return explained();
+	return envelope.problem === "version" ? { ok: false, message: envelope.message } : { ok: false, detail: envelope.detail };
+}
+
+/** The diagnostic of a failed record as shown: trimmed, made safe to show, and never empty. */
+export function failureText(diagnostic: string, limit: number): string {
+	return diagnostic.trim() === "" ? "Timber did not say why." : displayText(diagnostic.trim(), limit);
+}
+
+/**
  * Read the outside of the record `command` printed. `consequence` is added
  * after "reads version N only" when the version is not one this app reads,
  * such as ", so what it did is unknown".

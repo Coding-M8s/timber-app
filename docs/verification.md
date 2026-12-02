@@ -8345,3 +8345,52 @@ Run on 2026-12-02, Linux x64 (kernel 7.2.15) with Bun 1.4.5:
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), so a
   20 MiB image through its RPC is untried; Windows and macOS. The rest of
   the suite was left to CI.
+
+## A saved Jira filter on the Issues board (issue 538)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Google Chrome.
+The pinned Timber is 0.3.0, which has no `filters` or `filter` query, so
+the real app hides the select until a Timber release has them. Nothing ran
+against a real Jira site: the feature was tried on recorded records and
+the mock engine only.
+
+- Recorded for the fixtures, with standard input closed: Timber 0.3.0's
+  answer to `__app-issues filters --tracker jira` (a failed record whose
+  `query` and `tracker` are null, exit 1), and from Timber's main branch
+  (3a5f3fb) `filters --tracker github` (not-configured, exit 1) and
+  `filter 77 --tracker jira --assigned --sprint` with no Jira set up
+  (sign-in-needed, exit 1). The found records in the tests take the shape
+  Timber's own tests at 3a5f3fb expect.
+- `bun run test` with tests/saved-filters-parse.test.ts (13 tests: the
+  arguments, Timber's filter ID rule, the filters record found, empty,
+  repeated, unsupported from 0.3.0 and without `__app-issues`,
+  not-configured, and refused shapes; a filter's list with each toggle,
+  `none` only with Current sprint, every issue mine with Assigned to me,
+  and another filter's or list's record refused) and
+  tests/saved-filter-board.test.tsx (22 tests: the layout's `issueFilters`
+  read, chosen, compared, forgotten, and written only when not empty; the
+  summary, columns, cap, empty, and gone words; under a filter a plain
+  Open issues not set up does not move the board, and a filter's sprint
+  answer counts for the sprint family; the select's states; the mock's
+  filters; and on the mock engine: the select on Jira only with starred
+  then owned filters each once, choosing a filter with each toggle
+  combination and None, memory per repository, Start work and Check out PR
+  on a filter's cards, a gone filter falling back with its hint until
+  another is picked, a list's not-found keeping the filter, a late answer
+  of a filter no longer picked, a rename from either answer, an
+  unsupported Timber, no filters, filters not read, and the first read),
+  plus the stand-in Timber tests in tests/issue-lists.test.ts and the 46
+  other test files importing a changed module (the layout, settings, Timber
+  record, issue list, and board modules): 50 files listed in the PR,
+  1183 passed, 0 failed.
+- In headless Chrome over the mock: the Jira board with Release 3.2
+  blockers and both toggles read "Release 3.2 blockers, TIM Sprint 14,
+  assigned to you, 3 issues" with Open, In progress, and Done; with the
+  toggles off, "Release 3.2 blockers, 7 issues" with a done card in Done;
+  the select listed None, Starred (Release 3.2 blockers, My team's bugs
+  (yours), Needs triage), and Yours (Flaky tests, Proxy and login work).
+- `bun run typecheck`: exited 0. `bunx fallow audit --base origin/main`:
+  exited 0. `bun run check:fallow`: no issues. No em dashes in the changed
+  files.
+- Not run: a real Jira site, the desktop window by hand (Electrobun's
+  WebKitGTK), Windows, and macOS. The rest of the suite was left to CI.

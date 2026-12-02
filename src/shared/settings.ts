@@ -227,6 +227,11 @@ function listWhenAny<Name extends string>(name: Name, list: readonly string[]): 
 	return list.length > 0 ? { [name]: [...list] } as Record<Name, string[]> : {};
 }
 
+/** The field named `name` holding a copy of `record`, or nothing when the record is empty, so a file without it stays as it was. */
+function recordWhenAny<Name extends string, Value>(name: Name, record: Readonly<Record<string, Value>>): Partial<Record<Name, Record<string, Value>>> {
+	return Object.keys(record).length > 0 ? { [name]: structuredClone(record) } as Record<Name, Record<string, Value>> : {};
+}
+
 /** The text of a settings file, readable and stable enough to edit by hand. */
 export function serializeSettings(settings: Settings): string {
 	const repositories = settings.repositories.map(({ path, commonDir, group, agent, worktreeTags, color, worktreeOrder }) => ({
@@ -247,6 +252,8 @@ export function serializeSettings(settings: Settings): string {
 		setupDismissed: [...settings.layout.setupDismissed],
 		uncommittedChanges: [...settings.layout.uncommittedChanges],
 		issueLists: { ...settings.layout.issueLists },
+		// Written only once a saved filter was chosen, so an older file stays as it was.
+		...recordWhenAny("issueFilters", settings.layout.issueFilters),
 		// Written only once a group is folded, so a file without groups stays as it was.
 		...listWhenAny("collapsedGroups", settings.layout.collapsedGroups),
 		// Written only once a list of agent worktrees was opened, so an older file stays as it was.

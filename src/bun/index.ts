@@ -756,6 +756,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			searchIssues: request => issueSearch.search(request),
 			// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
 			listIssues: request => issueLists.list(request),
+			// Read-only, as listIssues: the Jira account's saved filters (see ./issue-lists.ts).
+			listSavedFilters: request => issueLists.filters(request),
 			readBackups: ({ repository }) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: request => backups.restore(request),

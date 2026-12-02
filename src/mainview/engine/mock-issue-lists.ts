@@ -1,12 +1,13 @@
 import type { Engine } from "../../shared/engine";
 import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
-import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint } from "../../shared/issue-lists";
+import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint, togglesOf } from "../../shared/issue-lists";
 import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
+import type { SavedFilter, SavedFiltersResult } from "../../shared/saved-filters";
 import type { TimberValues } from "../../shared/timber-config";
 
 /** The part of the engine about the issues board's lists. */
-export type IssueListCapabilities = Pick<Engine, "listIssues">;
+export type IssueListCapabilities = Pick<Engine, "listIssues" | "listSavedFilters">;
 
 export interface IssueListControls {
 	/** Decide what every list answers from now on, or only `list` when it is named; null for the samples. */
@@ -24,6 +25,10 @@ export interface IssueListControls {
 	issueListReads(): IssueListRequest[];
 	/** A found sprint of `count` issues, for trying a big board. */
 	sampleBigSprint(count: number, tracker?: IssueTracker): IssueListResult;
+	/** Decide what the saved filters answer from now on; null for the samples. An unsupported answer acts out a Timber without `filters`. */
+	setSavedFilters(result: SavedFiltersResult | null): void;
+	/** Every saved filters read that reached Timber, in order, by tracker. */
+	savedFilterReads(): IssueTracker[];
 }
 
 const github = (key: string, title: string, closed: boolean, assignee: string | null): Issue => ({
@@ -249,6 +254,61 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 }
 
 /**
+ * The sample account's saved Jira filters, as Timber lists them: starred
+ * first, then the others owned. My team's bugs is both starred and owned,
+ * so it is listed once.
+ */
+export const sampleSavedFilters: readonly SavedFilter[] = [
+	{ id: "10010", name: "Release 3.2 blockers", owner: "Sam Okafor", starred: true, ownedByMe: false },
+	{ id: "10011", name: "My team's bugs", owner: "Alex Doe", starred: true, ownedByMe: true },
+	{ id: "10012", name: "Needs triage", owner: "Jo Park", starred: true, ownedByMe: false },
+	{ id: "10020", name: "Flaky tests", owner: "Alex Doe", starred: false, ownedByMe: true },
+	{ id: "10021", name: "Proxy and login work", owner: "Alex Doe", starred: false, ownedByMe: true },
+];
+
+/** The sample issues each saved filter matches, by key, in the filter's order. Done work is included, as a filter can match it. */
+const FILTER_ISSUES: Readonly<Record<string, readonly string[]>> = {
+	"10010": ["TIM-91", "TIM-95", "TIM-8", "TIM-88", "TIM-80", "TIM-70", "TIM-71"],
+	"10011": ["TIM-91", "TIM-90", "TIM-96"],
+	"10012": ["TIM-96", "TIM-95", "TIM-91"],
+	"10020": ["TIM-88", "TIM-70"],
+	"10021": ["TIM-96", "TIM-91"],
+};
+
+const FILTERS_JIRA_ONLY = "Saved filters are Jira only for now.";
+
+/** What Timber would answer for the saved filters of one sample tracker. */
+export function sampleSavedFilterList(tracker: IssueTracker): SavedFiltersResult {
+	if (tracker !== "jira") return { ok: true, outcome: "failed", reason: "not-configured", diagnostic: FILTERS_JIRA_ONLY };
+	return { ok: true, outcome: "found", filters: structuredClone([...sampleSavedFilters]) };
+}
+
+/**
+ * What Timber would answer for one sample filter's issues, narrowed by the
+ * toggles `list` stands for, before worktrees are marked: Current sprint
+ * keeps the sample sprint's issues, and Assigned to me the signed-in
+ * person's.
+ */
+export function sampleFilterList(list: IssueList, tracker: IssueTracker, filter: string, settings: TimberValues | null = null): IssueListResult {
+	if (tracker !== "jira") return { ok: true, outcome: "failed", reason: "not-configured", diagnostic: FILTERS_JIRA_ONLY };
+	const saved = sampleSavedFilters.find(candidate => candidate.id === filter);
+	if (saved === undefined) return { ok: true, outcome: "failed", reason: "not-found", diagnostic: `Jira saved filter ${filter} does not exist or is not shared with you.` };
+	const all = [...(sampleSprints.jira?.issues ?? []), ...sampleOpen.jira];
+	let issues = FILTER_ISSUES[filter]!.map(key => all.find(issue => issue.key === key)!);
+	const { sprint, assigned } = togglesOf(list);
+	let named: Sprint | null = null;
+	if (sprint) {
+		const under = sprintUnder(tracker, settings);
+		if (under === "no-jira-sprint") return NO_JIRA_SPRINT;
+		if (under === null || under === "no-github-sprint") return NOT_CONFIGURED;
+		named = under.sprint;
+		issues = issues.filter(issue => under.issues.includes(issue));
+	}
+	if (assigned) issues = issues.filter(issue => issue.assignee === sampleLogin[tracker]);
+	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: named, filter: { id: saved.id, name: saved.name } };
+}
+
+/**
  * The board's lists acted out from sample data, for the browser build and
  * tests. As the main process does, a repository must be in the list and
  * Timber must be ready. As Timber does, an issue a worktree is linked to
@@ -261,27 +321,40 @@ export function createMockIssueLists(
 ): IssueListCapabilities & IssueListControls {
 	const chosen = new Map<IssueList | "every", IssueListResult>();
 	const reads: IssueListRequest[] = [];
+	const filterReads: IssueTracker[] = [];
+	let savedFilters: SavedFiltersResult | null = null;
 	let delay = 0;
 	let assignedOption = true;
-	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string): IssueListResult => {
-		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sampleIssueList(list, tracker, settings(repository)));
+	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filter?: string): IssueListResult => {
+		const sample = () => filter === undefined ? sampleIssueList(list, tracker, settings(repository)) : sampleFilterList(list, tracker, filter, settings(repository));
+		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sample());
+		// A sample filter is named as the filters answered now name it, as Jira would, so a rename in the samples shows on both.
+		const named = savedFilters?.ok && savedFilters.outcome === "found" ? savedFilters.filters.find(one => one.id === filter) : undefined;
+		const sampled = !chosen.has(list) && !chosen.has("every");
+		if (sampled && named !== undefined && answer.ok && answer.outcome === "found" && answer.filter !== undefined) answer.filter = { id: named.id, name: named.name };
 		// An older Timber's records have no assignedToMe, and no blocks either.
 		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null });
 		return answer;
 	};
+	/** Why Timber cannot answer for this repository now, as the main process says, or null when it can. */
+	const refusal = (repository: string): string | null => {
+		if (!listed(repository)) return `${repository} is not a repository in the app's list.`;
+		const status = timber();
+		if (status.state === "not-found") return "Timber was not found on PATH.";
+		if (status.state === "too-old") return `Timber ${status.found} at ${status.path} is older than the required ${status.required}.`;
+		return null;
+	};
 	return {
 		async listIssues(request) {
-			const { repository, list, tracker } = request;
+			const { repository, list, tracker, filter } = request;
 			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-			const found = listed(repository);
-			if (!found) return { ok: false, unsupported: false, message: `${repository} is not a repository in the app's list.` };
-			const status = timber();
-			if (status.state === "not-found") return { ok: false, unsupported: false, message: "Timber was not found on PATH." };
-			if (status.state === "too-old") return { ok: false, unsupported: false, message: `Timber ${status.found} at ${status.path} is older than the required ${status.required}.` };
-			reads.push({ repository, list, tracker });
-			const answer = list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
+			const refused = refusal(repository);
+			if (refused !== null) return { ok: false, unsupported: false, message: refused };
+			const found = listed(repository)!;
+			reads.push(filter === undefined ? { repository, list, tracker } : { repository, list, tracker, filter });
+			const answer = filter === undefined && list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
 				? intersectMySprint(answerOf("sprint", tracker, repository), answerOf("assigned", tracker, repository))
-				: answerOf(list, tracker, repository);
+				: answerOf(list, tracker, repository, filter);
 			if (!answer.ok || answer.outcome !== "found") return answer;
 			for (const issue of answer.issues) {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
@@ -300,7 +373,18 @@ export function createMockIssueLists(
 		setIssueListDelay(milliseconds) {
 			delay = Math.max(0, milliseconds);
 		},
+		async listSavedFilters({ repository, tracker }) {
+			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+			const refused = refusal(repository);
+			if (refused !== null) return { ok: false, unsupported: false, message: refused };
+			filterReads.push(tracker);
+			return structuredClone(savedFilters ?? sampleSavedFilterList(tracker));
+		},
 		issueListReads: () => [...reads],
 		sampleBigSprint: (count, tracker) => bigSprint(count, tracker),
+		setSavedFilters(result) {
+			savedFilters = result === null ? null : structuredClone(result);
+		},
+		savedFilterReads: () => [...filterReads],
 	};
 }

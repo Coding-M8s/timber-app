@@ -3,8 +3,9 @@ import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../.
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
 import type { IssueList, IssueListResult } from "../../shared/issue-lists";
+import type { FilterRef, SavedFiltersResult } from "../../shared/saved-filters";
 import type { IssueTracker } from "../../shared/model";
-import { type IssueBoard, boardKey, boardView, emptyBoard, listsToRead, withRead, withReading } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, boardKey, boardView, emptyBoard, filterGone, listsToRead, withFilters, withRead, withReading } from "./issue-board";
 import { type Attention, sameAttention } from "../../shared/attention";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
@@ -32,7 +33,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, relativePathProblem, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueFilter, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -252,6 +253,8 @@ export interface AppStore {
 	pickBoardList(repository: string, list: IssueList): Promise<void>;
 	/** Show another tracker's lists on the board, for this run, and read the list shown. */
 	pickBoardTracker(repository: string, tracker: IssueTracker): Promise<void>;
+	/** Show a saved Jira filter's issues on the board, narrowed by the toggles, or the toggles alone (null); remember it for the repository, and read it. */
+	pickBoardFilter(repository: string, filter: FilterRef | null): Promise<void>;
 	/**
 	 * Say briefly that an operation worked, or with `problem` that one failed
 	 * where the details are kept. The toast disappears on its own.
@@ -3834,36 +3837,100 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeBoard = (repository: string, change: (board: IssueBoard) => IssueBoard) =>
 		update({ issueBoards: { ...state.issueBoards, [repository]: change(boardOf(repository)) } });
 
+	/** What the board of a repository shows now, with the list and filter remembered for it. */
+	const boardNow = (repository: string) => boardView(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository]);
+
+	/** Forget the remembered filter when it is still this one, and say on the board that it is gone. */
+	function forgetGoneFilter(repository: string, id: string): void {
+		const remembered = state.layout.issueFilters[repository];
+		if (remembered?.id !== id) return;
+		changeLayout(chooseIssueFilter(state.layout, repository, null));
+		void saveLayout("layout");
+		changeBoard(repository, board => ({ ...board, goneFilter: remembered.name }));
+	}
+
+	/** Remember the filter's name as Jira names it now, when it was renamed. */
+	function renameFilter(repository: string, filter: FilterRef): void {
+		const remembered = state.layout.issueFilters[repository];
+		if (remembered?.id !== filter.id || remembered.name === filter.name) return;
+		changeLayout(chooseIssueFilter(state.layout, repository, filter));
+		void saveLayout("layout");
+	}
+
+
 	/**
-	 * Read one list onto the board. `back` is the list shown before a toggle
-	 * was turned to this one: when this one turns out not to be set up, the
-	 * board comes back to it, and it is remembered again.
+	 * Read one list onto the board, of a saved filter when `filter` names
+	 * one. `back` is the list shown before a toggle was turned to this one:
+	 * when this one turns out not to be set up, the board comes back to it,
+	 * and it is remembered again.
 	 */
-	async function listOnBoard(repository: string, tracker: IssueTracker, list: IssueList, back: IssueList | null = null): Promise<void> {
-		const key = boardKey(tracker, list);
+	async function listOnBoard(repository: string, tracker: IssueTracker, list: IssueList, back: IssueList | null = null, filter: string | null = null): Promise<void> {
+		const key = boardKey(tracker, list, filter);
 		if (boardOf(repository).reading.includes(key)) return;
 		changeBoard(repository, board => withReading(board, key));
 		let result: IssueListResult;
 		try {
-			result = await engine.listIssues({ repository, list, tracker });
+			result = await engine.listIssues(filter === null ? { repository, list, tracker } : { repository, list, tracker, filter });
 		} catch (error) {
 			result = { ok: false, unsupported: false, message: unheard("the issue list", error) };
 		}
-		// Kept under its own tracker and list, so an answer that comes late never shows on another list.
-		const before = boardView(boardOf(repository), state.layout.issueLists[repository]);
+		// Kept under its own tracker, list, and filter, so an answer that comes late never shows on another list.
+		const before = boardNow(repository);
 		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
-		let after = boardView(boardOf(repository), state.layout.issueLists[repository]);
-		if (back !== null && before.list === list && after.list !== list && state.layout.issueLists[repository] === list && !after.hidden.includes(back)) {
+		// A renamed filter is remembered by its new name. Only the account's filters say one is gone: a list's not-found can be the board's or the site's.
+		if (filter !== null && result.ok && result.outcome === "found" && result.filter !== undefined) renameFilter(repository, result.filter);
+		let after = boardNow(repository);
+		const wasShown = before.list === list && (before.filter?.id ?? null) === filter;
+		if (back !== null && wasShown && after.list !== list && state.layout.issueLists[repository] === list && !after.hidden.includes(back)) {
 			changeLayout(chooseIssueList(state.layout, repository, back));
 			void saveLayout("layout");
-			after = boardView(boardOf(repository), state.layout.issueLists[repository]);
+			after = boardNow(repository);
 		}
-		// The list shown changed: a list that turned out not to be set up leaves, or a sprint set up again brings both sprint lists back.
-		// The new one is read when it never was, or when its own answer still says it is not set up.
+		await readShownWhenChanged(repository, tracker, before);
+	}
+
+	/**
+	 * The list shown changed: a list that turned out not to be set up leaves,
+	 * a sprint set up again brings both sprint lists back, or a filter that
+	 * is gone leaves the toggles alone. The new one is read when it never
+	 * was, or when its own answer still says it is not set up.
+	 */
+	async function readShownWhenChanged(repository: string, tracker: IssueTracker, before: ReturnType<typeof boardNow>): Promise<void> {
+		const after = boardNow(repository);
 		const stale = after.latest === null || (after.latest.result.ok && after.latest.result.outcome === "failed" && after.latest.result.reason === "not-configured");
-		if (after.list !== null && after.list !== before.list && after.tracker === tracker && stale) {
-			await listOnBoard(repository, after.tracker, after.list);
+		const changed = after.list !== before.list || (after.filter?.id ?? null) !== (before.filter?.id ?? null);
+		if (after.list !== null && changed && after.tracker === tracker && stale) {
+			await listOnBoard(repository, after.tracker, after.list, null, after.filter?.id ?? null);
 		}
+	}
+
+	/** Read the Jira account's saved filters onto the board. A remembered filter that is not among them is gone. */
+	async function filtersOnBoard(repository: string, tracker: IssueTracker): Promise<void> {
+		if (tracker !== "jira" || boardOf(repository).reading.includes(FILTERS_KEY)) return;
+		changeBoard(repository, board => withReading(board, FILTERS_KEY));
+		let result: SavedFiltersResult;
+		try {
+			result = await engine.listSavedFilters({ repository, tracker });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard("the saved filters", error) };
+		}
+		const before = boardNow(repository);
+		changeBoard(repository, board => withFilters(board, result));
+		const remembered = state.layout.issueFilters[repository];
+		if (remembered !== undefined && filterGone(boardOf(repository), remembered)) forgetGoneFilter(repository, remembered.id);
+		const listed = result.ok && result.outcome === "found" ? result.filters.find(filter => filter.id === remembered?.id) : undefined;
+		if (listed !== undefined) renameFilter(repository, listed);
+		await readShownWhenChanged(repository, tracker, before);
+	}
+
+	/** Read every list the board shows now, and the saved filters on a Jira board. */
+	async function readBoardLists(repository: string): Promise<void> {
+		const board = boardOf(repository);
+		const view = boardNow(repository);
+		if (view.tracker === null) return;
+		const tracker = view.tracker;
+		const reads = listsToRead(board, state.layout.issueLists[repository], state.layout.issueFilters[repository]);
+		await Promise.all([filtersOnBoard(repository, tracker), ...reads.map(read => listOnBoard(repository, tracker, read.list, null, read.filter))]);
 	}
 
 	async function refreshBoard(repository: string): Promise<void> {
@@ -3877,11 +3944,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		// A read that failed keeps the trackers read before, so the last list stays on screen.
 		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, reading: board.reading.filter(key => key !== "trackers") }));
-		const board = boardOf(repository);
-		const view = boardView(board, state.layout.issueLists[repository]);
-		if (view.tracker === null) return;
-		const tracker = view.tracker;
-		await Promise.all(listsToRead(board, state.layout.issueLists[repository]).map(list => listOnBoard(repository, tracker, list)));
+		await readBoardLists(repository);
 	}
 
 
@@ -5068,22 +5131,28 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		refreshBoard,
 		async pickBoardList(repository, list) {
-			const shown = boardView(boardOf(repository), state.layout.issueLists[repository]).list;
+			const shown = boardNow(repository).list;
 			const layout = chooseIssueList(state.layout, repository, list);
 			if (layout !== state.layout) {
 				changeLayout(layout);
 				void saveLayout("layout");
 			}
-			const view = boardView(boardOf(repository), list);
-			if (view.tracker !== null && view.list === list) await listOnBoard(repository, view.tracker, list, shown !== list ? shown : null);
+			const view = boardNow(repository);
+			if (view.tracker !== null && view.list === list) await listOnBoard(repository, view.tracker, list, shown !== list ? shown : null, view.filter?.id ?? null);
 		},
 		async pickBoardTracker(repository, tracker) {
 			changeBoard(repository, board => ({ ...board, picked: tracker }));
-			const board = boardOf(repository);
-			const view = boardView(board, state.layout.issueLists[repository]);
-			if (view.tracker === null) return;
-			const shown = view.tracker;
-			await Promise.all(listsToRead(board, state.layout.issueLists[repository]).map(list => listOnBoard(repository, shown, list)));
+			await readBoardLists(repository);
+		},
+		async pickBoardFilter(repository, filter) {
+			const layout = chooseIssueFilter(state.layout, repository, filter);
+			if (layout !== state.layout) {
+				changeLayout(layout);
+				void saveLayout("layout");
+			}
+			if (boardOf(repository).goneFilter !== null) changeBoard(repository, board => ({ ...board, goneFilter: null }));
+			const view = boardNow(repository);
+			if (view.tracker !== null && view.list !== null) await listOnBoard(repository, view.tracker, view.list, null, view.filter?.id ?? null);
 		},
 		showToast,
 		dismissToast,
