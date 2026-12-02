@@ -10,7 +10,7 @@ import { describeCommandLine } from "../shared/command-line";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
-	type TerminalSnapshot, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
+	type TerminalSnapshot, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../shared/terminal";
 import { recordsForWindow } from "../shared/session-status";
@@ -263,6 +263,12 @@ export interface TerminalSessions {
 	activity(): Omit<IdleCandidate, "onScreen">[];
 	/** The agent rows in Settings as last read, for the quit save, which cannot wait. */
 	knownAgents(): readonly AgentSetting[];
+	/**
+	 * Say which agent the person typed into a running Terminal chip, or null
+	 * once none runs (see ./typed-watch.ts). Does nothing for any other session
+	 * or one that ended, and announces only a change.
+	 */
+	markTyped(id: string, typed: TypedMark | null): void;
 	/**
 	 * When the last session of each agent of the registry ended or closed in
 	 * each worktree in this run, for the quit save, keyed by `endedKey`.
@@ -1107,7 +1113,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if ((live.session.kind === "agent" || live.session.kind === "editor") && continueAsShell(live, child, end, notSent)) return;
 			live.pasteMode.reset();
 			releaseStatusFile(live);
-			changed(live, { ...live.session, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
+			const { typed: _typedMark, ...ending } = live.session;
+			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
 		return { child, ended };
 	}
@@ -1562,6 +1569,14 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return [{ id: session.id, running: session.state.kind === "running", status: live.records.root(), children: live.records.children(), lastActive: live.lastActive }];
 		}),
 		knownAgents: () => lastAgents,
+		markTyped(id, typed) {
+			const live = sessions.get(id);
+			if (!live || live.session.state.kind !== "running" || live.session.kind !== "terminal") return;
+			const now = live.session.typed;
+			if (now?.program === typed?.program && now?.executable === typed?.executable) return;
+			const { typed: _old, ...plain } = live.session;
+			changed(live, typed === null ? plain : { ...plain, typed });
+		},
 		endedAgents: () => new Map(agentsEnded),
 	};
 }

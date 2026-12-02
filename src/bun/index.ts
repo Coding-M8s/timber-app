@@ -65,6 +65,7 @@ import { createWorktreeStamps } from "./worktree-stamp";
 import { createTerminalSessions } from "./terminals";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { readForeground } from "./foreground";
+import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { createDesktopNotices } from "./desktop-notices";
@@ -593,6 +594,15 @@ const terminals = createTerminalSessions({
 		alerts.changed(change);
 	},
 });
+// An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
+// No environment variables are kept: the mark needs only the program's names.
+const typedWatch = createTypedWatch({
+	sessions: () => terminals.running().filter(session => session.kind === "terminal" && session.typed === null).map(({ id, pid }) => ({ id, pid })),
+	foreground: leaders => readForeground(leaders, new Set(), []),
+	agents: () => terminals.knownAgents(),
+	mark: (id, typed) => terminals.markTyped(id, typed),
+});
+const stopTypedWatch = typedWatch.start();
 // The script the hooks run sits beside the settings, so every install of the app that shares them shares one hook.
 const statusHooks = createStatusHookFiles({
 	home: homedir(),
@@ -993,6 +1003,7 @@ function guardQuit(event: unknown): void {
 		signIns.stopAll();
 		usage.stopAll();
 		alerts.stop();
+		stopTypedWatch();
 		void desktopNotices.stopAll();
 		sounds.stopAll();
 		refreshPolicy.stop();

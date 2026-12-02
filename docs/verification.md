@@ -9579,3 +9579,55 @@ Run on Linux x64 with Bun 1.4.5, after the rebase onto main:
   and Codex stayed not started.
 - No em dashes in the added lines.
 - Not run: the desktop window by hand, Windows, and macOS.
+
+## A typed agent's mark on its Terminal chip (issue 512)
+
+Run on Linux x64 with Bun 1.4.2:
+
+- `bun run test ./tests/typed-watch.test.ts ./tests/terminal-format.test.ts
+  ./tests/terminals.test.ts ./tests/typed-agent-chip.test.tsx
+  ./tests/typed-agent.test.ts ./tests/foreground.test.ts
+  ./tests/mock-terminals.test.ts ./tests/agent-status.test.tsx
+  ./tests/terminal-panel-parts.test.ts ./tests/terminal-store.test.tsx`: 280
+  passed, 0 failed (the same files without terminal-store: 263 passed, 0
+  failed). They cover the watch marking once per change, clearing
+  when the agent leaves, forgetting a gone session, and matching an agent
+  row by its executable; the chip's mark, tooltip, and accessible name for a
+  typed agent, a renamed chip, and an ended one; `markTyped` announcing a
+  change once, ignoring agent sessions, and exit dropping the mark; and the
+  mock engine in the window: typing `claude` brings the agent's mark and
+  keeps the name, `exit` brings `>_` back.
+- The watch against a real shell: `bash --norc -i` in a pseudo terminal
+  from Python's `pty.fork`, with a script named `claude` (`sleep 3`) first
+  on its PATH, watched by `createTypedWatch` with the real `readForeground`
+  every 500 ms. Typed `claude` at second 26; the chip was marked
+  `{"program":"claude","executable":"claude"}` at 26.984 and cleared to
+  null at 30.002, when the script ended.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: no issues.
+- No em dashes in the added lines.
+- Not run: the desktop window by hand with a real agent, Windows, and macOS.
+
+### After review and the rebase onto main (issue 512)
+
+Run on 2026-12-04, Linux x64 with Bun 1.4.5, after a review and the rebase
+onto main. CI's audit had failed on the first push: `run` in the mock
+engine and `check` in the watch were over the complexity limits. Each is
+split: the mock engine's pretend agent into `typeToAgent` and `startTyped`,
+the watch's check into `markOf`, `forget`, and `update`. From the review: the
+comment in `src/bun/foreground.ts` says it now runs every 1.5 s as well as at
+quit, the strip of `typed` when an agent chip turns into a shell is gone (an
+agent chip never has one), and a test checks a renamed chip keeps its mark.
+
+- `bun run coverage` (the whole suite): 7358 passed, 1 failed, the
+  timings check, as `tests/timings.json` had no entry for the two new test
+  files. Each was added with `--update-timings`, keeping only its own
+  entry; `bun test tests/timings.test.ts`: 2 passed.
+- `bun run test tests/terminals.test.ts tests/typed-watch.test.ts
+  tests/typed-agent-chip.test.tsx tests/terminal-format.test.ts
+  tests/session-layout.test.ts`: 233 passed, 0 failed.
+- `bun run typecheck`: no errors.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: no introduced issues. `bun run
+  check:fallow --coverage coverage/coverage-final.json`: 0 above threshold.
+- Not run: the desktop window by hand with a real agent, Windows, and macOS.

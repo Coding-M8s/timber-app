@@ -10,11 +10,13 @@ import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, cleanSessionName, createScrollback,
+	type EndedAgent, type OpenTerminalResult, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
 	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
 import { recordsForWindow } from "../../shared/session-status";
+import { agentById } from "../../shared/agent-registry";
+import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../../shared/program-status";
 import {
@@ -665,7 +667,8 @@ export function createMockTerminals(
 			print(acted, prompt(acted));
 			return;
 		}
-		acted.session = { ...acted.session, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped };
+		const { typed: _typedMark, ...ending } = acted.session;
+		acted.session = { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped };
 		announce({ id: acted.session.id, session: acted.session });
 	}
 
@@ -684,8 +687,45 @@ export function createMockTerminals(
 		});
 	}
 
+	/** The agent a command starts in a Terminal chip, found by the same rule as the real one, so agent rows count too. */
+	function agentTyped(acted: Acted, command: string): TypedMark | null {
+		const argv = command.trim().split(/\s+/).filter(Boolean);
+		if (argv.length === 0) return null;
+		const process = { pid: 1, parent: 0, argv, realPath: null, cwd: acted.session.path, environment: null, startedAt: null, startTicks: null };
+		const found = typedAgent([process], agents());
+		return found === null ? null : { program: found.program, executable: found.executable };
+	}
+
+	/** A line typed to the pretend agent: exit or /exit leaves it, and the shell goes on. */
+	function typeToAgent(acted: Acted, typed: TypedMark, name: string | undefined): void {
+		if (name === "exit" || name === "/exit") {
+			const { typed: _left, ...shell } = acted.session;
+			acted.session = shell;
+			announce({ id: acted.session.id, session: acted.session });
+			print(acted, `\r\n${prompt(acted)}`);
+			return;
+		}
+		print(acted, `\r\nA pretend ${agentById(typed.program).name} heard that. Type exit to leave it.\r\n`);
+	}
+
+	/** Starts the pretend agent a Terminal chip's command names, if it names one. True when it did. */
+	function startTyped(acted: Acted, command: string): boolean {
+		if (acted.session.kind !== "terminal" || acted.session.state.kind !== "running") return false;
+		const typed = agentTyped(acted, command);
+		if (typed === null) return false;
+		acted.session = { ...acted.session, typed };
+		announce({ id: acted.session.id, session: acted.session });
+		print(acted, `\r\nA pretend ${agentById(typed.program).name} typed in the browser. Type exit to leave it.\r\n`);
+		return true;
+	}
+
 	function run(acted: Acted, command: string): void {
 		const [name] = command.trim().split(/\s+/);
+		if (acted.session.typed !== undefined) {
+			typeToAgent(acted, acted.session.typed, name);
+			return;
+		}
+		if (startTyped(acted, command)) return;
 		if (name === "exit") {
 			print(acted, "\r\n");
 			end(acted, 0);

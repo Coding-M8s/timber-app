@@ -25,7 +25,7 @@ import { BEING_REMOVED_REASON } from "../done-format";
 import { isMac } from "../platform";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
-	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit,
+	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
 } from "../terminal-format";
 
 /** The drawn terminals load with xterm.js, the first time one shows, and stay loaded. */
@@ -392,12 +392,14 @@ function chipKind(session: TerminalSession) {
 function chipTabContent({ session, seen, unseen, descriptionId, description }: { session: TerminalSession; seen: boolean; unseen: boolean; descriptionId: string; description: string }) {
 	const exit = shortExit(session.state);
 	const badge = childBadge(session);
+	const running = typedAgentName(session);
 	return (
 		<>
 			{chipMark(session, seen)}
 			{badge !== null && <ChildBadge badge={badge} />}
 			{chipKind(session)}
 			<span className="session-name">{session.name}</span>
+			{running !== null && <span className="visually-hidden">, running {running}</span>}
 			{exit !== null && <span className="session-exit" aria-hidden="true">{exit}</span>}
 			{unseen && <span className="session-unseen" aria-hidden="true" />}
 			<span id={descriptionId} hidden>{description}</span>

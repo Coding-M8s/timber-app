@@ -431,6 +431,50 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(sessions.read("no-such-session")).toBeNull();
 	});
 
+	test("markTyped announces a typed agent once, clears it once, and ignores agent sessions", async () => {
+		start({ agents: async () => [{ name: "Quiet", command: "sleep 30" }] });
+		const { session } = await opened();
+		const mark = { program: "claude" as const, executable: "claude" };
+		const before = changes.length;
+		sessions.markTyped(session.id, mark);
+		sessions.markTyped(session.id, { ...mark });
+		expect(changes.slice(before)).toHaveLength(1);
+		expect(sessions.list()[0]!.typed).toEqual(mark);
+		sessions.markTyped(session.id, null);
+		sessions.markTyped(session.id, null);
+		expect(changes.slice(before)).toHaveLength(2);
+		expect(sessions.list()[0]!.typed).toBeUndefined();
+		expect("typed" in changes.at(-1)!.session!).toBe(false);
+		sessions.markTyped("no-such-session", mark);
+		const agent = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Quiet" });
+		if (agent.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(agent)}`);
+		const count = changes.length;
+		sessions.markTyped(agent.session.id, mark);
+		expect(changes).toHaveLength(count);
+		expect(sessions.list().find(other => other.id === agent.session.id)!.typed).toBeUndefined();
+	});
+
+	test("a renamed Terminal chip keeps its typed agent", async () => {
+		start();
+		const { session } = await opened();
+		const mark = { program: "claude" as const, executable: "claude" };
+		sessions.markTyped(session.id, mark);
+		expect(sessions.rename(session.id, "Mine")?.typed).toEqual(mark);
+		expect(sessions.list()[0]!.typed).toEqual(mark);
+	});
+
+	test("a shell that exits drops its typed agent, and a mark after that is ignored", async () => {
+		start();
+		const { session } = await opened();
+		sessions.markTyped(session.id, { program: "codex", executable: "codex" });
+		sessions.write(session.id, "exit 0\r");
+		expect(await until(() => changes.at(-1)?.session?.state.kind === "exited")).toBe(true);
+		expect(changes.at(-1)!.session!.typed).toBeUndefined();
+		const count = changes.length;
+		sessions.markTyped(session.id, { program: "codex", executable: "codex" });
+		expect(changes).toHaveLength(count);
+	});
+
 	test("a shell that exits stays, with its exit code, until it is closed", async () => {
 		start();
 		const { session } = await opened();
