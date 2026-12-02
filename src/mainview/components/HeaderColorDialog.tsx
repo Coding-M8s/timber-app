@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { groupLabel } from "../../shared/repository-groups";
 import { type HeaderTarget, type TagColor, headerColor, isCustomTagColor } from "../../shared/worktree-tags";
 import { DEFAULT_CUSTOM_COLOR } from "../color-picker-format";
 import { useAppState, useStore } from "../store/react";
 import { TagColorChoice } from "./TagColorPicker";
 import { useDialogDismiss } from "./dialog-dismiss";
+import { useHeaderName } from "./header-target";
 
 export interface HeaderColorDialogViewProps {
 	/** The repository's or the group's name, as the sidebar shows it. */
@@ -70,14 +70,8 @@ export function HeaderColorDialog({ target }: { target: HeaderTarget }) {
 	const [color, setColor] = useState<TagColor | null>(isCustomTagColor(current) ? current : DEFAULT_CUSTOM_COLOR);
 	const [busy, setBusy] = useState(false);
 
-	const repository = target.kind === "repository" ? state.repositories.find(candidate => candidate.path === target.path) : undefined;
-	const group = target.kind === "group" ? state.repositoryGroups.groups.find(candidate => candidate.id === target.id) : undefined;
-	const gone = target.kind === "repository" ? !repository : !group;
-	useEffect(() => {
-		if (gone && state.loaded) store.closeDialog();
-	}, [gone, state.loaded, store]);
-	if (gone) return null;
-	const name = target.kind === "repository" ? repository!.name : groupLabel(state.repositoryGroups.groups, target.id);
+	const name = useHeaderName(target);
+	if (name === null) return null;
 
 	const save = () => {
 		setBusy(true);
