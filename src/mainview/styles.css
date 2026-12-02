@@ -176,6 +176,220 @@ pre:focus-visible {
 	outline-offset: 1px;
 }
 
+/*
+ * Plan limits (issue 555): each agent's mark and its 5-hour window, in the
+ * title bar or at the foot of the sidebar. At 80% used the number turns the
+ * amber of "behind" with a warning mark, so color is not alone.
+ */
+.limits-anchor {
+	position: relative;
+	flex: none;
+	min-width: 0;
+}
+
+.limits-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	max-width: 100%;
+	padding: 3px 9px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: none;
+	color: var(--text-2);
+	font: inherit;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.limits-button:hover,
+.limits-button[aria-expanded="true"] {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.limits-sidebar .limits-button {
+	border-color: transparent;
+}
+
+.limits-sidebar .limits-button:hover,
+.limits-sidebar .limits-button[aria-expanded="true"] {
+	border-color: var(--line);
+}
+
+.limits-glance {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.limits-glance-name {
+	max-width: 9em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-2);
+}
+
+.limits-glance-none {
+	color: var(--text-3);
+}
+
+.limits-glance-warn,
+.limits-row-warn .limits-percent {
+	color: var(--behind);
+	font-weight: 600;
+}
+
+.limits-warning {
+	flex: none;
+}
+
+.limits-popover {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 50;
+	width: 380px;
+	max-width: calc(100vw - 24px);
+	padding: 12px 14px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	white-space: normal;
+}
+
+/* At the foot of the sidebar, which scrolls, it is fixed to the window above the button (see PlanLimits.tsx). */
+.limits-sidebar .limits-popover {
+	top: auto;
+	right: auto;
+}
+
+.limits-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 4px;
+}
+
+.limits-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.limits-refresh {
+	margin-top: 0;
+}
+
+.limits-agent {
+	padding: 10px 0;
+	border-top: 1px solid var(--line);
+}
+
+.limits-head + .limits-agent {
+	border-top: 0;
+}
+
+.limits-agent-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 8px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.limits-read {
+	margin-left: auto;
+	color: var(--text-3);
+	font-weight: 400;
+}
+
+.limits-rows {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.limits-row {
+	display: grid;
+	grid-template-columns: 92px minmax(0, 1fr) 44px 128px;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.limits-label {
+	overflow: hidden;
+	color: var(--text-2);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.limits-bar {
+	height: 6px;
+	overflow: hidden;
+	border-radius: 3px;
+	background: var(--fill-strong);
+}
+
+.limits-fill {
+	display: block;
+	height: 100%;
+	border-radius: 3px;
+	background: var(--text-2);
+}
+
+.limits-row-warn .limits-fill {
+	background: var(--behind);
+}
+
+.limits-percent {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 3px;
+}
+
+.limits-reset {
+	color: var(--text-3);
+	text-align: right;
+	white-space: nowrap;
+}
+
+.limits-model-title {
+	margin: 10px 0 6px;
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+.limits-status {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.limits-status-hint {
+	margin: 2px 0 0;
+	color: var(--text-3);
+	font-size: 12px;
+}
+
+.limits-foot {
+	margin: 6px 0 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+	color: var(--text-3);
+	font-size: 11px;
+}
+
 /* On the workspace's right. A third of the window at most, so the workspace keeps its room beside the sidebar. */
 .chops-panel {
 	flex: none;
@@ -3418,6 +3632,19 @@ pre:focus-visible {
 	gap: 6px;
 	padding: 8px;
 	border-top: 1px solid var(--line);
+}
+
+/* Settings, and the plan limits when Settings, Layout puts them here. */
+.sidebar-bottom-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	min-width: 0;
+}
+
+.sidebar-bottom-row .limits-anchor {
+	margin-left: auto;
 }
 
 .sidebar-bottom .sidebar-error {

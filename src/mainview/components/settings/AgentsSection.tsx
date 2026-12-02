@@ -290,7 +290,25 @@ function agentStatusLines(draft: AgentDraft, index: number, label: string, conte
 			{lookupLine(agent, context)}
 			{signInLine(agent, context)}
 			{hookLine(draft, label, context.model.agents[index], context)}
+			{planLimitsSwitch(draft, context.model.rows[index]!.limits, label, context)}
 		</>
+	);
+}
+
+/** "Show plan limits", for a row whose agent's own client gives them. */
+function planLimitsSwitch(draft: AgentDraft, agentName: string | null, label: string, { idPrefix, onEdit }: AgentRowsContext) {
+	if (agentName === null) return null;
+	const hintId = `${idPrefix}-limits-${draft.key}`;
+	return (
+		<div className="field agent-limits">
+			<label className="check">
+				<input type="checkbox" role="switch" checked={draft.planLimits} aria-describedby={hintId} aria-label={`Show plan limits of ${label}`} onChange={event => onEdit(draft.key, { planLimits: event.target.checked })} />
+				<span className="check-text">Show plan limits</span>
+			</label>
+			<span id={hintId} className="field-hint">
+				Asks {agentName} itself for its limits, at most every 5 minutes, and only while it is signed in. Off, it is never asked and its last reading is cleared; turned on again, it is asked once 5 minutes have passed since the last time.
+			</span>
+		</div>
 	);
 }
 

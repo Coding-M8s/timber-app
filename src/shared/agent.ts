@@ -40,6 +40,13 @@ export interface AgentSetting {
 	 * conversation is looked for there. Expanded only in the main process.
 	 */
 	configFolder?: string;
+	/**
+	 * False when the row's plan limits are off in Settings, Agents: its client
+	 * is never asked for them, and its last reading is dropped. Left out when
+	 * on, the default. Only for a row whose agent has a usage recipe
+	 * (./agent-usage.ts).
+	 */
+	planLimits?: false;
 }
 
 /** Agents offered as a starting point in Settings, Agents: each agent of the registry, by its name and command. */
@@ -130,6 +137,8 @@ export function readAgentSettings(value: unknown): AgentSetting[] | undefined {
 		if (known !== undefined) setting.agent = known.id;
 		const folder = configFolder?.trim();
 		if (folder !== undefined && folder !== "") setting.configFolder = folder;
+		// Only a literal false turns plan limits off; anything else leaves them on, and never costs the list.
+		if (entry.planLimits === false) setting.planLimits = false;
 		if (cleanSessionName(name) !== name) return undefined;
 		if (agentProblem(setting, agents.map(agent => agent.name)) !== null) return undefined;
 		agents.push(setting);
@@ -138,20 +147,37 @@ export function readAgentSettings(value: unknown): AgentSetting[] | undefined {
 }
 
 /** The agents preference as it is written to the settings file. */
-export function writeAgentSettings(agents: readonly AgentSetting[]): { name: string; command: string; agent?: AgentId; configFolder?: string }[] {
+export function writeAgentSettings(agents: readonly AgentSetting[]): { name: string; command: string; agent?: AgentId; configFolder?: string; planLimits?: false }[] {
 	return agents.map(agent => ({
 		name: agent.name,
 		command: agent.command,
 		...(agent.agent !== undefined ? { agent: agent.agent } : {}),
 		...(agent.configFolder ? { configFolder: agent.configFolder } : {}),
+		...(agent.planLimits === false ? { planLimits: false as const } : {}),
 	}));
 }
 
+/**
+ * Whether two lists hold the same agents, one by one, as they run: name,
+ * command, agent, and config folder. What is known of a row, such as whether
+ * it is signed in, is matched to it by this. Whether its plan limits are on
+ * is not part of it (see `sameAgentList`).
+ */
 export function sameAgentSettings(one: readonly AgentSetting[], other: readonly AgentSetting[]): boolean {
 	return one.length === other.length && one.every((agent, index) => {
 		const twin = other[index]!;
 		return agent.name === twin.name && agent.command === twin.command && agent.agent === twin.agent && (agent.configFolder ?? "") === (twin.configFolder ?? "");
 	});
+}
+
+/** Whether each row's plan limits are on in both lists alike, the lists being the same agents. */
+export function samePlanLimits(one: readonly AgentSetting[], other: readonly AgentSetting[]): boolean {
+	return one.length === other.length && one.every((agent, index) => (agent.planLimits !== false) === (other[index]!.planLimits !== false));
+}
+
+/** Whether two lists are the same as saved: the same agents, with plan limits on and off alike. */
+export function sameAgentList(one: readonly AgentSetting[], other: readonly AgentSetting[]): boolean {
+	return sameAgentSettings(one, other) && samePlanLimits(one, other);
 }
 
 /** Why a config folder cannot be used, or null when it can: empty, a full path on any platform, or one that starts with `~/`. */

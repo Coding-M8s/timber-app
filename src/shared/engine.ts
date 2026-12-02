@@ -1,5 +1,6 @@
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
+import type { AgentUsage } from "./agent-usage";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
@@ -446,6 +447,17 @@ export interface Engine {
 	 * signing in.
 	 */
 	agentSignIns(): Promise<AgentSignIn[]>;
+	/**
+	 * The plan limits of each agent saved in Settings, Agents whose agent's
+	 * own client gives them (./agent-usage.ts), one for each account, for rows
+	 * whose limits are on, that were found, and whose executable is named as
+	 * the agent's own. The main process asks each client at most once in 5
+	 * minutes, and answers the last reading in between; a row signed out is
+	 * not asked. The app reads no credential file and calls no usage service
+	 * itself: the agent's client does. Only the windows are answered, never
+	 * what a client printed. Safe to call again.
+	 */
+	agentUsage(): Promise<AgentUsage[]>;
 	/**
 	 * How each agent saved in Settings, Agents reports its status, in the order
 	 * saved: itself through OSC 7501, a status hook, or neither (see

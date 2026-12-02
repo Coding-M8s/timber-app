@@ -1,0 +1,237 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/mainview/App";
+import { glanceDescription, glanceNames, readAgo, readingStatus, resetText, glanceWindow, warns } from "../src/mainview/agent-usage-format";
+import { agentDraftsOf, agentsDraftModel, agentSignInLine, editAgentDraft } from "../src/mainview/agent-format";
+import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace } from "../src/mainview/components/PlanLimits";
+import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { createAppStore } from "../src/mainview/store/store";
+import { type AgentSetting, DEFAULT_AGENTS, readAgentSettings, sameAgentList, sameAgentSettings, writeAgentSettings } from "../src/shared/agent";
+import type { AgentLocation } from "../src/shared/agent-lookup";
+import type { AgentSignIn } from "../src/shared/agent-sign-in";
+import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageReading, usageSetting } from "../src/shared/agent-usage";
+import { agentById } from "../src/shared/agent-registry";
+
+const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
+const CODEX: AgentSetting = { name: "Codex", command: "codex" };
+
+const settle = async () => {
+	for (let round = 0; round < 12; round += 1) await Bun.sleep(0);
+};
+
+const read = (...windows: [label: string, percent: number, model?: string][]): UsageReading => ({
+	state: "read",
+	windows: windows.map(([label, percentUsed, model]) => ({ label, percentUsed, resetsAt: null, model: model ?? null })),
+});
+const entry = (setting: AgentSetting, agent: AgentUsage["agent"], reading: UsageReading, readAt = 0): AgentUsage => ({ setting, agent, readAt, reading });
+
+describe("how plan limits are said", () => {
+	test("the button shows the plan's 5-hour window, else its first; a model's own window never counts", () => {
+		expect(glanceWindow(read(["5-hour", 9], ["Weekly", 54], ["Weekly", 90, "Fable"]))?.percentUsed).toBe(9);
+		expect(glanceWindow(read(["Weekly", 54], ["5-hour", 9]))?.label).toBe("5-hour");
+		expect(glanceWindow(read(["Monthly", 30]))?.label).toBe("Monthly");
+		expect(glanceWindow(read(["Weekly", 90, "Fable"]))).toBeNull();
+		expect(glanceWindow({ state: "unavailable" })).toBeNull();
+	});
+
+	test("it warns at 80% used", () => {
+		expect([79, 79.9, 80, 100].map(percentUsed => warns({ percentUsed }))).toEqual([false, false, true, true]);
+	});
+
+	test("reset times in local time: the time today, the weekday within a week, else the date", () => {
+		// Local midnight-based dates, so the test holds in any time zone.
+		const now = new Date(2026, 11, 2, 9, 0).getTime();
+		const local = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
+		expect(resetText(local(2, 16, 30), now, "en-US")).toBe("Resets 4:30 PM");
+		expect(resetText(local(4, 9, 0), now, "en-US")).toBe("Resets Fri 9:00 AM");
+		expect(resetText(local(28, 9, 0), now, "en-US")).toBe("Resets Dec 28");
+		expect(resetText(null, now)).toBe("");
+		expect(resetText("soon", now)).toBe("");
+	});
+
+	test("how long ago it was read", () => {
+		expect([0, 59_000, 120_000, 3_600_000, 7_200_000].map(ago => readAgo(10_000_000 - ago, 10_000_000))).toEqual(["Read just now", "Read just now", "Read 2 min ago", "Read 1 hour ago", "Read 2 hours ago"]);
+	});
+
+	test("a status instead of numbers, with what to do; and what the button says", () => {
+		expect(readingStatus({ state: "not-signed-in" }, "Codex")?.title).toBe("Not signed in");
+		expect(readingStatus({ state: "unavailable" }, "Codex")?.title).toBe("Usage unavailable");
+		expect(readingStatus(read(["5-hour", 1]), "Codex")).toBeNull();
+		expect(glanceDescription("Codex", read(["5-hour", 84], ["Weekly", 31]))).toBe("Codex: 84% of the 5-hour limit used, nearly used up");
+		expect(glanceDescription("Claude Code", { state: "unavailable" })).toBe("Claude Code: Usage unavailable");
+	});
+});
+
+describe("two accounts of one agent", () => {
+	test("a wrapper is asked through the agent's own executable with its config folder, and only with one", () => {
+		const claude = agentById("claude");
+		expect(usageSetting(CLAUDE, claude, true)).toBe(CLAUDE);
+		expect(usageSetting({ name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: " ~/.claude-personal " }, claude, false)).toEqual({ name: "Claude Personal", command: "claude", configFolder: "~/.claude-personal" });
+		expect(usageSetting({ name: "Claude wrapped", command: "claude-work", agent: "claude" }, claude, false)).toBeNull();
+		expect(usageSetting({ name: "Gemini CLI", command: "gemini" }, agentById("gemini"), true)).toBeNull();
+	});
+
+	test("the button names each account of an agent with two, by what is left of its row's name", () => {
+		const name = (id: AgentUsage["agent"]) => agentById(id).name;
+		const personal: AgentSetting = { name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: "~/.claude-personal" };
+		expect(glanceNames([entry(CLAUDE, "claude", read()), entry(CODEX, "codex", read())], name)).toEqual(["", ""]);
+		expect(glanceNames([entry(personal, "claude", read()), entry(CODEX, "codex", read()), entry(CLAUDE, "claude", read())], name)).toEqual(["Personal", "", ""]);
+	});
+
+	test("both show in the button on the mock engine, the wrapper by its short name", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.savePreferences({ agents: [{ name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: "~/.claude-personal" }, CODEX, CLAUDE] });
+		await settle();
+		expect(store.getState().agentUsage?.map(usage => usage.setting.name)).toEqual(["Claude Personal", "Codex", "Claude Code"]);
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toContain('<span class="limits-glance-name">Personal</span>');
+	});
+});
+
+describe("when the readout shows", () => {
+	test("hidden until known, and while every agent with its limits on is signed out", () => {
+		expect(shownUsage({ agentUsage: null })).toBeNull();
+		expect(shownUsage({ agentUsage: [] })).toBeNull();
+		expect(shownUsage({ agentUsage: [entry(CLAUDE, "claude", { state: "not-signed-in" })] })).toBeNull();
+		const shown = [entry(CLAUDE, "claude", { state: "not-signed-in" }), entry(CODEX, "codex", { state: "unavailable" })];
+		expect(shownUsage({ agentUsage: shown })).toEqual(shown);
+	});
+
+	test("opened, each agent's windows, then a model's own under its name, and statuses as words", () => {
+		const markup = renderToStaticMarkup(<PlanLimitsPanel usage={[
+			entry(CLAUDE, "claude", read(["5-hour", 42], ["Weekly", 18], ["Weekly", 63, "Fable"]), 0),
+			entry(CODEX, "codex", read(["5-hour", 84], ["Weekly", 31]), 0),
+			entry({ name: "Claude work", command: "claude", configFolder: "~/work" }, "claude", { state: "not-signed-in" }, 0),
+		]} now={120_000} reading={false} onRefresh={() => {}} />);
+		expect(markup).toContain('role="dialog" aria-label="Plan limits"');
+		expect(markup).toContain("Fable only");
+		expect(markup).toContain("Read 2 min ago");
+		expect(markup).toContain('<li class="limits-row limits-row-warn"><span class="limits-label">5-hour</span>');
+		expect(markup).toContain("Not signed in");
+		expect(markup).toContain("The app never reads an agent&#x27;s sign-in.");
+		const reading = renderToStaticMarkup(<PlanLimitsPanel usage={[entry(CLAUDE, "claude", read(["5-hour", 1]))]} now={0} reading={true} onRefresh={() => {}} />);
+		expect(reading).toContain("Reading...");
+		expect(reading).toContain("disabled");
+	});
+
+	test("at the foot of the sidebar the popover is fixed above the button, toward the workspace", () => {
+		expect(sidebarPopoverPlace({ top: 760, left: 130, right: 260 }, { width: 1300, height: 800 }, false)).toEqual({ position: "fixed", bottom: 46, left: 130 });
+		expect(sidebarPopoverPlace({ top: 760, left: 1040, right: 1170 }, { width: 1300, height: 800 }, true)).toEqual({ position: "fixed", bottom: 46, right: 130 });
+	});
+});
+
+describe("on the mock engine", () => {
+	async function started() {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		return { engine, store };
+	}
+
+	test("sample readings with no agent installed, in the title bar by default, and at the foot of the sidebar when chosen", async () => {
+		const { engine, store } = await started();
+		expect(engine.usageRequests()).toBe(1);
+		expect(store.getState().agentUsage?.map(usage => [usage.setting.name, usage.reading.state])).toEqual([["Claude Code", "read"], ["Codex", "read"]]);
+		const titleBar = renderToStaticMarkup(<App store={store} />);
+		const header = titleBar.slice(titleBar.indexOf('<header class="titlebar"'), titleBar.indexOf("</header>"));
+		expect(header).toContain('class="limits-anchor limits-title-bar"');
+		expect(header).toContain('<span class="limits-glance limits-glance-warn">');
+		expect(header).toContain("84%");
+		expect(header).toContain("42%");
+		expect(header).toContain('aria-label="Plan limits. Claude Code: 42% of the 5-hour limit used. Codex: 84% of the 5-hour limit used, nearly used up"');
+		expect(titleBar).not.toContain("limits-sidebar");
+		await store.savePreferences({ planLimitsPlace: "sidebar" });
+		const sidebar = renderToStaticMarkup(<App store={store} />);
+		expect(sidebar.slice(sidebar.indexOf('<header class="titlebar"'), sidebar.indexOf("</header>"))).not.toContain("limits-anchor");
+		expect(sidebar.slice(sidebar.indexOf('class="sidebar-bottom-row"'))).toContain('class="limits-anchor limits-sidebar"');
+	});
+
+	test("a status takes a dash in the button; every agent signed out hides it", async () => {
+		const { engine, store } = await started();
+		engine.setUsage("codex", { state: "unavailable" });
+		await store.loadAgentUsage();
+		expect(renderToStaticMarkup(<App store={store} />)).toContain('<span class="limits-glance limits-glance-none">');
+		engine.setUsage("claude", { state: "not-signed-in" });
+		engine.setUsage("codex", { state: "not-signed-in" });
+		await store.loadAgentUsage();
+		expect(renderToStaticMarkup(<App store={store} />)).not.toContain("limits-anchor");
+	});
+
+	test("turned off in Settings: its reading goes at once, and only the plan limits are asked again", async () => {
+		const { engine, store } = await started();
+		const signIns = engine.signInRequests();
+		await store.savePreferences({ agents: [CLAUDE, { ...CODEX, planLimits: false }] });
+		expect(store.getState().agentUsage?.map(usage => usage.setting.name)).toEqual(["Claude Code"]);
+		await settle();
+		expect(engine.usageRequests()).toBe(2);
+		expect(store.getState().agentUsage?.map(usage => usage.setting.name)).toEqual(["Claude Code"]);
+		// Only the switch changed: the agents are not asked again whether they are signed in.
+		expect(engine.signInRequests()).toBe(signIns);
+	});
+
+	test("the window's focus back asks only when the last ask is 5 minutes old", async () => {
+		const { engine, store } = await started();
+		const clock = spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(Date.now());
+			const start = Date.now();
+			store.windowChanged({ visible: true, focused: false });
+			store.windowChanged({ visible: true, focused: true });
+			await settle();
+			expect(engine.usageRequests()).toBe(1);
+			clock.mockReturnValue(start + USAGE_FLOOR_MILLISECONDS + 1);
+			store.windowChanged({ visible: true, focused: false });
+			store.windowChanged({ visible: true, focused: true });
+			await settle();
+			expect(engine.usageRequests()).toBe(2);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+});
+
+describe("the switch in Settings, Agents", () => {
+	const located = (...agents: AgentSetting[]): AgentLocation[] => agents.map(agent => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/usr/local/bin/${agent.command.split(" ")[0]}` } }));
+	const noop = () => {};
+
+	test("only on rows whose agent's own client gives plan limits", () => {
+		const wrapper: AgentSetting = { name: "Claude wrapped", command: "claude-work", agent: "claude" };
+		const gemini: AgentSetting = { name: "Gemini CLI", command: "gemini" };
+		const model = agentsDraftModel(agentDraftsOf([CLAUDE, CODEX, wrapper, gemini]), [CLAUDE, CODEX, wrapper, gemini]);
+		expect(model.rows.map(row => row.limits)).toEqual(["Claude Code", "Codex", null, null]);
+		const personal: AgentSetting = { ...wrapper, configFolder: "~/.claude-personal" };
+		expect(agentsDraftModel(agentDraftsOf([personal]), [personal]).rows[0]!.limits).toBe("Claude Code");
+		const markup = renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf([CLAUDE, CODEX, wrapper, gemini])} saved={[CLAUDE, CODEX, wrapper, gemini]} locations={located(CLAUDE, CODEX, wrapper, gemini)} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} />);
+		expect(markup.match(/Show plan limits</g)).toHaveLength(2);
+		expect(markup).toContain('aria-label="Show plan limits of Codex"');
+		expect(markup).toContain("Asks Codex itself for its limits");
+	});
+
+	test("turning it off can be saved, and the row keeps its sign-in line meanwhile", () => {
+		const drafts = agentDraftsOf(DEFAULT_AGENTS);
+		const off = editAgentDraft(drafts, drafts[1]!.key, { planLimits: false });
+		const model = agentsDraftModel(off, DEFAULT_AGENTS);
+		expect(model.canSave).toBe(true);
+		expect(model.agents).toEqual([CLAUDE, { ...CODEX, planLimits: false }]);
+		expect(agentsDraftModel(drafts, DEFAULT_AGENTS).canSave).toBe(false);
+		const signIns: AgentSignIn[] = [{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-in" } }];
+		expect(agentSignInLine(model.agents[1]!, DEFAULT_AGENTS, located(CODEX), signIns)).not.toBeNull();
+	});
+
+	test("saved only when off; a value that is not false leaves it on and keeps the list", () => {
+		expect(writeAgentSettings([{ ...CODEX, planLimits: false }, CLAUDE])).toEqual([{ name: "Codex", command: "codex", planLimits: false }, { name: "Claude Code", command: "claude" }]);
+		expect(readAgentSettings([{ name: "Codex", command: "codex", planLimits: false }])).toEqual([{ ...CODEX, planLimits: false }]);
+		for (const value of [true, "false", 0, null, {}]) expect(readAgentSettings([{ name: "Codex", command: "codex", planLimits: value }, { name: "Claude Code", command: "claude" }])).toEqual([CODEX, CLAUDE]);
+	});
+
+	test("a row is the same row with its limits on or off; the saved list is not", () => {
+		expect(sameAgentSettings([CODEX], [{ ...CODEX, planLimits: false }])).toBe(true);
+		expect(sameAgentList([CODEX], [{ ...CODEX, planLimits: false }])).toBe(false);
+		expect(sameAgentList([CODEX], [{ ...CODEX }])).toBe(true);
+	});
+});

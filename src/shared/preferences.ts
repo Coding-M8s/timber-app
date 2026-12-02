@@ -5,7 +5,7 @@
  * the app's settings file. Everything here is pure.
  */
 import { type IdleSleepMinutes, readIdleSleep } from "./idle-sleep";
-import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentSettings, writeAgentSettings } from "./agent";
+import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, writeAgentSettings } from "./agent";
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
 import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops } from "./chops";
@@ -29,9 +29,15 @@ import { type TerminalAppearance, defaultTerminalAppearance, readTerminalAppeara
 export const SIDEBAR_SIDES = ["left", "right"] as const;
 export type SidebarSide = typeof SIDEBAR_SIDES[number];
 
+/** Where the plan limits readout shows: in the title bar, or at the foot of the sidebar beside Settings. */
+export const PLAN_LIMITS_PLACES = ["title-bar", "sidebar"] as const;
+export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
+
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
+	/** Where the plan limits readout shows (issue 555). The title bar by default. */
+	planLimitsPlace: PlanLimitsPlace;
 	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
@@ -222,6 +228,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: (one, other) => one === other,
 		write: value => value,
 	},
+	planLimitsPlace: {
+		fallback: () => "title-bar",
+		read: value => PLAN_LIMITS_PLACES.includes(value as PlanLimitsPlace) ? value as PlanLimitsPlace : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
 	tags: {
 		fallback: () => writeTags(DEFAULT_TAGS),
 		read: readTags,
@@ -244,7 +256,7 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	agents: {
 		fallback: () => DEFAULT_AGENTS.map(agent => ({ ...agent })),
 		read: readAgentSettings,
-		same: sameAgentSettings,
+		same: sameAgentList,
 		write: writeAgentSettings,
 	},
 	generateWith: {

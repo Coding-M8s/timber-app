@@ -1,5 +1,6 @@
-import { AGENT_LIMIT, AGENT_PRESETS, type AgentSetting, agentCommand, agentProblem, conversationsOf, describeAgentCommand, rowAgent, sameAgentName, sameAgentSettings } from "../shared/agent";
-import { AGENTS, type AgentId, agentById, executableName } from "../shared/agent-registry";
+import { AGENT_LIMIT, AGENT_PRESETS, type AgentSetting, agentCommand, agentProblem, conversationsOf, describeAgentCommand, rowAgent, sameAgentList, sameAgentName, sameAgentSettings } from "../shared/agent";
+import { usageSetting } from "../shared/agent-usage";
+import { AGENTS, type AgentDefinition, type AgentId, agentByExecutable, agentById, executableName } from "../shared/agent-registry";
 import { type RepositoryAgentChange, type RepositoryAgents, pickOf } from "../shared/repository-agents";
 import { resumableAgent } from "../shared/agent-resume";
 import { type AgentLocation, describeAgentLookup, lookupOf } from "../shared/agent-lookup";
@@ -93,22 +94,24 @@ export interface AgentDraft {
 	agent: AgentId | "";
 	/** Its config folder as typed, or "" for the agent's default. */
 	configFolder: string;
+	/** Whether its plan limits are on: "Show plan limits". */
+	planLimits: boolean;
 }
 
 /** What a row's fields can change. */
-export type AgentDraftChange = Partial<Pick<AgentDraft, "name" | "command" | "agent" | "configFolder">>;
+export type AgentDraftChange = Partial<Pick<AgentDraft, "name" | "command" | "agent" | "configFolder" | "planLimits">>;
 
 let lastKey = 0;
 const nextKey = () => `agent-${++lastKey}`;
 
 /** The rows that show what is saved. */
 export function agentDraftsOf(saved: readonly AgentSetting[]): AgentDraft[] {
-	return saved.map(agent => ({ key: nextKey(), name: agent.name, command: agent.command, agent: agent.agent ?? "", configFolder: agent.configFolder ?? "" }));
+	return saved.map(agent => ({ key: nextKey(), name: agent.name, command: agent.command, agent: agent.agent ?? "", configFolder: agent.configFolder ?? "", planLimits: agent.planLimits !== false }));
 }
 
 /** The rows with one more at the end: a preset, or an empty one to fill in. */
 export function addAgentDraft(drafts: readonly AgentDraft[], preset?: AgentSetting): AgentDraft[] {
-	return [...drafts, { key: nextKey(), name: preset?.name ?? "", command: preset?.command ?? "", agent: "", configFolder: "" }];
+	return [...drafts, { key: nextKey(), name: preset?.name ?? "", command: preset?.command ?? "", agent: "", configFolder: "", planLimits: true }];
 }
 
 export function editAgentDraft(drafts: readonly AgentDraft[], key: string, change: AgentDraftChange): AgentDraft[] {
@@ -140,6 +143,13 @@ export interface AgentRowModel {
 	folder: { variable: string; placeholder: string } | null;
 	/** What the row says under its fields about going back to a conversation, or null. */
 	hint: string | null;
+	/**
+	 * The name of the agent whose client "Show plan limits" asks, or null when
+	 * the switch is not shown: the row's agent gives no limits, or its
+	 * executable is not named as the agent's own, such as a wrapper, which is
+	 * never asked.
+	 */
+	limits: string | null;
 }
 
 /** The choices of a row's Agent picker after "Detect from command": each agent of the registry, by its name. */
@@ -151,8 +161,15 @@ function sharedName(executable: string): boolean {
 	return AGENTS.some(agent => agent.sharedExecutables.includes(name));
 }
 
+/** The agent whose client "Show plan limits" asks for a row, by its name, or null when none is: see usageSetting. */
+function limitsAgent(setting: AgentSetting, agent: (AgentDefinition & { id: AgentId }) | null, executable: string | null, folder: string | null): string | null {
+	if (agent === null || executable === null) return null;
+	const asked = usageSetting(folder === null ? setting : { ...setting, configFolder: folder }, agent, agentByExecutable(executable)?.id === agent.id);
+	return asked === null ? null : agent.name;
+}
+
 /** What a row's Agent picker, Config folder, and hint show, from the row as typed. */
-function rowExtras(draft: AgentDraft, setting: AgentSetting): Pick<AgentRowModel, "detectLabel" | "folder" | "hint"> & { kept: boolean } {
+function rowExtras(draft: AgentDraft, setting: AgentSetting): Pick<AgentRowModel, "detectLabel" | "folder" | "hint" | "limits"> & { kept: boolean } {
 	const command = agentCommand(setting);
 	const executable = command.ok ? command.executable : "";
 	const detected = command.ok ? rowAgent({}, executable) : null;
@@ -164,7 +181,8 @@ function rowExtras(draft: AgentDraft, setting: AgentSetting): Pick<AgentRowModel
 	// A command that starts as typed, such as `claude --continue`, still gets the folder, but the app does not take it back to a conversation.
 	const resumes = command.ok && resumableAgent(executable, command.arguments, null, agent?.id ?? null) !== null;
 	const unrecognized = draft.agent === "" && command.ok && detected === null && !shared;
-	return { detectLabel, folder, hint: rowHint(folder, typed !== "", resumes, unrecognized), kept: folder !== null && typed !== "" };
+	const kept = folder !== null && typed !== "";
+	return { detectLabel, folder, hint: rowHint(folder, typed !== "", resumes, unrecognized), limits: limitsAgent(setting, agent, command.ok ? executable : null, kept ? typed : null), kept };
 }
 
 /** The words of the Agent picker's first choice: the agent its command names, if any. `shared` for a name other programs install too. */
@@ -209,13 +227,14 @@ export function agentsDraftModel(drafts: readonly AgentDraft[], saved: readonly 
 		const { kept, ...extras } = rowExtras(draft, setting);
 		// A folder is kept only while its field shows: one typed for an agent that keeps no conversations in a folder is dropped.
 		if (kept) setting.configFolder = draft.configFolder.trim();
+		if (!draft.planLimits) setting.planLimits = false;
 		const problem = agentProblem(setting, agents.map(agent => agent.name));
 		agents.push(setting);
 		return { key: draft.key, problem, example: describeAgentCommand(setting), ...extras, hint: problem === null ? extras.hint : null };
 	});
 	const error = drafts.length > AGENT_LIMIT ? `The list can hold ${AGENT_LIMIT} agents at most. Remove ${drafts.length - AGENT_LIMIT}.` : null;
 	const valid = error === null && rows.every(row => row.problem === null);
-	return { rows, agents, error, canSave: valid && !sameAgentSettings(agents, saved) };
+	return { rows, agents, error, canSave: valid && !sameAgentList(agents, saved) };
 }
 
 /** The agents the Agents section offers to write text: every row the registry says how to run once. Keys, so a rename or removal is followed. */

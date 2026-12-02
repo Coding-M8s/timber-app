@@ -1,0 +1,223 @@
+import type { AgentSetting } from "./agent";
+import type { AgentDefinition, AgentId, AgentUsageRecipe } from "./agent-registry";
+
+/**
+ * An agent's plan limits, as its own client reports them (issue 555). Pure:
+ * the main process runs the client (src/bun/agent-usage.ts), and only the
+ * windows read here leave it, never what the client printed.
+ *
+ * The app never reads an agent's credentials and never calls a vendor's
+ * usage endpoint itself: the agent's own executable is asked, and makes any
+ * request it needs. An agent gets a usage recipe in the registry only when
+ * its own client gives the numbers (see docs/architecture.md, "Plan limits").
+ */
+
+/** How often an agent may be asked, at most: once in this many milliseconds. */
+export const USAGE_FLOOR_MILLISECONDS = 5 * 60_000;
+/** How long the agent's client may take to answer before it is killed, in milliseconds. */
+export const USAGE_MILLISECONDS = 20_000;
+/** At this percent used or more, a window warns. */
+export const USAGE_WARNING_PERCENT = 80;
+
+/** One limit window. */
+export interface UsageWindow {
+	/** What the window is called, such as "5-hour", "Weekly", or "Monthly". */
+	label: string;
+	/** How much of it is used, from 0 to 100. */
+	percentUsed: number;
+	/** When it resets, as an ISO time, or null when the client did not say. */
+	resetsAt: string | null;
+	/** The model a window holds for alone, such as "Fable", or null for the plan's main windows. */
+	model: string | null;
+}
+
+/** What asking an agent's client came to. */
+export type UsageReading =
+	| { state: "read"; windows: UsageWindow[] }
+	| { state: "not-signed-in" }
+	/** It answered nothing that could be read, took too long, or could not start. */
+	| { state: "unavailable" };
+
+/** One saved row's plan limits, by the row as it was saved when it was asked. */
+export interface AgentUsage {
+	setting: AgentSetting;
+	agent: AgentId;
+	/** When it was read, in milliseconds since the epoch. */
+	readAt: number;
+	reading: UsageReading;
+}
+
+/** How a protocol talks to a client: what it is sent, when it has answered, and how its answer is read. */
+export interface UsageProtocol {
+	/** Written to the client's standard input, as lines. */
+	input: string;
+	/**
+	 * True once what it printed holds the answer: the client is then stopped.
+	 * Its input stays open until then, since a client may end when its input
+	 * closes, before it answers.
+	 */
+	answered(out: string): boolean;
+	read(out: string): UsageReading;
+}
+
+const UNAVAILABLE: UsageReading = { state: "unavailable" };
+
+type Json = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Each line of what a client printed that is a JSON object. Other lines, such as warnings, are skipped. */
+function jsonLines(out: string): Json[] {
+	return out.split("\n").flatMap(line => {
+		const text = line.trim();
+		if (!text.startsWith("{")) return [];
+		try {
+			const value: unknown = JSON.parse(text);
+			return isRecord(value) ? [value] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+function percentOf(value: unknown): number | null {
+	if (typeof value !== "number" || !Number.isFinite(value)) return null;
+	return Math.min(100, Math.max(0, value));
+}
+
+function isoOf(value: unknown): string | null {
+	if (typeof value === "string") {
+		const time = Date.parse(value);
+		return Number.isNaN(time) ? null : new Date(time).toISOString();
+	}
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) return new Date(value * 1000).toISOString();
+	return null;
+}
+
+const MINUTES_IN_DAY = 24 * 60;
+
+/** A window's name from its length in minutes: 5-hour, Weekly, Monthly, or so many hours or days. */
+export function windowLabel(minutes: number): string {
+	if (minutes >= 28 * MINUTES_IN_DAY) return "Monthly";
+	if (minutes === 7 * MINUTES_IN_DAY) return "Weekly";
+	if (minutes % MINUTES_IN_DAY === 0) return `${minutes / MINUTES_IN_DAY}-day`;
+	if (minutes % 60 === 0) return `${minutes / 60}-hour`;
+	return `${minutes}-minute`;
+}
+
+/* Claude Code: `get_usage`, a control request of its stream-json input. */
+
+const CLAUDE_REQUEST = "timber-usage";
+
+function claudeAnswer(out: string): Json | null {
+	return jsonLines(out).find(line => line.type === "control_response" && isRecord(line.response) && line.response.request_id === CLAUDE_REQUEST) ?? null;
+}
+
+function claudeWindow(value: unknown, label: string, model: string | null): UsageWindow[] {
+	if (!isRecord(value)) return [];
+	const percentUsed = percentOf(value.utilization);
+	return percentUsed === null ? [] : [{ label, percentUsed, resetsAt: isoOf(value.resets_at), model }];
+}
+
+/** Claude Code's answer: the 5-hour and weekly windows, then each model's own weekly window. */
+export function readClaudeUsage(out: string): UsageReading {
+	const answer = claudeAnswer(out);
+	const response = isRecord(answer?.response) ? answer.response : null;
+	if (response?.subtype !== "success" || !isRecord(response.response)) return UNAVAILABLE;
+	const { rate_limits_available: available, rate_limits: limits } = response.response;
+	if (available !== true || !isRecord(limits)) return UNAVAILABLE;
+	const scoped = Array.isArray(limits.model_scoped) ? limits.model_scoped : [];
+	const windows = [
+		...claudeWindow(limits.five_hour, "5-hour", null),
+		...claudeWindow(limits.seven_day, "Weekly", null),
+		...scoped.flatMap(entry => isRecord(entry) && typeof entry.display_name === "string" && entry.display_name.trim() !== "" ? claudeWindow(entry, "Weekly", entry.display_name.trim()) : []),
+	];
+	return windows.length === 0 ? UNAVAILABLE : { state: "read", windows };
+}
+
+/* Codex: `account/rateLimits/read` of `codex app-server`, over JSON-RPC lines. */
+
+const CODEX_REQUEST = 2;
+const CODEX_MAIN_LIMIT = "codex";
+
+function codexAnswer(out: string): Json | null {
+	return jsonLines(out).find(line => line.id === CODEX_REQUEST && ("result" in line || "error" in line)) ?? null;
+}
+
+/** A window of a snapshot: its length when given, else what its place means for the plan. */
+function codexWindow(value: unknown, fallbackMinutes: number, model: string | null): UsageWindow[] {
+	if (!isRecord(value)) return [];
+	const percentUsed = percentOf(value.usedPercent);
+	if (percentUsed === null) return [];
+	const minutes = typeof value.windowDurationMins === "number" && value.windowDurationMins > 0 ? value.windowDurationMins : fallbackMinutes;
+	return [{ label: windowLabel(minutes), percentUsed, resetsAt: isoOf(value.resetsAt), model }];
+}
+
+/** Paid plans have a 5-hour and a weekly window; Free and Go one monthly window, in the primary place. */
+function codexSnapshotWindows(snapshot: Json, model: string | null): UsageWindow[] {
+	const monthly = snapshot.planType === "free" || snapshot.planType === "go";
+	return [
+		...codexWindow(snapshot.primary, monthly ? 30 * MINUTES_IN_DAY : 5 * 60, model),
+		...codexWindow(snapshot.secondary, 7 * MINUTES_IN_DAY, model),
+	];
+}
+
+const modelOf = (id: string, snapshot: Json): string => typeof snapshot.limitName === "string" && snapshot.limitName.trim() !== "" ? snapshot.limitName.trim() : id;
+
+/** Codex's answer: the plan's own windows, then each model's limits apart from them. */
+export function readCodexUsage(out: string): UsageReading {
+	const answer = codexAnswer(out);
+	if (answer === null) return UNAVAILABLE;
+	if (isRecord(answer.error)) {
+		const message = typeof answer.error.message === "string" ? answer.error.message : "";
+		return /\bauthentication required\b/i.test(message) ? { state: "not-signed-in" } : UNAVAILABLE;
+	}
+	if (!isRecord(answer.result)) return UNAVAILABLE;
+	const byId = isRecord(answer.result.rateLimitsByLimitId) ? answer.result.rateLimitsByLimitId : {};
+	const single = answer.result.rateLimits;
+	// Older clients give no limit ids: the one snapshot is the plan's.
+	const main = isRecord(byId[CODEX_MAIN_LIMIT]) ? byId[CODEX_MAIN_LIMIT] : isRecord(single) && (single.limitId == null || single.limitId === CODEX_MAIN_LIMIT) ? single : null;
+	const models = Object.entries(byId).flatMap(([id, snapshot]) => id !== CODEX_MAIN_LIMIT && isRecord(snapshot) ? codexSnapshotWindows(snapshot, modelOf(id, snapshot)) : []);
+	const windows = [...(main === null ? [] : codexSnapshotWindows(main, null)), ...models];
+	return windows.length === 0 ? UNAVAILABLE : { state: "read", windows };
+}
+
+/** Each protocol a usage recipe can name. A new agent's client adds its own here. */
+export const USAGE_PROTOCOLS: Record<AgentUsageRecipe["protocol"], UsageProtocol> = {
+	"claude-control": {
+		input: `${JSON.stringify({ type: "control_request", request_id: CLAUDE_REQUEST, request: { subtype: "get_usage" } })}\n`,
+		answered: out => claudeAnswer(out) !== null,
+		read: readClaudeUsage,
+	},
+	"codex-app-server": {
+		input: [
+			{ id: 1, method: "initialize", params: { clientInfo: { name: "timber_app", title: "Timber", version: "1" } } },
+			{ method: "initialized" },
+			{ id: CODEX_REQUEST, method: "account/rateLimits/read" },
+		].map(message => `${JSON.stringify(message)}\n`).join(""),
+		answered: out => codexAnswer(out) !== null,
+		read: readCodexUsage,
+	},
+};
+
+/** The plan's own windows, without those of one model. */
+export function mainWindows(reading: UsageReading): UsageWindow[] {
+	return reading.state === "read" ? reading.windows.filter(window => window.model === null) : [];
+}
+
+/**
+ * The row whose executable is asked for a saved row's plan limits, or null
+ * when none is: its agent gives no limits, or the row runs a wrapper with no
+ * config folder. A row that runs the agent's own executable is asked as it
+ * is. A wrapper, such as a `claude-personal` script, is never run, since it
+ * could start a session: with a config folder set, the agent's own
+ * executable is asked with that folder instead, which is the account.
+ */
+export function usageSetting(setting: AgentSetting, agent: AgentDefinition, ownExecutable: boolean): AgentSetting | null {
+	if (agent.usage === null) return null;
+	if (ownExecutable) return setting;
+	const folder = setting.configFolder?.trim();
+	const own = agent.executables[0];
+	if (folder === undefined || folder === "" || agent.resume?.conversations.folderVariable === undefined || own === undefined) return null;
+	return { name: setting.name, command: own, configFolder: folder };
+}

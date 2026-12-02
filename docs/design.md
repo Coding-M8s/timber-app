@@ -47,6 +47,37 @@ change them here first when they change.
   click does the same as the shortcut. With none the key does nothing and
   the title bar shows nothing. The command palette has "Show next session
   that needs you or is done", with the shortcut beside it.
+- **Plan limits** (issue 555). A button after the waiting button and
+  before Chops shows each agent's mark and its 5-hour window, such as "42%",
+  by the owner's choice even when the weekly window is more used; a plan
+  without one, such as Codex Free, shows its first window (monthly). At 80%
+  used or more that number turns amber (`--behind`) and bold, with a
+  warning triangle, so color is not alone. An agent whose limits are on but that gave no numbers shows a
+  dash. When one agent has two accounts, such as two Claude subscriptions
+  with their own config folders, each of its marks is followed by what is
+  left of its row's name without the agent's words ("Personal" for "Claude
+  Personal"), cut short with an ellipsis; one account shows no name. The
+  button is hidden until the first reading, and while every agent
+  with its limits on is signed out. Settings, Layout's "Plan limits" puts it
+  in the title bar (the default) or at the foot of the sidebar, right of the
+  Settings gear, with no border until hovered or open; there the popover
+  opens upward, toward the workspace on either side.
+  A click opens "Plan limits": one section per account, the row's name and
+  mark, when it was read ("Read 2 min ago", or "Reading..." while asked,
+  the last numbers kept), and a row per main window with its label (5-hour,
+  Weekly, Monthly, from the window's length), a bar, the percent used, and
+  the reset time in local time: today the time ("Resets 4:30 PM"), within
+  a week the weekday ("Resets Fri 9:00 AM"), further out the date ("Resets
+  Dec 28"). A model's own limits, such as Claude's Fable weekly limit or a
+  Codex model's, sit under "<model> only" below the main windows and never
+  set the button's number. An answer that cannot be read is a status in the
+  section, never a dialog: "Not signed in" or "Usage unavailable", each
+  saying the app asks again in 5 minutes. Refresh asks again, still at most
+  once in 5 minutes for each agent. The foot says each agent's own command
+  reports its limits and the app never reads an agent's sign-in. Escape or a
+  press outside closes it, and the keyboard goes back to the button. The
+  button's description names each agent's 5-hour window and says when it
+  is nearly used up.
 - Whenever a session is brought to the person (the shortcut, the title bar
   item, the palette entry, a click on a desktop notification, a session
   just started, or a prompt chop or review sent to a running agent), its worktree's row comes into sight in the sidebar (issue
@@ -1925,6 +1956,19 @@ logins. The app never reads a tracker login and never signs in.
   pre-done scripts, starting branch, remote, worktree folder, and layout.
   Presets where they help, but every value is editable free-form, and every
   section has Save.
+  Settings, Agents has a "Show plan limits" switch on each row whose agent's
+  own client gives plan limits (Claude Code and Codex), under its Sign-in
+  and Status lines, on by default and saved with the section. Off, that
+  agent's client is never asked and its reading leaves the readout at once.
+  Turned on again within 5 minutes of its last question, it is left out of
+  the readout until those 5 minutes have passed, since its client is asked
+  at most once in 5 minutes. Rows that run the same executable with the
+  same config folder are one account: it is asked while any of them has
+  its switch on.
+  A wrapper, such as a `claude-personal` script with Claude Code picked, is
+  never run: with a Config folder set it has the switch, and Claude Code's
+  own `claude` is asked with that folder, the account the wrapper signs in
+  to; without one it has no switch.
   Settings, Agents gives each row a second line under Name and Command:
   Agent, a picker 280px wide whose first choice, "Detect from command",
   names what it detected in parentheses, says "not recognized", or, for a

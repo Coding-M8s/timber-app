@@ -18,6 +18,13 @@ export interface RunOnce {
 	env: Record<string, string | undefined>;
 	/** What it reads on standard input, or null for nothing. */
 	input: string | null;
+	/**
+	 * For a program that talks until it is stopped: its input stays open, and
+	 * once this is true of what it printed so far it is killed with all it
+	 * started, which is not late. Left out, the input closes once written and
+	 * it runs until it ends or its time is up.
+	 */
+	stopWhen?: (out: string) => boolean;
 	/** The most bytes of each stream that are kept, from the end. */
 	outputBytes: number;
 	errorBytes: number;
@@ -37,14 +44,15 @@ export type RanOnce =
  * that killing it kills what it started too. It is killed once its time is
  * up. Nothing it prints is logged here.
  */
-export async function runOnce({ command, cwd, env, input, outputBytes, errorBytes, timeoutMilliseconds, platform, onStart }: RunOnce): Promise<RanOnce> {
+export async function runOnce({ command, cwd, env, input, stopWhen, outputBytes, errorBytes, timeoutMilliseconds, platform, onStart }: RunOnce): Promise<RanOnce> {
 	const windows = platform === "win32";
-	let child: Bun.Subprocess<Blob | "ignore", "pipe", "pipe">;
+	let child: Bun.Subprocess<Blob | "ignore" | "pipe", "pipe", "pipe">;
 	try {
-		child = Bun.spawn([...command], { cwd, stdin: input === null ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe", env, detached: !windows });
+		child = Bun.spawn([...command], { cwd, stdin: input === null ? "ignore" : stopWhen ? "pipe" : new Blob([input]), stdout: "pipe", stderr: "pipe", env, detached: !windows });
 	} catch (error) {
 		return { started: false, message: messageOf(error) };
 	}
+	if (stopWhen && input !== null) writeHeldInput(child.stdin, input);
 	const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
 	const kill = () => {
 		if (windows) killProcessTree(child.pid, env);
@@ -53,7 +61,9 @@ export async function runOnce({ command, cwd, env, input, outputBytes, errorByte
 		// A process that left the group can hold the streams open.
 		for (const reader of readers) void reader.cancel().catch(() => {});
 	};
-	const collect = async (stream: ReadableStream<Uint8Array>, limit: number) => {
+	let late = false;
+	let answered = false;
+	const collect = async (stream: ReadableStream<Uint8Array>, limit: number, watch?: (out: string) => boolean) => {
 		const capture = createOutputCapture(limit);
 		const reader = stream.getReader();
 		readers.push(reader);
@@ -61,9 +71,14 @@ export async function runOnce({ command, cwd, env, input, outputBytes, errorByte
 			const { done, value } = await reader.read();
 			if (done) return capture.finish();
 			capture.add(value);
+			if (watch !== undefined && !answered && !late && watch(capture.finish().text)) {
+				answered = true;
+				clearTimeout(timer);
+				kill();
+				return capture.finish();
+			}
 		}
 	};
-	let late = false;
 	const timer = setTimeout(() => {
 		late = true;
 		kill();
@@ -78,11 +93,22 @@ export async function runOnce({ command, cwd, env, input, outputBytes, errorByte
 		grace = setTimeout(() => readers.forEach(reader => void reader.cancel().catch(() => {})), STREAM_GRACE_MILLISECONDS);
 	});
 	try {
-		const [out, err] = await Promise.all([collect(child.stdout, outputBytes), collect(child.stderr, errorBytes), child.exited]);
-		return { started: true, late, exitCode: child.exitCode, out, err };
+		const [out, err] = await Promise.all([collect(child.stdout, outputBytes, stopWhen), collect(child.stderr, errorBytes), child.exited]);
+		return { started: true, late, exitCode: answered ? null : child.exitCode, out, err };
 	} finally {
 		clearTimeout(timer);
 		clearTimeout(grace);
+	}
+}
+
+/** Write what a program reads, and keep its input open: it is stopped by being killed. */
+function writeHeldInput(stdin: Bun.FileSink | number | undefined, input: string): void {
+	if (typeof stdin !== "object") return;
+	try {
+		stdin.write(input);
+		void stdin.flush();
+	} catch {
+		// It ended already: what it printed says so.
 	}
 }
 

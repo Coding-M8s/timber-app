@@ -1,18 +1,24 @@
 import { useId, useState } from "react";
-import { SIDEBAR_SIDES, type SidebarSide } from "../../../shared/preferences";
+import { PLAN_LIMITS_PLACES, type PlanLimitsPlace, SIDEBAR_SIDES, type SidebarSide } from "../../../shared/preferences";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState } from "../../store/react";
 import { SettingsSection, useSectionSave } from "./SettingsSection";
 
-/** Where the window's parts go and how large they are drawn: the side of the sidebar and the zoom. */
+/** The words of each place the plan limits can show. */
+const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
+
+/** Where the window's parts go and how large they are drawn: the side of the sidebar, where the plan limits show, and the zoom. */
 export function LayoutSection() {
-	const { sidebarSide: savedSide, zoom: savedZoom } = useAppState().preferences;
+	const { sidebarSide: savedSide, planLimitsPlace: savedPlace, zoom: savedZoom } = useAppState().preferences;
 	// Null follows what is saved, so a choice is only ever what the person picked.
 	const [chosenSide, setChosenSide] = useState<SidebarSide | null>(null);
+	const [chosenPlace, setChosenPlace] = useState<PlanLimitsPlace | null>(null);
 	const [chosenZoom, setChosenZoom] = useState<number | null>(null);
 	const side = chosenSide ?? savedSide;
+	const place = chosenPlace ?? savedPlace;
 	const zoom = chosenZoom ?? savedZoom;
+	const placeHintId = useId();
 	const { save, run, reset } = useSectionSave();
 	const zoomId = useId();
 	const zoomHintId = useId();
@@ -21,13 +27,18 @@ export function LayoutSection() {
 		setChosenSide(next);
 		reset();
 	};
+	const choosePlace = (next: PlanLimitsPlace) => {
+		setChosenPlace(next);
+		reset();
+	};
 	const chooseZoom = (next: number) => {
 		setChosenZoom(next);
 		reset();
 	};
 	const onSave = async () => {
-		if (await run({ sidebarSide: side, zoom })) {
+		if (await run({ sidebarSide: side, planLimitsPlace: place, zoom })) {
 			setChosenSide(null);
+			setChosenPlace(null);
 			setChosenZoom(null);
 		}
 	};
@@ -35,9 +46,9 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="Where the sidebar sits in the window, and how large everything is drawn. Both change as soon as you save, and the app remembers them in its own settings file."
+			description="Where the sidebar sits in the window, where the plan limits show, and how large everything is drawn. Each changes as soon as you save, and the app remembers them in its own settings file."
 			save={save}
-			canSave={side !== savedSide || zoom !== savedZoom}
+			canSave={side !== savedSide || place !== savedPlace || zoom !== savedZoom}
 			onSave={() => void onSave()}
 		>
 			<fieldset className="settings-choice">
@@ -48,6 +59,16 @@ export function LayoutSection() {
 						<span className="check-text">{SIDEBAR_SIDE_LABELS[option]}</span>
 					</label>
 				))}
+			</fieldset>
+			<fieldset className="settings-choice" aria-describedby={placeHintId}>
+				<legend className="field-label">Plan limits</legend>
+				{PLAN_LIMITS_PLACES.map(option => (
+					<label key={option} className="check">
+						<input type="radio" name="plan-limits-place" value={option} checked={place === option} onChange={() => choosePlace(option)} />
+						<span className="check-text">{PLAN_LIMITS_PLACE_LABELS[option]}</span>
+					</label>
+				))}
+				<span id={placeHintId} className="field-hint">Where each agent's 5-hour plan limit shows. Turn an agent's limits on or off in Agents.</span>
 			</fieldset>
 			<div className="field">
 				<label className="field-label" htmlFor={zoomId}>Zoom</label>

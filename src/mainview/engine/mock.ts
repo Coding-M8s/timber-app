@@ -60,6 +60,7 @@ import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
 import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
+import { type MockUsageControls, createMockUsage } from "./mock-usage";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
 import { type PullRequestControls, agentPullRequest, createMockPullRequests } from "./mock-pull-requests";
 import { type BackupControls, createMockBackups } from "./mock-backups";
@@ -448,7 +449,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, IssueListControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, IssueListControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1430,6 +1431,7 @@ export function createMockEngine(
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
+	const usage = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
 	const engine: MockEngine = {
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
@@ -1441,6 +1443,7 @@ export function createMockEngine(
 		...bots,
 		...statusHooks,
 		...signIns,
+		...usage,
 		...createMockPhone(),
 		...timberConfig,
 		...createMockThemeFiles(),

@@ -1,12 +1,10 @@
-import { realpathSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type AgentSetting, agentCommand, rowAgent } from "../shared/agent";
+import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
-import { type AgentDefinition, type AgentSignInStatus, agentByExecutable } from "../shared/agent-registry";
+import type { AgentDefinition, AgentSignInStatus } from "../shared/agent-registry";
 import { type AgentSignIn, SIGN_IN_MILLISECONDS, type SignInState, readSignIn } from "../shared/agent-sign-in";
 import { describeCommandLine } from "../shared/command-line";
+import { findRowAgent, inEmptyFolder } from "./agent-ask";
 import { agentRunEnvironment, runOnce } from "./run-agent";
 
 /** An answer is far shorter than this; a longer one is not read. */
@@ -29,6 +27,8 @@ export interface SignInReaderDependencies {
 export interface SignInReader {
 	/** Ask each saved agent the registry knows and that was found. Rejects only when the saved agents cannot be read. */
 	read(): Promise<AgentSignIn[]>;
+	/** Ask one saved row, as `read` would: null when its agent is not known or was not found. A command under way for it is shared. */
+	readOne(setting: AgentSetting): Promise<AgentSignIn | null>;
 	/** End every command, as the app quits. Nothing runs afterwards. */
 	stopAll(): void;
 }
@@ -56,32 +56,24 @@ export function createSignInReader(dependencies: SignInReaderDependencies): Sign
 	const kills = new Set<() => void>();
 	let stopped = false;
 
-	async function run(command: readonly string[], status: AgentSignInStatus, env: Record<string, string | undefined>): Promise<SignInState> {
-		let folder: string;
-		try {
-			// mkdtemp makes the folder with access for this user only (mode 0700).
-			folder = await mkdtemp(join(temporaryRoot, "timber-app-sign-in-"));
-		} catch {
-			return { state: "not-known", reason: "not-started" };
-		}
-		let ended: (() => void) | undefined;
-		try {
-			if (stopped) return { state: "not-known", reason: "not-started" };
-			const ran = await runOnce({
-				command, cwd: folder, env, input: null, outputBytes: ANSWER_BYTES, errorBytes: ANSWER_BYTES, timeoutMilliseconds, platform,
-				onStart: kill => {
-					kills.add(kill);
-					ended = () => kills.delete(kill);
-				},
-			});
-			if (!ran.started) return { state: "not-known", reason: "not-started" };
-			return ran.late ? { state: "not-known", reason: "too-long" } : readSignIn(status, ran, env);
-		} catch {
-			return { state: "not-known", reason: "unreadable" };
-		} finally {
-			ended?.();
-			await rm(folder, { recursive: true, force: true }).catch(() => {});
-		}
+	function run(command: readonly string[], status: AgentSignInStatus, env: Record<string, string | undefined>): Promise<SignInState> {
+		return inEmptyFolder<SignInState>(temporaryRoot, "timber-app-sign-in-", { notStarted: { state: "not-known", reason: "not-started" }, failed: { state: "not-known", reason: "unreadable" } }, async folder => {
+			let ended: (() => void) | undefined;
+			try {
+				if (stopped) return { state: "not-known", reason: "not-started" };
+				const ran = await runOnce({
+					command, cwd: folder, env, input: null, outputBytes: ANSWER_BYTES, errorBytes: ANSWER_BYTES, timeoutMilliseconds, platform,
+					onStart: kill => {
+						kills.add(kill);
+						ended = () => kills.delete(kill);
+					},
+				});
+				if (!ran.started) return { state: "not-known", reason: "not-started" };
+				return ran.late ? { state: "not-known", reason: "too-long" } : readSignIn(status, ran, env);
+			} finally {
+				ended?.();
+			}
+		});
 	}
 
 	function ask(path: string, agent: AgentDefinition, status: AgentSignInStatus, setting: AgentSetting): Promise<SignInState> {
@@ -97,18 +89,15 @@ export function createSignInReader(dependencies: SignInReaderDependencies): Sign
 	}
 
 	async function readOne(setting: AgentSetting): Promise<AgentSignIn | null> {
-		const built = agentCommand(setting);
-		const lookup = locate(setting);
-		if (!built.ok || lookup.state !== "found") return null;
-		const real = realPathOf(lookup.path);
-		const agent = rowAgent(setting, built.executable, real);
-		if (agent === null) return null;
+		const row = findRowAgent(setting, locate);
+		if (row === null) return null;
+		const { agent } = row;
 		const { status } = agent.signIn;
 		const answer = (shown: string | null, signIn: SignInState): AgentSignIn => ({ setting: { ...setting }, agent: agent.id, shown, signIn });
 		if (status === null) return answer(null, { state: "not-known", reason: "no-command" });
-		const shown = describeCommandLine([built.executable, ...status.arguments]);
-		if (agentByExecutable(lookup.path, real)?.id !== agent.id) return answer(shown, { state: "not-known", reason: "not-asked" });
-		return answer(shown, await ask(lookup.path, agent, status, setting));
+		const shown = describeCommandLine([row.executable, ...status.arguments]);
+		if (!row.own) return answer(shown, { state: "not-known", reason: "not-asked" });
+		return answer(shown, await ask(row.path, agent, status, setting));
 	}
 
 	return {
@@ -117,17 +106,10 @@ export function createSignInReader(dependencies: SignInReaderDependencies): Sign
 			const answers = await Promise.all((await agents()).map(readOne));
 			return answers.filter(answer => answer !== null);
 		},
+		readOne: setting => stopped ? Promise.resolve(null) : readOne(setting),
 		stopAll() {
 			stopped = true;
 			for (const kill of kills) kill();
 		},
 	};
-}
-
-function realPathOf(path: string): string | null {
-	try {
-		return realpathSync(path);
-	} catch {
-		return null;
-	}
 }

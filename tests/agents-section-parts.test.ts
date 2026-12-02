@@ -3,7 +3,7 @@ import { agentsSavable, generatePick, shownGenerateOption } from "../src/mainvie
 import type { AgentDraft, GenerateOption } from "../src/mainview/agent-format";
 import type { AgentSetting } from "../src/shared/agent";
 
-const draft = (key: string, name: string): AgentDraft => ({ key, name, command: name, agent: "", configFolder: "" });
+const draft = (key: string, name: string): AgentDraft => ({ key, name, command: name, agent: "", configFolder: "", planLimits: true });
 const agent = (name: string): AgentSetting => ({ name, command: name });
 const fine = { problem: null } as never;
 const wrong = { problem: "Type a command." } as never;

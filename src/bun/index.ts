@@ -32,6 +32,7 @@ import { createChopsWatcher } from "./chops-watcher";
 import { createFileChanges } from "./file-changes";
 import { createTextGenerator } from "./generate-text";
 import { createSignInReader } from "./agent-sign-in";
+import { createUsageReader } from "./agent-usage";
 import { createGitWrites } from "./git-writes";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
@@ -599,6 +600,12 @@ const signIns = createSignInReader({
 	agents: async () => (await preferences.load()).agents,
 	locate: agent => terminals.locateAgent(agent),
 });
+// Asks the saved agents' own clients for their plan limits, at most once in 5 minutes each; never reads their credentials (see ./agent-usage.ts).
+const usage = createUsageReader({
+	agents: async () => (await preferences.load()).agents,
+	locate: agent => terminals.locateAgent(agent),
+	signIn: setting => signIns.readOne(setting),
+});
 // Ports are read for the selected worktree on request only, never on a timer (see ./ports.ts).
 /* Putting sessions to sleep, by the person or after a while idle (issue 533, see ./session-sleep.ts). */
 const sessionSleep = createSessionSleep({
@@ -738,6 +745,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			locateAgents: () => terminals.locateAgents(),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
+			// Runs the saved agents' own clients for their plan limits. Their output can hold an account's id: only the windows leave (see ./agent-usage.ts).
+			agentUsage: () => usage.read(),
 			// Reads and writes only the app's entries in an agent's file the registry names, for an agent a saved row runs (see ./status-hook-files.ts).
 			statusHooks: () => statusHooks.list(),
 			installStatusHook: request => statusHooks.install(request),
@@ -944,6 +953,7 @@ function guardQuit(event: unknown): void {
 		// Its agent is in a process group of its own, so it would outlive the app. So are the status commands.
 		textGenerator.stopAll();
 		signIns.stopAll();
+		usage.stopAll();
 		alerts.stop();
 		void desktopNotices.stopAll();
 		sounds.stopAll();

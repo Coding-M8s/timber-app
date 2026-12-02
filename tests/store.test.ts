@@ -91,6 +91,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		listRepositoryAgents: async () => ({}),
 		// No agent made a worktree. Their own tests are in agent-worktrees-store.test.ts.
 		agentWorktreeParents: async () => ({}),
+		// No agent gives plan limits. Their own tests are in plan-limits.test.tsx.
+		agentUsage: async () => [],
 		// Icons as the mock acts them out. Their own tests are in sidebar-icons-ui.test.tsx.
 		...createMockSidebarIcons({ knows: () => true }),
 		// Port addresses as the mock acts them out. Their own tests are in port-addresses-ui.test.tsx.

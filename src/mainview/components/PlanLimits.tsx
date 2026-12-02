@@ -1,0 +1,180 @@
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageWindow } from "../../shared/agent-usage";
+import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetText, warns } from "../agent-usage-format";
+import { agentById } from "../../shared/agent-registry";
+import { useAppState, useStore } from "../store/react";
+import type { AppState } from "../store/state";
+import { AgentIcon } from "./AgentIcon";
+
+/** The readings the readout shows, or null when it is hidden: while none is known, and while every agent with its limits on is signed out. */
+export function shownUsage(state: Pick<AppState, "agentUsage">): readonly AgentUsage[] | null {
+	const usage = state.agentUsage;
+	return usage !== null && usage.some(entry => entry.reading.state !== "not-signed-in") ? usage : null;
+}
+
+function WarningMark() {
+	return (
+		<svg className="limits-warning" aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+			<path d="M8 2.2 14.3 13.5H1.7z" />
+			<path d="M8 6.5v3.2M8 11.6v.1" />
+		</svg>
+	);
+}
+
+/**
+ * Where the popover goes at the foot of the sidebar, which scrolls and would
+ * cut it: fixed to the window, above the button, toward the workspace.
+ */
+export function sidebarPopoverPlace(button: Pick<DOMRect, "top" | "left" | "right">, window: { width: number; height: number }, sidebarRight: boolean): CSSProperties {
+	const bottom = window.height - button.top + 6;
+	return sidebarRight ? { position: "fixed", bottom, right: window.width - button.right } : { position: "fixed", bottom, left: button.left };
+}
+
+/** One account in the button: its mark, its short name when its agent has two, and its 5-hour window, or a dash without numbers. */
+function glance(entry: AgentUsage, index: number, name: string) {
+	const top = glanceWindow(entry.reading);
+	const warning = top !== null && warns(top);
+	return (
+		<span key={index} className={`limits-glance${top === null ? " limits-glance-none" : ""}${warning ? " limits-glance-warn" : ""}`}>
+			<AgentIcon brand={entry.agent} />
+			{name !== "" && <span className="limits-glance-name">{name}</span>}
+			{warning && <WarningMark />}
+			{top === null ? "-" : percentText(top.percentUsed)}
+		</span>
+	);
+}
+
+function windowRow(window: UsageWindow, now: number, key: number) {
+	const warning = warns(window);
+	return (
+		<li key={key} className={`limits-row${warning ? " limits-row-warn" : ""}`}>
+			<span className="limits-label">{window.label}</span>
+			<span className="limits-bar" aria-hidden="true"><span className="limits-fill" style={{ width: `${window.percentUsed}%` }} /></span>
+			<span className="limits-percent">{warning && <WarningMark />}{percentText(window.percentUsed)}{warning && <span className="visually-hidden"> used, nearly used up</span>}</span>
+			<span className="limits-reset">{resetText(window.resetsAt, now)}</span>
+		</li>
+	);
+}
+
+/** The model's own windows, under a heading each, after the plan's. */
+function modelGroups(windows: readonly UsageWindow[], now: number) {
+	const models = [...new Set(windows.flatMap(window => window.model === null ? [] : [window.model]))];
+	return models.map(model => (
+		<div key={model} className="limits-model">
+			<p className="limits-model-title">{modelHeading(model)}</p>
+			<ul className="limits-rows">{windows.filter(window => window.model === model).map((window, index) => windowRow(window, now, index))}</ul>
+		</div>
+	));
+}
+
+function agentSection(entry: AgentUsage, now: number, reading: boolean, key: number) {
+	const name = entry.setting.name;
+	const status = readingStatus(entry.reading, name);
+	const windows = entry.reading.state === "read" ? entry.reading.windows : [];
+	const main = windows.filter(window => window.model === null);
+	return (
+		<section key={key} className="limits-agent" aria-label={name}>
+			<h3 className="limits-agent-name">
+				<AgentIcon brand={entry.agent} size={13} />
+				{name}
+				<span className="limits-read">{reading ? "Reading..." : readAgo(entry.readAt, now)}</span>
+			</h3>
+			{status !== null && (
+				<>
+					<p className="limits-status">{status.title}</p>
+					<p className="limits-status-hint">{status.hint}</p>
+				</>
+			)}
+			{main.length > 0 && <ul className="limits-rows">{main.map((window, index) => windowRow(window, now, index))}</ul>}
+			{modelGroups(windows, now)}
+		</section>
+	);
+}
+
+/** What the readout shows once open: each agent's windows and reset times, or its status. */
+export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh }: {
+	id?: string;
+	usage: readonly AgentUsage[];
+	now: number;
+	/** Whether the engine is being asked: the read times say so, and Refresh waits. */
+	reading: boolean;
+	style?: CSSProperties | undefined;
+	onRefresh: () => void;
+}) {
+	return (
+		<div id={id} className="limits-popover" role="dialog" aria-label="Plan limits" style={style}>
+			<div className="limits-head">
+				<h2 className="limits-title">Plan limits</h2>
+				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={onRefresh}>Refresh</button>
+			</div>
+			{usage.map((entry, index) => agentSection(entry, now, reading, index))}
+			<p className="limits-foot">Each agent's own command reports its limits, at most every 5 minutes. The app never reads an agent's sign-in. Reset times are in your local time.</p>
+		</div>
+	);
+}
+
+/**
+ * The plan limits readout (issue 555): a button with each agent's 5-hour
+ * window, which opens every window and its reset time. Drawn in the title
+ * bar or at the foot of the sidebar, as Settings, Layout says; `place` is
+ * where this one is, and it draws nothing elsewhere.
+ */
+export function PlanLimits({ place }: { place: AppState["preferences"]["planLimitsPlace"] }) {
+	const store = useStore();
+	const state = useAppState();
+	const [open, setOpen] = useState(false);
+	const [fixed, setFixed] = useState<CSSProperties | undefined>(undefined);
+	const anchor = useRef<HTMLDivElement>(null);
+	const button = useRef<HTMLButtonElement>(null);
+	const popoverId = useId();
+	const usage = shownUsage(state);
+	const here = state.preferences.planLimitsPlace === place && usage !== null;
+	// Hidden, it closes, so it does not open again by itself when it shows.
+	if (!here && open) setOpen(false);
+	useEffect(() => {
+		if (!open || !here) return;
+		const close = (focusButton: boolean) => {
+			setOpen(false);
+			if (focusButton) button.current?.focus();
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			close(true);
+		};
+		const onPress = (event: PointerEvent) => {
+			if (event.target instanceof Node && anchor.current?.contains(event.target)) return;
+			close(false);
+		};
+		// A window resized moves the button from under a fixed popover.
+		const onResize = () => close(false);
+		document.addEventListener("keydown", onKey);
+		document.addEventListener("pointerdown", onPress);
+		window.addEventListener("resize", onResize);
+		return () => {
+			document.removeEventListener("keydown", onKey);
+			document.removeEventListener("pointerdown", onPress);
+			window.removeEventListener("resize", onResize);
+		};
+	}, [open, here]);
+	if (!here) return null;
+	const now = Date.now();
+	const names = glanceNames(usage, agent => agentById(agent).name);
+	const label = `Plan limits. ${usage.map(entry => glanceDescription(entry.setting.name, entry.reading)).join(". ")}`;
+	const toggle = () => {
+		if (!open) {
+			void store.loadAgentUsage(USAGE_FLOOR_MILLISECONDS);
+			const rect = button.current?.getBoundingClientRect();
+			setFixed(place === "sidebar" && rect ? sidebarPopoverPlace(rect, { width: window.innerWidth, height: window.innerHeight }, state.preferences.sidebarSide === "right") : undefined);
+		}
+		setOpen(!open);
+	};
+	return (
+		<div ref={anchor} className={`limits-anchor limits-${place}`}>
+			<button ref={button} type="button" className="limits-button" aria-label={label} title="Plan limits" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popoverId : undefined} onClick={toggle}>
+				{usage.map((entry, index) => glance(entry, index, names[index]!))}
+			</button>
+			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} style={fixed} onRefresh={() => void store.loadAgentUsage()} />}
+		</div>
+	);
+}
