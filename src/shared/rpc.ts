@@ -7,6 +7,7 @@ import type { BotNotice } from "./status-notices";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
+import type { AgentId } from "./agent-registry";
 import type { Engine } from "./engine";
 import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { FileChangesRequest, FileDiffRequest } from "./file-changes";
@@ -104,6 +105,8 @@ export type AppRPC = {
 			locateAgents: { params: {}; response: Answer<"locateAgents"> };
 			agentSignIns: { params: {}; response: Answer<"agentSignIns"> };
 			agentUsage: { params: {}; response: Answer<"agentUsage"> };
+			agentUsageKeys: { params: {}; response: Answer<"agentUsageKeys"> };
+			setAgentUsageKey: { params: { agent: AgentId; key: string | null }; response: Answer<"setAgentUsageKey"> };
 			statusHooks: { params: {}; response: Answer<"statusHooks"> };
 			installStatusHook: { params: StatusHookRequest; response: Answer<"installStatusHook"> };
 			removeStatusHook: { params: StatusHookRequest; response: Answer<"removeStatusHook"> };

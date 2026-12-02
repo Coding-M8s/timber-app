@@ -3,11 +3,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /*
- * The rule of issue 555, for every agent: the main process never reads an
- * agent's credentials and never calls a vendor's private usage endpoint
- * itself. An agent's own client is asked instead (src/bun/agent-usage.ts).
- * The names below are kept here and in the docs only, so this test can look
- * for them in src, which holds the main process and the code it shares.
+ * The rule of issues 555 and 556, for every agent: the main process never
+ * reads an agent's credentials. An agent's own client is asked instead
+ * (src/bun/agent-usage.ts), and for Cursor, whose client prints no usage
+ * without its interactive screen, Cursor is asked with a key the person
+ * pastes in Settings, never with anything of Cursor's own
+ * (src/shared/cursor-usage.ts). The names below are kept here and in the
+ * docs only, so this test can look for them in src, which holds the main
+ * process and the code it shares.
  */
 const FORBIDDEN: readonly { what: string; pattern: RegExp }[] = [
 	{ what: "Claude Code's credentials file", pattern: /\.credentials\.json/i },
@@ -19,7 +22,20 @@ const FORBIDDEN: readonly { what: string; pattern: RegExp }[] = [
 	{ what: "ChatGPT's backend API", pattern: /chatgpt\.com\/backend-api/i },
 	{ what: "Codex's usage endpoint", pattern: /\bwham\/usage\b/i },
 	{ what: "Cursor's usage endpoint", pattern: /cursor\.com\/api\/(usage|auth)/i },
+	{ what: "the Cursor editor's state database", pattern: /state\.vscdb/i },
+	{ what: "the Cursor editor's stored sign-in", pattern: /cursorAuth\//i },
+	{ what: "Cursor's session cookie", pattern: /WorkosCursorSessionToken/i },
 	{ what: "an OAuth access token", pattern: /\baccessToken\b|\baccess_token\b|\boauthToken\b/ },
+];
+
+/*
+ * The one exception: exchanging the key the person pasted answers a token
+ * in a field of that name, which src/shared/cursor-usage.ts reads, once,
+ * and sends only back to Cursor. Nowhere else may name it.
+ */
+const CURSOR_READER = join("src", "shared", "cursor-usage.ts");
+const ALLOWED: readonly { file: string; what: string; count: number }[] = [
+	{ file: CURSOR_READER, what: "an OAuth access token", count: 1 },
 ];
 
 function filesUnder(folder: string): string[] {
@@ -36,12 +52,23 @@ test("no source file reads an agent's credentials or names a private usage endpo
 	expect(files.length).toBeGreaterThan(0);
 	const found = files.flatMap(file => {
 		const text = readFileSync(file, "utf8");
-		return FORBIDDEN.filter(({ pattern }) => pattern.test(text)).map(({ what }) => `${relative(root, file)}: ${what}`);
+		const name = relative(root, file);
+		return FORBIDDEN.filter(({ what, pattern }) => {
+			const allowed = ALLOWED.find(entry => entry.file === name && entry.what === what);
+			const times = text.match(new RegExp(pattern.source, `${pattern.flags}g`))?.length ?? 0;
+			return allowed === undefined ? times > 0 : times !== allowed.count;
+		}).map(({ what }) => `${name}: ${what}`);
 	});
 	expect(found).toEqual([]);
 });
 
+test("only the Cursor reader names Cursor's host, so the key and its token go nowhere else", () => {
+	const root = join(import.meta.dir, "..");
+	const naming = filesUnder(join(root, "src")).filter(file => /cursor\.sh/i.test(readFileSync(file, "utf8"))).map(file => relative(root, file));
+	expect(naming).toEqual([CURSOR_READER]);
+});
+
 test("each pattern finds what it is for", () => {
-	const samples = ["~/.claude/.credentials.json", "security find-generic-password -s 'Claude Code-credentials'", "~/.codex/auth.json", "https://api.anthropic.com/api/oauth/usage", "https://chatgpt.com/backend-api/wham/usage", "https://cursor.com/api/usage", "const accessToken = token"];
+	const samples = ["~/.claude/.credentials.json", "security find-generic-password -s 'Claude Code-credentials'", "~/.codex/auth.json", "https://api.anthropic.com/api/oauth/usage", "https://chatgpt.com/backend-api/wham/usage", "https://cursor.com/api/usage", "~/.config/Cursor/User/globalStorage/state.vscdb", "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'", "Cookie: WorkosCursorSessionToken=", "const accessToken = token"];
 	for (const { what, pattern } of FORBIDDEN) expect(samples.some(sample => pattern.test(sample)), what).toBe(true);
 });

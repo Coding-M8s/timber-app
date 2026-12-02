@@ -1,15 +1,18 @@
 import type { AgentSetting } from "./agent";
-import type { AgentDefinition, AgentId, AgentUsageRecipe } from "./agent-registry";
+import type { AgentClientUsage, AgentDefinition, AgentId } from "./agent-registry";
 
 /**
- * An agent's plan limits, as its own client reports them (issue 555). Pure:
- * the main process runs the client (src/bun/agent-usage.ts), and only the
- * windows read here leave it, never what the client printed.
+ * An agent's plan limits, as its own client reports them (issue 555), or,
+ * for Cursor, as Cursor answers a key the person pasted (issue 556, see
+ * ./cursor-usage.ts). Pure: the main process runs the client or makes the
+ * request (src/bun/agent-usage.ts), and only the windows read here leave it,
+ * never what the client printed or Cursor answered.
  *
- * The app never reads an agent's credentials and never calls a vendor's
- * usage endpoint itself: the agent's own executable is asked, and makes any
- * request it needs. An agent gets a usage recipe in the registry only when
- * its own client gives the numbers (see docs/architecture.md, "Plan limits").
+ * The app never reads an agent's credentials. It asks the agent's own
+ * executable, which makes any request it needs; the one request the app
+ * makes itself is Cursor's, with the key the person gave in Settings. An
+ * agent gets a usage recipe in the registry only when one of these gives the
+ * numbers (see docs/architecture.md, "Plan limits").
  */
 
 /** How often an agent may be asked, at most: once in this many milliseconds. */
@@ -35,6 +38,10 @@ export interface UsageWindow {
 export type UsageReading =
 	| { state: "read"; windows: UsageWindow[] }
 	| { state: "not-signed-in" }
+	/** An agent read with a key (./cursor-usage.ts) that has none in Settings. Nothing was asked. */
+	| { state: "no-key" }
+	/** An agent read with a key whose key its vendor refused. */
+	| { state: "key-rejected" }
 	/** It answered nothing that could be read, took too long, or could not start. */
 	| { state: "unavailable" };
 
@@ -45,6 +52,25 @@ export interface AgentUsage {
 	/** When it was read, in milliseconds since the epoch. */
 	readAt: number;
 	reading: UsageReading;
+}
+
+/**
+ * Which agents have an API key saved for their plan limits (issue 556), and
+ * why the keys cannot be used, if they cannot. Never the keys themselves.
+ */
+export interface AgentUsageKeys {
+	agents: AgentId[];
+	/** Why the keys file cannot be read or written, or why a key was not saved, or null. */
+	problem: string | null;
+}
+
+/** Why a pasted key cannot be kept: what the main process and the mock engine both say. */
+export const NOT_A_KEY = "That is not a key: paste it as one line, without spaces.";
+
+/** A key as it is kept: trimmed, one line without spaces, of 4096 characters at most. Null when it is not one. */
+export function cleanAgentKey(key: string): string | null {
+	const text = key.trim();
+	return text !== "" && text.length <= 4096 && !/[\s\u0000-\u001f\u007f]/.test(text) ? text : null;
 }
 
 /** How a protocol talks to a client: what it is sent, when it has answered, and how its answer is read. */
@@ -60,11 +86,11 @@ export interface UsageProtocol {
 	read(out: string): UsageReading;
 }
 
-const UNAVAILABLE: UsageReading = { state: "unavailable" };
+export const UNAVAILABLE: UsageReading = { state: "unavailable" };
 
 type Json = Record<string, unknown>;
 
-const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Each line of what a client printed that is a JSON object. Other lines, such as warnings, are skipped. */
 function jsonLines(out: string): Json[] {
@@ -80,7 +106,7 @@ function jsonLines(out: string): Json[] {
 	});
 }
 
-function percentOf(value: unknown): number | null {
+export function percentOf(value: unknown): number | null {
 	if (typeof value !== "number" || !Number.isFinite(value)) return null;
 	return Math.min(100, Math.max(0, value));
 }
@@ -183,7 +209,7 @@ export function readCodexUsage(out: string): UsageReading {
 }
 
 /** Each protocol a usage recipe can name. A new agent's client adds its own here. */
-export const USAGE_PROTOCOLS: Record<AgentUsageRecipe["protocol"], UsageProtocol> = {
+export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol> = {
 	"claude-control": {
 		input: `${JSON.stringify({ type: "control_request", request_id: CLAUDE_REQUEST, request: { subtype: "get_usage" } })}\n`,
 		answered: out => claudeAnswer(out) !== null,
@@ -208,14 +234,16 @@ export function mainWindows(reading: UsageReading): UsageWindow[] {
 /**
  * The row whose executable is asked for a saved row's plan limits, or null
  * when none is: its agent gives no limits, or the row runs a wrapper with no
- * config folder. A row that runs the agent's own executable is asked as it
+ * config folder. An agent read with a key (./cursor-usage.ts) runs nothing,
+ * so its row is the one, wrapper or not. A row that runs the agent's own executable is asked as it
  * is. A wrapper, such as a `claude-personal` script, is never run, since it
  * could start a session: with a config folder set, the agent's own
  * executable is asked with that folder instead, which is the account.
  */
 export function usageSetting(setting: AgentSetting, agent: AgentDefinition, ownExecutable: boolean): AgentSetting | null {
 	if (agent.usage === null) return null;
-	if (ownExecutable) return setting;
+	// Read with a key, nothing runs: the row stands for its agent, wrapper or not.
+	if (ownExecutable || agent.usage.source === "key") return setting;
 	const folder = setting.configFolder?.trim();
 	const own = agent.executables[0];
 	if (folder === undefined || folder === "" || agent.resume?.conversations.folderVariable === undefined || own === undefined) return null;

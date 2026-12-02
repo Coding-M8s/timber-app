@@ -130,6 +130,8 @@ export function createDesktopEngine(): Engine {
 		agentSignIns: () => rpc.request.agentSignIns({}, { maxRequestTime: 30_000 }),
 		// Each client may take 20 seconds, after its status command.
 		agentUsage: () => rpc.request.agentUsage({}, { maxRequestTime: 60_000 }),
+		agentUsageKeys: () => rpc.request.agentUsageKeys({}),
+		setAgentUsageKey: request => rpc.request.setAgentUsageKey(request),
 		statusHooks: () => rpc.request.statusHooks({}),
 		installStatusHook: request => rpc.request.installStatusHook(request),
 		removeStatusHook: request => rpc.request.removeStatusHook(request),

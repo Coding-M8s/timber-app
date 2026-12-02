@@ -5,9 +5,10 @@ import type { AgentLocation } from "../../../shared/agent-lookup";
 import type { AgentSignIn } from "../../../shared/agent-sign-in";
 import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
-	AGENT_CHOICES, type AgentDraft, type AgentDraftChange, type AgentsDraftModel, type GenerateOption, addAgentDraft, GONE_PICK, type RepositoryDefaultRow, agentDraftsOf, agentLookupLine, agentSignInLine, agentsDraftModel, generateOptions, editAgentDraft, presetsToAdd, removeAgentDraft, repositoryDefaultChange, repositoryDefaultRows,
+	AGENT_CHOICES, type AgentDraft, type AgentDraftChange, type AgentRowModel, type AgentsDraftModel, type GenerateOption, addAgentDraft, GONE_PICK, type RepositoryDefaultRow, agentDraftsOf, agentLookupLine, agentSignInLine, agentsDraftModel, generateOptions, editAgentDraft, presetsToAdd, removeAgentDraft, repositoryDefaultChange, repositoryDefaultRows,
 } from "../../agent-format";
-import type { AgentId } from "../../../shared/agent-registry";
+import { type AgentId, agentById } from "../../../shared/agent-registry";
+import { AgentUsageKeyField, type UsageKeyProps, keyAgentsOf } from "./AgentUsageKeyField";
 import { GENERATE_INSTRUCTIONS } from "../../../shared/generate-text";
 import { useAppState, useStore } from "../../store/react";
 import type { AppStore } from "../../store/store";
@@ -43,6 +44,8 @@ export interface AgentsSectionViewProps {
 	/** Turn on or take out a hook as shown. */
 	onHook?: (action: "install" | "remove", request: StatusHookRequest) => Promise<StatusHookResult>;
 	onCopy?: (text: string) => void;
+	/** The API keys of agents whose plan limits are read with one. None shown when left out. */
+	usageKeys?: UsageKeyProps;
 }
 
 /** The status of a row, only while it is as saved: a row being edited says nothing until it is saved and read again. */
@@ -65,7 +68,7 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
 	const hintId = useId();
 	const idPrefix = useId();
@@ -108,6 +111,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 					<p className="sidebar-error-text">{model.error}</p>
 				</div>
 			)}
+			{usageKeys && keyAgentsOf(model.rows, usageKeys.keys?.agents).map(agent => <AgentUsageKeyField key={agent} agent={agent} {...usageKeys} />)}
 			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
 			{generateWith && generateWithField(generateWith, drafts, model, idPrefix)}
 			{blocked !== null && <p className="dialog-note">{blocked}</p>}
@@ -295,9 +299,9 @@ function agentStatusLines(draft: AgentDraft, index: number, label: string, conte
 	);
 }
 
-/** "Show plan limits", for a row whose agent's own client gives them. */
-function planLimitsSwitch(draft: AgentDraft, agentName: string | null, label: string, { idPrefix, onEdit }: AgentRowsContext) {
-	if (agentName === null) return null;
+/** "Show plan limits", for a row whose agent's own client gives them, or whose vendor gives them for a key. */
+function planLimitsSwitch(draft: AgentDraft, limits: AgentRowModel["limits"], label: string, { idPrefix, onEdit }: AgentRowsContext) {
+	if (limits === null) return null;
 	const hintId = `${idPrefix}-limits-${draft.key}`;
 	return (
 		<div className="field agent-limits">
@@ -306,7 +310,9 @@ function planLimitsSwitch(draft: AgentDraft, agentName: string | null, label: st
 				<span className="check-text">Show plan limits</span>
 			</label>
 			<span id={hintId} className="field-hint">
-				Asks {agentName} itself for its limits, at most every 5 minutes, and only while it is signed in. Off, it is never asked and its last reading is cleared; turned on again, it is asked once 5 minutes have passed since the last time.
+				{limits.source === "key"
+					? `Asks ${agentById(limits.agent).label} for its limits with the API key below, at most every 5 minutes. Off, it is never asked and its last reading is cleared; turned on again, it is asked once 5 minutes have passed since the last time.`
+					: `Asks ${limits.name} itself for its limits, at most every 5 minutes, and only while it is signed in. Off, it is never asked and its last reading is cleared; turned on again, it is asked once 5 minutes have passed since the last time.`}
 			</span>
 		</div>
 	);
@@ -473,6 +479,7 @@ function useAgentChecks(store: AppStore): void {
 		void store.locateAgents();
 		void store.loadAgentSignIns();
 		void store.loadStatusHooks();
+		void store.loadAgentUsageKeys();
 	}, [store]);
 }
 
@@ -490,7 +497,7 @@ function useAgentDrafts(saved: readonly AgentSetting[]) {
 /** The Agents section of Settings: the list of agents, edited row by row and saved with its own Save. */
 export function AgentsSection() {
 	const store = useStore();
-	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents } = useAppState();
+	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys } = useAppState();
 	useAgentChecks(store);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
 
@@ -552,6 +559,7 @@ export function AgentsSection() {
 			hooks={statusHooks}
 			onHook={(action, request) => action === "install" ? store.installStatusHook(request) : store.removeStatusHook(request)}
 			onCopy={text => void store.copyText(text)}
+			usageKeys={{ keys: agentUsageKeys, onSet: (agent, key) => store.setAgentUsageKey(agent, key) }}
 		/>
 	);
 }

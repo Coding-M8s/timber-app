@@ -6,11 +6,22 @@ import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import { AgentIcon } from "./AgentIcon";
 
-/** The readings the readout shows, or null when it is hidden: while none is known, and while every agent with its limits on is signed out. */
+/** Whether a reading waits on the person to set something up: signed out, or with no key saved. */
+const waitsForSetup = (entry: AgentUsage): boolean => entry.reading.state === "not-signed-in" || entry.reading.state === "no-key";
+
+/**
+ * The readings the readout shows, or null when it is hidden: while none is
+ * known, and while every agent with its limits on is signed out or has no
+ * key. An agent with no key shows only in the open popover, with how to set
+ * one up, never in the button.
+ */
 export function shownUsage(state: Pick<AppState, "agentUsage">): readonly AgentUsage[] | null {
 	const usage = state.agentUsage;
-	return usage !== null && usage.some(entry => entry.reading.state !== "not-signed-in") ? usage : null;
+	return usage !== null && usage.some(entry => !waitsForSetup(entry)) ? usage : null;
 }
+
+/** The readings the button shows: all but those with no key. */
+export const glancedUsage = (usage: readonly AgentUsage[]): readonly AgentUsage[] => usage.filter(entry => entry.reading.state !== "no-key");
 
 function WarningMark() {
 	return (
@@ -108,7 +119,7 @@ export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh }: {
 				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={onRefresh}>Refresh</button>
 			</div>
 			{usage.map((entry, index) => agentSection(entry, now, reading, index))}
-			<p className="limits-foot">Each agent's own command reports its limits, at most every 5 minutes. The app never reads an agent's sign-in. Reset times are in your local time.</p>
+			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes. The app never reads an agent's sign-in. Reset times are in your local time.</p>
 		</div>
 	);
 }
@@ -159,8 +170,9 @@ export function PlanLimits({ place }: { place: AppState["preferences"]["planLimi
 	}, [open, here]);
 	if (!here) return null;
 	const now = Date.now();
-	const names = glanceNames(usage, agent => agentById(agent).name);
-	const label = `Plan limits. ${usage.map(entry => glanceDescription(entry.setting.name, entry.reading)).join(". ")}`;
+	const glanced = glancedUsage(usage);
+	const names = glanceNames(glanced, agent => agentById(agent).name);
+	const label = `Plan limits. ${glanced.map(entry => glanceDescription(entry.setting.name, entry.reading)).join(". ")}`;
 	const toggle = () => {
 		if (!open) {
 			void store.loadAgentUsage(USAGE_FLOOR_MILLISECONDS);
@@ -172,7 +184,7 @@ export function PlanLimits({ place }: { place: AppState["preferences"]["planLimi
 	return (
 		<div ref={anchor} className={`limits-anchor limits-${place}`}>
 			<button ref={button} type="button" className="limits-button" aria-label={label} title="Plan limits" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popoverId : undefined} onClick={toggle}>
-				{usage.map((entry, index) => glance(entry, index, names[index]!))}
+				{glanced.map((entry, index) => glance(entry, index, names[index]!))}
 			</button>
 			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} style={fixed} onRefresh={() => void store.loadAgentUsage()} />}
 		</div>

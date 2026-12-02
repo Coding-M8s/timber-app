@@ -3,7 +3,7 @@ import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import type { AgentUsage } from "../../shared/agent-usage";
+import type { AgentUsage, AgentUsageKeys } from "../../shared/agent-usage";
 import type { StatusHookView } from "../../shared/status-hooks";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { SuggestedIssue } from "../../shared/issue-search";
@@ -595,6 +595,12 @@ export interface AppState {
 	/** Whether the engine is being asked for `agentUsage`. */
 	agentUsageLoading: boolean;
 	/**
+	 * Which agents have an API key saved for their plan limits, as the engine
+	 * last said (`Engine.agentUsageKeys`), never the keys. Null until read,
+	 * when Settings, Agents shows.
+	 */
+	agentUsageKeys: AgentUsageKeys | null;
+	/**
 	 * How each saved agent reports its status, and its status hook as the
 	 * engine last read it (`Engine.statusHooks`), by the row's name. Null
 	 * until it has answered.
@@ -882,6 +888,7 @@ export const initialState: AppState = {
 	agentSignIns: null,
 	agentUsage: null,
 	agentUsageLoading: false,
+	agentUsageKeys: null,
 	statusHooks: null,
 	chopOrderAim: null,
 	chopRenaming: null,

@@ -7131,18 +7131,25 @@ command. Their rows have `signIn.status` null.
 
 ### Plan limits
 
-`Engine.agentUsage` gives the plan limits of the saved agents whose own
-client reports them (issue 555), read through that client, never around
-it. The rule holds for every agent: the app never reads an agent's
-credentials, from a file or the system keychain, and never calls a vendor's
-usage service itself (such as `api.anthropic.com/api/oauth/usage` or
-ChatGPT's `backend-api/wham/usage`, which other tools call with the
-agent's stored token). The agent's own executable is asked, and makes any
-request it needs. An agent gets a usage recipe in the registry
-(`AgentDefinition.usage`) only when its own client gives the numbers.
-`tests/no-agent-credentials.test.ts` fails if any file under `src/bun`
-names a credentials file, a keychain item, or such an endpoint, so the
-names are kept out of the code and its comments.
+`Engine.agentUsage` gives the plan limits of the saved agents whose limits
+can be read: Claude Code and Codex through their own clients (issue 555),
+never around them, and Cursor with a user API key the person pastes in
+Settings (issue 556). The rule holds for every agent: the app never reads an
+agent's credentials, from a file or the system keychain, and never calls a
+vendor's usage service with them (such as `api.anthropic.com/api/oauth/usage`
+or ChatGPT's `backend-api/wham/usage`, which other tools call with the
+agent's stored token, or Cursor's `cursor.com/api/usage` with the editor's
+session cookie). An agent gets a usage recipe in the registry
+(`AgentDefinition.usage`) only when its own client gives the numbers
+(`source: "client"`), or, when its client cannot, a key the person gives
+can (`source: "key"`).
+`tests/no-agent-credentials.test.ts` fails if any file under `src` names a
+credentials file, a keychain item, the Cursor editor's state database
+(`state.vscdb`), its stored sign-in (`cursorAuth/`), its session cookie, or
+such an endpoint, so the names are kept out of the code and its comments.
+It allows one name, the token field of Cursor's key exchange, once, in
+`src/shared/cursor-usage.ts`, and checks that no other file names Cursor's
+host.
 
 | Agent | Run | Sent on standard input | Answer |
 | --- | --- | --- | --- |
@@ -7158,9 +7165,54 @@ it answers, so the input stays open; signed out, it answers an error that
 says authentication is required. Its answer also holds the account's id and
 its reset credits, which are dropped.
 
+**Cursor** (issue 556). cursor-agent 2026.12.02-5c6ebdc shows its usage
+only in its interactive screen (`/usage`); `status` and `about --format
+json` give none, and it has no headless mode for it, so it cannot be asked
+as the others are. Cursor's documented Admin API (`api.cursor.com`) needs a
+team admin's key, so it does not serve a person on their own plan. So, as
+T3 Code does, the person makes a user API key in Cursor's dashboard and
+pastes it in Settings, Agents, and the main process makes the two requests
+cursor-agent itself makes, to its default host `https://api2.cursor.sh`:
+`POST /auth/exchange_user_api_key` with the key as a bearer token, which
+answers a short-lived token (as cursor-agent's own `--api-key` does), then
+`POST /aiserver.v1.DashboardService/GetCurrentPeriodUsage` with that token
+(as its `/usage` does), with the headers cursor-agent sends, among them
+`x-cursor-client-type: cli`, so the request names itself as cursor-agent.
+Cursor does not document these two endpoints; the owner chose them over the
+admin-only API. No Cursor file is read, and the
+token is used once and dropped.
+
+| Answer | Read as |
+| --- | --- |
+| `planUsage.totalPercentUsed`, `autoPercentUsed`, `apiPercentUsed` | "Included", "Auto", "API"; a part left out (Cursor leaves out zero) is 0%, and no `planUsage` gives none |
+| `spendLimitUsage.individualUsed` and `individualLimit`, in cents | "On-demand", the percent used of its own limit, only when the limit is above 0 |
+| `billingCycleEnd`, epoch milliseconds as a string | every window's reset time |
+| `billingCycleStart`, `displayMessage`, `enabled`, the rest | dropped |
+
+An answer with neither is `unavailable`. A 401 or 403 from the exchange is
+`key-rejected`. A Team plan's answer, recorded on 2026-12-02, also holds
+`includedSpend`, `bonusSpend`, `limit`, a tooltip, display messages, and
+the models of the Auto bucket, all dropped; its `spendLimitUsage` gave only
+the team's pooled use, so it shows no On-demand window.
+
+- **The key** (`src/bun/agent-keys.ts`). `agent-keys.json` beside the
+  settings file, `{ "v": 1, "keys": { "cursor": "..." } }`, made with mode
+  0600 (which holds on Linux and macOS only), written and synced to a
+  temporary file renamed over it, as `phone.json` is, in the settings folder,
+  made if missing; a file others can read is made private when read. One
+  key for each agent whose recipe reads with a key (Cursor alone); a key for
+  another is refused. A key is one line without spaces, of 4096 characters
+  at most (`cleanAgentKey` in `src/shared/agent-usage.ts`, which the mock
+  engine shares); anything else is refused and the saved key stays. A file
+  this version cannot read is left as it is and no key is used; saving or
+  removing a key then replaces it with a file holding only that change, and
+  its message says so. `Engine.agentUsageKeys` answers which agents have a key, never a
+  key; `Engine.setAgentUsageKey` saves one or removes it with null. The key
+  never goes to the window, a log, or anywhere but Cursor's host.
 - **The shape.** `src/shared/agent-usage.ts` is pure: the window model
   (`label`, `percentUsed`, `resetsAt`, `model`, null for the plan's own),
-  a reading (`read` with its windows, `not-signed-in`, or `unavailable`),
+  a reading (`read` with its windows, `not-signed-in`, `no-key` and
+  `key-rejected` for an agent read with a key, or `unavailable`),
   and `USAGE_PROTOCOLS`, one entry per protocol a recipe names: what is
   written, when the answer is there, and its reader (`readClaudeUsage`,
   `readCodexUsage`). Claude's windows are "5-hour" and "Weekly", and each
@@ -7168,8 +7220,11 @@ its reset credits, which are dropped.
   window from `windowDurationMins` (300 is "5-hour", a week "Weekly", 28
   days or more "Monthly"); without it, a Free or Go plan's primary window is
   monthly, else 5-hour, and the secondary weekly. A percent is held to 0 to
-  100. Anything else is `unavailable`. Another agent, such as Cursor, adds a
-  recipe and a protocol entry; the reader, the store, and the readout stay.
+  100. Anything else is `unavailable`. Cursor's requests and readers
+  (`cursorExchangeRequest`, `cursorUsageRequest`, `readCursorExchange`,
+  `readCursorUsage`) are in `src/shared/cursor-usage.ts`. Another agent
+  adds a recipe and a protocol entry; the reader, the store, and the
+  readout stay.
 - **Which rows.** As for signing in (`src/bun/agent-ask.ts`, shared with
   `src/bun/agent-sign-in.ts`): rows whose agent has a recipe, whose
   executable was found and is named as the agent's own, with "Show plan
@@ -7180,7 +7235,10 @@ its reset credits, which are dropped.
   the agent's own executable found on the PATH with that folder in its
   place (`usageSetting` in `src/shared/agent-usage.ts`), its status command
   too. Rows that run the same executable with the same config folder are
-  one account and one reading, under the first row's name.
+  one account and one reading, under the first row's name. Cursor runs nothing, so any found row that runs it, a wrapper too, is
+  its row; it has one key, so all its rows are one account, even with
+  different `CURSOR_CONFIG_DIR` folders, and one reading under the first
+  row's name.
 - **How it runs** (`src/bun/agent-usage.ts`). First the row's status command
   (`SignInReader.readOne`): signed out gives `not-signed-in` and the client
   is not run; not known still asks. Then the found executable with the
@@ -7189,28 +7247,42 @@ its reset credits, which are dropped.
   folder and without the session variables. `runOnce` gained `stopWhen`:
   the input stays open, and once the answer is in what the client printed it
   is killed with its process group, which is not late. One that takes over
-  20 seconds is killed and `unavailable`.
+  20 seconds is killed and `unavailable`. Cursor gets no status command and nothing runs: with no key
+  it reads `no-key` at once, with no request and without starting the
+  5 minutes; with one, the two requests go with `redirect: "error"`, so
+  neither the key nor the token follows a redirect to another host, an
+  answer is read only until it passes 64 KiB, which is then not used, and both requests share the same 20
+  seconds; a failure is `unavailable`.
 - **The 5-minute floor.** Each account is asked at most once in 5 minutes,
   whatever came of it: an answer, a failure, a timeout, or the limits turned
   off and on. In between the last reading is answered. A read during another
-  shares its question.
+  shares its question. One exception: a new Cursor key (`UsageReader.keyChanged`)
+  drops the reading and stops a question under way, which then keeps
+  nothing, and is asked at the next read, since it may be another account;
+  the same key saved again, or a key removed, drops the reading but keeps
+  the 5 minutes.
 - **Off.** Turning a row's limits off drops its reading, kills a question
   under way, and keeps nothing it answers. The store drops it from the
   readout at once.
-- **What leaves.** Only the windows. What a client printed stays in the main
-  process's memory, is never logged or stored, and no part of it is in the
-  answer.
+- **What leaves.** Only the windows. What a client printed or Cursor
+  answered stays in the main process's memory, is never logged or stored,
+  and no part of it is in the answer.
 - **When.** The store (`agentUsage`) asks at start, when the window gets the
   focus back and it last asked 5 minutes ago or more, when the readout opens
   (the same), on Refresh, and after a save that changed the agents or their
   switches. Never on a timer. Saving only a switch does not look for the
-  agents again or ask whether they are signed in.
+  agents again or ask whether they are signed in. After a key is saved or removed
+  (`setAgentUsageKey`), the agent's reading leaves the readout at once and
+  the limits are asked again. Settings, Agents reads which agents have a
+  key when it shows.
 - **The readout** (`src/mainview/components/PlanLimits.tsx`, words in
   `src/mainview/agent-usage-format.ts`): see docs/design.md, "Plan limits".
   `Preferences.planLimitsPlace` puts it in the title bar or at the foot of
   the sidebar. The sidebar scrolls, so there the popover is fixed to the
   window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
-  answers sample readings for the rows that would be asked.
+  answers sample readings for the rows that would be asked, Cursor's too:
+  it starts with a Cursor key saved, has no Cursor row by default, and
+  reads `no-key` once the key is removed.
 - **Platforms.** Run on Linux only. On macOS an agent's own client may read
   its login from the keychain, and the system may then show a dialog of its
   own.

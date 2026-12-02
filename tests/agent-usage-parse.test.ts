@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
 import { USAGE_PROTOCOLS, mainWindows, readClaudeUsage, readCodexUsage, windowLabel } from "../src/shared/agent-usage";
+import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../src/shared/cursor-usage";
 
 /*
  * What Claude Code 2.1.334 and Codex CLI 0.172.0 printed on Linux on
@@ -113,9 +114,89 @@ test("a window's label from its length", () => {
 	expect([300, 10080, 43200, 40320, 60, 1440, 2880, 90].map(windowLabel)).toEqual(["5-hour", "Weekly", "Monthly", "Monthly", "1-hour", "1-day", "2-day", "90-minute"]);
 });
 
-test("only Claude Code and Codex have a usage recipe, each with a protocol the app reads", () => {
-	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex"]);
+test("Claude Code and Codex are asked through their clients, Cursor with a key, each with a protocol the app reads", () => {
+	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex", "cursor"]);
 	expect(agentById("claude").usage?.protocol).toBe("claude-control");
 	expect(agentById("codex").usage?.protocol).toBe("codex-app-server");
-	for (const agent of AGENTS) if (agent.usage) expect(USAGE_PROTOCOLS[agent.usage.protocol]).toBeDefined();
+	expect(agentById("cursor").usage).toMatchObject({ source: "key", protocol: "cursor-dashboard" });
+	for (const agent of AGENTS) if (agent.usage?.source === "client") expect(USAGE_PROTOCOLS[agent.usage.protocol]).toBeDefined();
+});
+
+/*
+ * Cursor's answers. cursor-usage-recorded.json is what Cursor answered a
+ * Team plan's user API key on Linux on 2026-12-02, as it came, with no ids
+ * in it. The others are written to the shape cursor-agent 2026.12.02-5c6ebdc
+ * reads (its GetCurrentPeriodUsageResponse and exchange_user_api_key): 64-bit
+ * numbers as strings, and a figure that is zero left out. The token is fake.
+ */
+const json = (name: string) => JSON.parse(fixture(name)) as unknown;
+
+describe("Cursor's usage answer", () => {
+	const resetsAt = "2026-12-31T00:00:00.000Z";
+
+	test("as recorded on a Team plan: included, Auto, and API, and no on-demand window, since the team's pool has no limit of its own", () => {
+		const at = "2026-12-15T19:53:24.000Z";
+		expect(readCursorUsage(json("cursor-usage-recorded.json"))).toEqual({ state: "read", windows: [
+			{ label: "Included", percentUsed: 22.136, resetsAt: at, model: null },
+			{ label: "Auto", percentUsed: 7.280952380952381, resetsAt: at, model: null },
+			{ label: "API", percentUsed: 100, resetsAt: at, model: null },
+		] });
+	});
+
+	test("the included usage, its Auto and API parts, and on-demand spend against its limit, all resetting at the end of the period", () => {
+		expect(readCursorUsage(json("cursor-usage.json"))).toEqual({ state: "read", windows: [
+			{ label: "Included", percentUsed: 41.3, resetsAt, model: null },
+			{ label: "Auto", percentUsed: 22.5, resetsAt, model: null },
+			{ label: "API", percentUsed: 61.75, resetsAt, model: null },
+			{ label: "On-demand", percentUsed: 25, resetsAt, model: null },
+		] });
+	});
+
+	test("at the start of a period the figures are left out: each part is 0%, and no on-demand limit shows none", () => {
+		expect(readCursorUsage(json("cursor-usage-start-of-cycle.json"))).toEqual({ state: "read", windows: [
+			{ label: "Included", percentUsed: 0, resetsAt, model: null },
+			{ label: "Auto", percentUsed: 0, resetsAt, model: null },
+			{ label: "API", percentUsed: 0, resetsAt, model: null },
+		] });
+	});
+
+	test("an answer with no usage figures is unavailable", () => {
+		expect(readCursorUsage(json("cursor-usage-no-figures.json"))).toEqual({ state: "unavailable" });
+		for (const body of [null, "text", [], {}]) expect(readCursorUsage(body)).toEqual({ state: "unavailable" });
+	});
+
+	test("a percent outside 0 to 100 is held to it, and an end that cannot be read is null", () => {
+		expect(readCursorUsage({ billingCycleEnd: "1e20", planUsage: {} })).toMatchObject({ state: "read", windows: [{ label: "Included", resetsAt: null }, {}, {}] });
+		expect(readCursorUsage({ billingCycleEnd: "soon", planUsage: { totalPercentUsed: 130, autoPercentUsed: "-4", apiPercentUsed: "x" } })).toEqual({ state: "read", windows: [
+			{ label: "Included", percentUsed: 100, resetsAt: null, model: null },
+			{ label: "Auto", percentUsed: 0, resetsAt: null, model: null },
+			{ label: "API", percentUsed: 0, resetsAt: null, model: null },
+		] });
+	});
+});
+
+describe("exchanging the Cursor key", () => {
+	test("the token, from a good answer", () => {
+		expect(readCursorExchange(200, json("cursor-exchange.json"))).toEqual({ token: "fake-token-for-tests" });
+	});
+
+	test("401 and 403 mean the key was refused", () => {
+		expect(readCursorExchange(401, null)).toEqual({ state: "key-rejected" });
+		expect(readCursorExchange(403, { error: "invalid" })).toEqual({ state: "key-rejected" });
+	});
+
+	test("anything else is unavailable", () => {
+		for (const [status, body] of [[500, json("cursor-exchange.json")], [200, null], [200, {}], [200, { accessToken: "" }], [200, { accessToken: 4 }]] as const) {
+			expect(readCursorExchange(status, body)).toEqual({ state: "unavailable" });
+		}
+	});
+
+	test("the requests: the key only to the exchange, the token only to the usage, both to Cursor's own host", () => {
+		const exchange = cursorExchangeRequest("key_abc");
+		expect(exchange).toEqual({ url: "https://api2.cursor.sh/auth/exchange_user_api_key", headers: { "Content-Type": "application/json", Authorization: "Bearer key_abc" }, body: "{}" });
+		const usage = cursorUsageRequest("token_xyz");
+		expect(usage.url).toBe("https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage");
+		expect(usage.headers.Authorization).toBe("Bearer token_xyz");
+		expect(usage.body).toBe("{}");
+	});
 });

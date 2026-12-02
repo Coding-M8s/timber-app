@@ -1,8 +1,10 @@
 import { tmpdir } from "node:os";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
+import type { AgentClientUsage, AgentId } from "../shared/agent-registry";
 import type { AgentSignIn } from "../shared/agent-sign-in";
-import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, usageSetting } from "../shared/agent-usage";
+import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, usageSetting } from "../shared/agent-usage";
+import { type UsageRequest, cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../shared/cursor-usage";
 import { type RowAgent, findRowAgent, inEmptyFolder } from "./agent-ask";
 import { agentRunEnvironment, runOnce } from "./run-agent";
 
@@ -10,7 +12,6 @@ import { agentRunEnvironment, runOnce } from "./run-agent";
 const OUTPUT_BYTES = 256 * 1024;
 const ERROR_BYTES = 16 * 1024;
 
-const UNAVAILABLE: UsageReading = { state: "unavailable" };
 
 export interface UsageReaderDependencies {
 	/** The agents as saved in Settings, in their order. */
@@ -19,6 +20,10 @@ export interface UsageReaderDependencies {
 	locate: (agent: AgentSetting) => AgentLookup;
 	/** Whether a saved row is signed in, by its own status command (./agent-sign-in.ts). */
 	signIn: (agent: AgentSetting) => Promise<AgentSignIn | null>;
+	/** The API key the person saved for an agent read with a key (./agent-keys.ts), or null. */
+	key?: (agent: AgentId) => string | null;
+	/** How a request to a vendor is made. The global fetch by default; tests stand in for it. */
+	fetch?: (url: string, init: RequestInit) => Promise<Response>;
 	/** The app's environment, which the client gets. */
 	environment?: Record<string, string | undefined>;
 	platform?: NodeJS.Platform;
@@ -39,6 +44,14 @@ export interface UsageReader {
 	 * answered. Rejects only when the saved agents cannot be read.
 	 */
 	read(): Promise<AgentUsage[]>;
+	/**
+	 * The agent's key was saved or removed in Settings: its last reading is
+	 * dropped, and a question under way is stopped and keeps nothing. A new
+	 * key, unlike the same one saved again or a key removed, is asked at the
+	 * next read without waiting the 5 minutes, since it may be another
+	 * account's.
+	 */
+	keyChanged(agent: AgentId, keyIsNew: boolean): void;
 	/** End every client, as the app quits. Nothing runs afterwards. */
 	stopAll(): void;
 }
@@ -51,19 +64,25 @@ interface Asked {
 	env: Record<string, string | undefined>;
 }
 
-/** The row to ask for a saved row and where its executable is, or null: not found, limits off, no limits, or a wrapper without a config folder. */
+/**
+ * The row to ask for a saved row and where its executable is, or null: not
+ * found, limits off, no limits, or a wrapper without a config folder. An
+ * agent read with a key runs nothing, so a wrapper is its row too.
+ */
 function askedFor(setting: AgentSetting, locate: (agent: AgentSetting) => AgentLookup): { asked: AgentSetting; row: RowAgent } | null {
 	const saved = findRowAgent(setting, locate);
 	if (saved === null || setting.planLimits === false) return null;
 	const asked = usageSetting(setting, saved.agent, saved.own);
 	if (asked === null) return null;
+	if (saved.agent.usage?.source === "key") return { asked, row: saved };
 	const row = asked === setting ? saved : findRowAgent(asked, locate);
 	return row !== null && row.own && row.agent.id === saved.agent.id ? { asked, row } : null;
 }
 
 /**
  * The accounts to ask, by key: the executable and the config folder it runs
- * with. Rows whose agent gives no limits, a wrapper without a config folder,
+ * with, or for an agent read with a key the agent alone, since it has one
+ * key. Rows whose agent gives no limits, a wrapper without a config folder,
  * and rows with their limits off are left out.
  */
 function accountsOf(saved: readonly AgentSetting[], locate: (agent: AgentSetting) => AgentLookup, environment: Record<string, string | undefined>): Map<string, Asked> {
@@ -74,30 +93,85 @@ function accountsOf(saved: readonly AgentSetting[], locate: (agent: AgentSetting
 		const { asked, row } = found;
 		const env = agentRunEnvironment(environment, row.agent, asked.configFolder);
 		const variable = row.agent.resume?.conversations.folderVariable;
-		const key = JSON.stringify([row.path, variable === undefined ? null : env[variable] ?? null]);
+		const key = row.agent.usage?.source === "key" ? keyAccount(row.agent.id) : JSON.stringify([row.path, variable === undefined ? null : env[variable] ?? null]);
 		if (!wanted.has(key)) wanted.set(key, { setting, asked, row, env });
 	}
 	return wanted;
 }
 
-/** What is known of one account: when its client was last asked, what it said, and a question under way. */
+const keyAccount = (agent: AgentId): string => JSON.stringify(["key", agent]);
+
+/** What is read of a vendor's answer at most; an answer is far shorter. */
+const ANSWER_BYTES = 64 * 1024;
+
+/** A response's text, read until it passes the cap, which gives null and stops reading. */
+async function cappedText(response: Response): Promise<string | null> {
+	if (response.body === null) return "";
+	const reader = response.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > ANSWER_BYTES) {
+			await reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(value);
+	}
+	return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/**
+ * Make one request and read its answer as JSON, or null as its body when it
+ * is not JSON or is too long. A redirect is refused, so the key or token is
+ * never sent on to another host.
+ */
+async function requestJson(fetcher: NonNullable<UsageReaderDependencies["fetch"]>, request: UsageRequest, signal: AbortSignal): Promise<{ status: number; body: unknown }> {
+	const response = await fetcher(request.url, { method: "POST", headers: request.headers, body: request.body, redirect: "error", signal });
+	const text = await cappedText(response);
+	if (text === null) return { status: response.status, body: null };
+	try {
+		return { status: response.status, body: JSON.parse(text) as unknown };
+	} catch {
+		return { status: response.status, body: null };
+	}
+}
+
+/**
+ * Cursor's limits with the person's key (../shared/cursor-usage.ts): the key
+ * is exchanged for a token, and the token asks for the usage. The token is
+ * used once and dropped. Nothing of either answer but the windows is kept,
+ * and neither is logged.
+ */
+async function askCursor(fetcher: NonNullable<UsageReaderDependencies["fetch"]>, key: string, signal: AbortSignal): Promise<UsageReading> {
+	const exchanged = await requestJson(fetcher, cursorExchangeRequest(key), signal);
+	const exchange = readCursorExchange(exchanged.status, exchanged.body);
+	if (!("token" in exchange)) return exchange;
+	const answered = await requestJson(fetcher, cursorUsageRequest(exchange.token), signal);
+	return answered.status >= 200 && answered.status < 300 ? readCursorUsage(answered.body) : UNAVAILABLE;
+}
+
+/** What is known of one account: when it was last asked, what it said, and a question under way. */
 interface Account {
 	askedAt: number | null;
 	reading: { readAt: number; reading: UsageReading } | null;
 	running: Promise<void> | null;
+	/** Stops the question under way: kills the client, or aborts the requests. */
 	kill: (() => void) | null;
-	/** Bumped when its limits are turned off, so a question under way then keeps nothing. */
+	/** Bumped when its limits are turned off or its key changes, so a question under way then keeps nothing. */
 	generation: number;
 }
 
 /**
  * Asks each saved agent's own client for its plan limits, with the usage
- * recipe of the registry (see docs/architecture.md, "Plan limits").
+ * recipe of the registry, or for Cursor asks Cursor with the key the person
+ * saved (see docs/architecture.md, "Plan limits").
  *
- * - The client asks its vendor, never the app: the app reads none of the
- *   agent's files and calls no usage service of its own. What the client
- *   prints can hold an account's id: it stays here, is read for its windows,
- *   and is dropped. It is never logged or kept.
+ * - A client asks its vendor: the app reads none of the agent's files. What
+ *   the client prints can hold an account's id: it stays here, is read for
+ *   its windows, and is dropped. It is never logged or kept.
  * - Only the executable found for the saved row, named as the agent's own,
  *   with the registry's arguments; the row's other words are never used. A
  *   wrapper is never run: with a config folder, the agent's own executable
@@ -105,33 +179,38 @@ interface Account {
  *   as an executable plus arguments, without a shell or a terminal, in a new
  *   empty folder only this user can open, and killed with all it started
  *   once it answered or its time is up.
+ * - An agent read with a key (Cursor) runs nothing and gets no status
+ *   command: with no key saved it reads "no-key" without a request, and with
+ *   one the main process makes the two requests of ../shared/cursor-usage.ts
+ *   itself, with no redirect followed, in the same time a client gets.
  * - At most once in 5 minutes for each account, whatever happened: an
  *   answer, a failure, a timeout, or the limits turned off and on again.
+ *   Only a new key is asked at once (`keyChanged`).
  * - A row that is signed out, as its status command says, is not asked.
  * - Off in Settings: a question under way is killed, and the last reading
  *   is dropped.
  */
 export function createUsageReader(dependencies: UsageReaderDependencies): UsageReader {
-	const { agents, locate, signIn, environment = process.env, platform = process.platform, temporaryRoot = tmpdir(), timeoutMilliseconds = USAGE_MILLISECONDS, now = Date.now } = dependencies;
+	const { agents, locate, signIn, key = () => null, fetch: fetcher = fetch, environment = process.env, platform = process.platform, temporaryRoot = tmpdir(), timeoutMilliseconds = USAGE_MILLISECONDS, now = Date.now } = dependencies;
 	const accounts = new Map<string, Account>();
 	let stopped = false;
 
-	function accountOf(key: string): Account {
-		const known = accounts.get(key);
+	function accountOf(name: string): Account {
+		const known = accounts.get(name);
 		if (known !== undefined) return known;
 		const account: Account = { askedAt: null, reading: null, running: null, kill: null, generation: 0 };
-		accounts.set(key, account);
+		accounts.set(name, account);
 		return account;
 	}
 
-	async function probe(setting: AgentSetting, row: RowAgent, env: Record<string, string | undefined>, account: Account): Promise<UsageReading> {
-		const recipe = row.agent.usage!;
+	async function probeClient(setting: AgentSetting, row: RowAgent, recipe: AgentClientUsage, env: Record<string, string | undefined>, account: Account): Promise<UsageReading> {
 		const protocol = USAGE_PROTOCOLS[recipe.protocol];
 		const generation = account.generation;
 		if ((await signIn(setting))?.signIn.state === "signed-out") return { state: "not-signed-in" };
 		// Turned off while its status command ran: the client is never started.
 		const off = () => stopped || account.generation !== generation;
 		if (off()) return UNAVAILABLE;
+		let own: (() => void) | null = null;
 		return inEmptyFolder(temporaryRoot, "timber-app-usage-", { notStarted: UNAVAILABLE, failed: UNAVAILABLE }, async folder => {
 			if (off()) return UNAVAILABLE;
 			try {
@@ -139,36 +218,64 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 					command: [row.path, ...recipe.arguments], cwd: folder, env, input: protocol.input, stopWhen: protocol.answered,
 					outputBytes: OUTPUT_BYTES, errorBytes: ERROR_BYTES, timeoutMilliseconds, platform,
 					onStart: kill => {
+						own = kill;
 						account.kill = kill;
 					},
 				});
 				return !ran.started || ran.late ? UNAVAILABLE : protocol.read(ran.out.text);
 			} finally {
-				account.kill = null;
+				// A question stopped by a change of key may already have a successor: its kill stays.
+				if (account.kill === own) account.kill = null;
 			}
 		});
 	}
 
-	/** Ask the account's client now, unless it was asked less than 5 minutes ago or is being asked. */
-	function refresh(setting: AgentSetting, row: RowAgent, env: Record<string, string | undefined>, account: Account): Promise<void> {
+	async function probeKey(saved: string, account: Account): Promise<UsageReading> {
+		const stop = new AbortController();
+		const own = () => stop.abort();
+		account.kill = own;
+		try {
+			return await askCursor(fetcher, saved, AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMilliseconds)]));
+		} catch {
+			return UNAVAILABLE;
+		} finally {
+			// A question stopped by a change of key may already have a successor: its kill stays.
+			if (account.kill === own) account.kill = null;
+		}
+	}
+
+	/** Ask the account now, unless it was asked less than 5 minutes ago or is being asked. */
+	function refresh(entry: Asked, account: Account): Promise<void> {
+		const recipe = entry.row.agent.usage!;
+		const saved = recipe.source === "key" ? key(entry.row.agent.id) : null;
+		if (recipe.source === "key" && saved === null) {
+			// Nothing to ask with: said at once, without a request, and the 5 minutes do not start.
+			account.reading = { readAt: now(), reading: { state: "no-key" } };
+			return Promise.resolve();
+		}
 		if (account.running !== null) return account.running;
 		const time = now();
 		if (account.askedAt !== null && time >= account.askedAt && time - account.askedAt < USAGE_FLOOR_MILLISECONDS) return Promise.resolve();
 		account.askedAt = time;
 		const generation = account.generation;
-		account.running = probe(setting, row, env, account)
+		const asking = recipe.source === "key" ? probeKey(saved!, account) : probeClient(entry.asked, entry.row, recipe, entry.env, account);
+		const running: Promise<void> = asking
 			.then(reading => {
 				if (account.generation === generation && !stopped) account.reading = { readAt: now(), reading };
 			})
 			.finally(() => {
-				account.running = null;
+				// A question stopped by a change of key is no longer the account's.
+				if (account.running === running) account.running = null;
 			});
-		return account.running;
+		account.running = running;
+		return running;
 	}
 
-	function turnOff(account: Account): void {
+	/** Drop what the account knows and stop its question, which keeps nothing. */
+	function reset(account: Account): void {
 		account.generation += 1;
 		account.reading = null;
+		account.running = null;
 		account.kill?.();
 	}
 
@@ -177,10 +284,16 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 			if (stopped) return [];
 			const wanted = accountsOf(await agents(), locate, environment);
 			// An account no row wants on, because its limits are off or its rows are gone, keeps nothing and asks nothing.
-			for (const [key, account] of accounts) if (!wanted.has(key)) turnOff(account);
-			const entries = [...wanted].map(([key, entry]) => ({ key, ...entry, account: accountOf(key) }));
-			await Promise.all(entries.map(entry => refresh(entry.asked, entry.row, entry.env, entry.account)));
+			for (const [name, account] of accounts) if (!wanted.has(name)) reset(account);
+			const entries = [...wanted].map(([name, entry]) => ({ ...entry, account: accountOf(name) }));
+			await Promise.all(entries.map(entry => refresh(entry, entry.account)));
 			return entries.flatMap(({ setting, row, account }) => account.reading === null ? [] : [{ setting: { ...setting }, agent: row.agent.id, ...account.reading }]);
+		},
+		keyChanged(agent, keyIsNew) {
+			const account = accounts.get(keyAccount(agent));
+			if (account === undefined) return;
+			reset(account);
+			if (keyIsNew) account.askedAt = null;
 		},
 		stopAll() {
 			stopped = true;
