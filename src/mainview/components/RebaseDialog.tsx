@@ -141,7 +141,7 @@ function RebaseConflictsView({ label, conflicts, onOpenTerminal, resolve, onReso
 			ref={dialog}
 			className="dialog"
 			aria-label={describeConflictsTitle(label)}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

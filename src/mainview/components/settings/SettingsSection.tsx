@@ -3,7 +3,7 @@ import type { RepositoryAgentChange } from "../../../shared/repository-agents";
 import { type Preferences, restartNeededFor } from "../../../shared/preferences";
 import { useStore } from "../../store/react";
 import { RestartPrompt } from "./RestartPrompt";
-import { SettingsSavingContext, useReportSaved, useReportUnsaved } from "./settings-saving";
+import { SettingsSavingContext } from "./settings-saving";
 
 /**
  * Where saving a section stands. A failure keeps what was chosen on screen,
@@ -59,7 +59,6 @@ export function useSectionSave() {
 export function useDraftSection<Draft>(fromSaved: Draft) {
 	const [edited, setEdited] = useState<Draft | null>(null);
 	const { save, run, reset } = useSectionSave();
-	useReportUnsaved(edited !== null);
 
 	/** A new draft, or a change to the draft as it is when React applies it. */
 	const change = (next: Draft | ((current: Draft) => Draft)) => {
@@ -110,7 +109,6 @@ export function SettingsSection({ title, description, save, canSave, onSave, sec
 	const saveButton = useRef<HTMLButtonElement>(null);
 	const saving = save.state === "saving";
 	const blocked = saving || !canSave;
-	useReportSaved(form, save.state === "saved");
 
 	// The fields are disabled while saving, which takes focus away from the one in use.
 	// When the save ends and focus was lost that way, give it to Save, which stays focusable.

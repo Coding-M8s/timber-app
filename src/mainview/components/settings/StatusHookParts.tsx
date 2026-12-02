@@ -74,7 +74,7 @@ export function StatusHookDialog({ hook, reports, action, running, problem, onCl
 			ref={dialog}
 			className="dialog status-hook-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

@@ -264,17 +264,17 @@ function editView(parts: RunChopParts, editing: Editing) {
 export function RunChopDialog() {
 	const parts = useRunChop();
 	const { store, dialog, editing, setEditing } = parts;
-	// Escape while editing goes back to the list; from the list it closes. A click outside does nothing while editing, so the text is not lost.
+	// Escape and a click outside go back to the list while editing; from the list they close.
 	const dismiss = useDialogDismiss(() => {
 		if (editing !== null) setEditing(null);
 		else store.closeDialog();
-	}, { searchOnly: true, unsaved: editing !== null });
+	});
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog palette run-chop"
 			aria-label={RUN_CHOP_LABEL}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			{editing === null ? searchView(parts) : editView(parts, editing)}
 		</dialog>

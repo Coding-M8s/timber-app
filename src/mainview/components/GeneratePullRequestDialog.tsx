@@ -132,8 +132,8 @@ export function GeneratePullRequestDialog({ request }: { request: GenerateReques
 			{...(failureNote ? { failureNote: <p className="dialog-note">{failureNote}</p> } : {})}
 			canSubmit={look.canSubmit}
 			cancelLabel={look.cancelLabel}
-			// While the agent writes and once it wrote, a click outside would lose the text, so only Cancel and Escape close.
-			unsaved={draft.state !== "failed"}
+			// While the agent writes, a click outside does not stop it; Cancel and Escape do.
+			busy={draft.state === "writing"}
 			onSubmit={publish}
 			onClose={() => store.closeDialog()}
 		>

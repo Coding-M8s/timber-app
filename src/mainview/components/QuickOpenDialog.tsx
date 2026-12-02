@@ -168,13 +168,13 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 export function QuickOpenDialog({ worktree }: { worktree: string }) {
 	const parts = useQuickOpen(worktree);
 	const { store, dialog, model, highlighted, id } = parts;
-	const dismiss = useDialogDismiss(() => store.closeDialog(), { searchOnly: true });
+	const dismiss = useDialogDismiss(() => store.closeDialog());
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog palette quick-open"
 			aria-label={QUICK_OPEN_LABEL}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			{searchBox(parts)}
 			<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Files">

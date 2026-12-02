@@ -43,7 +43,7 @@ export function PortAddressDialogView({ name, text, port, saving, problem, onTex
 			ref={dialog}
 			className="dialog port-address-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<form
 				className="dialog-form"

@@ -304,8 +304,7 @@ export function CommandPalette() {
 
 	useModalPalette(dialog, input);
 	useRowInView(current, rowId);
-	// The box only searches, so what is typed in it never keeps the palette open.
-	const dismiss = useDialogDismiss(() => store.closeDialog(), { searchOnly: true });
+	const dismiss = useDialogDismiss(() => store.closeDialog());
 
 	const { widen, choose, onKeyDown, onQuery } = paletteHandlers({ store, input, options, current, query, scoped, setQuery, setActive, setWidened });
 	const parts: PaletteParts = { icons: state.sidebarIcons, id, context, scoped, view, current, query, input, pointer, rowId, widen, choose, setActive, onQuery, onKeyDown };
@@ -314,7 +313,7 @@ export function CommandPalette() {
 			ref={dialog}
 			className="dialog palette"
 			aria-label={PALETTE_LABEL}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			{searchBox(parts)}
 			{resultsList(parts)}
