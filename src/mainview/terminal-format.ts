@@ -254,8 +254,37 @@ export interface RowSessionMark {
 	badge: { count: number; status: ShownStatus } | null;
 	/** Whether the person has seen this Done, Error, or crash (see ../seen-status.ts). */
 	seen: boolean;
-	/** Such as "Codex: Needs you: approval. approve Write: src/a.ts. 2 tasks: 2 working", or "Codex: Done, seen". */
+	/** Whether it is a sleeping chip's agent, not started (issue 554): drawn dimmed, with no status. Its `status` is then unknown. */
+	asleep: boolean;
+	/** Such as "Codex: Needs you: approval. approve Write: src/a.ts. 2 tasks: 2 working", "Codex: Done, seen", or "Codex: not started". */
 	words: string;
+}
+
+/**
+ * An agent's chip that sleeps on the row (issue 554): saved at the last quit
+ * and not started yet, or put to sleep (issue 533). Nothing runs in it, so it
+ * never counts as running.
+ */
+export interface SleepingRowSession {
+	sleeping: true;
+	/** The sleeping chip's id. */
+	id: string;
+	/** What its chip says, such as "Claude Code" (see `sleepingChipName`). */
+	name: string;
+	/** Its agent's icon (see `sleepingChipBrand`), or null for letters. */
+	brand: AgentBrand | null;
+}
+
+/** What a row shows marks for: its sessions, and its sleeping agents' chips, in the order of its chips. */
+export type RowSession = TerminalSession | SleepingRowSession;
+
+/** The words for a mark of an agent not started, such as "Claude Code: not started". */
+export function describeNotStarted(name: string): string {
+	return `${name}: not started`;
+}
+
+function isAsleep(session: RowSession): session is SleepingRowSession {
+	return "sleeping" in session;
 }
 
 /**
@@ -267,32 +296,35 @@ export const ROW_AGENT_MARKS = 3;
 
 /**
  * What a sidebar row shows of its worktree's sessions: a mark for each agent
- * and each session whose program reported a status, in the order they
- * started, a count of the other running sessions, and all of it as one
- * sentence for the row's description. `marks` holds every one. Past
+ * and each session whose program reported a status, in the order given (the
+ * worktree's chips' order), a count of the other running sessions, and all of
+ * it as one sentence for the row's description. `marks` holds every one. Past
  * `ROW_AGENT_MARKS`, the row shows only `shown`, the most urgent marks, the
- * earliest first among equals, and `hidden` counts and names the rest. The
+ * first in that order first among equals, and `hidden` counts and names the rest. The
  * sentence always names every one.
  */
-export function describeRowSessions(sessions: readonly TerminalSession[], seen: SeenStatuses = {}): { marks: RowSessionMark[]; shown: RowSessionMark[]; hidden: { count: number; words: string }; others: number; othersWords: string; sentence: string } {
-	const marked = sessions.filter(hasStatusMark);
-	const brands = marked.map(agentBrand);
+export function describeRowSessions(sessions: readonly RowSession[], seen: SeenStatuses = {}): { marks: RowSessionMark[]; shown: RowSessionMark[]; hidden: { count: number; words: string }; others: number; othersWords: string; sentence: string } {
+	const marked = sessions.filter(session => isAsleep(session) || hasStatusMark(session));
+	const brands = marked.map(session => isAsleep(session) ? session.brand : agentBrand(session));
 	// Only the sessions shown as letters need telling apart by them.
 	const lettered = marked.filter((_, index) => brands[index] === null);
 	const initials = sessionInitials(lettered.map(session => session.name));
-	const marks = marked.map((session, index) => {
+	const marks = marked.map((session, index): RowSessionMark => {
+		const initial = brands[index] === null ? initials[lettered.indexOf(session)]! : "";
+		if (isAsleep(session)) return { id: session.id, initial, brand: session.brand, status: { kind: "unknown" }, badge: null, seen: false, asleep: true, words: describeNotStarted(session.name) };
 		const wasSeen = isSeen(seen, session);
 		return {
 			id: session.id,
-			initial: brands[index] === null ? initials[lettered.indexOf(session)]! : "",
+			initial,
 			brand: brands[index]!,
 			status: shownStatus(session),
 			badge: childBadge(session),
 			seen: wasSeen,
+			asleep: false,
 			words: describeSessionStatus(session, wasSeen),
 		};
 	});
-	const others = sessions.filter(session => !hasStatusMark(session) && session.state.kind === "running").length;
+	const others = sessions.filter(session => !isAsleep(session) && !hasStatusMark(session) && session.state.kind === "running").length;
 	const othersWords = others === 0 ? "" : marks.length > 0 ? describeOtherSessions(others) : describeRunningSessions(others);
 	const parts = marks.map(mark => `${mark.words}.`);
 	if (others > 0) parts.push(`${othersWords}.`);
@@ -304,7 +336,8 @@ export function describeRowSessions(sessions: readonly TerminalSession[], seen: 
 function fitMarks(marks: readonly RowSessionMark[]): { shown: RowSessionMark[]; hidden: { count: number; words: string } } {
 	if (marks.length <= ROW_AGENT_MARKS) return { shown: [...marks], hidden: { count: 0, words: "" } };
 	// A child that needs the person makes its session need them too. An unseen status asks more of the person than the same status seen.
-	const rank = (mark: RowSessionMark) => Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.badge ? urgencyRank(mark.badge.status.kind) * 2 : Infinity);
+	// An agent not started asks nothing of the person, so it is the first to go behind the count.
+	const rank = (mark: RowSessionMark) => mark.asleep ? Number.MAX_SAFE_INTEGER : Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.badge ? urgencyRank(mark.badge.status.kind) * 2 : Infinity);
 	const kept = new Set([...marks].sort((one, other) => rank(one) - rank(other)).slice(0, ROW_AGENT_MARKS - 1));
 	const rest = marks.filter(mark => !kept.has(mark));
 	const words = `${rest.length} more: ${rest.map(mark => `${mark.words}.`).join(" ")}`;

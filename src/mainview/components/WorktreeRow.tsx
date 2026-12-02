@@ -1,14 +1,13 @@
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../../shared/pull-requests";
-import type { TerminalSession } from "../../shared/terminal";
 import type { IssueEntry, RemovalStatus } from "../store/state";
 import { describeRowTitle } from "../base-format";
 import { describeBotBadge } from "../bots-format";
 import { describeIssue, issueTitlePart } from "../issue-format";
 import { type RowMarker, type RowMarkerKind, describeRow, describeRowMarkers, describeWorktreeKind, worktreeLabel } from "../format";
 import type { SeenStatuses } from "../seen-status";
-import { type RowSessionMark, describeRowSessions } from "../terminal-format";
+import { type RowSession, type RowSessionMark, describeRowSessions } from "../terminal-format";
 import { SNOOZED_DESCRIPTION, SNOOZED_WORD, type SnoozeEntry, WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, describeWorktreeMenu, opensWorktreeMenu, worktreeMenuItems } from "../worktree-menu-format";
 import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags";
 import { useTagStyle } from "../tag-style";
@@ -19,7 +18,7 @@ import { describeOpenPullRequest } from "../pull-request-format";
 import { type RowLead, describeRowLead, markersBesideLead } from "../row-lead-format";
 import { type RowProgress, describeRowProgress, pullRequestStateWord } from "../row-progress-format";
 import { ProgressMark } from "./ProgressMark";
-import { StatusGlyph } from "./StatusGlyph";
+import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
 import { ASKING_SYNC, type SyncControl, type SyncOptions, describeSyncControls } from "../sync-action-format";
@@ -159,9 +158,18 @@ function layOutLead(worktree: Worktree, markers: readonly RowMarker[], pull: Pul
 /**
  * One agent, or a session whose program reported a status: its state as a
  * shape and a color, with its initial. Its name and state in words are its
- * tooltip and part of the row's description.
+ * tooltip and part of the row's description. A sleeping chip's agent (issue
+ * 554) shows dimmed, with a moon in place of the state and no state color.
  */
 function SessionMark({ mark }: { mark: RowSessionMark }) {
+	if (mark.asleep) {
+		return (
+			<span className={`row-agent asleep${mark.brand ? " branded" : ""}`} title={mark.words} aria-hidden="true">
+				<NotStartedGlyph />
+				{mark.brand ? <AgentIcon brand={mark.brand} /> : <span className="row-agent-letters">{mark.initial}</span>}
+			</span>
+		);
+	}
 	return (
 		// One thin rounded outline in the state's color holds the state's shape and the agent's mark or letters.
 		<span className={`row-agent status-${mark.status.kind}${mark.brand ? " branded" : ""}${mark.seen ? " seen" : ""}`} title={mark.words} aria-hidden="true">
@@ -195,11 +203,12 @@ interface WorktreeRowProps {
 	/** Where a removal of the worktree stands, or null when none runs or failed. */
 	removal?: RemovalStatus | null;
 	/**
-	 * The worktree's sessions, running or exited, in the order they started.
-	 * Each agent gets a mark with its state; other running sessions are a
-	 * count. Nothing shows when there are none.
+	 * The worktree's sessions, running or exited, and its sleeping agents'
+	 * chips (issue 554), in the order of its chips (see `rowSessionsOf`).
+	 * Each agent gets a mark with its state, a sleeping one "not started";
+	 * other running sessions are a count. Nothing shows when there are none.
 	 */
-	sessions?: readonly TerminalSession[];
+	sessions?: readonly RowSession[];
 	/** The Done, Error, and crash statuses the person has seen, which show quiet (see ../seen-status.ts). */
 	seen?: SeenStatuses;
 	/** The worktree's tag (issue 409), washed over the row in its color and said in its tooltip and description. Work unless given. */

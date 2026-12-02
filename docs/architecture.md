@@ -6612,7 +6612,16 @@ each starts when it is shown.
     from none, in the order they started. A session says which saved one it
     started from by `TerminalSession.restored`, the tag it was opened with,
     so a chip is never shown twice, and one that started, was closed, or
-    can never start is settled and does not sleep again.
+    can never start is settled and does not sleep again. The sidebar row
+    and the palette take their marks from `rowSessionsOf` (in the same
+    file), which follows `chipsOf`: each session, and for each sleeping
+    chip of an agent a `SleepingRowSession` (`src/mainview/terminal-format.ts`)
+    with its name and its icon from `sleepingChipBrand`. A sleeping shell
+    gives none. `describeRowSessions` makes it a mark with `asleep: true`
+    and the words "<name>: not started", never counted with the running
+    sessions, and ranked last when the row has more marks than places
+    (issue 554). Because the order is the chips' order, a chip that starts
+    becomes its session's mark in the same place.
     A sleeping chip starts when it is shown, by an explicit wake: the saved
     selected worktree is selected and its chosen chip starts at once;
     selecting another worktree starts its chosen chip; clicking or
@@ -8166,10 +8175,13 @@ What the agent prints on screen is still never read, parsed, or answered.
   thin rounded outline in its state's color, holding the state's shape and
   the session's initial, or as many of its first letters as tell it apart
   on that row; its name and state are the tooltip. Past three marks, the row
-  shows the two most urgent, in the order they started, and "+4" for the
+  shows the two most urgent, in the chips' order, and "+4" for the
   rest, whose names and states are its tooltip; the row's description for
   assistive technology names every one (`describeRowSessions` in
-  `src/mainview/terminal-format.ts`). The row's lines wrap, so nothing in it
+  `src/mainview/terminal-format.ts`). The marks follow the order of the
+  worktree's chips, and a sleeping chip of an agent has one too, drawn
+  "not started" (`NotStartedGlyph` in
+  `src/mainview/components/StatusGlyph.tsx`, issue 554). The row's lines wrap, so nothing in it
   reaches past the sidebar at its narrowest width. The agents of the
   [agent registry](#the-agent-registry), known by an agent session's
   `program` or executable (`claude`, `codex`, `cursor-agent`, `gemini`,

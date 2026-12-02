@@ -102,6 +102,32 @@ describe.skipIf(browserPath === null || process.platform === "win32")("each agen
 		}, 60_000);
 	}
 
+	test("a sleeping chip's mark is dimmed and quiet, the same size and place as its running mark, and turns back on Start (issue 554)", async () => {
+		const box = (selector: string) => `(() => {
+			const mark = ${ITEM}?.querySelector(${JSON.stringify(selector)});
+			if (!mark) return null;
+			const { left, top, width, height } = mark.getBoundingClientRect();
+			return { left, top, width, height, color: getComputedStyle(mark).color, border: getComputedStyle(mark).borderTopStyle, title: mark.getAttribute("title") };
+		})()`;
+		type Box = { left: number; top: number; width: number; height: number; color: string; border: string; title: string };
+		await page.evaluate(`${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: ${JSON.stringify(WORKTREE)}, cols: 80, rows: 24, agent: "Claude Code" })`);
+		await page.until(`${ITEM}?.querySelector(".row-agent:not(.asleep) .agent-icon-claude")`, "Claude Code's running mark showed");
+		const awake = (await page.evaluate<Box | null>(box(".row-agent:has(.agent-icon-claude)")))!;
+		await page.evaluate(`${STORE}.sleepSession(${STORE}.getState().terminals.find(session => session.program === "claude").id)`);
+		await page.until(`${ITEM}?.querySelector(".row-agent.asleep .agent-icon-claude")`, "Claude Code's sleeping mark showed");
+		const asleep = (await page.evaluate<Box | null>(box(".row-agent.asleep")))!;
+		expect(asleep.title).toBe("Claude Code: not started");
+		expect(asleep.border).toBe("dotted");
+		expect(asleep.color).not.toBe(awake.color);
+		expect([asleep.left, asleep.top, asleep.width, asleep.height]).toEqual([awake.left, awake.top, awake.width, awake.height]);
+		const chip = await page.evaluate<string>(`${STORE}.getState().savedChips.find(chip => chip.saved.kind === "agent").id`);
+		await page.evaluate(`${STORE}.startSavedChip(${JSON.stringify(chip)})`);
+		await page.until(`${ITEM}?.querySelector(".row-agent:not(.asleep) .agent-icon-claude")`, "Claude Code's mark ran again");
+		const woken = (await page.evaluate<Box | null>(box(".row-agent:has(.agent-icon-claude)")))!;
+		expect([woken.left, woken.top, woken.width, woken.height]).toEqual([awake.left, awake.top, awake.width, awake.height]);
+		await closeSession(page, AGENTS.find(agent => agent.id === "claude")!);
+	}, 60_000);
+
 	test("a one-color mark is one color in each theme, and not the same in light and dark", () => {
 		const light = [...oneColor.get("timber-light") ?? []];
 		const dark = [...oneColor.get("timber-dark") ?? []];

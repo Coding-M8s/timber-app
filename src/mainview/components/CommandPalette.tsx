@@ -11,7 +11,7 @@ import { type SidebarIcons, repositoryIcon } from "../../shared/sidebar-icons";
 import { followPointer, groupStarts, paletteKeyAction, paletteRowLook } from "./command-palette-parts";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { SidebarIconView } from "./SidebarIcon";
-import { StatusGlyph } from "./StatusGlyph";
+import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { estimateTerminalSize } from "./TerminalPanel";
 
 /** The label with the letters the query matched marked. */
@@ -130,7 +130,7 @@ function searchBox({ icons, id, context, scoped, view, current, query, input, ro
 function rowSessions(entry: PaletteEntry) {
 	return entry.sessions && entry.sessions.length > 0 && (
 		<span className="palette-sessions" title={entry.sessionWords}>
-			{entry.sessions.map(mark => <StatusGlyph key={mark.id} status={mark.status} seen={mark.seen} />)}
+			{entry.sessions.map(mark => mark.asleep ? <NotStartedGlyph key={mark.id} /> : <StatusGlyph key={mark.id} status={mark.status} seen={mark.seen} />)}
 		</span>
 	);
 }

@@ -11,6 +11,19 @@ import type { ShownStatus } from "../../shared/session-status";
  * from assistive technology: the words are always beside it or in a
  * description.
  */
+/**
+ * An agent not started (issue 554): a sleeping chip's, saved at the last quit
+ * or put to sleep (issue 533). A moon in the quietest text color, the same
+ * size as a state's shape, so the mark keeps its width once the agent starts.
+ */
+export function NotStartedGlyph() {
+	return (
+		<svg className="status-glyph not-started" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M8.6 6.3A3.9 3.9 0 0 1 3.7 1.4a3.9 3.9 0 1 0 4.9 4.9z" />
+		</svg>
+	);
+}
+
 export function StatusGlyph({ status, seen = false }: { status: ShownStatus; seen?: boolean }) {
 	const { kind } = status;
 	const question = status.kind === "needs-you" && status.reason === "question";

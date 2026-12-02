@@ -36,6 +36,8 @@ import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../sh
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { SavedSession } from "../../shared/saved-sessions";
 import type { TerminalSession } from "../../shared/terminal";
+import type { RowSession } from "../terminal-format";
+import { sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import type { RenderingStatus } from "../../shared/rendering";
 import type { SeenStatuses } from "../seen-status";
 import { type RepositoryGroups, emptyGroups } from "../../shared/repository-groups";
@@ -1245,6 +1247,21 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
 	for (const session of sessions) if (!used.has(session.id)) chips.push({ kind: "session", session });
 	for (const { chip, place } of placed.sort((a, b) => a.place - b.place)) chips.splice(Math.min(place, chips.length), 0, chip);
 	return chips;
+}
+
+/**
+ * What a worktree's row shows marks for (issue 554), in the order of its
+ * chips, so a sleeping chip's mark turns into its session's mark in the same
+ * place once it starts: each session, and each sleeping chip of an agent. A
+ * sleeping shell shows nothing, as a running shell with no status shows no
+ * mark.
+ */
+export function rowSessionsOf(state: Pick<AppState, "terminals" | "savedChips" | "settledChips" | "preferences">, worktreeId: string): RowSession[] {
+	return chipsOf(state, worktreeId).flatMap((chip): RowSession[] => {
+		if (chip.kind === "session") return [chip.session];
+		const { id, saved } = chip.chip;
+		return saved.kind === "agent" ? [{ sleeping: true, id, name: sleepingChipName(saved), brand: sleepingChipBrand(saved, state.preferences.agents) }] : [];
+	});
 }
 
 /** Whether a sleeping chip stays asleep when it is shown (issue 533): it was put to sleep, or its worktree is snoozed. Only Start wakes it. */

@@ -1758,6 +1758,26 @@ pre:focus-visible {
 	border-style: dashed;
 }
 
+/*
+ * An agent not started (issue 554): a sleeping chip's, after a restart or
+ * put to sleep. No state color: a moon and a dotted outline in the theme's
+ * quietest text color, and the agent's mark dimmed. "not started" is in its
+ * tooltip and the row's description, so it is not told by look alone.
+ */
+.row-agent.asleep,
+.status-glyph.not-started {
+	color: var(--text-3);
+}
+
+.row-agent.asleep {
+	border-style: dotted;
+}
+
+/* Letters already take --text-3, so only the icon is dimmed further. */
+.row-agent.asleep .agent-icon {
+	opacity: 0.6;
+}
+
 .status-glyph {
 	flex: none;
 	display: block;
