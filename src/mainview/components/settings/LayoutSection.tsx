@@ -25,7 +25,6 @@ export function LayoutSection() {
 	const { save, run, reset } = useSectionSave();
 	const zoomId = useId();
 	const zoomHintId = useId();
-	const ignoredHintId = useId();
 
 	const chooseSide = (next: SidebarSide) => {
 		setChosenSide(next);
@@ -79,15 +78,15 @@ export function LayoutSection() {
 				))}
 				<span id={placeHintId} className="field-hint">Where each agent's 5-hour plan limit shows. Turn an agent's limits on or off in Agents.</span>
 			</fieldset>
-			<div className="field">
-				<label className="check">
-					<input type="checkbox" checked={showIgnored} aria-describedby={ignoredHintId} onChange={event => chooseIgnored(event.target.checked)} />
-					<span className="check-text">{FILES_IGNORED_LABEL}</span>
-				</label>
-				<span id={ignoredHintId} className="field-hint">
-					The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
+			<label className="check">
+				<input type="checkbox" checked={showIgnored} onChange={event => chooseIgnored(event.target.checked)} />
+				<span className="check-text">
+					{FILES_IGNORED_LABEL}
+					<span className="check-hint">
+						The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
+					</span>
 				</span>
-			</div>
+			</label>
 			<div className="field">
 				<label className="field-label" htmlFor={zoomId}>Zoom</label>
 				<select id={zoomId} className="field-input" aria-describedby={zoomHintId} value={String(zoom)} onChange={event => chooseZoom(Number(event.target.value))}>

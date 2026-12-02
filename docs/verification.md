@@ -8791,16 +8791,26 @@ Run on Linux x64 with Bun 1.4.5:
 
 Run on Linux x64 with Bun 1.4.5 and Git 2.56.1:
 
-- `bun run test tests/worktree-folders.test.ts tests/mock-worktree-files.test.ts
-  tests/preferences.test.ts tests/files-panel.test.tsx
-  tests/files-panel-browser.test.ts tests/quick-open.test.ts
-  tests/quick-open-browser.test.ts tests/app-shell.test.tsx
-  tests/file-marks-panel.test.tsx` and every other test file that reads the
-  file tree, quick open, or the full preferences (24 files in all): 479
-  passed, 0 failed. They cover the Files header without an Ignored button,
+- `bun run test tests/agent-worktrees-store.test.tsx tests/app-shell.test.tsx
+  tests/file-marks-panel.test.tsx tests/files-panel-parts.test.ts
+  tests/files-panel.test.tsx tests/file-tree.test.ts tests/palette.test.ts
+  tests/path-drop-browser.test.ts tests/quick-open.test.ts
+  tests/shortcut-keys-browser.test.ts tests/shortcuts-section.test.tsx
+  tests/shortcuts.test.ts tests/store.test.ts
+  tests/terminal-bare-path-browser.test.ts tests/terminal-path-open.test.ts
+  tests/worktree-order-browser.test.ts tests/mock-worktree-files.test.ts
+  tests/worktree-folders.test.ts tests/preferences.test.ts
+  tests/shell.test.ts tests/editor.test.ts tests/open-in-editor.test.tsx
+  tests/files-panel-browser.test.ts tests/quick-open-browser.test.ts`: 479
+  passed, 0 failed. After the checkbox took the Settings markup of the
+  others, `bun run test tests/app-shell.test.tsx
+  tests/files-panel-browser.test.ts tests/settings-buttons-browser.test.ts
+  tests/settings-nav.test.ts tests/settings.test.ts
+  tests/settings-parse.test.ts`: 100 passed, 0 failed. They cover the Files header without an Ignored button,
   its switch and Close side by side inside it at the narrowest panel in
   Timber Light and Timber Dark (headless Chrome), ignored rows shown by
-  default with the `ignored` class and "Ignored" for a screen reader,
+  default with the `ignored` class, "Ignored" for a screen reader, and a
+  dimmer color than a tracked row once each theme showed,
   Settings, Layout, "Show ignored files" checked by default, clicked and
   saved off and on again in headless Chrome with the open tree following
   each save, a saved off heard after the first read, `node_modules` not

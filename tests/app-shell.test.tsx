@@ -382,7 +382,7 @@ describe("settings dialog", () => {
 	test("Layout has Show ignored files, on by default, and shows it off once that is saved", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings" });
-		const checkbox = () => /<label class="check"><input type="checkbox"[^>]*\/><span class="check-text">Show ignored files<\/span><\/label>/.exec(render(store))?.[0] ?? null;
+		const checkbox = () => /<label class="check"><input type="checkbox"[^>]*\/><span class="check-text">Show ignored files<span class="check-hint">/.exec(render(store))?.[0] ?? null;
 		expect(checkbox()).not.toBeNull();
 		expect(checkbox()).toContain('checked=""');
 		expect(render(store)).toContain("dimmed and labeled Ignored");
