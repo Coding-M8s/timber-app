@@ -25,19 +25,19 @@ describe("the word beside the board's title", () => {
 
 describe("the line under the board's title", () => {
 	test("sums up the good list", () => {
-		expect(boardSummary({ good, tracker: "jira", list: "assigned" })).toBe(describeListSummary("assigned", "jira", null, 0, false, false));
+		expect(boardSummary({ good, tracker: "jira", list: "assigned", filter: null })).toBe(describeListSummary("assigned", "jira", null, 0, false, false));
 		const partial: GoodRead = { result: { ok: true, outcome: "found", issues: [], truncated: true, sprint: null, partial: true }, at: 1 };
-		expect(boardSummary({ good: partial, tracker: "jira", list: "my-sprint" })).toBe(describeListSummary("my-sprint", "jira", null, 0, true, true));
+		expect(boardSummary({ good: partial, tracker: "jira", list: "my-sprint", filter: null })).toBe(describeListSummary("my-sprint", "jira", null, 0, true, true));
 	});
 
 	test("a sprint list with no current sprint says so, and another empty list sums up as empty", () => {
-		expect(boardSummary({ good: none, tracker: "jira", list: "sprint" })).toBe("No current sprint in Jira");
-		expect(boardSummary({ good: none, tracker: "github", list: "assigned" })).toBe(describeListSummary("assigned", "github", null, 0, false));
+		expect(boardSummary({ good: none, tracker: "jira", list: "sprint", filter: null })).toBe("No current sprint in Jira");
+		expect(boardSummary({ good: none, tracker: "github", list: "assigned", filter: null })).toBe(describeListSummary("assigned", "github", null, 0, false));
 	});
 
 	test("is not there without a good list, a tracker, and a list", () => {
-		expect(boardSummary({ good: null, tracker: "jira", list: "sprint" })).toBeNull();
-		expect(boardSummary({ good, tracker: null, list: "sprint" })).toBeNull();
-		expect(boardSummary({ good, tracker: "jira", list: null })).toBeNull();
+		expect(boardSummary({ good: null, tracker: "jira", list: "sprint", filter: null })).toBeNull();
+		expect(boardSummary({ good, tracker: null, list: "sprint", filter: null })).toBeNull();
+		expect(boardSummary({ good, tracker: "jira", list: null, filter: null })).toBeNull();
 	});
 });

@@ -8062,7 +8062,9 @@ pre:focus-visible {
 	flex: none;
 }
 
-.board-tracker {
+/* The Tracker field, and the Saved filter select beside the toggles on a Jira board. */
+.board-tracker,
+.board-filter {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -8070,9 +8072,19 @@ pre:focus-visible {
 	color: var(--text-2);
 }
 
-.board-tracker .field-input {
+.board-tracker .field-input,
+.board-filter .field-input {
 	width: auto;
 	height: 26px;
+}
+
+.board-filter .field-input {
+	min-width: 200px;
+	max-width: 320px;
+}
+
+.board-filter .field-input:disabled {
+	color: var(--text-3);
 }
 
 .board-body {

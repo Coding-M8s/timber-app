@@ -6,12 +6,12 @@ import { CHECK_OUT_LABEL, allRefused, checkOutChoice } from "../check-out-format
 import { describeAgo } from "../fetch-format";
 import { TRACKER_NAMES, describeOpenIssue, issueKeyLabel } from "../issue-format";
 import {
-	ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
-	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeHiddenList, describeListFailure,
-	describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
+	FILTERS_NOT_READ, FILTER_LABEL, ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_FILTER, NO_FILTERS, NO_FILTERS_HINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, READING_FILTERS, TOGGLE_LABELS,
+	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyFilter, describeEmptyList, describeGoneFilter, describeHiddenList, describeListFailure,
+	describeFiltersNotRead, describePartial, describeTruncated, filterOption, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock, startWorkChoice } from "../start-work-format";
-import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, hiddenDiagnostic } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type FilterPicker, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, filterPicker, hiddenDiagnostic } from "../store/issue-board";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -21,7 +21,7 @@ import { boardSummary, boardWord } from "./issues-board-parts";
 /** The view of one repository's board, as the store holds it now. */
 function useBoard(repository: string): BoardView {
 	const state = useAppState();
-	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository]);
+	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository]);
 }
 
 /** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
@@ -148,10 +148,12 @@ function Quiet({ title, text, detail, command, onSettings }: {
 	);
 }
 
-function Columns({ issues, list, tracker, truncated, partial, onOpen, onJump, onCheckOut, onStart }: {
+function Columns({ issues, list, tracker, filtered, truncated, partial, onOpen, onJump, onCheckOut, onStart }: {
 	issues: readonly SuggestedIssue[];
 	list: IssueList;
 	tracker: IssueTracker;
+	/** Whether the list is a saved filter's, which has a Done column. */
+	filtered: boolean;
 	truncated: boolean;
 	partial: boolean;
 	onOpen: (issue: SuggestedIssue) => void;
@@ -159,7 +161,7 @@ function Columns({ issues, list, tracker, truncated, partial, onOpen, onJump, on
 	onCheckOut: (issue: SuggestedIssue) => CardAction | null;
 	onStart: (issue: SuggestedIssue) => CardAction | null;
 }) {
-	const columns = boardColumns(issues, list, tracker);
+	const columns = boardColumns(issues, list, tracker, filtered);
 	return (
 		<>
 			<div className="board-columns" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
@@ -176,7 +178,7 @@ function Columns({ issues, list, tracker, truncated, partial, onOpen, onJump, on
 					</section>
 				))}
 			</div>
-			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
+			{truncated && <p className="board-foot">{describeTruncated(list, tracker, filtered)}</p>}
 			{partial && <p className="board-foot">{describePartial(tracker)}</p>}
 		</>
 	);
@@ -255,17 +257,18 @@ function noListBody({ view, openTrackingSettings }: BoardParts, tracker: IssueTr
 
 /** The board's body for the last good list: its columns, or why it is empty. */
 function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
+	const { filter } = parts.view;
 	if (good.result.outcome === "none") {
 		return isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
 	}
 	if (good.result.issues.length === 0) {
-		const empty = describeEmptyList(list, tracker);
+		const empty = filter !== null ? describeEmptyFilter(good.result.filter?.name ?? filter.name, list) : describeEmptyList(list, tracker);
 		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
 		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
 	}
 	return (
 		<Columns
-			issues={good.result.issues} list={list} tracker={tracker} truncated={good.result.truncated} partial={good.result.partial === true}
+			issues={good.result.issues} list={list} tracker={tracker} filtered={filter !== null} truncated={good.result.truncated} partial={good.result.partial === true}
 			onOpen={issue => void parts.store.openLink(issue.url)}
 			onJump={issue => jumpTo(parts, issue)}
 			onCheckOut={issue => checkOut(parts, issue)}
@@ -305,6 +308,15 @@ function boardHints({ view, board }: BoardParts): BoardHint[] {
 		id: `board-hint-${one}`,
 		text: describeHiddenList(one, tracker, hiddenDiagnostic(board, tracker, one)),
 	}));
+}
+
+/** The hint about saved filters, apart from the lists' hints, since Issue tracking settings cannot add a filter: a remembered one gone, none at all, or why they could not be read. */
+function boardFilterHint({ board, view }: BoardParts): string | null {
+	if (view.tracker !== "jira") return null;
+	if (board.goneFilter !== null) return describeGoneFilter(board.goneFilter);
+	const picker = filterPicker(board, view.tracker, view.filter);
+	if (picker.kind === "failed") return describeFiltersNotRead(picker.reason);
+	return picker.kind === "empty" ? NO_FILTERS_HINT : null;
 }
 
 function boardTitleLine({ store, repository, view, now }: BoardParts) {
@@ -350,6 +362,44 @@ function boardToggle(parts: BoardParts, hints: readonly BoardHint[], tracker: Is
 	);
 }
 
+/** The value of the select's None, which no filter ID can be: IDs are whole numbers. */
+const NONE_VALUE = "";
+
+/** The Saved filter select: None, then the starred filters, then the others the account owns. Hidden off Jira and with a Timber that cannot list filters. */
+function filterSelect({ store, repository, view }: BoardParts, picker: FilterPicker) {
+	if (picker.kind === "hidden") return null;
+	const label = <span>{FILTER_LABEL}</span>;
+	if (picker.kind !== "choices") {
+		const text = picker.kind === "reading" ? READING_FILTERS : picker.kind === "empty" ? NO_FILTERS : FILTERS_NOT_READ;
+		return (
+			<label className="board-filter">
+				{label}
+				<select className="field-input" disabled value={NONE_VALUE}><option value={NONE_VALUE}>{text}</option></select>
+			</label>
+		);
+	}
+	const starred = picker.filters.filter(filter => filter.starred);
+	const owned = picker.filters.filter(filter => !filter.starred && filter.ownedByMe);
+	// A remembered filter shown while the filters could not be read is neither known starred nor owned.
+	const other = picker.filters.filter(filter => !filter.starred && !filter.ownedByMe);
+	const pick = (id: string) => {
+		const filter = picker.filters.find(one => one.id === id);
+		void store.pickBoardFilter(repository, filter === undefined ? null : { id: filter.id, name: filter.name });
+	};
+	const options = (filters: typeof picker.filters) => filters.map(filter => <option key={filter.id} value={filter.id}>{filterOption(filter)}</option>);
+	return (
+		<label className="board-filter">
+			{label}
+			<select className="field-input" value={view.filter?.id ?? NONE_VALUE} onChange={event => pick(event.target.value)}>
+				<option value={NONE_VALUE}>{NO_FILTER}</option>
+				{options(other)}
+				{starred.length > 0 && <optgroup label="Starred">{options(starred)}</optgroup>}
+				{owned.length > 0 && <optgroup label="Yours">{options(owned)}</optgroup>}
+			</select>
+		</label>
+	);
+}
+
 /** The toggles show the list shown, or, when none is set up, the remembered one. One that would show a list that is not set up is disabled, and points at that list's hint. */
 function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: IssueTracker) {
 	const { store, state, repository, view, board } = parts;
@@ -360,6 +410,7 @@ function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: I
 			<div className="board-toggles" role="group" aria-label="Filter">
 				{(["sprint", "assigned"] as const).map(which => boardToggle(parts, hints, tracker, toggles[which], which))}
 			</div>
+			{filterSelect(parts, filterPicker(board, tracker, view.filter))}
 			{choices.length > 0 && (
 				<label className="board-tracker">
 					<span>Tracker</span>
@@ -381,6 +432,7 @@ export function IssuesBoard({ repository }: { repository: string }) {
 	const parts = boardParts(store, state, repository, view, now);
 	const { body, bodyLinks } = boardBody(parts);
 	const hints = boardHints(parts);
+	const filterHint = boardFilterHint(parts);
 	const summary = boardSummary(view);
 	return (
 		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
@@ -389,6 +441,7 @@ export function IssuesBoard({ repository }: { repository: string }) {
 				{summary !== null && <p className="board-summary">{summary}</p>}
 				{view.tracker !== null && boardPickers(parts, hints, view.tracker)}
 				{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
+				{filterHint !== null && <p className="board-hint">{filterHint}</p>}
 				{hints.length > 0 && !bodyLinks && (
 					<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
 				)}

@@ -1,4 +1,4 @@
-import { type IssueList, type IssueListFailureReason, LIST_LIMIT, type Sprint, type SprintSource, isSprintList } from "../shared/issue-lists";
+import { type IssueList, type IssueListFailureReason, LIST_LIMIT, type Sprint, type SprintSource, isSprintList, togglesOf } from "../shared/issue-lists";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { IssueStatusCategory } from "../shared/issues";
@@ -36,14 +36,16 @@ export interface BoardColumn {
 
 /**
  * The columns of one list. GitHub issues are only open or closed, so a
- * GitHub board has no In progress column. Only a sprint list has a Done
+ * GitHub board has no In progress column. Only a sprint list, and a saved
+ * filter's list (`filtered`), which can match done work, have a Done
  * column: Assigned to me alone and Open issues hold only issues that are
  * not done. An issue whose
  * status falls outside those columns still gets its column: nothing Timber
  * listed is ever left out.
  */
-export function boardColumns(issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker): BoardColumn[] {
-	const wanted = new Set<BoardColumnId>(COLUMN_ORDER.filter(id => !(id === "in-progress" && tracker === "github") && !(id === "done" && !isSprintList(list))));
+export function boardColumns(issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker, filtered = false): BoardColumn[] {
+	const done = filtered || isSprintList(list);
+	const wanted = new Set<BoardColumnId>(COLUMN_ORDER.filter(id => !(id === "in-progress" && tracker === "github") && !(id === "done" && !done)));
 	for (const issue of issues) wanted.add(COLUMN_OF[issue.status.category]);
 	const columns = COLUMN_ORDER.filter(id => wanted.has(id)).map((id): BoardColumn => ({ id, label: COLUMN_LABELS[id], statuses: [], issues: [] }));
 	for (const issue of issues) {
@@ -79,6 +81,22 @@ export function describeListSummary(list: IssueList, tracker: IssueTracker, spri
 	return `${LIST_LABELS[list]} in ${TRACKER_NAMES[tracker]}, ${count(issues, truncated)}${incomplete}`;
 }
 
+/**
+ * The line under the board's title for a saved filter's list: the filter,
+ * then what the toggles narrow it to, then the count, such as "Release 3.2
+ * blockers, TIM Sprint 14, assigned to you, 3 issues". A sprint read from
+ * saved sprint JQL has no name, so it is "the current sprint". Null
+ * `sprint` with Current sprint on means no sprint is current.
+ */
+export function describeFilterSummary(filter: string, list: IssueList, sprint: Sprint | null, issues: number, truncated: boolean): string {
+	const { sprint: inSprint, assigned } = togglesOf(list);
+	const parts = [filter];
+	if (inSprint) parts.push(sprint === null ? "no current sprint" : sprint.name ?? "the current sprint");
+	if (assigned) parts.push("assigned to you");
+	if (!inSprint || sprint !== null) parts.push(count(issues, truncated));
+	return parts.join(", ");
+}
+
 /** The line for my issues in the sprint from a Timber without `sprint --assigned`, which the app joined from two lists. */
 export function describePartial(tracker: IssueTracker): string {
 	const others = tracker === "github" ? ", issues of other repositories in the project," : "";
@@ -91,8 +109,9 @@ export function sprintLabel(sprint: Sprint | null): string | null {
 }
 
 /** The line at the end of a list the tracker cut off. */
-export function describeTruncated(list: IssueList, tracker: IssueTracker): string {
-	return isSprintList(list)
+export function describeTruncated(list: IssueList, tracker: IssueTracker, filtered = false): string {
+	// A filter's list is capped at LIST_LIMIT even with Current sprint on.
+	return isSprintList(list) && !filtered
 		? `${TRACKER_NAMES[tracker]} has more issues in this sprint than Timber lists.`
 		: `The first ${LIST_LIMIT} are shown. ${TRACKER_NAMES[tracker]} has more.`;
 }
@@ -103,6 +122,39 @@ export function describeEmptyList(list: IssueList, tracker: IssueTracker): { tit
 	if (list === "my-sprint") return { title: "Nothing assigned to you in the current sprint", text: `Your ${TRACKER_NAMES[tracker]} issues in the sprint show here, in every status.` };
 	if (list === "assigned") return { title: "Nothing assigned to you", text: `Open ${TRACKER_NAMES[tracker]} issues assigned to you show here.` };
 	return { title: "No open issues", text: `Open ${TRACKER_NAMES[tracker]} issues show here, newest first.` };
+}
+
+/** The line for a saved filter's list with nothing in it, naming what the toggles narrowed it to. */
+export function describeEmptyFilter(filter: string, list: IssueList): { title: string; text: string } {
+	const { sprint, assigned } = togglesOf(list);
+	const narrowed = [assigned ? "assigned to you" : "", sprint ? "in the current sprint" : ""].filter(part => part !== "").join(" ");
+	if (narrowed === "") return { title: `Nothing in ${filter}`, text: "The saved filter matches no issues in Jira." };
+	return { title: `Nothing in ${filter} ${narrowed}`, text: "Turn the toggles off to see every issue the filter matches." };
+}
+
+/** The Saved filter select's label, and what its first choice says. */
+export const FILTER_LABEL = "Saved filter";
+export const NO_FILTER = "None";
+export const READING_FILTERS = "Reading filters...";
+export const NO_FILTERS = "No saved filters";
+export const FILTERS_NOT_READ = "Filters not read";
+
+/** The words of one of the select's filters: one the account owns is marked, beside its name. */
+export function filterOption(filter: { name: string; ownedByMe: boolean; starred: boolean }): string {
+	return filter.starred && filter.ownedByMe ? `${filter.name} (yours)` : filter.name;
+}
+
+/** The hint under the pickers for an account with no starred or owned filters. */
+export const NO_FILTERS_HINT = "You have no starred or saved filters in Jira. Star one there, or make one, and it shows here.";
+
+/** The hint under the pickers when the saved filters could not be read, with Timber's reason. */
+export function describeFiltersNotRead(reason: string): string {
+	return `Timber could not read your saved filters. ${reason}`.trim();
+}
+
+/** The hint under the pickers for a remembered filter that is gone. */
+export function describeGoneFilter(name: string): string {
+	return `\u201c${name}\u201d is no longer in your starred or saved filters: it was deleted, unshared, or unstarred. The board shows the toggles alone.`;
 }
 
 /** The button that opens Settings at the repository's Issue tracking, where the default tracker, the Jira site, the sprint, project, milestone, and team, and the Jira and Linear logins are set. */

@@ -199,7 +199,7 @@ describe("which list and tracker the board shows", () => {
 		expect(hiddenLists(board, "jira")).toEqual(["sprint", "my-sprint"]);
 		expect(hiddenDiagnostic(board, "jira", "sprint")).toBe("No Jira sprint.");
 		expect(boardView(board, "my-sprint").list).toBe("assigned");
-		expect(listsToRead(board, "my-sprint")).toEqual(["assigned", "sprint"]);
+		expect(listsToRead(board, "my-sprint")).toEqual([{ list: "assigned", filter: null }, { list: "sprint", filter: null }]);
 		board = withRead(board, boardKey("jira", "sprint"), { result: found, at: 2 });
 		expect(hiddenLists(board, "jira")).toEqual([]);
 		expect(boardView(board, "my-sprint").list).toBe("my-sprint");
@@ -240,7 +240,7 @@ describe("which list and tracker the board shows", () => {
 		expect(view.latest?.at).toBe(2);
 		board = withRead(board, boardKey("jira", "sprint"), { result: { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "x" }, at: 3 });
 		expect(boardView(board, undefined).list).toBe("assigned");
-		expect(listsToRead(board, undefined)).toEqual(["assigned", "sprint"]);
+		expect(listsToRead(board, undefined)).toEqual([{ list: "assigned", filter: null }, { list: "sprint", filter: null }]);
 	});
 });
 
