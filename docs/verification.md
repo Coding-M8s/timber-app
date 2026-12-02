@@ -9631,3 +9631,60 @@ agent chip never has one), and a test checks a renamed chip keeps its mark.
   coverage/coverage-final.json`: no introduced issues. `bun run
   check:fallow --coverage coverage/coverage-final.json`: 0 above threshold.
 - Not run: the desktop window by hand with a real agent, Windows, and macOS.
+
+## Phone: stage, commit, pull and push (issue 454)
+
+Run on Linux x64 with Bun 1.4.2:
+
+- `bun run test tests/phone-commit-plan.test.ts tests/phone-protocol.test.ts
+  tests/phone-write-params.test.ts tests/phone-bridge.test.ts
+  tests/phone-handlers.test.ts tests/phone-socket-engine.test.ts
+  tests/phone-writes.test.ts tests/phone-appearance.test.ts
+  tests/phone-commit-browser.test.ts tests/phone-page-browser.test.ts
+  tests/phone-live-browser.test.ts tests/phone-format.test.ts
+  tests/phone-mock.test.ts tests/phone-demo-engine.test.ts
+  tests/phone-changes-params.test.ts tests/sync-actions.test.ts
+  tests/store.test.ts`: 300 passed, 0 failed, 17 files.
+- tests/phone-writes.test.ts (9 passed, none skipped) runs the phone's
+  requests, built by src/phone/commit-plan.ts and read by the bridge's
+  params, through `phoneHandlers` over the real `createFileChanges` and
+  `createSyncActions` on temporary repositories with a bare remote and the
+  real timber: stage two files, unstage one, and commit gives the same
+  result, tree, and files as the desktop's calls on a twin repository; a
+  `pre-commit` hook that exits 1 answers `failed` with its text, HEAD does
+  not move, and the file stays staged; pull of a behind branch, a diverged
+  pull refused, push of an ahead branch, and publish of an unpublished
+  branch each match the desktop; refused writes leave refs and status as
+  they were. The plan's commands equal the desktop's shown text.
+- tests/phone-commit-plan.test.ts covers each `commitBlocker` reason (a
+  merge or rebase in progress, a detached HEAD, nothing staged, an empty
+  message) turning Commit off with its text, and tests/phone-commit-browser.test.ts
+  drives the Commit screen and the Push and Publish sheets in the demo in
+  headless Chrome at 390x844.
+- `bun run typecheck`, `bun run typecheck:desktop`, and `bun run
+  build:phone`: each exit 0. `bun run check:fallow`: no issues.
+- No em dashes in the changed files.
+- Not run: the phone page against a real desktop with a real phone, the
+  demo's Pull button (no sample worktree is behind and changed), Windows,
+  and macOS.
+
+After a review of the pull request, and the rebase onto main with the phone
+terminals of issue 450, on 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- tests/phone-commit-plan.test.ts: a file staged in part whose Unstaged box
+  is turned on gets `git add` only, with no unstage after it; a request too
+  large for one message, or a message too long, turns Commit off with
+  `TOO_LARGE`; `runCommit` stages, unstages, then commits and stops at the
+  first step that does not work or throws; `runSync` tells a thrown error as
+  a failure. tests/phone-socket-engine.test.ts: a write sent and not
+  answered, by its time running out or by `close()`, fails with
+  `writeUnknown`, and one asked while not connected says "Not connected to
+  Timber." tests/phone-commit-screens.test.tsx renders the Commit screen,
+  its files and footer, the Changes tab, and the worktree with
+  `renderToStaticMarkup`, so Bun's coverage measures them.
+- `bun run coverage`: 7442 passed, 21 skipped, 0 failed, 503 files.
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run build:web`,
+  and `bun run check:attribution`: each exit 0.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: no introduced issues. `bun run
+  check:fallow --coverage coverage/coverage-final.json`: no issues.

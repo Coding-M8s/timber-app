@@ -36,6 +36,7 @@ import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { PortsRequest, PortsResult } from "./ports";
+import type { PullConfirmSetting } from "./pull-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
 import type { Theme } from "./theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setting";
@@ -212,6 +213,13 @@ export interface Engine {
 	 * commands it has no need to see.
 	 */
 	listTags(): Promise<Tag[]>;
+	/**
+	 * The Pull setting (`Preferences.pull`, ./pull-confirm-setting.ts): whether
+	 * Pull shows its commands and asks before it runs, in each repository. Read
+	 * from the app's settings only. The phone reads this instead of the whole
+	 * preferences, so its Pull asks exactly where the window's does.
+	 */
+	readPullSetting(): Promise<PullConfirmSetting>;
 	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that

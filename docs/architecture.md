@@ -8687,7 +8687,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   bridge refuses to start with a handler that is not one of the list's
   "engine" methods, or with one of them that has no handler, and answers any
   other method with an error, leaving the socket open. A writing method
-  (`writeTerminal`, issue 450) needs no check of its own: a request is read
+  (`writeTerminal`, issue 450; `stageFiles`, `unstageFiles`, `commitStaged`,
+  and `runSyncAction`, issue 454) needs no check of its own: a request is read
   only from a frame the paired socket's channel opened, so one in clear
   closes the socket first (4426 before pairing, 4400 after). A write is
   never shared with another call in flight, and never counted as a read. Reads asked again while the same read runs share
@@ -8751,6 +8752,29 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   and takes its colors from `phoneTerminalColors` in
   `src/phone/appearance.ts`. The demo answers the bridge's own calls with
   `demoTerminals` in `src/phone/demo-engine.ts`.
+- **Writes (issue 454).** `stageFiles`, `unstageFiles`, `commitStaged`, and
+  `runSyncAction` are on the list with `writes: true`, and `readPullSetting` is
+  a read that answers `Preferences.pull` only. Their `params` are
+  `readIndexWriteParams`, `readCommitParams`, and `readSyncParams` from
+  `src/shared/phone/write-params.ts`, which accept exactly the request the
+  window sends, with `shown` or `target` as the phone showed them. Any other
+  shape is answered with an error that gives its reason, and the handler is
+  never called. `phoneHandlers` passes each write on to the main process
+  (`fileChanges.stage` and the others), which refuses what it refuses for the
+  window: a worktree or file no longer listed, a command that differs from the
+  one shown, or an upstream that changed. The page sends a write with a 25
+  minute timeout (`WRITE_TIMEOUT_MS` in `src/phone/socket-engine.ts`), longer
+  than a Pull's 10-minute fetch and 10-minute merge on the desktop. A write
+  that was sent and got no answer, by time or a lost connection, fails with
+  `writeUnknown`: it may still have run, and the Commit screen reads the list
+  and the branch again. The Commit screen runs Commit with `runCommit` and
+  Pull or Push with `runSync`, both in `src/phone/commit-plan.ts`, so unit
+  tests run them; tests/phone-commit-screens.test.tsx draws the screens with
+  `renderToStaticMarkup`, since Fallow counts code only Chrome runs as
+  untested. `commitPlan` drops the unstage of a file whose
+  Unstaged row is ticked, since `git add` stages it whole, and turns Commit
+  off with `TOO_LARGE` when a request would not fit in one message
+  (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.

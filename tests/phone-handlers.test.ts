@@ -10,6 +10,7 @@ describe("the phone's handlers", () => {
 	const changesAsked: unknown[] = [];
 	const terminalsRead: string[] = [];
 	const typed: [string, string][] = [];
+	const writesAsked: Array<[string, unknown]> = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -20,11 +21,16 @@ describe("the phone's handlers", () => {
 		fileChanges: {
 			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
 			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
+			stage: async request => (writesAsked.push(["stage", request]), { outcome: "written", command: "git add" }),
+			unstage: async request => (writesAsked.push(["unstage", request]), { outcome: "refused", message: "not listed" }),
+			commit: async request => (writesAsked.push(["commit", request]), { outcome: "committed", command: "git commit", commit: "abc", short: "abc" }),
 		},
 		terminals: {
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3 } : null),
 			write: (id, data) => void typed.push([id, data]),
 		},
+		runSyncAction: async request => (writesAsked.push(["sync", request]), { outcome: "done", action: request.action, moved: true, fetchFailure: null }),
+		readPullSetting: async () => ({ ask: false, skip: [] }),
 	});
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
@@ -54,5 +60,18 @@ describe("the phone's handlers", () => {
 		void handlers.writeTerminal({ id: "s1", data: "a" });
 		void handlers.writeTerminal({ id: "s1", data: "b" });
 		expect(typed).toEqual([["s1", "a"], ["s1", "b"]]);
+	});
+
+	test("the writes run the window's own functions with the request as checked, and the Pull setting is the saved one", async () => {
+		const file = { area: "unstaged", path: "a.txt", previousPath: null } as const;
+		const index = { repository: "/work/sample", worktree: "/work/sample", files: [file], shown: ["add", "--", "a.txt"] };
+		const commit = { repository: "/work/sample", worktree: "/work/sample", message: "Fix", shown: ["commit", "-F", "-"] };
+		const sync = { action: "pull", repository: "/work/sample", worktree: "/work/sample", target: { remote: "origin", upstreamRef: "refs/remotes/origin/main" } } as const;
+		expect(await handlers.stageFiles(index)).toEqual({ outcome: "written", command: "git add" });
+		expect(await handlers.unstageFiles(index)).toEqual({ outcome: "refused", message: "not listed" });
+		expect(await handlers.commitStaged(commit)).toMatchObject({ outcome: "committed" });
+		expect(await handlers.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
+		expect(writesAsked).toEqual([["stage", index], ["unstage", index], ["commit", commit], ["sync", sync]]);
+		expect(await handlers.readPullSetting(undefined)).toEqual({ ask: false, skip: [] });
 	});
 });

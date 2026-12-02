@@ -1,5 +1,7 @@
 import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
+import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
+import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { TerminalSessions } from "./terminals";
@@ -15,10 +17,14 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	includes(path: string): Promise<boolean>;
 	/** The window's own `loadRepository`. */
 	loadRepository(path: string): Promise<Repository | null>;
-	/** The window's own Changes reads. */
-	fileChanges: Pick<FileChanges, "read" | "diff">;
+	/** The window's own Changes reads and index writes, and its commit. */
+	fileChanges: Pick<FileChanges, "read" | "diff" | "stage" | "unstage" | "commit">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
 	terminals: Pick<TerminalSessions, "read" | "write">;
+	/** The window's own Pull and Push. */
+	runSyncAction(request: SyncActionRequest): Promise<SyncActionResult>;
+	/** The saved Pull setting, as the window reads it. */
+	readPullSetting(): Promise<PullConfirmSetting>;
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -36,5 +42,11 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		// Written before anything is awaited, so two writes in one tick reach the session in order. A session that is
 		// not running takes nothing, as from the window (see ./terminals.ts).
 		writeTerminal: async ({ id, data }) => sources.terminals.write(id, data),
+		readPullSetting: () => sources.readPullSetting(),
+		// The bridge checked each write's shape (src/shared/phone/write-params.ts); the main process refuses what the window's calls refuse: a worktree or file not listed, a command that differs from the one shown, a changed upstream.
+		stageFiles: request => sources.fileChanges.stage(request),
+		unstageFiles: request => sources.fileChanges.unstage(request),
+		commitStaged: request => sources.fileChanges.commit(request),
+		runSyncAction: request => sources.runSyncAction(request),
 	};
 }

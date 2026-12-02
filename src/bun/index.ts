@@ -744,6 +744,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listPortAddresses: () => portAddresses.listPortAddresses(),
 			setPortAddress: ({ repository, template }) => portAddresses.setPortAddress(repository, template),
 			listTags: async () => (await preferences.load()).tags,
+			readPullSetting: async () => (await preferences.load()).pull,
 			loadRepository: ({ path }) => loadMarkedRepository(path),
 			// Read-only, and still only for a repository the app lists.
 			listBranches: async ({ repository }) => await repositories.includes(repository) ? readBranches(repository) : null,
@@ -1090,6 +1091,8 @@ function startPhoneBridgeNow(): void {
 			loadRepository: path => loadMarkedRepository(path),
 			fileChanges,
 			terminals,
+			runSyncAction: request => syncActions.run(request),
+			readPullSetting: async () => (await preferences.load()).pull,
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },

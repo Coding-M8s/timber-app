@@ -12,7 +12,7 @@ import type { Repository, Worktree } from "../src/shared/model";
 import type { TerminalOutput } from "../src/shared/terminal";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { noFileChanges, otherReads } from "./support/phone";
+import { noFileChanges, noSyncSources, otherReads } from "./support/phone";
 
 /*
  * Issue 450 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the main process's
@@ -130,6 +130,7 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 			loadRepository: async () => repository,
 			fileChanges: noFileChanges,
 			terminals,
+			...noSyncSources,
 		}),
 		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },
 		log: () => {},

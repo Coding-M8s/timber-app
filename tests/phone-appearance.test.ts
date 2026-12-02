@@ -154,6 +154,17 @@ const PAIRS: readonly Pair[] = [
 	{ what: "key labels and typed text", color: "text", on: "bgRaised", kind: "text" },
 	{ what: "Ctrl held, and Enter, on their fill", color: "surface", on: "text", kind: "text" },
 	{ what: "the pane behind the terminal", color: "text", on: "bgPane", kind: "text" },
+	// Commit and its sheet (issue 454): files on a bgRaised box, the message, commands on bgPane, notes and problems on bgApp or the sheet's bgRaised.
+	{ what: "Commit title, and a note about the commit", color: "text", on: "bgApp", kind: "text" },
+	{ what: "the line after a commit", color: "untracked", on: "bgApp", kind: "text" },
+	{ what: "the box of a file", color: "ahead", on: "bgRaised", kind: "meaning" },
+	{ what: "the group of a file in Commit", color: "text3", on: "bgRaised", kind: "text" },
+	{ what: "Pull, Push, Publish, the message, and the sheet's title and Cancel", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "the sheet's label", color: "text2", on: "bgRaised", kind: "text" },
+	{ what: "the commands Commit and a sheet run", color: "text", on: "bgPane", kind: "text" },
+	{ what: "why Commit may not run", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "what Git said, in the sheet", color: "error", on: "bgRaised", kind: "text" },
+	{ what: "Run and Commit labels on their fill", color: "surface", on: "text", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];

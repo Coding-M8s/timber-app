@@ -80,6 +80,7 @@ export type AppRPC = {
 			setSidebarIcon: { params: { target: IconTarget; choice: IconChoice | null }; response: Answer<"setSidebarIcon"> };
 			listSidebarTags: { params: {}; response: Answer<"listSidebarTags"> };
 			listTags: { params: {}; response: Answer<"listTags"> };
+			readPullSetting: { params: {}; response: Answer<"readPullSetting"> };
 			setWorktreeTag: { params: SetWorktreeTagRequest; response: Answer<"setWorktreeTag"> };
 			setHeaderColor: { params: { target: HeaderTarget; color: TagColor | null }; response: Answer<"setHeaderColor"> };
 			listPortAddresses: { params: {}; response: Answer<"listPortAddresses"> };

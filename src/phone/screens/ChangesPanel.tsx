@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "../../mainview/changes-format";
+import { commitRows } from "../commit-plan";
 import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, groupLabel } from "../phone-format";
 import type { Read } from "../use-read";
 import { usePull } from "../use-pull";
@@ -17,12 +18,16 @@ export interface ChangesPanelProps {
 	read: ChangesRead;
 	onRefresh: () => void;
 	onOpen: (file: FileChangeTarget) => void;
+	/** Opens the Commit screen. */
+	onCommit: () => void;
+	/** What the last commit said, shown above the list until the person leaves. */
+	note: string | null;
 	/** Where the list is scrolled to, kept as it scrolls and put back when it shows again after a diff. */
 	scrollTop: { current: number };
 }
 
 /** The changed files of a worktree, grouped as on the desktop, one row each. */
-export function ChangesPanel({ read, onRefresh, onOpen, scrollTop }: ChangesPanelProps) {
+export function ChangesPanel({ read, onRefresh, onOpen, onCommit, note, scrollTop }: ChangesPanelProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const { pull, touch } = usePull(scroller, onRefresh);
 	const view = changesView(read);
@@ -35,7 +40,13 @@ export function ChangesPanel({ read, onRefresh, onOpen, scrollTop }: ChangesPane
 			<PullStrip refreshing={view.refreshing} pull={pull} />
 			{view.problem !== null && <p className="repository-problem" role="alert">{view.problem}</p>}
 			{view.loading && <p className="empty" data-loading="true">Reading changes…</p>}
+			{note !== null && <p className="commit-note" role="status" data-note="committed">{note}</p>}
 			{view.files !== null && <Files files={view.files} more={view.more} onOpen={onOpen} />}
+			{view.files !== null && commitRows(view.files).length > 0 && (
+				<div className="commit-open">
+					<button type="button" className="button-main" data-action="open-commit" onClick={onCommit}>Commit…</button>
+				</div>
+			)}
 		</div>
 	);
 }
