@@ -2,7 +2,7 @@ import { sameAgentSettings } from "../../shared/agent";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
-import type { IssueList, IssueListResult } from "../../shared/issue-lists";
+import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { FilterRef, SavedFiltersResult } from "../../shared/saved-filters";
 import type { IssueTracker } from "../../shared/model";
 import { FILTERS_KEY, type IssueBoard, boardKey, boardView, emptyBoard, filterGone, listsToRead, withFilters, withRead, withReading } from "./issue-board";
@@ -699,6 +699,8 @@ export interface AppStore {
 	readIssueTrackers(repository: string): Promise<IssueTrackers>;
 	/** Issues matching typed text, for suggestions in the New worktree dialog. Never throws: a failed request is a failure with a message. */
 	searchIssues(request: IssueSearchRequest): Promise<IssueSearchResult>;
+	/** One list of a tracker's issues, for the issues board and the New worktree dialog's opening list. Never throws: a failed request is a failure with a message. */
+	listIssues(request: IssueListRequest): Promise<IssueListResult>;
 	/**
 	 * Timber's settings for one scope, for the Settings dialog, read by
 	 * Timber. Read-only. Never throws: an engine that could not answer is a
@@ -3838,6 +3840,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wakeShown(selection.worktree);
 	}
 
+	async function listIssues(request: IssueListRequest): Promise<IssueListResult> {
+		try {
+			return await engine.listIssues(request);
+		} catch (error) {
+			return { ok: false, unsupported: false, message: unheard("the issue list", error) };
+		}
+	}
+
 	const boardOf = (repository: string): IssueBoard => state.issueBoards[repository] ?? emptyBoard();
 	const changeBoard = (repository: string, change: (board: IssueBoard) => IssueBoard) =>
 		update({ issueBoards: { ...state.issueBoards, [repository]: change(boardOf(repository)) } });
@@ -3873,12 +3883,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const key = boardKey(tracker, list, filter);
 		if (boardOf(repository).reading.includes(key)) return;
 		changeBoard(repository, board => withReading(board, key));
-		let result: IssueListResult;
-		try {
-			result = await engine.listIssues(filter === null ? { repository, list, tracker } : { repository, list, tracker, filter });
-		} catch (error) {
-			result = { ok: false, unsupported: false, message: unheard("the issue list", error) };
-		}
+		const result = await listIssues(filter === null ? { repository, list, tracker } : { repository, list, tracker, filter });
 		// Kept under its own tracker, list, and filter, so an answer that comes late never shows on another list.
 		const before = boardNow(repository);
 		changeBoard(repository, board => withRead(board, key, { result, at: Date.now() }));
@@ -5194,6 +5199,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return { ok: false, message: unheard("the issue trackers", error) };
 			}
 		},
+		listIssues,
 		async searchIssues(request) {
 			try {
 				return await engine.searchIssues(request);

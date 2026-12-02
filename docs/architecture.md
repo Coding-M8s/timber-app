@@ -3443,7 +3443,8 @@ found. `timberMock.setIssue(worktreePath, lookup)` changes one
 ### Issue suggestions
 
 The New worktree dialog suggests issues while a Name is typed, found by
-Timber with its own logins.
+Timber with its own logins, and lists my issues in the current sprint while
+the Name is empty.
 
 - **Asking.** `searchIssues` on the `Engine`, answered by
   `src/bun/issue-search.ts`, with a repository in the list, a tracker, and
@@ -3478,15 +3479,40 @@ Timber with its own logins.
   that tracker (or of all, for the last) until the dialog opens again;
   offline and failed ask again on the next text. Each shows a quiet hint
   under Name, never a dialog.
+- **Opening list.** Given an `opening` read, the same controller lists my
+  issues in the current sprint under an empty Name. `useNewBranchMode`
+  passes `store.listIssues` with the board's `my-sprint` list
+  (`timber __app-issues sprint --tracker <tracker> --assigned`; a Timber
+  without `--assigned` takes up to three runs, joined by `intersectMySprint`,
+  and the line above the list then says it may be incomplete). It reads at
+  once, with no pause, only while New branch is the mode shown at its form
+  (`suggestingTracker`) and once the trackers are known, and at most once
+  per tracker for the dialog's life, a failure included. Clearing the Name
+  shows the kept answer. Issues whose status category is closed are left
+  out. An answer that comes once the Name has text is kept but not shown.
+  A Timber without the command stops the searches too, as a search that
+  found that out stops this read. `openingNote` gives the line above the
+  list (`describeListSummary` of the board) or the quiet hint: no current
+  sprint, no sprint set up, the search's reasons, or nothing left to do.
+  Escape with nothing highlighted is left to the dialog. The hook keeps
+  only issues a pick can name here (`listedHere`): a GitHub project's
+  sprint can hold issues of other repositories, and `github:42` names issue
+  42 of this one, so those are left out, as Start work refuses them. The
+  list opens by itself only while Name has the keyboard, so a late answer
+  or a tracker picked below with Name empty never covers the fields. The arena's Name
+  field (#529) can reuse it by passing the same option.
 - **Showing.** `NameField` in
   `src/mainview/components/worktree-modes/name-field.tsx` draws the list
   over the fields below Name. Nothing is highlighted at first, so Enter on
   typed text still creates. Arrow keys move the highlight, Enter or a click
   fills Name with `github:42` or `jira:ENG-42`, and Escape closes the list
-  without closing the dialog. Leaving Name closes it too, so it never covers
+  without closing the dialog (on the opening list, only with an issue
+  highlighted). Leaving Name closes it too, so it never covers
   the fields below; another tracker's list is dropped at once. Each row shows the key, the title, the
   tracker's status name, and "Has a worktree" for an issue already linked
-  to one.
+  to one. The opening list has its caption as a first row that cannot be
+  picked, and as the listbox's label. The quiet note under Name is a
+  status region, so it is read out when it changes.
 
 In `bun run dev:web`, the samples' trackers hold a few GitHub, Jira, and
 Linear issues (`sampleIssueSearch` in `src/mainview/engine/mock-issues.ts`);
@@ -8676,8 +8702,9 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
   required version with the next Timber release, as for pull requests.
 - **The Timber that issue suggestions need.** `__app-issues` is on Timber's
   main branch only. With Timber 0.1.3 the New worktree dialog shows no
-  suggestions and a quiet hint that they need a Timber built from its main
-  branch, and the issues board says the same. Raise the required version
+  suggestions, no opening list of the sprint's issues, and a quiet hint that
+  they need a Timber built from its main branch, and the issues board says
+  the same. Raise the required version
   with the next Timber release, and name it in the board's message.
 - **The Timber that Start work needs.** `timber new --branch`, `--assign`,
   and `--reassign`, the record's `assignment`, and `assignedToMe` in

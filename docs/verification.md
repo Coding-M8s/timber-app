@@ -8437,3 +8437,42 @@ over the mock engine.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), a real
   desktop notification, Windows, and macOS. The rest of the suite was left
   to CI.
+
+## My sprint's issues under New branch's empty Name (issue 544)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Google Chrome.
+By the owner's choice, Escape on the opening list with nothing highlighted
+closes the dialog, and closed issues are left out.
+
+- `bun run test tests/issue-suggestions.test.ts
+  tests/new-worktree-suggestions.test.tsx
+  tests/dialog-dismiss-browser.test.ts tests/new-worktree-dialog.test.tsx`
+  and the other test files that open New worktree, read issue lists, or
+  use the board's saved filters, after the rebase onto the saved filter
+  change (42 files): 1008 passed, 0 failed.
+- `tests/issue-suggestions.test.ts` covers the opening list on a test
+  clock: one read at once with no pause, the reading note, the caption,
+  closed issues left out, typing to search and clearing back with no
+  second read, a late answer kept but not shown, a second tracker read
+  once, a pause while read, each note, a read that throws, a Timber
+  without the command stopping both ways, focus and blur, Escape, arrows,
+  and a pick, and `pickableHere` for a GitHub issue of another
+  repository, a pull request, and a key Timber cannot take.
+- `tests/new-worktree-suggestions.test.tsx` over the mock engine: opening
+  lists #41 under "v0.3, GitHub milestone, assigned to you, 1 issue" from
+  one `my-sprint` read, without the closed #7; a pick fills and creates
+  `github:41`; typing and clearing reads once; Jira's sprint is read once
+  when picked; a GitHub issue of another repository is not listed; a
+  Timber without `--assigned` says the list may be incomplete; no current
+  sprint, no sprint set up, offline, and a Timber without the command each
+  show a note and still create a typed name; `suggestingTracker` reads
+  nothing for another mode or the setup step.
+- `tests/dialog-dismiss-browser.test.ts` in headless Chrome: with the
+  opening list shown, ArrowDown then Escape closes only the list, a second
+  Escape closes the dialog, and Escape with nothing marked closes it at
+  once. With Escape always closing the list, the test failed.
+- `bun run typecheck`: exited 0. `bun run check:fallow`: no issues.
+  `bunx fallow audit --base origin/main`: exit 0. No em dashes in the
+  changed files.
+- Not run: the desktop window by hand (Electrobun's WebKitGTK), a real
+  tracker, Windows, and macOS. The rest of the suite was left to CI.

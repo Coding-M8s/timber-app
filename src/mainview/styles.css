@@ -3760,6 +3760,16 @@ pre:focus-visible {
 	cursor: default;
 }
 
+/* The line above the opening list of an empty Name, saying which issues it holds. */
+.suggestion-caption {
+	position: sticky;
+	top: -4px;
+	background: var(--bg-main);
+	padding: 3px 7px 5px;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
 .suggestion:hover {
 	background: var(--fill-hover);
 }

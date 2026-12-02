@@ -1825,7 +1825,19 @@ logins. The app never reads a tracker login and never signs in.
   highlighted until an arrow key moves there, so Enter on typed text still
   creates; Enter or a click on a suggestion fills Name with `jira:ENG-42` or
   `github:42`, and Timber still decides the branch. Escape closes the list
-  and leaves the dialog open. Typing never waits for the list. Offline,
+  and leaves the dialog open. Typing never waits for the list. While Name
+  is empty, as when the dialog opens, the list holds my issues in the
+  current sprint of that tracker that are not done, under a line naming the
+  sprint, as Existing branch lists the branches: read once when the mode
+  shows, with "Reading your issues in the current sprint" meanwhile. Typing
+  replaces it with matches, and clearing Name brings it back without a
+  second read. Picking and the arrow keys work as for matches, but Escape
+  with nothing highlighted closes the dialog, as it would without the list.
+  The list covers the fields below Name while Name has the keyboard, and
+  only GitHub issues of this repository are listed, since a project's
+  sprint can hold others that `github:<n>` would not name. No
+  current sprint, no sprint set up, a failed read, or nothing left to do
+  shows a quiet line instead; with no tracker nothing shows. Offline,
   sign-in needed, or a Timber without issue search shows no list, only a
   quiet line under Name. Sign-in needed names Settings, Repository, Issue
   tracking for Jira and Linear, and `gh auth login` for GitHub. The dialog opens with the keyboard in Name, so

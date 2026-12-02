@@ -1,8 +1,11 @@
+import type { IssueListResult } from "../../../shared/issue-lists";
 import type { IssueTrackers } from "../../../shared/issue-trackers";
 import { type IssueSearchRequest, type IssueSearchResult, SEARCH_TEXT_LIMIT, type SuggestedIssue } from "../../../shared/issue-search";
 import type { IssueTracker } from "../../../shared/model";
-import { TRACKING_SETTINGS_PLACE } from "../../issue-board-format";
+import { TRACKING_SETTINGS_PLACE, describeListSummary } from "../../issue-board-format";
 import { TRACKER_NAMES } from "../../issue-format";
+import { githubLink, sameRepository } from "../../check-out-format";
+import { issueLinkSelector } from "../../../shared/issue-trackers";
 import { chosenTracker } from "./tracker-choice";
 import { type Schedule, scheduleWithTimer } from "../../../shared/schedule";
 
@@ -18,6 +21,11 @@ import { type Schedule, scheduleWithTimer } from "../../../shared/schedule";
  * back to an earlier text shows its list at once. An answer for text that is
  * no longer in the field is kept but never shown, so an older answer never
  * replaces a newer one.
+ *
+ * With an `opening` read, an empty Name lists my issues in the current
+ * sprint that are not done, read at once with no pause, and at most once
+ * per tracker for the dialog's life, a failure included. Clearing the Name
+ * shows that list again without a second read.
  */
 
 /** How long typing must pause before a search starts. */
@@ -34,6 +42,8 @@ export interface SuggestionsState {
 	searching: boolean;
 	/** A quiet line about why there are no suggestions, or null. */
 	hint: string | null;
+	/** What the list is, shown above it, when it is the opening list of an empty Name: such as "TIM Sprint 14, Jira board, assigned to you, 3 issues". Null for search results. */
+	caption: string | null;
 }
 
 export interface IssueSuggestions {
@@ -45,11 +55,14 @@ export interface IssueSuggestions {
 	 * A key pressed in the Name field. Returns the issue Enter picked, true
 	 * for a key the list used, or false for a key it left alone (so Enter
 	 * with nothing highlighted still submits, and Escape with no list still
-	 * closes the dialog).
+	 * closes the dialog). On the opening list, Escape closes only a list
+	 * with an issue highlighted; with none, it closes the dialog.
 	 */
 	key(key: string): SuggestedIssue | boolean;
 	/** Name lost the keyboard: the list closes, so it never covers the fields below. An arrow key opens it again. */
 	blur(): void;
+	/** Name has the keyboard again: the opening list shows again. Name starts with it, as the dialog opens with the keyboard there. */
+	focus(): void;
 	/** The Name a pick fills in: `github:42` or `jira:ENG-42`. Closes the list. */
 	pick(issue: SuggestedIssue): string;
 	/**
@@ -62,6 +75,8 @@ export interface IssueSuggestions {
 /** What searches and when. Only the search is needed; tests pass their own clock. */
 export interface SuggestionsOptions {
 	search: (request: IssueSearchRequest) => Promise<IssueSearchResult>;
+	/** Reads my issues in the current sprint of a tracker, listed under an empty Name. Without it, an empty Name lists nothing. */
+	opening?: (tracker: IssueTracker) => Promise<IssueListResult>;
 	repository: string;
 	schedule?: Schedule;
 	debounceMs?: number;
@@ -93,12 +108,19 @@ export function pickedName(issue: Pick<SuggestedIssue, "tracker" | "key">): stri
 	return `${issue.tracker}:${issue.key}`;
 }
 
+const UNSUPPORTED_HINT = "Issue suggestions need a Timber built from its main branch.";
+
 /** The quiet line for a search that found nothing to show. Null for an answer that is a list. */
 export function suggestionHint(tracker: IssueTracker, result: IssueSearchResult): string | null {
-	const name = TRACKER_NAMES[tracker];
-	if (!result.ok) return result.unsupported ? "Issue suggestions need a Timber built from its main branch." : `No suggestions: could not search ${name}.`;
+	if (!result.ok) return result.unsupported ? UNSUPPORTED_HINT : `No suggestions: could not search ${TRACKER_NAMES[tracker]}.`;
 	if (result.outcome === "found") return null;
-	switch (result.reason) {
+	return reasonHint(tracker, result.reason);
+}
+
+/** Why the tracker gave no issues, for a search and for the opening list alike. */
+function reasonHint(tracker: IssueTracker, reason: Extract<IssueSearchResult, { outcome: "failed" }>["reason"]): string {
+	const name = TRACKER_NAMES[tracker];
+	switch (reason) {
 		case "offline": return `No suggestions: ${name} could not be reached.`;
 		case "sign-in-needed": return tracker === "github"
 			? "No suggestions: GitHub needs a sign-in. Run gh auth login."
@@ -110,13 +132,50 @@ export function suggestionHint(tracker: IssueTracker, result: IssueSearchResult)
 	}
 }
 
+/** The opening list's issues: my issues in the sprint that are still to do. */
+export const openingIssues = (issues: readonly SuggestedIssue[]): SuggestedIssue[] => issues.filter(issue => issue.status.category !== "closed");
+
+/**
+ * Whether a pick of a listed issue names that issue here: Timber can be
+ * given its key, and a GitHub issue is of this repository. A GitHub
+ * project's sprint can hold issues of other repositories, and `github:42`
+ * names issue 42 of this one. `githubRepository` is this repository's
+ * github.com "owner/name", or null.
+ */
+export function pickableHere(issue: SuggestedIssue, githubRepository: string | null): boolean {
+	if (issueLinkSelector(issue.tracker, issue.key) === null) return false;
+	if (issue.tracker !== "github") return true;
+	const link = githubLink(issue.url);
+	return link !== null && link.kind === "issues" && githubRepository !== null && sameRepository(link.repository, githubRepository);
+}
+
+/** A list with only the issues a pick can name here (see `pickableHere`), so its count says what is listed. */
+export function listedHere(result: IssueListResult, githubRepository: string | null): IssueListResult {
+	if (!result.ok || result.outcome !== "found") return result;
+	return { ...result, issues: result.issues.filter(issue => pickableHere(issue, githubRepository)) };
+}
+
+/** The line above the opening list, or the quiet line for why there is none. */
+export function openingNote(tracker: IssueTracker, result: IssueListResult): { caption: string } | { hint: string } {
+	const name = TRACKER_NAMES[tracker];
+	if (!result.ok) return { hint: result.unsupported ? UNSUPPORTED_HINT : `No suggestions: could not list your ${name} issues.` };
+	if (result.outcome === "none") return { hint: `No current sprint in ${name}.` };
+	if (result.outcome === "failed") return { hint: result.reason === "not-configured" ? `No sprint is set up for ${name}.` : reasonHint(tracker, result.reason) };
+	const issues = openingIssues(result.issues);
+	if (issues.length === 0) return { hint: "No issue of yours in the current sprint is left to do in this repository." };
+	return { caption: describeListSummary("my-sprint", tracker, result.sprint, issues.length, result.truncated, result.partial === true) };
+}
+
+/** The quiet line while the opening list is read. */
+export const OPENING_READ_HINT = "Reading your issues in the current sprint";
+
 /** Whether a failure will not change while the dialog is open, so the tracker is not asked again. */
 function lasting(result: IssueSearchResult): boolean {
 	if (!result.ok) return result.unsupported;
 	return result.outcome === "failed" && (result.reason === "sign-in-needed" || result.reason === "not-configured" || result.reason === "not-found" || result.reason === "forbidden");
 }
 
-const EMPTY: SuggestionsState = { issues: [], open: false, highlighted: -1, searching: false, hint: null };
+const EMPTY: SuggestionsState = { issues: [], open: false, highlighted: -1, searching: false, hint: null, caption: null };
 
 /** A search: which tracker, and the text. */
 interface Query { tracker: IssueTracker; text: string }
@@ -124,6 +183,7 @@ interface Query { tracker: IssueTracker; text: string }
 /** What one set of suggestions holds while the dialog is open. */
 interface Suggesting {
 	search: SuggestionsOptions["search"];
+	opening: SuggestionsOptions["opening"];
 	repository: string;
 	schedule: Schedule;
 	debounceMs: number;
@@ -139,6 +199,12 @@ interface Suggesting {
 	running: boolean;
 	/** The latest text waiting for the running search to end. */
 	queued: Query | null;
+	/** Opening lists by tracker, read or being read, for the dialog's life. */
+	openings: Map<IssueTracker, IssueListResult | "reading">;
+	/** The tracker whose opening list an empty Name asks for now, or null. */
+	wantedOpening: IssueTracker | null;
+	/** Whether Name has the keyboard, so the opening list may show by itself. */
+	focused: boolean;
 }
 
 const keyOf = (query: Query) => `${query.tracker}\n${query.text}`;
@@ -169,7 +235,7 @@ function show(s: Suggesting): boolean {
 	}
 	const kept = s.answers.get(keyOf(s.wanted));
 	if (kept) {
-		update(s, { issues: kept.issues, open: kept.issues.length > 0, highlighted: -1, searching: false, hint: null });
+		update(s, { issues: kept.issues, open: kept.issues.length > 0, highlighted: -1, searching: false, hint: null, caption: null });
 		return true;
 	}
 	return false;
@@ -206,10 +272,48 @@ function stopWaiting(s: Suggesting): void {
 	s.cancelWait = null;
 }
 
+/** Show the opening list of the wanted tracker, or its note: what was read, or that it is read now. */
+function showOpening(s: Suggesting, tracker: IssueTracker): void {
+	const stopped = s.stopped.get("*");
+	if (stopped !== undefined) return update(s, { ...EMPTY, hint: stopped });
+	const read = s.openings.get(tracker);
+	if (read === undefined || read === "reading") return update(s, { ...EMPTY, searching: true, hint: OPENING_READ_HINT });
+	const note = openingNote(tracker, read);
+	if ("hint" in note) return update(s, { ...EMPTY, hint: note.hint });
+	const issues = openingIssues(read.ok && read.outcome === "found" ? read.issues : []);
+	update(s, { ...EMPTY, issues, open: s.focused, caption: note.caption });
+}
+
+async function readOpening(s: Suggesting, tracker: IssueTracker, opening: NonNullable<SuggestionsOptions["opening"]>): Promise<void> {
+	s.openings.set(tracker, "reading");
+	let result: IssueListResult;
+	try {
+		result = await opening(tracker);
+	} catch {
+		result = { ok: false, unsupported: false, message: "The issue list did not answer." };
+	}
+	s.openings.set(tracker, result);
+	// A Timber without the command cannot search either.
+	if (!result.ok && result.unsupported) s.stopped.set("*", UNSUPPORTED_HINT);
+	if (s.wantedOpening === tracker) showOpening(s, tracker);
+}
+
+/** An empty Name: my issues in the current sprint, read once per tracker. */
+function wantOpening(s: Suggesting, tracker: IssueTracker, opening: NonNullable<SuggestionsOptions["opening"]>): void {
+	s.wanted = null;
+	s.queued = null;
+	if (s.wantedOpening === tracker) return;
+	s.wantedOpening = tracker;
+	if (!s.openings.has(tracker) && !s.stopped.has("*")) void readOpening(s, tracker, opening);
+	showOpening(s, tracker);
+}
+
 /** The Name or the tracker changed. */
 function typeName(s: Suggesting, name: string, tracker: IssueTracker | null): void {
 	stopWaiting(s);
 	const text = searchText(name);
+	if (tracker !== null && s.opening && name.trim() === "") return wantOpening(s, tracker, s.opening);
+	s.wantedOpening = null;
 	if (tracker === null || text === null) {
 		s.wanted = null;
 		s.queued = null;
@@ -222,8 +326,8 @@ function typeName(s: Suggesting, name: string, tracker: IssueTracker | null): vo
 	s.wanted = query;
 	if (show(s)) return;
 	// The old list stays while the next is found, so the field does not jump, but nothing in it is highlighted.
-	// Another tracker's list is dropped: those issues are not what a pick would now mean.
-	update(s, { ...(sameTracker ? {} : { issues: [], open: false }), highlighted: -1, searching: true, hint: null });
+	// Another tracker's list is dropped: those issues are not what a pick would now mean. So is the opening list, as its issues are not matches.
+	update(s, { ...(sameTracker ? {} : { issues: [], open: false }), highlighted: -1, searching: true, hint: null, caption: null });
 	s.cancelWait = s.schedule(() => start(s, query), s.debounceMs);
 }
 
@@ -244,18 +348,20 @@ function moveHighlight(s: Suggesting, step: 1 | -1): boolean {
 
 function pressKey(s: Suggesting, key: string): SuggestedIssue | boolean {
 	const { issues, open, highlighted } = s.state;
-	if (key === "Escape") return closeList(s);
+	// The opening list shows by itself, so Escape with nothing highlighted closes the dialog, as it would without the list.
+	if (key === "Escape") return s.wantedOpening !== null && highlighted < 0 ? false : closeList(s);
 	if (key === "ArrowDown" || key === "ArrowUp") return moveHighlight(s, key === "ArrowDown" ? 1 : -1);
 	if (key === "Enter" && open && highlighted >= 0) return issues[highlighted] ?? false;
 	return false;
 }
 
 export function createIssueSuggestions(options: SuggestionsOptions): IssueSuggestions {
-	const { search, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
+	const { search, opening, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
 	const s: Suggesting = {
-		search, repository, schedule, debounceMs,
+		search, opening, repository, schedule, debounceMs,
 		listeners: new Set(), answers: new Map(), stopped: new Map(),
 		state: EMPTY, wanted: null, cancelWait: null, running: false, queued: null,
+		openings: new Map(), wantedOpening: null, focused: true,
 	};
 	return {
 		getState: () => s.state,
@@ -270,7 +376,12 @@ export function createIssueSuggestions(options: SuggestionsOptions): IssueSugges
 			return pressKey(s, key);
 		},
 		blur() {
+			s.focused = false;
 			closeList(s);
+		},
+		focus() {
+			s.focused = true;
+			if (s.wantedOpening !== null && !s.state.open && s.state.issues.length > 0) update(s, { open: true, highlighted: -1 });
 		},
 		pick(issue) {
 			update(s, { ...EMPTY });
@@ -280,6 +391,7 @@ export function createIssueSuggestions(options: SuggestionsOptions): IssueSugges
 			stopWaiting(s);
 			s.queued = null;
 			s.wanted = null;
+			s.wantedOpening = null;
 			s.state = EMPTY;
 		},
 	};

@@ -118,7 +118,7 @@ describe("the New branch form", () => {
 
 	test("the name's hint names the issue forms Timber links", async () => {
 		const { render } = await openedDialog();
-		expect(render()).toMatch(/<span id="[^"]+" class="field-hint">A branch name, a sentence, or an issue: github:123, jira:ENG-1, or linear:ENG-1. Timber decides the branch and the folder.<\/span>/);
+		expect(render()).toMatch(/<span id="[^"]+" class="field-hint">A branch name, a sentence, or an issue: github:123, jira:ENG-1, or linear:ENG-1. Timber decides the branch and the folder.<span role="status" class="suggestion-hint"><\/span><\/span>/);
 	});
 
 	test("cannot be submitted without a name", async () => {
