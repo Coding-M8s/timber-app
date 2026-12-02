@@ -73,7 +73,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tag c
 		await page.click(HEX);
 		await page.evaluate(`document.querySelector(${JSON.stringify(HEX)}).select()`);
 		await page.type("#FF8800");
-		expect(await page.evaluate<string>(`document.querySelector("${WORK_ROW} .tag-color-custom .tag-swatch").style.background`)).toBe("rgb(255, 136, 0)");
+		expect(await page.evaluate<string>(`document.querySelector("${WORK_ROW} .tag-color-custom").style.getPropertyValue("--custom-swatch")`)).toBe("#ff8800");
 
 		// Escape puts the picker away, gives the keyboard back to Custom, and Settings stays.
 		await page.press("Escape");

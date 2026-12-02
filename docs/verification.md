@@ -8679,6 +8679,12 @@ temporary settings files.
   sidebar's own and broke tests/repository-groups-browser.test.ts (a drag
   into a folded group). It takes the theme as a prop instead; the test
   passes again, as it did on main.
+- After the rebase onto main at abf7c4c: 62 test files on tags, colors,
+  themes, the sidebar, repository groups, worktree rows, snoozing,
+  Settings, and dialogs, 816 passed, 0 failed. Before the fix,
+  tests/settings-buttons-browser.test.ts found Custom's label on 2 lines,
+  because its swatch was an element of its own beside the label. The
+  swatch is now drawn with `::before` from `--custom-swatch`.
 - `bun run typecheck`: exited 0. `bun run check:fallow`: no issues. No em
   dashes in the changed files.
 - Not run: the desktop window by hand (Electrobun's WebKitGTK), Windows, and
