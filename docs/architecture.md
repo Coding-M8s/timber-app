@@ -6783,6 +6783,15 @@ each starts when it is shown.
       whose conversation is gone, opens as a shell with a dim line, "Claude
       Code could not go back to its conversation, so this is a shell."
       (`typedShellNote`), never as a fresh agent.
+    - *The chip's mark while it runs (#512).* The same two parts also run
+      every 1.5 s while the app is open (`createTypedWatch` in
+      `src/bun/typed-watch.ts`, wired in `src/bun/index.ts`). It reads the
+      foreground of every running Terminal chip's shell in one pass, keeps
+      no environment variables, and tells `terminals.markTyped` only what
+      changed. The chip's `TerminalSession.typed` (`program` and the name it
+      was typed as) is then set, and left out again when the agent exits or
+      when the shell ends. The window
+      shows the agent's mark and says its name; it never reads the foreground.
     - *Platforms.* The foreground is read on Linux only. On macOS and
       Windows nothing is found, and a Terminal chip comes back as a fresh
       shell, as before.

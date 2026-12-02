@@ -4,6 +4,7 @@
  * interface only draws what it prints and passes on what is typed.
  */
 
+import type { AgentId } from "./agent-registry";
 import type { ResumableAgent } from "./agent-resume";
 import type { RestoreTag } from "./saved-sessions";
 import type { ChildStatus, ProgramStatus } from "./program-status";
@@ -89,6 +90,18 @@ export interface TerminalSession {
 	 * shell later exits. Left out for every other session.
 	 */
 	endedAgent?: EndedAgent;
+	/**
+	 * The agent the person typed into a Terminal chip, as the main process
+	 * last read it from the terminal's foreground (Linux only). Set only on a
+	 * running `kind: "terminal"` session; left out otherwise.
+	 */
+	typed?: TypedMark;
+}
+
+/** An agent typed into a Terminal chip: the agent of the registry, and the name it was typed as. */
+export interface TypedMark {
+	program: AgentId;
+	executable: string;
 }
 
 /** An agent that ended by itself, as its session keeps it once the session went on as a shell. */

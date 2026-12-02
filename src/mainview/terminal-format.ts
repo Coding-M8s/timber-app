@@ -1,4 +1,5 @@
 import { type AgentBrand, type ShownStatus, agentBrand, childBadge, describeNotableChildren, describeSessionState, describeSessionStatus, hasStatusMark, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
+import { agentById } from "../shared/agent-registry";
 import { type EndedAgent, type TerminalSession, describeAgentExit, describeTerminalExit, sessionKindName } from "../shared/terminal";
 import { type SeenStatuses, isSeen } from "./seen-status";
 import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, matchesChord } from "../shared/shortcuts";
@@ -132,9 +133,17 @@ export function chipAfterClose(
  * without a brand). A chip shows what runs in it now, so a shell an agent left
  * behind (`endedAgent`) does not keep the agent's icon, unlike rows, which do.
  */
-export function chipBrand(session: Pick<TerminalSession, "kind" | "shell" | "status"> & Partial<Pick<TerminalSession, "endedAgent" | "program">>): AgentBrand | null {
-	const { endedAgent: _ended, ...running } = session;
+export function chipBrand(session: Pick<TerminalSession, "kind" | "shell" | "status"> & Partial<Pick<TerminalSession, "endedAgent" | "program" | "state" | "typed">>): AgentBrand | null {
+	const typed = typedAgentName(session) === null ? undefined : session.typed;
+	if (typed !== undefined) return typed.program;
+	const { endedAgent: _ended, typed: _typed, ...running } = session;
 	return agentBrand(running);
+}
+
+/** The name of the agent running in a Terminal chip, such as "Claude Code", or null when none was typed there or the session ended. */
+export function typedAgentName(session: Pick<TerminalSession, "kind"> & Partial<Pick<TerminalSession, "state" | "typed">>): string | null {
+	if (session.kind !== "terminal" || session.typed === undefined || session.state?.kind === "exited") return null;
+	return agentById(session.typed.program).name;
 }
 
 /** The element id of a session's chip, so focus can be put on it from anywhere. */
@@ -208,8 +217,9 @@ export function closeTerminalLabel(session: Pick<TerminalSession, "state" | "nam
  * it ended, whether the person has seen its status, and whether it printed
  * since it was last on screen. The same words are the chip's tooltip.
  */
-export function describeSessionChip(session: Pick<TerminalSession, "kind" | "name" | "state" | "shell"> & Partial<Pick<TerminalSession, "status" | "children" | "endedAgent">>, unseen: boolean, seen = false): string {
-	const parts = [`${sessionKindName(session.kind)}, ${shellName(session.shell)}`];
+export function describeSessionChip(session: Pick<TerminalSession, "kind" | "name" | "state" | "shell"> & Partial<Pick<TerminalSession, "status" | "children" | "endedAgent" | "typed">>, unseen: boolean, seen = false): string {
+	const running = typedAgentName(session);
+	const parts = [`${sessionKindName(session.kind)}, ${shellName(session.shell)}${running === null ? "" : `, running ${running}`}`];
 	const status = session.status === undefined ? null : statusSession({ ...session, status: session.status });
 	const ended = session.state.kind === "running" ? session.endedAgent : undefined;
 	// A shell that took over from an agent says so, in the words the agent's end has everywhere else.

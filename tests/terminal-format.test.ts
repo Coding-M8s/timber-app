@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipStatusParts, macSessionKey, markedStateWords, otherSessionKey, pendingPromptWords } from "../src/mainview/terminal-format";
+import { chipBrand, chipStatusParts, describeSessionChip, typedAgentName, macSessionKey, markedStateWords, otherSessionKey, pendingPromptWords } from "../src/mainview/terminal-format";
 import type { ChordKeys } from "../src/shared/shortcuts";
 import type { EndedAgent, TerminalSession } from "../src/shared/terminal";
 
@@ -95,5 +95,34 @@ describe("chipStatusParts", () => {
 	test("an ended session without a mark says how it ended, and a running one without status nothing", () => {
 		expect(chipStatusParts(exited(0), null, undefined, false)).toEqual(["Exited with code 0"]);
 		expect(chipStatusParts({ kind: "running" }, null, undefined, false)).toEqual([]);
+	});
+});
+
+describe("a Terminal chip with a typed agent", () => {
+	const terminal = (more: Partial<TerminalSession> = {}) =>
+		({ kind: "terminal" as const, name: "Terminal 2", shell: "/usr/bin/zsh", state: { kind: "running" } as TerminalSession["state"], status: null as TerminalSession["status"], typed: { program: "claude" as const, executable: "claude" }, ...more });
+
+	test("shows the agent's mark and says which agent runs", () => {
+		expect(chipBrand(terminal())).toBe("claude");
+		expect(typedAgentName(terminal())).toBe("Claude Code");
+		expect(describeSessionChip(terminal(), false)).toBe("Terminal, zsh, running Claude Code");
+		expect(describeSessionChip(terminal(), true)).toBe("Terminal, zsh, running Claude Code. New output since you last looked");
+	});
+
+	test("a rename changes nothing about the mark or the words for the agent", () => {
+		const renamed = terminal({ name: "scratch" });
+		expect(chipBrand(renamed)).toBe("claude");
+		expect(describeSessionChip(renamed, false)).toBe("Terminal, zsh, running Claude Code");
+	});
+
+	test("a plain terminal and an ended one have no mark and no agent", () => {
+		const { typed: _none, ...plain } = terminal();
+		expect(chipBrand(plain)).toBeNull();
+		expect(typedAgentName(plain)).toBeNull();
+		expect(describeSessionChip(plain, false)).toBe("Terminal, zsh");
+		const over = terminal({ state: exited(0) });
+		expect(chipBrand(over)).toBeNull();
+		expect(typedAgentName(over)).toBeNull();
+		expect(describeSessionChip(over, false)).toBe("Terminal, zsh. Exited with code 0");
 	});
 });

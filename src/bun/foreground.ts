@@ -8,7 +8,8 @@ import type { ForegroundProcess } from "../shared/typed-agent";
  * /proc/<pid>/stat) names it. While the shell waits at its prompt the
  * group is its own, and nothing is in front of it.
  *
- * Read-only, synchronous, and run at quit only (see ./session-layout.ts).
+ * Read-only and synchronous. It runs at quit (see ./session-layout.ts) and
+ * every 1.5 s for the Terminal chips' marks (see ./typed-watch.ts).
  * Of a program's environment only the variables asked for are kept. Where
  * /proc cannot be read, such as on macOS and Windows, nothing is found, and
  * a Terminal chip comes back as a shell, as it did before.

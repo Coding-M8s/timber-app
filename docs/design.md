@@ -1182,6 +1182,13 @@ logins. The app never reads a tracker login and never signs in.
   exits later stays exited. What the agent ended with (its name, exit,
   command, and conversation) is kept on the session, for offering Resume
   later.
+- A Terminal chip also shows what the person typed into it (#512, Linux
+  only). While an agent of the registry, or the executable of an agent row
+  in Settings, runs in its shell, the chip shows that agent's mark in place
+  of `>_`, and its tooltip and accessible name say "running Claude Code".
+  The name stays, whether numbered or renamed. When the agent exits, `>_`
+  comes back. Status (working, needs you) shows only for an agent that
+  reports it, as before; one that reports nothing keeps the plain dot.
 - Quitting and opening the app again brings every worktree's running
   sessions back as chips in their places, with the same chip showing. A
   chip starts only when it is shown: the shown chip of the selected
