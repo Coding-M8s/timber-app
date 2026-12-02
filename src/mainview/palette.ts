@@ -16,7 +16,7 @@ import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, selectedWorktree, sessionsOf, waitingSessions } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
@@ -173,7 +173,7 @@ function worktreeEntries(state: AppState): PaletteEntry[] {
 		for (const worktree of repository.worktrees) {
 			const folder = worktree.path.split(/[\\/]/).filter(Boolean).pop() ?? worktree.path;
 			const label = worktreeLabel(worktree);
-			const sessions = describeRowSessions(sessionsOf(state, worktree.id), state.seenStatuses);
+			const sessions = describeRowSessions(rowSessionsOf(state, worktree.id), state.seenStatuses);
 			entries.push({
 				id: `worktree:${worktree.id}`,
 				kind: "worktree",

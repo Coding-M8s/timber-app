@@ -9535,3 +9535,47 @@ Run on Linux x64 (Fedora 44) with Bun 1.4.2 and headless Chrome:
   or Android phone. The field's Ctrl handling with an Android keyboard's
   composition, and the field staying above a real phone's keyboard, are not
   checked on a real phone.
+
+## Sleeping chips' agent marks on the sidebar row (issue 554)
+
+Run on Linux x64 with Bun 1.4.5, after the rebase onto main:
+
+- `bun run test tests/sleeping-row-marks.test.tsx tests/agent-marks-browser.test.ts
+  tests/agent-status.test.tsx tests/worktree-row.test.tsx
+  tests/worktree-row-parts.test.tsx tests/row-agents-fit.test.tsx
+  tests/saved-chips.test.ts tests/session-restore.test.tsx
+  tests/sleeping-chip-window.test.tsx tests/sleep-window.test.tsx
+  tests/session-sleep.test.ts tests/palette.test.ts
+  tests/command-palette.test.tsx tests/command-palette-parts.test.ts
+  tests/agent-worktree-rows.test.tsx tests/sidebar-parts.test.ts
+  tests/timings.test.ts`: 269 passed, 0 failed. tests/sleeping-row-marks.test.tsx covers the
+  not-started mark and its words, letters for an agent with no icon, its
+  place among running marks and going first behind "+N", and, over the
+  mock engine after a restart, a mark per saved agent in saved order with
+  no session opened, none for the saved shell, the row and palette words,
+  Start on Codex, the second mark, turning it into the running mark in
+  the same place with Claude Code's still first, nothing running for the
+  quit warning to count, and
+  closing a sleeping chip or removing its worktree removing its marks. In headless Chrome,
+  tests/agent-marks-browser.test.ts puts Claude Code to sleep and checks
+  the mark is dotted, not in the state color, titled "Claude Code: not
+  started", and at the same place and size as its running mark, before and
+  after Start.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: fails on health in src/bun/repository-list.ts,
+  as it does on main; this change does not touch it. `bunx --no-install
+  fallow audit --base origin/main`: no introduced issues in 14 changed
+  files.
+- `tests/timings.json` gains tests/sleeping-row-marks.test.tsx, measured
+  alone with `bun test --timeout=30000 --timings tests/timings.json
+  --update-timings`.
+- `bun run dev:web` (Vite on another port), in Chromium through Playwright:
+  saved sessions for feat/github-issue-lookup (a shell, Claude Code, Codex)
+  written to the mock's localStorage, then a reload. The row showed two
+  dotted moon marks with the Claude Code and Codex icons, titled "Claude
+  Code: not started" and "Codex: not started", and no chip had started.
+  Clicking the row started the shown Claude Code chip: its mark became
+  "Claude Code: Running" at the same left, top, and width (29, 321, 32),
+  and Codex stayed not started.
+- No em dashes in the added lines.
+- Not run: the desktop window by hand, Windows, and macOS.

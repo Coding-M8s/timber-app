@@ -349,6 +349,7 @@
     "tests/store.test.ts": 247,
     "tests/shortcuts-section.test.tsx": 226,
     "tests/sleeping-chip-window.test.tsx": 197,
+    "tests/sleeping-row-marks.test.tsx": 232,
     "tests/status-hook-files.test.ts": 170,
     "tests/run-chop-dialog-parts.test.tsx": 130,
     "tests/sidebar-reveal.test.tsx": 127,

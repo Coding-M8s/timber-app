@@ -1205,7 +1205,21 @@ logins. The app never reads a tracker login and never signs in.
   Start is disabled while a session starts there, while the worktree cannot
   start sessions, or while Timber removes the worktree. A start that failed
   says why in the pane, and Start tries again. A chip that has not started does not count as running, in a row's
-  count or in the quit warning. Two chips of the same agent that were never
+  count or in the quit warning.
+- The worktree's row shows a mark for each chip of an agent that has not
+  started (issue 554), in the place of its chip, so after a restart the
+  sidebar says which agents each worktree has before any chip is clicked.
+  The mark is drawn "not started": no state color, a moon where the state's
+  shape goes, a dotted outline in the quietest text color, and the agent's
+  icon (or letters, for an agent that left Settings or has no icon)
+  dimmed. Its tooltip and the row's description say "Claude Code: not
+  started". A sleeping shell adds no mark, as a running shell with no
+  status adds none. The mark starts nothing. Once its chip starts, the
+  mark turns into the running mark in the same place and the same size, so
+  the row does not move. Closing the chip, or removing its worktree, takes
+  the mark away. Past three marks, a not-started one is the first to go
+  behind "+N". A chip put to sleep (issue 533) shows the same way. The
+  command palette's entry for the worktree shows the same moon and words. Two chips of the same agent that were never
   named read the same name until they start, when the second is numbered.
 - Dropping files from the file manager on a running session's terminal, or
   dragging a file or folder row from the Files panel onto it, pastes their
