@@ -38,7 +38,7 @@ export function UnsavedFileDialog({ worktree, then }: { worktree: string; then: 
 			role="alertdialog"
 			aria-labelledby={titleId}
 			aria-describedby={textId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

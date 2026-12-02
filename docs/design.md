@@ -1620,19 +1620,13 @@ logins. The app never reads a tracker login and never signs in.
 - Every dialog that runs Timber shows the exact command in its footer.
 - A click outside a dialog, on its backdrop, closes it whenever Escape
   would, and does what Escape does there: Quit and the unsaved-file
-  question keep things as they are. It never closes while a command or a
-  save runs, nor once something was typed or chosen in its fields (a
-  suggestion picked from a list, by click or Enter, included), so nothing
-  typed is lost to a stray click; Escape and Cancel still close it then.
-  Switching New worktree's modes is only looking, so it does not count.
-  Generate pull request stays open while the agent writes and once it
-  wrote. A press that starts inside and ends outside, as when selecting
-  text, or the other way round, is not a click outside. The command
-  palette, quick open, and Run chop only search, so they close with a
-  query typed; Run chop's text being edited for one run keeps it open.
-  Settings stays open while a section has changes not yet saved, made by
-  typing or with a button or key, and closes again once each is saved. A
-  dialog over another, such as a status hook's over Settings, closes alone.
+  question keep things as they are, and Run chop goes back to its list
+  from a chop's text being edited. Text typed in the dialog does not keep
+  it open. It never closes while a command or a save runs, nor while
+  Generate pull request's agent writes; Escape and Cancel decide there as
+  before. A press that starts inside and ends outside, as when selecting
+  text, or the other way round, is not a click outside. A dialog over
+  another, such as a status hook's over Settings, closes alone.
 - The submit button of a dialog that runs Timber keeps room for "Running",
   so the buttons beside it do not move while the command runs.
 - The setup wizard, New worktree, and Start work keep their footer buttons

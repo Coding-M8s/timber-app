@@ -43,11 +43,11 @@ interface OperationDialogProps {
 	/** Asked for by Cancel, Escape, and a click outside the dialog. Never while the command runs. */
 	onClose: () => void;
 	/**
-	 * Set while the dialog holds work that typing does not show, such as the
-	 * text an agent is writing or wrote, so a click outside leaves it open.
-	 * What is typed or chosen in the fields counts without it.
+	 * Set while the dialog does work besides its command, such as an agent
+	 * writing its text, so a click outside leaves it open. Cancel and Escape
+	 * still close it.
 	 */
-	unsaved?: boolean;
+	busy?: boolean;
 	/**
 	 * For a command that deletes work. The submit button is marked as such,
 	 * and nothing but pressing that button itself submits: Enter in a field
@@ -158,7 +158,7 @@ export function returnFocusToOpener(opener: { readonly isConnected: boolean; foc
  */
 export function OperationDialog(props: OperationDialogProps) {
 	const { title, headerAside, command, submission, submitLabel, runningLabel, failureTitle, canSubmit = true, onSubmit, onClose, children } = props;
-	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel, unsaved = false } = props;
+	const { destructive = false, cancelLabel = "Cancel", failureNote, followUps = [], reserveLabels = [], className, commandLabel, busy = false } = props;
 	const { running, failure } = submission;
 	const closable = !running;
 	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
@@ -167,7 +167,7 @@ export function OperationDialog(props: OperationDialogProps) {
 	// Escape and a click outside ask to close. The dialog decides, and never while the command runs.
 	const dismiss = useDialogDismiss(() => {
 		if (closable) onClose();
-	}, { busy: running, unsaved });
+	}, { busy: running || busy });
 
 	const run = () => {
 		if (!running && canSubmit) onSubmit();
@@ -183,7 +183,7 @@ export function OperationDialog(props: OperationDialogProps) {
 			ref={dialog}
 			className={className ? `dialog ${className}` : "dialog"}
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<form className="dialog-form" aria-busy={running} onSubmit={submit}>
 				<header className="dialog-head">

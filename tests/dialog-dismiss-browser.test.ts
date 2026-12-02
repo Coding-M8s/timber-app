@@ -3,11 +3,10 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 
 /**
  * A click outside a dialog (issue 534), in a real browser over the mock
- * engine: on the backdrop it closes the dialog as Escape does, but not for a
- * press that started inside or ended inside, not with something typed or
- * chosen in its fields, and not while its command runs. Settings forgets a
- * section's changes once saved, a dialog over Settings closes alone, and the
- * palettes still close with a query typed. The rule itself is tested without
+ * engine: on the backdrop it closes the dialog as Escape does, also with
+ * text typed in it, but not for a press that started inside or ended
+ * inside, and not while its command runs. A dialog over Settings closes
+ * alone, and the palette closes with a query typed. The rule itself is tested without
  * a window in dialog-dismiss.test.ts. Skipped where no browser is installed.
  */
 
@@ -44,7 +43,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 		await page.until(`document.querySelector("${NEW_WORKTREE}[open] input[name=name]") === document.activeElement`, "New worktree opened");
 	};
 
-	test("a click on the backdrop closes a dialog that has nothing typed in it", async () => {
+	test("a click on the backdrop closes a dialog, as Escape does", async () => {
 		await openNewWorktree();
 		await page.clickAt(OUTSIDE);
 		await page.until(CLOSED(NEW_WORKTREE), "the click outside closed New worktree");
@@ -66,34 +65,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 		await page.until(CLOSED(NEW_WORKTREE), "a whole click outside still closed it");
 	}, 30_000);
 
-	test("with a name typed it stays open, and Escape still closes it", async () => {
+	test("with a name typed a click outside still closes it", async () => {
 		await openNewWorktree();
 		await page.type("half-typed");
 		await page.clickAt(OUTSIDE);
-		await page.clickAt(OUTSIDE);
-		expect(await page.evaluate<boolean>(OPEN(NEW_WORKTREE))).toBe(true);
-		expect(await page.evaluate<string>(`document.querySelector("${NEW_WORKTREE}[open] input[name=name]").value`)).toBe("half-typed");
-		await page.press("Escape");
-		await page.until(CLOSED(NEW_WORKTREE), "Escape closed it");
-	}, 30_000);
-
-	test("switching modes alone is not unsaved input, but a model picked from the list with Enter is", async () => {
-		await openNewWorktree();
-		await page.click(`${NEW_WORKTREE}[open] .mode-option:nth-child(3) .mode-radio`);
-		await page.until(`document.querySelector("${NEW_WORKTREE}[open] .mode-option:nth-child(3) .mode-radio").checked`, "another mode showed");
-		await page.clickAt(OUTSIDE);
-		await page.until(CLOSED(NEW_WORKTREE), "the click outside closed it after only a mode switch");
-
-		await page.evaluate(`${STORE}.openDialog({ kind: "new-worktree", repository: ${STORE}.getState().repositories[0].path, mode: "arena" })`);
-		const model = `${NEW_WORKTREE}[open] .arena-group .model-field input`;
-		await page.until(`document.querySelector("${model}") !== null`, "the arena form showed");
-		await page.evaluate(`document.querySelector("${model}").focus()`);
-		await page.until(`document.querySelectorAll("${NEW_WORKTREE}[open] .model-list [role=option]").length > 0`, "the models showed");
-		await page.press("ArrowDown");
-		await page.press("Enter");
-		await page.until(`document.querySelector("${model}").value !== ""`, "Enter filled the field");
-		await page.clickAt(OUTSIDE);
-		expect(await page.evaluate<boolean>(OPEN(NEW_WORKTREE))).toBe(true);
+		await page.until(CLOSED(NEW_WORKTREE), "the click outside closed it with a name typed");
 	}, 30_000);
 
 	test("while its command runs, neither a click outside nor Escape closes it", async () => {
@@ -111,31 +87,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 		await page.until(CLOSED(NEW_WORKTREE), "Escape closed it once the run ended");
 	}, 30_000);
 
-	test("Settings stays open while a section has changes not yet saved, and closes once they are saved", async () => {
+	test("Settings closes on a click outside with a change not yet saved", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "notifications" })`);
 		const box = `${SETTINGS}[open] .settings-panel:not([hidden]) input[type=checkbox]`;
 		await page.until(`document.querySelector("${box}") !== null`, "Settings showed Notifications");
 		await page.click(box);
 		await page.clickAt(OUTSIDE);
-		expect(await page.evaluate<boolean>(OPEN(SETTINGS))).toBe(true);
-		await page.click(`${SETTINGS}[open] .settings-panel:not([hidden]) button[type=submit]`);
-		await page.until(`document.querySelector("${SETTINGS}[open] .settings-panel:not([hidden])").textContent.includes("Saved")`, "the section saved");
-		await page.clickAt(OUTSIDE);
-		await page.until(CLOSED(SETTINGS), "the click outside closed Settings once saved");
-	}, 30_000);
-
-	test("Settings stays open after a change made with a button, such as removing an agent, until it is saved", async () => {
-		await page.evaluate(`${STORE}.savePreferences({ agents: [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }] })`);
-		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "agents" })`);
-		await page.until(`document.querySelectorAll("${SETTINGS}[open] .agent-remove").length === 2`, "the agents showed");
-		await page.click(`${SETTINGS}[open] .agent-remove`);
-		await page.until(`document.querySelectorAll("${SETTINGS}[open] .agent-remove").length === 1`, "the agent was removed from the draft");
-		await page.clickAt(OUTSIDE);
-		expect(await page.evaluate<boolean>(OPEN(SETTINGS))).toBe(true);
-		await page.click(`${SETTINGS}[open] .settings-panel:not([hidden]) button[type=submit]`);
-		await page.until(`${STORE}.getState().preferences.agents.length === 1`, "the section saved");
-		await page.clickAt(OUTSIDE);
-		await page.until(CLOSED(SETTINGS), "the click outside closed Settings once saved");
+		await page.until(CLOSED(SETTINGS), "the click outside closed Settings");
 	}, 30_000);
 
 	test("a click outside a dialog over Settings closes that dialog only", async () => {

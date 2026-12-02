@@ -50,7 +50,7 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 			ref={dialog}
 			className="dialog review-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

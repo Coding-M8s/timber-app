@@ -108,7 +108,7 @@ export function SidebarIconDialogView(props: SidebarIconDialogViewProps) {
 			ref={dialog}
 			className="dialog sidebar-icon-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

@@ -19,7 +19,7 @@ import {
 	withWorkflow, withoutWorkflow, workflowFieldsOf, workflowMessages, workflowNameNote, workflowNameProblem, workflowPath, workflowRows,
 } from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
-import { SettingsSavingContext, useReportSaved } from "./settings-saving";
+import { SettingsSavingContext } from "./settings-saving";
 import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
@@ -773,8 +773,6 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 	const blockedId = useId();
 	const saving = outcome.state === "saving";
 	const held = saving || !canSave || blocked !== null;
-	const form = useRef<HTMLFormElement>(null);
-	useReportSaved(form, outcome.state === "saved");
 	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (!held) onSave();
@@ -782,7 +780,7 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 	const rest = groupRest(group, outcome, givenRest);
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
-		<form ref={form} className="timber-group" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit} noValidate>
+		<form className="timber-group" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit} noValidate>
 			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{SETTINGS_GROUP_TITLES[group]}</h4>
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
 			<SaveOutcomeNotes outcome={outcome} rest={rest} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />

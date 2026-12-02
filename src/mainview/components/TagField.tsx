@@ -79,7 +79,7 @@ export function SetTagDialogView({ name, tags, current, onPick, onClose }: SetTa
 			ref={dialog}
 			className="dialog set-tag-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

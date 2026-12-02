@@ -542,7 +542,7 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 			ref={dialog}
 			className="dialog review-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="dialog-form" aria-busy={sending || !prepared}>
 				<header className="dialog-head">

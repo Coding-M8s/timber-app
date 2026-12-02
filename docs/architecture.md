@@ -1800,26 +1800,18 @@ Every operation reports how it ended in the same way.
   background (see [removing a worktree](#removing-a-worktree)).
 - **Closing a dialog.** Every `<dialog>` closes through `useDialogDismiss`
   (`src/mainview/components/dialog-dismiss.ts`): the dialog passes its own
-  answer to Escape, and the hook spreads `onCancel`, `onPointerDown`,
-  `onClick`, and `onInput` on the element, so Escape and a click on the
-  backdrop always call the same function and keep its guards. The rule is
-  pure and tested without a window: `onBackdrop` (on the dialog element
-  itself, outside its box, so its scrollbar and a dialog over it are not
-  the backdrop), `backdropDismisses` (press and release both on the
-  backdrop, no unsaved input, nothing `busy`), `editScope`, `isPick`, and
-  `isKeyPick`. Unsaved input is any `input` event, a click on a
-  `role="option"`, or Enter on a field with an `aria-activedescendant`
-  (seen in the capture phase, since the Name and Model fields stop the
-  key), inside the dialog's own fields, kept per form; a dialog over it
-  keeps its own, and the dialog's `header` (New worktree's mode switch)
-  never counts. `searchOnly` dialogs (the palettes) never count typing.
-  `unsaved` covers what typing does not show: Run chop's edited text,
-  `OperationDialog`'s `unsaved` prop (Generate pull request's text), and
-  Settings, where `useDraftSection` reports a draft through
-  `useReportUnsaved` and each section's form calls `useReportSaved`
-  (`settings-saving.ts`), so a saved form is forgotten.
-  tests/dialog-dismiss.test.ts also checks every `<dialog>` in
-  `src/mainview` uses the hook and has no `onCancel` or `onClick` of its own.
+  answer to Escape, and the hook returns `onCancel`, `onPointerDown`, and
+  `onClick` to spread on the element, so Escape and a click on the backdrop
+  always call the same function and keep its guards. The rule is pure and
+  tested without a window: `onBackdrop` (on the dialog element itself,
+  outside its box, so its scrollbar and a dialog over it are not the
+  backdrop) and `backdropDismisses` (press and release both on the
+  backdrop, nothing `busy`). Typed input does not count, by choice: a click
+  outside closes the dialog with it. `busy` is set while a command or save
+  runs, and through `OperationDialog`'s `busy` prop while Generate pull
+  request's agent writes. tests/dialog-dismiss.test.ts also checks every
+  `<dialog>` in `src/mainview` uses the hook and has no `onCancel` or
+  `onClick` of its own.
 - **Dialogs.** Every dialog that runs a Timber command is an
   `OperationDialog` (`src/mainview/components`) driven by a submission
   (`src/mainview/store/submission.ts`, through `useSubmission`). The command

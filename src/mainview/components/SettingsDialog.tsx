@@ -80,25 +80,13 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 		if (savingCount.current === 0) store.closeDialog();
 	};
 	// Escape and a click outside ask to close, through the store, so the store stays the one that says what is open.
-	// A click outside leaves it open while a section has changes not yet saved; a section forgets its own once saved.
-	const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
-	const dismiss = useDialogDismiss(close, { busy: saving, unsaved: unsaved.size > 0 });
-	const { forget } = dismiss;
-	const reportUnsaved = useCallback((key: string, changed: boolean) => {
-		setUnsaved(current => {
-			if (current.has(key) === changed) return current;
-			const next = new Set(current);
-			if (changed) next.add(key);
-			else next.delete(key);
-			return next;
-		});
-	}, []);
+	const dismiss = useDialogDismiss(close, { busy: saving });
 
 	const reportSaving = useCallback((started: boolean) => {
 		savingCount.current += started ? 1 : -1;
 		setSaving(savingCount.current > 0);
 	}, []);
-	const savingContext = useMemo(() => ({ reportSaving, reportSaved: forget, reportUnsaved }), [reportSaving, forget, reportUnsaved]);
+	const savingContext = useMemo(() => ({ reportSaving }), [reportSaving]);
 
 	// Opened as a modal, so the rest of the window is inert and focus stays inside. Focus starts on the section that shows.
 	useEffect(() => {
@@ -132,7 +120,7 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 			ref={dialog}
 			className="dialog settings-dialog"
 			aria-labelledby={titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			<div className="settings-body">
 				<nav className="settings-nav" aria-label="Settings sections">

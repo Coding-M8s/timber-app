@@ -8255,38 +8255,31 @@ Run on 2026-12-01, Linux x64 (kernel 7.3.7) with Bun 1.4.5, Git 2.56.1, and Timb
 
 ## Close dialogs on a click outside (issue 534)
 
-Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Google Chrome:
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Google Chrome.
+By the owner's choice, text typed in a dialog does not keep it open, so
+the issue's "never while a form has unsaved input" was dropped.
 
 - `bun run test` with tests/dialog-dismiss.test.ts,
   tests/dialog-dismiss-browser.test.ts, and the 65 test files that import
   or open a changed dialog (the palettes, quick open, Run chop, New
   worktree, Done, Check out PR, Generate pull request, Settings and its
   sections, the status hook, setup wizard, tags, icons, review, quit, and
-  unsaved file): 1406 passed, 0 failed.
-- `tests/dialog-dismiss.test.ts` (12 tests) covers the rule without a
+  unsaved file): 1399 passed, 0 failed.
+- `tests/dialog-dismiss.test.ts` (7 tests) covers the rule without a
   window: a press on the dialog element outside its box is on the
   backdrop, one inside the box (its edge or scrollbar), on its content, or
   on a dialog over it is not; press and release must both be on the
-  backdrop; unsaved input or a running operation keeps it open; input is
-  kept per form, not counted for a dialog shown over this one or in the
-  dialog's header; a click on an option and Enter with an option marked
-  are picks. It also reads every `<dialog>` in `src/mainview` (15) and
-  finds each closing through the hook.
-- `tests/dialog-dismiss-browser.test.ts` (9 tests) in headless Chrome over
-  the mock: a click outside closes New worktree with nothing typed; a drag
-  from the title to outside, from outside to the title, and a click on the
-  dialog's right edge leave it open; with a name typed two clicks outside
-  leave it open with the name, and Escape closes it; a mode switch alone
-  still closes, a Model picked with Arrow Down and Enter keeps it open;
-  while its command runs neither a click outside nor Escape closes it;
-  Settings stays open after a Notifications checkbox changes, or an agent
-  is removed with its button, and closes once that section is saved; a
-  click outside the status hook dialog closes it and leaves Settings open;
-  the palette closes with a query typed but not for a drag that started
-  in its box. Each rule was broken once to see its test fail: ignoring
-  where the press started failed the two drag tests, ignoring typed input
-  failed the typed-name and Settings tests, and turning off Enter picks,
-  counting the header, or ignoring `unsaved` each failed its own test.
+  backdrop; a running operation keeps it open. It also reads every
+  `<dialog>` in `src/mainview` (15) and finds each closing through the hook.
+- `tests/dialog-dismiss-browser.test.ts` (7 tests) in headless Chrome over
+  the mock: a click outside closes New worktree, also with a name typed; a
+  drag from the title to outside, from outside to the title, and a click
+  on the dialog's right edge leave it open; while its command runs neither
+  a click outside nor Escape closes it; Settings closes with a change not
+  yet saved; a click outside the status hook dialog closes it and leaves
+  Settings open; the palette closes with a query typed but not for a drag
+  that started in its box. With the rule changed to ignore where the press
+  started, the two drag tests failed.
 - A scan of the 15 components calling `useDialogDismiss` found no early
   return above the hook.
 - `bun run typecheck`: exited 0. `bun run check:fallow`: no issues. No em

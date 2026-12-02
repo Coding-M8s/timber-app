@@ -349,7 +349,7 @@ export function SetupWizardDialog({ repository }: { repository: Repository }) {
 			ref={refs.dialog}
 			className="dialog setup-wizard steady"
 			aria-labelledby={ids.titleId}
-			{...dismiss.props}
+			{...dismiss}
 		>
 			{/* Timber decides what is valid, an email included, so the webview's own checks never hold a step back. */}
 			{wizardForm(parts)}
