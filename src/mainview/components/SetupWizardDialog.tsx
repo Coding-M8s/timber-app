@@ -10,6 +10,7 @@ import { GitFields, LauncherFields, SaveOutcomeNotes, ScriptsFields, TrackingFie
 import { reservedLabels } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 import { type WizardBody, type WizardLook, describeWizard, wizardBodyKind, wizardFoot, wizardSubmit } from "./setup-wizard-dialog-parts";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /** How long the last step shows before Save acts, so a double click on Next cannot save unseen. */
 const SAVE_DELAY_MILLISECONDS = 500;
@@ -339,16 +340,16 @@ export function SetupWizardDialog({ repository }: { repository: Repository }) {
 	const state: WizardState = { store, repository, refs, ids, scope, setScope, step, setStep, timberDrafts, outcome, setOutcome, editTracked, setEditTracked, read, readAgain, look };
 	const parts: WizardParts = { ...state, actions: wizardActions(state) };
 
+	const dismiss = useDialogDismiss(() => {
+		// Escape and a click outside ask to close, through the store, and never while the save runs.
+		parts.actions.close();
+	});
 	return (
 		<dialog
 			ref={refs.dialog}
 			className="dialog setup-wizard steady"
 			aria-labelledby={ids.titleId}
-			onCancel={event => {
-				// Escape asks to close, through the store, and never while the save runs.
-				event.preventDefault();
-				parts.actions.close();
-			}}
+			{...dismiss.props}
 		>
 			{/* Timber decides what is valid, an email included, so the webview's own checks never hold a step back. */}
 			{wizardForm(parts)}

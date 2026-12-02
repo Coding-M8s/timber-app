@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { describeUnsavedFileQuestion } from "../file-view-format";
 import { useAppState, useStore } from "../store/react";
 import type { UnsavedFileStep } from "../store/state";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * Asked before closing a file, loading it from disk, or opening another in its
@@ -25,6 +26,8 @@ export function UnsavedFileDialog({ worktree, then }: { worktree: string; then: 
 		return () => element?.close();
 	}, []);
 
+	// Escape and a click outside keep the file open with its edits.
+	const dismiss = useDialogDismiss(() => void store.answerUnsavedFile("keep"));
 	// The file was closed some other way meanwhile: nothing left to ask about.
 	if (!view) return null;
 	const { title, text } = describeUnsavedFileQuestion(view.path, then);
@@ -35,10 +38,7 @@ export function UnsavedFileDialog({ worktree, then }: { worktree: string; then: 
 			role="alertdialog"
 			aria-labelledby={titleId}
 			aria-describedby={textId}
-			onCancel={event => {
-				event.preventDefault();
-				void store.answerUnsavedFile("keep");
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

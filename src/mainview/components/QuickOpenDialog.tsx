@@ -8,6 +8,7 @@ import { useAppState, useStore } from "../store/react";
 import { selectionFor } from "../store/state";
 import type { AppStore } from "../store/store";
 import { isMac } from "../platform";
+import { useDialogDismiss } from "./dialog-dismiss";
 import { quickOpenStep } from "./quick-open-parts";
 import { FooterKeys, Marked, onRowPointer, useModalSearch } from "./search-box-parts";
 
@@ -167,18 +168,13 @@ function fileRow(parts: QuickOpenParts, row: QuickOpenRow, index: number) {
 export function QuickOpenDialog({ worktree }: { worktree: string }) {
 	const parts = useQuickOpen(worktree);
 	const { store, dialog, model, highlighted, id } = parts;
+	const dismiss = useDialogDismiss(() => store.closeDialog(), { searchOnly: true });
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog palette quick-open"
 			aria-label={QUICK_OPEN_LABEL}
-			onCancel={event => {
-				event.preventDefault();
-				store.closeDialog();
-			}}
-			onClick={event => {
-				if (event.target === dialog.current) store.closeDialog();
-			}}
+			{...dismiss.props}
 		>
 			{searchBox(parts)}
 			<ul className="palette-list" id={`${id}-list`} role="listbox" aria-label="Files">

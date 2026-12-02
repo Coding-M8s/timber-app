@@ -19,6 +19,7 @@ import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 import { rebaseFailureWords } from "./rebase-dialog-parts";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * The command the dialog shows when Timber reports through a result file,
@@ -134,15 +135,13 @@ function RebaseConflictsView({ label, conflicts, onOpenTerminal, resolve, onReso
 		if (element && !element.open) element.showModal();
 		return () => element?.close();
 	}, []);
+	const dismiss = useDialogDismiss(onClose);
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog"
 			aria-label={describeConflictsTitle(label)}
-			onCancel={event => {
-				event.preventDefault();
-				onClose();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { type Tag, type TagColor, describeTag, tagColorVariable, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
+import { useDialogDismiss } from "./dialog-dismiss";
 
 /** A tag color as a small mark, or an empty ring for none. Always beside words that name it: a color is never told alone. */
 export function TagSwatch({ color }: { color: TagColor | null }) {
@@ -72,15 +73,13 @@ export function SetTagDialogView({ name, tags, current, onPick, onClose }: SetTa
 		return () => element?.close();
 	}, []);
 	const chosen = tagOf(tags, current);
+	const dismiss = useDialogDismiss(onClose);
 	return (
 		<dialog
 			ref={dialog}
 			className="dialog set-tag-dialog"
 			aria-labelledby={titleId}
-			onCancel={event => {
-				event.preventDefault();
-				onClose();
-			}}
+			{...dismiss.props}
 		>
 			<div className="dialog-form">
 				<header className="dialog-head">
