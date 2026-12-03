@@ -63,6 +63,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the New w
 		expect(await page.evaluate<string>(`${NEW_NAME}.value`)).toBe("fix-login");
 	});
 
+	test("a click that reaches the radio with no press count, as WebKitGTK sends one, still puts the keyboard in the mode's first field", async () => {
+		// WebKit hits the label's text and passes the radio a click whose detail is 0. A pointer press on the label, then the label's own click, does the same here.
+		const pressThenClick = async (label: string) => {
+			await page.evaluate(`(() => { const option = ${OPTION(label)}; option.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })); option.click(); })()`);
+			await page.until(`${SELECTED} === ${JSON.stringify(label)}`, `${label} was picked`);
+			await settle();
+		};
+		await pressThenClick("Existing branch");
+		expect(await page.evaluate<boolean>(`document.activeElement === ${BRANCH}`)).toBe(true);
+		await pressThenClick("New branch");
+		expect(await page.evaluate<boolean>(`document.activeElement === ${NEW_NAME}`)).toBe(true);
+	});
+
 	test("the arrow keys change the mode and keep the keyboard on the switch", async () => {
 		await page.evaluate(`document.querySelector("dialog[open] .mode-radio:checked").focus()`);
 		for (const [key, label] of [["ArrowRight", "Existing branch"], ["ArrowRight", ARENA], ["ArrowLeft", "Existing branch"], ["ArrowLeft", "New branch"]] as const) {
