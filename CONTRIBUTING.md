@@ -94,6 +94,11 @@ test file is missing from it or it names a file that is gone. A shard can
 never finish faster than its slowest file, so split a file that takes much
 more than 40 seconds in CI.
 
+The browser tests (`*-browser.test.ts`) build their pages once and keep the
+build in `node_modules/.cache/timber-test-pages`, built again when the
+sources change; see [the architecture](docs/architecture.md#browser-tests).
+Delete that folder to build them again regardless.
+
 When you add a test file, give it a duration by running it alone. Bun keeps
 the other files' durations as they are:
 

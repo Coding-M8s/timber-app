@@ -314,8 +314,8 @@ function choose(p: Panel, row: ChopsPanelRow, clicks: number): void {
 	const repository = chopRunRepository(p.model, clicks);
 	const selection = p.state.selection;
 	if (repository === null || selection === null) return;
-	// Copying shows nothing new, so the view the person is on stays.
-	runChopIn(p.store, repository, selection.worktree, row.chop.name, () => estimateTerminalSize(document.getElementById("workspace-panel")), row.action !== "copy");
+	// Copying shows nothing new, so the view the person is on stays. The panel stays open, so the keyboard stays on the Run that was clicked.
+	runChopIn(p.store, repository, selection.worktree, row.chop.name, () => estimateTerminalSize(document.getElementById("workspace-panel")), { showSession: row.action !== "copy", keepKeyboard: true });
 }
 
 function start(p: Panel, next: Editing, aim: FocusAim): void {

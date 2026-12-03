@@ -264,7 +264,7 @@ describe("running from the chop search", () => {
 
 	test("an edited command runs once as edited, and the chop stays as saved", async () => {
 		const { engine, store } = await chopStore();
-		runChopIn(store, TIMBER, FEATURE.id, "Typecheck", size, true, "bun run typecheck");
+		runChopIn(store, TIMBER, FEATURE.id, "Typecheck", size, { text: "bun run typecheck" });
 		await settle();
 		const session = store.getState().terminals.find(candidate => candidate.name === "Typecheck")!;
 		expect(engine.typedInto(session.id)).toBe("bun run typecheck\r");

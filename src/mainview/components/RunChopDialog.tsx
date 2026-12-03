@@ -91,7 +91,7 @@ function run({ store, model }: RunChopParts, row: RunChopRow | undefined, text?:
 	if (row === undefined || row.blocked !== null || place === null) return;
 	store.closeDialog();
 	// Copying shows nothing new, so the view the person is on stays, as in the panel.
-	runChopIn(store, place.repository, place.worktree, row.chop.name, () => estimateTerminalSize(document.getElementById("workspace-panel")), row.action !== "copy", text);
+	runChopIn(store, place.repository, place.worktree, row.chop.name, () => estimateTerminalSize(document.getElementById("workspace-panel")), { showSession: row.action !== "copy", text });
 }
 
 function changeFilter({ setFilter, setActive }: RunChopParts, next: RunChopFilter) {

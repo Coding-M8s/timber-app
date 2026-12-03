@@ -9415,3 +9415,57 @@ Run on 2026-12-03, Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0.
   selectors (`jira:ENG-12`, `linear:ENG-12`) go through the same `timber
   open --issue` and are covered only by the pure tests. Not checked in the
   desktop window.
+
+## Build the browser tests' pages once per run, not once per file (issue 581)
+
+Run on 2026-12-03, Linux x64, Bun 1.4.5, Google Chrome, 18 cores:
+
+- Startup of one browser test file, measured with a throwaway script over
+  `openSidebarPage` (server up, browser up, first load ready), then one
+  `reload()`. Before, with a Vite dev server per file: 3.3 seconds alone
+  (6.4 with no Vite cache), and 7.8 to 9.1 seconds each with four at once;
+  a reload took 1.1 seconds alone and about 2.2 with four. After, with the
+  pages built: the build took 2.0 seconds once (29 milliseconds to find it
+  built), opening took 1.3 seconds alone and 1.9 to 2.4 each with four at
+  once, and a reload 0.37 alone and 0.7 to 0.9 with four.
+- `bun test --parallel=4 --timeout=30000 tests/*-browser.test.ts` with
+  `--update-timings` into a copy of tests/timings.json: before, 407 passed,
+  0 failed, 208.7 seconds, the 60 files' durations adding up to 830 seconds.
+  After, twice: 407 passed, 0 failed, 122.9 and 123.5 seconds, adding up to
+  488 and 490 seconds.
+- The first run after the change failed two tests in
+  `tests/chops-panel-browser.test.ts`. Run from the chops panel gave the
+  keyboard to the new terminal (the panel shares `runChopIn` with the
+  palette, which asks for the terminal since the focus-return change), and
+  the test passed before only because the dev server loaded xterm.js after
+  its check. The panel now passes `keepKeyboard`. "New chop ... the keyboard
+  goes to its Run" failed in about half the runs of the whole file, never
+  alone; it passed in every run after that change.
+- `bun run test tests/chops-panel.test.tsx tests/run-chop.test.tsx
+  tests/command-palette.test.tsx`: 84 passed, 0 failed. The new panel test
+  failed four times in four without `keepKeyboard`.
+- `bun run test tests/test-pages.test.ts`: 7 passed, 0 failed: the
+  stylesheets a page links, and the build lock taken, waited for, let go
+  only by its owner, and taken over when its process is gone or it is two
+  minutes old.
+- With the build removed, `bun test --parallel=4 --timeout=30000` on every
+  browser file plus tests/test-pages.test.ts, tests/chops-panel.test.tsx,
+  tests/run-chop.test.tsx, tests/command-palette.test.tsx, and
+  tests/timings.test.ts: 500 passed, 0 failed, 124.8 seconds, and one build
+  folder made.
+- With no Chrome on the PATH, `tests/chops-panel-browser.test.ts` skipped
+  all 21 tests.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no issues
+  found. `bunx --no-install fallow audit --base origin/main`: exit 0.
+- CI on pull request 586, run 47171843391: every job passed after shard 5
+  was run again once. Its first try failed three files whose Chrome had
+  not started within 20 seconds of being launched, all three at once on a
+  fresh runner; the second try passed. Shard test steps took 51 to 68
+  seconds, 295 in all, against 70 to 105, 412 in all, in main's run
+  47159967305. By the shards' `--timings`, the browser files took 838
+  seconds against main's 1188, and every file 1087 against 1475.
+- tests/timings.json is that run's `timings-*` artifacts, joined as
+  CONTRIBUTING.md says: 492 files.
+- No em dashes in the changed files.
+- Not run: the whole suite locally (CI runs it), Windows beyond CI's job,
+  and macOS.
