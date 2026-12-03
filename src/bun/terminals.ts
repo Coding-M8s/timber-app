@@ -99,8 +99,15 @@ export interface TerminalDependencies {
 	 * left out.
 	 */
 	workflows?: (repository: string) => Promise<WorkflowList>;
-	/** Hears every part of output, in order per session. */
+	/** Hears every part of output the window is sent, in order per session. Stops while the window is held behind. */
 	onOutput: (output: TerminalOutput) => void;
+	/**
+	 * Hears every part appended to a session's scrollback, in order, whether
+	 * the window is held or not: the phone bridge's tap (see
+	 * ./phone-bridge.ts), which keeps its own back-pressure per phone. It
+	 * never moves what the window has left to draw.
+	 */
+	onPart?: (output: TerminalOutput) => void;
 	/** Hears every session that started, ended, or is gone. */
 	onChange: (change: TerminalChange) => void;
 	/** The environment the app was started with. The shell gets it as `sessionEnvironment` changes it. */
@@ -208,8 +215,12 @@ export interface TerminalSessions {
 	rename(id: string, name: string): TerminalSession | null;
 	/** The end of what a session printed. Null for a session that is gone. */
 	read(id: string): TerminalSnapshot | null;
-	/** The window drew a session's parts up to and including `seq`. */
+	/** The window drew a session's parts up to and including `seq`. Only the window's acknowledgements come here. */
 	drawn(id: string, seq: number): void;
+	/** The size a session's pseudo terminal has now. Null for a session that is gone. */
+	size(id: string): { cols: number; rows: number } | null;
+	/** Why no session can start here, or null where terminals run. */
+	unsupported(): string | null;
 	/** Pass typed text on to a running session. Anything else is ignored. */
 	write(id: string, data: string): void;
 	/**
@@ -638,7 +649,7 @@ export function sessionEnvironment(environment: Record<string, string | undefine
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, onOutput, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -866,6 +877,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.pending = "";
 		const seq = live.scrollback.append(data);
 		if (!live.held) send(live, { id: live.session.id, seq, data });
+		onPart?.({ id: live.session.id, seq, data });
 	}
 
 	function changed(live: Live, session: TerminalSession | null): void {
@@ -1476,6 +1488,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			live.held = false;
 			const snapshot = live.scrollback.snapshot();
 			send(live, { id, seq: snapshot.seq, data: snapshot.data, reset: true });
+		},
+		unsupported: () => startTerminal === null ? TERMINAL_UNSUPPORTED_REASON : null,
+		size(id) {
+			const live = sessions.get(id);
+			return live ? { cols: live.cols, rows: live.rows } : null;
 		},
 		write(id, data) {
 			const live = sessions.get(id);

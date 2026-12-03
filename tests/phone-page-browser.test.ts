@@ -139,6 +139,7 @@ const realHandlers = () => phoneHandlers({
 	includes: async path => (await repositories.list()).some(repository => repository.path === path),
 	loadRepository: async () => null,
 	fileChanges,
+	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data) },
 });
 
 const EMPTY: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
@@ -282,7 +283,9 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		})));
 		expect(shownSessions.map(session => session.kind).sort()).toEqual(["Running", "Shell"]);
 		expect(await phone.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Actions", true]]);
-		expect(await phone.evaluate(`document.querySelector(".note").textContent`)).toBe("Opening a session is not available yet.");
+		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
+		expect(await phone.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
+		expect(await phone.evaluate(`document.querySelector(".note")`)).toBeNull();
 
 		await phone.tap(`button[aria-label="Back to Workspace"]`);
 		await onScreen("workspace");

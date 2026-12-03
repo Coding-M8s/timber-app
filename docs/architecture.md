@@ -8604,10 +8604,15 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   over 64 KiB close the socket, and one that is not a request closes it with
   4400.
 - **The method table.** `src/shared/phone/methods.ts` lists every method a
-  phone may call and whether it writes. The bridge refuses to start with a
-  handler that is not on the list or that writes, or with a method of the
-  list that has no handler, and answers any other method with an error,
-  leaving the socket open. Reads asked again while the same read runs share
+  phone may call, who answers it (`kind`: "engine" for the main process's
+  handlers, "socket" for the bridge itself), and whether it writes. The
+  bridge refuses to start with a handler that is not one of the list's
+  "engine" methods, or with one of them that has no handler, and answers any
+  other method with an error, leaving the socket open. A writing method
+  (`writeTerminal`, issue 450) needs no check of its own: a request is read
+  only from a frame the paired socket's channel opened, so one in clear
+  closes the socket first (4426 before pairing, 4400 after). A write is
+  never shared with another call in flight, and never counted as a read. Reads asked again while the same read runs share
   it. The bridge counts the reads asked for and not
   answered yet, shared ones included, over every socket, since a read runs on
   after its socket closes; one over `MAX_READS_IN_FLIGHT` (8) is answered with an error without calling
@@ -8631,6 +8636,43 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   CodeMirror. What each screen shows from a read (`changesView`, `diffView`)
   is worked out in `src/phone/phone-format.ts`, which unit tests run, since
   Fallow counts code that runs only in Chrome as untested.
+- **Terminals (issue 450).** `createTerminalSessions` takes `onPart`, a
+  second tap in `flush` that hears every part appended to a session's
+  scrollback whether or not the window is `held`; only the window's
+  `terminalDrawn` (`TerminalSessions.drawn`) moves `undrawnSize`.
+  `src/bun/index.ts` passes each part to `bridge.output` and, after the
+  window's `resizeTerminal`, calls `bridge.resized(id)`, each in its own
+  `try`. The bridge reads the sessions through `PhoneTerminalSource`
+  (`terminals.read`, `terminals.size`, `terminals.unsupported()`). Each
+  socket's state holds its subscriptions (at most `MAX_SUBSCRIPTIONS`, 4):
+  the last `seq` sent, whether it fell behind, and the size last told.
+  `subscribeTerminal` reads the snapshot and the size and records the
+  subscription synchronously, then answers, so no part slips between them.
+  `output` sends a part to each paired socket that follows its session,
+  skipping parts at or below its `seq`; while more than
+  `PHONE_OUTPUT_LIMIT` (4 MiB) is buffered on the socket it marks the
+  subscription behind and drops parts, never sending a plain part while
+  behind. `catchUp`, run from the websocket's `drain`, from `output`, and
+  every 250 ms while a subscription is behind (Bun's drain can fire with
+  bytes still buffered, and a quiet session sends no part to look with),
+  sends one snapshot marked `reset` once the socket's buffer is empty; a
+  `catching` flag ignores the part the snapshot's own flush hands back. A
+  frame Bun drops would leave a gap in the channel's counter, so the bridge
+  closes that socket instead. `resized` sends `terminalSize` to followers
+  only when the size changed. A `terminalChanged` with no session, a socket
+  that closes, and a revoke drop subscriptions. `readTerminal` and
+  `writeTerminal` are handlers in `src/bun/phone-handlers.ts` over the
+  sessions' own `read` and `write`, the write made before anything is
+  awaited so writes keep their order. On the page, `SocketEngine` reads the
+  `terminalOutput` and `terminalSize` events with checks, `TerminalScreen`
+  follows the session again for every new engine (each reconnect makes one)
+  through `createTerminalFeed` (`src/phone/terminal-feed.ts`), which clears
+  the screen for a snapshot or a reset and drops repeated parts, and
+  `src/phone/terminal-keys.ts` holds the bytes of each key. xterm is
+  imported when the screen opens (`TerminalView`), never wires `onData`,
+  and takes its colors from `phoneTerminalColors` in
+  `src/phone/appearance.ts`. The demo answers the bridge's own calls with
+  `demoTerminals` in `src/phone/demo-engine.ts`.
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.

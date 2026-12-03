@@ -7,9 +7,9 @@ import nacl from "tweetnacl";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
-import { PHONE_METHODS } from "../src/shared/phone/methods";
+import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { readOffer } from "../src/shared/phone/offer";
-import { otherReads } from "./support/phone";
+import { noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
@@ -217,15 +217,20 @@ describe("choosing the address and the handlers", () => {
 		expect(phoneHost({}, { lo: interfaces.lo, docker0: interfaces.docker0 }).ok).toBe(false);
 	});
 
-	test("refuses a handler table with a method off the allowlist or one that writes", () => {
+	test("refuses a handler table with a method off the allowlist, or one the bridge answers itself", () => {
 		expect(() => checkHandlers({ ...handlers, addRepository: async () => null } as unknown as PhoneHandlers)).toThrow("addRepository is not on the phone allowlist");
-		expect(() => checkHandlers(handlers, { hello: { writes: false }, listRepositories: { writes: true }, listTerminals: { writes: false } })).toThrow("listRepositories writes");
+		expect(() => checkHandlers({ ...handlers, subscribeTerminal: async () => null } as unknown as PhoneHandlers)).toThrow("subscribeTerminal is not on the phone allowlist as a call of the main process");
+		expect(() => checkHandlers(handlers, { hello: { kind: "hello" }, listRepositories: { kind: "engine" }, listTerminals: { kind: "socket" } })).toThrow("listTerminals is not on the phone allowlist");
 		expect(() => start({ handlers: { ...handlers, removeRepository: async () => null } as unknown as PhoneHandlers }).bridge).toThrow();
 	});
 
-	test("the two Changes reads are on the allowlist and write nothing", () => {
+	test("the Changes reads and the terminal reads write nothing; typing into a terminal is the one write, and resizing is not allowed", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
+		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
+		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name)).toEqual(["writeTerminal"]);
+		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
 	test("refuses a handler table that leaves out a method of the allowlist", () => {
@@ -540,6 +545,7 @@ describe("the encrypted session", () => {
 					return { outcome: "failed", message: "none" };
 				},
 			},
+			terminals: noTerminals,
 		});
 		const { client } = await paired({ handlers: table });
 		const list = { repository: "/r", worktree: "/w", compare: "uncommitted" };
@@ -761,5 +767,349 @@ describe("what a request carries", () => {
 		const client = await connect(started.socketUrl, scan(started));
 		expect(await client.ask("listSidebarTags")).toEqual({ id: 1, result: { worktrees: {}, repositories: {}, groups: {} } });
 		expect(await client.ask("listTags")).toEqual({ id: 2, result: [{ id: "work", name: "Work", color: 1 }, { id: "review", name: "Review", color: 2 }] });
+	});
+});
+
+describe("terminals on a phone (issue 450)", () => {
+	/**
+	 * Stand-in terminal sessions: a scrollback the test appends to, handed to the bridge's `output` as the sessions'
+	 * tap does. A snapshot flushes first, as `TerminalSessions.read` does, so it may call `output` again from inside.
+	 */
+	function terminalSource(bridge: () => PhoneBridge) {
+		const kept = new Map<string, { data: string; seq: number; pending: string; cols: number; rows: number }>();
+		const append = (id: string, data: string) => {
+			const session = kept.get(id)!;
+			session.seq += 1;
+			session.data += data;
+			bridge().output({ id, seq: session.seq, data });
+		};
+		return {
+			open(id: string, data = "", cols = 80, rows = 24) {
+				kept.set(id, { data: "", seq: 0, pending: "", cols, rows });
+				if (data !== "") append(id, data);
+			},
+			append,
+			/** Text gathered and not yet flushed: the next snapshot flushes it, as `read` does. */
+			gather(id: string, data: string) {
+				kept.get(id)!.pending += data;
+			},
+			setSize(id: string, cols: number, rows: number) {
+				Object.assign(kept.get(id)!, { cols, rows });
+			},
+			close(id: string) {
+				kept.delete(id);
+			},
+			whole: (id: string) => kept.get(id)?.data ?? null,
+			source: {
+				snapshot(id: string) {
+					const session = kept.get(id);
+					if (!session) return null;
+					if (session.pending !== "") {
+						const data = session.pending;
+						session.pending = "";
+						append(id, data);
+					}
+					return { data: session.data, seq: session.seq };
+				},
+				size(id: string) {
+					const session = kept.get(id);
+					return session ? { cols: session.cols, rows: session.rows } : null;
+				},
+				unsupported: null,
+			},
+		};
+	}
+
+	function withTerminals(options: Partial<Parameters<typeof startPhoneBridge>[0]> = {}) {
+		let bridge: PhoneBridge | null = null;
+		const terminals = terminalSource(() => bridge!);
+		const started = start({ terminals: terminals.source, ...options });
+		bridge = started.bridge;
+		return { started, terminals };
+	}
+
+	type Client = Awaited<ReturnType<typeof connect>>;
+	/** The events a phone got, in order, read until `count` of them came or nothing more came. */
+	async function events(client: Client, count: number): Promise<{ event: string; data: { id: string; seq?: number; data?: string; reset?: boolean; cols?: number; rows?: number } }[]> {
+		const got: { event: string; data: never }[] = [];
+		while (got.length < count) {
+			const payload = await client.read() as { event?: string; data: never } | null;
+			if (payload === null) break;
+			if (typeof payload.event === "string") got.push(payload as { event: string; data: never });
+		}
+		return got;
+	}
+
+	test("subscribing answers the scrollback with its seq and the pseudo terminal's size, then every later part in order", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "hello ", 120, 40);
+		terminals.gather("s1", "gathered ");
+		const client = await connect(started.socketUrl, scan(started));
+		// The snapshot flushes what was gathered first, so it is in the answer and is not sent again as a part.
+		expect(await client.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "subscribed", data: "hello gathered ", seq: 2, cols: 120, rows: 40 } });
+		terminals.append("s1", "world");
+		terminals.append("s1", "!");
+		const got = await events(client, 2);
+		expect(got).toEqual([
+			{ event: "terminalOutput", data: { id: "s1", seq: 3, data: "world" } },
+			{ event: "terminalOutput", data: { id: "s1", seq: 4, data: "!" } },
+		]);
+	});
+
+	test("a session that is not there, or terminals that cannot run here, answer so", async () => {
+		const { started } = withTerminals();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("subscribeTerminal", "nope")).toEqual({ id: 1, result: { outcome: "gone" } });
+		expect(await client.ask("subscribeTerminal", "")).toMatchObject({ error: "subscribeTerminal was asked with what it does not take." });
+		const unsupported = start({ terminals: { snapshot: () => null, size: () => null, unsupported: "No pseudo terminal here." } });
+		const other = await connect(unsupported.socketUrl, scan(unsupported));
+		expect(await other.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "unsupported", message: "No pseudo terminal here." } });
+	});
+
+	test("only a phone that follows a terminal gets its output, and a phone follows at most four", async () => {
+		const { started, terminals } = withTerminals();
+		for (const id of ["a", "b", "c", "d", "e"]) terminals.open(id, `${id}0`);
+		const client = await connect(started.socketUrl, scan(started));
+		for (const id of ["a", "b", "c", "d"]) expect(await client.ask("subscribeTerminal", id)).toMatchObject({ result: { outcome: "subscribed" } });
+		expect(await client.ask("subscribeTerminal", "e")).toMatchObject({ error: "A phone follows at most 4 terminals at once." });
+		// Following one again replaces it and does not count twice.
+		expect(await client.ask("subscribeTerminal", "a")).toMatchObject({ result: { outcome: "subscribed", seq: 1 } });
+		expect(await client.ask("unsubscribeTerminal", "b")).toMatchObject({ result: null });
+		terminals.append("b", "not followed");
+		terminals.append("e", "never followed");
+		terminals.append("a", "followed");
+		expect(await events(client, 1)).toEqual([{ event: "terminalOutput", data: { id: "a", seq: 2, data: "followed" } }]);
+	});
+
+	test("with the window never acknowledging, the phone still gets every part past 1 MiB", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		const part = "x".repeat(60 * 1024);
+		for (let index = 0; index < 20; index += 1) terminals.append("s1", part);
+		const got = await events(client, 20);
+		expect(got.map(each => each.data.seq)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
+		expect(got.reduce((total, each) => total + (each.data.data?.length ?? 0), 0)).toBeGreaterThan(1024 * 1024);
+		expect(got.some(each => each.data.reset)).toBe(false);
+	});
+
+	test("a phone that falls too far behind gets no parts, then one clean snapshot once its socket is empty again", async () => {
+		let waiting = 0;
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+		terminals.open("s1", "start ");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		waiting = 1000;
+		terminals.append("s1", "dropped ");
+		// Below the limit again, but not empty: still behind, and never a plain part, so the snapshot later holds it all.
+		waiting = 50;
+		terminals.append("s1", "still dropped ");
+		waiting = 0;
+		// The next part finds the socket empty: the phone gets the fresh snapshot, which holds this part and flushes what
+		// was gathered meanwhile, without sending either again.
+		terminals.gather("s1", "gathered");
+		terminals.append("s1", "caught up ");
+		terminals.append("s1", " and on");
+		const got = await events(client, 2);
+		expect(got).toEqual([
+			{ event: "terminalOutput", data: { id: "s1", seq: 5, data: "start dropped still dropped caught up gathered", reset: true } },
+			{ event: "terminalOutput", data: { id: "s1", seq: 6, data: " and on" } },
+		]);
+		expect(terminals.whole("s1")).toBe("start dropped still dropped caught up gathered and on");
+	});
+
+	test("a size change goes to the phones that follow the terminal, once per change, and a phone never sets the size", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "x", 80, 24);
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		started.bridge.resized("s1");
+		terminals.setSize("s1", 100, 30);
+		started.bridge.resized("s1");
+		started.bridge.resized("s1");
+		terminals.append("s1", "after");
+		expect(await events(client, 2)).toEqual([
+			{ event: "terminalSize", data: { id: "s1", cols: 100, rows: 30 } },
+			{ event: "terminalOutput", data: { id: "s1", seq: 2, data: "after" } },
+		]);
+		expect(await client.ask("resizeTerminal", { id: "s1", cols: 10, rows: 5 })).toMatchObject({ error: "resizeTerminal is not allowed from a phone." });
+		expect(terminals.source.size("s1")).toEqual({ cols: 100, rows: 30 });
+	});
+
+	test("a session closed on the desktop is no longer followed", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "x");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		started.bridge.send("terminalChanged", { id: "s1", session: null });
+		terminals.append("s1", "late");
+		const got = await events(client, 2);
+		expect(got).toEqual([{ event: "terminalChanged", data: { id: "s1", session: null } as never }]);
+	});
+
+	test("subscriptions are dropped when the socket closes: the phone connecting again follows nothing until it asks", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "x");
+		const held = scan(started);
+		const first = await connect(started.socketUrl, held);
+		await first.ask("subscribeTerminal", "s1");
+		first.socket.close();
+		await first.ended;
+		expect(() => terminals.append("s1", "while away")).not.toThrow();
+		const second = await connect(started.socketUrl, held);
+		terminals.append("s1", "unasked");
+		expect(await events(second, 1)).toEqual([]);
+		expect(await second.ask("subscribeTerminal", "s1")).toEqual({ id: 1, result: { outcome: "subscribed", data: "xwhile awayunasked", seq: 3, cols: 80, rows: 24 } });
+	});
+
+	test("a phone behind on a session gone quiet gets its snapshot once its socket empties, with no new part to look with", async () => {
+		let waiting = 0;
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+		terminals.open("s1", "start ");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		waiting = 1000;
+		terminals.append("s1", "last words");
+		// The socket empties and the session prints nothing more.
+		waiting = 0;
+		expect(await events(client, 1)).toEqual([{ event: "terminalOutput", data: { id: "s1", seq: 2, data: "start last words", reset: true } }]);
+	});
+
+	test("two behind terminals of one phone each get one snapshot, though the first's flush hands the bridge a part", async () => {
+		let waiting = 0;
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+		terminals.open("a", "a0 ");
+		terminals.open("b", "b0 ");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "a");
+		await client.ask("subscribeTerminal", "b");
+		waiting = 1000;
+		terminals.append("a", "a1 ");
+		terminals.append("b", "b1 ");
+		terminals.gather("a", "a2");
+		terminals.gather("b", "b2");
+		waiting = 0;
+		const got = await events(client, 2);
+		expect(got.map(each => each.data).sort((one, two) => one.id.localeCompare(two.id))).toEqual([
+			{ id: "a", seq: 3, data: "a0 a1 a2", reset: true },
+			{ id: "b", seq: 3, data: "b0 b1 b2", reset: true },
+		]);
+		expect(await events(client, 1)).toEqual([]);
+	});
+
+	test("a behind terminal whose session closes before the phone catches up is dropped, not sent", async () => {
+		let waiting = 0;
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: () => waiting });
+		terminals.open("s1", "x");
+		terminals.open("s2", "y");
+		const client = await connect(started.socketUrl, scan(started));
+		await client.ask("subscribeTerminal", "s1");
+		await client.ask("subscribeTerminal", "s2");
+		waiting = 1000;
+		terminals.append("s1", "dropped");
+		terminals.close("s1");
+		waiting = 0;
+		terminals.append("s2", "z");
+		expect(await events(client, 2)).toEqual([{ event: "terminalOutput", data: { id: "s2", seq: 2, data: "z" } }]);
+	});
+
+	test("one phone falling behind holds back no other phone on the same session", async () => {
+		const waiting = new Map<string, number>();
+		const { started, terminals } = withTerminals({ outputLimit: 100, bufferedAmount: id => waiting.get(id) ?? 0 });
+		terminals.open("s1", "x");
+		const slowHeld = scan(started);
+		const slow = await connect(started.socketUrl, slowHeld);
+		const quick = await connect(started.socketUrl, scan(started));
+		await slow.ask("subscribeTerminal", "s1");
+		await quick.ask("subscribeTerminal", "s1");
+		waiting.set(slowHeld.deviceId, 1000);
+		terminals.append("s1", "one");
+		terminals.append("s1", "two");
+		expect((await events(quick, 2)).map(each => each.data.data)).toEqual(["one", "two"]);
+		expect(await events(slow, 1)).toEqual([]);
+		waiting.set(slowHeld.deviceId, 0);
+		expect(await events(slow, 1)).toEqual([{ event: "terminalOutput", data: { id: "s1", seq: 3, data: "xonetwo", reset: true } }]);
+	});
+
+	test("a revoked phone follows nothing more, and output after it goes nowhere", async () => {
+		const { started, terminals } = withTerminals();
+		terminals.open("s1", "x");
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		await client.ask("subscribeTerminal", "s1");
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		await client.ended;
+		expect(() => terminals.append("s1", "after")).not.toThrow();
+		expect(started.bridge.connectedIds().size).toBe(0);
+	});
+
+	describe("typing", () => {
+		function typing() {
+			const typed: unknown[] = [];
+			const table: PhoneHandlers = { ...handlers, writeTerminal: async params => void typed.push(params) };
+			return { typed, table };
+		}
+
+		test("a paired phone's typing reaches the session in order", async () => {
+			const { typed, table } = typing();
+			const started = start({ handlers: table });
+			const client = await connect(started.socketUrl, scan(started));
+			client.socket.send(client.channel!.seal({ id: 101, method: "writeTerminal", params: { id: "s1", data: "y" } }));
+			client.socket.send(client.channel!.seal({ id: 102, method: "writeTerminal", params: { id: "s1", data: "\r" } }));
+			expect(await client.ask("writeTerminal", { id: "s1", data: "\x03" })).toEqual({ id: 1, result: null });
+			expect(typed).toEqual([{ id: "s1", data: "y" }, { id: "s1", data: "\r" }, { id: "s1", data: "\x03" }]);
+		});
+
+		test("typing that is empty, too long, or not text is refused without calling the handler", async () => {
+			const { typed, table } = typing();
+			const started = start({ handlers: table });
+			const client = await connect(started.socketUrl, scan(started));
+			expect(await client.ask("writeTerminal", { id: "s1", data: "x".repeat(MAX_TYPED_LENGTH + 1) })).toMatchObject({ error: `A phone types at most ${MAX_TYPED_LENGTH} characters at once.` });
+			for (const wrong of [{ id: "s1", data: "" }, { id: "", data: "a" }, { id: "s1", data: 1 }, "s1", null]) {
+				expect(await client.ask("writeTerminal", wrong)).toMatchObject({ error: "writeTerminal was asked with what it does not take." });
+			}
+			expect(typed).toEqual([]);
+			expect(client.closed()).toBeNull();
+		});
+
+		test("typing is never held up by reads in flight", async () => {
+			const { typed } = typing();
+			let release = () => {};
+			const slow = new Promise<void>(resolve => release = resolve);
+			const table: PhoneHandlers = {
+				...handlers,
+				listRepositories: async () => (await slow, []),
+				writeTerminal: async params => void typed.push(params),
+			};
+			const started = start({ handlers: table });
+			const client = await connect(started.socketUrl, scan(started));
+			// Reads that never finish fill the cap; shared ones count too.
+			for (let index = 0; index < MAX_READS_IN_FLIGHT; index += 1) client.socket.send(client.channel!.seal({ id: 100 + index, method: "listRepositories", params: undefined }));
+			await Bun.sleep(50);
+			expect(await client.ask("writeTerminal", { id: "s1", data: "a" })).toMatchObject({ result: null });
+			expect(typed).toEqual([{ id: "s1", data: "a" }]);
+			release();
+		});
+
+		test("typing in clear on a socket that never paired closes it, and nothing is typed", async () => {
+			const { typed, table } = typing();
+			const started = start({ handlers: table });
+			const socket = new WebSocket(started.socketUrl);
+			const ended = new Promise<number>(resolve => socket.addEventListener("close", event => resolve(event.code)));
+			await new Promise(resolve => socket.addEventListener("open", resolve, { once: true }));
+			socket.send(JSON.stringify({ id: 1, method: "writeTerminal", params: { id: "s1", data: "rm -rf ~\r" } }));
+			expect(await ended).toBe(PHONE_CLOSE.stale);
+			expect(typed).toEqual([]);
+		});
+
+		test("typing in clear on a paired socket closes it, and nothing is typed", async () => {
+			const { typed, table } = typing();
+			const started = start({ handlers: table });
+			const client = await connect(started.socketUrl, scan(started));
+			client.socket.send(JSON.stringify({ id: 1, method: "writeTerminal", params: { id: "s1", data: "y\r" } }));
+			expect((await client.ended).code).toBe(PHONE_CLOSE.badMessage);
+			expect(typed).toEqual([]);
+		});
 	});
 });

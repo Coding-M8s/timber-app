@@ -5,7 +5,11 @@ import { join, relative, sep } from "node:path";
 import nacl from "tweetnacl";
 import type { Engine } from "../shared/engine";
 import { messageOf } from "../shared/error-message";
-import { PHONE_METHODS, type PhoneEngineMethod, type PhoneEventName, type PhoneEvents, isPhoneMethod } from "../shared/phone/methods";
+import {
+	MAX_SUBSCRIPTIONS, PHONE_METHODS, type PhoneBroadcast, type PhoneEngineMethod, type PhoneEvents, type PhoneMethod, type PhoneParams, type PhoneSocketMethod,
+	type TerminalSubscription, isPhoneMethod,
+} from "../shared/phone/methods";
+import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
 import { offerLink } from "../shared/phone/offer";
 import {
 	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
@@ -28,12 +32,40 @@ import type { PhonePairing } from "./phone-pairing";
  * opened. Only then does it count as a phone: an unused offer is spent, the
  * phone is connected, and its calls are answered. Every method off the
  * allowlist (src/shared/phone/methods.ts) is refused.
+ *
+ * A phone may follow a few terminals (issue 450). Subscribing answers the
+ * scrollback with its `seq`, and every later part appended to it goes to
+ * that phone, from the terminal sessions' own tap (`output`), whether or not
+ * the window keeps up, since the window's back-pressure is its own. Each
+ * phone has its own: while more than `outputLimit` waits to go out on its
+ * socket, its parts are dropped, and once the socket is empty again it gets
+ * one fresh snapshot marked `reset`. A phone never acknowledges what it drew
+ * and never changes a terminal's size.
  */
 
 /** The main process's handler for each phone method, called with the request's params, already checked (src/shared/phone/methods.ts). */
 export type PhoneHandlers = {
-	[Method in PhoneEngineMethod]: (params: Parameters<Engine[Method]>[0]) => Promise<Awaited<ReturnType<Engine[Method]>>>;
+	[Method in PhoneEngineMethod]: (params: PhoneParams<Method>) => Promise<Awaited<ReturnType<Engine[Method]>>>;
 };
+
+/** What the bridge reads of the terminal sessions to answer a subscribe and a size change (see ./terminals.ts). */
+export interface PhoneTerminalSource {
+	/** The scrollback and the seq of its last part, flushed first. Null for a session that is gone. */
+	snapshot(id: string): TerminalSnapshot | null;
+	/** The pseudo terminal's size now. Null for a session that is gone. */
+	size(id: string): { cols: number; rows: number } | null;
+	/** Why terminals cannot run here, or null where they can. */
+	unsupported: string | null;
+}
+
+/**
+ * How much may wait to go out on one phone's socket before its terminal output is dropped for a fresh snapshot:
+ * a few snapshots' worth, since one scrollback seals to about 1 MiB, so a snapshot alone never trips it.
+ */
+export const PHONE_OUTPUT_LIMIT = 4 * 1024 * 1024;
+
+/** How often a phone that fell behind is looked at again for an empty socket, beside Bun's drain. */
+const CATCH_UP_MS = 250;
 
 export interface PhoneBridgeOptions {
 	/** The one address to bind. Never every address. */
@@ -52,6 +84,11 @@ export interface PhoneBridgeOptions {
 	pairing: PhonePairing;
 	/** A phone connected, disconnected, paired, or was removed. */
 	onChange?: () => void;
+	/** The terminal sessions, for following them. Without it, every subscribe answers that the session is gone. */
+	terminals?: PhoneTerminalSource;
+	/** Tests change the limit, and act out a phone's socket with this much waiting, by device id. */
+	outputLimit?: number;
+	bufferedAmount?: (deviceId: string) => number;
 }
 
 export interface PhoneBridge {
@@ -61,8 +98,12 @@ export interface PhoneBridge {
 	newOffer(): PhoneOffer;
 	/** Ids of the phones connected now. */
 	connectedIds(): Set<string>;
-	/** Pass an event on to every paired phone. A socket still pairing never gets one. */
-	send<Name extends PhoneEventName>(event: Name, data: PhoneEvents[Name]): void;
+	/** Pass an event on to every paired phone. A socket still pairing never gets one. A session that is gone is no longer followed. */
+	send<Name extends PhoneBroadcast>(event: Name, data: PhoneEvents[Name]): void;
+	/** A part appended to a session's scrollback: to every phone that follows the session, as its back-pressure allows. */
+	output(part: TerminalOutput): void;
+	/** A session's pseudo terminal may have a new size: told to every phone that follows it, when it changed. */
+	resized(id: string): void;
 	/** Remove a phone: tell it, close its socket, and forget its token. False when it is not a device. */
 	revoke(id: string): boolean;
 	/** Stop listening and let every phone go. */
@@ -145,14 +186,17 @@ export function startedBridge(
 	}
 }
 
-/** Throws when the table holds a method off the allowlist, or one that writes. */
-export function checkHandlers(handlers: PhoneHandlers, methods: Record<string, { writes: boolean }> = PHONE_METHODS): void {
+/**
+ * Throws when the table holds a method that is not one of the allowlist's calls for the main process, or leaves
+ * one out. Writing calls are allowed since every paired connection is encrypted (issue 450); the bridge still
+ * answers a write only on an encrypted one.
+ */
+export function checkHandlers(handlers: PhoneHandlers, methods: Record<string, { kind: string }> = PHONE_METHODS): void {
 	for (const name of Object.keys(handlers)) {
-		if (name === "hello" || !Object.hasOwn(methods, name)) throw new Error(`${name} is not on the phone allowlist.`);
-		if (methods[name]!.writes) throw new Error(`${name} writes. A phone may only read until the issue that needs writes adds it.`);
+		if (!Object.hasOwn(methods, name) || methods[name]!.kind !== "engine") throw new Error(`${name} is not on the phone allowlist as a call of the main process.`);
 	}
 	for (const name of Object.keys(methods)) {
-		if (name !== "hello" && !Object.hasOwn(handlers, name)) throw new Error(`${name} is on the phone allowlist but has no handler.`);
+		if (methods[name]!.kind === "engine" && !Object.hasOwn(handlers, name)) throw new Error(`${name} is on the phone allowlist but has no handler.`);
 	}
 }
 
@@ -205,9 +249,22 @@ function cleanName(name: string): string {
 	return cleaned === "" ? "Phone" : cleaned;
 }
 
+/** A terminal one phone follows: the last part sent, whether it fell behind, and the size it was last told. */
+interface Subscription {
+	seq: number;
+	behind: boolean;
+	/** Set while its fresh snapshot is read, which flushes the session and so calls `output` again. */
+	catching: boolean;
+	cols: number;
+	rows: number;
+}
+
 interface SocketState {
 	stage: "waiting" | "welcomed" | "paired";
+	subscriptions: Map<string, Subscription>;
 	timer: ReturnType<typeof setTimeout> | null;
+	/** While a followed terminal is behind: looks again every CATCH_UP_MS for an empty socket, beside Bun's drain. */
+	catchTimer: ReturnType<typeof setInterval> | null;
 	deviceId: string;
 	name: string;
 	token: string;
@@ -221,7 +278,7 @@ type Socket = ServerWebSocket<SocketState>;
 const refusal = (params: { ok: false; reason?: string }, method: string): string => params.reason ?? `${method} was asked with what it does not take.`;
 
 export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
-	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange } = options;
+	const { host, port = PHONE_PORT, pageFolder, handlers, log, helloTimeoutMs = HELLO_TIMEOUT_MS, pairing, onChange, terminals, outputLimit = PHONE_OUTPUT_LIMIT } = options;
 	checkHandlers(handlers);
 	const files = pageFiles(pageFolder);
 	const build = options.build ?? pageBuild(pageFolder);
@@ -240,9 +297,95 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	const changed = () => {
 		if (!stopped) onChange?.();
 	};
-	const sendSealed = (socket: Socket, payload: unknown) => {
-		if (socket.data.channel) socket.send(socket.data.channel.seal(payload));
+	/**
+	 * Seals and sends one frame. Answers whether it went. A frame Bun drops would leave a gap in the counter, which
+	 * the phone takes as tampering, so the socket is let go instead and the phone connects again.
+	 */
+	const sendSealed = (socket: Socket, payload: unknown): boolean => {
+		if (!socket.data.channel) return false;
+		if (socket.send(socket.data.channel.seal(payload)) !== 0) return true;
+		socket.close(PHONE_CLOSE.badMessage, "This phone fell too far behind.");
+		return false;
 	};
+	const waitingOut = (socket: Socket): number => options.bufferedAmount?.(socket.data.deviceId) ?? socket.getBufferedAmount();
+
+	/** Every behind terminal of a phone whose socket is empty again gets one fresh snapshot, marked reset. */
+	function catchUp(socket: Socket): void {
+		if (waitingOut(socket) > 0) return;
+		stopCatching(socket);
+		for (const [id, subscription] of socket.data.subscriptions) {
+			if (!subscription.behind) continue;
+			subscription.catching = true;
+			let snapshot: TerminalSnapshot | null;
+			try {
+				snapshot = terminals?.snapshot(id) ?? null;
+			} finally {
+				subscription.catching = false;
+			}
+			if (snapshot === null) {
+				socket.data.subscriptions.delete(id);
+				continue;
+			}
+			subscription.behind = false;
+			subscription.seq = snapshot.seq;
+			const part: TerminalOutput = { id, seq: snapshot.seq, data: snapshot.data, reset: true };
+			if (!sendSealed(socket, { event: "terminalOutput", data: part })) return;
+		}
+	}
+
+	/**
+	 * A terminal fell behind. Bun's drain may fire while bytes are still buffered, and a session gone quiet sends no
+	 * part to look again with, so a timer looks too until the phone caught up or its socket closed.
+	 */
+	function startCatching(socket: Socket): void {
+		socket.data.catchTimer ??= setInterval(() => catchUp(socket), CATCH_UP_MS);
+	}
+
+	function stopCatching(socket: Socket): void {
+		if (socket.data.catchTimer !== null) clearInterval(socket.data.catchTimer);
+		socket.data.catchTimer = null;
+	}
+
+	/** One part to one phone: never a plain part while it is behind, so the reset it gets later holds everything. */
+	function outputTo(socket: Socket, part: TerminalOutput): void {
+		const subscription = socket.data.subscriptions.get(part.id);
+		// While catching up, the snapshot being read already holds this part.
+		if (!subscription || subscription.catching) return;
+		if (subscription.behind) return catchUp(socket);
+		if (part.seq <= subscription.seq) return;
+		if (waitingOut(socket) > outputLimit) {
+			subscription.behind = true;
+			return startCatching(socket);
+		}
+		subscription.seq = part.seq;
+		sendSealed(socket, { event: "terminalOutput", data: part });
+	}
+
+	/** Follow a terminal: its snapshot and size, read and recorded at once, so no part slips between them. */
+	function subscribe(socket: Socket, id: string): TerminalSubscription {
+		if (terminals?.unsupported) return { outcome: "unsupported", message: terminals.unsupported };
+		const subscriptions = socket.data.subscriptions;
+		subscriptions.delete(id);
+		if (subscriptions.size >= MAX_SUBSCRIPTIONS) throw new Error(`A phone follows at most ${MAX_SUBSCRIPTIONS} terminals at once.`);
+		const snapshot = terminals?.snapshot(id) ?? null;
+		const size = terminals?.size(id) ?? null;
+		if (snapshot === null || size === null) return { outcome: "gone" };
+		subscriptions.set(id, { seq: snapshot.seq, behind: false, catching: false, cols: size.cols, rows: size.rows });
+		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
+	}
+
+	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
+	function answerSocket(socket: Socket, method: PhoneSocketMethod, id: string, reply: (message: PhoneAnswer) => void, request: number): void {
+		if (method === "unsubscribeTerminal") {
+			socket.data.subscriptions.delete(id);
+			return reply({ id: request, result: null });
+		}
+		try {
+			reply({ id: request, result: subscribe(socket, id) });
+		} catch (error) {
+			reply({ id: request, error: messageOf(error) });
+		}
+	}
 
 	function call(method: PhoneEngineMethod, params: unknown): Promise<unknown> {
 		const handler = handlers[method] as (params: unknown) => Promise<unknown>;
@@ -334,30 +477,41 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		changed();
 	}
 
-	async function answer(socket: Socket, request: PhoneRequest): Promise<void> {
+	/** A request the bridge may answer, with its params taken, or why it may not. */
+	function admitted(request: PhoneRequest): { method: Exclude<PhoneMethod, "hello">; params: unknown } | { error: string } {
 		const method = request.method;
-		const reply = (message: PhoneAnswer) => sendSealed(socket, message);
-		if (!isPhoneMethod(method) || method === "hello") {
-			reply({ id: request.id, error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` });
-			return;
-		}
-		const params = PHONE_METHODS[method].params(request.params);
-		if (!params.ok) {
-			reply({ id: request.id, error: refusal(params, method) });
-			return;
-		}
-		if (reads >= MAX_READS_IN_FLIGHT) {
-			reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
-			return;
-		}
-		reads += 1;
+		if (!isPhoneMethod(method) || method === "hello") return { error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` };
+		const entry = PHONE_METHODS[method];
+		const params = entry.params(request.params);
+		if (!params.ok) return { error: refusal(params, method) };
+		// No write needs a check of its own here: a request is read only from a frame the paired socket's channel
+		// opened, so one in clear closes the socket before it is ever a request (see `message` below).
+		return { method, params: params.value };
+	}
+
+	/** Runs a request's work and answers what it gives, or its error. A write's nothing is answered as null, which JSON keeps. */
+	async function settle(reply: (message: PhoneAnswer) => void, id: number, work: () => unknown): Promise<void> {
 		try {
-			reply({ id: request.id, result: await call(method, params.value) });
+			reply({ id, result: (await work()) ?? null });
 		} catch (error) {
-			reply({ id: request.id, error: messageOf(error) });
-		} finally {
-			reads -= 1;
+			reply({ id, error: messageOf(error) });
 		}
+	}
+
+	async function answer(socket: Socket, request: PhoneRequest): Promise<void> {
+		const reply = (message: PhoneAnswer) => void sendSealed(socket, message);
+		const taken = admitted(request);
+		if ("error" in taken) return reply({ id: request.id, error: taken.error });
+		const { method, params } = taken;
+		const entry = PHONE_METHODS[method];
+		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
+		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params as string, reply, request.id);
+		// A write is typed input: never held up by reads, and never counted with them.
+		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
+		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
+		reads += 1;
+		await settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
+		reads -= 1;
 	}
 
 	let server: ReturnType<typeof Bun.serve<SocketState>>;
@@ -368,7 +522,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			fetch(request, server) {
 				const url = new URL(request.url);
 				if (url.pathname === PHONE_SOCKET_PATH) {
-					const data: SocketState = { stage: "waiting", timer: null, deviceId: "", name: "", token: "", frame: null, channel: null };
+					const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null };
 					if (server.upgrade(request, { data })) return undefined;
 					return new Response("Expected a WebSocket.", { status: 400 });
 				}
@@ -400,7 +554,12 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 					if (request === null) return void socket.close(PHONE_CLOSE.badMessage, "That is not a request.");
 					void answer(socket, request);
 				},
+				drain(socket) {
+					if (socket.data.stage === "paired") catchUp(socket);
+				},
 				close(socket) {
+					socket.data.subscriptions.clear();
+					stopCatching(socket);
 					waiting.delete(socket);
 					if (socket.data.timer) clearTimeout(socket.data.timer);
 					if (connected.get(socket.data.deviceId) === socket) {
@@ -428,12 +587,30 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		},
 		connectedIds: () => new Set(connected.keys()),
 		send(event, data) {
+			if (event === "terminalChanged" && (data as PhoneEvents["terminalChanged"]).session === null) {
+				for (const socket of connected.values()) socket.data.subscriptions.delete((data as PhoneEvents["terminalChanged"]).id);
+			}
 			for (const socket of connected.values()) sendSealed(socket, { event, data });
+		},
+		output(part) {
+			for (const socket of connected.values()) outputTo(socket, part);
+		},
+		resized(id) {
+			for (const socket of connected.values()) {
+				const subscription = socket.data.subscriptions.get(id);
+				const size = subscription ? terminals?.size(id) ?? null : null;
+				if (!subscription || size === null || (size.cols === subscription.cols && size.rows === subscription.rows)) continue;
+				subscription.cols = size.cols;
+				subscription.rows = size.rows;
+				sendSealed(socket, { event: "terminalSize", data: { id, cols: size.cols, rows: size.rows } });
+			}
 		},
 		revoke(id) {
 			const socket = connected.get(id);
 			if (!pairing.revoke(id)) return false;
 			if (socket) {
+				socket.data.subscriptions.clear();
+				stopCatching(socket);
 				sendSealed(socket, { t: "revoked" });
 				socket.close(PHONE_CLOSE.revoked, "This phone was removed.");
 			}
@@ -444,7 +621,10 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			stopped = true;
 			for (const socket of waiting) if (socket.data.timer) clearTimeout(socket.data.timer);
 			waiting.clear();
-			for (const id of connected.keys()) touch(id);
+			for (const [id, socket] of connected) {
+				touch(id);
+				stopCatching(socket);
+			}
 			connected.clear();
 			server.stop(true);
 		},

@@ -44,3 +44,18 @@ test("it opens its sessions on a page with no crypto.randomUUID, as a phone's pl
 		Object.defineProperty(globalThis, "crypto", { configurable: true, value: real });
 	}
 });
+
+test("the demo follows a terminal as the bridge does: its scrollback and size, then what it prints, and typing reaches it", async () => {
+	const engine = await createDemoEngine();
+	const [agent] = await engine.listTerminals();
+	const followed = await engine.subscribeTerminal(agent!.id);
+	if (followed.outcome !== "subscribed") throw new Error(`not subscribed: ${followed.outcome}`);
+	expect(followed).toMatchObject({ cols: 80, rows: 24 });
+	expect(followed).toEqual({ outcome: "subscribed", ...(await engine.readTerminal(agent!.id))!, cols: 80, rows: 24 });
+	engine.writeTerminal(agent!.id, "x");
+	expect((engine as unknown as { typedInto(id: string): string }).typedInto(agent!.id)).toBe("x");
+	expect(await engine.subscribeTerminal("gone")).toEqual({ outcome: "gone" });
+	// Nothing in the demo changes a size, and unsubscribing has nothing to stop.
+	expect(() => engine.onTerminalSize(() => {})()).not.toThrow();
+	expect(() => engine.unsubscribeTerminal(agent!.id)).not.toThrow();
+});

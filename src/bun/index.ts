@@ -97,7 +97,7 @@ import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath } from "./phone-pairing";
 import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
-import type { PhoneEventName, PhoneEvents } from "../shared/phone/methods";
+import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
@@ -449,12 +449,21 @@ let attention: Attention = assumedAttention;
  */
 let phoneBridge: PhoneBridge | null = null;
 /** Pass an event on to the paired phones. Apart from `tell`, so a failure on either side never keeps the other from it. */
-function tellPhone<Name extends PhoneEventName>(event: Name, data: PhoneEvents[Name]): void {
+function tellPhone<Name extends PhoneBroadcast>(event: Name, data: PhoneEvents[Name]): void {
 	if (phoneBridge === null) return;
 	try {
 		phoneBridge.send(event, data);
 	} catch (error) {
 		console.warn(`Could not pass ${event} on to the phones: ${messageOf(error)}`);
+	}
+}
+/** Hand the phones following a terminal what it printed, or that its size may have changed (issue 450). Never stops the window's own. */
+function tellPhoneTerminal(what: string, act: (bridge: PhoneBridge) => void): void {
+	if (phoneBridge === null) return;
+	try {
+		act(phoneBridge);
+	} catch (error) {
+		console.warn(`Could not pass ${what} on to the phones: ${messageOf(error)}`);
 	}
 }
 /** Where notifications and sounds look for programs. On Windows the variable may be named `Path`, as Electrobun starts the app. */
@@ -574,6 +583,8 @@ const terminals = createTerminalSessions({
 	// A Terminal chip an agent was typed into comes back as that agent, from the saved file only (see ./session-layout.ts).
 	typedAt: tag => sessionLayout.typedAt(tag),
 	onOutput: output => tell("terminal output", () => rpc.send.terminalOutput(output)),
+	// Every part, whether the window keeps up or not: a phone has its own back-pressure (see ./phone-bridge.ts).
+	onPart: part => tellPhoneTerminal("terminal output", bridge => bridge.output(part)),
 	onChange: change => {
 		tell("a terminal change", () => rpc.send.terminalChanged(change));
 		tellPhone("terminalChanged", change);
@@ -933,7 +944,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 		},
 		messages: {
 			writeTerminal: ({ id, data }) => terminals.write(id, data),
-			resizeTerminal: ({ id, cols, rows }) => terminals.resize(id, cols, rows),
+			resizeTerminal: ({ id, cols, rows }) => {
+				terminals.resize(id, cols, rows);
+				// Only the window sizes a terminal; the phones following it draw at the size it has.
+				tellPhoneTerminal("a terminal's size", bridge => bridge.resized(id));
+			},
 			terminalDrawn: ({ id, seq }) => terminals.drawn(id, seq),
 			attend: next => {
 				attention = next;
@@ -1059,7 +1074,10 @@ function startPhoneBridgeNow(): void {
 			includes: path => repositories.includes(path),
 			loadRepository: path => loadMarkedRepository(path),
 			fileChanges,
+			terminals,
 		}),
+		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
+		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },
 		log: text => console.log(text),
 		pairing: phonePairing,
 		onChange: () => {

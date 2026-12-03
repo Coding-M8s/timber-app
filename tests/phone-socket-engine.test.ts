@@ -40,7 +40,12 @@ const sessions = [{ id: "s1", name: "Terminal 1" }];
 const listed: FileChangesResult = { outcome: "read", files: [], more: false, compared: "uncommitted", base: { usable: false, reason: "none" }, hasCommit: true, operation: null, detached: false };
 const diffed: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
 /** What the fake desktop answers each method with. */
-const answers: Record<string, unknown> = { listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed };
+const subscribed = { outcome: "subscribed", data: "hello", seq: 4, cols: 120, rows: 40 };
+const answers: Record<string, unknown> = {
+	listRepositories: repositories, listTerminals: sessions, readFileChanges: listed, readFileDiff: diffed,
+	readTerminal: { data: "hello", seq: 4 }, subscribeTerminal: subscribed, unsubscribeTerminal: null, writeTerminal: null,
+};
+const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
 const asked: unknown[] = [];
 
@@ -94,9 +99,15 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 		return;
 	}
 	asked.push(request.params);
-	const result = request.method === "loadRepository" ? { asked: request.params } : answers[request.method] ?? null;
-	const sealed = channel.seal(result === null ? { id: request.id, error: "No such method." } : { id: request.id, result });
+	methodsAsked.push(request.method);
+	const sealed = channel.seal(answerTo(request));
 	setTimeout(() => socket.send(sealed), slowMs);
+}
+
+/** What the stand-in desktop answers a request: loadRepository echoes its path, the others their answer, else an error. */
+function answerTo(request: { id: number; method: string; params: unknown }): unknown {
+	if (request.method === "loadRepository") return { id: request.id, result: { asked: request.params } };
+	return Object.hasOwn(answers, request.method) ? { id: request.id, result: answers[request.method] } : { id: request.id, error: "No such method." };
 }
 
 /** A desktop that opens the hello with its secret key and answers as `outcome` says, signing with `signWith`, each request `slowMs` late. */
@@ -353,6 +364,64 @@ describe("live events (issue 452)", () => {
 	test("loadRepository sends its path", async () => {
 		const { engine } = await connected();
 		expect(await engine.loadRepository("/work/sample")).toEqual({ asked: "/work/sample" } as never);
+		engine.close();
+	});
+});
+
+describe("terminals (issue 450)", () => {
+	async function connected() {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		const socket = fake.sockets[0]!;
+		const tell = (payload: unknown) => socket.send(socket.data.channel!.seal(payload));
+		return { engine, tell, fake };
+	}
+
+	test("reading, subscribing, unsubscribing, and typing go over the socket with what they carry", async () => {
+		const { engine } = await connected();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		expect(await engine.readTerminal("s1")).toEqual({ data: "hello", seq: 4 });
+		expect(await engine.subscribeTerminal("s1")).toEqual(subscribed as never);
+		engine.writeTerminal("s1", "ls\r");
+		engine.unsubscribeTerminal("s1");
+		await until(() => methodsAsked.length === 4);
+		expect(methodsAsked).toEqual(["readTerminal", "subscribeTerminal", "writeTerminal", "unsubscribeTerminal"]);
+		expect(asked).toEqual(["s1", "s1", { id: "s1", data: "ls\r" }, "s1"]);
+		engine.close();
+	});
+
+	test("typing while not connected goes nowhere and is never sent later", async () => {
+		const { engine, fake } = await connected();
+		engine.close();
+		methodsAsked.length = 0;
+		engine.writeTerminal("s1", "y\r");
+		await engine.connect();
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(methodsAsked).toEqual(["listTerminals"]);
+		expect(fake.sockets.length).toBe(2);
+		engine.close();
+	});
+
+	test("output parts and size changes are heard, and malformed ones dropped", async () => {
+		const { engine, tell } = await connected();
+		const parts: unknown[] = [];
+		const sizes: unknown[] = [];
+		engine.onTerminalOutput(part => parts.push(part));
+		engine.onTerminalSize(size => sizes.push(size));
+		tell({ event: "terminalOutput", data: { id: "s1", seq: 5, data: "x" } });
+		tell({ event: "terminalOutput", data: { id: "s1", seq: 6, data: "all", reset: true } });
+		tell({ event: "terminalOutput", data: { id: "s1", seq: -1, data: "x" } });
+		tell({ event: "terminalOutput", data: { id: "s1", seq: 1.5, data: "x" } });
+		tell({ event: "terminalOutput", data: { id: 1, seq: 7, data: "x" } });
+		tell({ event: "terminalOutput", data: { id: "s1", seq: 7, data: 3 } });
+		tell({ event: "terminalSize", data: { id: "s1", cols: 100, rows: 30 } });
+		tell({ event: "terminalSize", data: { id: "s1", cols: 0, rows: 30 } });
+		tell({ event: "terminalSize", data: { id: "s1", cols: "100", rows: 30 } });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(parts).toEqual([{ id: "s1", seq: 5, data: "x" }, { id: "s1", seq: 6, data: "all", reset: true }]);
+		expect(sizes).toEqual([{ id: "s1", cols: 100, rows: 30 }]);
 		engine.close();
 	});
 });

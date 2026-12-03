@@ -1,6 +1,6 @@
 import { type DiffSection, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, MAX_LISTED_FILES } from "../shared/file-changes";
 import type { Repository, Worktree } from "../shared/model";
-import type { TerminalSession } from "../shared/terminal";
+import { type TerminalSession, describeTerminalExit } from "../shared/terminal";
 import { describeDiffNotice, splitPath } from "../mainview/changes-format";
 import { folderName } from "../mainview/format";
 import { type ShownStatus, type ShownStatusKind, alertStatus, describeShownStatus, hasStatusMark, urgencyRank } from "../shared/session-status";
@@ -262,3 +262,27 @@ export function pullLabel(refreshing: boolean, pull: number, release: number): s
 	if (pull >= release) return "Release to refresh";
 	return pull > 0 ? "Pull to refresh" : null;
 }
+
+/** Under a Terminal screen's name: "worktree · Agent" or "worktree · Shell". A later issue puts the live status here. */
+export const terminalSubtitle = (worktree: Worktree, session: TerminalSession): string => `${worktreeName(worktree)} · ${sessionKindLabel(session)}`;
+
+/** What the Terminal screen knows of following its session: still asking, following, or why it cannot. */
+export type FollowState = { kind: "waiting" } | { kind: "following" } | { kind: "gone" } | { kind: "unsupported"; message: string } | { kind: "failed"; message: string };
+
+/**
+ * The line over a Terminal screen's pane, or null: how the session ended, the desktop's reason where terminals
+ * cannot run, or why following it failed. Not connected is said by the header, and turns the keys off too.
+ */
+export function terminalNotice(session: TerminalSession, follow: FollowState): string | null {
+	if (follow.kind === "unsupported" || follow.kind === "failed") return follow.message;
+	if (session.state.kind === "exited") return `The session ended. ${describeTerminalExit(session.state)}.`;
+	if (follow.kind === "gone") return "The session is no longer on the desktop.";
+	return null;
+}
+
+/** Whether the keys, the field, and Stop can send anything: only to a running session that is followed, while connected or in the demo. */
+export const terminalTakesInput = (session: TerminalSession, follow: FollowState, live: boolean): boolean =>
+	live && session.state.kind === "running" && follow.kind === "following";
+
+/** What the Worktree screen says after the session that was open on the phone was closed on the desktop. */
+export const SESSION_CLOSED_NOTE = "The session was closed on the desktop.";

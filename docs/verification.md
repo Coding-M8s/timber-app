@@ -9469,3 +9469,69 @@ Run on 2026-12-03, Linux x64, Bun 1.4.5, Google Chrome, 18 cores:
 - No em dashes in the changed files.
 - Not run: the whole suite locally (CI runs it), Windows beyond CI's job,
   and macOS.
+
+## Watch and type in terminals on the phone (issue 450)
+
+Run on Linux x64 (Fedora 44) with Bun 1.4.2 and headless Chrome:
+
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: no issues.
+- `bun test --timeout=60000 tests/phone-bridge.test.ts tests/terminals.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-handlers.test.ts
+  tests/phone-demo-engine.test.ts tests/phone-terminal-keys.test.ts
+  tests/phone-terminal-feed.test.ts tests/phone-format.test.ts
+  tests/phone-appearance.test.ts tests/phone-terminal-browser.test.ts
+  tests/phone-page-browser.test.ts tests/phone-live-browser.test.ts
+  tests/mock-terminals.test.ts tests/phone-mock.test.ts`, with
+  `--coverage --coverage-reporter=lcov`: 365 tests passed, 0 failed.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`, with the coverage of that run: no finding in
+  code this change added. It still lists `workflowOf` and `hookLine` in
+  `src/bun/terminals.ts` and `porcelainPairs` in
+  `tests/phone-page-browser.test.ts`, which this change did not touch, scored
+  from only the tests run here, and the duplicate Welcome and Confirm blocks
+  in `src/phone/styles.css` from before.
+- What the tests show, by the issue's criteria:
+  - The phone opens an agent session on its scrollback and then its live
+    output, in headless Chrome at a phone's size, over the real bridge and
+    the real terminal sessions with a stand-in pseudo terminal
+    (`tests/phone-terminal-browser.test.ts`).
+  - Each key of the key row, Ctrl and a letter, the field's Enter, an empty
+    Enter, and Stop send the bytes the issue gives, and the arrows change once
+    the program asks for application cursor keys
+    (`tests/phone-terminal-keys.test.ts`, and in the page).
+  - With the window never acknowledging, the sessions' tap carries more than
+    1 MiB, in order, while the window gets no more than its limit and no
+    reset until it acknowledges (`tests/terminals.test.ts`), and the bridge
+    passes more than 1 MiB to a subscribed phone (`tests/phone-bridge.test.ts`).
+  - Only the window's acknowledgement brings the window its fresh start: the
+    tap never counts as drawn (`tests/terminals.test.ts`).
+  - A phone that falls behind gets no parts, then one snapshot marked reset
+    that holds everything, with no plain part in between; a reset or a
+    reconnect draws one clean copy with nothing repeated
+    (`tests/phone-bridge.test.ts`, `tests/phone-terminal-feed.test.ts`, and a
+    reconnect in the page).
+  - `resizeTerminal` is refused from a phone, and the stand-in pseudo
+    terminal is never resized while the phone opens and types.
+  - Typing in clear on a socket that never paired closes it with 4426, and on
+    a paired socket with 4400; neither types anything. Subscriptions end when
+    the socket closes and when the session closes.
+  - An ended session says how it ended and turns the keys, the field, and
+    Stop off; one closed on the desktop sends the phone back to the worktree
+    with a note.
+- After the rebase onto main (5c41505): `bun run typecheck` no errors;
+  `bun run check:fallow` finds no dead code, and its health step, scored
+  from only these tests' coverage, is left to CI; the audit above exits 0;
+  every test file that imports a changed module, with
+  `tests/text-editor-browser.test.ts`, 42 files: 771 passed, 0 failed, 15
+  skipped. `tests/phone-protocol.test.ts` now expects the allowlist's new
+  methods, and the closed-session note in
+  `tests/phone-terminal-browser.test.ts` is waited for, since it comes a
+  render after the worktree shows.
+- `tests/timings.json` gains the three new files, each run alone with
+  `bun test --timeout=30000 --timings tests/timings.json --update-timings
+  <file>`; `bun test tests/timings.test.ts`: 2 passed.
+- Not run: the full suite (CI runs it), the desktop build, and a real iPhone
+  or Android phone. The field's Ctrl handling with an Android keyboard's
+  composition, and the field staying above a real phone's keyboard, are not
+  checked on a real phone.

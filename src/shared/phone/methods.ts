@@ -1,15 +1,24 @@
 import type { Engine } from "../engine";
-import type { TerminalChange } from "../terminal";
+import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams } from "./changes-params";
 
 /**
  * Everything a phone may ask the desktop, as data. The bridge refuses any
- * other method, and refuses to start with a handler that is not here or that
- * writes. Each later phone issue adds its calls here and a handler in
- * src/bun/index.ts. Until secure pairing (#451) none of them may write.
+ * other method, and refuses to start with a handler that is not here, or
+ * without one for a method here that is the desktop's own call. Each later
+ * phone issue adds its calls here and a handler in src/bun/phone-handlers.ts.
  *
- * `params` reads what a request carries: the one argument of the Engine call,
- * or undefined for a call that takes none. A request whose params it does not
+ * `kind` says who answers: "engine" for a call the main process's own handler
+ * answers, as the window's does (the handlers table, see
+ * src/bun/phone-bridge.ts); "socket" for one the bridge answers itself, per
+ * connection, such as following a terminal's output. `writes` marks a call
+ * that changes something on the desktop: since secure pairing (#451) every
+ * paired connection is encrypted, and the bridge answers a writing call only
+ * on one (issue 450). A write is never shared with another call in flight,
+ * and never counts against the reads in flight.
+ *
+ * `params` reads what a request carries: the one argument of the call, or
+ * undefined for a call that takes none. A request whose params it does not
  * take is answered with an error, and its handler is never called.
  *
  * readFileChanges and readFileDiff are the window's own Changes reads, for
@@ -28,39 +37,109 @@ function checked<T>(read: (params: unknown) => T, params: unknown): { ok: true; 
 const path = (params: unknown): { ok: true; value: string } | { ok: false } =>
 	typeof params === "string" && params !== "" ? { ok: true, value: params } : { ok: false };
 
+/**
+ * The most a phone may type into a terminal in one request, in UTF-16 code units. Typed text is well inside a
+ * message once sealed; text of control characters alone, which JSON writes 6 bytes each, can pass MAX_MESSAGE_BYTES,
+ * and then the bridge closes the socket rather than answer. The page's field holds half of it.
+ */
+export const MAX_TYPED_LENGTH = 8192;
+
+/** A terminal session's id: what the terminal calls take. */
+const sessionId = (params: unknown): { ok: true; value: string } | { ok: false } => path(params);
+
+/** What a phone types into a session: its id and the text, at most MAX_TYPED_LENGTH, never empty. */
+function typed(params: unknown): { ok: true; value: { id: string; data: string } } | { ok: false; reason?: string } {
+	const { id, data } = (typeof params === "object" && params !== null ? params : {}) as { id?: unknown; data?: unknown };
+	if (typeof id !== "string" || id === "" || typeof data !== "string" || data === "") return { ok: false };
+	if (data.length > MAX_TYPED_LENGTH) return { ok: false, reason: `A phone types at most ${MAX_TYPED_LENGTH} characters at once.` };
+	return { ok: true, value: { id, data } };
+}
+
 export const PHONE_METHODS = {
 	// Hello is its own sealed frame before any request (src/shared/phone/offer.ts); as a request it is always refused.
-	hello: { writes: false, params: (): { ok: false } => ({ ok: false }) },
-	listRepositories: { writes: false, params: none },
-	listTerminals: { writes: false, params: none },
-	listSidebarTags: { writes: false, params: none },
-	listTags: { writes: false, params: none },
-	loadRepository: { writes: false, params: path },
-	readFileChanges: { writes: false, params: (params: unknown) => checked(readChangesParams, params) },
-	readFileDiff: { writes: false, params: (params: unknown) => checked(readDiffParams, params) },
-} as const satisfies Record<string, { writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
+	hello: { kind: "hello", writes: false, params: (): { ok: false } => ({ ok: false }) },
+	listRepositories: { kind: "engine", writes: false, params: none },
+	listTerminals: { kind: "engine", writes: false, params: none },
+	listSidebarTags: { kind: "engine", writes: false, params: none },
+	listTags: { kind: "engine", writes: false, params: none },
+	loadRepository: { kind: "engine", writes: false, params: path },
+	readFileChanges: { kind: "engine", writes: false, params: (params: unknown) => checked(readChangesParams, params) },
+	readFileDiff: { kind: "engine", writes: false, params: (params: unknown) => checked(readDiffParams, params) },
+	// Issue 450: a session's scrollback, typing into it, and following its output.
+	readTerminal: { kind: "engine", writes: false, params: sessionId },
+	writeTerminal: { kind: "engine", writes: true, params: typed },
+	subscribeTerminal: { kind: "socket", writes: false, params: sessionId },
+	unsubscribeTerminal: { kind: "socket", writes: false, params: sessionId },
+} as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
 
-/** The methods that are the desktop's own Engine calls: all but hello. */
-export type PhoneEngineMethod = Exclude<PhoneMethod, "hello">;
+/** The methods that are the desktop's own Engine calls, answered by the main process's handlers. */
+export type PhoneEngineMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[Method]["kind"] extends "engine" ? Method : never }[PhoneMethod];
+
+/** The methods the bridge answers itself, per connection. */
+export type PhoneSocketMethod = { [Method in PhoneMethod]: typeof PHONE_METHODS[Method]["kind"] extends "socket" ? Method : never }[PhoneMethod];
+
+/** What a method's request carries once its `params` took it. */
+export type PhoneParams<Method extends PhoneMethod> = Extract<ReturnType<typeof PHONE_METHODS[Method]["params"]>, { ok: true }>["value"];
+
+/** A terminal's size, as its pseudo terminal has it. The phone draws at this size and never changes it. */
+export interface PhoneTerminalSize {
+	id: string;
+	cols: number;
+	rows: number;
+}
+
+/**
+ * What subscribing to a terminal answers: the scrollback with the `seq` of its
+ * last part and the pseudo terminal's size, then every later part as a
+ * `terminalOutput` event. `gone` for a session that is not there, and
+ * `unsupported` with the desktop's reason where terminals cannot run.
+ */
+export type TerminalSubscription =
+	| { outcome: "subscribed"; data: string; seq: number; cols: number; rows: number }
+	| { outcome: "gone" }
+	| { outcome: "unsupported"; message: string };
+
+/** How many terminals one phone may follow at once. Following the same one again does not count twice. */
+export const MAX_SUBSCRIPTIONS = 4;
 
 /**
  * The events the bridge passes on to a paired phone, by name, with what each
- * carries: the window's own `terminalChanged` and `repositoryChanged`.
+ * carries: the window's own `terminalChanged` and `repositoryChanged`, to
+ * every paired phone; and, only to a phone that follows that terminal, each
+ * `terminalOutput` part (with `reset` when the phone fell too far behind and
+ * gets a fresh snapshot) and each `terminalSize` change.
  */
 export interface PhoneEvents {
 	terminalChanged: TerminalChange;
 	repositoryChanged: { path: string };
+	terminalOutput: TerminalOutput;
+	terminalSize: PhoneTerminalSize;
 }
 
 export type PhoneEventName = keyof PhoneEvents;
 
-/** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged";
+/** The events every paired phone gets, through the bridge's `send`. */
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged";
 
-/** What the phone page may call of the desktop's Engine. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener>;
+/** The Engine's listeners for those events, which the phone page answers too. */
+export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput";
+
+/**
+ * The calls the bridge answers itself, as the page sees them: following a
+ * terminal, and hearing its size. They are not part of the desktop's Engine,
+ * since the window has its own way to follow output.
+ */
+export interface PhoneTerminals {
+	subscribeTerminal(id: string): Promise<TerminalSubscription>;
+	/** Stop following a terminal. Nothing to wait for. */
+	unsubscribeTerminal(id: string): void;
+	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
+}
+
+/** What the phone page may call of the desktop. Its screens take this, never the socket. */
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

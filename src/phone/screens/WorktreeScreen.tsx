@@ -4,10 +4,12 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
 import { describeShownStatus } from "../../shared/session-status";
-import { sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
+import type { PhoneAppearance } from "../appearance";
+import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { useRead } from "../use-read";
 import { ChangesPanel } from "./ChangesPanel";
 import { DiffScreen } from "./DiffScreen";
+import { TerminalScreen } from "./TerminalScreen";
 import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
@@ -18,52 +20,98 @@ export interface WorktreeScreenProps {
 	status: Status;
 	/** Goes up whenever the app reads the workspace again. The Changes list is read again with it. */
 	reloadTick: number;
+	/** The page's light or dark choice, which the Terminal screen's xterm draws in. */
+	appearance: PhoneAppearance;
 	onBack: () => void;
 }
 
 type Tab = "sessions" | "changes";
 
-/** One worktree: its sessions, and its changes with a read-only diff of each file. Actions comes in a later issue; sessions open in #450. */
-export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, onBack }: WorktreeScreenProps) {
+/**
+ * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
+ * read-only diff of each file. Actions comes in a later issue. A session closed on the desktop while open here goes
+ * back to the list with a note.
+ */
+export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
+	const { shownSession, closedNote, open, close } = useOpenSession(sessions);
+	const onChanges = tab === "changes";
+	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
+	const { request, opened, setOpened } = changes;
+
+	if (shownSession !== null) {
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
+	}
+
+	if (opened !== null) {
+		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
+	}
+
+	return (
+		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
+			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
+			<Tabs tab={tab} onTab={setTab} />
+			{onChanges
+				? <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} scrollTop={changes.listTop} />
+				: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />}
+		</main>
+	);
+}
+
+/**
+ * The worktree's Changes: the list, read when the tab opens and again with every reload of the workspace while it is
+ * open, and the file whose diff is open, if any.
+ */
+function useChanges(engine: PhoneEngine, repository: Repository, worktree: Worktree, onChanges: boolean, reloadTick: number) {
 	const listTop = useRef(0);
 	const [opened, setOpened] = useState<FileChangeTarget | null>(null);
 	const request = useMemo<FileChangesRequest>(
 		() => ({ repository: repository.path, worktree: worktree.path, compare: "uncommitted" }),
 		[repository.path, worktree.path],
 	);
-
 	const run = useCallback(() => engine.readFileChanges(request), [engine, request]);
 	const [read, load] = useRead(run);
-
-	const onChanges = tab === "changes";
-	// Opening the tab reads the list, and so does every reload of the workspace while it is open.
 	useEffect(() => {
 		if (onChanges) load();
 	}, [onChanges, reloadTick, load]);
-
 	const goneFromDiff = useCallback(() => {
 		setOpened(null);
 		load();
 	}, [load]);
+	// A diff shows only on the Changes tab.
+	return { request, read, load, opened: onChanges ? opened : null, setOpened, listTop, goneFromDiff };
+}
 
-	if (onChanges && opened !== null) {
-		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={goneFromDiff} status={status} reloadTick={reloadTick} />;
-	}
-
+function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 	return (
-		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
-			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
-			<div className="tabs" role="tablist">
-				<button type="button" role="tab" className="tab" aria-selected={!onChanges} onClick={() => setTab("sessions")}>Sessions</button>
-				<button type="button" role="tab" className="tab" aria-selected={onChanges} onClick={() => setTab("changes")}>Changes</button>
-				<button type="button" role="tab" className="tab" aria-selected="false" disabled>Actions</button>
-			</div>
-			{onChanges
-				? <ChangesPanel read={read} onRefresh={load} onOpen={setOpened} scrollTop={listTop} />
-				: <SessionsPanel sessions={sessionsIn(sessions, worktree)} />}
-		</main>
+		<div className="tabs" role="tablist">
+			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
+			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
+			<button type="button" role="tab" className="tab" aria-selected="false" disabled>Actions</button>
+		</div>
 	);
+}
+
+/**
+ * The session open on the Terminal screen, if any, from the desktop's list as it is now. Once the open session is
+ * gone from the list, closed on the desktop, the screen goes back to the list and says so.
+ */
+function useOpenSession(sessions: readonly TerminalSession[]) {
+	const [openId, setOpenId] = useState<string | null>(null);
+	const [closedNote, setClosedNote] = useState(false);
+	const shownSession = openId === null ? null : sessions.find(session => session.id === openId) ?? null;
+	useEffect(() => {
+		if (openId !== null && shownSession === null) {
+			setOpenId(null);
+			setClosedNote(true);
+		}
+	}, [openId, shownSession]);
+	const open = useCallback((id: string) => {
+		setClosedNote(false);
+		setOpenId(id);
+	}, []);
+	const close = useCallback(() => setOpenId(null), []);
+	return { shownSession, closedNote, open, close };
 }
 
 function WorktreeHeader({ repository, worktree, status, onBack }: { repository: Repository; worktree: Worktree; status: Status; onBack: () => void }) {
@@ -81,22 +129,22 @@ function WorktreeHeader({ repository, worktree, status, onBack }: { repository: 
 	);
 }
 
-function SessionsPanel({ sessions }: { sessions: readonly TerminalSession[] }) {
+function SessionsPanel({ sessions, closedNote, onOpen }: { sessions: readonly TerminalSession[]; closedNote: boolean; onOpen: (id: string) => void }) {
 	return (
 		<div className="scroller" role="tabpanel">
+			{closedNote && <p className="note" role="status">{SESSION_CLOSED_NOTE}</p>}
 			{sessions.length === 0
 				? <p className="empty">No sessions are open in this worktree.</p>
-				: sessions.map(session => <SessionRow key={session.id} session={session} />)}
-			<p className="note">Opening a session is not available yet.</p>
+				: sessions.map(session => <SessionRow key={session.id} session={session} onOpen={() => onOpen(session.id)} />)}
 		</div>
 	);
 }
 
 /** A session, with its status in the desktop's words and color, live; a session with no status mark, such as a plain shell, says what it is. */
-function SessionRow({ session }: { session: TerminalSession }) {
+function SessionRow({ session, onOpen }: { session: TerminalSession; onOpen: () => void }) {
 	const status = sessionStatus(session);
 	return (
-		<div className="row session" data-session={session.id}>
+		<button type="button" className="row session" data-session={session.id} onClick={onOpen}>
 			<SessionIcon session={session} />
 			<span className="row-text">
 				<span className="row-name">{session.name}</span>
@@ -104,6 +152,7 @@ function SessionRow({ session }: { session: TerminalSession }) {
 					? <span className="row-detail">{sessionKindLabel(session)}</span>
 					: <span className={`row-detail ${statusClass(status.kind)}`} data-status={status.kind}>{describeShownStatus(status)}</span>}
 			</span>
-		</div>
+			<Chevron />
+		</button>
 	);
 }

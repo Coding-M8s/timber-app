@@ -2,6 +2,7 @@ import type { Engine } from "../shared/engine";
 import type { Repository } from "../shared/model";
 import type { FileChanges } from "./file-changes";
 import type { PhoneHandlers } from "./phone-bridge";
+import type { TerminalSessions } from "./terminals";
 
 /**
  * The phone's handlers (see docs/phone.md), from the main process's own: the
@@ -16,6 +17,8 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	loadRepository(path: string): Promise<Repository | null>;
 	/** The window's own Changes reads. */
 	fileChanges: Pick<FileChanges, "read" | "diff">;
+	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
+	terminals: Pick<TerminalSessions, "read" | "write">;
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -29,5 +32,9 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		// The bridge checked the request already (readChangesParams, readDiffParams): uncommitted only.
 		readFileChanges: request => sources.fileChanges.read(request),
 		readFileDiff: request => sources.fileChanges.diff(request),
+		readTerminal: async id => sources.terminals.read(id),
+		// Written before anything is awaited, so two writes in one tick reach the session in order. A session that is
+		// not running takes nothing, as from the window (see ./terminals.ts).
+		writeTerminal: async ({ id, data }) => sources.terminals.write(id, data),
 	};
 }

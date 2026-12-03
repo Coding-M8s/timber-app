@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { FileChange, FileChangeTarget, FileChangesResult, FileDiff, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { MORE_CHANGED_NOTE, branchLabel, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, groupLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, statusWord, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, terminalNotice, terminalSubtitle, terminalTakesInput, branchLabel, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, groupLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, statusWord, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../src/phone/phone-format";
 import { withTerminalChange } from "../src/phone/workspace-reads";
 import { withWaitingOrder } from "../src/mainview/waiting";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -273,5 +273,33 @@ describe("pull to refresh", () => {
 		expect(pullLabel(false, 70, 70)).toBe("Release to refresh");
 		expect(pullLabel(false, 10, 70)).toBe("Pull to refresh");
 		expect(pullLabel(false, 0, 70)).toBeNull();
+	});
+});
+
+describe("the Terminal screen (issue 450)", () => {
+	const running = { id: "s", name: "Claude Code", kind: "agent", worktree: "id:/work/sample-worktrees/feat-x", state: { kind: "running" } } as TerminalSession;
+	const ended = (exitCode: number | null, signal: string | null) => ({ ...running, state: { kind: "exited", exitCode, signal } }) as TerminalSession;
+
+	test("names the worktree and whether the session is an agent or a shell", () => {
+		expect(terminalSubtitle(worktree(), running)).toBe("feat-x · Agent");
+		expect(terminalSubtitle(worktree(), { ...running, kind: "terminal" })).toBe("feat-x · Shell");
+	});
+
+	test("says how a session ended, that it crashed, or why it cannot be followed", () => {
+		expect(terminalNotice(running, { kind: "following" })).toBeNull();
+		expect(terminalNotice(running, { kind: "waiting" })).toBeNull();
+		expect(terminalNotice(ended(0, null), { kind: "following" })).toBe("The session ended. Exited with code 0.");
+		expect(terminalNotice(ended(null, "SIGSEGV"), { kind: "following" })).toBe("The session ended. Stopped by SIGSEGV.");
+		expect(terminalNotice(running, { kind: "gone" })).toBe("The session is no longer on the desktop.");
+		expect(terminalNotice(running, { kind: "unsupported", message: "No pseudo terminal." })).toBe("No pseudo terminal.");
+		expect(terminalNotice(running, { kind: "failed", message: "Not connected to Timber." })).toBe("Not connected to Timber.");
+	});
+
+	test("takes input only for a running, followed session while connected or in the demo", () => {
+		expect(terminalTakesInput(running, { kind: "following" }, true)).toBe(true);
+		expect(terminalTakesInput(running, { kind: "following" }, false)).toBe(false);
+		expect(terminalTakesInput(running, { kind: "waiting" }, true)).toBe(false);
+		expect(terminalTakesInput(running, { kind: "gone" }, true)).toBe(false);
+		expect(terminalTakesInput(ended(1, null), { kind: "following" }, true)).toBe(false);
 	});
 });

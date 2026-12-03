@@ -5,7 +5,7 @@ import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-t
 import { contrastRatio } from "../src/shared/color";
 import { CONTRAST_MINIMUMS, type Theme, type UiColor, UI_COLOR_PROPERTIES, themeVariables } from "../src/shared/theme";
 import {
-	PHONE_APPEARANCES, appearanceLabel, appearanceTheme, nextAppearance, phoneSurface, phoneThemeStyleSheet, readAppearance, themeColor,
+	PHONE_APPEARANCES, appearanceLabel, appearanceTheme, nextAppearance, phoneSurface, phoneTerminalColors, phoneThemeStyleSheet, readAppearance, themeColor,
 } from "../src/phone/appearance";
 
 describe("the phone's theme choice", () => {
@@ -147,6 +147,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "removed line", color: "text", on: "diffRemoved", kind: "text" },
 	{ what: "added words", color: "text", on: "diffAddedWord", kind: "text" },
 	{ what: "removed words", color: "text", on: "diffRemovedWord", kind: "text" },
+	// Terminal (issue 450): the header and the input rows on the surface, the pane on bgPane, keys and the field on bgRaised.
+	{ what: "session name", color: "text", on: "surface", kind: "text" },
+	{ what: "worktree and kind under the name, and the notice over the pane", color: "text2", on: "surface", kind: "text" },
+	{ what: "Stop and its outline", color: "error", on: "surface", kind: "text" },
+	{ what: "key labels and typed text", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "Ctrl held, and Enter, on their fill", color: "surface", on: "text", kind: "text" },
+	{ what: "the pane behind the terminal", color: "text", on: "bgPane", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];
@@ -184,4 +191,14 @@ describe("every color pair the phone draws", () => {
 		}
 		expect(unlisted).toEqual([]);
 	});
+});
+
+describe("the Terminal screen's xterm (issue 450)", () => {
+	for (const theme of [DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]) {
+		test(`draws the theme's terminal colors on bgPane in ${theme.name}, its text at 4.5:1`, () => {
+			const colors = phoneTerminalColors(theme);
+			expect(colors).toEqual({ ...theme.terminal, background: theme.ui.bgPane });
+			expect(contrastRatio(colors.foreground, colors.background, theme.ui.bgApp)).toBeGreaterThanOrEqual(CONTRAST_MINIMUMS.text);
+		});
+	}
 });
