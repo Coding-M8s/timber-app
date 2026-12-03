@@ -85,6 +85,22 @@ export interface SuggestedIssue extends Issue {
 	blocked: boolean | null;
 }
 
+/** Words of a text as Timber matches them: letters and digits, in lower case. */
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word !== "");
+
+/**
+ * How an issue matches typed text, roughly as Timber's search matches it:
+ * "key" when its key starts with the text (a leading `#` left out), "title"
+ * when its title holds every word of the text, case ignored, or null.
+ */
+export function issueMatch(issue: Pick<Issue, "key" | "title">, text: string): "key" | "title" | null {
+	const typed = text.trim().replace(/^#/, "").toLowerCase();
+	if (typed !== "" && issue.key.toLowerCase().startsWith(typed)) return "key";
+	const words = wordsOf(text);
+	const title = issue.title.toLowerCase();
+	return words.length > 0 && words.every(word => title.includes(word)) ? "title" : null;
+}
+
 /** What to search: a repository in the app's list, by its primary checkout, one tracker, and the typed text. */
 export interface IssueSearchRequest {
 	repository: string;

@@ -82,6 +82,17 @@ export function describeListSummary(list: IssueList, tracker: IssueTracker, spri
 }
 
 /**
+ * The line above the New worktree dialog's suggestions under an empty Name:
+ * the tracker's open issues that are the person's or unassigned, such as
+ * "Open issues in GitHub, yours or unassigned, 23 issues". `truncated` adds
+ * the board's "+" when the open issues were capped, and `incomplete` says
+ * the open issues could not be read, so only the person's are listed.
+ */
+export function describeSuggestionList(tracker: IssueTracker, issues: number, truncated: boolean, incomplete: boolean): string {
+	return `${LIST_LABELS.open} in ${TRACKER_NAMES[tracker]}, yours or unassigned, ${count(issues, truncated)}${incomplete ? ", may be incomplete" : ""}`;
+}
+
+/**
  * The line under the board's title for a saved filter's list: the filter,
  * then what the toggles narrow it to, then the count, such as "Release 3.2
  * blockers, TIM Sprint 14, assigned to you, 3 issues". A sprint read from

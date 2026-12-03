@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SUGGEST_DEBOUNCE_MS, createIssueSuggestions } from "../src/mainview/components/worktree-modes/issue-suggestions";
-import { newBranchMode, sprintOpening, suggestingTracker } from "../src/mainview/components/worktree-modes/new-branch";
+import { keptList, newBranchMode, preloadedList, suggestingTracker } from "../src/mainview/components/worktree-modes/new-branch";
 import { createNewBranchModel } from "../src/mainview/components/worktree-modes/new-branch-model";
 import { type MockEngine, createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -36,7 +36,7 @@ async function dialog(engine: MockEngine = createMockEngine()) {
 	const clock = manualClock();
 	const suggestions = createIssueSuggestions({
 		search: request => store.searchIssues(request),
-		opening: sprintOpening(store, TIMBER, model),
+		preload: preloadedList(store, TIMBER, model),
 		repository: TIMBER,
 		schedule: clock.schedule,
 	});
@@ -95,14 +95,15 @@ describe("issue suggestions in the New branch form", () => {
 		expect(suggestions.key("ArrowDown")).toBe(true);
 		expect(suggestions.key("ArrowDown")).toBe(true);
 		const picked = suggestions.key("Enter");
-		expect(picked).toMatchObject({ key: "TIM-80" });
+		// My sprint's TIM-88 comes before TIM-80 in the issues read when the tracker was picked.
+		expect(picked).toMatchObject({ key: "TIM-88" });
 		model.edit({ name: suggestions.pick(picked as never) });
 		tell();
-		expect(model.getState().fields.name).toBe("jira:TIM-80");
-		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-80");
+		expect(model.getState().fields.name).toBe("jira:TIM-88");
+		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-88");
 		expect(fields()).not.toContain('role="listbox"');
 		await submit();
-		expect(asked.map(request => request.name)).toEqual(["jira:TIM-80"]);
+		expect(asked.map(request => request.name)).toEqual(["jira:TIM-88"]);
 	});
 
 	test("Enter with nothing highlighted is left to the form, which creates from the typed name", async () => {
@@ -149,18 +150,22 @@ describe("issue suggestions in the New branch form", () => {
 	});
 });
 
-describe("my sprint's issues under an empty Name", () => {
-	const MY_SPRINT_READ = { repository: TIMBER, list: "my-sprint", tracker: "github" } as const;
+describe("open issues, mine or unassigned, under an empty Name", () => {
+	const READS = ["github open", "github assigned", "github my-sprint"];
+	const reads = (engine: MockEngine) => engine.issueListReads().map(read => `${read.tracker} ${read.list}`);
+	const CAPTION = "Open issues in GitHub, yours or unassigned, 4 issues";
 
-	test("opening New branch lists my current-sprint issues still to do, under a caption, from one read", async () => {
+	test("opening New branch reads open, assigned, and my-sprint once each, and lists my sprint's issues first, without anyone else's", async () => {
 		const { engine, fields, opened } = await dialog();
 		await opened();
-		expect(engine.issueListReads()).toEqual([MY_SPRINT_READ]);
+		expect(reads(engine)).toEqual(READS);
 		const markup = fields();
-		expect(markup).toContain('role="listbox" aria-label="v0.3, GitHub milestone, assigned to you, 1 issue"');
-		expect(markup).toContain('<li role="presentation" aria-hidden="true" class="suggestion-caption">v0.3, GitHub milestone, assigned to you, 1 issue</li>');
-		expect(markup).toContain('<span class="suggestion-key">#41</span><span class="suggestion-title">Look up GitHub issues by number</span>');
-		// #7 is mine in the sprint, but closed.
+		expect(markup).toContain(`role="listbox" aria-label="${CAPTION}"`);
+		expect(markup).toContain(`<li role="presentation" aria-hidden="true" class="suggestion-caption">${CAPTION}</li>`);
+		expect(markup.indexOf(">#41<")).toBeLessThan(markup.indexOf(">#46<"));
+		expect(markup).toContain('<span class="suggestion-key">#42</span><span class="suggestion-title">Show the linked issue in the header</span>');
+		// #44 is jo-park's, and #7 is mine but closed.
+		expect(markup).not.toContain("Explain why New arena is disabled");
 		expect(markup).not.toContain("Fix the login redirect loop");
 	});
 
@@ -177,27 +182,49 @@ describe("my sprint's issues under an empty Name", () => {
 		expect(asked.map(request => request.name)).toEqual(["github:41"]);
 	});
 
-	test("typing replaces the list with search results, and clearing brings it back without a second read", async () => {
+	test("typing a preloaded match lists it with no search, and clearing brings the list back without a second read", async () => {
 		const { engine, model, fields, opened, type, tell } = await dialog();
 		await opened();
 		await type("look");
+		expect(engine.issueSearches()).toEqual([]);
 		expect(fields()).toContain('aria-label="Issues to pick from"');
+		expect(fields()).toContain('<span class="suggestion-key">#41</span><span class="suggestion-title">Look up GitHub issues by number</span>');
 		expect(fields()).not.toContain("suggestion-caption");
 		model.edit({ name: "" });
 		tell();
 		expect(fields()).toContain("suggestion-caption");
-		expect(engine.issueListReads()).toEqual([MY_SPRINT_READ]);
+		expect(reads(engine)).toEqual(READS);
 	});
 
-	test("the picked tracker's sprint is read once too", async () => {
+	test("typing with no preloaded match searches through Timber, and someone else's issue in its answer is left out", async () => {
+		const engine = createMockEngine();
+		const { fields, opened, type } = await dialog(engine);
+		await opened();
+		const listed = { status: { name: "Open", category: "open" as const }, worktree: null, pullRequests: [], blockedBy: [], blocked: false };
+		engine.setIssueSearch({
+			ok: true, outcome: "found", truncated: false,
+			issues: [
+				{ ...listed, tracker: "github", key: "60", url: "https://github.com/example/timber/issues/60", title: "Theirs", assignee: "jo-park", assignedToMe: false },
+				{ ...listed, tracker: "github", key: "61", url: "https://github.com/example/timber/issues/61", title: "Nobody's", assignee: null, assignedToMe: false },
+			],
+		});
+		await type("redirect");
+		expect(engine.issueSearches()).toEqual([{ repository: TIMBER, tracker: "github", text: "redirect" }]);
+		expect(fields()).toContain(">Nobody&#x27;s</span>");
+		expect(fields()).not.toContain(">Theirs</span>");
+	});
+
+	test("the picked tracker's lists are read once too", async () => {
 		const { engine, model, fields, opened } = await dialog();
 		await opened();
 		model.edit({ tracker: "jira" });
 		await opened();
-		expect(engine.issueListReads().map(read => read.tracker)).toEqual(["github", "jira"]);
+		expect(reads(engine)).toEqual([...READS, "jira open", "jira assigned", "jira my-sprint"]);
 		const markup = fields();
-		expect(markup).toContain("TIM Sprint 14, Jira board, assigned to you, 3 issues");
+		expect(markup).toContain("Open issues in Jira, yours or unassigned, 6 issues");
 		expect(markup).toContain(">TIM-88</span>");
+		// Sam Okafor's.
+		expect(markup).not.toContain(">TIM-90</span>");
 	});
 
 	test("a GitHub issue of another repository in the project's sprint is not listed, as github:<n> would name another issue", async () => {
@@ -206,7 +233,7 @@ describe("my sprint's issues under an empty Name", () => {
 		engine.setIssueList({
 			ok: true, outcome: "found", truncated: false, sprint: { name: "Board", source: "github-iteration" },
 			issues: [
-				{ ...mine, tracker: "github", key: "41", url: "https://github.com/example/timber/issues/41", title: "Here" },
+				{ ...mine, tracker: "github", key: "43", url: "https://github.com/example/timber/issues/43", title: "Here" },
 				{ ...mine, tracker: "github", key: "9", url: "https://github.com/other/tools/issues/9", title: "Elsewhere" },
 			],
 		}, "my-sprint");
@@ -215,27 +242,35 @@ describe("my sprint's issues under an empty Name", () => {
 		const markup = fields();
 		expect(markup).toContain(">Here</span>");
 		expect(markup).not.toContain("Elsewhere");
-		expect(markup).toContain("Board, GitHub project iteration, assigned to you, 1 issue");
+		expect(markup).toContain("Open issues in GitHub, yours or unassigned, 5 issues");
 	});
 
-	test("a Timber without sprint --assigned: the joined list, said to be incomplete", async () => {
+	test("a Timber that cannot tell whose an issue is: every open issue is kept", async () => {
 		const engine = createMockEngine();
 		engine.setAssignedOption(false);
 		const { fields, opened } = await dialog(engine);
 		await opened();
-		expect(fields()).toContain("v0.3, GitHub milestone, assigned to you, 1 issue, may be incomplete");
+		expect(fields()).toContain("Open issues in GitHub, yours or unassigned, 5 issues");
+		expect(fields()).toContain("Explain why New arena is disabled");
+	});
+
+	test("no sprint set up is no note: the open issues still list", async () => {
+		const engine = createMockEngine();
+		engine.setIssueList({ ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No GitHub sprint is configured." }, "my-sprint");
+		const { fields, opened } = await dialog(engine);
+		await opened();
+		expect(fields()).toContain(`aria-label="${CAPTION}"`);
 	});
 
 	const cases: [string, IssueListResult, string][] = [
-		["no current sprint", { ok: true, outcome: "none" }, "No current sprint in GitHub."],
-		["no sprint set up", { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No GitHub sprint is configured." }, "No sprint is set up for GitHub."],
-		["a failed read", { ok: true, outcome: "failed", reason: "offline", diagnostic: "offline" }, "No suggestions: GitHub could not be reached."],
+		["nothing open", { ok: true, outcome: "none" }, "No open issue in GitHub is yours or unassigned."],
+		["failed reads", { ok: true, outcome: "failed", reason: "offline", diagnostic: "offline" }, "No suggestions: GitHub could not be reached."],
 		["a Timber without the command", { ok: false, unsupported: true, message: "no command" }, "Issue suggestions need a Timber built from its main branch."],
 	];
 	for (const [name, result, note] of cases) {
 		test(`${name}: no list, a quiet note, and typing still searches and creates`, async () => {
 			const engine = createMockEngine();
-			engine.setIssueList(result, "my-sprint");
+			engine.setIssueList(result);
 			const { fields, opened, type, submit, asked } = await dialog(engine);
 			await opened();
 			const markup = fields();
@@ -248,12 +283,50 @@ describe("my sprint's issues under an empty Name", () => {
 		});
 	}
 
-	test("the note shows while the list is read", async () => {
+	test("issues read ahead while the repository is selected show the moment New branch opens, with no read waited for", async () => {
+		const engine = createMockEngine();
+		const clock = manualClock();
+		const store = createAppStore(engine, clock.schedule);
+		store.start();
+		await settle();
+		expect(reads(engine)).toEqual([]);
+		// The selection settles for a second, then the store reads ahead.
+		clock.advance(1000);
+		await settle();
+		expect(reads(engine)).toEqual(READS);
+		const model = createNewBranchModel(store, TIMBER);
+		const suggestions = createIssueSuggestions({
+			search: request => store.searchIssues(request),
+			preload: preloadedList(store, TIMBER, model),
+			kept: keptList(store, TIMBER, model),
+			repository: TIMBER,
+			schedule: clock.schedule,
+		});
+		suggestions.type("", suggestingTracker(true, model.getState()));
+		expect(suggestions.getState()).toMatchObject({ open: true, searching: false, caption: CAPTION });
+		expect(suggestions.getState().issues.map(issue => issue.key)).toEqual(["41", "46", "45", "42"]);
+	});
+
+	test("a store that is stopped reads nothing ahead", async () => {
+		const engine = createMockEngine();
+		const clock = manualClock();
+		const store = createAppStore(engine, clock.schedule);
+		const stop = store.start();
+		await settle();
+		stop();
+		const other = store.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.id !== store.getState().selection?.worktree)!;
+		store.select(other.id);
+		clock.advance(60_000);
+		await settle();
+		expect(reads(engine)).toEqual([]);
+	});
+
+	test("the note shows while the lists are read", async () => {
 		const engine = createMockEngine();
 		engine.listIssues = () => new Promise(() => {});
 		const { fields, opened } = await dialog(engine);
 		await opened();
-		expect(fields()).toContain('<span role="status" class="suggestion-hint"> Reading your issues in the current sprint</span>');
+		expect(fields()).toContain('<span role="status" class="suggestion-hint"> Reading open issues</span>');
 	});
 
 	test("no tracker, another mode shown, or the setup step: nothing is read", async () => {

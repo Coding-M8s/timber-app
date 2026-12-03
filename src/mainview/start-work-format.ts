@@ -64,9 +64,10 @@ export function startWorkChoice(issue: SuggestedIssue, githubRepository: string 
  * The assignee of an issue Timber says is someone else's, or null when it is
  * unassigned, the person's, or nobody can tell (`assignedToMe` null): then
  * Start work is offered, and Timber refuses `--assign` if someone else has it
- * by now (`assigneeRefusal`).
+ * by now (`assigneeRefusal`). The New worktree dialog's issue suggestions
+ * leave out the issues this names, by the same rule.
  */
-function otherAssignee(issue: Pick<SuggestedIssue, "assignedToMe" | "assignee">): string | null {
+export function otherAssignee(issue: Pick<SuggestedIssue, "assignedToMe" | "assignee">): string | null {
 	return issue.assignedToMe === false ? issue.assignee : null;
 }
 

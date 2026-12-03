@@ -120,3 +120,14 @@ function defaultTrackerOf({ effective }: TrackerSettings): IssueTracker | null {
 	// With no default set, Timber reads every bare name as a branch, even with a Jira site.
 	return chosen ?? null;
 }
+
+/**
+ * The tracker issue suggestions come from when none is picked: Timber's
+ * default tracker, else the only tracker set up. Null while the trackers
+ * are unread, or when none applies.
+ */
+export function defaultSuggestionTracker(options: IssueTrackers | undefined): IssueTracker | null {
+	if (!options?.ok) return null;
+	if (options.defaultTracker !== null) return options.defaultTracker;
+	return options.available.length === 1 ? options.available[0]! : null;
+}

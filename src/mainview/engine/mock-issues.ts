@@ -1,5 +1,5 @@
 import type { Engine } from "../../shared/engine";
-import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../../shared/issue-search";
+import { type IssueSearchRequest, type IssueSearchResult, type SuggestedIssue, issueMatch } from "../../shared/issue-search";
 import type { Issue, IssueFailureReason, IssueLookup } from "../../shared/issues";
 import type { IssueLink, Repository, TimberStatus } from "../../shared/model";
 import { sampleAssignedToMe, sampleBlocks, sampleLinks } from "./mock-issue-lists";
@@ -81,17 +81,10 @@ const searchableIssues: readonly Issue[] = [
 	{ tracker: "linear", key: "API-21", url: "https://linear.app/example/issue/API-21/login-tokens", title: "Rotate login tokens", status: { name: "Backlog", category: "open" }, assignee: null },
 ];
 
-/** Words of a text as Timber matches them: letters and digits, in lower case. */
-const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word !== "");
-
 /** Roughly what Timber's search does: key prefixes first, then titles that hold every word. */
 export function sampleIssueSearch(tracker: Issue["tracker"], text: string): Issue[] {
 	const mine = searchableIssues.filter(issue => issue.tracker === tracker);
-	const typed = text.trim().replace(/^#/, "").toLowerCase();
-	const byKey = mine.filter(issue => issue.key.toLowerCase().startsWith(typed));
-	const words = wordsOf(text);
-	const byTitle = words.length === 0 ? [] : mine.filter(issue => !byKey.includes(issue) && words.every(word => issue.title.toLowerCase().includes(word)));
-	return [...byKey, ...byTitle];
+	return [...mine.filter(issue => issueMatch(issue, text) === "key"), ...mine.filter(issue => issueMatch(issue, text) === "title")];
 }
 
 /**

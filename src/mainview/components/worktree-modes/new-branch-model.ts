@@ -146,12 +146,13 @@ export interface NewBranchModel {
 	run(workflow?: string | null, tracker?: IssueTracker | null, tag?: string): Promise<ModeRun>;
 }
 
-type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers">;
+type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers"> & Partial<Pick<AppStore, "keptIssueTrackers">>;
 
 /** `repository` is the path of the primary checkout the worktree is created in. */
 export function createNewBranchModel(store: Actions, repository: string): NewBranchModel {
 	const listeners = new Set<() => void>();
-	let state: NewBranchState = { fields: { name: "", base: "", workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined };
+	// The trackers read ahead for the repository, so the issue suggestions can show at once; `readTrackers` reads them again.
+	let state: NewBranchState = { fields: { name: "", base: "", workflow: null, tracker: null }, step: { kind: "form" }, trackers: store.keptIssueTrackers?.(repository) };
 	let latestRead = 0;
 
 	function update(change: Partial<NewBranchState>): void {

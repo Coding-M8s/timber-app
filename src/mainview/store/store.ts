@@ -74,6 +74,7 @@ import { type CreatePullRequestResult, initialPullRequestBase, pullRequestBaseFr
 import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreationView, presentPullRequestCreation, pullRequestTitleWithKey, reviewerNamesOf, reviewersWorthReadingAgain, titleKeyOf } from "../pull-request-create-format";
 import type { WorkflowList } from "../../shared/workflows";
 import type { IssueTrackers } from "../../shared/issue-trackers";
+import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-suggestion-cache";
 import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal, liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
@@ -729,8 +730,14 @@ export interface AppStore {
 	 * failure with the reason.
 	 */
 	listWorkflows(repository: string): Promise<WorkflowList>;
-	/** The issue trackers a repository has set up, for the New worktree dialog. Never throws: a failed request is a failure with a message. */
+	/** The issue trackers a repository has set up, for the New worktree dialog, kept once read. Never throws: a failed request is a failure with a message, or the trackers read before. */
 	readIssueTrackers(repository: string): Promise<IssueTrackers>;
+	/** The issue trackers kept for a repository, read ahead while it is selected, or undefined. */
+	keptIssueTrackers(repository: string): IssueTrackers | undefined;
+	/** One list of the New worktree dialog's issue suggestions as kept for the repository, read ahead while it is selected, or undefined. */
+	keptSuggestionList(request: SuggestionListRequest): IssueListResult | undefined;
+	/** Read one list of the suggestions again, and keep it. An offline or failed read answers with the kept list, when there is one. Never throws. */
+	readSuggestionList(request: SuggestionListRequest): Promise<IssueListResult>;
 	/** Issues matching typed text, for suggestions in the New worktree dialog. Never throws: a failed request is a failure with a message. */
 	searchIssues(request: IssueSearchRequest): Promise<IssueSearchResult>;
 	/** One list of a tracker's issues, for the issues board and the New worktree dialog's opening list. Never throws: a failed request is a failure with a message. */
@@ -1384,11 +1391,54 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
+	/*
+	 * The New worktree dialog's issue suggestions, read ahead for the selected
+	 * repository and kept (see ./issue-suggestion-cache.ts), so the dialog
+	 * opens with them. Read once the selection or Timber has settled for a
+	 * second, so moving through the sidebar runs nothing for each repository
+	 * passed, and every minute what is older than five.
+	 */
+	const suggestionCache = createIssueSuggestionCache({
+		async readIssueTrackers(repository) {
+			try {
+				return await engine.readIssueTrackers(repository);
+			} catch (error) {
+				return { ok: false, message: unheard("the issue trackers", error) };
+			}
+		},
+		listIssues: request => listIssues(request),
+	});
+	const SUGGESTION_REFRESH_MS = 60_000;
+	const SUGGESTION_SETTLE_MS = 1000;
+	let stopSettling: (() => void) | null = null;
+
+	function prefetchSuggestions(): void {
+		const repository = state.selection?.repository;
+		// Only while the store runs: a store stopped, or not started, reads nothing ahead.
+		if (!attending || repository === undefined || !timberReady(state)) return;
+		void suggestionCache.prefetch(repository);
+	}
+
+	/** Another repository selected, or Timber found ready: read its suggestions ahead once that settles. */
+	function suggestionsHear(change: Partial<AppState>): void {
+		if (change.selection || change.timber) prefetchSuggestionsSettled();
+	}
+
+	function prefetchSuggestionsSettled(): void {
+		if (!attending) return;
+		stopSettling?.();
+		stopSettling = schedule(() => {
+			stopSettling = null;
+			prefetchSuggestions();
+		}, SUGGESTION_SETTLE_MS);
+	}
+
 	function update(change: Partial<AppState>): void {
 		const shownBefore = sessionOnScreen(state)?.id ?? null;
 		const terminalsBefore = state.terminals;
 		state = { ...state, ...change };
 		botsHear(change);
+		suggestionsHear(change);
 		if (movesOpenFiles(change)) settleOpenFiles();
 		if (change.repositories) dropUnlisted();
 		// A change to the list, or to Timber, may bring links to read or take some away.
@@ -5283,11 +5333,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			};
 			engine.listTerminals().then(settle, () => settle(state.terminals));
 			attending = true;
+			// The selection may have come before the store ran.
+			prefetchSuggestionsSettled();
 			attend();
 			// Bots run while the app is open, also hidden; each list read, by the runner or the Bots view, starts or stops them.
 			botRunner = startBots();
 			fetchTriggersOn = true;
+			let stopSuggestions = () => {};
+			const readSuggestions = () => {
+				prefetchSuggestions();
+				stopSuggestions = schedule(readSuggestions, SUGGESTION_REFRESH_MS);
+			};
+			stopSuggestions = schedule(readSuggestions, SUGGESTION_REFRESH_MS);
 			return () => {
+				stopSuggestions();
+				stopSettling?.();
 				attending = false;
 				fetchTriggersOn = false;
 				botRunner?.stop();
@@ -5388,13 +5448,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return { ok: false, message: unheard("the workflows", error) };
 			}
 		},
-		async readIssueTrackers(repository) {
-			try {
-				return await engine.readIssueTrackers(repository);
-			} catch (error) {
-				return { ok: false, message: unheard("the issue trackers", error) };
-			}
-		},
+		readIssueTrackers: repository => suggestionCache.readTrackers(repository),
+		keptIssueTrackers: repository => suggestionCache.keptTrackers(repository),
+		keptSuggestionList: request => suggestionCache.keptList(request),
+		readSuggestionList: request => suggestionCache.readList(request),
 		listIssues,
 		async searchIssues(request) {
 			try {
@@ -5707,6 +5764,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// Nothing watches Timber's files, so read again what the save may have set up: one repository,
 			// or with machine defaults every one. The setup prompt then goes without waiting for the window's focus.
 			if (result.outcome === "saved") {
+				// What the suggestions kept was read with the settings before; read them again on the next look.
+				suggestionCache.forget(request.scope === "repository" ? request.repository : null);
+				prefetchSuggestionsSettled();
 				if (request.scope === "repository" && request.repository !== null) await reloadOne(request.repository);
 				else await reloadAll("all");
 				// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.

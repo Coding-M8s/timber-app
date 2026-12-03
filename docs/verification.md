@@ -9278,3 +9278,91 @@ Run on Linux x64 with Bun 1.4.5:
 - No em dashes in the changed files.
 - Not run: the whole suite locally (CI ran it), Windows beyond CI's job, and
   macOS.
+
+## Open issues, mine or unassigned, preloaded for New branch's Name (issue 576)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0.
+
+- Timings, from a keystroke to its list. With the mock engine, timed by a
+  throwaway Bun script driving `createIssueSuggestions` through the store
+  with real timers, nine keystrokes each of "look", "header", and "show":
+  before (search only, as on main), median 250.5 ms, max 252.1 ms, which is
+  the 250 ms pause plus a mock search that answers at once; after (the
+  preloaded issues match), median 0.16 ms, max 0.28 ms, with no search.
+- With real Timber in this repository (GitHub, no sprint set up), before:
+  `timber __app-issues search --tracker github --limit 10 -- <text>` took
+  1467, 1014, 1621, 925, and 1488 ms for `576`, `sugg`, `worktree`,
+  `zzzqqq`, and `4`, so a list showed about 1.2 to 1.9 s after the
+  keystroke (the pause plus the search). After: the three reads at the
+  dialog's opening, `open --tracker github --limit 50`, `assigned --tracker
+  github --limit 50`, and `sprint --tracker github --assigned`, run at the
+  same time, took 1548 ms together (`open` alone 1610 ms, `assigned`
+  1071 ms; `sprint --assigned` failed with not-configured in 132 ms).
+  `open` listed 33 issues, not cut off: 2 mine, 19 someone else's, the
+  rest unassigned, so 14 are suggested. Filtering them for those five texts
+  took a median of 0.025 ms (max 0.056 ms) in the same script, on the
+  recorded `open` answer: `576` (1 match), `worktree` (4), and `4` (3)
+  show in the next frame with no search; `sugg` and `zzzqqq` match
+  nothing and still search, as before. The desktop window itself was not
+  timed.
+- Reading ahead (asked for after a first try, which still waited for those
+  reads when New opened): the store reads the selected repository's
+  trackers and three lists a second after the selection settles, and New
+  branch opens with them. With real Timber, opening New before waited for
+  the trackers read and then about 1.5 s of list reads before anything
+  listed; with the lists read ahead, the list is there in the same call
+  that opens the form, with no read waited for, and the three reads run
+  again behind it. In the mock engine, whose reads answer at once, opening
+  to a listed issue took a median of 0.77 ms (max 5.04 ms) when read at
+  opening and 0.46 ms (max 0.75 ms) when read ahead, over nine opens each,
+  timed by a throwaway Bun script.
+- `bun run test tests/app-shell.test.tsx tests/app.test.tsx tests/clean-up-merged.test.tsx tests/dialog-dismiss-browser.test.ts tests/issue-board.test.tsx tests/issue-link.test.tsx tests/issue-lists-parse.test.ts tests/issue-lists.test.ts tests/issues-board-parts.test.ts tests/issue-search-parse.test.ts tests/issue-search.test.ts tests/issues.test.ts tests/issue-suggestion-cache.test.ts tests/issue-suggestions-parts.test.ts tests/issue-suggestions.test.ts tests/mock.test.ts tests/mode-switch-focus-browser.test.ts tests/new-worktree-agent.test.tsx tests/new-worktree-dialog.test.tsx tests/new-worktree-suggestions.test.tsx tests/new-worktree-tracker.test.tsx tests/new-worktree-workflow.test.tsx tests/phone-demo-engine.test.ts tests/phone-mock.test.ts tests/saved-filter-board.test.tsx tests/shared-issue-search-split.test.ts tests/start-work.test.tsx tests/store-state.test.ts tests/store.test.ts`: 689 passed, 0 failed across 29 files.
+- `tests/issue-suggestions.test.ts` covers, on a test clock: the three
+  reads started together once per tracker, the empty-Name list and its
+  order (my sprint, mine, the rest, once each, someone else's left out,
+  unknown kept), lists answering at different times keeping the
+  highlighted issue and a list closed with Escape, the reading note held
+  until `open` and `assigned` answered, failed reads with typing still searching,
+  reads that never answer, a sprint read that never answers holding no
+  note back, the caption for a capped and an unread `open`,
+  a preload hit with no search, someone else's issue left out of the lists
+  and the search, a miss falling back to search, a capped `open` searching
+  with the search's issues merged under the local matches, a failed search
+  keeping the local matches, a read that settles a waiting search dropping
+  it, matches that come once Name lost the keyboard staying closed, a read
+  for text no longer in the field, and a tracker switch. Two cases main
+  got wrong are fixed and tested: a sign-in needed for an earlier text now
+  shows for the text in the field, whether its search waited or was
+  queued, instead of "searching" with no line forever; and the same text
+  again, such as with a space after it, keeps its waiting search instead
+  of cancelling it.
+- `tests/issue-suggestion-cache.test.ts` covers the store's read ahead:
+  a prefetch reads the trackers, then the default tracker's three lists,
+  and keeps them; nothing younger than five minutes is read again; no
+  default tracker or unreadable trackers read no list; an offline read
+  answers with the kept list; a list not set up is kept; a newer answer
+  replaces the kept one; two reads of a list at once share one run; a
+  failed trackers read answers with the kept trackers; a failed read is
+  tried again only after five minutes; an older trackers read answering
+  last is not kept; forgetting drops what was kept, and a read begun
+  before keeps nothing and is not shared.
+  `tests/issue-suggestions.test.ts` also covers lists read before showing at
+  once and the reads updating them without moving the highlight, and a
+  read that takes away a kept match, or cuts the list off, leaving typed
+  text to the search.
+- `tests/new-worktree-suggestions.test.tsx` over the mock engine: opening
+  reads `open`, `assigned`, and `my-sprint` once each and lists #41 first
+  without jo-park's #44 or the closed #7; a pick creates `github:41`;
+  "look" lists #41 with no search; a miss searches and leaves out an
+  issue of someone else's in the answer; Jira's lists are read once when
+  picked; a Timber without `--assigned` keeps every open issue; no sprint
+  set up is no note; nothing open, offline, and a Timber without the
+  command each show a note and still create a typed name. With the store on a
+  test clock, nothing is read until the selection settles for a second,
+  then the three lists are, and New branch lists #41, #46, #45, and #42 in
+  the call that opens it. A stopped store reads nothing ahead.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no
+  issues. `bunx --no-install fallow audit --base origin/main`: exit 0, "No
+  introduced issues in 19 changed files", no function worse than on main. No em dashes in the changed files.
+- Not run: the desktop window by hand, Jira and Linear against a real
+  tracker, Windows, and macOS. The rest of the suite was left to CI.
