@@ -29,6 +29,24 @@ interface BranchFieldProps {
 	branches: readonly BranchSuggestion[] | null | undefined;
 	/** True while the dialog's command runs: nothing can be picked. */
 	disabled?: boolean;
+	/**
+	 * Whether the field takes the keyboard when it shows, true unless said. A
+	 * dialog that decides itself when its fields take the keyboard, as New
+	 * worktree's modes do, passes false.
+	 */
+	autoFocus?: boolean;
+}
+
+/** What the box under the field says in place of a list: reading, unreadable, or nothing to show. */
+function BranchNote({ branches, shown }: { branches: readonly BranchSuggestion[] | null | undefined; shown: number }) {
+	if (branches === undefined) return <p className="branch-note">Reading branches</p>;
+	if (branches === null) return <p className="branch-note">The branches could not be listed. Type the name instead.</p>;
+	if (shown > 0) return null;
+	return (
+		<p className="branch-note">
+			{branches.length === 0 ? "This repository has no branch to list." : "No listed branch matches."} Timber decides what the text means.
+		</p>
+	);
 }
 
 /**
@@ -37,7 +55,7 @@ interface BranchFieldProps {
  * typed is used as it is, whether or not a branch matches. Arrow keys move
  * through the list and Enter takes the marked branch.
  */
-export function BranchField({ label, value, onChange, branches, disabled = false }: BranchFieldProps) {
+export function BranchField({ label, value, onChange, branches, disabled = false, autoFocus }: BranchFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const list = useRef<HTMLUListElement>(null);
@@ -84,7 +102,7 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 				autoComplete="off"
 				autoCapitalize="off"
 				spellCheck={false}
-				autoFocus
+				autoFocus={autoFocus !== false}
 				value={value}
 				onChange={event => {
 					setMarked(-1);
@@ -93,13 +111,7 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 				onKeyDown={onKeyDown}
 			/>
 			<div className="branch-box">
-				{branches === undefined && <p className="branch-note">Reading branches</p>}
-				{branches === null && <p className="branch-note">The branches could not be listed. Type the name instead.</p>}
-				{branches && shown.length === 0 && (
-					<p className="branch-note">
-						{branches.length === 0 ? "This repository has no branch to list." : "No listed branch matches."} Timber decides what the text means.
-					</p>
-				)}
+				<BranchNote branches={branches} shown={shown.length} />
 				{shown.length > 0 && (
 					<ul id={listId} ref={list} className="branch-list" role="listbox" aria-label="Branches to pick from">
 						{shown.map((branch, index) => (

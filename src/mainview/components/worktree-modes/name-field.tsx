@@ -119,7 +119,6 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 				placeholder="Fix login bug"
 				autoComplete="off"
 				spellCheck={false}
-				autoFocus
 				onChange={event => onChange(event.target.value)}
 				onKeyDown={onKeyDown}
 				// A click on a row keeps the keyboard here (see its onMouseDown), so this is Tab or a click elsewhere.

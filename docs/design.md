@@ -1928,9 +1928,12 @@ logins. The app never reads a tracker login and never signs in.
   sign-in needed, or a Timber without issue search shows no list, only a
   quiet line under Name. Sign-in needed names Settings, Repository, Issue
   tracking for Jira and Linear, and `gh auth login` for GitHub. The dialog opens with the keyboard in Name, so
-  typing at once fills it. Switching mode puts the keyboard in that mode's
-  first field, unless New branch is offering "Run setup", which has none; Shift+Tab goes
-  back to the switch, whose arrow keys change the mode. A run that failed
+  typing at once fills it. Clicking another mode on the switch puts the keyboard
+  in that mode's first field (Name, the branch field, or the arena's Name),
+  unless New branch is offering "Run setup", which has none. Shift+Tab goes
+  back to the switch, whose arrow keys change the mode and keep the keyboard
+  on the switch, so the arrows go on through the modes. "Back to the form"
+  puts the keyboard back in Name. A run that failed
   puts the keyboard back in Name, or on "Run setup" once the worktree
   exists.
 - **Rebase:** pick the base. The picker starts from the base Timber saved for

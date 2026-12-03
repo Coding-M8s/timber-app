@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
-import { focusAfterFailure, focusFirstField, openModal } from "../src/mainview/components/OperationDialog";
-import { ModeSwitch } from "../src/mainview/components/worktree-modes/ModeSwitch";
+import { WorktreeDialogFrame, formShownAgain } from "../src/mainview/components/NewWorktreeDialog";
+import { focusAfterFailure, focusFirstField, focusFirstTextField, openModal } from "../src/mainview/components/OperationDialog";
+import { ModeSwitch, pickedBy } from "../src/mainview/components/worktree-modes/ModeSwitch";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
 import { createExistingBranchForm } from "../src/mainview/components/worktree-modes/existing-branch-form";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
@@ -505,6 +505,44 @@ describe("the keyboard when the dialog opens", () => {
 		expect(() => focusAfterFailure([], null)).not.toThrow();
 	});
 
+	test("a mode clicked on the switch puts the keyboard in its first text field, and one with none moves nothing", () => {
+		const focused: string[] = [];
+		expect(focusFirstTextField([
+			control("back", focused, { localName: "button", type: "button" }),
+			control("agent", focused, { localName: "select" }),
+			control("branch", focused, { type: "text" }),
+			control("tag", focused, { type: "text" }),
+		])).toBe(true);
+		expect(focused).toEqual(["branch"]);
+		// New branch offering "Run setup": the button and the Agent field stay as they are.
+		expect(focusFirstTextField([
+			control("back again", focused, { localName: "button", type: "button" }),
+			control("agent again", focused, { localName: "select" }),
+		])).toBe(false);
+		expect(focused).toEqual(["branch"]);
+	});
+
+	test("a click or tap on the switch counts as the pointer, and the arrow keys, Space, and a script's click as the keys", () => {
+		expect(pickedBy({ detail: 1 })).toBe("pointer");
+		expect(pickedBy({ detail: 2 })).toBe("pointer");
+		expect(pickedBy({ detail: 0 })).toBe("keys");
+		// An input or change event, which has no press count.
+		expect(pickedBy({})).toBe("keys");
+	});
+
+	test("the form shows again when the same mode stops showing an outcome, as after Back to the form", () => {
+		const setup = { label: "New branch", outcome: true };
+		const form = { label: "New branch", outcome: false };
+		expect(formShownAgain(setup, form)).toBe(true);
+		expect(formShownAgain(setup, { label: "New branch" })).toBe(true);
+		expect(formShownAgain(form, setup)).toBe(false);
+		expect(formShownAgain(form, form)).toBe(false);
+		// Existing branch, which forgets the worktree it kept on any edit, never shows an outcome, so an edit moves nothing.
+		expect(formShownAgain({ label: "Existing branch" }, { label: "Existing branch" })).toBe(false);
+		// Another mode chosen while New branch offered Run setup is a switch, which takes the keyboard only on a click.
+		expect(formShownAgain(setup, { label: "Existing branch" })).toBe(false);
+	});
+
 	/** Both real modes in the frame, with `selected` on screen. */
 	async function bothModes(selected: number) {
 		const store = createAppStore(createMockEngine());
@@ -534,10 +572,10 @@ describe("the keyboard when the dialog opens", () => {
 		const markup = await bothModes(0);
 		expect(markup.indexOf('role="radiogroup"')).toBeGreaterThan(-1);
 		expect(markup.indexOf('role="radiogroup"')).toBeLessThan(markup.indexOf('<fieldset class="dialog-fields">'));
-		expect(firstField(markup)).toMatch(/^<input [^>]*role="combobox"[^>]* placeholder="Fix login bug"[^>]* autofocus="" name="name"/);
+		expect(firstField(markup)).toMatch(/^<input [^>]*role="combobox"[^>]* placeholder="Fix login bug"[^>]* name="name"/);
 	});
 
 	test("the branch field is the first field of Existing branch", async () => {
-		expect(firstField(await bothModes(1))).toMatch(/^<input [^>]*role="combobox"[^>]* autofocus=""/);
+		expect(firstField(await bothModes(1))).toMatch(/^<input [^>]*role="combobox"[^>]* aria-autocomplete="list"/);
 	});
 });

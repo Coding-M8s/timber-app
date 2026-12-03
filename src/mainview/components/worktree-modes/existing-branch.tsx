@@ -31,7 +31,7 @@ export function existingBranchMode(
 
 	const fields = (
 		<>
-			<BranchField label="Branch, ticket, or worktree path" value={selector} branches={branches} disabled={running} onChange={form.setSelector} />
+			<BranchField label="Branch, ticket, or worktree path" value={selector} branches={branches} disabled={running} autoFocus={false} onChange={form.setSelector} />
 			{/* Only a worktree this run creates takes it: one that is there already keeps its own. */}
 			{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={running} onPick={tag.onPick} />}
 			<WorkflowField options={workflows} chosen={workflow} disabled={running} onPick={form.setWorkflow} />

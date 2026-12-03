@@ -7,6 +7,14 @@ interface OperationDialogProps {
 	title: string;
 	/** Sits beside the title, for example a switch between modes. It is outside the fields, so it disables itself while the command runs. */
 	headerAside?: ReactNode;
+	/**
+	 * Changed to put the keyboard in the first text field again, as after a
+	 * click on a mode of the switch. It moves once the event that changed it
+	 * is over, so it lands after anything the browser itself focuses for that
+	 * event. With no text field, nothing moves. Opening the dialog does not
+	 * need it.
+	 */
+	focusFields?: number;
 	/** The exact command the dialog is about to run, shown before it runs: a Timber command, or a chop's text. */
 	command: string;
 	/**
@@ -104,14 +112,24 @@ const TEXT_INPUTS = new Set(["", "text", "search", "url", "email", "password", "
  * that runs the command again.
  */
 export function focusAfterFailure(controls: Iterable<Focusable>, retry: { focus(): void } | null): void {
+	if (!focusFirstTextField(controls)) retry?.focus();
+}
+
+/**
+ * Puts the keyboard in the first enabled text field among `controls`, such
+ * as Name, and says whether there was one. Past buttons, selects, and boxes,
+ * so a step with no text field, as New branch offering "Run setup", moves
+ * nothing.
+ */
+export function focusFirstTextField(controls: Iterable<Focusable>): boolean {
 	for (const control of controls) {
 		if (control.disabled) continue;
 		const text = control.localName === "textarea" || (control.localName === "input" && TEXT_INPUTS.has(control.type ?? ""));
 		if (!text) continue;
 		control.focus();
-		return;
+		return true;
 	}
-	retry?.focus();
+	return false;
 }
 
 /** On the submit button while the command runs. */
@@ -162,6 +180,7 @@ export function OperationDialog(props: OperationDialogProps) {
 	const { running, failure } = submission;
 	const closable = !running;
 	const { dialog, cancel, fields, retry } = useOperationDialogFocus(destructive, running, failure);
+	useFocusFieldsOn(props.focusFields, fields);
 	const titleId = useId();
 	const reserve = reservedLabels([submitLabel, RUNNING_LABEL, ...reserveLabels]);
 	// Escape and a click outside ask to close. The dialog decides, and never while the command runs.
@@ -259,6 +278,24 @@ function useOperationDialogFocus(destructive: boolean, running: boolean, failure
 	}, [running, failure, destructive]);
 
 	return { dialog, cancel, fields, retry };
+}
+
+/**
+ * Puts the keyboard in the first text field of `fields` each time `request`
+ * changes, not when the dialog opens. A timer waits out the event behind the
+ * change, so a browser that focuses the clicked control after its handlers,
+ * as a label or a radio can, does not take the keyboard back.
+ */
+function useFocusFieldsOn(request: number | undefined, fields: RefObject<HTMLFieldSetElement | null>) {
+	// The value the dialog opened with. Requests only ever count up, so it never comes back.
+	const opening = useRef(request);
+	useEffect(() => {
+		if (request === opening.current) return;
+		const timer = setTimeout(() => {
+			if (fields.current) focusFirstTextField(fields.current.elements as unknown as Iterable<Focusable>);
+		}, 0);
+		return () => clearTimeout(timer);
+	}, [request, fields]);
 }
 
 /** The failure and progress under the fields. */
