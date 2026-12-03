@@ -146,23 +146,25 @@ test("CI and the release test with the Timber the app bundles", () => {
 	}
 });
 
-test("CI runs the tests in three parallel shards with Timber installed, and check passes only when every shard, the build, and Fallow did", () => {
+test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, and Fallow did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts.test).toBe("bun test --parallel=4 --timeout=30000 --timings tests/timings.json");
 	expect(scripts["test:serial"]).toBe("bun test --timeout=30000");
 
 	const shards = ci.jobs.test!;
-	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
+	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4, 5] } });
 	const steps = runs(shards);
 	const at = (command: string) => steps.findIndex(run => run.startsWith(command));
-	expect(at("bun run test --shard=${{ matrix.shard }}/3")).toBe(steps.length - 1);
-	// The shard's line coverage goes to the fallow job, and a shard with none fails.
-	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/3 --coverage --coverage-reporter=lcov --coverage-dir=coverage");
-	const upload = shards.steps.at(-1)!;
-	expect(shards.steps.at(-2)!.run?.trim()).toBe(steps.at(-1));
-	expect(upload.uses).toStartWith("actions/upload-artifact@");
-	expect(upload.with).toMatchObject({ name: "lcov-${{ matrix.shard }}", path: "coverage/lcov.info", "if-no-files-found": "error" });
+	expect(at("bun run test --shard=${{ matrix.shard }}/5")).toBe(steps.length - 1);
+	// The shard's line coverage goes to the fallow job, and a shard with none
+	// fails. Its files' measured durations are kept for refreshing tests/timings.json.
+	expect(steps.at(-1)).toBe("bun run test --shard=${{ matrix.shard }}/5 --update-timings --coverage --coverage-reporter=lcov --coverage-dir=coverage");
+	expect(shards.steps.at(-3)!.run?.trim()).toBe(steps.at(-1));
+	const [lcov, timings] = shards.steps.slice(-2);
+	for (const upload of [lcov!, timings!]) expect(upload.uses).toStartWith("actions/upload-artifact@");
+	expect(lcov!.with).toMatchObject({ name: "lcov-${{ matrix.shard }}", path: "coverage/lcov.info", "if-no-files-found": "error" });
+	expect(timings!.with).toMatchObject({ name: "timings-${{ matrix.shard }}", path: "tests/timings.json", "if-no-files-found": "error" });
 	for (const uses of shards.steps.flatMap(candidate => candidate.uses === undefined ? [] : [candidate.uses])) expect(uses).toMatch(/@[0-9a-f]{40}$/);
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeGreaterThan(at("bun install"));
 	expect(at("bun scripts/fetch-timber.ts --add-to-path")).toBeLessThan(at("bun run test"));
@@ -191,11 +193,11 @@ test("CI's fallow job audits a pull request against main and checks the whole re
 	expect(job.steps[0]!.with).toEqual({ "fetch-depth": 0 });
 	const step = (run: string) => job.steps.find(candidate => candidate.run?.trim() === run);
 	expect(runs(job)[0]).toBe("bun install --frozen-lockfile");
-	// Both score CRAP from the coverage of all three shards, merged before either runs.
+	// Both score CRAP from the coverage of all five shards, merged before either runs.
 	expect(job.needs).toBe("test");
 	const download = job.steps.findIndex(candidate => candidate.uses?.startsWith("actions/download-artifact@"));
 	expect(job.steps[download]!.with).toEqual({ pattern: "lcov-*", path: "lcov" });
-	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info");
+	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info lcov/lcov-4/lcov.info lcov/lcov-5/lcov.info");
 	expect(merge).toBeGreaterThan(download);
 	expect(step("bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'pull_request'");
 	// The full check runs on every event: a change can lower the coverage of a function in a file it does not touch.
