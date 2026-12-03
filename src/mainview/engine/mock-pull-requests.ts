@@ -1,6 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
 import type { CheckRun, PullRequest, PullRequestEntry, PullRequestFailureReason, PullRequestHost, PullRequestList, Reviewer } from "../../shared/pull-requests";
+import { timberNotReady } from "./mock-timber-ready";
 
 /** The part of the engine about pull requests. */
 export type PullRequestCapabilities = Pick<Engine, "readPullRequests">;
@@ -173,9 +174,8 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 			reads.set(repository, (reads.get(repository) ?? 0) + 1);
 			const found = listed(repository);
 			if (!found) return { ok: false, message: `${repository} is not a repository in the app's list.` };
-			const status = timber();
-			if (status.state === "not-found") return { ok: false, message: "Timber was not found on PATH." };
-			if (status.state === "too-old") return { ok: false, message: `Timber ${status.found} at ${status.path} is older than the required ${status.required}.` };
+			const notReady = timberNotReady(timber());
+			if (notReady !== null) return { ok: false, message: notReady };
 			return structuredClone(withOpened(repository, chosen.get(repository) ?? sampleAnswer(found)));
 		},
 		openedPullRequest(repository, worktree, pull) {

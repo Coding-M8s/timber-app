@@ -33,6 +33,7 @@ import type { IssueSearchRequest } from "./issue-search";
 import type { IssueListRequest } from "./issue-lists";
 import type { SavedFiltersRequest } from "./saved-filters";
 import type { IssueRequest } from "./issues";
+import type { ReviewersRequest } from "./reviewers";
 import type { Theme } from "./theme";
 import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
@@ -130,6 +131,8 @@ export type AppRPC = {
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readPullRequests: { params: { repository: string }; response: Answer<"readPullRequests"> };
 			readIssue: { params: IssueRequest; response: Answer<"readIssue"> };
+			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
+			readReviewers: { params: ReviewersRequest; response: Answer<"readReviewers"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			searchIssues: { params: IssueSearchRequest; response: Answer<"searchIssues"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */

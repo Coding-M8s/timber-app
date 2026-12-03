@@ -10,6 +10,7 @@ import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { AppUpdateState } from "../../shared/app-update";
 import type { InstallStep } from "../app-update-format";
+import type { ReviewersLookup } from "../../shared/reviewers";
 import type { PullRequestCreationFailure, PullRequestFields, ReportedPullRequestView, ReviewerFailuresView } from "../pull-request-create-format";
 import type { ChopList, ListedChop } from "../../shared/chops";
 import type { ListedBot } from "../../shared/bots";
@@ -873,6 +874,20 @@ export interface PullRequestForm extends PullRequestFields {
 	 * it: it lasts until it is put away or the next run.
 	 */
 	reviewerFailures: ReviewerFailuresView | null;
+	/** Who Timber says can review, for the Reviewers field's suggestions. Read in the background, so the form never waits for it. */
+	suggested: ReviewersRead;
+}
+
+/** Reading who can review a worktree's pull request with `timber __app-reviewers`. */
+export interface ReviewersRead {
+	/** The last answer, kept while a new read runs. Null until the first one answers. */
+	lookup: ReviewersLookup | null;
+	/** The number of the read that runs, so only its answer is kept. Null when none runs. */
+	reading: number | null;
+	/** The commit the last read was started for: code owners follow the files the branch changed, so a new commit reads again. */
+	head: string | null;
+	/** When the last answer came, in milliseconds since 1970. */
+	answeredAt: number;
 }
 
 /** What Timber answered for one worktree's linked issue, and which link it answered for. */

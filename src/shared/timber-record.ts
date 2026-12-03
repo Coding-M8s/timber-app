@@ -72,6 +72,18 @@ export function openRecord(stdout: string, stderr: string, exitCode: number | nu
 	return envelope.problem === "version" ? { ok: false, message: envelope.message } : { ok: false, detail: envelope.detail };
 }
 
+/**
+ * `openRecord` for a record about one worktree: the worktree it names, null
+ * only when nothing matched, must also be the one asked about.
+ */
+export function openWorktreeRecord(stdout: string, stderr: string, exitCode: number | null, command: string, version: number, worktree: string): OpenedRecord {
+	const opened = openRecord(stdout, stderr, exitCode, command, version);
+	if (!opened.ok) return opened;
+	const named = opened.record.worktree;
+	if (named !== null && (!isFields(named) || named.path !== worktree)) return { ok: false, detail: "it is about another worktree" };
+	return opened;
+}
+
 /** The diagnostic of a failed record as shown: trimmed, made safe to show, and never empty. */
 export function failureText(diagnostic: string, limit: number): string {
 	return diagnostic.trim() === "" ? "Timber did not say why." : displayText(diagnostic.trim(), limit);

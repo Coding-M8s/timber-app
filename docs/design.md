@@ -1293,10 +1293,24 @@ logins. The app never reads a tracker login and never signs in.
   and the app never guesses from the branch name), Base (the saved base as Timber takes it, `origin/main`, or empty for
   Timber's own choice when the saved base is a local branch, a commit, or
   none),
-  Reviewers (logins or `org/team`, separated by commas or spaces; while it has the
-  focus, the people and teams the repository's pull requests already list
-  show under it, narrowed by the name being typed, without the ones already
-  typed, and a pick takes the place of that name), and
+  Reviewers (logins or `org/team`, or on Bitbucket account IDs, separated by
+  commas or spaces; once a character of a name is typed, everyone who can
+  review that matches it shows under the field: who Timber lists, read in
+  the background when the form opens so the form never waits, then on
+  GitHub the people and teams the repository's pull requests already list,
+  each once, without bots and the ones already typed, at most 50, with a
+  quiet "team", "code owner", or "default reviewer" beside the name; Arrow
+  keys, Enter, and a click pick, and a pick takes the place of that name.
+  Nothing is ever filled in, default reviewers included. On Bitbucket a name
+  is matched by the display name, which may hold spaces, so only a comma
+  ends it; a pick shows as a chip with the person's display name, which a
+  button or Backspace puts away, while the command and the run pass the
+  account ID.
+  Quiet lines under the field name the code owners GitHub asks anyway,
+  which are not added, the lists Timber could not read whole and why, and,
+  when Timber could not say who can review, why, with the field offering
+  what it did before: the pull requests' reviewers on GitHub, nobody on
+  Bitbucket), and
   an "Open as a draft" switch. A quiet line says
   Timber publishes the branch and opens the pull request, and the app never
   pushes on its own. The exact `timber pr` command shows above "Publish and

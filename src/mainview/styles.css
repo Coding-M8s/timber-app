@@ -3907,6 +3907,32 @@ pre:focus-visible {
 	overflow-y: auto;
 }
 
+/* Bitbucket reviewers picked or typed, by display name, before the box where the next name is typed. */
+.reviewer-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.reviewer-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 100%;
+	padding: 1px 2px 1px 8px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+}
+
+.reviewer-chip-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .branch-option {
 	display: flex;
 	align-items: baseline;

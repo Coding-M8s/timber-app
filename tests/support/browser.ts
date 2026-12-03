@@ -31,6 +31,7 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 	ArrowRight: { code: "ArrowRight", keyCode: 39 },
 	Tab: { code: "Tab", keyCode: 9 },
 	Delete: { code: "Delete", keyCode: 46 },
+	Backspace: { code: "Backspace", keyCode: 8 },
 	C: { code: "KeyC", keyCode: 67 },
 	K: { code: "KeyK", keyCode: 75 },
 	E: { code: "KeyE", keyCode: 69 },

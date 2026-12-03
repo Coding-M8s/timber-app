@@ -46,6 +46,7 @@ import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
 import { createIssueReader } from "./issues";
+import { createReviewerReader } from "./reviewers";
 import { createPullRequestReader } from "./pull-requests";
 import { createRepositoryList } from "./repository-list";
 import { createRepositoryReader } from "./repository-reader";
@@ -416,6 +417,7 @@ const issueTrackers = createIssueTrackerReader({ readSettings: request => timber
 // Runs Timber's pull request read, with Timber's own GitHub login. Nothing it prints is logged (see ./pull-requests.ts).
 const pullRequests = createPullRequestReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issues = createIssueReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // A terminal editor starts in a session of its own, so it reaches the terminals, which are made below.
@@ -786,6 +788,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readIssueTrackers: ({ repository }) => issueTrackers.read(repository),
 			readPullRequests: ({ repository }) => pullRequests.read(repository),
 			readIssue: request => issues.read(request),
+			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
+			readReviewers: request => reviewers.read(request),
 			searchIssues: request => issueSearch.search(request),
 			// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
 			listIssues: request => issueLists.list(request),

@@ -43,11 +43,12 @@ describe("compareTimberVersions", () => {
 });
 
 describe("satisfiesTimberVersion", () => {
-	test("requires 0.2.0, the first with new --branch and --assign, by default", () => {
-		expect(REQUIRED_TIMBER_VERSION).toBe("0.2.0");
+	test("requires 0.3.0, the first with __app-reviewers and Bitbucket reviewers, by default", () => {
+		expect(REQUIRED_TIMBER_VERSION).toBe("0.3.0");
+		expect(satisfiesTimberVersion("0.2.0")).toBe(false);
 		expect(satisfiesTimberVersion("0.1.4")).toBe(false);
 		expect(satisfiesTimberVersion("0.1.3")).toBe(false);
-		expect(satisfiesTimberVersion("0.2.0")).toBe(true);
+		expect(satisfiesTimberVersion("0.3.0")).toBe(true);
 		expect(satisfiesTimberVersion("1.0.0")).toBe(true);
 		expect(satisfiesTimberVersion("0.1.2")).toBe(false);
 		expect(satisfiesTimberVersion("0.1.1")).toBe(false);

@@ -9146,3 +9146,51 @@ against the mock engine only.
 - No em dashes in the changed files.
 - Not run: the desktop window (WebKitGTK), where the click bug was seen, so
   that fix is not confirmed there; Windows; and macOS.
+
+## Reviewer suggestions from everyone who can review (issue 400)
+
+Run on Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0:
+
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run test`, after rebasing onto main at 6d48072, on the 26 test files of the changed code and the files
+  that import a changed module: tests/reviewers.test.ts,
+  tests/reviewer-suggestions.test.tsx, tests/reviewers-field-browser.test.ts,
+  tests/pull-request-create.test.tsx, tests/pull-request-tab.test.tsx,
+  tests/issues.test.ts, tests/issues-parse.test.ts, tests/issue-reads.test.ts,
+  tests/pull-requests.test.ts, tests/timber-pr-parse.test.ts,
+  tests/store.test.ts, tests/open-dialog.test.tsx,
+  tests/workflows-parse.test.ts, tests/timber.test.ts,
+  tests/timber-version.test.ts, tests/timber-pin.test.ts,
+  tests/timber-release.test.ts, tests/worktree-pr.test.ts,
+  tests/issue-board.test.tsx, tests/mock-issue-lists.test.ts,
+  tests/generate-pull-request-parts.test.ts,
+  tests/generate-text-browser.test.ts, and, for main's changes to
+  BranchField and the store, tests/file-viewer-module.test.ts,
+  tests/mode-switch-focus-browser.test.ts, and
+  tests/new-worktree-dialog.test.tsx, and the file that tests
+  `suggestionKeyAction`: 517 passed, 0 failed. Before the
+  change, the four pull request files then present passed 100 of 100.
+- With the installed Timber 0.3.0, tests/reviewers.test.ts ran
+  `timber __app-reviewers` on a real temporary repository with a github.com
+  remote, a CODEOWNERS file, and a saved base, with no login and GitHub out
+  of reach: code owners listed from local Git, collaborators and teams
+  incomplete; and with a gitlab.com remote: `not-supported`. In both, no
+  file or ref changed. Its recorded fixtures came from the same Timber.
+- tests/reviewers-field-browser.test.ts in headless Chrome: nothing shows
+  before a character is typed; Arrow and Enter, and a click, pick on
+  GitHub; on Bitbucket a name with a space ("Priya Nat") matches, a pick
+  shows the display name as a chip while the command passes the account
+  ID, and Backspace and the chip's button put it away.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues in 40 changed files.
+- `bun run check:fallow`: dead code "No issues found". Its health part
+  scores CRAP from the measured coverage CI gives it
+  (`--coverage coverage/coverage-final.json`); without the whole suite's
+  coverage it falls back to estimates and lists 201 functions, so it was
+  left to CI. The first CI run failed it on two key handlers only the
+  browser tests reach; they were folded into main's `suggestionKeyAction`
+  and the pure, unit-tested `removesLastChip`.
+- No em dashes in the changed files.
+- Not run: the desktop app, a real GitHub or Bitbucket login (a found list
+  is tested from records written by hand in the contract's form), Windows,
+  and macOS.
