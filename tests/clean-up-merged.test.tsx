@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
 	BEING_REMOVED_ALREADY, CLEAN_UP_LIMIT, CLEAN_UP_PREVIEWS_AT_ONCE, LIST_OLDER_REASON, NO_MERGED_REASON, OVER_LIMIT_REASON, PULL_REQUESTS_UNREAD_REASON, REPOSITORY_UNAVAILABLE_REASON,
-	cleanUpUnavailableReason, describeCleanUpButton, describeCleanUpCommands, describeCleanUpEnded, describeCleanUpSessionsTotal, describeReadySessions, describeReadyWarning, mergedCandidates, skipReason,
+	cleanUpUnavailableReason, describeCleanUpButton, describeCleanUpCommands, describeCleanUpEnded, describeCleanUpSubmit, describeCleanUpSessionsTotal, describeReadySessions, describeReadyWarning, mergedCandidates, skipReason,
 } from "../src/mainview/clean-up-format";
 import { CleanUpMergedDialogView } from "../src/mainview/components/CleanUpMergedDialog";
 import { DONE_EXPIRED_NOTE } from "../src/mainview/done-format";
 import { createMockEngine, sampleChanges, sampleMergedRepository, sampleRemovalRefusals, sampleRepositories } from "../src/mainview/engine/mock";
 import { paletteEntries } from "../src/mainview/palette";
-import { type CleanUpItem, type CleanUpSession, createCleanUpSession, readyRows } from "../src/mainview/store/clean-up-session";
+import { type CleanUpItem, type CleanUpSession, createCleanUpSession, readyRows, tickedRows } from "../src/mainview/store/clean-up-session";
 import { type AppStore, createAppStore } from "../src/mainview/store/store";
 import { isBeingRemoved, runningSessionCount } from "../src/mainview/store/state";
 import { repositoryMenuChoice, cleanUpMenuItems } from "../src/mainview/worktree-menu-format";
@@ -184,13 +184,17 @@ describe("sorting previews into Ready and Skipped", () => {
 		expect(describeReadySessions(1)).toBe("A session is running in it. Removing it ends the session and everything running in it.");
 		expect(describeReadySessions(2)).toBe("2 sessions are running in it. Removing it ends them and everything running in them.");
 		expect(describeCleanUpSessionsTotal(0)).toBeNull();
-		expect(describeCleanUpSessionsTotal(1)).toBe("Remove ends 1 running session in these worktrees, and everything running in it. A worktree that is not removed keeps its sessions.");
-		expect(describeCleanUpSessionsTotal(3)).toBe("Remove ends 3 running sessions in these worktrees, and everything running in them. A worktree that is not removed keeps its sessions.");
+		expect(describeCleanUpSessionsTotal(1)).toBe("Remove ends 1 running session in the ticked worktrees, and everything running in it. A worktree that is not removed keeps its sessions.");
+		expect(describeCleanUpSessionsTotal(3)).toBe("Remove ends 3 running sessions in the ticked worktrees, and everything running in them. A worktree that is not removed keeps its sessions.");
 	});
 
-	test("the commands are one apply per Ready worktree, and the toast counts every ending", () => {
-		expect(describeCleanUpCommands([COUPONS, CI_CACHE])).toBe(`${describeDoneApply(COUPONS)}\n${describeDoneApply(CI_CACHE)}`);
-		expect(describeCleanUpCommands([])).toBe("Nothing is ready, so Remove runs nothing.");
+	test("the commands are one apply per ticked worktree, Remove counts them, and the toast counts every ending", () => {
+		expect(describeCleanUpCommands([COUPONS, CI_CACHE], 3)).toBe(`${describeDoneApply(COUPONS)}\n${describeDoneApply(CI_CACHE)}`);
+		expect(describeCleanUpCommands([], 0)).toBe("Nothing is ready, so Remove runs nothing.");
+		expect(describeCleanUpCommands([], 2)).toBe("No worktree is ticked, so Remove runs nothing.");
+		expect(describeCleanUpSubmit(0)).toBe("Remove");
+		expect(describeCleanUpSubmit(1)).toBe("Remove 1 worktree");
+		expect(describeCleanUpSubmit(3)).toBe("Remove 3 worktrees");
 		expect(describeCleanUpEnded("storefront", 3, 0)).toBe("Removed 3 merged worktrees from storefront.");
 		expect(describeCleanUpEnded("storefront", 2, 1)).toBe("Removed 2 of 3 merged worktrees from storefront. 1 did not finish: the sidebar shows what Timber said.");
 		expect(describeCleanUpEnded("storefront", 0, 2)).toBe("No merged worktree was removed from storefront. 2 did not finish: the sidebar shows what Timber said.");
@@ -459,6 +463,125 @@ describe("removing the Ready worktrees", () => {
 	});
 });
 
+describe("choosing which Ready worktrees to remove (issue 532)", () => {
+	const ticked = (session: CleanUpSession) => tickedRows(session.getState()).map(row => row.worktree.path);
+
+	test("every Ready row starts ticked, and an unticked one stays so through Preview again", async () => {
+		const { store } = await startedStore();
+		const { session } = sessionFor(store);
+		session.start();
+		await settle();
+		expect(ticked(session)).toEqual([COUPONS, CI_CACHE, ROUNDING]);
+		session.tick(CI_CACHE, false);
+		expect(ticked(session)).toEqual([COUPONS, ROUNDING]);
+		// A row that is not Ready has no box to tick.
+		session.tick(CART, false);
+		expect([...session.getState().unticked]).toEqual([CI_CACHE]);
+		session.refresh();
+		await settle();
+		expect(readyRows(session.getState())).toHaveLength(3);
+		expect(ticked(session)).toEqual([COUPONS, ROUNDING]);
+		session.tick(CI_CACHE, true);
+		expect(ticked(session)).toEqual([COUPONS, CI_CACHE, ROUNDING]);
+	});
+
+	test("Select none leaves nothing for Remove, and Select all ticks every Ready row again", async () => {
+		const { store, applied } = await startedStore();
+		const { session, started } = sessionFor(store);
+		session.start();
+		await settle();
+		session.tickAll(false);
+		expect(ticked(session)).toEqual([]);
+		expect(session.remove()).toBe(false);
+		expect(started).toEqual([]);
+		// The rows are still Ready, only unticked.
+		expect(readyRows(session.getState())).toHaveLength(3);
+		session.tickAll(true);
+		expect(ticked(session)).toEqual([COUPONS, CI_CACHE, ROUNDING]);
+		expect(applied).toEqual([]);
+	});
+
+	test("Select none while previews load also unticks the rows that turn Ready later", async () => {
+		const { store } = await startedStore();
+		const { session } = sessionFor(store);
+		session.start();
+		expect(readyRows(session.getState())).toEqual([]);
+		session.tickAll(false);
+		await settle();
+		expect(readyRows(session.getState())).toHaveLength(3);
+		expect(ticked(session)).toEqual([]);
+		expect(session.remove()).toBe(false);
+	});
+
+	test("removing only some Ready worktrees removes those and leaves the others with their sessions", async () => {
+		const { store, applied } = await startedStore();
+		await store.openTerminal({ repository: STOREFRONT, worktree: CI_CACHE, cols: 80, rows: 24 });
+		const { session, started } = sessionFor(store);
+		session.start();
+		await settle();
+		session.tick(CI_CACHE, false);
+		session.tick(ROUNDING, false);
+		expect(session.remove()).toBe(true);
+		expect(started.map(items => items.map(item => item.worktree.path))).toEqual([[COUPONS]]);
+		while (store.getState().removals.length > 0) await Bun.sleep(10);
+		expect(applied).toEqual([COUPONS]);
+		expect(storefront(store).worktrees.map(worktree => worktree.path)).toEqual([STOREFRONT, CI_CACHE, CART, ROUNDING, WISHLIST]);
+		expect(runningSessionCount(store.getState(), listed(store, CI_CACHE)!.id)).toBe(1);
+		expect(store.getState().toasts).toMatchObject([{ text: describeCleanUpEnded("storefront", 1, 0) }]);
+	});
+
+	test("an unticked row whose preview expired leaves Ready when Remove runs, as a ticked one does", async () => {
+		const { store } = await startedStore();
+		let clock = Date.now();
+		const { session, started } = sessionFor(store, () => () => {}, () => clock);
+		session.start();
+		await settle();
+		session.tick(CI_CACHE, false);
+		clock += 11 * 60_000;
+		expect(session.remove()).toBe(false);
+		expect(started).toEqual([]);
+		expect(readyRows(session.getState())).toEqual([]);
+	});
+
+	test("the dialog ticks each Ready row, and its commands, sessions total, and Remove count only the ticked ones", async () => {
+		const { store } = await startedStore();
+		await store.openTerminal({ repository: STOREFRONT, worktree: CI_CACHE, cols: 80, rows: 24 });
+		await store.openTerminal({ repository: STOREFRONT, worktree: COUPONS, cols: 80, rows: 24 });
+		const { session } = sessionFor(store);
+		session.start();
+		await settle();
+		const render = () => renderToStaticMarkup(
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
+		);
+		const escaped = (path: string) => describeDoneApply(path).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+		const all = render();
+		expect(all.split('type="checkbox" checked=""')).toHaveLength(4);
+		expect(all).toContain('role="group" aria-label="Ready worktrees"');
+		expect(all).toContain(">Select all</button>");
+		expect(all).toContain(">Select none</button>");
+		expect(all).toContain(">Remove 3 worktrees</button>");
+
+		session.tick(CI_CACHE, false);
+		const some = render();
+		expect(some.split('type="checkbox" checked=""')).toHaveLength(3);
+		expect(some).toContain("Ready (3)");
+		expect(some).toContain(">Remove 2 worktrees</button>");
+		expect(some).not.toContain(escaped(CI_CACHE));
+		for (const path of [COUPONS, ROUNDING]) expect(some).toContain(escaped(path));
+		// The unticked row still says what removing it would end, but the total leaves it out.
+		expect(some).toContain(`<span class="done-warning">${describeReadySessions(1)}</span>`);
+		expect(some).toContain(describeCleanUpSessionsTotal(1)!);
+
+		session.tickAll(false);
+		const none = render();
+		expect(none).not.toContain('type="checkbox" checked=""');
+		expect(none).toContain("No worktree is ticked, so Remove runs nothing.");
+		expect(none).not.toContain("Remove ends");
+		expect(none).toMatch(/<button[^>]*disabled=""[^>]*>Remove<\/button>/);
+	});
+});
+
 describe("the Clean up merged dialog", () => {
 	async function opened() {
 		const { store } = await startedStore();
@@ -466,7 +589,7 @@ describe("the Clean up merged dialog", () => {
 		session.start();
 		await settle();
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		return { store, session, markup };
 	}
@@ -500,7 +623,7 @@ describe("the Clean up merged dialog", () => {
 		// A session in a skipped worktree is not ended by Remove, so it is not counted.
 		await store.openTerminal({ repository: STOREFRONT, worktree: CART, cols: 80, rows: 24 });
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onRefresh={() => {}} onOpenDone={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={worktree => runningSessionCount(store.getState(), worktree.id)} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(markup).toContain(`<span class="done-warning">${describeReadySessions(2)}</span>`);
 		expect(markup).toContain(`<span class="done-warning">${describeReadySessions(1)}</span>`);
@@ -509,7 +632,7 @@ describe("the Clean up merged dialog", () => {
 		expect(markup).toContain(`<p class="done-warning" role="note">${describeCleanUpSessionsTotal(3)}</p>`);
 		// Without sessions there is neither.
 		const quiet = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => false} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(quiet).not.toContain("running in it");
 		expect(quiet).not.toContain("Remove ends");
@@ -518,7 +641,7 @@ describe("the Clean up merged dialog", () => {
 	test("a skipped row being removed cannot open its Done dialog", async () => {
 		const { session } = await opened();
 		const markup = renderToStaticMarkup(
-			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => true} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onRemove={() => {}} onClose={() => {}} />,
+			<CleanUpMergedDialogView repository="storefront" session={session.getState()} beingRemoved={() => true} runningSessions={() => 0} onRefresh={() => {}} onOpenDone={() => {}} onTick={() => {}} onTickAll={() => {}} onRemove={() => {}} onClose={() => {}} />,
 		);
 		expect(markup).toContain('disabled="" title="Timber is removing this worktree."');
 	});

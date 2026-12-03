@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
-import { CLEAN_UP_LIMIT, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
+import { CLEAN_UP_LIMIT, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
 import { BEING_REMOVED_REASON, DONE_REMOTE_NOTE } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
-import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, readyRows } from "../store/clean-up-session";
+import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, readyRows, tickedRows } from "../store/clean-up-session";
 import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
 import { OperationDialog } from "./OperationDialog";
 
@@ -20,6 +20,10 @@ export interface CleanUpMergedDialogViewProps {
 	onRefresh: () => void;
 	/** Open the single Done dialog for a skipped worktree, in place of this one. */
 	onOpenDone: (row: CleanUpRow) => void;
+	/** Tick or untick the Ready row of the worktree at this path. */
+	onTick: (path: string, ticked: boolean) => void;
+	/** Tick every row, or untick every one (`CleanUpSession.tickAll`). */
+	onTickAll: (ticked: boolean) => void;
 	onRemove: () => void;
 	onClose: () => void;
 }
@@ -52,13 +56,17 @@ function SkippedRow({ row, beingRemoved, onOpenDone }: { row: Extract<CleanUpRow
  * of its own (see `CleanUpMergedDialog` below for that).
  *
  * Every candidate is a row: Ready, Skipped with the reason, or still being
- * previewed. The commands Remove runs are shown in full, one per Ready row,
- * and Remove is the only thing that removes anything.
+ * previewed. Each Ready row has a box, ticked unless it was unticked, and
+ * only the ticked ones are removed. The commands Remove runs are shown in
+ * full, one per ticked row, and Remove is the only thing that removes
+ * anything.
  */
 export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
-	const { repository, session, beingRemoved, runningSessions, onRefresh, onOpenDone, onRemove, onClose } = props;
+	const { repository, session, beingRemoved, runningSessions, onRefresh, onOpenDone, onTick, onTickAll, onRemove, onClose } = props;
 	const ready = readyRows(session);
-	const sessionsTotal = describeCleanUpSessionsTotal(ready.reduce((total, row) => total + runningSessions(row.worktree), 0));
+	const ticked = tickedRows(session);
+	// Remove leaves an unticked worktree, so its sessions keep running.
+	const sessionsTotal = describeCleanUpSessionsTotal(ticked.reduce((total, row) => total + runningSessions(row.worktree), 0));
 	const skipped = session.rows.filter((row): row is Extract<CleanUpRow, { kind: "skipped" }> => row.kind === "skipped");
 	const loading = session.rows.filter(row => row.kind === "loading");
 	const previewed = session.rows.slice(0, CLEAN_UP_LIMIT);
@@ -66,12 +74,12 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 	return (
 		<OperationDialog
 			title={describeCleanUpTitle(repository)}
-			command={describeCleanUpCommands(ready.map(row => row.worktree.path))}
+			command={describeCleanUpCommands(ticked.map(row => row.worktree.path), ready.length)}
 			submission={{ running: false, failure: null }}
-			submitLabel={ready.length > 1 ? `Remove ${ready.length} worktrees` : "Remove"}
+			submitLabel={describeCleanUpSubmit(ticked.length)}
 			runningLabel="Starting the removals"
 			failureTitle="Nothing was removed"
-			canSubmit={ready.length > 0 && loading.length === 0}
+			canSubmit={ticked.length > 0 && loading.length === 0}
 			destructive
 			onSubmit={onRemove}
 			onClose={onClose}
@@ -83,7 +91,16 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 					</p>
 				)}
 
-				<p className="done-files-title">Ready ({ready.length})</p>
+				<div className="clean-up-ready-head">
+					<p className="done-files-title">Ready ({ready.length})</p>
+					{/* Never disabled: a button that disabled itself on a key press would drop the keyboard. */}
+					{ready.length > 0 && (
+						<div className="clean-up-select" role="group" aria-label="Ready worktrees">
+							<button type="button" className="text-button" onClick={() => onTickAll(true)}>Select all</button>
+							<button type="button" className="text-button" onClick={() => onTickAll(false)}>Select none</button>
+						</div>
+					)}
+				</div>
 				{ready.length === 0
 					? <p className="done-line">{loading.length > 0 ? "None yet." : "None. Every worktree below needs its own look."}</p>
 					: (
@@ -92,7 +109,10 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 								const sessions = describeReadySessions(runningSessions(row.worktree));
 								return (
 									<li key={row.worktree.path} className="clean-up-row">
-										<span className="clean-up-name">{worktreeLabel(row.worktree)}</span>
+										<label className="done-check clean-up-name">
+											<input type="checkbox" checked={!session.unticked.has(row.worktree.path)} onChange={event => onTick(row.worktree.path, event.target.checked)} />
+											<span>{worktreeLabel(row.worktree)}</span>
+										</label>
 										<span className="path">{row.worktree.path}</span>
 										<span className="clean-up-reason">{describeReadyEffect(row.worktree)}</span>
 										{row.warning && <span className="done-warning">{row.warning}</span>}
@@ -131,8 +151,8 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 /**
  * The Clean up merged dialog for one repository. Opening it previews every
  * linked worktree whose pull request merged, which removes nothing. Remove
- * hands the Ready ones to the store (`cleanUpMerged`), which removes them
- * one at a time in the background, and the dialog closes at once.
+ * hands the ticked Ready ones to the store (`cleanUpMerged`), which removes
+ * them one at a time in the background, and the dialog closes at once.
  */
 export function CleanUpMergedDialog({ request }: { request: Extract<DialogRequest, { kind: "clean-up-merged" }> }) {
 	const store = useStore();
@@ -180,6 +200,8 @@ export function CleanUpMergedDialog({ request }: { request: Extract<DialogReques
 			}}
 			onRefresh={() => session.refresh()}
 			onOpenDone={row => store.openDialog({ kind: "done-worktree", repository: request.repository, worktree: row.worktree.id })}
+			onTick={(path, ticked) => session.tick(path, ticked)}
+			onTickAll={ticked => session.tickAll(ticked)}
 			onRemove={() => {
 				if (session.remove()) store.closeDialog();
 			}}
