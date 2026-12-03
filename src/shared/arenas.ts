@@ -2,7 +2,7 @@ import { AGENTS, type AgentId } from "./agent-registry";
 import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { TASK_FILE_PLACEHOLDER, type TimberRun, failureOf } from "./timber-result";
-import { describeExit, describeFailedRun, displayText, readEnvelope } from "./timber-record";
+import { describeExit, describeFailedRun, displayText, openRecord, readEnvelope } from "./timber-record";
 
 /**
  * Arenas: two or more attempts at the same task from the same commit, of
@@ -278,24 +278,39 @@ export function readArenaLaunch(stdout: string, stderr: string, exitCode: number
 	}
 	const { record } = envelope;
 	if (record.arena !== arena || record.attempt !== attempt) return unreadable("it is about another attempt");
+	if ((record.outcome === "failed") !== (exitCode === 1)) return unreadable(`its outcome "${String(record.outcome)}" does not go with how it exited`);
+	const read = readLaunchOutcome(record);
+	return typeof read === "string" ? unreadable(read) : read;
+}
+
+/** What a launch record of the attempt asked about says, or what finishes "did not answer with a record this app can read: ..." when it cannot be read. */
+function readLaunchOutcome(record: Fields): ArenaLaunch | string {
 	const { outcome, launch, diagnostic } = record;
-	if ((outcome === "failed") !== (exitCode === 1)) return unreadable(`its outcome "${String(outcome)}" does not go with how it exited`);
 	switch (outcome) {
 		case "failed":
-			return failed(`${isFilled(diagnostic) ? displayText(diagnostic, 300) : "Timber did not say why."} Nothing was started.`);
+			return { outcome: "failed", message: `${isFilled(diagnostic) ? displayText(diagnostic, 300) : "Timber did not say why."} Nothing was started.` };
 		case "no-agent":
-			return launch === null ? { outcome: "no-agent" } : unreadable("it names a command for an attempt with no agent");
-		case "ready": {
-			if (!isFields(launch)) return unreadable("it names no command");
-			const { argv, cwd, unset } = launch;
-			const environment = readEnvironment(launch.environment);
-			if (!Array.isArray(argv) || argv.length === 0 || !argv.every(part => typeof part === "string") || !isFilled(argv[0])) return unreadable("its command is not a list of arguments");
-			if (!isFilled(cwd) || environment === null || !Array.isArray(unset) || !unset.every(isFilled)) return unreadable("its folder or environment cannot be read");
-			return { outcome: "ready", argv: [...argv] as string[], cwd, environment, unset: [...unset] as string[] };
-		}
+			return launch === null ? { outcome: "no-agent" } : "it names a command for an attempt with no agent";
+		case "ready":
+			return readReadyLaunch(launch);
 		default:
-			return unreadable("its outcome is not one this app knows");
+			return "its outcome is not one this app knows";
 	}
+}
+
+/** The command a ready record names, or what finishes "did not answer with a record this app can read: ..." when it cannot be read. */
+function readReadyLaunch(launch: unknown): ArenaLaunch | string {
+	if (!isFields(launch)) return "it names no command";
+	const { argv, cwd, unset } = launch;
+	const environment = readEnvironment(launch.environment);
+	if (!isCommandLine(argv)) return "its command is not a list of arguments";
+	if (!isFilled(cwd) || environment === null || !Array.isArray(unset) || !unset.every(isFilled)) return "its folder or environment cannot be read";
+	return { outcome: "ready", argv: [...argv], cwd, environment, unset: [...unset] as string[] };
+}
+
+/** Whether a value is a command as Timber writes one: a list of text whose first part names the program. */
+function isCommandLine(value: unknown): value is string[] {
+	return Array.isArray(value) && value.length > 0 && value.every(part => typeof part === "string") && isFilled(value[0]);
 }
 
 /** Everything after `timber` that compares an arena's attempts. Read-only: Timber changes nothing. */
@@ -387,14 +402,9 @@ export function readArenaInspection(stdout: string, stderr: string, exitCode: nu
 	if (isUnknownToTimber(stdout, stderr, exitCode)) return { state: "unsupported" };
 	const failed = (message: string): ArenaInspection => ({ state: "failed", message });
 	const unreadable = (detail: string) => failed(`${command} did not answer with a record this app can read: ${detail}.`);
-	const explained = () => failed(describeFailedRun(command, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-	const envelope = readEnvelope(stdout, command, SUPPORTED_ARENA_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { record } = envelope;
+	const opened = openRecord(stdout, stderr, exitCode, command, SUPPORTED_ARENA_SCHEMA_VERSION);
+	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const { record } = opened;
 	if (record.arena !== arena) return unreadable("it is about another arena");
 	if (!isTextOrNull(record.diagnostic) || !isTextOrNull(record.winner)) return unreadable("its diagnostic or winner is not text");
 	if ((record.diagnostic !== null) !== (exitCode === 1)) return unreadable(`it ${record.diagnostic === null ? "has no diagnostic" : "has a diagnostic"}, but the process ${describeExit(exitCode)}`);
@@ -570,20 +580,34 @@ export function newArenaProblem(request: Pick<NewArenaRequest, "name" | "task" |
 	if (!Array.isArray(request.groups) || request.groups.length === 0) return "Add at least one group of attempts.";
 	let runs = 0;
 	for (const group of request.groups) {
-		if (!isFields(group) || !Number.isInteger(group.runs) || group.runs < 1 || group.runs > MAX_ARENA_RUNS) return `Each group runs from 1 to ${MAX_ARENA_RUNS} times.`;
+		const problem = groupProblem(group);
+		if (problem !== null) return problem;
 		runs += group.runs;
-		if (group.kind === "preset") {
-			if (!isArenaName(group.preset)) return "A preset is named as Timber names it, such as fast-codex.";
-		} else if (group.kind === "tool") {
-			if (!isOneOf(ARENA_GROUP_TOOLS, group.tool)) return "Choose a coding tool Timber runs, or manual.";
-			if ((group.model !== null && !isPlainValue(group.model)) || (group.effort !== null && !isPlainValue(group.effort))) return "A model or effort is one line of text.";
-			if (group.tool === "manual" && (group.model !== null || group.effort !== null)) return "Manual attempts have no model or effort.";
-		} else {
-			return "A group is a tool or a saved preset.";
-		}
 	}
 	if (runs < 2) return "An arena has at least 2 attempts.";
 	if (request.base !== null && !isPlainValue(request.base)) return "The base is one line of text, such as main.";
+	return null;
+}
+
+/** Whether a value is a model or effort left out, or one the person typed. */
+const isOptionalPlainValue = (value: unknown): boolean => value === null || isPlainValue(value);
+
+/** Whether a value is how many times one group runs. */
+const isRunCount = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_ARENA_RUNS;
+
+/** Why one group of attempts cannot become flags, or null when it can. */
+function groupProblem(group: ArenaGroup): string | null {
+	if (!isFields(group) || !isRunCount(group.runs)) return `Each group runs from 1 to ${MAX_ARENA_RUNS} times.`;
+	if (group.kind === "preset") return isArenaName(group.preset) ? null : "A preset is named as Timber names it, such as fast-codex.";
+	if (group.kind === "tool") return toolGroupProblem(group);
+	return "A group is a tool or a saved preset.";
+}
+
+/** Why one group of a tool cannot become flags, or null when it can. */
+function toolGroupProblem(group: Extract<ArenaGroup, { kind: "tool" }>): string | null {
+	if (!isOneOf(ARENA_GROUP_TOOLS, group.tool)) return "Choose a coding tool Timber runs, or manual.";
+	if (!isOptionalPlainValue(group.model) || !isOptionalPlainValue(group.effort)) return "A model or effort is one line of text.";
+	if (group.tool === "manual" && (group.model !== null || group.effort !== null)) return "Manual attempts have no model or effort.";
 	return null;
 }
 

@@ -112,40 +112,60 @@ export function readDonePreview(stdout: string): DonePreviewReading {
 	if (!envelope.ok) return envelope.problem === "version" ? { ok: false, message: envelope.message } : unreadable(envelope.detail);
 	const { record } = envelope;
 
-	const { snapshot, expiresAt, options } = record;
+	const { snapshot, expiresAt } = record;
 	if (typeof snapshot !== "string" || !SNAPSHOT.test(snapshot)) return unreadable("it has no snapshot");
 	if (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt) || expiresAt < 0) return unreadable("it does not say when it expires");
-	const repositoryRecord = record.repository;
-	const repository = readRepository(repositoryRecord);
-	if (!repository || !isFields(repositoryRecord) || typeof repositoryRecord.currentWorktreeRoot !== "string" || repositoryRecord.currentWorktreeRoot === "") {
-		return unreadable("it does not say which repository it is for");
-	}
-	const worktree = readWorktree(record.worktree);
-	if (!worktree || !worktree.canonicalPath) return unreadable("its worktree is not a worktree record");
-	if (worktree.changes.kind !== "known") return unreadable("it does not list the files in the worktree");
-	// `readWorktree` has checked that the status is an object.
-	const ignored = (record.worktree as { status: { ignored?: unknown } }).status.ignored;
-	if (!Array.isArray(ignored) || !ignored.every(path => typeof path === "string")) return unreadable("it does not list the ignored files");
+	const repository = readPreviewRepository(record.repository);
+	if (!repository) return unreadable("it does not say which repository it is for");
+	const target = readPreviewWorktree(record.worktree);
+	if (typeof target === "string") return unreadable(target);
+	const { worktree, canonicalPath, ignored } = target;
+	const approvalOptions = readPreviewOptions(record.options);
+	if (typeof approvalOptions === "string") return unreadable(approvalOptions);
 
-	if (!isFields(options) || typeof options.keepBranch !== "boolean" || typeof options.discardIgnored !== "boolean") return unreadable("it does not say which options it is for");
-	if (options.base !== undefined && typeof options.base !== "string") return unreadable("its base is not text");
-
-	const approvalOptions = {
-		keepBranch: options.keepBranch, discardIgnored: options.discardIgnored,
-		...(options.base === undefined ? {} : { base: options.base }),
-	};
 	return {
 		ok: true,
 		preview: {
-			snapshot, expiresAt, repository, worktree, ignored,
-			options: { ...approvalOptions, base: options.base ?? null },
+			snapshot, expiresAt, repository: repository.listed, worktree, ignored,
+			options: { ...approvalOptions, base: approvalOptions.base ?? null },
 		},
 		approval: {
 			schemaVersion: SUPPORTED_SCHEMA_VERSION, snapshot, expiresAt,
-			repository: { ...repository, currentWorktreeRoot: repositoryRecord.currentWorktreeRoot },
-			worktree: { path: worktree.path, canonicalPath: worktree.canonicalPath },
+			repository: { ...repository.listed, currentWorktreeRoot: repository.currentWorktreeRoot },
+			worktree: { path: worktree.path, canonicalPath },
 			options: approvalOptions,
 		},
+	};
+}
+
+/** The repository of a preview, with the worktree root it was run from. Null when it cannot be read. */
+function readPreviewRepository(value: unknown): { listed: ListedRepository; currentWorktreeRoot: string } | null {
+	const listed = readRepository(value);
+	if (!listed || !isFields(value) || typeof value.currentWorktreeRoot !== "string" || value.currentWorktreeRoot === "") return null;
+	return { listed, currentWorktreeRoot: value.currentWorktreeRoot };
+}
+
+/**
+ * The worktree of a preview, with its canonical path and ignored files, or
+ * what finishes "did not answer with a preview this app can read: ...".
+ */
+function readPreviewWorktree(value: unknown): { worktree: ListedWorktree; canonicalPath: string; ignored: string[] } | string {
+	const worktree = readWorktree(value);
+	if (!worktree || !worktree.canonicalPath) return "its worktree is not a worktree record";
+	if (worktree.changes.kind !== "known") return "it does not list the files in the worktree";
+	// `readWorktree` has checked that the status is an object.
+	const ignored = (value as { status: { ignored?: unknown } }).status.ignored;
+	if (!Array.isArray(ignored) || !ignored.every(path => typeof path === "string")) return "it does not list the ignored files";
+	return { worktree, canonicalPath: worktree.canonicalPath, ignored };
+}
+
+/** The options of a preview as the approval file gives them, or what finishes "did not answer with a preview this app can read: ...". */
+function readPreviewOptions(options: unknown): DoneApproval["options"] | string {
+	if (!isFields(options) || typeof options.keepBranch !== "boolean" || typeof options.discardIgnored !== "boolean") return "it does not say which options it is for";
+	if (options.base !== undefined && typeof options.base !== "string") return "its base is not text";
+	return {
+		keepBranch: options.keepBranch, discardIgnored: options.discardIgnored,
+		...(options.base === undefined ? {} : { base: options.base }),
 	};
 }
 

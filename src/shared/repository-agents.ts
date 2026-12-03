@@ -68,16 +68,26 @@ export function withRepositoryAgents<Entry extends PickedEntry>(
 		if (typeof named === "string" && findAgent(after, named) === null && named !== entry.agent) {
 			return { ok: false, message: `Nothing was saved, because no agent called "${named}" is saved in Settings, Agents.` };
 		}
-		const kept = entry.agent !== undefined && findAgent(before, entry.agent) !== null && findAgent(after, entry.agent) === null ? null : entry.agent ?? null;
-		// Naming the pick it has already changes nothing, so it is cleared with its agent all the same.
-		const agent = named === undefined || named === entry.agent ? kept : named;
+		const agent = pickAfter(entry, named, before, after);
 		if (agent === (entry.agent ?? null)) {
 			next.push(entry);
 			continue;
 		}
 		changed = true;
-		const { agent: _, ...rest } = entry;
-		next.push((agent === null ? rest : { ...rest, agent }) as Entry);
+		next.push(withPick(entry, agent));
 	}
 	return { ok: true, entries: next, changed };
+}
+
+/** An entry's pick once saved: the one `named`, or its own, cleared when its agent was saved `before` and is not `after`. */
+function pickAfter(entry: PickedEntry, named: string | null | undefined, before: readonly AgentSetting[], after: readonly AgentSetting[]): string | null {
+	const kept = entry.agent !== undefined && findAgent(before, entry.agent) !== null && findAgent(after, entry.agent) === null ? null : entry.agent ?? null;
+	// Naming the pick it has already changes nothing, so it is cleared with its agent all the same.
+	return named === undefined || named === entry.agent ? kept : named;
+}
+
+/** The entry with `agent` as its pick, or with none for null. */
+function withPick<Entry extends PickedEntry>(entry: Entry, agent: string | null): Entry {
+	const { agent: _, ...rest } = entry;
+	return (agent === null ? rest : { ...rest, agent }) as Entry;
 }

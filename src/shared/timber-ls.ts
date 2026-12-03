@@ -167,8 +167,12 @@ export function readTimberListing(stdout: string, exitCode: number | null): Timb
 	if ((outcome === "failed") === (record.exitCode === 0)) return unreadable(`its outcome "${outcome}" does not go with exit code ${record.exitCode}`);
 	if (outcome === "failed") return failed(diagnostic ?? `${TIMBER_LS_COMMAND} failed without saying why.`);
 	if (outcome === "cancelled") return failed(`${TIMBER_LS_COMMAND} was cancelled.`);
+	return readListed(record.repository, worktrees);
+}
 
-	const repository = readRepository(record.repository);
+/** The repository and worktrees of a record that succeeded, accepted only as a whole. */
+function readListed(repositoryValue: unknown, worktrees: unknown[]): TimberListing {
+	const repository = readRepository(repositoryValue);
 	if (!repository) return unreadable("it does not say which repository it lists");
 	const listed: ListedWorktree[] = [];
 	for (const [index, value] of worktrees.entries()) {

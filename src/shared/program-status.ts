@@ -111,92 +111,111 @@ export interface StatusScanner {
 	scan(data: string): StatusEvent[];
 }
 
-export function createStatusScanner(): StatusScanner {
-	type Mode = "ground" | "escape" | "osc" | "osc-escape";
-	let mode: Mode = "ground";
-	let body = "";
+/** Where a scanner is in a session's output, kept between chunks. */
+interface ScanState {
+	mode: "ground" | "escape" | "osc" | "osc-escape";
+	body: string;
 	/** The OSC grew past what is kept, so whatever it is, it is dropped. */
-	let overflow = false;
+	overflow: boolean;
 	/** How many bytes began the OSC: two for `ESC ]`, and two for the 8-bit form, which is two bytes in UTF-8. */
-	let opener = 2;
+	opener: number;
+}
 
-	function startOsc(length: number): void {
-		mode = "osc";
-		body = "";
-		overflow = false;
-		opener = length;
+function startOsc(state: ScanState, length: number): void {
+	state.mode = "osc";
+	state.body = "";
+	state.overflow = false;
+	state.opener = length;
+}
+
+function finish(state: ScanState, terminator: number, events: StatusEvent[]): void {
+	state.mode = "ground";
+	const text = state.body;
+	state.body = "";
+	if (text.startsWith("133;")) {
+		if (!state.overflow && (text === "133;A" || text.startsWith("133;A;"))) events.push({ type: "prompt" });
+		return;
 	}
-
-	function finish(terminator: number, events: StatusEvent[]): void {
-		mode = "ground";
-		const text = body;
-		body = "";
-		if (text.startsWith("133;")) {
-			if (!overflow && (text === "133;A" || text.startsWith("133;A;"))) events.push({ type: "prompt" });
-			return;
-		}
-		// An OSC of another kind was never kept, so it starts with neither.
-		if (!text.startsWith("7501;")) return;
-		if (overflow || opener + byteLength(text) + terminator > STATUS_LIMITS.sequence) {
-			events.push({ type: "report", report: null });
-			return;
-		}
-		const payload = text.slice("7501;".length);
-		if (payload === "?") events.push({ type: "probe" });
-		else events.push({ type: "report", report: parseStatusReport(payload) });
+	// An OSC of another kind was never kept, so it starts with neither.
+	if (!text.startsWith("7501;")) return;
+	if (state.overflow || state.opener + byteLength(text) + terminator > STATUS_LIMITS.sequence) {
+		events.push({ type: "report", report: null });
+		return;
 	}
+	const payload = text.slice("7501;".length);
+	if (payload === "?") events.push({ type: "probe" });
+	else events.push({ type: "report", report: parseStatusReport(payload) });
+}
 
-	return {
-		scan(data) {
-			const events: StatusEvent[] = [];
-			// Most output has no sequence the app reads, so it is not walked through.
-			if (mode === "ground" && !data.includes(ESC) && !data.includes(C1_OSC)) return events;
-			for (const character of data) {
-				switch (mode) {
-					case "ground":
-						if (character === ESC) mode = "escape";
-						else if (character === C1_OSC) startOsc(2);
-						break;
-					case "escape":
-						if (character === "]") startOsc(2);
-						else if (character === "c") {
-							mode = "ground";
-							events.push({ type: "reset" });
-						} else mode = character === ESC ? "escape" : "ground";
-						break;
-					case "osc":
-						if (character === BEL) finish(1, events);
-						else if (character === C1_ST) finish(2, events);
-						else if (character === ESC) mode = "osc-escape";
-						else if (character === CAN || character === SUB) {
-							mode = "ground";
-							body = "";
-						} else if (overflow) {
-							// Too long, or not a sequence the app reads: only its end is waited for.
-						} else if (body.length >= COLLECT_LIMIT) overflow = true;
-						else {
-							body += character;
-							if (body.length <= 5 && !"7501;".startsWith(body) && !"133;".startsWith(body.slice(0, 4))) overflow = true;
-						}
-						break;
-					case "osc-escape":
-						if (character === "\\") finish(2, events);
-						else {
-							// Any other escape ends the OSC unfinished, and starts a sequence of its own.
-							body = "";
-							mode = "escape";
-							if (character === "]") startOsc(2);
-							else if (character === "c") {
-								mode = "ground";
-								events.push({ type: "reset" });
-							} else mode = character === ESC ? "escape" : "ground";
-						}
-						break;
-				}
-			}
-			return events;
-		},
-	};
+/** One character outside any sequence. */
+function scanGround(state: ScanState, character: string): void {
+	if (character === ESC) state.mode = "escape";
+	else if (character === C1_OSC) startOsc(state, 2);
+}
+
+/** One character after `ESC`. */
+function scanEscape(state: ScanState, character: string, events: StatusEvent[]): void {
+	if (character === "]") startOsc(state, 2);
+	else if (character === "c") {
+		state.mode = "ground";
+		events.push({ type: "reset" });
+	} else state.mode = character === ESC ? "escape" : "ground";
+}
+
+/** One character of an OSC's body, kept while it may be a sequence the app reads. */
+function collectOsc(state: ScanState, character: string): void {
+	// Too long, or not a sequence the app reads: only its end is waited for.
+	if (state.overflow) return;
+	if (state.body.length >= COLLECT_LIMIT) {
+		state.overflow = true;
+		return;
+	}
+	state.body += character;
+	if (state.body.length <= 5 && !"7501;".startsWith(state.body) && !"133;".startsWith(state.body.slice(0, 4))) state.overflow = true;
+}
+
+/** One character inside an OSC. */
+function scanOsc(state: ScanState, character: string, events: StatusEvent[]): void {
+	if (character === BEL) finish(state, 1, events);
+	else if (character === C1_ST) finish(state, 2, events);
+	else if (character === ESC) state.mode = "osc-escape";
+	else if (character === CAN || character === SUB) {
+		state.mode = "ground";
+		state.body = "";
+	} else collectOsc(state, character);
+}
+
+/** One character after `ESC` inside an OSC. */
+function scanOscEscape(state: ScanState, character: string, events: StatusEvent[]): void {
+	if (character === "\\") {
+		finish(state, 2, events);
+		return;
+	}
+	// Any other escape ends the OSC unfinished, and starts a sequence of its own.
+	state.body = "";
+	state.mode = "escape";
+	scanEscape(state, character, events);
+}
+
+const SCAN_STEPS: Record<ScanState["mode"], (state: ScanState, character: string, events: StatusEvent[]) => void> = {
+	ground: scanGround,
+	escape: scanEscape,
+	osc: scanOsc,
+	"osc-escape": scanOscEscape,
+};
+
+/** Read one chunk of output, carrying on from where the last one ended. */
+function scanChunk(state: ScanState, data: string): StatusEvent[] {
+	const events: StatusEvent[] = [];
+	// Most output has no sequence the app reads, so it is not walked through.
+	if (state.mode === "ground" && !data.includes(ESC) && !data.includes(C1_OSC)) return events;
+	for (const character of data) SCAN_STEPS[state.mode](state, character, events);
+	return events;
+}
+
+export function createStatusScanner(): StatusScanner {
+	const state: ScanState = { mode: "ground", body: "", overflow: false, opener: 2 };
+	return { scan: data => scanChunk(state, data) };
 }
 
 const KEY = /^[a-z]+$/;
@@ -242,6 +261,50 @@ function validId(id: string): boolean {
 	return segments.length <= STATUS_LIMITS.idDepth && segments.every(segment => NAME.test(segment) && segment.length <= STATUS_LIMITS.idSegment);
 }
 
+/** One pair, its white space removed as the spec says, or null when malformed or not allowed. */
+function readPair(pair: string): [string, string] | null {
+	const equals = pair.indexOf("=");
+	if (equals === -1) return null;
+	// White space around keys and values is removed, as the spec says.
+	const key = pair.slice(0, equals).trim();
+	const value = pair.slice(equals + 1).trim();
+	if (key === "" || key.length > STATUS_LIMITS.key || !KEY.test(key) || !VALUE.test(value)) return null;
+	return [key, value];
+}
+
+/** A report's pairs, a repeated key taking its last value. */
+function readPairs(payload: string): Map<string, string> {
+	const pairs = new Map<string, string>();
+	for (const pair of payload.split(":")) {
+		const read = readPair(pair);
+		if (read !== null) pairs.set(read[0], read[1]);
+	}
+	return pairs;
+}
+
+/** A label that may be left out: null when it is, as `decodeLabel` otherwise. */
+function optionalLabel(encoded: string | undefined, encodedLimit: number, decodedLimit: number): string | null | undefined {
+	return encoded === undefined ? null : decodeLabel(encoded, encodedLimit, decodedLimit);
+}
+
+/** A report's `app`, `title`, and `msg`, or null when one breaks a rule. */
+function readLabels(pairs: Map<string, string>): Pick<ProgramStatus, "app" | "title" | "message"> | null {
+	const app = pairs.get("app");
+	if (app !== undefined && (!NAME.test(app) || app.length > STATUS_LIMITS.app)) return null;
+	const title = optionalLabel(pairs.get("title"), STATUS_LIMITS.titleEncoded, STATUS_LIMITS.title);
+	if (title === undefined) return null;
+	const message = optionalLabel(pairs.get("msg"), STATUS_LIMITS.messageEncoded, STATUS_LIMITS.message);
+	if (message === undefined) return null;
+	return { app: app ?? null, title, message };
+}
+
+/** A report's `progress`, only with `working` or `blocked`, or null. */
+function readProgress(raw: string | undefined, state: StatusState): number | null {
+	return (state === "working" || state === "blocked") && raw !== undefined && /^\d{1,3}$/.test(raw) && Number(raw) <= 100
+		? Number(raw)
+		: null;
+}
+
 /**
  * Read the pairs of one report, the part after `7501;`. Malformed pairs are
  * skipped, unknown keys are ignored, and a repeated key takes its last value.
@@ -249,16 +312,7 @@ function validId(id: string): boolean {
  * label cannot be decoded or holds control characters: then nothing changes.
  */
 export function parseStatusReport(payload: string): StatusReport | null {
-	const pairs = new Map<string, string>();
-	for (const pair of payload.split(":")) {
-		const equals = pair.indexOf("=");
-		if (equals === -1) continue;
-		// White space around keys and values is removed, as the spec says.
-		const key = pair.slice(0, equals).trim();
-		const value = pair.slice(equals + 1).trim();
-		if (key === "" || key.length > STATUS_LIMITS.key || !KEY.test(key) || !VALUE.test(value)) continue;
-		pairs.set(key, value);
-	}
+	const pairs = readPairs(payload);
 	const state = pairs.get("state");
 	const rawId = pairs.get("id");
 	if (rawId !== undefined && !validId(rawId)) return null;
@@ -267,22 +321,11 @@ export function parseStatusReport(payload: string): StatusReport | null {
 	if (!STATUS_STATES.includes(state as StatusState)) return null;
 	const known = state as StatusState;
 
-	const app = pairs.get("app");
-	if (app !== undefined && (!NAME.test(app) || app.length > STATUS_LIMITS.app)) return null;
-	const rawTitle = pairs.get("title");
-	const title = rawTitle === undefined ? null : decodeLabel(rawTitle, STATUS_LIMITS.titleEncoded, STATUS_LIMITS.title);
-	if (title === undefined) return null;
-	const rawMessage = pairs.get("msg");
-	const message = rawMessage === undefined ? null : decodeLabel(rawMessage, STATUS_LIMITS.messageEncoded, STATUS_LIMITS.message);
-	if (message === undefined) return null;
-
+	const labels = readLabels(pairs);
+	if (labels === null) return null;
 	const rawKind = pairs.get("kind");
 	const kind = known === "blocked" && STATUS_KINDS.includes(rawKind as StatusKind) ? rawKind as StatusKind : null;
-	const rawProgress = pairs.get("progress");
-	const progress = (known === "working" || known === "blocked") && rawProgress !== undefined && /^\d{1,3}$/.test(rawProgress) && Number(rawProgress) <= 100
-		? Number(rawProgress)
-		: null;
-	return { id, state: known, kind, progress, app: app ?? null, title, message };
+	return { id, state: known, kind, progress: readProgress(pairs.get("progress"), known), ...labels };
 }
 
 /**
@@ -335,65 +378,89 @@ function comparePaths(one: string, other: string): number {
 	return left.length - right.length;
 }
 
-export function createStatusRecords(): StatusRecords {
-	// A Map keeps the order of insertion, so the first entry is the one updated longest ago.
-	const records = new Map<string, ProgramStatus>();
+/** A terminal's records, by path. A Map keeps the order of insertion, so the first entry is the one updated longest ago. */
+type RecordMap = Map<string, ProgramStatus>;
 
-	/**
-	 * `working` and `blocked` end on an exit or a new prompt, and so does
-	 * `idle`, which the spec lets a terminal drop: a program that idled and
-	 * then quit leaves no mark on its shell. `done` and `error` stay. True
-	 * when a record ended.
-	 */
-	function endTransient(): boolean {
-		let ended = false;
-		for (const [path, record] of records) {
-			if (record.state === "working" || record.state === "blocked" || record.state === "idle") {
-				records.delete(path);
-				ended = true;
-			}
-		}
-		return ended;
-	}
-
-	return {
-		apply(event) {
-			if (event.type === "reset") {
-				const had = records.size > 0;
-				records.clear();
-				return had;
-			}
-			if (event.type === "prompt") return endTransient();
-			if (event.type !== "report" || event.report === null) return false;
-			const { id, ...rest } = event.report;
-			const path = id ?? "";
-			if (rest.state === "clear") {
-				const before = records.size;
-				if (path === "") records.clear();
-				else for (const key of [...records.keys()]) if (key === path || key.startsWith(`${path}/`)) records.delete(key);
-				return records.size !== before;
-			}
-			// The same report again changes nothing the window shows, though it counts as the newest update.
-			const before = records.get(path) ?? null;
+/**
+ * `working` and `blocked` end on an exit or a new prompt, and so does
+ * `idle`, which the spec lets a terminal drop: a program that idled and
+ * then quit leaves no mark on its shell. `done` and `error` stay. True
+ * when a record ended.
+ */
+function endTransient(records: RecordMap): boolean {
+	let ended = false;
+	for (const [path, record] of records) {
+		if (record.state === "working" || record.state === "blocked" || record.state === "idle") {
 			records.delete(path);
-			const reported = rest as ProgramStatus;
-			const record: ProgramStatus = path === "" && endsTurn(before, reported) ? { ...reported, state: "done" } : reported;
-			records.set(path, record);
-			let changed = !sameProgramStatus(before, record);
-			if (path === "" && record.state === "working" && record.app !== null && SUMS_ITS_SESSIONS.has(record.app)) {
-				for (const [key, child] of records) {
-					if (key === "" || child.state !== "blocked" || child.app !== record.app) continue;
-					records.set(key, { ...child, state: "working", kind: null, message: null });
-					changed = true;
-				}
-			}
-			if (records.size > STATUS_LIMITS.records) {
-				records.delete(records.keys().next().value!);
-				changed = true;
-			}
-			return changed;
-		},
-		exited: endTransient,
+			ended = true;
+		}
+	}
+	return ended;
+}
+
+/** A `clear` of a path: the record and its descendants go, or every record for the root. True when any went. */
+function clearPath(records: RecordMap, path: string): boolean {
+	const before = records.size;
+	if (path === "") records.clear();
+	else for (const key of [...records.keys()]) if (key === path || key.startsWith(`${path}/`)) records.delete(key);
+	return records.size !== before;
+}
+
+/** A root `working` of a program that sums up its sessions means none of them still waits. True when any changed. */
+function unblockSessions(records: RecordMap, root: ProgramStatus): boolean {
+	let changed = false;
+	for (const [key, child] of records) {
+		if (key === "" || child.state !== "blocked" || child.app !== root.app) continue;
+		records.set(key, { ...child, state: "working", kind: null, message: null });
+		changed = true;
+	}
+	return changed;
+}
+
+/** Keep a report as its path's newest record. True when anything the window shows changed. */
+function keepReport(records: RecordMap, path: string, reported: ProgramStatus): boolean {
+	// The same report again changes nothing the window shows, though it counts as the newest update.
+	const before = records.get(path) ?? null;
+	records.delete(path);
+	const record: ProgramStatus = path === "" && endsTurn(before, reported) ? { ...reported, state: "done" } : reported;
+	records.set(path, record);
+	let changed = !sameProgramStatus(before, record);
+	if (path === "" && record.state === "working" && sumsItsSessions(record)) changed = unblockSessions(records, record) || changed;
+	return evictOldest(records) || changed;
+}
+
+/** Whether a record's program sums up its sessions in its root record. */
+function sumsItsSessions(record: ProgramStatus): boolean {
+	return record.app !== null && SUMS_ITS_SESSIONS.has(record.app);
+}
+
+/** Past the limit, the record updated longest ago goes. True when one went. */
+function evictOldest(records: RecordMap): boolean {
+	if (records.size <= STATUS_LIMITS.records) return false;
+	records.delete(records.keys().next().value!);
+	return true;
+}
+
+/** Apply what the scanner found to a terminal's records. True when any record changed. */
+function applyEvent(records: RecordMap, event: StatusEvent): boolean {
+	if (event.type === "reset") {
+		const had = records.size > 0;
+		records.clear();
+		return had;
+	}
+	if (event.type === "prompt") return endTransient(records);
+	if (event.type !== "report" || event.report === null) return false;
+	const { id, ...rest } = event.report;
+	const path = id ?? "";
+	if (rest.state === "clear") return clearPath(records, path);
+	return keepReport(records, path, rest as ProgramStatus);
+}
+
+export function createStatusRecords(): StatusRecords {
+	const records: RecordMap = new Map();
+	return {
+		apply: event => applyEvent(records, event),
+		exited: () => endTransient(records),
 		root: () => {
 			const root = records.get("");
 			return root ? { ...root } : null;

@@ -8919,3 +8919,74 @@ found to be the wizard's only way in.
   audit (no coverage) no longer lists either function: exit 0.
 - No em dashes in the added lines.
 - Not run: the desktop window by hand, Windows, and macOS.
+
+## Split the complex functions in src/shared (issue 490)
+
+Run on Linux x64 with Bun 1.4.5, Git 2.43.0, and Fallow 3.51.0.
+
+Scope: every cyclomatic (over 20) and cognitive (over 15) finding in
+src/shared, and every function there over 60 lines.
+
+- Before, on main at 84a5655, `bunx fallow health src/shared --complexity
+  --format json --quiet`: 72 findings, 43 of them over the cyclomatic or
+  cognitive limit (8 over all limits, 14 over both, 17 over cognitive,
+  4 over cognitive and CRAP) and 29 over CRAP alone, which are issue 486's.
+  The issue counted 44; since it was written, functions have moved, and
+  the per-file counts it lists add up to the same files. The worst:
+  status-hooks.ts `planGeminiSettings` (cyclomatic 38, cognitive 60, 80
+  lines), program-status.ts `scan` (28, 48), file-changes.ts `parseDiff`
+  (20, 44), status-hooks.ts `planCursorHooks` (34, 42, 61 lines).
+- After, the same command with `--report-only`: no cyclomatic or
+  cognitive finding in src/shared. With estimated coverage, 31 findings
+  over CRAP alone: the 29 before less `put` in saved-sessions.ts and
+  `review` in status-notices.ts, split here, plus bots.ts `readSettings`
+  (over every limit before, now only over CRAP) and three new helpers
+  (bots.ts `readTrigger`, timber-pr.ts `prMismatch` and
+  `readReviewerOutcome`). With measured coverage
+  (`--coverage coverage/coverage-final.json`, from the test run below),
+  none of the 28 changed files has any finding left; the findings that
+  remain are in files those tests do not run.
+- Over 60 lines, from `fallow health src/shared --complexity
+  --max-cyclomatic 0 --max-cognitive 0 --format json --quiet
+  --report-only`, which lists every function with its `line_count`:
+  none. Before: `planGeminiSettings` 80 and `planCursorHooks` 61, and four
+  factory closures, now with their inner functions at module level over
+  one state object: `createStatusAlerts` 111 to 14,
+  `createStatusScanner` 87 to 4, `createSavedCarry` 86 to 30, and
+  `createStatusRecords` 70 to 16.
+- No limit was raised, `.fallowrc.json` is unchanged, and no
+  `fallow-ignore` comment or baseline was added.
+- Record readers that repeated `openRecord`'s opening checks now call it
+  (src/shared/timber-record.ts): issues.ts, issue-search.ts,
+  issue-lists.ts, backups.ts, pull-requests.ts, and arenas.ts
+  `readArenaInspection`. issue-search.ts and issue-lists.ts share
+  `openIssuesRecord`, so the change adds no clone group.
+  `planCursorHooks` and `planGeminiSettings` share their reading,
+  scanning, state, and plan helpers. Messages, the order of checks, and
+  every exported signature are unchanged. One case reads differently: an
+  event of the agent's registry named like an object's built-in member
+  (such as `toString`) now reads as missing where it could throw before;
+  no registry event is named so.
+- New tests: tests/shared-issue-search-split.test.ts, for the one new
+  exported helper, `openIssuesRecord`. The other new helpers are private
+  to their modules and run through the existing tests of the readers and
+  parsers that call them (their measured coverage is above). The issue
+  asks for tests of each new pure helper; as in issue 489, only the
+  exported one has tests of its own, since exporting the rest only for
+  tests would widen each module. Existing test files are unchanged:
+  `git diff --name-only origin/main -- tests` lists only the new file.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun test --parallel=4 --timeout=30000 --coverage
+  --coverage-reporter=lcov --coverage-dir=coverage` on the 205 test files
+  that import a changed module, plus the new one: 4025 passed, 15
+  skipped, 0 failed. The same files on main before the change: 4020
+  passed, 15 skipped, 0 failed. `bun scripts/lcov-to-istanbul.ts
+  coverage/lcov.info` wrote coverage/coverage-final.json for the audit.
+  The whole suite runs in CI.
+- `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`, and the same without coverage: exit 0,
+  "No introduced issues in 30 changed files"; 6 inherited findings,
+  one of them a clone group no added line is in.
+- `bun run check:fallow`: "No issues found".
+- No em dashes in the changed files.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

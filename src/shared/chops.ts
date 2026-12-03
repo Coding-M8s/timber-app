@@ -104,17 +104,44 @@ export function normalizeChopText(text: string): string {
  * read from a file is never quietly changed.
  */
 export function chopProblem(chop: Chop, others: readonly string[]): string | null {
-	const name = cleanSessionName(chop.name);
-	if (name === null) return "Give the chop a name.";
-	if (name !== chop.name) return `The name has extra spaces or characters a name cannot hold, or is longer than ${SESSION_NAME_LIMIT} characters.`;
-	if (others.some(other => sameChopName(other, name))) return `Another chop is already called "${name}".`;
+	const nameProblem = chopNameProblem(chop.name, others);
+	if (nameProblem !== null) return nameProblem;
 	if (!CHOP_KINDS.includes(chop.kind)) return "The kind must be command or prompt.";
-	if (chop.text.trim() === "") return chop.kind === "command" ? "Type the command." : "Type the prompt.";
-	if (chop.text.length > CHOP_TEXT_LIMIT) return `The text is longer than ${CHOP_TEXT_LIMIT} characters.`;
-	if (chop.text.includes("\r")) return "The text has a carriage return that is not part of a line break.";
-	if (!isSafeText(chop.text)) return "The text has a control or invisible character. Only line breaks and tabs are allowed.";
-	if (chop.description.length > CHOP_DESCRIPTION_LIMIT) return `The description is longer than ${CHOP_DESCRIPTION_LIMIT} characters.`;
-	if (!isSafeLine(chop.description)) return "The description must be one line, with no control characters.";
+	return chopTextProblem(chop.kind, chop.text) ?? chopDescriptionProblem(chop.description) ?? chopAgentProblem(chop);
+}
+
+/** What is wrong with a chop's name, or null when it is clean and not taken by one of `others`. */
+function chopNameProblem(chopName: string, others: readonly string[]): string | null {
+	const name = cleanSessionName(chopName);
+	if (name === null) return "Give the chop a name.";
+	if (name !== chopName) return `The name has extra spaces or characters a name cannot hold, or is longer than ${SESSION_NAME_LIMIT} characters.`;
+	if (others.some(other => sameChopName(other, name))) return `Another chop is already called "${name}".`;
+	return null;
+}
+
+/** What is wrong with a chop's command or prompt, or null when it can be saved. */
+function chopTextProblem(kind: Chop["kind"], text: string): string | null {
+	if (text.trim() === "") return kind === "command" ? "Type the command." : "Type the prompt.";
+	if (text.length > CHOP_TEXT_LIMIT) return `The text is longer than ${CHOP_TEXT_LIMIT} characters.`;
+	return chopTextCharacterProblem(text);
+}
+
+/** A character a chop's text cannot hold, or null when it has none. */
+function chopTextCharacterProblem(text: string): string | null {
+	if (text.includes("\r")) return "The text has a carriage return that is not part of a line break.";
+	if (!isSafeText(text)) return "The text has a control or invisible character. Only line breaks and tabs are allowed.";
+	return null;
+}
+
+/** What is wrong with a chop's description, or null when it can be saved. */
+function chopDescriptionProblem(description: string): string | null {
+	if (description.length > CHOP_DESCRIPTION_LIMIT) return `The description is longer than ${CHOP_DESCRIPTION_LIMIT} characters.`;
+	if (!isSafeLine(description)) return "The description must be one line, with no control characters.";
+	return null;
+}
+
+/** What is wrong with the agent a chop names, or null when it has none or can have it. */
+function chopAgentProblem(chop: Chop): string | null {
 	if (chop.kind === "command" && chop.agent !== null) return "Only a prompt goes to an agent. Remove the agent from this command.";
 	if (chop.agent !== null && cleanSessionName(chop.agent) !== chop.agent) return "The agent name is not one an agent can have.";
 	return null;

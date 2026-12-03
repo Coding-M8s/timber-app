@@ -109,26 +109,45 @@ function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
 	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
 	let at = 2;
 	while (at < bytes.length) {
-		if (bytes[at] !== 0xff) return null;
-		// Any number of fill bytes may come before a marker.
-		while (bytes[at] === 0xff) at++;
-		const marker = bytes[at];
-		at++;
-		if (marker === undefined) return null;
-		// Markers that stand alone, with no length after them.
-		if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-		// The end of the image, or the image data, before any frame: no size to read.
-		if (marker === 0xd9 || marker === 0xda) return null;
-		if (at + 2 > bytes.length) return null;
-		const length = u16be(bytes, at);
-		if (length < 2) return null;
-		if (JPEG_FRAMES.has(marker)) {
-			if (at + 7 > bytes.length) return null;
-			return { height: u16be(bytes, at + 3), width: u16be(bytes, at + 5) };
-		}
-		at += length;
+		const step = jpegSegment(bytes, at);
+		if (typeof step !== "number") return step;
+		at = step;
 	}
 	return null;
+}
+
+/** Where the JPEG segment at `at` ends, the size when it is a frame, or null when there is no size to read. */
+function jpegSegment(bytes: Uint8Array, at: number): number | { width: number; height: number } | null {
+	const read = jpegMarker(bytes, at);
+	if (read === null) return null;
+	if (standsAlone(read.marker)) return read.at;
+	// The end of the image, or the image data, before any frame: no size to read.
+	if (read.marker === 0xd9 || read.marker === 0xda) return null;
+	return jpegSegmentBody(bytes, read.marker, read.at);
+}
+
+/** Markers that stand alone, with no length after them. */
+function standsAlone(marker: number): boolean {
+	return marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7);
+}
+
+/** The marker at `at` and where what follows it starts, or null when there is no marker there. */
+function jpegMarker(bytes: Uint8Array, at: number): { marker: number; at: number } | null {
+	if (bytes[at] !== 0xff) return null;
+	// Any number of fill bytes may come before a marker.
+	while (bytes[at] === 0xff) at++;
+	const marker = bytes[at];
+	return marker === undefined ? null : { marker, at: at + 1 };
+}
+
+/** Past a marker with a length: where its segment ends, or the size when it is a frame. */
+function jpegSegmentBody(bytes: Uint8Array, marker: number, at: number): number | { width: number; height: number } | null {
+	if (at + 2 > bytes.length) return null;
+	const length = u16be(bytes, at);
+	if (length < 2) return null;
+	if (!JPEG_FRAMES.has(marker)) return at + length;
+	if (at + 7 > bytes.length) return null;
+	return { height: u16be(bytes, at + 3), width: u16be(bytes, at + 5) };
 }
 
 function webpSize(bytes: Uint8Array): { width: number; height: number } | null {

@@ -76,15 +76,27 @@ export function salvageFileChopSounds(value: unknown): Record<string, FileChopSo
 	for (const [repository, entry] of Object.entries(value)) {
 		if (read.length === FILE_CHOP_SOUND_REPOSITORY_LIMIT) break;
 		if (repository === "" || !Array.isArray(entry)) continue;
-		const sounds: FileChopSound[] = [];
-		for (const item of entry) {
-			if (sounds.length === FILE_CHOP_SOUND_LIMIT) break;
-			if (!isRecord(item) || !isName(item.name) || indexIn(sounds, item.name) !== -1) continue;
-			sounds.push({ name: item.name, sound: readSoundChoice(item.sound) ?? defaultSoundChoice() });
-		}
+		const sounds = salvageSounds(entry);
 		if (sounds.length > 0) read.push([repository, sounds]);
 	}
 	return Object.fromEntries(read);
+}
+
+/** What can be read of one repository's sounds: each entry with a clean name, once, up to the limit. */
+function salvageSounds(entry: readonly unknown[]): FileChopSound[] {
+	const sounds: FileChopSound[] = [];
+	for (const item of entry) {
+		if (sounds.length === FILE_CHOP_SOUND_LIMIT) break;
+		const sound = salvageSound(item, sounds);
+		if (sound !== null) sounds.push(sound);
+	}
+	return sounds;
+}
+
+/** One entry as a sound, or null when its name is not clean or is taken already. A sound that cannot be read plays the chime. */
+function salvageSound(item: unknown, sounds: readonly FileChopSound[]): FileChopSound | null {
+	if (!isRecord(item) || !isName(item.name) || indexIn(sounds, item.name) !== -1) return null;
+	return { name: item.name, sound: readSoundChoice(item.sound) ?? defaultSoundChoice() };
 }
 
 export function writeFileChopSounds(sounds: FileChopSounds): Record<string, unknown[]> {

@@ -130,27 +130,50 @@ export function readTimberResult(command: ResultCommand, text: string | null, ex
 	}
 	const parsed = envelope.record;
 
-	const { outcome, diagnostic, materialized } = parsed;
-	if (parsed.command !== command) return unreadable(`it is not a record for ${command}`);
-	if (outcome !== "succeeded" && outcome !== "failed" && outcome !== "cancelled") return unreadable("its outcome is not one this app knows");
-	if (typeof parsed.exitCode !== "number" || !Number.isInteger(parsed.exitCode)) return unreadable("it has no exit code");
-	if (!isTextOrNull(diagnostic)) return unreadable("its diagnostic is not text");
-	if (typeof materialized !== "boolean") return unreadable("it does not say whether a worktree was created");
+	const header = readResultHeader(parsed, command);
+	if (typeof header === "string") return unreadable(header);
+	const { outcome, diagnostic, materialized } = header;
 
-	if (parsed.exitCode !== exitCode) {
-		return failed(`${name} ${describeExit(exitCode)}, but its result says exit code ${parsed.exitCode}. The result was not used, so what it did is unknown.`);
+	if (header.exitCode !== exitCode) {
+		return failed(`${name} ${describeExit(exitCode)}, but its result says exit code ${header.exitCode}. The result was not used, so what it did is unknown.`);
 	}
 	// The contract ties the two together: succeeded and cancelled exit with 0, and failed never does.
-	if ((outcome === "failed") === (parsed.exitCode === 0)) return unreadable(`its outcome "${outcome}" does not go with exit code ${parsed.exitCode}`);
+	if ((outcome === "failed") === (header.exitCode === 0)) return unreadable(`its outcome "${outcome}" does not go with exit code ${header.exitCode}`);
 
-	const repository = parsed.repository === null ? null : readRepository(parsed.repository);
-	if (parsed.repository !== null && repository === null) return unreadable("its repository is not a repository record");
-	const worktree = parsed.worktree === null ? null : readWorktree(parsed.worktree);
-	if (parsed.worktree !== null && worktree === null) return unreadable("its worktree is not a worktree record");
+	const places = readResultPlaces(parsed);
+	if (typeof places === "string") return unreadable(places);
 
-	const record: ResultRecord = { repository, worktree, materialized, fields: parsed };
+	const record: ResultRecord = { ...places, materialized, fields: parsed };
 	if (outcome === "failed") return failed(diagnostic ?? `${name} failed without saying why.`, record);
 	return { outcome, record };
+}
+
+/** The fields every result record has, once each has its type. */
+interface ResultHeader {
+	outcome: "succeeded" | "failed" | "cancelled";
+	exitCode: number;
+	diagnostic: string | null;
+	materialized: boolean;
+}
+
+/** The fields every result record for `command` has, or what goes in "left a result this app cannot read (...)". */
+function readResultHeader(parsed: Fields, command: ResultCommand): ResultHeader | string {
+	const { outcome, exitCode, diagnostic, materialized } = parsed;
+	if (parsed.command !== command) return `it is not a record for ${command}`;
+	if (outcome !== "succeeded" && outcome !== "failed" && outcome !== "cancelled") return "its outcome is not one this app knows";
+	if (typeof exitCode !== "number" || !Number.isInteger(exitCode)) return "it has no exit code";
+	if (!isTextOrNull(diagnostic)) return "its diagnostic is not text";
+	if (typeof materialized !== "boolean") return "it does not say whether a worktree was created";
+	return { outcome, exitCode, diagnostic, materialized };
+}
+
+/** The repository and worktree of a result record, each null when it says none, or what goes in "left a result this app cannot read (...)". */
+function readResultPlaces(parsed: Fields): Pick<ResultRecord, "repository" | "worktree"> | string {
+	const repository = parsed.repository === null ? null : readRepository(parsed.repository);
+	if (parsed.repository !== null && repository === null) return "its repository is not a repository record";
+	const worktree = parsed.worktree === null ? null : readWorktree(parsed.worktree);
+	if (parsed.worktree !== null && worktree === null) return "its worktree is not a worktree record";
+	return { repository, worktree };
 }
 
 /** The failure to show for a run, or null when it did not fail. */

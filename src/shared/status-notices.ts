@@ -146,113 +146,164 @@ function wantsSound(settings: AlertSettings, state: AlertState): boolean {
 	return settings.sounds[state] !== null;
 }
 
-export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECONDS): StatusAlerts {
-	const tracked = new Map<string, Tracked>();
+/** What the policy keeps: every session it has seen, and the least time between two alerts of one status. */
+interface AlertsState {
+	tracked: Map<string, Tracked>;
+	interval: number;
+}
 
-	/** Tell about the session's current status now, built from what it says now. */
-	const alert = (id: string, entry: Tracked, state: AlertState, settings: AlertSettings, now: number): AlertAction[] => {
-		entry.waiting = null;
-		entry.last.set(state, now);
-		const sound = settings.sounds[state];
-		if (entry.child !== null) entry.toldChildren.set(entry.child, state);
-		if (wantsNotice(settings, state)) {
-			entry.shown = state;
-			const child = entry.child === null ? null : entry.session.children.find(task => task.id === entry.child) ?? null;
-			return [{ kind: "show", notice: { session: id, ...describeNotice(entry.session, entry.status, child) }, sound }];
-		}
-		const actions: AlertAction[] = [];
-		if (entry.shown !== null) {
-			entry.shown = null;
-			actions.push({ kind: "withdraw", session: id });
-		}
-		if (sound !== null) actions.push({ kind: "sound", session: id, sound });
-		return actions;
-	};
+/** What a decision is made against: what is on screen, the settings, and the time. */
+interface AlertMoment {
+	attention: Attention;
+	settings: AlertSettings;
+	now: number;
+}
 
-	const withdraw = (id: string, entry: Tracked): AlertAction[] => {
-		if (entry.shown === null) return [];
+/** Tell about the session's current status now, built from what it says now. */
+function alert(id: string, entry: Tracked, state: AlertState, settings: AlertSettings, now: number): AlertAction[] {
+	entry.waiting = null;
+	entry.last.set(state, now);
+	const sound = settings.sounds[state];
+	if (entry.child !== null) entry.toldChildren.set(entry.child, state);
+	if (wantsNotice(settings, state)) {
+		entry.shown = state;
+		const child = entry.child === null ? null : entry.session.children.find(task => task.id === entry.child) ?? null;
+		return [{ kind: "show", notice: { session: id, ...describeNotice(entry.session, entry.status, child) }, sound }];
+	}
+	const actions: AlertAction[] = [];
+	if (entry.shown !== null) {
 		entry.shown = null;
-		return [{ kind: "withdraw", session: id }];
-	};
+		actions.push({ kind: "withdraw", session: id });
+	}
+	if (sound !== null) actions.push({ kind: "sound", session: id, sound });
+	return actions;
+}
 
+function withdraw(id: string, entry: Tracked): AlertAction[] {
+	if (entry.shown === null) return [];
+	entry.shown = null;
+	return [{ kind: "withdraw", session: id }];
+}
+
+/** The status that counts now, and its child's path, keeping the child that counted before while it holds the same status. */
+function countedNow(entry: Tracked, session: TerminalSession, counted: ReturnType<typeof alertStatus>): { status: ShownStatus; child: string | null } {
+	const status = counted.status;
+	const child = counted.child?.id ?? null;
+	// The child that counted before keeps counting while it holds the same status, so a second task needing you is not told again, whatever its path.
+	const kept = entry.child === null ? undefined : session.children.find(task => task.id === entry.child);
+	if (child !== null && kept !== undefined && session.state.kind === "running" && shownChildStatus(kept).kind === status.kind) {
+		return { status: shownChildStatus(kept), child: kept.id };
+	}
+	return { status, child };
+}
+
+/** Forget the children that left the status they were told for. */
+function forgetLeftChildren(entry: Tracked, session: TerminalSession): void {
+	// A child that left the status it was told for may be told again later.
+	for (const [path, told] of entry.toldChildren) {
+		const task = session.state.kind === "running" ? session.children.find(each => each.id === path) : undefined;
+		if (task === undefined || shownChildStatus(task).kind !== told) entry.toldChildren.delete(path);
+	}
+}
+
+/** Whether a move into an alert status is not told about: nothing chosen for it, its child already told, or its worktree on screen. */
+function staysQuiet(entry: Tracked, state: AlertState, moment: AlertMoment): boolean {
+	if (!wantsNotice(moment.settings, state) && !wantsSound(moment.settings, state)) return true;
+	// A child already told about for this status, which never left it, is not told again.
+	if (entry.child !== null && entry.toldChildren.get(entry.child) === state) return true;
+	return onScreen(entry.session, moment.attention);
+}
+
+/** Tell about a session that just moved to its status, or let it wait for its interval. `actions` withdraw what was on screen. */
+function tellMove(alerts: AlertsState, id: string, entry: Tracked, marked: boolean, moment: AlertMoment, actions: AlertAction[]): AlertAction[] {
+	const kind = entry.status.kind;
+	// A session with no status mark, such as a plain shell, is never told about, not even when it ends badly.
+	if (!marked || !isAlertState(kind)) return actions;
+	const state = kind;
+	if (staysQuiet(entry, state, moment)) return actions;
+	const last = entry.last.get(state);
+	if (last !== undefined && moment.now - last < alerts.interval) {
+		entry.waiting = { state, due: last + alerts.interval };
+		return actions;
+	}
+	// A new notification replaces the old one, so there is nothing to withdraw first.
+	const told = alert(id, entry, state, moment.settings, moment.now);
+	return told.some(action => action.kind === "show") ? told : [...actions, ...told];
+}
+
+/** A session that ended: it is no longer tracked, and its notification goes. */
+function dropSession(alerts: AlertsState, id: string, entry: Tracked | undefined): AlertAction[] {
+	alerts.tracked.delete(id);
+	return entry?.shown != null ? [{ kind: "withdraw", session: id }] : [];
+}
+
+/** `StatusAlerts.changed`. */
+function changeSession(alerts: AlertsState, change: TerminalChange, moment: AlertMoment): AlertAction[] {
+	const entry = alerts.tracked.get(change.id);
+	const session = change.session;
+	if (session === null) return dropSession(alerts, change.id, entry);
+	const counted = alertStatus(session);
+	if (entry === undefined) {
+		// The first sight of a session is never told about: it may be one that was already there.
+		alerts.tracked.set(change.id, { session, status: counted.status, child: counted.child?.id ?? null, toldChildren: new Map(), shown: null, last: new Map(), waiting: null });
+		return [];
+	}
+	const { status, child } = countedNow(entry, session, counted);
+	forgetLeftChildren(entry, session);
+	const marked = hasStatusMark(session) || hasStatusMark(entry.session);
+	// Another child taking over the same status is a move too: the notification on screen was about the one before.
+	const moved = entry.status.kind !== status.kind || entry.child !== child;
+	entry.session = session;
+	entry.status = status;
+	entry.child = child;
+	if (!moved) return [];
+	// The notification on screen, and any waiting one, were for the status it just left.
+	entry.waiting = null;
+	return tellMove(alerts, change.id, entry, marked, moment, withdraw(change.id, entry));
+}
+
+/** `StatusAlerts.review`. */
+function reviewSessions(alerts: AlertsState, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
+	const actions: AlertAction[] = [];
+	for (const [id, entry] of alerts.tracked) actions.push(...reviewEntry(id, entry, attention, settings, now));
+	return actions;
+}
+
+/** Whether a waiting alert still holds: its status is still the session's, off screen, and still chosen. */
+function waitingHolds(entry: Tracked, state: AlertState, here: boolean, settings: AlertSettings): boolean {
+	return entry.status.kind === state && !here && (wantsNotice(settings, state) || wantsSound(settings, state));
+}
+
+/** Look again at one session: withdraw its notification, or drop or let out its waiting alert. */
+function reviewEntry(id: string, entry: Tracked, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
+	const here = onScreen(entry.session, attention);
+	const actions = entry.shown !== null && (here || !wantsNotice(settings, entry.shown)) ? withdraw(id, entry) : [];
+	const waiting = entry.waiting;
+	if (waiting === null) return actions;
+	if (!waitingHolds(entry, waiting.state, here, settings)) entry.waiting = null;
+	else if (waiting.due <= now) actions.push(...alert(id, entry, waiting.state, settings, now));
+	return actions;
+}
+
+/** `StatusAlerts.nextDue`. */
+function nextDueOf(alerts: AlertsState): number | null {
+	let next: number | null = null;
+	for (const entry of alerts.tracked.values()) {
+		if (entry.waiting !== null && (next === null || entry.waiting.due < next)) next = entry.waiting.due;
+	}
+	return next;
+}
+
+export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECONDS): StatusAlerts {
+	const alerts: AlertsState = { tracked: new Map(), interval };
 	return {
-		changed(change, attention, settings, now) {
-			const entry = tracked.get(change.id);
-			const session = change.session;
-			if (session === null) {
-				tracked.delete(change.id);
-				return entry?.shown != null ? [{ kind: "withdraw", session: change.id }] : [];
-			}
-			const counted = alertStatus(session);
-			let status = counted.status;
-			let child = counted.child?.id ?? null;
-			if (entry === undefined) {
-				// The first sight of a session is never told about: it may be one that was already there.
-				tracked.set(change.id, { session, status, child, toldChildren: new Map(), shown: null, last: new Map(), waiting: null });
-				return [];
-			}
-			// The child that counted before keeps counting while it holds the same status, so a second task needing you is not told again, whatever its path.
-			const kept = entry.child === null ? undefined : session.children.find(task => task.id === entry.child);
-			if (child !== null && kept !== undefined && session.state.kind === "running" && shownChildStatus(kept).kind === status.kind) {
-				child = kept.id;
-				status = shownChildStatus(kept);
-			}
-			// A child that left the status it was told for may be told again later.
-			for (const [path, told] of entry.toldChildren) {
-				const task = session.state.kind === "running" ? session.children.find(each => each.id === path) : undefined;
-				if (task === undefined || shownChildStatus(task).kind !== told) entry.toldChildren.delete(path);
-			}
-			const before = entry;
-			const marked = hasStatusMark(session) || hasStatusMark(before.session);
-			// Another child taking over the same status is a move too: the notification on screen was about the one before.
-			const moved = before.status.kind !== status.kind || before.child !== child;
-			entry.session = session;
-			entry.status = status;
-			entry.child = child;
-			if (!moved) return [];
-			// The notification on screen, and any waiting one, were for the status it just left.
-			entry.waiting = null;
-			const actions = withdraw(change.id, entry);
-			if (!marked || !isAlertState(status.kind)) return actions;
-			const state = status.kind;
-			// A session with no status mark, such as a plain shell, is never told about, not even when it ends badly.
-			if (!wantsNotice(settings, state) && !wantsSound(settings, state)) return actions;
-			// A child already told about for this status, which never left it, is not told again.
-			if (child !== null && entry.toldChildren.get(child) === state) return actions;
-			if (onScreen(session, attention)) return actions;
-			const last = entry.last.get(state);
-			if (last !== undefined && now - last < interval) {
-				entry.waiting = { state, due: last + interval };
-				return actions;
-			}
-			// A new notification replaces the old one, so there is nothing to withdraw first.
-			const told = alert(change.id, entry, state, settings, now);
-			return told.some(action => action.kind === "show") ? told : [...actions, ...told];
-		},
-		review(attention, settings, now) {
-			const actions: AlertAction[] = [];
-			for (const [id, entry] of tracked) {
-				const here = onScreen(entry.session, attention);
-				if (entry.shown !== null && (here || !wantsNotice(settings, entry.shown))) actions.push(...withdraw(id, entry));
-				const waiting = entry.waiting;
-				if (waiting === null) continue;
-				const holds = entry.status.kind === waiting.state && !here && (wantsNotice(settings, waiting.state) || wantsSound(settings, waiting.state));
-				if (!holds) entry.waiting = null;
-				else if (waiting.due <= now) actions.push(...alert(id, entry, waiting.state, settings, now));
-			}
-			return actions;
-		},
-		nextDue() {
-			let next: number | null = null;
-			for (const entry of tracked.values()) {
-				if (entry.waiting !== null && (next === null || entry.waiting.due < next)) next = entry.waiting.due;
-			}
-			return next;
-		},
+		changed: (change, attention, settings, now) => changeSession(alerts, change, { attention, settings, now }),
+		review: (attention, settings, now) => reviewSessions(alerts, attention, settings, now),
+		nextDue: () => nextDueOf(alerts),
 		clear() {
 			const actions: AlertAction[] = [];
-			for (const [id, entry] of tracked) actions.push(...withdraw(id, entry));
-			tracked.clear();
+			for (const [id, entry] of alerts.tracked) actions.push(...withdraw(id, entry));
+			alerts.tracked.clear();
 			return actions;
 		},
 	};

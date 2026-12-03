@@ -286,6 +286,16 @@ export function issueUpdateCommand(key: string, update: IssueUpdate): string {
 /** The command a bot action runs, as it is shown. */
 export const botCommand = (args: readonly string[]) => `timber ${args.join(" ")}`;
 
+/** Whether an optional text of an update is left out, null, or text. */
+const isAbsentOrText = (value: unknown) => value === undefined || value === null || typeof value === "string";
+
+/** Whether an update's fields are left out, or text under names that are not empty and hold no `=`. */
+function isUpdateFields(fields: unknown): boolean {
+	if (fields === undefined) return true;
+	if (!isFields(fields) || !Object.values(fields).every(text => typeof text === "string")) return false;
+	return !Object.keys(fields).some(name => name === "" || name.includes("="));
+}
+
 /**
  * Whether a value has the shape of an update, with no NUL anywhere and no
  * `=` in a field name, since the name ends at the first `=`. Whether it asks
@@ -296,11 +306,9 @@ export function isIssueUpdate(value: unknown): value is IssueUpdate {
 	const { tracker, status, close, addLabels, removeLabels, fields, comment } = value;
 	const labels = (list: unknown) => list === undefined || (Array.isArray(list) && list.every(isBotOperand));
 	if (!(tracker === undefined || tracker === null || isOneOf(BOT_TRACKERS, tracker))) return false;
-	if (!(status === undefined || status === null || typeof status === "string")) return false;
+	if (!isAbsentOrText(status)) return false;
 	if (!(close === undefined || typeof close === "boolean") || !labels(addLabels) || !labels(removeLabels)) return false;
-	if (!(fields === undefined || (isFields(fields) && Object.values(fields).every(text => typeof text === "string")))) return false;
-	if (!(comment === undefined || comment === null || typeof comment === "string")) return false;
-	if (Object.keys(fields ?? {}).some(name => name === "" || name.includes("="))) return false;
+	if (!isUpdateFields(fields) || !isAbsentOrText(comment)) return false;
 	const texts = [status, comment, ...Object.keys(fields ?? {}), ...Object.values((fields ?? {}) as Fields)].filter((text): text is string => typeof text === "string");
 	return !texts.some(text => text.includes("\0"));
 }
@@ -806,28 +814,38 @@ function readClaim(value: unknown): BotClaim | null {
 /** A valid bot's settings. Types and words only: the ranges are Timber's, except that `everyMs` drives a timer here. */
 function readSettings(value: unknown): BotSettings | null {
 	if (!isFields(value)) return null;
-	const { name, level, trigger, agent, workflow, cap, everyMs, draft, tracker, events, instructions } = value;
-	if (!isFilled(name) || !isOneOf(BOT_LEVELS, level) || !isFields(trigger)) return null;
-	if (!isTextOrNull(trigger.label) || !isTextOrNull(trigger.status) || (trigger.label === null && trigger.status === null)) return null;
-	const personField = trigger.personField;
-	if (!(personField === null || (isFields(personField) && isFilled(personField.name)))) return null;
+	const { name, level, agent, workflow, cap, everyMs, draft, tracker, instructions } = value;
+	if (!isFilled(name) || !isOneOf(BOT_LEVELS, level)) return null;
+	const trigger = readTrigger(value.trigger);
+	if (trigger === null) return null;
 	const claim = readClaim(value.claim);
 	if (claim === null || !isTextOrNull(agent) || !isTextOrNull(workflow)) return null;
 	if (!isCount(cap) || cap === 0 || !isCount(everyMs) || everyMs === 0 || typeof draft !== "boolean") return null;
-	if (!(tracker === null || isOneOf(BOT_TRACKERS, tracker)) || !isFields(events) || typeof instructions !== "string") return null;
+	if (!(tracker === null || isOneOf(BOT_TRACKERS, tracker)) || typeof instructions !== "string") return null;
+	const events = readEvents(value.events);
+	if (events === null) return null;
+	return { name, level, trigger, claim, agent, workflow, cap, everyMs, draft, tracker, events, instructions };
+}
+
+/** A bot's trigger: a label or a status, or both, and maybe a person field. Null when it cannot be read. */
+function readTrigger(trigger: unknown): BotSettings["trigger"] | null {
+	if (!isFields(trigger)) return null;
+	if (!isTextOrNull(trigger.label) || !isTextOrNull(trigger.status) || (trigger.label === null && trigger.status === null)) return null;
+	const personField = trigger.personField;
+	if (!(personField === null || (isFields(personField) && isFilled(personField.name)))) return null;
+	return { label: trigger.label, status: trigger.status, personField: personField === null ? null : { name: (personField as Fields).name as string } };
+}
+
+/** A bot's events, each one read. Null when any cannot be read. */
+function readEvents(events: unknown): Record<BotEventName, BotEvent> | null {
+	if (!isFields(events)) return null;
 	const read: Partial<Record<BotEventName, BotEvent>> = {};
 	for (const event of BOT_EVENTS) {
 		const one = readEvent(events[event]);
 		if (one === null) return null;
 		read[event] = one;
 	}
-	return {
-		name, level,
-		trigger: { label: trigger.label, status: trigger.status, personField: personField === null ? null : { name: (personField as Fields).name as string } },
-		claim, agent, workflow, cap, everyMs, draft, tracker,
-		events: read as Record<BotEventName, BotEvent>,
-		instructions,
-	};
+	return read as Record<BotEventName, BotEvent>;
 }
 
 const isDigestOrEmpty = (value: unknown): value is string => value === "" || isBotDigest(value);
@@ -1015,26 +1033,60 @@ export function readBotTake(stdout: string, stderr: string, exitCode: number | n
 		update = readIssueUpdateRecord(record.update, `the claimed event of ${command}`);
 		if (update === null) return bad("its issue update cannot be read");
 	}
-	const taken = record.key;
+	const take: TakeFields = { exitCode, name, key: record.key, command, worktree, setupSkipped, released, diagnostic, update };
+	const read = readTakeOutcome(outcome, take);
+	return typeof read === "string" ? bad(read) : read;
+}
+
+/** The fields of a take record that its outcome is read against. */
+interface TakeFields {
+	exitCode: number | null;
+	name: string;
+	key: string;
+	command: string;
+	worktree: { path: string; branch: string } | null;
+	setupSkipped: boolean;
+	released: boolean;
+	diagnostic: string | null;
+	update: IssueUpdateResult | null;
+}
+
+/** A take record by its outcome, or what finishes "did not answer with a record this app can read: ..." when it does not go with the rest. */
+function readTakeOutcome(outcome: unknown, take: TakeFields): BotTake | string {
 	switch (outcome) {
-		case "taken":
-			if (exitCode !== 0 || worktree === null || diagnostic !== null || released) return bad("it says taken without a worktree, or with a failure");
-			return { outcome: "taken", bot: name, key: taken, worktree, setupSkipped, update };
-		case "already-claimed":
-			if (exitCode !== 0 || worktree !== null || diagnostic !== null || released || update !== null) return bad("it says already claimed with a worktree, an update, or a failure");
-			return { outcome: "already-claimed", bot: name, key: taken };
-		case "stale-digest":
-			if (exitCode !== 0 || worktree !== null || diagnostic === null || update !== null) return bad("it says the digest is stale with a worktree or without a reason");
-			return { outcome: "stale-digest", bot: name, key: taken, message: `${displayText(diagnostic, 300)} Nothing was read or written.` };
-		case "failed":
-			if (exitCode !== 1 || diagnostic === null) return bad("its failure has no reason or does not go with how it exited");
-			return {
-				outcome: "failed", reason: "failed", worktree, released, update,
-				message: `${command} failed: ${displayText(diagnostic, 300)}${released ? " The claim was removed again." : ""}`,
-			};
-		default:
-			return bad("its outcome is not one this app knows");
+		case "taken": return readTaken(take);
+		case "already-claimed": return readAlreadyClaimed(take);
+		case "stale-digest": return readStaleDigest(take);
+		case "failed": return readTakeFailed(take);
+		default: return "its outcome is not one this app knows";
 	}
+}
+
+/** A take whose outcome is `taken`. */
+function readTaken({ exitCode, worktree, diagnostic, released, name, key, setupSkipped, update }: TakeFields): BotTake | string {
+	if (exitCode !== 0 || worktree === null || diagnostic !== null || released) return "it says taken without a worktree, or with a failure";
+	return { outcome: "taken", bot: name, key, worktree, setupSkipped, update };
+}
+
+/** A take whose outcome is `already-claimed`. */
+function readAlreadyClaimed({ exitCode, worktree, diagnostic, released, update, name, key }: TakeFields): BotTake | string {
+	if (exitCode !== 0 || worktree !== null || diagnostic !== null || released || update !== null) return "it says already claimed with a worktree, an update, or a failure";
+	return { outcome: "already-claimed", bot: name, key };
+}
+
+/** A take whose outcome is `stale-digest`. */
+function readStaleDigest({ exitCode, worktree, diagnostic, update, name, key }: TakeFields): BotTake | string {
+	if (exitCode !== 0 || worktree !== null || diagnostic === null || update !== null) return "it says the digest is stale with a worktree or without a reason";
+	return { outcome: "stale-digest", bot: name, key, message: `${displayText(diagnostic, 300)} Nothing was read or written.` };
+}
+
+/** A take whose outcome is `failed`. */
+function readTakeFailed({ exitCode, diagnostic, worktree, released, update, command }: TakeFields): BotTake | string {
+	if (exitCode !== 1 || diagnostic === null) return "its failure has no reason or does not go with how it exited";
+	return {
+		outcome: "failed", reason: "failed", worktree, released, update,
+		message: `${command} failed: ${displayText(diagnostic, 300)}${released ? " The claim was removed again." : ""}`,
+	};
 }
 
 function readPullRequest(value: unknown): BotPullRequest | null | "unreadable" {

@@ -151,50 +151,17 @@ function readRepository(value: unknown): SavedRepository | null {
  * read, or whose repository or group is not listed, is dropped on its own (see `readIcons`), and so is a port address (see `readPortAddresses`).
  */
 export function parseSettings(text: string): Settings | null {
-	let value: unknown;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		return null;
-	}
-	if (!isRecord(value) || value.version !== SETTINGS_VERSION) return null;
+	const value = readSettingsRecord(text);
+	if (!value) return null;
 	const listed = value.repositories ?? [];
 	if (!Array.isArray(listed)) return null;
 
 	const groups = readGroups(value.groups);
-	const repositories: SavedRepository[] = [];
-	for (const entry of listed) {
-		const repository = readRepository(entry);
-		if (!repository) return null;
-		// A file edited by hand may repeat a repository. Keep the first.
-		if (!repositories.some(known => known.path === repository.path || known.commonDir === repository.commonDir)) {
-			// A group that names none of the groups read is dropped, never the repository.
-			const { group, agent, worktreeTags, color, worktreeOrder } = entry as Record<string, unknown>;
-			if (typeof group === "string" && groups.some(known => known.id === group)) repository.group = group;
-			// One that is no agent's name is dropped too. One that names no saved agent is kept: it starts nothing, rather than another agent.
-			if (isAgentName(agent)) repository.agent = agent;
-			// Tags and a color that cannot be read cost only themselves.
-			const tags = readWorktreeTags(worktreeTags);
-			if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
-			if (isTagColor(color)) repository.color = color;
-			// An order that cannot be read costs only itself.
-			const order = readWorktreeOrder(worktreeOrder);
-			if (order.length > 0) repository.worktreeOrder = order;
-			repositories.push(repository);
-		}
-	}
+	const repositories = readRepositories(listed, groups);
+	if (!repositories) return null;
 	const settings: Settings = { repositories };
 	if (groups.length > 0) settings.groups = groups;
-	if (value.layout !== undefined) settings.layout = readLayout(value.layout);
-	if (value.preferences !== undefined) settings.preferences = readPreferences(value.preferences);
-	if (value.forcePushes !== undefined) {
-		const forcePushes = readForcePushMarks(value.forcePushes);
-		if (Object.keys(forcePushes).length > 0) settings.forcePushes = forcePushes;
-	}
-	const window = readSavedWindow(value.window);
-	if (window) settings.window = window;
-	const chopApprovals = readChopApprovals(value.chopApprovals);
-	if (Object.keys(chopApprovals).length > 0) settings.chopApprovals = chopApprovals;
+	Object.assign(settings, layoutFields(value), windowFields(value));
 	Object.assign(settings, botFields(value));
 	if (value.icons !== undefined) {
 		const icons = readIcons(value.icons, repositories.map(({ path }) => path), groups.map(({ id }) => id));
@@ -202,6 +169,76 @@ export function parseSettings(text: string): Settings | null {
 	}
 	Object.assign(settings, portAddressField(value.portAddresses, repositories));
 	return settings;
+}
+
+/** The parsed record of a settings file of this version, or null when the text is not JSON or not this version. */
+function readSettingsRecord(text: string): Record<string, unknown> | null {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	return isRecord(value) && value.version === SETTINGS_VERSION ? value : null;
+}
+
+/** The listed repositories, the first of any repeated one kept, or null when an entry is not a saved repository. */
+function readRepositories(listed: readonly unknown[], groups: readonly RepositoryGroup[]): SavedRepository[] | null {
+	const repositories: SavedRepository[] = [];
+	for (const entry of listed) {
+		const repository = readRepository(entry);
+		if (!repository) return null;
+		// A file edited by hand may repeat a repository. Keep the first.
+		if (!repositories.some(known => known.path === repository.path || known.commonDir === repository.commonDir)) {
+			readRepositoryLinks(repository, entry as Record<string, unknown>, groups);
+			readRepositoryLook(repository, entry as Record<string, unknown>);
+			repositories.push(repository);
+		}
+	}
+	return repositories;
+}
+
+/** Set a repository's group and default agent from its entry, each dropped on its own when it cannot be read. */
+function readRepositoryLinks(repository: SavedRepository, entry: Record<string, unknown>, groups: readonly RepositoryGroup[]): void {
+	// A group that names none of the groups read is dropped, never the repository.
+	const { group, agent } = entry;
+	if (typeof group === "string" && groups.some(known => known.id === group)) repository.group = group;
+	// One that is no agent's name is dropped too. One that names no saved agent is kept: it starts nothing, rather than another agent.
+	if (isAgentName(agent)) repository.agent = agent;
+}
+
+/** Set a repository's worktree tags, color, and worktree order from its entry, each dropped on its own when it cannot be read. */
+function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
+	const { worktreeTags, color, worktreeOrder } = entry;
+	// Tags and a color that cannot be read cost only themselves.
+	const tags = readWorktreeTags(worktreeTags);
+	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
+	if (isTagColor(color)) repository.color = color;
+	// An order that cannot be read costs only itself.
+	const order = readWorktreeOrder(worktreeOrder);
+	if (order.length > 0) repository.worktreeOrder = order;
+}
+
+/** The layout, preferences, and force-push marks of a settings file, each left out when absent or empty. */
+function layoutFields(value: Record<string, unknown>): Pick<Settings, "layout" | "preferences" | "forcePushes"> {
+	const fields: Pick<Settings, "layout" | "preferences" | "forcePushes"> = {};
+	if (value.layout !== undefined) fields.layout = readLayout(value.layout);
+	if (value.preferences !== undefined) fields.preferences = readPreferences(value.preferences);
+	if (value.forcePushes !== undefined) {
+		const forcePushes = readForcePushMarks(value.forcePushes);
+		if (Object.keys(forcePushes).length > 0) fields.forcePushes = forcePushes;
+	}
+	return fields;
+}
+
+/** The window and chop approvals of a settings file, each left out when absent or empty. */
+function windowFields(value: Record<string, unknown>): Pick<Settings, "window" | "chopApprovals"> {
+	const fields: Pick<Settings, "window" | "chopApprovals"> = {};
+	const window = readSavedWindow(value.window);
+	if (window) fields.window = window;
+	const chopApprovals = readChopApprovals(value.chopApprovals);
+	if (Object.keys(chopApprovals).length > 0) fields.chopApprovals = chopApprovals;
+	return fields;
 }
 
 /** What a settings file keeps about bots, each part read as it would be from the file and left out when it holds none. */
@@ -232,9 +269,9 @@ function recordWhenAny<Name extends string, Value>(name: Name, record: Readonly<
 	return Object.keys(record).length > 0 ? { [name]: structuredClone(record) } as Record<Name, Record<string, Value>> : {};
 }
 
-/** The text of a settings file, readable and stable enough to edit by hand. */
-export function serializeSettings(settings: Settings): string {
-	const repositories = settings.repositories.map(({ path, commonDir, group, agent, worktreeTags, color, worktreeOrder }) => ({
+/** A repository as written to a settings file, its optional parts only when set. */
+function writeRepository({ path, commonDir, group, agent, worktreeTags, color, worktreeOrder }: SavedRepository) {
+	return {
 		path,
 		commonDir,
 		...(group === undefined ? {} : { group }),
@@ -244,30 +281,59 @@ export function serializeSettings(settings: Settings): string {
 		...(isTagColor(color) ? { color } : {}),
 		// Written only once a worktree was moved, so an older file stays as it was.
 		...(worktreeOrder && worktreeOrder.length > 0 ? { worktreeOrder: readWorktreeOrder(worktreeOrder) } : {}),
-	}));
-	const groups = settings.groups && settings.groups.length > 0 ? settings.groups.map(({ id, name, parent, color }) => ({ id, name, ...(parent === undefined ? {} : { parent }), ...(isTagColor(color) ? { color } : {}) })) : null;
-	const layout = settings.layout && {
-		sidebarWidth: settings.layout.sidebarWidth,
-		collapsed: [...settings.layout.collapsed],
-		setupDismissed: [...settings.layout.setupDismissed],
-		uncommittedChanges: [...settings.layout.uncommittedChanges],
-		issueLists: { ...settings.layout.issueLists },
-		// Written only once a saved filter was chosen, so an older file stays as it was.
-		...recordWhenAny("issueFilters", settings.layout.issueFilters),
-		// Written only once a group is folded, so a file without groups stays as it was.
-		...listWhenAny("collapsedGroups", settings.layout.collapsedGroups),
-		// Written only once a list of agent worktrees was opened, so an older file stays as it was.
-		...listWhenAny("openAgentLists", settings.layout.openAgentLists),
-		// Written only once the chops panel was shown or resized, so an older file stays as it was until then.
-		...(settings.layout.chopsOpen ? { chopsOpen: true } : {}),
-		...(settings.layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: settings.layout.chopsWidth } : {}),
-		...(settings.layout.sidePanel !== "chops" ? { sidePanel: settings.layout.sidePanel } : {}),
-		...(settings.layout.diffLayout !== "unified" ? { diffLayout: settings.layout.diffLayout } : {}),
 	};
-	const preferences = settings.preferences && writePreferences(settings.preferences);
+}
+
+/** A group as written to a settings file, its parent and color only when set. */
+function writeGroup({ id, name, parent, color }: RepositoryGroup) {
+	return { id, name, ...(parent === undefined ? {} : { parent }), ...(isTagColor(color) ? { color } : {}) };
+}
+
+/** The layout as written to a settings file, its later parts only when they differ from the defaults. */
+function writeLayout(layout: Layout) {
+	return {
+		sidebarWidth: layout.sidebarWidth,
+		collapsed: [...layout.collapsed],
+		setupDismissed: [...layout.setupDismissed],
+		uncommittedChanges: [...layout.uncommittedChanges],
+		issueLists: { ...layout.issueLists },
+		// Written only once a saved filter was chosen, so an older file stays as it was.
+		...recordWhenAny("issueFilters", layout.issueFilters),
+		// Written only once a group is folded, so a file without groups stays as it was.
+		...listWhenAny("collapsedGroups", layout.collapsedGroups),
+		// Written only once a list of agent worktrees was opened, so an older file stays as it was.
+		...listWhenAny("openAgentLists", layout.openAgentLists),
+		// Written only once the chops panel was shown or resized, so an older file stays as it was until then.
+		...(layout.chopsOpen ? { chopsOpen: true } : {}),
+		...(layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: layout.chopsWidth } : {}),
+		...(layout.sidePanel !== "chops" ? { sidePanel: layout.sidePanel } : {}),
+		...(layout.diffLayout !== "unified" ? { diffLayout: layout.diffLayout } : {}),
+	};
+}
+
+/** The window as written to a settings file, or nothing when it cannot be read. */
+function windowField(saved: SavedWindow | undefined) {
+	const window = saved && readSavedWindow(saved);
+	return window ? { window: { frame: { x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height }, maximized: window.maximized } } : {};
+}
+
+/** The force-push marks and chop approvals as written to a settings file, each only when it holds any. */
+function approvalFields(settings: Settings) {
 	const forcePushes = settings.forcePushes && Object.keys(settings.forcePushes).length > 0 ? readForcePushMarks(settings.forcePushes) : null;
-	const window = settings.window && readSavedWindow(settings.window);
 	const chopApprovals = settings.chopApprovals ? readChopApprovals(settings.chopApprovals) : {};
+	return {
+		...(forcePushes ? { forcePushes } : {}),
+		...(Object.keys(chopApprovals).length > 0 ? { chopApprovals } : {}),
+	};
+}
+
+/** The text of a settings file, readable and stable enough to edit by hand. */
+export function serializeSettings(settings: Settings): string {
+	const repositories = settings.repositories.map(writeRepository);
+	const groups = settings.groups && settings.groups.length > 0 ? settings.groups.map(writeGroup) : null;
+	const layout = settings.layout && writeLayout(settings.layout);
+	const preferences = settings.preferences && writePreferences(settings.preferences);
+	const { forcePushes, chopApprovals } = approvalFields(settings);
 	// Written only once an icon is set, so a file without icons stays as it was.
 	const icons = hasIcons(settings.icons) ? writeIcons(settings.icons) : null;
 	return `${JSON.stringify({
@@ -277,8 +343,8 @@ export function serializeSettings(settings: Settings): string {
 		...(layout ? { layout } : {}),
 		...(preferences ? { preferences } : {}),
 		...(forcePushes ? { forcePushes } : {}),
-		...(window ? { window: { frame: { x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height }, maximized: window.maximized } } : {}),
-		...(Object.keys(chopApprovals).length > 0 ? { chopApprovals } : {}),
+		...windowField(settings.window),
+		...(chopApprovals ? { chopApprovals } : {}),
 		...botFields(settings),
 		...(icons ? { icons } : {}),
 		// Written only once a template is saved, so an older file stays as it was.
