@@ -155,6 +155,8 @@ export function createDesktopEngine(): Engine {
 		// The main process stops a stuck read after 30 seconds.
 		readPullRequests: repository => rpc.request.readPullRequests({ repository }, { maxRequestTime: 60_000 }),
 		readIssue: request => rpc.request.readIssue(request, { maxRequestTime: 60_000 }),
+		// The main process stops a stuck read after 30 seconds.
+		readReviewers: request => rpc.request.readReviewers(request, { maxRequestTime: 60_000 }),
 		searchIssues: request => rpc.request.searchIssues(request, { maxRequestTime: 60_000 }),
 		listIssues: request => rpc.request.listIssues(request, { maxRequestTime: 60_000 }),
 		listSavedFilters: request => rpc.request.listSavedFilters(request, { maxRequestTime: 60_000 }),

@@ -3,6 +3,7 @@ import type { PullRequest, Reviewer } from "../../shared/pull-requests";
 import { type CreatePullRequestRequest, type CreatePullRequestResult, type ReviewerRequestOutcome, prResultArguments, readPrResult } from "../../shared/timber-pr";
 import { RESULT_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 import { samplePullRequestHosts } from "./mock-pull-requests";
+import { sampleBitbucketMembers } from "./mock-reviewers";
 
 /**
  * Acting out `timber pr --result-file` for the mock engine. Nothing is pushed
@@ -29,24 +30,35 @@ export const isPullRequestEnding = (value: unknown): value is PullRequestEnding 
 
 /** Timber's wording when GitHub refuses a reviewer (422), from `timber pr --reviewer`. */
 export const REVIEWER_REFUSED = "GitHub could not request this reviewer; check that they can access the repository and are not the pull request author.";
+/** Timber's wording when Bitbucket refuses a reviewer (400). */
+export const BITBUCKET_REVIEWER_REFUSED = "Bitbucket could not request this reviewer; check the account ID, that every reviewer is an active member with access to the repository, and that they are not the pull request author.";
 
-// Timber's checks of a --reviewer value: a login, or org/team with a team slug.
+// Timber's checks of a --reviewer value: a login, or org/team with a team slug, on GitHub; an Atlassian account ID on Bitbucket.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9_]|-(?=[A-Za-z0-9_])){0,99}$/u;
 const TEAM_SLUG = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]){0,99}$/u;
+const ACCOUNT_ID = /^[A-Za-z0-9:_-]{1,128}$/u;
+
+/** What a --reviewer value is on a host, or null when Timber refuses it. */
+function reviewerKind(name: string, bitbucket: boolean): "user" | "team" | null {
+	if (bitbucket) return ACCOUNT_ID.test(name) ? "user" : null;
+	const parts = name.split("/");
+	return parts.length === 1 && LOGIN.test(name) ? "user" : parts.length === 2 && LOGIN.test(parts[0]!) && TEAM_SLUG.test(parts[1]!) ? "team" : null;
+}
 
 /**
- * The reviewers as Timber takes them, in order: trimmed, each once whatever
- * its case, or null when one is not a login or `org/team`, which Timber
- * refuses before anything else.
+ * The reviewers as Timber takes them, in order: trimmed, each once (whatever
+ * its case on GitHub; account IDs are opaque), or null when one is not a
+ * login or `org/team` on GitHub, or not an account ID on Bitbucket, which
+ * Timber refuses before anything else.
  */
-function takeReviewers(values: readonly string[]): { name: string; kind: "user" | "team" }[] | null {
+function takeReviewers(values: readonly string[], bitbucket: boolean): { name: string; kind: "user" | "team" }[] | null {
 	const taken: { name: string; kind: "user" | "team" }[] = [];
+	const same = (left: string, right: string) => bitbucket ? left === right : left.toLowerCase() === right.toLowerCase();
 	for (const raw of values) {
 		const name = raw.trim();
-		const parts = name.split("/");
-		const kind = parts.length === 1 && LOGIN.test(name) ? "user" : parts.length === 2 && LOGIN.test(parts[0]!) && TEAM_SLUG.test(parts[1]!) ? "team" : null;
+		const kind = reviewerKind(name, bitbucket);
 		if (kind === null) return null;
-		if (!taken.some(other => other.kind === kind && other.name.toLowerCase() === name.toLowerCase())) taken.push({ name, kind });
+		if (!taken.some(other => other.kind === kind && same(other.name, name))) taken.push({ name, kind });
 	}
 	return taken;
 }
@@ -86,7 +98,8 @@ export function actOutPullRequest(repository: Repository, worktree: Worktree, re
 	const base = request.base === null ? "main" : request.base.replace(/^refs\/remotes\//, "").split("/").slice(1).join("/") || request.base;
 	const owner = repository.name.replace(/[^A-Za-z0-9_.-]/g, "-");
 	// A sample repository on Bitbucket gets Bitbucket's link, as Timber 0.1.4 reports it.
-	const link = (number: number) => samplePullRequestHosts[repository.path] === "bitbucket"
+	const bitbucket = samplePullRequestHosts[repository.path] === "bitbucket";
+	const link = (number: number) => bitbucket
 		? `https://bitbucket.org/example/${owner}/pull-requests/${number}`
 		: `https://github.com/example/${owner}/pull/${number}`;
 
@@ -106,20 +119,17 @@ export function actOutPullRequest(repository: Repository, worktree: Worktree, re
 		({ result: written({ result: "refused", ...none }, "failed", diagnostic, `error: ${diagnostic}\n`), opened: null });
 
 	if (request.title.trim() === "") return refused("Provide a pull request title with --title <text>.");
-	const reviewers = takeReviewers(request.reviewers);
-	if (reviewers === null) return refused("Each --reviewer must be a GitHub user login or org/team.");
+	const reviewers = takeReviewers(request.reviewers, bitbucket);
+	if (reviewers === null) return refused(bitbucket ? "Each --reviewer on bitbucket.org must be an Atlassian account ID, not a display name." : "Each --reviewer must be a GitHub user login or org/team.");
 	if (reviewers.length > 15) return refused("Request at most 15 reviewers with --reviewer.");
 	/** What became of each reviewer: the first fails when the ending says so. */
 	const outcomes = (firstFails: boolean): ReviewerRequestOutcome[] => reviewers.map((reviewer, index) => firstFails && index === 0
-		? { ...reviewer, result: "failed", diagnostic: REVIEWER_REFUSED }
+		? { ...reviewer, result: "failed", diagnostic: bitbucket ? BITBUCKET_REVIEWER_REFUSED : REVIEWER_REFUSED }
 		: { ...reviewer, result: "requested", diagnostic: null });
-	/** The requested ones, as GitHub then lists them on the pull request. The form sends none on Bitbucket, where it has no field; unlike Timber, this mock does not refuse them there. */
-	const listed = (requested: readonly ReviewerRequestOutcome[]): Reviewer[] => requested.filter(outcome => outcome.result === "requested").map(({ name, kind }) => ({
-		kind,
-		name,
-		state: "requested",
-		url: kind === "team" ? `https://github.com/orgs/${name.replace("/", "/teams/")}` : `https://github.com/${name}`,
-	}));
+	/** The requested ones, as the host then lists them on the pull request: by display name on Bitbucket, where Timber names each by its account ID. */
+	const listed = (requested: readonly ReviewerRequestOutcome[]): Reviewer[] => requested.filter(outcome => outcome.result === "requested").map(({ name, kind }) => bitbucket
+		? { kind, name: sampleBitbucketMembers.find(member => member.id === name)?.name ?? name, state: "requested", url: null }
+		: { kind, name, state: "requested", url: kind === "team" ? `https://github.com/orgs/${name.replace("/", "/teams/")}` : `https://github.com/${name}` });
 	const printedReviewers = (requested: readonly ReviewerRequestOutcome[]): string => {
 		const failed = requested.filter(outcome => outcome.result === "failed").map(outcome => `warning: Could not request review from ${outcome.name}: ${outcome.diagnostic}\n`).join("");
 		const names = requested.filter(outcome => outcome.result === "requested").map(outcome => outcome.name);

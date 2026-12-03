@@ -34,6 +34,7 @@ import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
 import type { IssueLookup, IssueRequest } from "./issues";
+import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { PullRequestList } from "./pull-requests";
 import type { Theme } from "./theme";
@@ -587,6 +588,23 @@ export interface Engine {
 	 * Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
 	readIssue(request: IssueRequest): Promise<IssueLookup>;
+	/**
+	 * Who can be asked to review the pull request of one worktree of a
+	 * repository in the list, for suggestions in the Pull request tab's
+	 * Reviewers field, read by `timber __app-reviewers` with Timber's own
+	 * GitHub or Bitbucket login (./reviewers.ts). On GitHub: collaborators
+	 * with write access, teams as `org/team`, and the code owners of the
+	 * files the branch changes, marked. On Bitbucket: workspace members and
+	 * default reviewers, marked, each with an account ID and a display name.
+	 * The signed-in person is left out. The answer is found, with each list
+	 * Timber could not read whole named as incomplete, failed with a reason
+	 * (`not-supported` when the remote is on neither host, or failed), or a
+	 * failure with a message, such as from a Timber without the command.
+	 * Names are text from the host: show them as text only. Read-only: no
+	 * file or ref changes, no fetch, and no reviewer is requested. Safe to
+	 * call again.
+	 */
+	readReviewers(request: ReviewersRequest): Promise<ReviewersLookup>;
 	/**
 	 * Issues of one tracker that match typed text, for suggestions in the New
 	 * worktree dialog, found by `timber __app-issues search` with Timber's own

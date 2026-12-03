@@ -3,7 +3,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import { type PullRequestHost, type PullRequestList, pullRequestOf } from "../../shared/pull-requests";
 import type { GeneratorChoice } from "../../shared/generate-text";
 import type { IssueDescription } from "../issue-format";
-import { BASE_HINT, BITBUCKET_REVIEWERS_NOTE, CREATE_HEADING, CREATE_RUNNING, CREATE_SUBMIT, type PullRequestFields, createNote, issueMentionHint, type ReportedPullRequestView, type ReviewerFailuresView, type ReviewerSuggestion, pullRequestCommandFor, reviewerSuggestions } from "../pull-request-create-format";
+import { BASE_HINT, CREATE_HEADING, CREATE_RUNNING, CREATE_SUBMIT, type PullRequestFields, createNote, issueMentionHint, type ReportedPullRequestView, type ReviewerFailuresView, type ReviewerSuggestion, pullRequestCommandFor, reviewerNotes, reviewerSuggestions, reviewersHostOf } from "../pull-request-create-format";
 import { NO_DESCRIPTION, OPEN_IN_BROWSER, type PullRequestTabView, RUN_STATUS_LABELS, describePullRequestTab } from "../pull-request-tab-format";
 import { pullRequestHostName } from "../pull-request-format";
 import { useAppState, useStore } from "../store/react";
@@ -75,6 +75,8 @@ interface FormPanelProps {
 /** The tab for a branch with no pull request yet: what Timber reported, or the form that runs `timber pr`. */
 function pullRequestFormPanel({ store, worktree, form, issue, list, failures, generation }: FormPanelProps) {
 	const host = list?.ok ? list.host : undefined;
+	const { lookup } = form.suggested;
+	const reviewersHost = reviewersHostOf(list, lookup);
 	return (
 		<div className="pull-tab">
 			{issue && <IssueSection issue={issue} />}
@@ -85,8 +87,10 @@ function pullRequestFormPanel({ store, worktree, form, issue, list, failures, ge
 					form={form}
 					afterIssue={issue !== null}
 					mentionHint={issueMentionHint(worktree.issue)}
-					suggestions={reviewerSuggestions(list)}
+					suggestions={reviewerSuggestions(list, lookup)}
 					host={host}
+					reviewersHost={reviewersHost}
+					reviewerNotes={reviewerNotes(lookup, reviewersHost)}
 					onChange={change => store.editPullRequestForm(worktree.id, change)}
 					onSubmit={() => void store.createPullRequest(worktree.id)}
 					generation={generation}
@@ -297,8 +301,12 @@ export interface PullRequestFormViewProps {
 	mentionHint: string | null;
 	/** The people and teams to offer in the Reviewers field. */
 	suggestions: readonly ReviewerSuggestion[];
-	/** Where the repository's pull requests are. On Bitbucket there is no Reviewers field. */
+	/** Where the repository's pull requests were read from, which the note under the heading names. */
 	host?: PullRequestHost | undefined;
+	/** Where Timber says the pull request opens (`reviewersHostOf`), which decides how the Reviewers field shows. `host` when left out. */
+	reviewersHost?: PullRequestHost | undefined;
+	/** Quiet lines under the Reviewers field about who is offered (`reviewerNotes`). */
+	reviewerNotes?: readonly string[];
 	onChange: (change: Partial<PullRequestFields>) => void;
 	onSubmit: () => void;
 	/** Having an agent write the title and description. No buttons for it when left out. */
@@ -313,7 +321,7 @@ export interface PullRequestFormViewProps {
  * what Timber printed in a details area that starts closed, until a field
  * changes or the next run.
  */
-export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions, host, onChange, onSubmit, generation }: PullRequestFormViewProps) {
+export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions, host, reviewersHost = host, reviewerNotes: notes = [], onChange, onSubmit, generation }: PullRequestFormViewProps) {
 	const headingId = useId();
 	const bodyId = useId();
 	const { running, failure } = form;
@@ -336,10 +344,7 @@ export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions
 					<input className="field-input mono" name="base" value={form.base} placeholder="Saved base" spellCheck={false} onChange={event => onChange({ base: event.target.value })} />
 					<span className="field-hint">{BASE_HINT}</span>
 				</label>
-				{/* Timber refuses --reviewer on Bitbucket, so the field is not offered there. */}
-				{host === "bitbucket"
-					? <p className="field-hint">{BITBUCKET_REVIEWERS_NOTE}</p>
-					: <ReviewersField value={form.reviewers} suggestions={suggestions} disabled={running} onChange={reviewers => onChange({ reviewers })} />}
+				<ReviewersField value={form.reviewers} suggestions={suggestions} host={reviewersHost} notes={notes} disabled={running} onChange={reviewers => onChange({ reviewers })} />
 				<label className="check">
 					<input type="checkbox" role="switch" name="draft" checked={form.draft} onChange={event => onChange({ draft: event.target.checked })} />
 					<span>Open as a draft</span>

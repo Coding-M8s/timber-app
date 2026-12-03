@@ -992,12 +992,15 @@ Nothing that depends on Timber is offered until a usable one is found.
   the window (`timberChanged`), with no restart.
 - The app requires the newest Timber release (see
   [the newest Timber release is required](#the-newest-timber-release-is-required)),
-  and never less than 0.2.0, the first release with the machine interface,
+  and never less than 0.3.0, the first release with the machine interface,
   `__app-config`, one-off workflows, `__app-pr` with each pull request's
-  reviewers, Jira and Linear keys in any case, and `new --branch` and
-  `--assign`, which starting work on an issue runs (0.1.1
+  reviewers, Jira and Linear keys in any case, `new --branch` and
+  `--assign`, which starting work on an issue runs, and `__app-reviewers`
+  with Bitbucket account IDs for `pr --reviewer`, which the Reviewers field
+  builds on (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
-  keys; 0.1.4 had no `--branch` or `--assign`). The
+  keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
+  `__app-reviewers` and refused `--reviewer` on Bitbucket). The
   number and the comparison live in `src/shared/timber-version.ts`. A
   pre-release sorts before its release.
 - The `Engine` contract reports one of three states: ready (path and version),
@@ -1908,9 +1911,18 @@ reviewer cannot be requested, with Timber's wording), `"exists"`,
 `"refused"`, `"failed-login"`
 (nothing pushed), `"failed-after-push"` (the branch was published), or
 `"no-result"` (exit code 1 and no result file). An empty title, or a
-reviewer that is not a login or `org/team`, is refused whatever the ending.
+reviewer that is not a login or `org/team` (an Atlassian account ID in a
+repository on Bitbucket), is refused whatever the ending.
 Created and exists show the pull request on the next read, with the
-reviewers requested. `timberMock.setHeadSubject(path, subject)` sets a worktree's last
+reviewers requested (by display name on Bitbucket). Who can review answers
+from samples by repository: `/work/timber` on GitHub with code owners,
+`/work/api-server` with teams it may not read, `/work/billing` on
+Bitbucket with a default reviewer and two people of one name,
+`/work/storefront` offline with its code owners, and `/work/docs-site` on
+neither host. `timberMock.setReviewers(worktreePath, lookup)` changes one
+(`null` for the sample), and `timberMock.holdReviewers()` and
+`timberMock.releaseReviewers()` hold every read until released, as a slow
+host would. `timberMock.setHeadSubject(path, subject)` sets a worktree's last
 commit subject (`null` for none); until then it is "Work on <branch>".
 `timberMock.setBranches("/work/timber", list)` replaces the branches offered
 for picking (`null` acts out a list that cannot be read).
@@ -3232,8 +3244,9 @@ its Bitbucket pull requests.
   incomplete reviewer list says Bitbucket did not list them all. A
   worktree on a branch with none yet gets a form that runs `timber pr` (see
   [opening a pull request](#opening-a-pull-request)); on Bitbucket its
-  Reviewers field offers no suggestions, since Bitbucket's reviewers are
-  display names and Timber refuses `--reviewer` there.
+  Reviewers field offers only who `timber __app-reviewers` lists, since
+  the pull requests' Bitbucket reviewers are display names without the
+  account ID `--reviewer` takes there.
 
 In `bun run dev:web`, timber has an approved pull request and one with
 failing checks and requested changes, api-server a merged one, and billing
@@ -3253,19 +3266,11 @@ form that runs `timber pr --result-file`. Timber publishes the branch with the
 rules of `timber publish` and opens the pull request on github.com, or
 since Timber 0.1.4 on bitbucket.org, with its own login; the form's note
 names the host the pull requests were read from. The app never pushes and
-never calls GitHub or Bitbucket. On Bitbucket the form has no Reviewers
-field, since Timber refuses `--reviewer` there, and says to add reviewers
-on Bitbucket. Timber 0.1.3, the
-release the app requires, is the first with `timber pr`, so there is no
-version gate of its own. Reviewers need `timber pr --reviewer` and the
-record's `reviewers` field (Coding-M8s/timber#174), which are on Timber's
-main branch but in no release yet. The app reads the record in that form
-already, so until the required Timber is raised to the first release with
-them, a record from Timber 0.1.3, which has no `reviewers`, is one this app
-cannot read, and with reviewers 0.1.3 stops at "unknown option
-'--reviewer'" with exit code 1 and no result file, which the app reports as
-a failure whose effect is unknown. Raising the required release is the step
-that finishes this.
+never calls GitHub or Bitbucket. The release the app requires, 0.3.0, has
+`timber pr --reviewer` with the record's `reviewers` field
+(Coding-M8s/timber#174), takes a Bitbucket account ID there, and has
+`timber __app-reviewers` (Coding-M8s/timber#240), so none of this has a
+version gate of its own.
 
 - **The form.** `PullRequestFormView` in
   `src/mainview/components/PullRequestPanel.tsx`, shown when the worktree's
@@ -3300,21 +3305,58 @@ that finishes this.
   Title is always passed, even empty, and Timber refuses it.
 - **Reviewers.** `ReviewersField` in
   `src/mainview/components/ReviewersField.tsx`, a text field in the form for
-  logins or `org/team`, separated by commas or spaces
-  (`pullRequestReviewersFromText` in `src/shared/timber-pr.ts` splits them
-  and leaves out empty ones, nothing more). Timber trims, deduplicates, and
-  refuses a value that is not a login or `org/team`, more than 15, a team
-  outside the base repository's owner, and any reviewer on a Bitbucket
-  base, all before it reads a login or pushes, so the app checks none of
-  that. While the field has the focus, `reviewerSuggestions` in
-  `src/mainview/pull-request-create-format.ts` offers the people and teams
-  the repository's last `timber __app-pr` answer lists as reviewers, each
-  once whatever its case, by name, without bots, which `--reviewer` does
-  not take. `matchReviewers` narrows them by the name being typed (the text
-  after the last comma or space, with the caret taken to be at the end) and
-  leaves out the ones typed before it, and `withReviewerPicked` puts a
-  picked one in its place. Arrow keys move, Enter takes the marked one, and
-  Enter with none marked submits the form. While Timber runs, nothing is offered.
+  ids separated by commas or spaces: GitHub logins or `org/team`, or
+  Bitbucket account IDs (`pullRequestReviewersFromText` in
+  `src/shared/timber-pr.ts` splits them and leaves out empty ones, nothing
+  more). Timber trims, deduplicates, and refuses a value that is not a
+  login or `org/team` on GitHub or not an account ID on Bitbucket, more
+  than 15, and a team outside the base repository's owner, all before it
+  reads a login or pushes, so the app checks none of that. The text is the
+  form's only reviewer state, so the command shown and the one run pass the
+  same ids in the order typed. Once at least one character of a name is
+  typed (the text after the last comma or space, with the caret taken to be
+  at the end), `matchReviewers` in
+  `src/mainview/pull-request-create-format.ts` lists the suggestions whose
+  name contains it (on GitHub the id is the name; a Bitbucket account ID
+  is opaque and not matched), without the ones typed before it, at most
+  `SHOWN_REVIEWERS` (50) at once, and `withReviewerPicked` puts a picked
+  one's id in its place. Arrow keys move, Enter takes the marked one, and
+  Enter with none marked submits the form (`suggestionKeyAction` in
+  `src/mainview/components/BranchField.tsx`, which the branch fields use
+  too). While Timber runs, nothing is offered. Nothing is ever put in the
+  field for the person, Bitbucket default reviewers and code owners
+  included.
+  `reviewerSuggestions` offers who Timber lists (see
+  [who can review](#who-can-review)), in Timber's order, each once by id
+  whatever its case, with a quiet word beside the name: "team", "code
+  owner", "default reviewer", or, for two Bitbucket people of one display
+  name, the end of each account ID. On GitHub the people and teams the
+  repository's last `timber __app-pr` answer lists as reviewers follow, by
+  name, without bots, which `--reviewer` does not take, and without the
+  ones Timber listed. On Bitbucket those are display names without the
+  account ID `--reviewer` takes, so they are not offered. Until Timber
+  answers, and when it could not, the field offers what it offered before:
+  the pull requests' reviewers on GitHub, nobody on Bitbucket.
+  The host the field works for (`reviewersHostOf`) is the one Timber says
+  the pull request opens on, once read, which can differ from the one
+  `__app-pr` read with forks, and otherwise the one the pull requests were
+  read from. On Bitbucket only a comma ends the name being typed, since a
+  display name holds spaces, and a pick ends with a comma. The ids before
+  it show as chips
+  (`reviewerChips`), each with the display name Timber listed for that
+  account ID, or the ID as typed, and a button that puts it away
+  (`withoutReviewer`); Backspace in the empty box puts away the last. The
+  text box holds only the name being typed. A reviewer Timber could not
+  request is named on Bitbucket by the display name (`reviewerNamesOf`),
+  since Timber names it by the account ID.
+  Quiet lines under the field (`reviewerNotes`), each named by the box's
+  `aria-describedby`: on GitHub, the code owners GitHub asks for a review
+  anyway, at most ten by name and the rest counted, which are not added as
+  `--reviewer`, and "maybe others" when
+  Timber could not read that list whole; the lists Timber could not read
+  whole, with Timber's reasons, each once; that the person may be offered
+  themselves when Timber could not tell their account; and, when Timber
+  could not answer, why, and what is offered instead.
 - **The last commit's subject.** `readHeadSubject` on the `Engine`, answered
   by `WorktreeCommands.headSubject` in `src/bun/worktree-commands.ts`: for a
   worktree Timber lists in a repository from the list (`findListedWorktree`)
@@ -3407,6 +3449,60 @@ that finishes this.
   with an older one it still checks that nothing changed.
   `tests/pull-request-create.test.tsx` covers the form, the store, and the
   mock endings.
+
+## Who can review
+
+The Reviewers field suggests who can be asked for a review of the worktree's
+pull request from one hidden, read-only Timber command, `timber
+__app-reviewers -- <registered path>`, run in the primary checkout with
+Timber's own GitHub or Bitbucket login. The app never calls GitHub or
+Bitbucket and holds no token.
+
+- **The engine.** `readReviewers` on the `Engine`, answered by
+  `src/bun/reviewers.ts`: only for a repository in the list, a full
+  worktree path, and a ready Timber, run as an executable plus an argument
+  array with the path after `--` and standard input closed, stopped after
+  30 seconds (Timber stops its network part after 10 and reading code
+  owners after another 10), with a record of at most 2 MiB. Nothing Timber
+  printed is logged.
+- **The record.** `readReviewersRecord` in `src/shared/reviewers.ts` reads
+  version 1 (Timber 0.3.0's `docs/ide-contract.md`, "Reviewers for app
+  consumers"): found with exit code 0, even with lists incomplete, or
+  failed with exit code 1, `not-supported` for a remote on neither
+  github.com nor bitbucket.org, about the worktree asked about. Each
+  candidate has a kind (`user` or `team`), the id `timber pr --reviewer`
+  takes (one word of printable text), a name made safe to show (the id
+  when empty), and whether it is a code owner (GitHub) or a default
+  reviewer (Bitbucket); at most 3,000. Each incomplete list keeps Timber's
+  reason and diagnostic. Anything that does not agree is a failure with a
+  message, never a guess.
+- **When it is read.** In the background, so the form never waits:
+  `startPullRequestForm` starts a read when it makes a worktree's form, and
+  again when the worktree has a new commit, since code owners follow the
+  files the branch changed. An answer that may read better later
+  (`reviewersWorthReadingAgain`: Timber could not be run or read, failed
+  for a reason other than the remote, or a list was cut short for any
+  reason but a missing saved base, so a login fixed meanwhile is read) is
+  read again when the tab shows the form a minute or more
+  after it came. Never two reads at once for one form; the last answer
+  stays while a new one runs, and only the latest read's answer is kept
+  (`suggested.reading` numbers it), so a form forgotten and made again
+  drops an older read's answer. The answer lives on the form
+  (`suggested`), since it is about one worktree's saved base and commits.
+  Timber reads the saved base, not the Base field: a base on another remote
+  typed there gives suggestions for the saved base's repository.
+- **Tests.** `tests/fixtures/timber-app-reviewers` holds records recorded
+  from Timber 0.3.0 (GitHub offline, Bitbucket without a login, a remote on
+  gitlab.com, a path that is no worktree) and two found ones written by
+  hand in the contract's form, since a found list needs a real login.
+  `tests/reviewers.test.ts` reads each, runs a stand-in Timber, and, with
+  the installed Timber, reads a real repository with a GitHub remote and a
+  CODEOWNERS file offline (code owners listed, collaborators incomplete)
+  and with a remote on gitlab.com, checking that no file or ref changes.
+  `tests/reviewer-suggestions.test.tsx` covers what is offered, the chips,
+  the quiet lines, the background read, and the mock's samples;
+  `tests/reviewers-field-browser.test.ts` picks with the keys and a click
+  in a real browser.
 
 ## Linked issues
 

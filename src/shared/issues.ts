@@ -1,6 +1,6 @@
 import type { IssueTracker } from "./model";
 import { ISSUE_TRACKERS, isHttpsLink } from "./timber-ls";
-import { describeExit, displayText, failureText, type Fields, isFields, openRecord } from "./timber-record";
+import { describeExit, displayText, failureText, type Fields, isFields, openWorktreeRecord } from "./timber-record";
 
 /**
  * Reading a worktree's linked issue from `timber __app-issue`, version 1 of
@@ -103,14 +103,11 @@ export function readIssueValue(value: unknown): Issue | null {
  * for the person, never a guess.
  */
 export function readIssueRecord(stdout: string, stderr: string, exitCode: number | null, worktree: string): IssueLookup {
-	const opened = openRecord(stdout, stderr, exitCode, APP_ISSUE_COMMAND, SUPPORTED_APP_ISSUE_SCHEMA_VERSION);
+	// The worktree is null only when nothing matched, which is a failure. Otherwise it must be the one asked about.
+	const opened = openWorktreeRecord(stdout, stderr, exitCode, APP_ISSUE_COMMAND, SUPPORTED_APP_ISSUE_SCHEMA_VERSION, worktree);
 	// An older Timber without the command prints nothing and says so on standard error.
 	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
 	const { record } = opened;
-
-	// The worktree is null only when nothing matched, which is a failure. Otherwise it must be the one asked about.
-	const named = record.worktree;
-	if (named !== null && (!isFields(named) || named.path !== worktree)) return unreadable("it is about another worktree");
 
 	const { outcome } = record;
 	if (outcome === "found" || outcome === "none") return readAnsweredIssue(record, outcome, exitCode);

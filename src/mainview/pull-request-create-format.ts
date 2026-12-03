@@ -1,5 +1,6 @@
 import type { IssueLink, TimberFailure } from "../shared/model";
 import type { PullRequestHost, PullRequestList } from "../shared/pull-requests";
+import type { IncompleteReviewerList, ReviewerCandidate, ReviewerListName, ReviewersHost, ReviewersLookup } from "../shared/reviewers";
 import { type CreatePullRequestResult, type ReviewerRequestOutcome, prResultArguments, pullRequestBaseFromText, pullRequestReviewersFromText } from "../shared/timber-pr";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 import { pullRequestHostName } from "./pull-request-format";
@@ -14,10 +15,10 @@ export const CREATE_HEADING = "Open a pull request";
 /** What the form does, naming the host Timber opens the pull request on. */
 export const createNote = (host: PullRequestHost | undefined): string =>
 	`Timber publishes the branch, then opens the pull request on ${pullRequestHostName(host)} with its own login. The app never pushes on its own.`;
-/** In place of the Reviewers field on Bitbucket, where Timber refuses `--reviewer`. */
-export const BITBUCKET_REVIEWERS_NOTE = "Add reviewers on Bitbucket once the pull request is open: Timber cannot ask for them there.";
 export const BASE_HINT = "Empty uses the base Timber saved for this worktree. Otherwise type a branch on the remote, such as origin/main.";
 export const REVIEWERS_HINT = "Logins or org/team, separated by commas or spaces. Timber asks each one for a review once the pull request is open.";
+/** On Bitbucket a pick shows the display name, and Timber takes the account ID. */
+export const BITBUCKET_REVIEWERS_HINT = "Type a name and pick the person, or type Atlassian account IDs, each followed by a comma. Timber asks each one for a review once the pull request is open.";
 export const CREATE_SUBMIT = "Publish and open";
 export const CREATE_RUNNING = "Publishing and opening";
 
@@ -110,63 +111,216 @@ export function pullRequestCommandFor(worktreePath: string, fields: PullRequestF
 
 /** A person or team to offer in the Reviewers field. */
 export interface ReviewerSuggestion {
-	/** A login, or `org/team` for a team, as GitHub lists it. */
+	/** What `timber pr --reviewer` takes and what a pick puts in the field: a GitHub login or `org/team`, or a Bitbucket account ID. */
+	id: string;
+	/** What the list shows: the id on GitHub, the display name on Bitbucket. */
 	name: string;
 	kind: "user" | "team";
+	/** A quiet word beside the name, such as "team" or "code owner", or null. */
+	label: string | null;
+}
+
+/** At most this many suggestions show at once: a host can list a thousand people, and typing narrows them. */
+export const SHOWN_REVIEWERS = 50;
+
+/** The host the Reviewers field works for: the one Timber says the pull request opens on, once read, else the one the pull requests were read from. */
+export function reviewersHostOf(list: PullRequestList | undefined, lookup: ReviewersLookup | null): PullRequestHost | undefined {
+	if (lookup?.ok && lookup.outcome === "found") return lookup.host;
+	return list?.ok ? list.host : undefined;
+}
+
+function candidateLabel(candidate: ReviewerCandidate, sharedName: boolean): string | null {
+	const marks = [
+		...(candidate.kind === "team" ? ["team"] : []),
+		...(candidate.codeOwner ? ["code owner"] : []),
+		...(candidate.defaultReviewer ? ["default reviewer"] : []),
+		// Bitbucket display names are not unique: the end of the account ID tells two apart.
+		...(sharedName ? [`ID ...${candidate.id.slice(-6)}`] : []),
+	];
+	return marks.length === 0 ? null : marks.join(", ");
 }
 
 /**
- * The people and teams the repository's pull requests already list as
- * reviewers, each once whatever its case, by name. Bots are left out: a
- * login such as Copilot's is not one `--reviewer` takes. None until the
- * pull requests are read, or when they could not be, and none on Bitbucket:
- * its reviewers are display names, which are not unique and may hold
- * spaces, and Timber refuses `--reviewer` there.
+ * The people and teams to offer, each once whatever its case, by id: first
+ * who Timber says can review (`timber __app-reviewers`), in its order, then
+ * the ones the repository's pull requests already list as reviewers, by
+ * name. Bots are left out: a login such as Copilot's is not one `--reviewer`
+ * takes. The pull requests' reviewers are offered on GitHub only: on
+ * Bitbucket they are display names without the account ID `--reviewer`
+ * takes. Until Timber answers, or when it could not, only those are offered,
+ * as before Timber could say who can review.
  */
-export function reviewerSuggestions(list: PullRequestList | undefined): ReviewerSuggestion[] {
-	if (!list?.ok || list.host === "bitbucket") return [];
-	const byName = new Map<string, ReviewerSuggestion>();
+export function reviewerSuggestions(list: PullRequestList | undefined, lookup: ReviewersLookup | null = null): ReviewerSuggestion[] {
+	const fromTimber = lookup?.ok && lookup.outcome === "found" ? timberSuggestions(lookup.reviewers, lookup.host) : [];
+	if (!list?.ok || list.host === "bitbucket" || reviewersHostOf(list, lookup) === "bitbucket") return fromTimber;
+	return [...fromTimber, ...pullRequestSuggestions(list, new Set(fromTimber.map(suggestion => suggestion.id.toLowerCase())))];
+}
+
+/** Who Timber lists, each once by id whatever its case, in Timber's order. */
+function timberSuggestions(candidates: readonly ReviewerCandidate[], host: ReviewersHost): ReviewerSuggestion[] {
+	const named = new Map<string, number>();
+	for (const { name } of candidates) named.set(name.toLowerCase(), (named.get(name.toLowerCase()) ?? 0) + 1);
+	const byId = new Map<string, ReviewerSuggestion>();
+	for (const candidate of candidates) {
+		if (byId.has(candidate.id.toLowerCase())) continue;
+		const shared = host === "bitbucket" && named.get(candidate.name.toLowerCase())! > 1;
+		byId.set(candidate.id.toLowerCase(), { id: candidate.id, name: candidate.name, kind: candidate.kind, label: candidateLabel(candidate, shared) });
+	}
+	return [...byId.values()];
+}
+
+/** The reviewers the repository's GitHub pull requests list, without bots and the ids in `taken`, each once whatever its case, by name. */
+function pullRequestSuggestions(list: Extract<PullRequestList, { ok: true }>, taken: Set<string>): ReviewerSuggestion[] {
+	const suggestions: ReviewerSuggestion[] = [];
 	for (const entry of list.worktrees) {
 		if (entry.outcome !== "found") continue;
 		for (const { name, kind } of entry.pullRequest.reviewers) {
-			if (kind === "bot" || name === "" || byName.has(name.toLowerCase())) continue;
-			byName.set(name.toLowerCase(), { name, kind });
+			if (kind === "bot" || name === "" || taken.has(name.toLowerCase())) continue;
+			taken.add(name.toLowerCase());
+			suggestions.push({ id: name, name, kind, label: kind === "team" ? "team" : null });
 		}
 	}
-	return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
+	return suggestions.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
 }
 
-const REVIEWER_SEPARATOR = /[\s,]/;
+/**
+ * What ends the name being typed: a comma or a space, or on Bitbucket a
+ * comma only, since a display name holds spaces. An account ID holds
+ * neither, so the ids before it still split on both.
+ */
+const separatorOf = (bitbucket: boolean) => bitbucket ? /,/ : /[\s,]/;
 
-/** Where the name being typed starts: after the last comma or space. The caret is taken to be at the end. */
-function tokenStart(text: string): number {
+/** Where the name being typed starts: after the last separator. The caret is taken to be at the end. */
+function tokenStart(text: string, bitbucket: boolean): number {
+	const separator = separatorOf(bitbucket);
 	for (let index = text.length - 1; index >= 0; index -= 1) {
-		if (REVIEWER_SEPARATOR.test(text.charAt(index))) return index + 1;
+		if (separator.test(text.charAt(index))) return index + 1;
 	}
 	return 0;
 }
 
-/** The name being typed in the Reviewers field: the text after the last comma or space. */
-export function reviewerToken(text: string): string {
-	return text.slice(tokenStart(text));
+/** The name being typed in the Reviewers field: the text after the last comma or space, or on Bitbucket after the last comma, without the spaces it starts with. */
+export function reviewerToken(text: string, bitbucket = false): string {
+	return text.slice(tokenStart(text, bitbucket)).trimStart();
+}
+
+/** The reviewers already typed or picked: the text before the name being typed, separators included. */
+export function reviewersBeforeToken(text: string, bitbucket = false): string {
+	return text.slice(0, tokenStart(text, bitbucket));
 }
 
 /**
- * The suggestions that contain the name being typed, whatever its case,
- * leaving out the ones already typed before it. Every one not yet typed when
- * nothing is being typed.
+ * The suggestions whose name contains the name being typed, whatever its
+ * case, leaving out the ones already typed before it, at most
+ * `SHOWN_REVIEWERS`. On GitHub the id is the name; on Bitbucket the opaque
+ * account ID is not matched. None until at least one character of a name
+ * is typed.
  */
-export function matchReviewers(suggestions: readonly ReviewerSuggestion[], text: string): ReviewerSuggestion[] {
-	const start = tokenStart(text);
-	const query = text.slice(start).toLowerCase();
-	const typed = new Set(pullRequestReviewersFromText(text.slice(0, start)).map(name => name.toLowerCase()));
-	return suggestions.filter(suggestion => !typed.has(suggestion.name.toLowerCase()) && suggestion.name.toLowerCase().includes(query));
+export function matchReviewers(suggestions: readonly ReviewerSuggestion[], text: string, bitbucket = false): ReviewerSuggestion[] {
+	const query = reviewerToken(text, bitbucket).toLowerCase();
+	if (query === "") return [];
+	const typed = new Set(pullRequestReviewersFromText(reviewersBeforeToken(text, bitbucket)).map(name => name.toLowerCase()));
+	return suggestions.filter(suggestion => !typed.has(suggestion.id.toLowerCase()) && suggestion.name.toLowerCase().includes(query)).slice(0, SHOWN_REVIEWERS);
 }
 
-/** The field's text with the name being typed replaced by a picked one, ready for the next. */
-export function withReviewerPicked(text: string, name: string): string {
-	return `${text.slice(0, tokenStart(text))}${name}, `;
+/** How a reviewer before the name being typed ends: `, ` on GitHub, a comma on Bitbucket, where the box holds only the name being typed. */
+const endOf = (bitbucket: boolean) => bitbucket ? "," : ", ";
+
+/** The field's text with the name being typed replaced by a picked id, ready for the next. */
+export function withReviewerPicked(text: string, id: string, bitbucket = false): string {
+	return `${reviewersBeforeToken(text, bitbucket)}${id}${endOf(bitbucket)}`;
 }
+
+/** A reviewer already typed or picked, as a Bitbucket chip shows it: the display name when the id is one Timber listed, else the id. */
+export interface ReviewerChip {
+	id: string;
+	name: string;
+}
+
+/** Each Bitbucket reviewer before the name being typed, in order, named from the suggestions. */
+export function reviewerChips(text: string, suggestions: readonly ReviewerSuggestion[]): ReviewerChip[] {
+	const names = new Map(suggestions.map(suggestion => [suggestion.id.toLowerCase(), suggestion.name]));
+	return pullRequestReviewersFromText(reviewersBeforeToken(text, true)).map(id => ({ id, name: names.get(id.toLowerCase()) ?? id }));
+}
+
+/** Whether a key in the Reviewers box puts away the last chip: Backspace in the empty box, on Bitbucket. */
+export function removesLastChip(key: string, box: string, bitbucket: boolean): boolean {
+	return bitbucket && key === "Backspace" && box === "";
+}
+
+/** The Bitbucket field's text without the reviewer at `index` of the ones before the name being typed, which stays. */
+export function withoutReviewer(text: string, index: number): string {
+	const kept = pullRequestReviewersFromText(reviewersBeforeToken(text, true)).filter((_, at) => at !== index);
+	return `${kept.map(id => `${id}${endOf(true)}`).join("")}${reviewerToken(text, true)}`;
+}
+
+const LIST_NAMES: Readonly<Record<Exclude<ReviewerListName, "account">, string>> = {
+	"collaborators": "collaborators",
+	"teams": "teams",
+	"code-owners": "code owners",
+	"members": "workspace members",
+	"default-reviewers": "default reviewers",
+};
+
+/** `a`, `a and b`, `a, b and c`. */
+function listed(words: readonly string[]): string {
+	return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+/** At most this many code owners are named; Timber can list many more. */
+const NAMED_OWNERS = 10;
+
+/** The code owners to name, the rest counted as `N more`. */
+function namedOwners(owners: readonly string[]): string[] {
+	return owners.length <= NAMED_OWNERS ? [...owners] : [...owners.slice(0, NAMED_OWNERS), `${owners.length - NAMED_OWNERS} more`];
+}
+
+/** Each diagnostic once, in order. */
+const diagnosticsOf = (lists: readonly IncompleteReviewerList[]) => [...new Set(lists.map(list => list.diagnostic))].join(" ");
+
+/**
+ * The quiet lines under the Reviewers field about who is offered, from
+ * Timber's answer: the code owners GitHub asks anyway, the lists Timber
+ * could not read whole, that the person may be offered themselves, or why
+ * nobody could be read. None while Timber reads.
+ */
+export function reviewerNotes(lookup: ReviewersLookup | null, host: PullRequestHost | undefined): string[] {
+	if (lookup === null) return [];
+	const fallback = host === "bitbucket" ? "nobody is offered" : "only reviewers of this repository's pull requests are offered";
+	if (!lookup.ok) return [`Timber could not say who can review, so ${fallback}. ${lookup.message}`];
+	if (lookup.outcome === "failed") return [`Timber could not say who can review, so ${fallback}. ${lookup.diagnostic}`];
+	const lines: string[] = [];
+	const owners = lookup.reviewers.filter(candidate => candidate.codeOwner).map(candidate => candidate.id);
+	const ownersMissing = lookup.incomplete.some(list => list.list === "code-owners");
+	if (owners.length > 0) lines.push(`GitHub asks the code owners for a review anyway${ownersMissing ? ", and maybe others Timber could not read" : ""}: ${listed(namedOwners(owners))}. They are not added here.`);
+	const missing = lookup.incomplete.filter(list => list.list !== "account");
+	if (missing.length > 0) lines.push(`Some who can review may be missing: Timber could not read all the ${listed(missing.map(list => LIST_NAMES[list.list as Exclude<ReviewerListName, "account">]))}. ${diagnosticsOf(missing)}`);
+	const account = lookup.incomplete.filter(list => list.list === "account");
+	if (account.length > 0) lines.push(`Timber could not tell which account is yours, so you may be offered too. ${diagnosticsOf(account)}`);
+	return lines;
+}
+
+/**
+ * Whether an answer may read better later, so the tab reads again after a
+ * while: Timber could not be run or read, it failed for a reason other than
+ * a remote on neither host, or a list was cut short, offline, by a failure,
+ * or by a login the person may have fixed since. A missing saved base reads
+ * again with a new commit, as everything does.
+ */
+export function reviewersWorthReadingAgain(lookup: ReviewersLookup | null): boolean {
+	if (lookup === null) return false;
+	if (!lookup.ok) return true;
+	if (lookup.outcome === "failed") return lookup.reason === "failed";
+	// A sign-in or access fixed meanwhile reads better too. Without a saved base, code owners do not.
+	return lookup.incomplete.some(list => list.reason !== "no-base");
+}
+
+/** Bitbucket account IDs by id, to name a reviewer by the display name Timber listed. Empty on GitHub, where the id is the name. */
+export function reviewerNamesOf(lookup: ReviewersLookup | null): ReadonlyMap<string, string> {
+	if (!lookup?.ok || lookup.outcome !== "found" || lookup.host !== "bitbucket") return new Map();
+	return new Map(lookup.reviewers.map(candidate => [candidate.id, candidate.name]));
+}
+
 /** Why the latest try did not open a pull request, as the form shows it above Timber's diagnostic. */
 export interface PullRequestCreationFailure {
 	title: string;
@@ -204,8 +358,8 @@ export interface PullRequestCreationView {
 }
 
 /** The reviewers that could not be requested, or null when every one was, or none was asked for. */
-function reviewerFailuresOf(number: number, reviewers: readonly ReviewerRequestOutcome[]): ReviewerFailuresView | null {
-	const lines = reviewers.filter(reviewer => reviewer.result === "failed").map(reviewer => `Review could not be requested from ${reviewer.name}. ${reviewer.diagnostic}`);
+function reviewerFailuresOf(number: number, reviewers: readonly ReviewerRequestOutcome[], names: ReadonlyMap<string, string>): ReviewerFailuresView | null {
+	const lines = reviewers.filter(reviewer => reviewer.result === "failed").map(reviewer => `Review could not be requested from ${names.get(reviewer.name) ?? reviewer.name}. ${reviewer.diagnostic}`);
 	return lines.length === 0 ? null : { number, lines };
 }
 
@@ -219,17 +373,21 @@ function notRequested(failures: ReviewerFailuresView | null): string {
 const NOT_OPENED = "Timber did not open the pull request";
 const RETRY_FINDS_IT = "Trying again reports a pull request that was opened as already open.";
 
-/** Map how `timber pr` ended to what the tab shows. */
-export function presentPullRequestCreation(result: CreatePullRequestResult): PullRequestCreationView {
+/**
+ * Map how `timber pr` ended to what the tab shows. `names` gives the display
+ * name of a Bitbucket account ID (`reviewerNamesOf`), since Timber names
+ * a Bitbucket reviewer by the ID it was given.
+ */
+export function presentPullRequestCreation(result: CreatePullRequestResult, names: ReadonlyMap<string, string> = new Map()): PullRequestCreationView {
 	switch (result.outcome) {
 		case "created": {
-			const reviewerFailures = reviewerFailuresOf(result.number, result.reviewers);
+			const reviewerFailures = reviewerFailuresOf(result.number, result.reviewers, names);
 			return { toast: `Pull request #${result.number} opened${notRequested(reviewerFailures)}`, failure: null, reported: { outcome: "created", number: result.number, url: result.url, note: null }, reviewerFailures };
 		}
 		case "exists": {
 			const into = result.base === null ? "" : ` into ${result.base}`;
 			const note = `A pull request from this branch${into} was already open, so Timber opened no other: #${result.number}.${result.published ? " Timber published the branch's new commits to it." : ""}`;
-			return { toast: null, failure: null, reported: { outcome: "exists", number: result.number, url: result.url, note }, reviewerFailures: reviewerFailuresOf(result.number, result.reviewers) };
+			return { toast: null, failure: null, reported: { outcome: "exists", number: result.number, url: result.url, note }, reviewerFailures: reviewerFailuresOf(result.number, result.reviewers, names) };
 		}
 		case "refused":
 			return { toast: null, reported: null, reviewerFailures: null, failure: { title: NOT_OPENED, note: "Nothing was pushed, and no ref changed.", failure: result.failure } };

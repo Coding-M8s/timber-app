@@ -3,6 +3,7 @@ import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../.
 import type { Issue, IssueFailureReason, IssueLookup } from "../../shared/issues";
 import type { IssueLink, Repository, TimberStatus } from "../../shared/model";
 import { sampleAssignedToMe, sampleBlocks, sampleLinks } from "./mock-issue-lists";
+import { timberNotReady, worktreeReadRefusal } from "./mock-timber-ready";
 
 /** The part of the engine about linked issues. */
 export type IssueCapabilities = Pick<Engine, "readIssue" | "searchIssues">;
@@ -110,9 +111,8 @@ export function createMockIssues(listed: (path: string) => Repository | undefine
 			const { repository, tracker, text } = request;
 			const found = listed(repository);
 			if (!found) return { ok: false, unsupported: false, message: `${repository} is not a repository in the app's list.` };
-			const status = timber();
-			if (status.state === "not-found") return { ok: false, unsupported: false, message: "Timber was not found on PATH." };
-			if (status.state === "too-old") return { ok: false, unsupported: false, message: `Timber ${status.found} at ${status.path} is older than the required ${status.required}.` };
+			const notReady = timberNotReady(timber());
+			if (notReady !== null) return { ok: false, unsupported: false, message: notReady };
 			searches.push({ repository, tracker, text });
 			if (searchAnswer) return structuredClone(searchAnswer);
 			const issues: SuggestedIssue[] = sampleIssueSearch(tracker, text).slice(0, 10).map(issue => {
@@ -127,17 +127,11 @@ export function createMockIssues(listed: (path: string) => Repository | undefine
 		issueSearches: () => [...searches],
 		async readIssue(request) {
 			// In the main process's order: the request's shape, the list, then Timber. Only a read that reaches Timber counts.
-			const { repository, worktree } = request;
-			if (typeof worktree !== "string" || !worktree.startsWith("/")) return { ok: false, message: "The request for an issue names no full worktree path." };
-			const found = listed(repository);
-			if (!found) return { ok: false, message: `${repository} is not a repository in the app's list.` };
-			const status = timber();
-			if (status.state === "not-found") return { ok: false, message: "Timber was not found on PATH." };
-			if (status.state === "too-old") return { ok: false, message: `Timber ${status.found} at ${status.path} is older than the required ${status.required}.` };
-			reads.set(worktree, (reads.get(worktree) ?? 0) + 1);
-			const answer = chosen.get(worktree);
+			const checked = worktreeReadRefusal(request, "an issue", listed, timber, reads);
+			if ("message" in checked) return { ok: false, message: checked.message };
+			const answer = chosen.get(request.worktree);
 			if (answer) return structuredClone(answer);
-			const tree = found.worktrees.find(candidate => candidate.path === worktree);
+			const tree = checked.repository.worktrees.find(candidate => candidate.path === request.worktree);
 			if (!tree) return { ok: true, outcome: "failed", reason: "failed", diagnostic: "No registered worktree matches that path or branch. Pass an absolute worktree path or an exact branch name from timber ls --json." };
 			return sampleIssueAnswer(tree.issue);
 		},

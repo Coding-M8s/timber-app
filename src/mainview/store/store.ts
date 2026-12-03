@@ -69,8 +69,9 @@ import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/
 import { confirmsPull, forgetPullRepository } from "../../shared/pull-confirm-setting";
 import { SYNC_ACTION_WORDS, presentSyncResult } from "../sync-action-format";
 import type { SetBaseRequest, SetBaseResult } from "../../shared/timber-base";
+import type { ReviewersLookup } from "../../shared/reviewers";
 import { type CreatePullRequestResult, initialPullRequestBase, pullRequestBaseFromText, pullRequestReviewersFromText } from "../../shared/timber-pr";
-import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreationView, presentPullRequestCreation, pullRequestTitleWithKey, titleKeyOf } from "../pull-request-create-format";
+import { type PullRequestFields, defaultPullRequestTitle, type PullRequestCreationView, presentPullRequestCreation, pullRequestTitleWithKey, reviewerNamesOf, reviewersWorthReadingAgain, titleKeyOf } from "../pull-request-create-format";
 import type { WorkflowList } from "../../shared/workflows";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import { type Draw, createTerminalFeed } from "../terminal-feed";
@@ -1125,6 +1126,9 @@ export interface WindowState {
 	focused: boolean;
 }
 
+/** How long an answer that may read better later (offline, a failure) is kept before the tab reads again. */
+const READ_REVIEWERS_AGAIN_MS = 60_000;
+
 function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
@@ -1172,6 +1176,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	let state = initialState;
 	const listeners = new Set<() => void>();
 	let lastToast = 0;
+	// Numbers each read of who can review, so only the latest one's answer is kept.
+	let reviewerReads = 0;
 	const toastTimers = new Map<number, () => void>();
 
 	// What the engine was last told through `attend`, and whether to tell it: only between `start` and its stop.
@@ -4567,9 +4573,41 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		})();
 	}
 
+	/**
+	 * Read who can review the form's worktree in the background, keeping the
+	 * last answer until the new one comes. Only the answer of the latest read
+	 * for the form as it is is kept: a form forgotten and made again starts
+	 * with no read, so an older read's answer is dropped.
+	 */
+	function readReviewerSuggestions(repository: string, worktree: Worktree): void {
+		const form = state.pullRequestForms[worktree.id];
+		if (!form) return;
+		const reading = ++reviewerReads;
+		changeForm(worktree.id, { suggested: { ...form.suggested, reading, head: worktree.head } });
+		void (async () => {
+			let lookup: ReviewersLookup;
+			try {
+				lookup = await engine.readReviewers({ repository, worktree: worktree.path });
+			} catch (error) {
+				lookup = { ok: false, message: `The app did not hear who can review: ${messageOf(error)}` };
+			}
+			const now = state.pullRequestForms[worktree.id];
+			if (now?.suggested.reading === reading) changeForm(worktree.id, { suggested: { ...now.suggested, lookup, reading: null, answeredAt: Date.now() } });
+		})();
+	}
+
+	/** A new commit reads again, and so does an answer worth trying again once a while has passed. Never two reads at once. */
+	function readsReviewersAgain(form: PullRequestForm, worktree: Worktree): boolean {
+		const { suggested } = form;
+		if (suggested.reading !== null) return false;
+		if (suggested.head !== worktree.head) return true;
+		return reviewersWorthReadingAgain(suggested.lookup) && Date.now() - suggested.answeredAt >= READ_REVIEWERS_AGAIN_MS;
+	}
+
 	function startPullRequestForm(repository: string, worktree: Worktree): void {
 		const existing = state.pullRequestForms[worktree.id];
 		if (existing) {
+			if (readsReviewersAgain(existing, worktree)) readReviewerSuggestions(repository, worktree);
 			if (existing.titleEdited || existing.running) return;
 			// A link attached, changed, or removed: make the title again at once from the subject already read.
 			const key = titleKeyOf(worktree.issue);
@@ -4597,9 +4635,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			failure: null,
 			reported: null,
 			reviewerFailures: null,
+			suggested: { lookup: null, reading: null, head: worktree.head, answeredAt: 0 },
 		};
 		update({ pullRequestForms: { ...state.pullRequestForms, [worktree.id]: form } });
 		readTitle(repository, worktree);
+		readReviewerSuggestions(repository, worktree);
 	}
 
 	function editPullRequestForm(worktreeId: string, change: Partial<PullRequestFields>): void {
@@ -4627,7 +4667,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		// Even a failure can come after the push, or after the host opened the pull request.
 		if (result.outcome !== "failed" || result.ran) await Promise.all([reloadOne(repository), refreshPullRequests(repository)]);
-		const shown = presentPullRequestCreation(result);
+		const shown = presentPullRequestCreation(result, reviewerNamesOf(form.suggested.lookup));
 		changeForm(worktreeId, { running: false, failure: text === undefined ? shown.failure : null, reported: shown.reported, reviewerFailures: shown.reviewerFailures });
 		if (shown.toast && announce) showToast(shown.toast);
 		return shown;
