@@ -28,25 +28,32 @@ Follow the [quick start](README.md#quick-start). Then:
 
 ```bash
 bun run typecheck
-bun run check:fallow
+bun run check:fallow:quick
 bun run test
 ```
 
 `bun run check:fallow` runs [Fallow](https://fallow.tools/docs/) over the
 whole repository and fails on unused files, exports, types, and
-dependencies, and on import cycles. Its settings, and the reason for each
-thing it is told to ignore, are in `.fallowrc.json`. It does not yet fail on
-complexity or duplication. On a pull request, CI also runs
+dependencies, on import cycles, and on health: a function over Fallow's
+default limits of complexity (cyclomatic 20, cognitive 15) or of risk
+(CRAP 30). Its settings, and the reason for each thing it is told to
+ignore, are in `.fallowrc.json`; no limit is raised and there is no
+baseline. It does not fail on duplication. CRAP scores a function from its
+complexity and how much of it the tests run, so the full check needs
+measured coverage: run `bun run coverage` (the whole suite, a few minutes)
+first, or it estimates coverage and fails on about two hundred functions.
+For a check in seconds, `bun run check:fallow:quick` runs everything but
+health. CI runs `check:fallow` with the coverage the test shards measured,
+on every pull request and on main.
+
+On a pull request, CI also runs
 `bunx --no-install fallow audit --base origin/main`, which checks only the
 code the change touches, complexity and duplication included, so a pull
-request fails on what it adds. Run it yourself before you push. CI's audit
-is the one that counts: it scores a function's risk (CRAP) from the coverage
-the test shards measured. A local audit estimates coverage instead, unless
-`bun run coverage` (the whole suite, a few minutes) has written
-`coverage/coverage-final.json`, so the two can disagree: a function only the
-browser tests run can pass locally and fail in CI. When CI fails on CRAP,
-test the function or split it. How coverage reaches Fallow, and what it
-leaves out, is in
+request fails on what it adds. Run it yourself before you push. It too
+estimates coverage locally unless `coverage/coverage-final.json` is there,
+so a function only the browser tests run can pass locally and fail in CI.
+When CI fails on CRAP, test the function or split it. How coverage reaches
+Fallow, and what it leaves out, is in
 [the architecture](docs/architecture.md#test-coverage-for-fallow).
 
 `bun run dev:web` shows the interface in a browser with sample data and is the
@@ -118,5 +125,5 @@ every contributor. The ones that most often matter in review:
   `bun run check:attribution --message-file <path>`.
 - In the pull request, list the exact verification commands you ran and what
   they printed. Do not claim a platform works unless you tested it.
-- Run `bun run typecheck`, `bun run check:fallow`, and `bun run test` before
-  you push.
+- Run `bun run typecheck`, `bun run check:fallow:quick`, and the audit above
+  before you push. CI runs `bun run test` and `bun run check:fallow` in full.

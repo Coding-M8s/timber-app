@@ -178,10 +178,11 @@ test("CI runs the tests in three parallel shards with Timber installed, and chec
 	expect(runs(ci.jobs["test-windows"]!)).toContain("bun run test");
 });
 
-test("CI's fallow job audits a pull request against main and checks all of main on a push, with the pinned Fallow", () => {
+test("CI's fallow job audits a pull request against main and checks the whole repository, health included, on a pull request and on a push, with the pinned Fallow", () => {
 	const ci = workflow("ci.yml");
 	const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
-	expect(manifest.scripts["check:fallow"]).toBe("fallow --skip health,dupes --fail-on-issues");
+	expect(manifest.scripts["check:fallow"]).toBe("fallow --skip dupes --fail-on-issues");
+	expect(manifest.scripts["check:fallow:quick"]).toBe("fallow --skip health,dupes --fail-on-issues");
 	expect(manifest.devDependencies.fallow).toMatch(/^\d+\.\d+\.\d+$/);
 
 	const job = ci.jobs.fallow!;
@@ -197,7 +198,9 @@ test("CI's fallow job audits a pull request against main and checks all of main 
 	const merge = job.steps.findIndex(candidate => candidate.run?.trim() === "bun scripts/lcov-to-istanbul.ts lcov/lcov-1/lcov.info lcov/lcov-2/lcov.info lcov/lcov-3/lcov.info");
 	expect(merge).toBeGreaterThan(download);
 	expect(step("bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'pull_request'");
-	expect(step("bun run check:fallow --coverage coverage/coverage-final.json")?.if).toBe("github.event_name == 'push'");
+	// The full check runs on every event: a change can lower the coverage of a function in a file it does not touch.
+	expect(step("bun run check:fallow --coverage coverage/coverage-final.json")).toBeDefined();
+	expect(step("bun run check:fallow --coverage coverage/coverage-final.json")?.if).toBeUndefined();
 	for (const run of ["bunx --no-install fallow audit", "bun run check:fallow"])
 		expect(job.steps.findIndex(candidate => candidate.run?.startsWith(run))).toBeGreaterThan(merge);
 	// Every action is pinned by its commit, as in the other jobs.

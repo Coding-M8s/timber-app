@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { blankChopForm } from "../src/mainview/chop-format";
 import type { ChopsPanelModel, ChopsPanelRow } from "../src/mainview/chops-panel-format";
-import { editedParts, formEditing, offersEmptyNew, rowClass, rowContextMenuAction, rowKeyAction, rowParts, saidText, underBox } from "../src/mainview/components/ChopsPanel";
+import { formEditing } from "../src/mainview/chops-panel-steps";
+import { editedParts, offersEmptyNew, rowClass, rowContextMenuAction, rowKeyAction, rowParts, saidText, underBox } from "../src/mainview/components/ChopsPanel";
 import type { PersonalChop } from "../src/shared/chops";
 
 type Editing = NonNullable<Parameters<typeof formEditing>[0]>;

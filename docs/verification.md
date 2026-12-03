@@ -9033,5 +9033,68 @@ Run on Linux x64 with Bun 1.4.5:
   `follow`, `read`, and `shownFile`, moved as they were, are listed with
   CRAP estimated from no coverage; `save` was split so its answer is
   handled in `saveAnswered`.
+
+## The full Fallow check fails on health findings (issue 491)
+
+- Before: `bunx --no-install fallow health --coverage
+  coverage/coverage-final.json`, with the coverage of main's CI run on
+  3620994 (its three `lcov-*` artifacts, merged with
+  `bun scripts/lcov-to-istanbul.ts`): exit 1, 63 functions over a limit,
+  `coverage_model` istanbul. 62 over CRAP 30, 1 over cognitive 15
+  (`porcelainPairs` in tests/phone-page-browser.test.ts). Almost all were
+  event handlers and closures in src/mainview/components that only the
+  headless Chrome tests run, whose page coverage is not collected, so a
+  handler of cyclomatic 5 scored exactly 30. Without a coverage file, the
+  estimate gave 212.
+- `check:fallow` is now `fallow --skip dupes --fail-on-issues`: health is
+  checked, duplication still is not. `check:fallow:quick` is the former
+  check without health, for a local run in seconds. CI runs
+  `check:fallow` with the shards' coverage on pull requests as well as on
+  main, so a change that lowers the coverage of a function in a file it
+  does not touch fails before it merges.
+- Each finding was fixed by a test or a split; no limit was raised,
+  `.fallowrc.json` is unchanged, and no `fallow-ignore` comment or
+  baseline was added. Decisions that were inside handlers moved to pure,
+  tested functions (src/mainview/chops-panel-steps.ts,
+  src/mainview/chop-format.ts, src/mainview/repository-drag.ts,
+  src/mainview/components/terminal-panel-parts.ts,
+  src/mainview/components/diff-view-parts.ts, `suggestionKeyAction` in
+  BranchField.tsx shared by BranchField and ReviewersField, and
+  `stillListed`, `restoreOutcome`, `deleteOutcome` in BackupDialogs.tsx).
+  `countMatches`, `describeOpened`, `noteKeys`, and `applyWindowIcon` got
+  tests. SyncActionDialog, ArenaCompareDialog, GeneratePullRequestDialog,
+  and WorktreeMenu get a static render test of the container
+  (tests/dialog-containers.test.tsx, tests/worktree-menu.test.tsx). The
+  rest, pointer, drag, and key handlers that touch the page, were split
+  until each piece is at cyclomatic 4 or less, which scores at most 20
+  with no coverage. Test helpers were split below the estimate's limit.
+- Unit tests of every changed or new test file, `bun test
+  --timeout=60000` on tests/arenas.test.ts, backups-store.test.tsx,
+  chops-panel-parts.test.ts, chops-panel-steps.test.ts,
+  dialog-containers.test.tsx, diff-tab.test.ts, diff-view-parts.test.ts,
+  file-changes.test.ts, open-dialog.test.tsx, phone-page-browser.test.ts,
+  phone-socket-engine.test.ts, repository-order.test.ts,
+  release-workflow.test.ts, review-notes.test.tsx,
+  terminal-panel-parts.test.ts, text-editor.test.tsx, window-icon.test.ts,
+  and worktree-menu.test.tsx: 339 passed, 2 skipped, 0 failed.
+- The test files of the changed modules and the browser tests that drive
+  the changed components, each file passed alone: chops-panel,
+  chops-order, run-chop, sync-action, generate-text, dialog-dismiss,
+  dialog-footer, settings-buttons, status-hook-dialog, focus-return,
+  arena-model-field, arena-form-width, sidebar-reveal, worktree-order,
+  repository-groups, menu-tooltips, tab-names, worktree-tags,
+  workspace-actions, shortcut-keys, repository-header-look,
+  terminal-bare-path, terminal-wrapped-path, tag-color-picker,
+  review-gutter, diff-split, diff-colors, review-panel, review-helpers,
+  files-panel, and text-editor (each `*-browser.test.ts`). Run four at a
+  time beside other work, a few timed out at 20 seconds and passed alone.
+- `bun run typecheck` and `bun run typecheck:desktop`: both exited 0.
+- `bun run check:fallow:quick`: "No issues found".
+- `bunx --no-install fallow audit --base origin/main`: exit 0, "No
+  introduced issues in 54 changed files".
+- A function over a limit fails the audit: with a used
+  src/shared/over-limit-demo.ts whose function has cyclomatic 21, the
+  audit exited 1. Removed again. The same function in a test file alone
+  does not fail the audit: Fallow only warns on test files there.
 - No em dashes in the changed files.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

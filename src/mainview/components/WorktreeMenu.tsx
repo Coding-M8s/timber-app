@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { tagColorVariable } from "../../shared/worktree-tags";
-import { type WorktreeMenuItem, type WorktreeMenuItemId, placeMenu, worktreeMenuKeyAction } from "../worktree-menu-format";
+import { type WorktreeMenuItem, type WorktreeMenuItemId, type WorktreeMenuKeyAction, placeMenu, worktreeMenuKeyAction } from "../worktree-menu-format";
 
 /** An entry of a menu drawn here. A worktree's menu has `WorktreeMenuItem`s; a repository's menu has its own ids. */
 export type MenuEntry<Id extends string = WorktreeMenuItemId> = Omit<WorktreeMenuItem, "id" | "submenu"> & {
@@ -192,6 +192,12 @@ function useSubmenuPlacement<Id extends string>({ inner, menu, open, idBase, inn
 	}, [open, idBase, innerBase, items]);
 }
 
+/** Whether a scroll of this target moves the menu: the page's, or that of something that holds the menu. */
+function scrollMoves(target: EventTarget | null, menu: HTMLElement | null): boolean {
+	if (target === document) return true;
+	return target instanceof Node && menu !== null && target.contains(menu);
+}
+
 /** A click elsewhere, scrolling, resizing, or leaving the window put the menu away. */
 function useMenuDismissal(menu: RefObject<HTMLDivElement | null>, close: RefObject<(backToRow: boolean) => void>) {
 	useEffect(() => {
@@ -204,9 +210,7 @@ function useMenuDismissal(menu: RefObject<HTMLDivElement | null>, close: RefObje
 		const leave = () => close.current(inside(document.activeElement));
 		// Only a scroll that moves the row, of the sidebar, its list, or the page, would leave the menu behind.
 		const scrolled = (event: Event) => {
-			const target = event.target;
-			const moved = target === document || (target instanceof Node && menu.current !== null && target.contains(menu.current));
-			if (moved) leave();
+			if (scrollMoves(event.target, menu.current)) leave();
 		};
 		document.addEventListener("pointerdown", away, true);
 		window.addEventListener("scroll", scrolled, true);
@@ -252,27 +256,49 @@ interface MenuKeys<Id extends string> {
 	close: RefObject<(backToRow: boolean) => void>;
 }
 
+/** The position of the focused entry among the `count` entries drawn with this id base, or the first when none has the keyboard. */
+function focusedEntry(idBase: string, count: number): number {
+	const ids = Array.from({ length: count }, (_, index) => worktreeMenuItemId(idBase, index));
+	return Math.max(0, ids.indexOf(document.activeElement?.id ?? ""));
+}
+
+const focusEntry = (idBase: string, index: number) => document.getElementById(worktreeMenuItemId(idBase, index))?.focus();
+
+type KeyAction = NonNullable<WorktreeMenuKeyAction>;
+
+/** What each kind of key action does in one menu. */
+type KeyActions = { [Kind in KeyAction["kind"]]: (action: Extract<KeyAction, { kind: Kind }>) => void };
+
+/**
+ * Do what a key asks of a menu. Every action but a close stops the browser's
+ * own use of the key; a close stops it only when it says so, so Tab keeps its
+ * own use and moves on from the row.
+ */
+function applyKeyAction(event: KeyboardEvent<HTMLDivElement>, action: WorktreeMenuKeyAction, actions: KeyActions) {
+	if (action === null) return;
+	if (action.kind !== "close" || action.preventDefault) event.preventDefault();
+	(actions[action.kind] as (action: KeyAction) => void)(action);
+}
+
 /** The keys of the menu, and of the menu open beside one of its entries. */
 function menuKeys<Id extends string>({ items, open, idBase, innerBase, setOpen, openAt, close }: MenuKeys<Id>) {
+	// The focused entry goes with the menu.
+	const closeMenu = () => close.current(true);
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		// Keys here are the menu's: none of them may reach the row or the sidebar.
 		event.stopPropagation();
-		const ids = items.map((_, index) => worktreeMenuItemId(idBase, index));
-		const at = ids.indexOf(document.activeElement?.id ?? "");
-		const index = at === -1 ? 0 : at;
+		const index = focusedEntry(idBase, items.length);
 		const action = worktreeMenuKeyAction(items.length, index, event.key, { opens: items[index]?.submenu !== undefined });
-		if (action?.kind === "move") {
-			event.preventDefault();
-			setOpen(null);
-			document.getElementById(ids[action.index]!)?.focus();
-		} else if (action?.kind === "open") {
-			event.preventDefault();
-			openAt(index, true);
-		} else if (action?.kind === "close") {
-			// The focused entry goes with the menu. Tab keeps its own use, so it moves on from the row.
-			if (action.preventDefault) event.preventDefault();
-			close.current(true);
-		}
+		applyKeyAction(event, action, {
+			move: ({ index: next }) => {
+				setOpen(null);
+				focusEntry(idBase, next);
+			},
+			open: () => openAt(index, true),
+			// Only a menu opened beside an entry goes back.
+			back: () => {},
+			close: closeMenu,
+		});
 	};
 
 	const entries = open === null ? [] : items[open.index]?.submenu?.items ?? [];
@@ -280,21 +306,17 @@ function menuKeys<Id extends string>({ items, open, idBase, innerBase, setOpen, 
 		// The outer menu never hears these keys too.
 		event.stopPropagation();
 		if (open === null) return;
-		const ids = entries.map((_, index) => worktreeMenuItemId(innerBase, index));
-		const at = ids.indexOf(document.activeElement?.id ?? "");
-		const action = worktreeMenuKeyAction(entries.length, at === -1 ? 0 : at, event.key, { inner: true });
-		if (action?.kind === "move") {
-			event.preventDefault();
-			document.getElementById(ids[action.index]!)?.focus();
-		} else if (action?.kind === "back") {
-			event.preventDefault();
-			const owner = open.index;
-			setOpen(null);
-			document.getElementById(worktreeMenuItemId(idBase, owner))?.focus();
-		} else if (action?.kind === "close") {
-			if (action.preventDefault) event.preventDefault();
-			close.current(true);
-		}
+		const action = worktreeMenuKeyAction(entries.length, focusedEntry(innerBase, entries.length), event.key, { inner: true });
+		applyKeyAction(event, action, {
+			move: ({ index: next }) => focusEntry(innerBase, next),
+			// An entry in here opens no menu of its own.
+			open: () => {},
+			back: () => {
+				setOpen(null);
+				focusEntry(idBase, open.index);
+			},
+			close: closeMenu,
+		});
 	};
 	return { onKeyDown, onInnerKeyDown };
 }

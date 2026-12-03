@@ -24,6 +24,17 @@ export function dragsNow(current: Press, event: PressMove): boolean {
 	return true;
 }
 
+/** The press going on, when this pointer is the one that started it, else null. */
+export function pressBy<P extends { pointerId: number }>(current: P | null, pointerId: number): P | null {
+	return current !== null && current.pointerId === pointerId ? current : null;
+}
+
+/** The press going on, when this pointer started it and it drags now (see `dragsNow`), else null. */
+export function draggingPress<P extends Press>(current: P | null, event: PressMove): P | null {
+	const press = pressBy(current, event.pointerId);
+	return press !== null && dragsNow(press, event) ? press : null;
+}
+
 /** The keys that move a focused repository header one place, as `aria-keyshortcuts` names them. */
 export const MOVE_REPOSITORY_SHORTCUTS = "Alt+ArrowUp Alt+ArrowDown";
 
@@ -40,6 +51,12 @@ export interface GroupDropSlot {
 
 /** Where a dragged group would land, by the header it is over: before it, inside it, after it, or at the end of the top level. */
 export type GroupDropPlace = { kind: "before" | "into" | "after"; id: string } | { kind: "end" };
+
+/** Whether two places to drop a group are the same place. */
+export function sameGroupDropPlace(a: GroupDropPlace, b: GroupDropPlace): boolean {
+	if (a.kind === "end" || b.kind === "end") return a.kind === b.kind;
+	return a.kind === b.kind && a.id === b.id;
+}
 
 /**
  * Where a dragged group would land for a pointer at `y`. Over the top quarter

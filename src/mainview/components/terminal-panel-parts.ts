@@ -105,3 +105,8 @@ export function refocusesNewSession(before: { worktree: string; had: boolean }, 
 	const { active, body, panel } = keyboard;
 	return active === null || active === body || panel?.contains(active) === true;
 }
+
+/** Whether leaving a chip's name field renames the session: it was saved, with a name that is not empty and not the one it has. */
+export function savesRename(save: boolean, draft: string, name: string): boolean {
+	return save && draft.trim() !== "" && draft !== name;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -119,5 +119,14 @@ describe("giving the keyboard to New session when the last session goes", () => 
 		expect(refocusesNewSession({ worktree: "b", had: true }, none, { active: null, body, panel })).toBe(false);
 		expect(refocusesNewSession({ worktree: "a", had: false }, none, { active: null, body, panel })).toBe(false);
 		expect(refocusesNewSession(had, { worktree: "a", sessionCount: 1 }, { active: null, body, panel })).toBe(false);
+	});
+});
+
+describe("savesRename", () => {
+	test("renames only when saved, with a name that is not blank and not the one it has", () => {
+		expect(savesRename(true, "build", "shell")).toBe(true);
+		expect(savesRename(false, "build", "shell")).toBe(false);
+		expect(savesRename(true, "  ", "shell")).toBe(false);
+		expect(savesRename(true, "shell", "shell")).toBe(false);
 	});
 });

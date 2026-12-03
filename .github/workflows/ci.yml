@@ -63,12 +63,13 @@ jobs:
       - run: bun run typecheck
       - run: bun run build:web
 
-  # Fallow: unused files, exports, and dependencies, import cycles, and, on a
-  # pull request, the complexity and duplication the change adds. A pull
-  # request is audited against main, which needs the full history; a push to
-  # main runs the whole check (package.json, check:fallow). Both score CRAP
-  # from the test shards' measured coverage, so this job waits for them, and
-  # a shard whose lcov is missing fails it rather than leaving estimates.
+  # Fallow: unused files, exports, and dependencies, import cycles, and the
+  # complexity and CRAP of every function (package.json, check:fallow), on a
+  # pull request and on a push to main. A pull request is also audited against
+  # main, which needs the full history, for the duplication the change adds.
+  # Both score CRAP from the test shards' measured coverage, so this job waits
+  # for them, and a shard whose lcov is missing fails it rather than leaving
+  # estimates.
   fallow:
     needs: test
     runs-on: ubuntu-24.04
@@ -90,10 +91,9 @@ jobs:
       - name: Audit the change
         if: github.event_name == 'pull_request'
         run: bunx --no-install fallow audit --base origin/main --coverage coverage/coverage-final.json
-      # check:fallow skips health for now, so the coverage takes effect here
-      # once health is checked (issue 491).
+      # On a pull request too: a change can lower the coverage of a function
+      # in a file it does not touch, which the audit does not look at.
       - name: Check the whole repository
-        if: github.event_name == 'push'
         run: bun run check:fallow --coverage coverage/coverage-final.json
 
   # The main ruleset requires a status named "check". It passes only when

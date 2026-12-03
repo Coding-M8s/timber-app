@@ -15,7 +15,7 @@ This is the desktop app for Timber: TypeScript on Bun, an Electrobun shell, and 
 - No platform is verified yet. Claim support for an operating system only after actual testing on it.
 - Work in independent ticket branches and PRs with one implementer and one reviewer.
 - Record exact verification commands and observed results. Do not claim a passing desktop build before it has been run.
-- Verify a change with the test files that cover it (`bun run test <files>`) plus `bun run typecheck` and `bun run check:fallow`, not the full suite. CI runs every test; fix what it finds on the PR.
+- Verify a change with the test files that cover it (`bun run test <files>`) plus `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base origin/main`, not the full suite. `bun run check:fallow` adds Fallow's complexity and CRAP scores of every function, which need measured coverage: run it only after `bun run coverage`, and delete `coverage/` after edits that move lines. CI runs every test and the full check; fix what it finds on the PR.
 
 ## Commit hygiene
 

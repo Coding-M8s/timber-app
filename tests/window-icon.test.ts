@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { FFIType, type Pointer, dlopen } from "bun:ffi";
 import { join, resolve } from "node:path";
-import { setWindowIcon, windowIconFile } from "../src/bun/window-icon";
+import { applyWindowIcon, setWindowIcon, windowIconFile } from "../src/bun/window-icon";
 
 describe("windowIconFile", () => {
 	test("is Resources\\app.ico beside the bin folder of the running executable", () => {
@@ -46,5 +46,28 @@ describe.if(process.platform === "win32")("setWindowIcon on a real window", () =
 			expect(setWindowIcon(window, missing)).toBe(`Could not load the window icon from ${missing}.`);
 			expect(read(0)).toBe(0);
 		});
+	});
+});
+
+describe("applyWindowIcon", () => {
+	function warnings(run: () => void): string[] {
+		const said: string[] = [];
+		const warn = console.warn;
+		console.warn = (...args: unknown[]) => { said.push(args.map(String).join(" ")); };
+		try {
+			run();
+		} finally {
+			console.warn = warn;
+		}
+		return said;
+	}
+
+	test("does nothing outside Windows, where Electrobun gives the window its icon", () => {
+		expect(warnings(() => applyWindowIcon(null, "/opt/timber/bin/bun", "linux"))).toEqual([]);
+		expect(warnings(() => applyWindowIcon(null, "/Applications/Timber.app/bin/bun", "darwin"))).toEqual([]);
+	});
+
+	test("on Windows, says so and does not throw when the window has no handle", () => {
+		expect(warnings(() => applyWindowIcon(null, "C:\\Timber\\bin\\bun.exe", "win32"))).toEqual(["Could not set the window icon: the window has no handle."]);
 	});
 });

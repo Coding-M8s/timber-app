@@ -163,6 +163,17 @@ function closeAndFocusRow(store: AppStore, path: string) {
 	}, 0);
 }
 
+/** Saves the "Don't ask before pulling" box when it is offered and its tick changed since it last saved. */
+function saveSkipChoice(store: AppStore, repository: string, repositoryName: string, skip: ReturnType<typeof useSkipChoice>) {
+	const { offerSkip, skipTicked, skipSaved, setSkipSaved } = skip;
+	if (!offerSkip || skipTicked === skipSaved) return;
+	// Saved whatever the pull comes to: it was asked for when Pull was submitted.
+	setSkipSaved(skipTicked);
+	void store.savePreferences({ pull: withPullSkipped(store.getState().preferences.pull, repository, skipTicked) }).then(saved => {
+		if (saved.outcome === "failed") store.showToast(`Could not save "Don't ask before pulling" for ${repositoryName}. ${saved.message}`, true);
+	});
+}
+
 /** What submitting the dialog does: saves a changed tick of the box, then runs the action shown. */
 function syncRunner({ store, request, worktree, repositoryName, skip, setResult, setEnded, submission }: {
 	store: AppStore;
@@ -174,7 +185,6 @@ function syncRunner({ store, request, worktree, repositoryName, skip, setResult,
 	setEnded: (ended: null) => void;
 	submission: Submission;
 }) {
-	const { offerSkip, skipTicked, skipSaved, setSkipSaved } = skip;
 	const run = () => {
 		const target = actionTargetOfWorktree(request.action, worktree);
 		if (!worktree || !target) return;
@@ -182,13 +192,7 @@ function syncRunner({ store, request, worktree, repositoryName, skip, setResult,
 		const upstream = trackedUpstream(worktree);
 		setResult(null);
 		setEnded(null);
-		if (offerSkip && skipTicked !== skipSaved) {
-			// Saved whatever the pull comes to: it was asked for when Pull was submitted.
-			setSkipSaved(skipTicked);
-			void store.savePreferences({ pull: withPullSkipped(store.getState().preferences.pull, request.repository, skipTicked) }).then(saved => {
-				if (saved.outcome === "failed") store.showToast(`Could not save "Don't ask before pulling" for ${repositoryName}. ${saved.message}`, true);
-			});
-		}
+		saveSkipChoice(store, request.repository, repositoryName, skip);
 		void submission.submit(async (): Promise<SubmissionOutcome> => {
 			const ended = await store.runSyncAction({ action: request.action, repository: request.repository, worktree: worktree.path, target });
 			setResult(ended);

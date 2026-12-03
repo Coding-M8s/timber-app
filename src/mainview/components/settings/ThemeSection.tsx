@@ -195,6 +195,11 @@ export function ThemeSectionView(props: ThemeSectionViewProps) {
 	);
 }
 
+/** The custom themes with a new one added at the end, or with the one of the same id replaced. */
+function withCustomTheme(customThemes: readonly Theme[], theme: Theme, isNew: boolean): Theme[] {
+	return isNew ? [...customThemes, theme] : customThemes.map(other => other.id === theme.id ? theme : other);
+}
+
 /** The maker for one draft, with its own Save. */
 function ThemeMaker({ draft: first, start, onDone }: { draft: ThemeDraft; start: Theme; onDone: () => void }) {
 	const { theme: saved, customThemes } = useAppState().preferences;
@@ -207,7 +212,7 @@ function ThemeMaker({ draft: first, start, onDone }: { draft: ThemeDraft; start:
 		const theme = draftModel(draft, start, themes, level).theme;
 		if (theme === null) return;
 		const isNew = draft.id === null;
-		const next = isNew ? [...customThemes, theme] : customThemes.map(other => other.id === theme.id ? theme : other);
+		const next = withCustomTheme(customThemes, theme, isNew);
 		// A new theme is put to use. A changed one stays where it was used.
 		const choice = isNew ? choosing(saved, theme) : saved;
 		if (await run({ customThemes: next, theme: choice })) {

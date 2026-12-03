@@ -450,12 +450,17 @@ export function privateFolder(path: string): void {
 	mkdirSync(path, { mode: 0o700 });
 	if (!windows) return;
 	const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+	const grants = [currentUserSid(system32), "S-1-5-18", "S-1-5-32-544"].flatMap(sid => ["/grant:r", `*${sid}:(OI)(CI)F`]);
+	const icacls = Bun.spawnSync([join(system32, "icacls.exe"), path, "/inheritance:r", ...grants], { stdout: "pipe", stderr: "pipe" });
+	if (icacls.exitCode !== 0) throw new Error(`icacls failed: ${icacls.stdout.toString()}${icacls.stderr.toString()}`);
+}
+
+/** The security identifier of the user running the tests, from Windows' whoami. */
+function currentUserSid(system32: string): string {
 	const whoami = Bun.spawnSync([join(system32, "whoami.exe"), "/user", "/fo", "csv", "/nh"], { stdout: "pipe", stderr: "pipe" });
 	const user = /"(S-1-[\d-]+)"/.exec(whoami.stdout.toString())?.[1];
 	if (whoami.exitCode !== 0 || user === undefined) throw new Error(`whoami /user failed: ${whoami.stderr.toString()}`);
-	const grants = [user, "S-1-5-18", "S-1-5-32-544"].flatMap(sid => ["/grant:r", `*${sid}:(OI)(CI)F`]);
-	const icacls = Bun.spawnSync([join(system32, "icacls.exe"), path, "/inheritance:r", ...grants], { stdout: "pipe", stderr: "pipe" });
-	if (icacls.exitCode !== 0) throw new Error(`icacls failed: ${icacls.stdout.toString()}${icacls.stderr.toString()}`);
+	return user;
 }
 
 /**

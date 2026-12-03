@@ -15,7 +15,7 @@ const inTextField = (target: EventTarget | null) =>
 	target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), .cm-editor") !== null;
 
 /** What a screen reader is told once a step opened `opened`: where the keyboard went, among the files the list shows. */
-function describeOpened(store: AppStore, opened: FileChange | null): string {
+export function describeOpened(store: AppStore, opened: FileChange | null): string {
 	const state = store.getState();
 	const view = state.changes;
 	if (opened === null || !view?.files) return "";

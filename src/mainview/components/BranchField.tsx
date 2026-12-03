@@ -20,6 +20,21 @@ export function stepActive(active: number, step: 1 | -1, count: number): number 
 	return (active + step + count) % count;
 }
 
+/** What a key does in a list of suggestions under a field: move the mark, take the marked one, or clear the mark. */
+export type SuggestionKey = { kind: "step"; step: 1 | -1 } | { kind: "pick" } | { kind: "unmark" };
+
+/**
+ * The list's use of a key, or null when the key is not the list's. The
+ * arrows move the mark while anything is listed; Enter and Escape count only
+ * while one is marked (`active` is -1 when none is).
+ */
+export function suggestionKeyAction(key: string, count: number, active: number): SuggestionKey | null {
+	if (key === "ArrowDown" || key === "ArrowUp") return count > 0 ? { kind: "step", step: key === "ArrowDown" ? 1 : -1 } : null;
+	if (active < 0) return null;
+	if (key === "Enter") return { kind: "pick" };
+	return key === "Escape" ? { kind: "unmark" } : null;
+}
+
 interface BranchFieldProps {
 	label: string;
 	value: string;
@@ -57,17 +72,15 @@ export function BranchField({ label, value, onChange, branches, disabled = false
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && shown.length > 0) {
-			event.preventDefault();
-			const step = event.key === "ArrowDown" ? 1 : -1;
-			const count = shown.length;
-			// From the latest mark, so two quick presses move two steps.
-			setMarked(current => stepActive(current < count ? current : -1, step, count));
-		} else if (event.key === "Enter" && active >= 0) {
-			// Enter takes the marked branch. The next Enter submits the dialog.
-			event.preventDefault();
-			pick(shown[active]!);
-		}
+		const action = suggestionKeyAction(event.key, shown.length, active);
+		// Escape is the dialog's here: it closes it, mark or not.
+		if (action === null || action.kind === "unmark") return;
+		event.preventDefault();
+		// Enter takes the marked branch. The next Enter submits the dialog.
+		if (action.kind === "pick") return pick(shown[active]!);
+		const count = shown.length;
+		// From the latest mark, so two quick presses move two steps.
+		setMarked(current => stepActive(current < count ? current : -1, action.step, count));
 	};
 
 	return (

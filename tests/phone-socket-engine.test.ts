@@ -72,6 +72,11 @@ function answerHello(socket: ServerWebSocket<State>, text: string, outcome: Outc
 	socket.data.channel = createChannel(welcome.session, inner.session, "desktop");
 }
 
+/** Whether a session payload is the phone's ready message. */
+function isReady(payload: unknown): boolean {
+	return typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready";
+}
+
 /** The fake desktop's answer to a frame of the session: ready, or a request its handlers answer, `slowMs` late. */
 function answerSession(socket: ServerWebSocket<State>, text: string, channel: Channel, slowMs: number): void {
 	const payload = channel.open(text);
@@ -79,7 +84,7 @@ function answerSession(socket: ServerWebSocket<State>, text: string, channel: Ch
 		socket.close(PHONE_CLOSE.badMessage);
 		return;
 	}
-	if (typeof payload === "object" && payload !== null && "t" in payload && payload.t === "ready") {
+	if (isReady(payload)) {
 		socket.send(channel.seal({ t: "ready" }));
 		return;
 	}

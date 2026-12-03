@@ -1,6 +1,6 @@
 import { asleepNote, sleepMenuItem } from "../sleep-format";
 import { Fragment, type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
+import { type SessionMenuChoice, type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
 import { estimateTerminalCells } from "../../shared/terminal-appearance";
@@ -16,7 +16,7 @@ import type { AppStore } from "../store/store";
 import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, startButtonTitle } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, startButtonTitle } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
@@ -86,6 +86,15 @@ export function TerminalPathDrops() {
 	return null;
 }
 
+/** Whether a terminal drawn now takes the keyboard: it was asked for, or nothing else has the keyboard. */
+function takesKeyboardOnShow(worktree: TerminalSession["worktree"]): boolean {
+	const active = document.activeElement;
+	// Taken even when the keyboard is free, so an old wish does not move it later.
+	const chosen = takeTerminalFocus(worktree);
+	const free = active === null || active === document.body || active.id === ADD_SESSION_ID;
+	return chosen || free;
+}
+
 /** Where a session's terminal is drawn. It borrows the session's drawn terminal while it shows. */
 function TerminalScreen({ session }: { session: TerminalSession }) {
 	const store = useStore();
@@ -105,10 +114,7 @@ function TerminalScreen({ session }: { session: TerminalSession }) {
 			// Only take the keyboard when nothing else has it, such as right after a new session or a switch from inside a terminal,
 			// or when it was asked for (./terminal-focus.ts): a click on its chip or its worktree's row, or a session the app started there.
 			// Moving through the sidebar by keyboard keeps the keyboard there, and arrows on the chips keep it on the chips.
-			const active = document.activeElement;
-			const chosen = takeTerminalFocus(session.worktree);
-			const free = active === null || active === document.body || active.id === ADD_SESSION_ID;
-			if (chosen || free) view.focus();
+			if (takesKeyboardOnShow(session.worktree)) view.focus();
 			// Asked for while it shows, such as by a click on the row of the worktree already selected.
 			const stopListening = onTerminalFocusWish(() => {
 				if (takeTerminalFocus(session.worktree)) view.focus();
@@ -235,7 +241,7 @@ function RenameField({ session, onDone }: { session: TerminalSession; onDone: ()
 	const finish = (save: boolean, backToChip: boolean) => {
 		if (finished.current) return;
 		finished.current = true;
-		if (save && draft.trim() !== "" && draft !== session.name) void store.renameTerminal(session.id, draft);
+		if (savesRename(save, draft, session.name)) void store.renameTerminal(session.id, draft);
 		onDone();
 		if (backToChip) focusSoon(sessionChipId(session.id));
 	};
@@ -336,27 +342,31 @@ function middleClickCloses(close: () => void) {
 function chipHandlers(store: AppStore, { session, ids, shownId, closing, closingIds, onRename }: ChipProps, { openedByKey, setMenuAt }: ReturnType<typeof useChipMenu>) {
 	const close = () => closeChip(store, session.id, ids, { shownId, closing, closingIds });
 
-	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-		if (opensWorktreeMenu(event)) {
-			event.preventDefault();
-			void store.checkSleepable([session.id]);
-			const box = event.currentTarget.getBoundingClientRect();
-			openedByKey.current = true;
-			setMenuAt({ left: box.left, top: box.bottom });
-			return;
-		}
+	const openMenu = (event: KeyboardEvent<HTMLButtonElement>) => {
+		void store.checkSleepable([session.id]);
+		const box = event.currentTarget.getBoundingClientRect();
+		openedByKey.current = true;
+		setMenuAt({ left: box.left, top: box.bottom });
+	};
+	const showChip = (next: string) => {
+		store.showSession(next);
+		document.getElementById(sessionChipId(next))?.focus();
+	};
+	const commands = { close, rename: onRename };
+	/** What a key on the chip does, if anything: open its menu, move to another chip, or a chip command. */
+	const keyAction = (event: KeyboardEvent<HTMLButtonElement>): (() => void) | null => {
+		if (opensWorktreeMenu(event)) return () => openMenu(event);
 		const next = chipAfterKey(ids, session.id, event.key);
-		if (next !== null) {
-			event.preventDefault();
-			store.showSession(next);
-			document.getElementById(sessionChipId(next))?.focus();
-			return;
-		}
+		if (next !== null) return () => showChip(next);
 		const command = chipCommand(event.key);
-		if (command === null) return;
+		return command === null ? null : commands[command];
+	};
+
+	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+		const action = keyAction(event);
+		if (action === null) return;
 		event.preventDefault();
-		if (command === "close") close();
-		else onRename();
+		action();
 	};
 	return { close, onKeyDown };
 }
@@ -633,6 +643,19 @@ function useSessionMenuClosing(open: boolean, disabled: boolean, menu: RefObject
 	}, [disabled]);
 }
 
+/** Do what an entry of the "+" menu was chosen for: start a session, run a chop, or set up the worktree. */
+function runSessionMenuChoice(choice: SessionMenuChoice, run: Pick<SessionMenuProps, "onStart" | "onRunChop" | "onSetUp">) {
+	if (choice.kind === "start") run.onStart(choice.agent);
+	else if (choice.kind === "chop") run.onRunChop(choice.name);
+	else run.onSetUp();
+}
+
+/** The position of the focused entry among the `entries` of the "+" menu, or the first when none has the keyboard. */
+function focusedItem(entries: number, itemId: (index: number) => string): number {
+	const ids = Array.from({ length: entries }, (_, index) => itemId(index));
+	return Math.max(0, ids.indexOf(document.activeElement?.id ?? ""));
+}
+
 /** What the "+" menu does: open at an entry, close, run the chosen entry, and follow the keys on "+" and in the menu. */
 function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlignEnd }: {
 	props: SessionMenuProps;
@@ -657,9 +680,7 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlign
 	const choose = (index: number) => {
 		const choice = sessionMenuChoice(items, index, chops);
 		close(true);
-		if (choice?.kind === "start") onStart(choice.agent);
-		else if (choice?.kind === "chop") onRunChop(choice.name);
-		else if (choice?.kind === "set-up") onSetUp();
+		if (choice !== null) runSessionMenuChoice(choice, { onStart, onRunChop, onSetUp });
 	};
 
 	const onButtonKey = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -672,22 +693,29 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlign
 		}
 	};
 
+	// The keys that leave the menu.
+	const leaveKeys = new Map<string, (event: KeyboardEvent<HTMLDivElement>) => void>([
+		["Escape", event => {
+			event.preventDefault();
+			close(true);
+		}],
+		// The focused entry goes with the menu, so Tab and Shift+Tab move on from "+".
+		["Tab", () => {
+			button.current?.focus();
+			setOpen(false);
+		}],
+	]);
+
 	const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
 		// Keys here are the menu's: none of them may reach the chips or a terminal.
 		event.stopPropagation();
-		const at = Array.from({ length: entries }, (_, index) => itemId(index)).indexOf(document.activeElement?.id ?? "");
-		const next = menuIndexAfterKey(entries, at === -1 ? 0 : at, event.key);
-		if (next !== null) {
-			event.preventDefault();
-			document.getElementById(itemId(next))?.focus();
-		} else if (event.key === "Escape") {
-			event.preventDefault();
-			close(true);
-		} else if (event.key === "Tab") {
-			// The focused entry goes with the menu, so Tab and Shift+Tab move on from "+".
-			button.current?.focus();
-			setOpen(false);
+		const next = menuIndexAfterKey(entries, focusedItem(entries, itemId), event.key);
+		if (next === null) {
+			leaveKeys.get(event.key)?.(event);
+			return;
 		}
+		event.preventDefault();
+		document.getElementById(itemId(next))?.focus();
 	};
 	return { show, close, choose, onButtonKey, onMenuKey };
 }

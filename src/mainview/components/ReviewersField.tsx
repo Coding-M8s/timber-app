@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { REVIEWERS_HINT, type ReviewerSuggestion, matchReviewers, withReviewerPicked } from "../pull-request-create-format";
-import { stepActive } from "./BranchField";
+import { stepActive, suggestionKeyAction } from "./BranchField";
 
 interface ReviewersFieldProps {
 	value: string;
@@ -43,18 +43,15 @@ export function ReviewersField({ value, onChange, suggestions, disabled = false 
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && shown.length > 0) {
-			event.preventDefault();
-			const step = event.key === "ArrowDown" ? 1 : -1;
+		// Enter takes the marked reviewer. With none marked it submits the form.
+		const action = suggestionKeyAction(event.key, shown.length, active);
+		if (action === null) return;
+		event.preventDefault();
+		if (action.kind === "pick") pick(shown[active]!);
+		else if (action.kind === "unmark") setMarked(-1);
+		else {
 			const count = shown.length;
-			setMarked(current => stepActive(current < count ? current : -1, step, count));
-		} else if (event.key === "Enter" && active >= 0) {
-			// Enter takes the marked reviewer. With none marked it submits the form.
-			event.preventDefault();
-			pick(shown[active]!);
-		} else if (event.key === "Escape" && active >= 0) {
-			event.preventDefault();
-			setMarked(-1);
+			setMarked(current => stepActive(current < count ? current : -1, action.step, count));
 		}
 	};
 

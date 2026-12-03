@@ -39,22 +39,31 @@ function actOut(name: string, ending: Ending, command: string): TimberRun {
 	});
 	const run = (text: string | null, exitCode: number, printed: string): TimberRun =>
 		({ command, result: readTimberResult("new", text, exitCode), output: { text: printed, truncated: ending === "setup-fails" } });
-	switch (ending) {
-		case "succeeds":
-			return run(record({}), 0, `Created ${name} at ${path}\n`);
-		case "refused": {
-			const diagnostic = `Branch ${name} is already checked out at ${path}. Use timber open instead.`;
-			return run(record({ outcome: "failed", exitCode: 1, materialized: false, worktree: null, diagnostic }), 1, `error: ${diagnostic}\n`);
-		}
-		case "no-result":
-			return run(null, 0, `Created ${name} at ${path}\n`);
-		case "setup-fails": {
-			const lines = Array.from({ length: 40 }, (_, index) => `  resolving package ${index + 61} of 100`).join("\n");
-			const diagnostic = "Setup hook failed with exit code 1: bun install --frozen-lockfile";
-			return run(record({ outcome: "failed", exitCode: 1, diagnostic }), 1, `${lines}\nerror: lockfile had changes, but lockfile is frozen\nerror: ${diagnostic}\n`);
-		}
-	}
+	return ACTS[ending]({ name, path, record, run });
 }
+
+/** What acting out one ending needs: the branch, its folder, a result record, and a run of the command. */
+interface Acting {
+	name: string;
+	path: string;
+	record: (fields: object) => string;
+	run: (text: string | null, exitCode: number, printed: string) => TimberRun;
+}
+
+/** How each ending plays out. */
+const ACTS: Record<Ending, (acting: Acting) => TimberRun> = {
+	"succeeds": ({ name, path, record, run }) => run(record({}), 0, `Created ${name} at ${path}\n`),
+	"refused": ({ name, path, record, run }) => {
+		const diagnostic = `Branch ${name} is already checked out at ${path}. Use timber open instead.`;
+		return run(record({ outcome: "failed", exitCode: 1, materialized: false, worktree: null, diagnostic }), 1, `error: ${diagnostic}\n`);
+	},
+	"no-result": ({ name, path, run }) => run(null, 0, `Created ${name} at ${path}\n`),
+	"setup-fails": ({ record, run }) => {
+		const lines = Array.from({ length: 40 }, (_, index) => `  resolving package ${index + 61} of 100`).join("\n");
+		const diagnostic = "Setup hook failed with exit code 1: bun install --frozen-lockfile";
+		return run(record({ outcome: "failed", exitCode: 1, diagnostic }), 1, `${lines}\nerror: lockfile had changes, but lockfile is frozen\nerror: ${diagnostic}\n`);
+	},
+};
 
 export function FeedbackDemo() {
 	const [open, setOpen] = useState(true);

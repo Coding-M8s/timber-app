@@ -85,10 +85,19 @@ function useShownModal(dialog: RefObject<HTMLDialogElement | null>): void {
 		if (element && !element.open) element.showModal();
 		return () => {
 			element?.close();
-			const lost = document.activeElement === null || document.activeElement === document.body;
-			if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+			giveFocusBack(opener);
 		};
 	}, []);
+}
+
+/** Whether the keyboard is on nothing: no element, or the page itself. */
+function focusLost(): boolean {
+	return document.activeElement === null || document.activeElement === document.body;
+}
+
+/** Focuses what opened the dialog when the keyboard is on nothing and that is still on the page. */
+function giveFocusBack(opener: Element | null): void {
+	if (focusLost() && opener instanceof HTMLElement && opener.isConnected) opener.focus();
 }
 
 /** Closes the dialog and runs the chop for the picked session or a new agent. Nothing while none is picked. */

@@ -121,6 +121,22 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 	);
 }
 
+/** The hook a view shows, or null when it shows none. */
+function hookOfView(view: StatusHookView | null) {
+	return view?.hook ?? null;
+}
+
+/** The hook the open dialog would write, or null while none is open, its hook is not known, or it is being written. */
+function hookToWrite(dialog: HookDialogState | null, view: StatusHookView | null) {
+	if (dialog === null || dialog.running) return null;
+	return hookOfView(view);
+}
+
+/** What confirming the dialog writes: Remove takes the hook out, anything else installs it. */
+function hookWrites(action: HookDialogState["action"]): "remove" | "install" {
+	return action === "remove" ? "remove" : "install";
+}
+
 /** The status hook dialog's state, and what closing it and confirming it do. */
 function useHookDialog(hooks: readonly StatusHookView[] | null | undefined, onHook: AgentsSectionViewProps["onHook"]) {
 	const { reportSaving } = useContext(SettingsSavingContext);
@@ -133,16 +149,18 @@ function useHookDialog(hooks: readonly StatusHookView[] | null | undefined, onHo
 		// Back to the button that opened it, or the row's first one when that one is gone.
 		if (opener) setTimeout(() => (document.getElementById(opener.button) ?? document.getElementById(opener.line)?.querySelector("button"))?.focus());
 	};
+	const settleHook = (result: StatusHookResult) => {
+		if (result.outcome === "done") closeDialog();
+		else setDialog(current => current && { ...current, running: false, problem: result.message });
+	};
 	const confirmHook = async () => {
-		if (dialog === null || dialogView?.hook == null || !onHook || dialog.running) return;
-		const writes = dialog.action === "remove" ? "remove" : "install";
+		const hook = hookToWrite(dialog, dialogView);
+		if (hook === null || dialog === null || !onHook) return;
 		setDialog({ ...dialog, running: true, problem: null });
 		// Settings stays open while the file is written.
 		reportSaving(true);
 		try {
-			const result = await onHook(writes, { agent: dialogView.hook.agent, token: dialogView.hook.token });
-			if (result.outcome === "done") closeDialog();
-			else setDialog(current => current && { ...current, running: false, problem: result.message });
+			settleHook(await onHook(hookWrites(dialog.action), { agent: hook.agent, token: hook.token }));
 		} finally {
 			reportSaving(false);
 		}
@@ -509,6 +527,7 @@ export function AgentsSection() {
 	// "Put idle agents to sleep" as picked, or null while not changed.
 	const [pickedIdle, setPickedIdle] = useState<IdleSleepMinutes | null>(null);
 	const idleChanged = pickedIdle !== null && pickedIdle !== idleSleep;
+	const idleToSave = pickedIdle ?? idleSleep;
 
 	// The rows picked as default agents, by repository, held by key for the same reason. Empty while none was changed.
 	const [pickedDefaults, setPickedDefaults] = useState<Readonly<Record<string, string>>>({});
@@ -524,7 +543,7 @@ export function AgentsSection() {
 		if (repositoryAgents === null) return;
 		const model = agentsDraftModel(drafts, saved);
 		if (!agentsSavable(model, choicesChanged)) return;
-		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: pickedIdle ?? idleSleep }, () => {
+		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: idleToSave }, () => {
 			setPickedIdle(null);
 			setPickedKey(null);
 			setPickedDefaults({});

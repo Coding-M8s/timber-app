@@ -44,6 +44,23 @@ export function noteInView(noteAsked: { worktree: string; id: string } | null, r
 		: null;
 }
 
+/**
+ * Whether a reference chosen in the Review section comes into view now: it is
+ * this worktree's, the diff was read, this reference has not come into view
+ * yet, and its note, if it has one, is on the file selected.
+ */
+export function bringsNoteIntoView(inView: { worktree: string }, { worktree, diffRead, scrolled, note, selected }: {
+	worktree: string;
+	diffRead: boolean;
+	/** The reference brought into view last. */
+	scrolled: object | null;
+	note: ReviewNote | null;
+	selected: ChangesView["selected"];
+}): boolean {
+	if (inView.worktree !== worktree || !diffRead || scrolled === inView) return false;
+	return note === null || (selected !== null && sameFileChange(selected, note.file));
+}
+
 /** That note, when it is on this file in this comparison, so its lines are marked for a moment. */
 export function noteShownHere(note: ReviewNote | null, comparison: Comparison, file: FileChangeTarget): ReviewNote | null {
 	return note !== null && note.comparison === comparison && sameFileChange(note.file, file) ? note : null;

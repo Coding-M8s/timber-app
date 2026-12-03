@@ -94,15 +94,24 @@ export function toggleSidePanel(store: AppStore, view: SidePanelView): boolean {
  */
 export function showSidePanel(store: AppStore, view: SidePanelView): boolean {
 	const state = store.getState();
-	if (sidePanelShown(state) && sidePanelView(state) === view) {
-		const panel = panelElement();
-		const active = document.activeElement;
-		// Hidden later, the keyboard goes back to the button that asked, as when it showed the panel.
-		if (active instanceof HTMLElement && active !== document.body && !(panel?.contains(active) ?? false)) returnTo = active;
-		panel?.focus();
-		return true;
-	}
-	return toggleSidePanel(store, view);
+	if (!sidePanelShown(state) || sidePanelView(state) !== view) return toggleSidePanel(store, view);
+	focusShownPanel();
+	return true;
+}
+
+/** The element that has the keyboard, unless that is the page itself. */
+function focusedElement(): HTMLElement | null {
+	const active = document.activeElement;
+	return active instanceof HTMLElement && active !== document.body ? active : null;
+}
+
+/** The panel shows already: it takes the keyboard. */
+function focusShownPanel() {
+	const panel = panelElement();
+	const active = focusedElement();
+	// Hidden later, the keyboard goes back to the button that asked, as when it showed the panel.
+	if (active !== null && panel?.contains(active) !== true) returnTo = active;
+	panel?.focus();
 }
 
 /** Switch the side panel to this view from the switch in its header. The keyboard stays on the switch. */

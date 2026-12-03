@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Backup, type BackupList, type RemainingDeletion, backupOf, defaultRestoreFolder, isAbsoluteFolder } from "../../shared/backups";
+import { type Backup, type BackupDeleteResult, type BackupList, type BackupRestoreResult, type RemainingDeletion, backupOf, defaultRestoreFolder, isAbsoluteFolder } from "../../shared/backups";
 import {
 	BACKUP_DELETED, DELETE_NOTE, RESTORE_CHANGES_NOTE, RESTORE_FOLDER_HINT, RESTORE_FOLDER_NOT_ABSOLUTE, RESTORE_NOTE, cleanText, deleteCommandFor, describeBackupRow,
 	describeRemainingDeletion, describeRemainingRestore, describeRestored, restoreCommandFor,
@@ -41,11 +41,39 @@ function CleanupCommands({ lines, cleanup }: { lines: string[]; cleanup: string[
 }
 
 /** Whether the backup the dialog was opened for is still listed as it was. Unknown, as when the list could not be read, counts as still there: Timber checks again anyway. */
-function stillListed(list: BackupList | undefined, backup: Backup): "same" | "gone" | "changed" {
+export function stillListed(list: BackupList | undefined, backup: Backup): "same" | "gone" | "changed" {
 	if (list?.state !== "listed") return "same";
 	const current = backupOf(list, backup.id);
 	if (current === null) return "gone";
 	return current.recordSha256 === backup.recordSha256 && current.protection.protected === backup.protection.protected ? "same" : "changed";
+}
+
+/** What a restore came to, for the dialog: a toast once it worked, else Timber's failure. A restore that stopped part of the way also hands `onPartial` what it left. */
+export function restoreOutcome(result: BackupRestoreResult, onPartial: (partial: NonNullable<RestoreBackupViewProps["partial"]>) => void): SubmissionOutcome {
+	switch (result.outcome) {
+		case "restored":
+			return { ok: true, toast: describeRestored(result.branch) };
+		case "partial":
+			onPartial({ ...result.remaining, cleanup: result.cleanup });
+			return { ok: false, failure: result.failure };
+		case "refused":
+		case "failed":
+			return { ok: false, failure: result.failure };
+	}
+}
+
+/** What a delete came to, for the dialog: a toast once it worked, else Timber's failure. A delete that stopped part of the way also hands `onPartial` what it left. */
+export function deleteOutcome(result: BackupDeleteResult, onPartial: (partial: NonNullable<DeleteBackupViewProps["partial"]>) => void): SubmissionOutcome {
+	switch (result.outcome) {
+		case "deleted":
+			return { ok: true, toast: BACKUP_DELETED };
+		case "partial":
+			onPartial({ remaining: result.remaining, cleanup: result.cleanup });
+			return { ok: false, failure: result.failure };
+		case "refused":
+		case "failed":
+			return { ok: false, failure: result.failure };
+	}
 }
 
 export interface RestoreBackupViewProps {
@@ -122,19 +150,7 @@ export function RestoreBackupDialog({ request }: { request: { repository: string
 		const restoreRequest = { repository: request.repository, id: backup.id, destination: destination.trim() };
 		setPartial(null);
 		setRan(true);
-		void submission.submit(async (): Promise<SubmissionOutcome> => {
-			const result = await store.restoreBackup(restoreRequest);
-			switch (result.outcome) {
-				case "restored":
-					return { ok: true, toast: describeRestored(result.branch) };
-				case "partial":
-					setPartial({ ...result.remaining, cleanup: result.cleanup });
-					return { ok: false, failure: result.failure };
-				case "refused":
-				case "failed":
-					return { ok: false, failure: result.failure };
-			}
-		});
+		void submission.submit(async (): Promise<SubmissionOutcome> => restoreOutcome(await store.restoreBackup(restoreRequest), setPartial));
 	};
 	return (
 		<RestoreBackupView
@@ -217,19 +233,7 @@ export function DeleteBackupDialog({ request }: { request: { repository: string;
 	const run = () => {
 		const deleteRequest = { repository: request.repository, id: backup.id, recordSha256: backup.recordSha256 };
 		setRan(true);
-		void submission.submit(async (): Promise<SubmissionOutcome> => {
-			const result = await store.deleteBackup(deleteRequest);
-			switch (result.outcome) {
-				case "deleted":
-					return { ok: true, toast: BACKUP_DELETED };
-				case "partial":
-					setPartial({ remaining: result.remaining, cleanup: result.cleanup });
-					return { ok: false, failure: result.failure };
-				case "refused":
-				case "failed":
-					return { ok: false, failure: result.failure };
-			}
-		});
+		void submission.submit(async (): Promise<SubmissionOutcome> => deleteOutcome(await store.deleteBackup(deleteRequest), setPartial));
 	};
 	return (
 		<DeleteBackupView

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { BranchField, SHOWN_BRANCHES, matchBranches, stepActive } from "../src/mainview/components/BranchField";
+import { BranchField, SHOWN_BRANCHES, matchBranches, stepActive, suggestionKeyAction } from "../src/mainview/components/BranchField";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { existingBranchMode } from "../src/mainview/components/worktree-modes/existing-branch";
@@ -466,6 +466,22 @@ describe("stepActive", () => {
 		expect(stepActive(2, 1, 3)).toBe(0);
 		expect(stepActive(0, -1, 3)).toBe(2);
 		expect(stepActive(-1, 1, 0)).toBe(-1);
+	});
+});
+
+describe("suggestionKeyAction", () => {
+	test("the arrows move the mark while anything is listed", () => {
+		expect(suggestionKeyAction("ArrowDown", 3, -1)).toEqual({ kind: "step", step: 1 });
+		expect(suggestionKeyAction("ArrowUp", 3, 1)).toEqual({ kind: "step", step: -1 });
+		expect(suggestionKeyAction("ArrowDown", 0, -1)).toBeNull();
+	});
+
+	test("Enter takes, and Escape clears, only a marked suggestion; other keys are the field's", () => {
+		expect(suggestionKeyAction("Enter", 3, 1)).toEqual({ kind: "pick" });
+		expect(suggestionKeyAction("Escape", 3, 0)).toEqual({ kind: "unmark" });
+		expect(suggestionKeyAction("Enter", 3, -1)).toBeNull();
+		expect(suggestionKeyAction("Escape", 3, -1)).toBeNull();
+		expect(suggestionKeyAction("a", 3, 1)).toBeNull();
 	});
 });
 
