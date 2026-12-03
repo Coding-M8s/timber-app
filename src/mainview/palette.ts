@@ -6,6 +6,8 @@ import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./edito
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
+import { ADOPT_LABEL, adoptHint } from "./adopt-format";
+import { notFromTimber } from "../shared/worktree-origin";
 import { fetchUnavailable } from "./fetch-format";
 import { COLLAPSE_FOLDERS_LABEL, collapseUnavailable } from "./files-panel-format";
 import { worktreeLabel } from "./format";
@@ -368,7 +370,7 @@ export function editorBlockedReason(editor: Pick<EditorAction, "available" | "re
 	return editor.available ? null : editor.reason ?? OPENING_IN_EDITOR;
 }
 
-/** Open in editor, Set tag, Run setup, Done, and Collapse folders while the Files view shows. */
+/** Set up with Timber for a worktree not created with Timber, Open in editor, Set tag, Run setup, Done, and Collapse folders while the Files view shows. */
 function worktreeToolEntries(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry[] {
 	const name = worktreeLabel(worktree);
 	const running = state.operations.some(operation => operation.kind === "open-in-editor" && operation.worktree === worktree.path);
@@ -387,6 +389,11 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 	if (!worktree.primary) {
 		entries.splice(entries.length - 1, 0, actionEntry(inWorktree("terminal", repository), "run-setup", RUN_SETUP_LABEL, runSetupHint(name), isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING,
 			{ kind: "dialog", request: { kind: "run-setup", repository: repository.path, worktree: worktree.id } }, ["setup", "hooks", "post_create", "install"]));
+	}
+	// Only for a worktree not created with Timber (issue 324), first, as in its menu.
+	if (notFromTimber(worktree)) {
+		entries.unshift(actionEntry(inWorktree("worktree", repository), "adopt-worktree", ADOPT_LABEL, adoptHint(name), isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : null,
+			{ kind: "dialog", request: { kind: "adopt-worktree", repository: repository.path, worktree: worktree.id } }, ["adopt", "base", "not from timber", "git worktree add"]));
 	}
 	// Only while the tree it closes shows, as its button.
 	if (filesPanelShown(state)) {

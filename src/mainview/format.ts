@@ -2,8 +2,10 @@ import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree } fr
 import type { PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { MAX_GROUP_DEPTH } from "../shared/repository-groups";
 import { TIMBER_LS_COMMAND } from "../shared/timber-ls";
+import { notFromTimber } from "../shared/worktree-origin";
 import { TIMBER_OVERRIDE_VARIABLE } from "../shared/timber-version";
 import { SAVED_BASE_UNKNOWN, describeBaseCounts, describeInvalidBase } from "./base-format";
+import { NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE } from "./adopt-format";
 import { describePullRequestMarkers } from "./pull-request-format";
 import type { GroupNameProblem, ListNotice, RemovalStatus } from "./store/state";
 
@@ -223,6 +225,7 @@ export type RowMarkerKind =
 	| "upstream-gone"
 	| "force-pushed"
 	| "sync-unknown"
+	| "not-from-timber"
 	| "removing"
 	| "removal-waiting"
 	| "removal-failed"
@@ -295,6 +298,8 @@ function syncMarkers(worktree: Worktree): RowMarker[] {
  */
 export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestEntry | null = null, removal: RemovalStatus | null = null, pullRequestHost?: PullRequestHost): RowMarker[] {
 	const markers = syncMarkers(worktree);
+	// First among the flags: a worktree not created with Timber (issue 324), quiet because nothing is broken.
+	if (notFromTimber(worktree)) markers.push(stateMarker("not-from-timber", NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE));
 	markers.push(...removalMarkers(removal));
 	// How far the worktree is from its saved base, in words, after anything about its removal.
 	const fromBase = describeBaseCounts(worktree.base, worktree.baseCounts);

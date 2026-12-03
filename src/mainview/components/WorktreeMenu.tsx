@@ -90,11 +90,17 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 						{item.note !== null && <p id={noteId} className="worktree-menu-note" role="none">{item.note}</p>}
 						{description !== null && <span id={descriptionId} hidden>{description}</span>}
 						{open?.index === index && open.menu}
+						<SeparatorAfter item={item} />
 					</div>
 				);
 			})}
 		</div>
 	);
+}
+
+/** The line after an entry that the menu sets apart, such as Set up with Timber. */
+function SeparatorAfter({ item }: { item: Pick<WorktreeMenuItem, "separatorAfter"> }) {
+	return item.separatorAfter ? <div className="session-menu-separator" role="separator" /> : null;
 }
 
 /** Where a menu opened beside an entry goes: right of its menu, else left of it, and inside the window. */

@@ -40,6 +40,7 @@ const markerClass: Record<RowMarkerKind, string> = {
 	"upstream-gone": "sync-note",
 	"force-pushed": "sync-note rewritten",
 	"sync-unknown": "sync-note",
+	"not-from-timber": "row-flag",
 	"removing": "row-flag removing",
 	"removal-waiting": "row-flag removing",
 	"removal-failed": "row-flag failing",

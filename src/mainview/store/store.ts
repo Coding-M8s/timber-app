@@ -1179,6 +1179,13 @@ function agentRequest(agent: SessionAgent): Pick<OpenTerminalRequest, "agent" | 
 	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }) } };
 }
 
+/** The dialogs that do not open on a worktree Timber is removing. */
+const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-worktree", "done-worktree", "rebase-worktree", "set-base", "sync-action"]);
+
+function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequest, { kind: "adopt-worktree" | "done-worktree" | "rebase-worktree" | "set-base" | "sync-action" }> {
+	return OFF_WHILE_REMOVING.has(request.kind);
+}
+
 export function createAppStore(engine: Engine, schedule: Schedule = scheduleWithTimer): AppStore {
 	let state = initialState;
 	const listeners = new Set<() => void>();
@@ -5784,8 +5791,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		openDialog(request) {
-			// Neither Done, Rebase, nor Set base starts on a worktree that Timber is removing.
-			if ((request.kind === "done-worktree" || request.kind === "rebase-worktree" || request.kind === "set-base" || request.kind === "sync-action") && removingId(request.repository, request.worktree)) return;
+			// Neither Done, Rebase, Set base, a sync action, nor Set up with Timber starts on a worktree that Timber is removing.
+			if (offWhileRemoving(request) && removingId(request.repository, request.worktree)) return;
 			if (request.kind === "sync-action" && request.action === "pull" && request.ended === undefined) {
 				const worktree = worktreeOf(request.repository, request.worktree);
 				if (worktree && syncOptionsOf(state, request.repository, worktree.path).pulling) return;

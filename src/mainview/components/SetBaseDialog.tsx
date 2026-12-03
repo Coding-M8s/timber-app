@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { BranchSuggestion, Worktree } from "../../shared/model";
-import { initialOnto, rebaseBases } from "../../shared/rebase-command";
+import { initialOnto } from "../../shared/rebase-command";
 import { baseFromText, setBaseResultArguments } from "../../shared/timber-base";
 import { BASE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import {
@@ -15,6 +15,7 @@ import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
 import { useListedWorktree } from "./listed-worktree";
+import { useBaseSuggestions } from "./base-suggestions";
 
 /**
  * The command the dialog shows, worded from the same arguments the main
@@ -94,19 +95,8 @@ export function SetBaseDialog({ request }: { request: Extract<DialogRequest, { k
 	// Starts from the base Timber saved, as the list had it when the dialog opened. What is typed after that stays.
 	const [base, setBase] = useState(() => initialOnto(worktree?.base ?? null));
 	const [failureKind, setFailureKind] = useState<BaseFailureKind | null>(null);
-	const [bases, setBases] = useState<BranchSuggestion[] | null | undefined>(undefined);
+	const bases = useBaseSuggestions(store, request.repository, repository);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
-
-	// Read when the dialog opens, and again whenever the repository was read again.
-	useEffect(() => {
-		let gone = false;
-		void store.listBranches(request.repository).then(branches => {
-			if (!gone) setBases(branches && rebaseBases(branches));
-		});
-		return () => {
-			gone = true;
-		};
-	}, [store, request.repository, repository]);
 
 	if (never) return null;
 
