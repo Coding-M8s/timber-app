@@ -8990,3 +8990,48 @@ src/shared, and every function there over 60 lines.
 - `bun run check:fallow`: "No issues found".
 - No em dashes in the changed files.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+## One module for the file viewer's reads, disk checks, and saves (issue 473)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `tests/file-viewer-module.test.ts`: 9 passed. The module on its own, with
+  a fake engine, a fake clock, and plain state: a late read over a draft
+  (274a187), a read that began before a save and one that began while it
+  ran, a link that leads out with unsaved edits (5d4a528) and without, and
+  the disk check (a file just read is not read again, a new stamp reads,
+  a stamp heard while saving is not kept, another file shown while a check
+  runs is checked right after it, a save that wrote nothing forgets the
+  stamp).
+- Each guard taken out alone, the module tests run again, then put back:
+  the unsaved-edits check in `fileReadStep` (2 failed), the order of that
+  check before a link that leads out (1), the read ticket compare (1), the
+  save's ticket after the write (1), `forgetEditMemory` on a link that
+  leads out (1), the stamp compare (3), the stamp a read took before it
+  (3), the check of `saving` (1), the check that runs right after another
+  ends (1), and forgetting the stamp after a save that wrote nothing (1).
+  The save's ticket before the write is not pinned alone: a read that
+  answers while the save runs is dropped by `readOutdated` too.
+- `bun run test tests/file-viewer-module.test.ts tests/open-file.test.ts
+  tests/open-file-disk.test.tsx tests/open-file-disk-format.test.ts
+  tests/file-viewer.test.tsx tests/file-viewer-image.test.tsx
+  tests/outside-file-browser.test.ts tests/store.test.ts
+  tests/changes-view.test.ts tests/discard-files.test.ts
+  tests/file-link-line.test.tsx tests/discard-files-view.test.tsx
+  tests/markdown-reader.test.tsx tests/text-editor.test.tsx
+  tests/unsaved-tab.test.tsx tests/tab-names-browser.test.ts
+  tests/text-editor-browser.test.ts tests/file-image-browser.test.ts`:
+  308 passed, 0 failed. A first run of the same files had 1 failure under
+  load; `tests/text-editor-browser.test.ts` and
+  `tests/file-image-browser.test.ts` alone passed 26 of 26, and the whole
+  set run again passed.
+- Existing test files are unchanged: `git diff --name-only origin/main --
+  tests` lists only the new file.
+- `bun run typecheck`: exited 0.
+- `bun run check:fallow`: no issues.
+- `bunx fallow audit --base origin/main`: exit 0, warn. Without coverage,
+  `follow`, `read`, and `shownFile`, moved as they were, are listed with
+  CRAP estimated from no coverage; `save` was split so its answer is
+  handled in `saveAnswered`.
+- No em dashes in the changed files.
+- Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.

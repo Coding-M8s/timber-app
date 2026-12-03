@@ -5219,7 +5219,7 @@ edited and saved in a small editor.
   declaration, comments, and a document type. When a read names a kind of
   image, the store reads the same file again with
   `readImageFile(request)` on the `Engine` contract (`readFileOf` in
-  `src/mainview/store/store.ts`), for a file of the worktree, one outside
+  `src/mainview/store/file-viewer.ts`), for a file of the worktree, one outside
   it, and the target outside of a link that leads out. In the main process
   it goes through the same `locate` or `locateOutside`, non-blocking open,
   and plain-file check as the text reads (`readImage` in
@@ -5373,7 +5373,8 @@ edited and saved in a small editor.
   the File tab that shows is checked while the window shows, at once when
   it comes into view and then `FILE_CHECK_MILLISECONDS` (2 s) after the
   last check answered, or ten times as long as that check took
-  (`checkOpenFile` in `src/mainview/store/store.ts`). Only that file:
+  (`checkOpenFile` in `src/mainview/store/file-viewer.ts`; see
+  [the file viewer module](#the-file-viewer-module)). Only that file:
   another worktree's open file is checked when its tab shows. A check is
   `readFileStamp` on the `Engine` contract (`stamp` in
   `src/bun/worktree-files.ts`): the device, inode, size, and modification
@@ -5388,7 +5389,7 @@ edited and saved in a small editor.
   The repository's own change announcements are not enough: they see no
   ignored file, no file outside the worktree, and only the first 200
   changed files, and come with a reload of the whole repository.
-  `readOpenFile` takes the stamp before every read, so the first check
+  The module's `read` takes the stamp before every read, so the first check
   after opening a file finds it unchanged and reads nothing. When the read
   answers, `sameFileResult` (`src/mainview/file-view-format.ts`) leaves a
   file that did not change as it was, so nothing is loaded into the editor
@@ -5421,10 +5422,11 @@ edited and saved in a small editor.
   again. The mock engine's stamp is what a read of its pretend disk would
   answer, so `timberMock.setWorktreeFile` on the open file shows at the
   next check.
-- **After a save.** `saveFile` reloads the repository (`reloadOne`) once the
-  engine answered "saved", also when the file was closed meanwhile, so the
-  row's counts follow without waiting for the poll, and the Changes list with
-  them while it is wanted (`ChangesReader`). The save does not wait for it,
+- **After a save.** `saveFile` (the module's `save`) reloads the
+  repository (`reloadOne`) once the engine answered "saved", also when the
+  file was closed meanwhile, so the row's counts follow without waiting for
+  the poll, and the Changes list with them while it is wanted
+  (`ChangesReader`). The save does not wait for it,
   and one that lands during a reload gets a follow-up reload. A save that
   wrote nothing, or was not heard, reloads nothing. The main process does not
   know of this reload, so its next check of the selected worktree sees the
@@ -5542,6 +5544,50 @@ edited and saved in a small editor.
   lists the file as modified in the mock's status and Changes list, with a
   made up diff, unless it was changed on disk already or is ignored. The mock
   knows no committed text, so saving the first text again leaves it listed.
+
+### The file viewer module
+
+`src/mainview/store/file-viewer.ts` owns the order between the File tab's
+reads, disk checks, and saves. The store composes it (`createFileViewer`)
+and keeps its members (`loadFromDisk`, `changeDraft`, `saveFile`,
+`discardEdits`, `fileEditMemory`) as thin layers over it; the store keeps
+what asks the person first (`mayDropDraft`) and what opens and closes a
+file (`openFile`, `closeFile`). `update()` calls the module by name, in the
+order it always had: `forgetGoneMemories` while it settles the open files,
+and `follow` last.
+
+- **The latest read wins.** `read(worktree)` takes a ticket per worktree
+  before it asks the engine; an answer after a newer ticket was taken, or
+  for a file no longer open there, is dropped. What a read that lands
+  changes is the pure `fileReadStep` in `src/mainview/store/open-file.ts`:
+  unsaved edits are checked first, so a late read never replaces a draft
+  or the text it started from, also when the file became a link that leads
+  out.
+- **A save's answer says what the file is.** `save` takes a ticket as it
+  starts and as it answers, so a read from either side of the write never
+  lands over its answer (a read that answers while the save runs is
+  dropped by `readOutdated` as well, since the view is `saving`). A save that wrote nothing forgets the stamp, so
+  the next check reads again. A save that worked asks the store to reload
+  the repository while it is listed.
+- **The disk check.** `follow` checks the shown file at once when another
+  one shows, and stops checking while none shows; the store says whether
+  the window shows (`watching`). The next check waits on the store's
+  `schedule`, so tests pass their own clock. A check that is running when
+  another file shows ends first, and the new file is checked right after.
+  `stop` calls the clock off as the store stops.
+- **The editor's memory.** `editMemory` gives the editor its undo history,
+  caret, and scroll per worktree; a file closed, replaced, or that now
+  leads out takes its memory with it (`forgotten`), as do Discard and Load
+  from disk. The Changes view's discard of the open file
+  (`discarded`) drops the draft and reads the file again, without asking.
+  The store sets the view's other fields (Edit, Rendered or Source, a place
+  gone to) through the module's `change`, which reads nothing.
+- **Tests.** `tests/file-viewer-module.test.ts` drives it with a fake
+  engine, a fake clock, and plain state, with no component: a late read
+  over a draft, a read that began before a save or while it ran, a link
+  that leads out with and without unsaved edits, and the disk check (a
+  file just read is not read again, a stamp heard while saving is not
+  kept, another file shown while a check runs, a save that wrote nothing).
 
 ## The file explorer
 

@@ -1,0 +1,319 @@
+import type { Engine } from "../../shared/engine";
+import { relativePathProblem } from "../../shared/file-changes";
+import type { Schedule } from "../../shared/schedule";
+import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteResult, textToSave } from "../../shared/worktree-files";
+import { afterSave, canEditFile, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
+import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
+import { fileReadStep, readOutdated, unheardRead } from "./open-file";
+import type { AppState, FileView } from "./state";
+
+/*
+ * The File tab's reads, disk checks, and saves, and the order between them
+ * (see docs/architecture.md, "The file viewer module"): the latest read of
+ * each worktree's open file wins, and a save takes a ticket as it starts and
+ * as it answers, so a read from either side of the write never lands over its
+ * answer; the open file of the File tab that shows is checked on disk; and
+ * the editor's memory of each open file lives here until the file goes. The
+ * store composes it (see ./store.ts) and calls `follow` at the end of every
+ * update.
+ */
+
+/** How long after the last check of the shown file answered it is checked on disk again, at least. */
+export const FILE_CHECK_MILLISECONDS = 2000;
+
+/** What the module asks of the engine. */
+export type FileViewerEngine = Pick<Engine, "readWorktreeFile" | "readFileOutside" | "readImageFile" | "readFileStamp" | "writeWorktreeFile">;
+
+/** What the store gives the module. */
+export interface FileViewerHost {
+	engine: FileViewerEngine;
+	state(): Pick<AppState, "files" | "tab" | "board" | "selection">;
+	update(patch: Partial<AppState>): void;
+	/** How the module waits between disk checks. */
+	schedule: Schedule;
+	/** Whether the store runs and the window shows, so the shown file is checked on disk. */
+	watching(): boolean;
+	/** Reload a repository after a save, while it is listed, so its row's counts follow. Not waited for. */
+	reloadRepository(path: string): void;
+	/** What to say when the engine did not answer about `what`. */
+	unheard(what: string, error: unknown): string;
+}
+
+type FileRequest = WorktreeFileRequest | OutsideFileRequest;
+
+/** What checks an open file on disk, and a key that names it; null for a path that steps out of the worktree, which is never read. */
+function fileCheckOf(worktreeId: string, view: FileView): { key: string; request: FileRequest } | null {
+	if (!view.outside && relativePathProblem(view.path) !== null) return null;
+	const request = view.outside ? { path: view.path } : { repository: view.repository, worktree: view.worktreePath, path: view.path };
+	return { key: JSON.stringify([worktreeId, view.repository, view.worktreePath, view.path, view.outside]), request };
+}
+
+/** The view with no draft and no save problem, out of Edit: what Discard and Load from disk start from. */
+function withoutDraft(view: FileView): Partial<FileView> {
+	return { draft: null, saveProblem: null, mode: view.mode === "edit" ? initialFileMode(view.path) : view.mode };
+}
+
+export function createFileViewer(host: FileViewerHost) {
+	const { engine } = host;
+	/* The latest read of each worktree's open file wins, and an answer for a file no longer open there is dropped. */
+	const tickets = new Map<string, number>();
+	// The editor's undo history, caret, and scroll per worktree (see `editMemory`).
+	const editMemories = new Map<string, FileEditMemory>();
+
+	/*
+	 * The open file of the File tab that shows is checked on disk: at once
+	 * when it comes into view, then every `FILE_CHECK_MILLISECONDS` after the
+	 * last check answered, through `readFileStamp`, which only looks at the
+	 * file's metadata. A new stamp reads the file, and `read` decides what
+	 * changes. `checkedFile` is the file that shows and its last stamp; it
+	 * starts from the stamp `read` took before its latest read (`stampsRead`,
+	 * by worktree), so a file read just now is not read again.
+	 */
+	const stampsRead = new Map<string, { key: string; stamp: string }>();
+	let checkedFile: { key: string; worktreeId: string; stamp: string | null } | null = null;
+	let cancelFileCheck: (() => void) | null = null;
+	let checkingFile = false;
+	let checkFileSoon = false;
+
+	function change(worktreeId: string, patch: Partial<FileView>): void {
+		const view = host.state().files[worktreeId];
+		if (view) host.update({ files: { ...host.state().files, [worktreeId]: { ...view, ...patch } } });
+	}
+
+	function takeTicket(worktreeId: string): number {
+		const ticket = (tickets.get(worktreeId) ?? 0) + 1;
+		tickets.set(worktreeId, ticket);
+		return ticket;
+	}
+
+	function forgetEditMemory(worktreeId: string): void {
+		const memory = editMemories.get(worktreeId);
+		if (memory) memory.forgotten = true;
+		editMemories.delete(worktreeId);
+	}
+
+	/** The editor's memory of the open file of a worktree, made anew for another path. */
+	function editMemory(worktreeId: string, path: string): FileEditMemory {
+		let memory = editMemories.get(worktreeId);
+		if (!memory || memory.path !== path) {
+			memory = createFileEditMemory(path);
+			editMemories.set(worktreeId, memory);
+		}
+		return memory;
+	}
+
+	/** The editor's memory goes with its file: closed, replaced, or gone with its worktree. */
+	function forgetGoneMemories(): void {
+		const { files } = host.state();
+		for (const [id, memory] of editMemories) if (files[id]?.path !== memory.path) forgetEditMemory(id);
+	}
+
+	async function read(worktreeId: string): Promise<void> {
+		const view = host.state().files[worktreeId];
+		if (!view) return;
+		const ticket = takeTicket(worktreeId);
+		await stampBeforeRead(worktreeId, view);
+		const { result, leadsTo } = await readFileOf(view);
+		const now = host.state().files[worktreeId];
+		// A save started or answered since this read began (it takes a ticket too): its answer says what the file is.
+		if (tickets.get(worktreeId) !== ticket || !now || readOutdated(now, view)) return;
+		// A read that failed, or a worktree not listed for a moment, says nothing new about the file: the next check reads again.
+		if (unheardRead(result)) forgetStamp(worktreeId);
+		const step = fileReadStep(now, result, leadsTo);
+		if (step.kind === "change") change(worktreeId, step.change);
+		// A draft of a file that now leads out goes with the editor.
+		if (step.kind === "leads-out") forgetEditMemory(worktreeId);
+		if (step.kind === "leads-out" || step.kind === "show") host.update({ files: { ...host.state().files, [worktreeId]: step.view } });
+	}
+
+	/** The stamp before the read, so the first check of the file finds it unchanged since, or reads it once more. */
+	async function stampBeforeRead(worktreeId: string, view: FileView): Promise<void> {
+		const check = fileCheckOf(worktreeId, view);
+		if (check === null) return;
+		try {
+			stampsRead.set(worktreeId, { key: check.key, stamp: await engine.readFileStamp(check.request) });
+		} catch {
+			stampsRead.delete(worktreeId);
+		}
+	}
+
+	/**
+	 * Read an open file. A link in the worktree that leads out opens its target, read-only, as a file outside it: `leadsTo`.
+	 * A file whose opening bytes are an image is read again whole, as a picture (`readImageFile`).
+	 */
+	async function readFileOf(view: FileView): Promise<{ result: WorktreeFileResult; leadsTo: string | null }> {
+		let leadsTo: string | null = null;
+		const asPicture = async (request: FileRequest, result: WorktreeFileResult) =>
+			result.outcome === "read" && result.image !== undefined ? engine.readImageFile(request) : result;
+		try {
+			if (view.outside) return { result: await asPicture({ path: view.path }, await engine.readFileOutside({ path: view.path })), leadsTo };
+			const inside = { repository: view.repository, worktree: view.worktreePath, path: view.path };
+			const result = await engine.readWorktreeFile(inside);
+			if (result.outcome !== "outside" || result.target === undefined) return { result: await asPicture(inside, result), leadsTo };
+			leadsTo = result.target;
+			return { result: await asPicture({ path: leadsTo }, await engine.readFileOutside({ path: leadsTo })), leadsTo };
+		} catch (error) {
+			return { result: { outcome: "failed", message: host.unheard(`the file ${leadsTo ?? view.path}`, error) }, leadsTo };
+		}
+	}
+
+	/** Forget the stamp a worktree's open file was last checked or read at, so its next check reads it again. */
+	function forgetStamp(worktreeId: string): void {
+		stampsRead.delete(worktreeId);
+		if (checkedFile?.worktreeId === worktreeId) checkedFile = { ...checkedFile, stamp: null };
+	}
+
+	/** The open file of the File tab that shows, while the window shows, with what checks it; null when none does. */
+	function shownFile(): { key: string; worktreeId: string; request: FileRequest } | null {
+		const state = host.state();
+		if (!host.watching() || state.tab !== "file" || state.board !== null) return null;
+		const worktreeId = state.selection?.worktree;
+		const view = worktreeId === undefined ? undefined : state.files[worktreeId];
+		// Not while the first read runs.
+		if (worktreeId === undefined || !view || view.result === null) return null;
+		const check = fileCheckOf(worktreeId, view);
+		return check === null ? null : { ...check, worktreeId };
+	}
+
+	/** Check the shown file at once when another one shows, or it comes into view; stop checking while none shows. */
+	function follow(): void {
+		const shown = shownFile();
+		if (shown?.key === checkedFile?.key) return;
+		const stamped = shown === null ? undefined : stampsRead.get(shown.worktreeId);
+		checkedFile = shown === null ? null : { key: shown.key, worktreeId: shown.worktreeId, stamp: stamped?.key === shown.key ? stamped.stamp : null };
+		cancelFileCheck?.();
+		cancelFileCheck = null;
+		if (shown === null) return;
+		if (checkingFile) checkFileSoon = true;
+		else void checkOpenFile();
+	}
+
+	/** Stop checking the disk, as the store stops. */
+	function stop(): void {
+		cancelFileCheck?.();
+		cancelFileCheck = null;
+		checkedFile = null;
+	}
+
+	/**
+	 * One check of the shown file: its stamp, and a read when the stamp is new.
+	 * An engine that did not answer keeps the stamp, so it reads nothing. The
+	 * next check is at least `FILE_CHECK_MILLISECONDS` after this one ended,
+	 * and ten times as long as it took, so a slow disk is not kept busy.
+	 */
+	async function checkOpenFile(): Promise<void> {
+		cancelFileCheck = null;
+		const shown = shownFile();
+		if (shown === null || checkingFile) return;
+		checkingFile = true;
+		const began = Date.now();
+		let stamp: string | null = null;
+		try {
+			stamp = await engine.readFileStamp(shown.request);
+		} catch {
+			// Not heard: the next check asks again.
+		}
+		checkingFile = false;
+		const view = host.state().files[shown.worktreeId];
+		// A save under way changes the file itself: the stamp is not kept, so the next check after it reads.
+		if (stamp !== null && checkedFile?.key === shown.key && stamp !== checkedFile.stamp && view && !view.saving) {
+			checkedFile = { key: shown.key, worktreeId: shown.worktreeId, stamp };
+			void read(shown.worktreeId);
+		}
+		if (checkFileSoon) {
+			checkFileSoon = false;
+			void checkOpenFile();
+			return;
+		}
+		if (shownFile() !== null && cancelFileCheck === null) {
+			cancelFileCheck = host.schedule(() => void checkOpenFile(), Math.max(FILE_CHECK_MILLISECONDS, (Date.now() - began) * 10));
+		}
+	}
+
+	/** Load from disk, once the draft may go: the draft, which holds nothing unsaved now, goes, and a new editor starts from the file. */
+	function load(worktreeId: string): void {
+		const view = host.state().files[worktreeId];
+		if (!view || view.saving) return;
+		forgetEditMemory(worktreeId);
+		if (view.draft !== null || view.mode === "edit" || view.saveProblem !== null || view.diskChange !== null) {
+			change(worktreeId, { ...withoutDraft(view), diskChange: null });
+		}
+		void read(worktreeId);
+	}
+
+	function discardEdits(worktreeId: string): void {
+		const view = host.state().files[worktreeId];
+		if (!view) return;
+		forgetEditMemory(worktreeId);
+		change(worktreeId, withoutDraft(view));
+		// The file changed on disk meanwhile: with nothing unsaved now, it shows as it is there.
+		if (view.diskChange !== null) void read(worktreeId);
+	}
+
+	/** The draft as typed. Edits undone while the file changed on disk: with nothing unsaved now, it shows as it is there. */
+	function changeDraft(worktreeId: string, text: string): void {
+		const view = host.state().files[worktreeId];
+		// A file other than Markdown is edited where it shows, so its first change starts the draft.
+		if (!view || !(view.draft !== null || (view.mode === "edit" && canEditFile(view)))) return;
+		change(worktreeId, { draft: text });
+		const now = host.state().files[worktreeId];
+		if (now?.diskChange && !hasUnsavedEdits(now)) void read(worktreeId);
+	}
+
+	/**
+	 * Git discarded `paths` in the worktree at `worktreePath`: the file open
+	 * in `worktreeId`, when it is one of them, shows as it is on disk. Not
+	 * through Load from disk, which keeps unsaved edits while a dialog is
+	 * open: the person chose to lose them.
+	 */
+	function discarded(worktreeId: string, worktreePath: string, paths: readonly string[]): void {
+		const open = host.state().files[worktreeId];
+		if (!open || open.worktreePath !== worktreePath || !paths.includes(open.path)) return;
+		forgetEditMemory(worktreeId);
+		change(worktreeId, withoutDraft(open));
+		void read(worktreeId);
+	}
+
+	/** Write `text` over the open file `view` when it still holds `expected` (null: whatever it holds). Never throws. */
+	async function write(view: FileView, text: string, expected: string | null): Promise<WorktreeFileWriteResult> {
+		try {
+			return await engine.writeWorktreeFile({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, expected });
+		} catch (error) {
+			return { outcome: "failed", message: `${host.unheard(`the save of ${view.path}`, error)} It may or may not have been saved.` };
+		}
+	}
+
+	/** Save the draft of a worktree's open file; true when it was written. A file outside the worktree is never saved here. */
+	async function save(worktreeId: string, options: { overwrite?: boolean } = {}): Promise<boolean> {
+		const view = host.state().files[worktreeId];
+		if (!view || view.draft === null || view.saving || view.outside) return false;
+		const original = fileText(view);
+		// A file that is not text any more is saved over only when asked to.
+		if (original === null && !options.overwrite) {
+			change(worktreeId, { saveProblem: { kind: "changed", message: `${view.path} is not the text it was when it was opened. Nothing was saved.` } });
+			return false;
+		}
+		const text = textToSave(original ?? "", view.draft);
+		// A read on its way may be from before the write or after it: the save's answer says what the file is.
+		takeTicket(worktreeId);
+		change(worktreeId, { saving: true, saveProblem: null });
+		const answer = await write(view, text, options.overwrite ? null : original);
+		takeTicket(worktreeId);
+		saveAnswered(worktreeId, view, answer);
+		return answer.outcome === "saved";
+	}
+
+	/** What a save's answer changes: the stamp, the repository's row, and the view, while it still shows the file saved. */
+	function saveAnswered(worktreeId: string, view: FileView, answer: WorktreeFileWriteResult): void {
+		// Nothing written: a read dropped while the save ran may have had news, so the next check reads again.
+		if (answer.outcome !== "saved") forgetStamp(worktreeId);
+		// The row's counts follow at once, also when the file was closed meanwhile. Not waited for: the save has ended.
+		else host.reloadRepository(view.repository);
+		const now = host.state().files[worktreeId];
+		// Closed or replaced meanwhile: nothing here to tell.
+		if (!now || now.path !== view.path || now.worktreePath !== view.worktreePath) return;
+		host.update({ files: { ...host.state().files, [worktreeId]: afterSave(now, answer) } });
+	}
+
+	return { read, change, editMemory, forgetGoneMemories, follow, stop, load, discardEdits, changeDraft, discarded, save };
+}
