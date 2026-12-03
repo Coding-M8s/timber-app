@@ -9,6 +9,7 @@ import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { worktreeLabel } from "../src/mainview/format";
 import { FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, STARTING_SESSION, chopBlockedReason, isPaletteShortcut, paletteEntries } from "../src/mainview/palette";
 import { runChopIn } from "../src/mainview/palette-run";
+import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import { chopsWidthAfterDrag, chopsWidthAfterKey, SIDEBAR_KEY_STEP } from "../src/mainview/shell";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { canToggleChopsPanel, chopsEnabled, chopsPanelShown } from "../src/mainview/store/state";
@@ -366,6 +367,21 @@ describe("running a chop from the panel (mock engine)", () => {
 		expect(engine.typedInto(session.id)).toBe("pwd\r");
 	});
 
+	test("the palette's run asks for the keyboard in the worktree's terminal, and the panel's keeps it where it is", async () => {
+		for (const keepKeyboard of [false, true]) {
+			const { store } = await panelStore();
+			// A session already shows there, so the wish, when asked for, is never dropped for want of a terminal.
+			await store.openTerminal({ repository: TIMBER, worktree: FEATURE.path, ...size() });
+			await Bun.sleep(20);
+			// Starting and opening can ask for the keyboard themselves; only the run's own wish counts here.
+			takeTerminalFocus(FEATURE.id);
+			runChopIn(store, TIMBER, FEATURE.id, "Hello", size, { keepKeyboard });
+			await Bun.sleep(20);
+			expect(store.getState().terminals.filter(session => session.name === "Hello")).toHaveLength(1);
+			expect(takeTerminalFocus(FEATURE.id)).toBe(!keepKeyboard);
+		}
+	});
+
 	test("a chop from .timber/chops.json still asks before its first run, and runs nothing until approved", async () => {
 		const { store } = await panelStore();
 		runChopIn(store, TIMBER, FEATURE.id, "Dev server", size);
@@ -387,7 +403,7 @@ describe("running a chop from the panel (mock engine)", () => {
 		const { engine, store } = await panelStore();
 		await store.savePreferences({ agents: [] });
 		store.showTab("pull-request");
-		runChopIn(store, TIMBER, FEATURE.id, "Review the diff", size, false);
+		runChopIn(store, TIMBER, FEATURE.id, "Review the diff", size, { showSession: false });
 		await settle();
 		expect(store.getState().tab).toBe("pull-request");
 		expect(await engine.readClipboard()).toContain("Review the changes on this branch");

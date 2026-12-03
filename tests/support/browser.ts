@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { createServer } from "vite";
+import { join, normalize } from "node:path";
+import { testPages } from "./test-pages";
 
 /**
  * A real browser for the few tests that need one: focus, typing, and pointer
@@ -124,58 +124,15 @@ export interface BrowserPage {
 export type TestPageRoutes = Record<string, (body: unknown) => Promise<unknown>>;
 
 /**
- * Start the page server and the browser, and open the test page: by default
+ * Start the page server and the browser, and open the test page, built once
+ * for the run (./test-pages.ts): by default
  * the app over the mock engine's usual sample (./sidebar-page.tsx), or
  * another page in this folder, with `routes` for it to call.
  */
 export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPageRoutes = {}): Promise<BrowserPage> {
 	if (browserPath === null) throw new Error("No browser is installed.");
-	const root = resolve(import.meta.dirname, "../..");
-	const entry = `/@fs/${resolve(import.meta.dirname, page).replaceAll("\\", "/").replace(/^\//, "")}`;
-	const html = `<!doctype html><html><head><meta charset="utf-8"><title>Timber test</title></head><body><div id="root"></div><script type="module" src="${entry}"></script></body></html>`;
-	const server = await createServer({
-		configFile: join(root, "vite.config.ts"),
-		logLevel: "silent",
-		clearScreen: false,
-		server: { port: 0, host: "127.0.0.1", strictPort: false, fs: { allow: [root] } },
-		plugins: [{
-			name: "timber-test-page",
-			configureServer(dev) {
-				dev.middlewares.use("/timber-test-api", (request, response) => {
-					const route = routes[(request.url ?? "").replace(/^\//, "")];
-					if (!route) {
-						response.statusCode = 404;
-						response.end();
-						return;
-					}
-					let body = "";
-					request.on("data", (chunk: Buffer) => body += chunk.toString());
-					request.on("end", () => {
-						void (async () => {
-							try {
-								const answer = await route(body === "" ? null : JSON.parse(body));
-								response.setHeader("content-type", "application/json");
-								response.end(JSON.stringify(answer ?? null));
-							} catch (error) {
-								response.statusCode = 500;
-								response.end(String(error));
-							}
-						})();
-					});
-				});
-				dev.middlewares.use("/timber-test.html", (request, response) => {
-					void dev.transformIndexHtml(request.url ?? "/", html).then(page => {
-						response.setHeader("content-type", "text/html");
-						response.end(page);
-					});
-				});
-			},
-		}],
-	});
-	await server.listen();
-	const address = server.httpServer?.address();
-	if (!address || typeof address === "string") throw new Error("The page server did not start.");
-	const url = `http://127.0.0.1:${address.port}/timber-test.html`;
+	const server = await servePage(page, routes);
+	const url = `http://127.0.0.1:${server.port}/timber-test.html`;
 
 	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser();
 
@@ -271,17 +228,64 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		},
 		async close() {
 			await closeBrowser();
-			await server.close();
+			await server.stop(true);
 		},
 	};
+}
+
+/**
+ * A server for one test file: the page, built once for the whole run (see
+ * ./test-pages.ts), its scripts and stylesheets, and the file's `routes`.
+ */
+async function servePage(page: string, routes: TestPageRoutes): Promise<Bun.Server<undefined>> {
+	const { folder, assets } = await testPages();
+	const files = assets[page];
+	if (!files) throw new Error(`No test page is named ${page}.`);
+	const html = `<!doctype html><html><head><meta charset="utf-8"><title>Timber test</title>${
+		files.styles.map(style => `<link rel="stylesheet" href="${style}">`).join("")
+	}</head><body><div id="root"></div><script type="module" src="${files.script}"></script></body></html>`;
+	return Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		async fetch(request) {
+			const { pathname } = new URL(request.url);
+			if (pathname === "/timber-test.html") return new Response(html, { headers: { "content-type": "text/html" } });
+			if (pathname.startsWith("/timber-test-api/")) return answerRoute(routes[pathname.slice("/timber-test-api/".length)], request);
+			return builtFile(folder, pathname);
+		},
+	});
+}
+
+/** A test page's call to the test: the route's answer as JSON, 404 for no such route, and 500 with the error when it throws. */
+async function answerRoute(route: TestPageRoutes[string] | undefined, request: Request): Promise<Response> {
+	if (!route) return new Response(null, { status: 404 });
+	const body = await request.text();
+	try {
+		return Response.json(await route(body === "" ? null : JSON.parse(body)) ?? null);
+	} catch (error) {
+		return new Response(String(error), { status: 500 });
+	}
+}
+
+/** A file of the build, or 404: for no such file, a path that does not decode, and one an encoded ".." would take out of the build. */
+async function builtFile(folder: string, pathname: string): Promise<Response> {
+	let path: string;
+	try {
+		path = join(folder, normalize(decodeURIComponent(pathname)));
+	} catch {
+		return new Response(null, { status: 404 });
+	}
+	const file = Bun.file(path);
+	return path.startsWith(folder) && await file.exists() ? new Response(file) : new Response(null, { status: 404 });
 }
 
 type Send = <Result = unknown>(method: string, params?: Record<string, unknown>) => Promise<Result>;
 
 /**
- * How long a page load may take. Each test file starts its own page server,
- * so the first load builds the app from source, and with four files at once,
- * each with a browser, that alone has taken over 5 seconds.
+ * How long a page load may take. The pages are built once per run (see
+ * ./test-pages.ts), and the first file to open one waits for that build,
+ * about 2 seconds, while four files at once, each with a browser, compete
+ * for the processor.
  */
 const PAGE_LOAD_WAIT = 20_000;
 

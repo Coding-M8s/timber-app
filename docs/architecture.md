@@ -94,6 +94,42 @@ fallbacks, since a fallback would hide a missing handler. This is types
 only: nothing changes at run time, and the time limits stay in
 `src/mainview/engine/desktop.ts`.
 
+### Browser tests
+
+The files named `*-browser.test.ts` drive the interface in the installed
+Chrome or Chromium over its debugging protocol (`tests/support/browser.ts`),
+and are skipped where none is installed. `openSidebarPage` opens one of the
+pages in `tests/support/*-page.tsx`, the app over the mock engine.
+
+Those pages are built once, not per test file. `testPages` in
+`tests/support/test-pages.ts` runs `vite build` with the repository's
+`vite.config.ts` on every page, in React's development build so StrictMode
+and React's checks run as in `bun run dev:web`, and keeps the output in
+`node_modules/.cache/timber-test-pages/<hash>`. The hash covers `src/`, the
+pages, that file, `vite.config.ts`, `package.json`, `bun.lock`,
+`tsconfig.json`, and the devkit's `package.json`, so a change to any of them
+builds again on the next run, and an unchanged checkout reuses the build.
+Bun's parallel workers share it: the first to need it takes a lock folder
+and builds, about 2 seconds, while the others wait up to 25 seconds. A lock
+whose process is gone, or older than two minutes, is taken over; each build
+goes into a folder of its own and only the first to finish is kept. A build
+for other sources is removed once no run has used it for a day, since
+another run may still be serving it. The hash leaves out the devkit's other
+files and packages changed by hand in `node_modules`: delete the folder to
+build again after those, or to build again regardless.
+
+Each test file then starts its own `Bun.serve` on port 0 that serves the
+built files, the page's HTML with its stylesheets and script, and the
+file's `/timber-test-api` routes, and its own Chrome with a fresh profile.
+Before issue 581 each file started a Vite dev server, which built the app
+from source on the first load: with four files at once, opening a page took
+8 to 9 seconds and each reload about 2. Built, it takes about 2 seconds and
+a reload under 1. CI needs no extra step, as each shard builds once.
+
+Faster loads also load the lazy chunks, such as xterm.js, in milliseconds.
+A browser test that checks something right after an action must wait for
+what can still change, not rely on a slow load to check first.
+
 ### Tests on Windows
 
 `bun run test` runs on Windows too, and the `test-windows` CI job fails the run

@@ -85,14 +85,17 @@ export function keyboardToTerminal(store: Pick<AppStore, "getState">, worktree: 
  * repository chop's first run, picks or asks for a prompt's agent, and
  * copies a prompt when no agent is saved. With `showSession`, the worktree
  * is selected and its Workspace tab shown first, so the new session, or why
- * it did not start, is in view. `text` is the chop's text as the person
- * edited it for this run, from the chop search.
+ * it did not start, is in view, and its terminal takes the keyboard, unless
+ * `keepKeyboard`: the chops panel keeps it on the Run that was clicked, as
+ * the panel stays open. `text` is the chop's text as the person edited it
+ * for this run, from the chop search.
  */
-export function runChopIn(store: AppStore, repository: string, worktree: string, chop: string, size: SessionSize, showSession = true, text?: string): void {
+export function runChopIn(store: AppStore, repository: string, worktree: string, chop: string, size: SessionSize, how: { showSession?: boolean; keepKeyboard?: boolean; text?: string | undefined } = {}): void {
+	const { showSession = true, keepKeyboard = false, text } = how;
 	if (showSession) {
 		store.select(worktree);
 		store.showTab("workspace");
-		keyboardToTerminal(store, worktree);
+		if (!keepKeyboard) keyboardToTerminal(store, worktree);
 	}
 	void store.runChop(repository, worktree, chop, size(), text === undefined ? {} : { text });
 }

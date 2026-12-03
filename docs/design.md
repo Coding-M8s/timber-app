@@ -270,12 +270,15 @@ change them here first when they change.
   worktree, the agent a prompt goes to, a new agent, or the person's pick;
   or, when nothing can run, why. With no worktree selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
-  or sending a prompt shows the Workspace tab; copying leaves the view as
-  it is. The panel's "+" (New chop) opens a form above the list: the kind,
-  preset from the tab; for this repository or every repository; the name;
-  the command or prompt; the agent for a prompt; and a description. A
-  double click on a row's name, its right-click menu, Shift+F10 or the
-  menu key, or its actions button edits one of the person's own chops in
+  or sending a prompt shows the Workspace tab, and the keyboard stays on
+  the Run or Send that was clicked, since the panel stays open (the palette
+  and the chop search, which close, give it to the new terminal); copying
+  leaves the view as it is. The panel's "+" (New chop) opens a form above
+  the list: the kind, preset from the tab; for this repository or every
+  repository; the name; the command or prompt; the agent for a prompt;
+  and a description. A double click on a row's name, its right-click
+  menu, Shift+F10 or the menu key, or its actions button edits one of the
+  person's own chops in
   place, or asks before deleting it (Cancel has the keyboard; Escape
   cancels; asked from the edit form, Cancel goes back to it). Cancel
   gives the keyboard back to the row. While a save waits, the form takes
