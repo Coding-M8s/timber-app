@@ -47,7 +47,7 @@ export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGrou
 			{unavailable !== null && <p className="field-hint error">{unavailable}</p>}
 			<label className="field">
 				<span className="field-label">Name or ticket</span>
-				<input className="field-input" name="name" value={name} autoComplete="off" spellCheck={false} autoFocus onChange={event => form.setName(event.target.value)} />
+				<input className="field-input" name="name" value={name} autoComplete="off" spellCheck={false} onChange={event => form.setName(event.target.value)} />
 				<span className="field-hint">Lowercase letters, digits, - and _, or a ticket key such as ENG-12. Timber decides the arena's name from it.</span>
 			</label>
 			{/* Every attempt takes it. */}

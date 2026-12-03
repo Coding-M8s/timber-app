@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type SetupWait, waitsForSetup } from "../../shared/setup-wait";
 import type { AgentSetting } from "../../shared/agent";
 import type { Repository } from "../../shared/model";
@@ -7,7 +7,7 @@ import { useAppState, useStore, useSubmission } from "../store/react";
 import { type NewWorktreeMode, repositoryPick } from "../store/state";
 import type { SubmissionState } from "../store/submission";
 import { OperationDialog } from "./OperationDialog";
-import { ModeSwitch } from "./worktree-modes/ModeSwitch";
+import { ModeSwitch, type PickedBy } from "./worktree-modes/ModeSwitch";
 import { useArenaMode } from "./worktree-modes/arena";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
@@ -103,18 +103,23 @@ interface WorktreeDialogFrameProps {
 export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 	const { repository, modes, selected, submission, agents, agentLocations, agentSignIns = null, onSelect, onPickAgent, onSubmit, onClose } = props;
 	const mode = modes[selected] ?? modes[0];
+	const focusFields = useFieldsFocus(mode?.label ?? "", mode?.outcome === true);
 	if (!mode) return null;
 	const plan = props.plan(mode.workflow);
 	return (
 		<OperationDialog
 			title={props.title ?? `New worktree in ${repository.name}`}
 			className="steady worktree-dialog"
+			focusFields={focusFields.request}
 			headerAside={modes.length > 1 && (
 				<ModeSwitch
 					labels={modes.map(candidate => candidate.label)}
 					selected={modes.indexOf(mode)}
 					disabled={submission.running}
-					onSelect={onSelect}
+					onSelect={(index, by) => {
+						onSelect(index);
+						focusFields.picked(by);
+					}}
 					unavailable={modes.map(candidate => typeof candidate.unavailable === "string")}
 					notes={modes.map(candidate => candidate.unavailable)}
 				/>
@@ -131,11 +136,43 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 			onSubmit={() => onSubmit(mode)}
 			onClose={onClose}
 		>
-			{/* Keyed by mode, so a switch mounts the new mode's fields and its first field's autoFocus takes the keyboard. */}
+			{/* Keyed by mode, so a switch mounts the new mode's fields afresh, with none of the last mode's field state. */}
 			<Fragment key={mode.label}>{mode.fields}</Fragment>
 			{!mode.ownFollowUps && <AgentField agents={agents} locations={agentLocations} signIns={agentSignIns} plan={plan} repositoryAgent={props.repositoryAgent} onPick={onPickAgent} />}
 		</OperationDialog>
 	);
+}
+
+/**
+ * Whether the form shows again in the same mode, as after New branch's "Back
+ * to the form": the mode showed an outcome and now shows its form. Its first
+ * field takes the keyboard then, as the button that had it is gone.
+ */
+export function formShownAgain(before: Pick<WorktreeDialogMode, "label" | "outcome">, after: Pick<WorktreeDialogMode, "label" | "outcome">): boolean {
+	return before.label === after.label && before.outcome === true && after.outcome !== true;
+}
+
+/**
+ * When the frame puts the keyboard in the mode's first field, past the
+ * dialog's opening: after a mode is clicked on the switch, and when the
+ * form shows again in the same mode. A mode chosen with the arrow keys
+ * leaves the keyboard on the switch, so the arrows go on changing it.
+ */
+function useFieldsFocus(label: string, outcome: boolean) {
+	const [request, setRequest] = useState(0);
+	const ask = () => setRequest(count => count + 1);
+	const shown = useRef({ label, outcome });
+	useEffect(() => {
+		const after = { label, outcome };
+		if (formShownAgain(shown.current, after)) ask();
+		shown.current = after;
+	}, [label, outcome]);
+	return {
+		request,
+		picked: (by: PickedBy) => {
+			if (by === "pointer") ask();
+		},
+	};
 }
 
 /** The position of each mode on the switch. */

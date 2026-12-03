@@ -28,6 +28,11 @@ export interface WorktreeDialogMode {
 	setupStart: SetupStart;
 	/** The path of the worktree the next run opens, when it is known before it runs, for the footer. */
 	worktree: string | null;
+	/**
+	 * True while the mode shows an outcome in place of its form, as New branch
+	 * offering "Run setup". Left out for a mode that always shows its form.
+	 */
+	outcome?: boolean;
 	/** The workflow the next run passes, or null for none. The setup session passes it again, so the footer shows it there too. */
 	workflow: string | null;
 	/** Run the command the footer shows. The frame starts setup and the picked agent in the worktree it reports. */

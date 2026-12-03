@@ -50,6 +50,7 @@ export function newBranchMode(
 		// From the form, only Timber's answer says whether there are setup scripts. Once the worktree exists, setup is the command itself.
 		setupStart: step.kind === "form" ? "if-skipped" : "never",
 		worktree: step.kind === "form" ? null : step.worktree.path,
+		outcome: step.kind !== "form",
 		workflow: step.kind === "form" ? workflow : step.workflow,
 		run: () => model.run(workflow, tracker, tag?.chosen),
 		fields: step.kind === "form"

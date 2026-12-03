@@ -9035,3 +9035,51 @@ Run on Linux x64 with Bun 1.4.5:
   handled in `saveAnswered`.
 - No em dashes in the changed files.
 - Not run: the desktop app, `bun run dev:web` by hand, Windows, and macOS.
+
+### The keyboard after a pick on the New worktree mode switch (issue 543)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5 and headless Chrome 151,
+against the mock engine only.
+
+- Before the change, a temporary headless Chrome script found that a click
+  on a mode already ended with the keyboard in that mode's first field in
+  Chrome, through the fields' `autoFocus`. The arrow keys did too, so the
+  keyboard left the switch after one arrow. The click bug was reported from
+  the desktop window, which is WebKitGTK; the cause there was not seen.
+- `tests/mode-switch-focus-browser.test.ts`, run before the change: the
+  click tests passed, and the arrow-key test failed with the keyboard in the
+  branch field. After the change, all six pass: a click on Existing branch,
+  Arena (Beta), and New branch each puts the keyboard in Branch, the arena's
+  Name, or Name, and typing fills that field; ArrowRight and ArrowLeft change
+  the mode four times and keep the keyboard on the checked radio, and typing
+  then fills nothing; "Back to the form" after a run that stopped before
+  setup puts the keyboard back in Name. With the frame's "Back to the form"
+  refocus turned off, that test failed. A review found that the first rule
+  for that refocus, a mode's worktree going from known to unknown, also
+  fired in Existing branch, which forgets the worktree it kept on any edit:
+  an arrow in Workflow after a run that kept its worktree moved the keyboard
+  to Branch. The rule now asks whether the same mode stopped showing an
+  outcome (`outcome`, set only by New branch), and a sixth test arrows
+  through Workflow there with the keyboard staying on it.
+- `bun run test tests/mode-switch-focus-browser.test.ts
+  tests/new-worktree-dialog.test.tsx tests/agent-sign-in.test.tsx
+  tests/arenas-view.test.tsx tests/check-out-pull-request.test.tsx
+  tests/dialogs-parts.test.tsx tests/existing-branch-form-parts.test.ts
+  tests/feedback.test.tsx tests/new-worktree-agent.test.tsx
+  tests/new-worktree-workflow.test.tsx tests/open-dialog.test.tsx
+  tests/operation-dialog-parts.test.ts tests/start-work.test.tsx
+  tests/dialog-footer-browser.test.ts tests/focus-return-browser.test.ts
+  tests/arena-model-field-browser.test.ts tests/arena-form-width-browser.test.ts
+  tests/dialog-dismiss-browser.test.ts tests/worktree-tags-browser.test.ts`:
+  373 passed, 0 failed. New unit tests cover `pickedBy` (a press count of
+  one or more is the pointer; none, or no count, is the keys),
+  `focusFirstTextField` (past buttons and selects; nothing moves with no
+  text field), and `formShownAgain`.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow`: no issues. `bunx --no-install fallow audit --base
+  origin/main`: exit 0, after the branch notes under BranchField moved into
+  `BranchNote`, as touching BranchField put its cognitive complexity (16,
+  as on main) in the audit.
+- No em dashes in the changed files.
+- Not run: the desktop window (WebKitGTK), where the click bug was seen, so
+  that fix is not confirmed there; Windows; and macOS.
