@@ -259,33 +259,48 @@ type JsonObject = { [key: string]: Json };
 
 const isObject = (value: unknown): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Where `stripJsonComments` is in its text, and what it has kept so far. */
+interface StripState {
+	text: string;
+	index: number;
+	out: string;
+	inString: boolean;
+}
+
 /** The text without `//` and `/* *\/` comments outside strings, or the same text when it has none. */
 export function stripJsonComments(text: string): string {
-	let out = "";
-	let inString = false;
-	for (let index = 0; index < text.length; index += 1) {
-		const character = text[index]!;
-		if (inString) {
-			out += character;
-			if (character === "\\") {
-				out += text[index + 1] ?? "";
-				index += 1;
-			} else if (character === "\"") inString = false;
-			continue;
-		}
-		if (character === "\"") {
-			inString = true;
-			out += character;
-		} else if (character === "/" && text[index + 1] === "/") {
-			while (index < text.length && text[index] !== "\n") index += 1;
-			out += "\n";
-		} else if (character === "/" && text[index + 1] === "*") {
-			const end = text.indexOf("*/", index + 2);
-			index = end === -1 ? text.length : end + 1;
-			out += " ";
-		} else out += character;
+	const state: StripState = { text, index: 0, out: "", inString: false };
+	for (; state.index < text.length; state.index += 1) {
+		const character = text[state.index]!;
+		if (state.inString) keepStringCharacter(state, character);
+		else keepCharacter(state, character);
 	}
-	return out;
+	return state.out;
+}
+
+/** Keep one character inside a string, with the one an escape quotes. */
+function keepStringCharacter(state: StripState, character: string): void {
+	state.out += character;
+	if (character === "\\") {
+		state.out += state.text[state.index + 1] ?? "";
+		state.index += 1;
+	} else if (character === "\"") state.inString = false;
+}
+
+/** Keep one character outside strings, or skip the comment it starts. */
+function keepCharacter(state: StripState, character: string): void {
+	const next = state.text[state.index + 1];
+	if (character === "\"") {
+		state.inString = true;
+		state.out += character;
+	} else if (character === "/" && next === "/") {
+		while (state.index < state.text.length && state.text[state.index] !== "\n") state.index += 1;
+		state.out += "\n";
+	} else if (character === "/" && next === "*") {
+		const end = state.text.indexOf("*/", state.index + 2);
+		state.index = end === -1 ? state.text.length : end + 1;
+		state.out += " ";
+	} else state.out += character;
 }
 
 /** Whether a parsed value holds a number or a key that a rewrite would change. */
@@ -335,6 +350,122 @@ function serialize(value: JsonObject): string {
 	return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** Whether a hook entry (Cursor's, or an item of a Gemini CLI definition's `hooks`) is one of the app's. */
+const isOwnEntry = (entry: Json, scriptPath: string) => isObject(entry) && isOwnCommand(entry.command, scriptPath);
+
+/** An agent's JSON file as read, with its `hooks` (an empty object when it has none). */
+interface HooksFile {
+	parsed: JsonObject;
+	comments: boolean;
+	unsafe: boolean;
+	hooks: JsonObject;
+}
+
+/** The app's entries found in a file, and whether each is exactly what the app writes. */
+interface OwnScan {
+	present: string[];
+	exact: boolean;
+}
+
+/** The plan for a file the agent cannot read: nothing is written. */
+function brokenPlan(reason: string, entries: string): HookPlan {
+	return { state: { kind: "broken", reason }, comments: false, unsafe: false, installed: null, removed: undefined, entries, present: [] };
+}
+
+/** The plan for a file not there yet: a new file is all the app's, so the text shown is the whole file. */
+function newFilePlan(whole: string): HookPlan {
+	return { state: { kind: "off" }, comments: false, unsafe: false, installed: whole, removed: undefined, entries: whole, present: [] };
+}
+
+/**
+ * Read an agent's JSON file and its `hooks`, checking in order: valid JSON,
+ * `before`, a `hooks` that is an object, then `lists` on that object.
+ */
+function readHooksFile(text: string, before: (parsed: JsonObject) => string | null, lists: (hooks: JsonObject) => string | null): HooksFile | { broken: string } {
+	const read = readJsonObject(text);
+	if ("broken" in read) return read;
+	const { parsed } = read;
+	const problem = before(parsed) ?? ("hooks" in parsed && !isObject(parsed.hooks) ? "Its \"hooks\" is not an object." : null);
+	if (problem !== null) return { broken: problem };
+	const hooks: JsonObject = isObject(parsed.hooks) ? parsed.hooks : {};
+	const listProblem = lists(hooks);
+	return listProblem === null ? { ...read, hooks } : { broken: listProblem };
+}
+
+/** Whether the app's items of one event are exactly the one it writes. */
+function isExactly(own: Json[], expected: Json | undefined): boolean {
+	const wanted = expected as Json[] | undefined;
+	return wanted !== undefined && own.length === 1 && sameJson(own[0]!, wanted[0]!);
+}
+
+/** The app's items, wherever they are, and whether they are exactly what it writes. */
+function scanOwn(lists: [string, Json[]][], wanted: JsonObject, isOwn: (item: Json) => boolean): OwnScan {
+	const scan: OwnScan = { present: [], exact: true };
+	for (const [event, list] of lists) {
+		const own = list.filter(isOwn);
+		for (const item of own) scan.present.push(`"${event}": ${JSON.stringify(item)}`);
+		if (own.length > 0 && !isExactly(own, wanted[event])) scan.exact = false;
+	}
+	return scan;
+}
+
+/** The hook's events with no item of the app's in the file. */
+function missingEvents(hook: EntriesHook, hooks: JsonObject, isOwn: (item: Json) => boolean): string[] {
+	return hook.events.map(({ event }) => event).filter(event => {
+		const list = hooks[event];
+		return !Array.isArray(list) || !list.some(isOwn);
+	});
+}
+
+/** The hook's state from the app's items found and the events with none. */
+function hookState(scan: OwnScan, missing: string[]): HookState {
+	if (scan.present.length === 0) return { kind: "off" };
+	if (scan.exact && missing.length === 0) return { kind: "on" };
+	if (scan.exact) return { kind: "changed", reason: `The entries for ${missing.join(", ")} are missing.` };
+	return { kind: "changed", reason: "An entry of the app's is not as the app writes it." };
+}
+
+/** The plan for a file read: its state, and what Turn on and Remove write, when the file can be written. */
+function assemblePlan(file: HooksFile, entries: string, scan: OwnScan, missing: string[], write: { install: () => string; remove: () => string | null }): HookPlan {
+	const state = hookState(scan, missing);
+	const writable = !file.comments && !file.unsafe;
+	const installed = writable && state.kind === "off" ? write.install() : null;
+	const removed = writable && scan.present.length > 0 ? write.remove() : undefined;
+	return { state, comments: file.comments, unsafe: file.unsafe, installed, removed, entries, present: scan.present };
+}
+
+/** Why Cursor's `version` is not one the app knows, or null. */
+function cursorVersionProblem(parsed: JsonObject): string | null {
+	return "version" in parsed && parsed.version !== 1 ? "Its version is not 1, the one the app knows." : null;
+}
+
+/** Why one of Cursor's events does not hold a list, or null. */
+function cursorListProblem(hooks: JsonObject): string | null {
+	const event = Object.keys(hooks).find(key => !Array.isArray(hooks[key]));
+	return event === undefined ? null : `Its "${event}" is not a list.`;
+}
+
+/** A Cursor file with the app's entries added after any already there. */
+function cursorInstalled(file: HooksFile, hook: EntriesHook, wanted: JsonObject): string {
+	const next: JsonObject = { ...file.parsed, hooks: { ...file.hooks } };
+	const nextHooks = next.hooks as JsonObject;
+	for (const { event } of hook.events) nextHooks[event] = [...((file.hooks[event] as Json[] | undefined) ?? []), ...(wanted[event] as Json[])];
+	return serialize(next);
+}
+
+/** A Cursor file with the app's entries taken out, or null when nothing would be left. */
+function cursorRemoved(file: HooksFile, scriptPath: string): string | null {
+	const nextHooks: JsonObject = {};
+	for (const [event, list] of Object.entries(file.hooks)) {
+		const kept = (list as Json[]).filter(entry => !isOwnEntry(entry, scriptPath));
+		// A list that held only the app's entries goes with them.
+		if (kept.length > 0 || (list as Json[]).length === 0) nextHooks[event] = kept;
+	}
+	const next: JsonObject = { ...file.parsed, hooks: nextHooks };
+	const others = Object.keys(next).filter(key => key !== "version" && key !== "hooks");
+	return others.length === 0 && Object.keys(nextHooks).length === 0 ? null : serialize(next);
+}
+
 /**
  * Read a Cursor `hooks.json` (null when there is none) for the app's hook of
  * `agent`, and plan what turning it on or off writes. Only the app's entries
@@ -345,62 +476,19 @@ export function planCursorHooks(text: string | null, hook: EntriesHook, scriptPa
 	const wanted: JsonObject = {};
 	for (const { event } of hook.events) wanted[event] = [ownEntry(hook, scriptPath, agent, event)];
 	const entries = serialize({ hooks: wanted });
-	const broken = (reason: string): HookPlan => ({ state: { kind: "broken", reason }, comments: false, unsafe: false, installed: null, removed: undefined, entries, present: [] });
 
-	if (text === null) {
-		// A new file is all the app's: the text shown is the whole file.
-		const whole = serialize({ version: 1, hooks: wanted });
-		return { state: { kind: "off" }, comments: false, unsafe: false, installed: whole, removed: undefined, entries: whole, present: [] };
-	}
-	const read = readJsonObject(text);
-	if ("broken" in read) return broken(read.broken);
-	const { parsed, comments, unsafe } = read;
-	if ("version" in parsed && parsed.version !== 1) return broken("Its version is not 1, the one the app knows.");
-	if ("hooks" in parsed && !isObject(parsed.hooks)) return broken("Its \"hooks\" is not an object.");
-	const hooks: JsonObject = isObject(parsed.hooks) ? parsed.hooks : {};
-	for (const [event, list] of Object.entries(hooks)) {
-		if (!Array.isArray(list)) return broken(`Its "${event}" is not a list.`);
-	}
+	// A new file is all the app's: the text shown is the whole file.
+	if (text === null) return newFilePlan(serialize({ version: 1, hooks: wanted }));
+	const file = readHooksFile(text, cursorVersionProblem, cursorListProblem);
+	if ("broken" in file) return brokenPlan(file.broken, entries);
 
 	// The app's entries, wherever they are, and whether they are exactly what it writes.
-	const present: string[] = [];
-	let exact = true;
-	for (const [event, list] of Object.entries(hooks)) {
-		const own = (list as Json[]).filter(entry => isObject(entry) && isOwnCommand(entry.command, scriptPath));
-		for (const entry of own) present.push(`"${event}": ${JSON.stringify(entry)}`);
-		const expected = wanted[event] as Json[] | undefined;
-		if (own.length === 0) continue;
-		if (expected === undefined || own.length !== 1 || !sameJson(own[0]!, expected[0]!)) exact = false;
-	}
-	const missing = hook.events.filter(({ event }) => !(hooks[event] as Json[] | undefined)?.some(entry => isObject(entry) && isOwnCommand(entry.command, scriptPath)));
-	let state: HookState;
-	if (present.length === 0) state = { kind: "off" };
-	else if (exact && missing.length === 0) state = { kind: "on" };
-	else if (missing.length > 0 && exact) state = { kind: "changed", reason: `The entries for ${missing.map(({ event }) => event).join(", ")} are missing.` };
-	else state = { kind: "changed", reason: "An entry of the app's is not as the app writes it." };
-
-	let installed: string | null = null;
-	const writable = !comments && !unsafe;
-	if (writable && state.kind === "off") {
-		const next: JsonObject = { ...parsed, hooks: { ...hooks } };
-		const nextHooks = next.hooks as JsonObject;
-		for (const { event } of hook.events) nextHooks[event] = [...((hooks[event] as Json[] | undefined) ?? []), ...(wanted[event] as Json[])];
-		installed = serialize(next);
-	}
-
-	let removed: string | null | undefined;
-	if (writable && present.length > 0) {
-		const nextHooks: JsonObject = {};
-		for (const [event, list] of Object.entries(hooks)) {
-			const kept = (list as Json[]).filter(entry => !(isObject(entry) && isOwnCommand(entry.command, scriptPath)));
-			// A list that held only the app's entries goes with them.
-			if (kept.length > 0 || (list as Json[]).length === 0) nextHooks[event] = kept;
-		}
-		const next: JsonObject = { ...parsed, hooks: nextHooks };
-		const others = Object.keys(next).filter(key => key !== "version" && key !== "hooks");
-		removed = others.length === 0 && Object.keys(nextHooks).length === 0 ? null : serialize(next);
-	}
-	return { state, comments, unsafe, installed, removed, entries, present };
+	const isOwn = (entry: Json) => isOwnEntry(entry, scriptPath);
+	const scan = scanOwn(Object.entries(file.hooks) as [string, Json[]][], wanted, isOwn);
+	return assemblePlan(file, entries, scan, missingEvents(hook, file.hooks, isOwn), {
+		install: () => cursorInstalled(file, hook, wanted),
+		remove: () => cursorRemoved(file, scriptPath),
+	});
 }
 
 /** The keys of Gemini CLI's `hooks` that hold its settings, not an event's entries (`HOOKS_CONFIG_FIELDS` in 0.70.0). */
@@ -419,13 +507,72 @@ export function geminiCommand(scriptPath: string, agent: string, event: string):
 	return command === null ? null : `${command} 2>/dev/null || true`;
 }
 
-/** Whether a Gemini CLI hook entry (an item of a definition's `hooks`) is one of the app's. */
-const isOwnGeminiHook = (entry: Json, scriptPath: string) => isObject(entry) && isOwnCommand(entry.command, scriptPath);
-
 /** The definition the app writes for one event: a matcher when the registry gives one, and one command, its timeout in milliseconds. */
 function ownGeminiDefinition(hook: EntriesHook, scriptPath: string, agent: string, event: { event: string; matcher?: string }): JsonObject {
 	const command: JsonObject = { type: "command", name: GEMINI_HOOK_NAME, command: geminiCommand(scriptPath, agent, event.event) ?? "", timeout: hook.timeout * 1000 };
 	return event.matcher === undefined ? { hooks: [command] } : { matcher: event.matcher, hooks: [command] };
+}
+
+/** Gemini CLI's events in its `hooks`, without the keys that hold its settings. */
+function geminiEvents(hooks: JsonObject): [string, Json][] {
+	return Object.entries(hooks).filter(([event]) => !GEMINI_HOOK_SETTINGS.has(event));
+}
+
+/** Whether a Gemini CLI definition holds a command of the app's. */
+function holdsOwn(definition: Json, scriptPath: string): boolean {
+	return ((definition as JsonObject).hooks as Json[]).some(entry => isOwnEntry(entry, scriptPath));
+}
+
+/** Why one of Gemini CLI's events is not a list of definitions, each with a `hooks` list, or null. */
+function geminiListProblem(hooks: JsonObject): string | null {
+	for (const [event, list] of geminiEvents(hooks)) {
+		if (!Array.isArray(list)) return `Its "${event}" is not a list.`;
+		if (!list.every(definition => isObject(definition) && Array.isArray(definition.hooks))) return `Its "${event}" holds an entry without a "hooks" list.`;
+	}
+	return null;
+}
+
+/** A Gemini CLI file with the app's definitions added after any already there. */
+function geminiInstalled(file: HooksFile, hook: EntriesHook, wanted: JsonObject): string {
+	const nextHooks: JsonObject = { ...file.hooks };
+	for (const { event } of hook.events) {
+		const list = file.hooks[event];
+		nextHooks[event] = [...(Array.isArray(list) ? list : []), ...(wanted[event] as Json[])];
+	}
+	return serialize({ ...file.parsed, hooks: nextHooks });
+}
+
+/** One event's definitions without the app's commands. */
+function keptDefinitions(list: JsonObject[], scriptPath: string): Json[] {
+	const kept: Json[] = [];
+	for (const definition of list) {
+		if (!holdsOwn(definition, scriptPath)) {
+			kept.push(definition);
+			continue;
+		}
+		// Only the app's commands go: a definition that holds another command keeps it, and one left with none goes.
+		const others = (definition.hooks as Json[]).filter(entry => !isOwnEntry(entry, scriptPath));
+		if (others.length > 0) kept.push({ ...definition, hooks: others });
+	}
+	return kept;
+}
+
+/** A Gemini CLI file with the app's commands taken out, or null when nothing would be left. */
+function geminiRemoved(file: HooksFile, scriptPath: string): string | null {
+	const nextHooks: JsonObject = {};
+	for (const [event, list] of Object.entries(file.hooks)) {
+		if (GEMINI_HOOK_SETTINGS.has(event) || !Array.isArray(list)) {
+			nextHooks[event] = list;
+			continue;
+		}
+		const kept = keptDefinitions(list as JsonObject[], scriptPath);
+		// A list that held only the app's definitions goes with them.
+		if (kept.length > 0 || list.length === 0) nextHooks[event] = kept;
+	}
+	// A `hooks` left empty goes too, as most settings files have none until Turn on adds it.
+	const { hooks: _hooks, ...rest } = file.parsed;
+	const next: JsonObject = Object.keys(nextHooks).length === 0 ? rest : { ...rest, hooks: nextHooks };
+	return Object.keys(next).length === 0 ? null : serialize(next);
 }
 
 /**
@@ -440,81 +587,19 @@ export function planGeminiSettings(text: string | null, hook: EntriesHook, scrip
 	const wanted: JsonObject = {};
 	for (const event of hook.events) wanted[event.event] = [ownGeminiDefinition(hook, scriptPath, agent, event)];
 	const entries = serialize({ hooks: wanted });
-	const broken = (reason: string): HookPlan => ({ state: { kind: "broken", reason }, comments: false, unsafe: false, installed: null, removed: undefined, entries, present: [] });
 
 	// A new file is all the app's: the text shown is the whole file.
-	if (text === null) return { state: { kind: "off" }, comments: false, unsafe: false, installed: entries, removed: undefined, entries, present: [] };
-	const read = readJsonObject(text);
-	if ("broken" in read) return broken(read.broken);
-	const { parsed, comments, unsafe } = read;
-	if ("hooks" in parsed && !isObject(parsed.hooks)) return broken("Its \"hooks\" is not an object.");
-	const hooks: JsonObject = isObject(parsed.hooks) ? parsed.hooks : {};
-	const events = Object.entries(hooks).filter(([event]) => !GEMINI_HOOK_SETTINGS.has(event));
-	for (const [event, list] of events) {
-		if (!Array.isArray(list)) return broken(`Its "${event}" is not a list.`);
-		if (!list.every(definition => isObject(definition) && Array.isArray(definition.hooks))) return broken(`Its "${event}" holds an entry without a "hooks" list.`);
-	}
-	const definitions = (list: Json) => list as JsonObject[];
-	const holdsOwn = (definition: JsonObject) => (definition.hooks as Json[]).some(entry => isOwnGeminiHook(entry, scriptPath));
+	if (text === null) return newFilePlan(entries);
+	const file = readHooksFile(text, () => null, geminiListProblem);
+	if ("broken" in file) return brokenPlan(file.broken, entries);
 
 	// The app's definitions, wherever they are, and whether they are exactly what it writes.
-	const present: string[] = [];
-	let exact = true;
-	for (const [event, list] of events) {
-		const own = definitions(list).filter(holdsOwn);
-		for (const definition of own) present.push(`"${event}": ${JSON.stringify(definition)}`);
-		const expected = wanted[event] as Json[] | undefined;
-		if (own.length === 0) continue;
-		if (expected === undefined || own.length !== 1 || !sameJson(own[0]!, expected[0]!)) exact = false;
-	}
-	const missing = hook.events.filter(({ event }) => {
-		const list = hooks[event];
-		return !Array.isArray(list) || !definitions(list).some(holdsOwn);
+	const isOwn = (definition: Json) => holdsOwn(definition, scriptPath);
+	const scan = scanOwn(geminiEvents(file.hooks) as [string, Json[]][], wanted, isOwn);
+	return assemblePlan(file, entries, scan, missingEvents(hook, file.hooks, isOwn), {
+		install: () => geminiInstalled(file, hook, wanted),
+		remove: () => geminiRemoved(file, scriptPath),
 	});
-	let state: HookState;
-	if (present.length === 0) state = { kind: "off" };
-	else if (exact && missing.length === 0) state = { kind: "on" };
-	else if (missing.length > 0 && exact) state = { kind: "changed", reason: `The entries for ${missing.map(({ event }) => event).join(", ")} are missing.` };
-	else state = { kind: "changed", reason: "An entry of the app's is not as the app writes it." };
-
-	let installed: string | null = null;
-	const writable = !comments && !unsafe;
-	if (writable && state.kind === "off") {
-		const nextHooks: JsonObject = { ...hooks };
-		for (const { event } of hook.events) {
-			const list = hooks[event];
-			nextHooks[event] = [...(Array.isArray(list) ? list : []), ...(wanted[event] as Json[])];
-		}
-		installed = serialize({ ...parsed, hooks: nextHooks });
-	}
-
-	let removed: string | null | undefined;
-	if (writable && present.length > 0) {
-		const nextHooks: JsonObject = {};
-		for (const [event, list] of Object.entries(hooks)) {
-			if (GEMINI_HOOK_SETTINGS.has(event) || !Array.isArray(list)) {
-				nextHooks[event] = list;
-				continue;
-			}
-			const kept: Json[] = [];
-			for (const definition of definitions(list)) {
-				if (!holdsOwn(definition)) {
-					kept.push(definition);
-					continue;
-				}
-				// Only the app's commands go: a definition that holds another command keeps it, and one left with none goes.
-				const others = (definition.hooks as Json[]).filter(entry => !isOwnGeminiHook(entry, scriptPath));
-				if (others.length > 0) kept.push({ ...definition, hooks: others });
-			}
-			// A list that held only the app's definitions goes with them.
-			if (kept.length > 0 || list.length === 0) nextHooks[event] = kept;
-		}
-		// A `hooks` left empty goes too, as most settings files have none until Turn on adds it.
-		const { hooks: _hooks, ...rest } = parsed;
-		const next: JsonObject = Object.keys(nextHooks).length === 0 ? rest : { ...rest, hooks: nextHooks };
-		removed = Object.keys(next).length === 0 ? null : serialize(next);
-	}
-	return { state, comments, unsafe, installed, removed, entries, present };
 }
 
 /** Plan an agent's hook from its file, by the format the registry names. */

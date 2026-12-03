@@ -1,6 +1,6 @@
 import type { IssueTracker } from "./model";
 import { ISSUE_TRACKERS, isHttpsLink } from "./timber-ls";
-import { describeExit, describeFailedRun, displayText, isFields, readEnvelope } from "./timber-record";
+import { describeExit, displayText, failureText, type Fields, isFields, openRecord } from "./timber-record";
 
 /**
  * Reading a worktree's linked issue from `timber __app-issue`, version 1 of
@@ -103,35 +103,35 @@ export function readIssueValue(value: unknown): Issue | null {
  * for the person, never a guess.
  */
 export function readIssueRecord(stdout: string, stderr: string, exitCode: number | null, worktree: string): IssueLookup {
-	const ending = describeExit(exitCode);
-	const explained = () => failed(describeFailedRun(APP_ISSUE_COMMAND, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-
-	const envelope = readEnvelope(stdout, APP_ISSUE_COMMAND, SUPPORTED_APP_ISSUE_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		// An older Timber without the command prints nothing and says so on standard error.
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { record } = envelope;
+	const opened = openRecord(stdout, stderr, exitCode, APP_ISSUE_COMMAND, SUPPORTED_APP_ISSUE_SCHEMA_VERSION);
+	// An older Timber without the command prints nothing and says so on standard error.
+	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const { record } = opened;
 
 	// The worktree is null only when nothing matched, which is a failure. Otherwise it must be the one asked about.
 	const named = record.worktree;
 	if (named !== null && (!isFields(named) || named.path !== worktree)) return unreadable("it is about another worktree");
 
-	const { outcome, issue, reason, diagnostic } = record;
-	if (outcome === "found" || outcome === "none") {
-		if (exitCode !== 0) return unreadable(`it ${ending}, which does not match its outcome`);
-		if (named === null || reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
-		if (outcome === "none") return issue === null ? { ok: true, outcome } : unreadable("its fields do not match its outcome");
-		const read = readIssueValue(issue);
-		return read === null ? unreadable("its issue is not one this app can read") : { ok: true, outcome, issue: read };
-	}
-	if (outcome === "failed") {
-		if (exitCode !== 1) return unreadable(`it ${ending}, which does not match its outcome`);
-		if (issue !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
-		const text = diagnostic.trim() === "" ? "Timber did not say why." : displayText(diagnostic.trim(), DIAGNOSTIC_LIMIT);
-		return { ok: true, outcome, reason, diagnostic: text };
-	}
+	const { outcome } = record;
+	if (outcome === "found" || outcome === "none") return readAnsweredIssue(record, outcome, exitCode);
+	if (outcome === "failed") return readFailedIssue(record, exitCode);
 	return unreadable("its outcome is not one this app knows");
+}
+
+/** A found or none record, once its worktree is known to be the one asked about. */
+function readAnsweredIssue(record: Fields, outcome: "found" | "none", exitCode: number | null): IssueLookup {
+	const { worktree, issue, reason, diagnostic } = record;
+	if (exitCode !== 0) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	if (worktree === null || reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
+	if (outcome === "none") return issue === null ? { ok: true, outcome } : unreadable("its fields do not match its outcome");
+	const read = readIssueValue(issue);
+	return read === null ? unreadable("its issue is not one this app can read") : { ok: true, outcome, issue: read };
+}
+
+/** A failed record, once its worktree is known to be the one asked about. */
+function readFailedIssue(record: Fields, exitCode: number | null): IssueLookup {
+	const { issue, reason, diagnostic } = record;
+	if (exitCode !== 1) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	if (issue !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
+	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }

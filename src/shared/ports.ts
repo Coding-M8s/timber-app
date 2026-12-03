@@ -118,21 +118,29 @@ export interface ComposeContainer {
 function bindingsOf(value: unknown): Binding[] {
 	if (value === null || typeof value !== "object") return [];
 	const found = new Map<string, Binding>();
-	for (const [key, hosts] of Object.entries(value as Record<string, unknown>)) {
-		const match = /^(\d+)\/(tcp|udp)$/.exec(key);
-		// "9000/tcp": null is a port the container exposes without publishing it.
-		if (!match || !Array.isArray(hosts)) continue;
-		const containerPort = Number(match[1]);
-		const protocol = match[2] as PortProtocol;
-		for (const host of hosts) {
-			const text = host !== null && typeof host === "object" ? (host as { HostPort?: unknown }).HostPort : undefined;
-			const hostPort = typeof text === "string" && /^\d+$/.test(text) ? Number(text) : NaN;
-			if (!validPort(hostPort)) continue;
-			// IPv4 and IPv6 bindings of one port are one port.
-			found.set(`${hostPort}/${protocol}/${containerPort}`, { hostPort, containerPort, protocol });
-		}
-	}
+	for (const [key, hosts] of Object.entries(value as Record<string, unknown>)) addBindings(found, key, hosts);
 	return [...found.values()].sort((a, b) => a.hostPort - b.hostPort || a.containerPort - b.containerPort);
+}
+
+/** Add the host ports one container port such as `8080/tcp` is bound to, by host port, protocol, and container port. */
+function addBindings(found: Map<string, Binding>, key: string, hosts: unknown): void {
+	const match = /^(\d+)\/(tcp|udp)$/.exec(key);
+	// "9000/tcp": null is a port the container exposes without publishing it.
+	if (!match || !Array.isArray(hosts)) return;
+	const containerPort = Number(match[1]);
+	const protocol = match[2] as PortProtocol;
+	for (const host of hosts) {
+		const hostPort = hostPortOf(host);
+		if (!validPort(hostPort)) continue;
+		// IPv4 and IPv6 bindings of one port are one port.
+		found.set(`${hostPort}/${protocol}/${containerPort}`, { hostPort, containerPort, protocol });
+	}
+}
+
+/** The `HostPort` of one binding as a number, or NaN when it is not digits. */
+function hostPortOf(host: unknown): number {
+	const text = host !== null && typeof host === "object" ? (host as { HostPort?: unknown }).HostPort : undefined;
+	return typeof text === "string" && /^\d+$/.test(text) ? Number(text) : NaN;
 }
 
 const validPort = (port: number) => Number.isInteger(port) && port > 0 && port < 65536;
@@ -145,27 +153,53 @@ const validPort = (port: number) => Number.isInteger(port) && port > 0 && port <
 export function parseComposeContainers(output: string): ComposeContainer[] {
 	const containers: ComposeContainer[] = [];
 	for (const line of output.split(/\r?\n/)) {
-		if (line.trim() === "") continue;
-		let record: unknown;
-		try {
-			record = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		if (record === null || typeof record !== "object") continue;
-		const { name, state, workingDir, service, ports, bindings } = record as Record<string, unknown>;
-		if (typeof workingDir !== "string" || workingDir === "") continue;
-		const running = state === "running";
-		containers.push({
-			name: typeof name === "string" ? name.replace(/^\//, "") : "",
-			state: typeof state === "string" ? state : "unknown",
-			workingDir,
-			service: typeof service === "string" && service !== "" ? service : typeof name === "string" ? name.replace(/^\//, "") : "container",
-			published: running ? bindingsOf(ports) : [],
-			wanted: bindingsOf(bindings),
-		});
+		const record = composeRecordOf(line);
+		const container = record === null ? null : containerOf(record);
+		if (container !== null) containers.push(container);
 	}
 	return containers;
+}
+
+/** The JSON object on one line of `docker inspect` output, or null when the line is not one. */
+function composeRecordOf(line: string): Record<string, unknown> | null {
+	if (line.trim() === "") return null;
+	let record: unknown;
+	try {
+		record = JSON.parse(line);
+	} catch {
+		return null;
+	}
+	return record !== null && typeof record === "object" ? record as Record<string, unknown> : null;
+}
+
+/** The container one `docker inspect` object describes, or null when it has no working directory label. */
+function containerOf(record: Record<string, unknown>): ComposeContainer | null {
+	const { name, state, workingDir, service, ports, bindings } = record;
+	if (typeof workingDir !== "string" || workingDir === "") return null;
+	const shownName = containerName(name);
+	return {
+		name: shownName ?? "",
+		state: containerState(state),
+		workingDir,
+		service: serviceName(service, shownName),
+		published: state === "running" ? bindingsOf(ports) : [],
+		wanted: bindingsOf(bindings),
+	};
+}
+
+/** Docker's word for a container's state, or `unknown`. */
+function containerState(state: unknown): string {
+	return typeof state === "string" ? state : "unknown";
+}
+
+/** A container's name without Docker's leading `/`, or null when it has none. */
+function containerName(name: unknown): string | null {
+	return typeof name === "string" ? name.replace(/^\//, "") : null;
+}
+
+/** The Compose service, or else the container's name, or else `container`. */
+function serviceName(service: unknown, name: string | null): string {
+	return typeof service === "string" && service !== "" ? service : name ?? "container";
 }
 
 /** Why Docker could not be asked, from what the `docker` command wrote on standard error. Wording follows Docker 29. */

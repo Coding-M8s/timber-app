@@ -1,4 +1,4 @@
-import { describeExit, describeFailedRun, displayText, isFields, readEnvelope } from "./timber-record";
+import { describeExit, displayText, failureText, type Fields, isFields, openRecord } from "./timber-record";
 
 /**
  * Reading each worktree's pull request from `timber __app-pr`, version 1 of
@@ -207,21 +207,29 @@ function readEntry(value: unknown): PullRequestEntry | null {
 	if (!isFields(value)) return null;
 	const { path, branch, outcome } = value;
 	if (typeof path !== "string" || path === "" || (branch !== null && typeof branch !== "string")) return null;
-	if (outcome === "found") {
-		if (value.reason !== null || value.diagnostic !== null) return null;
-		const pullRequest = readPullRequest(value.pullRequest);
-		return pullRequest === null ? null : { path, branch, outcome, pullRequest };
-	}
-	if (outcome === "none") {
-		return value.pullRequest === null && value.reason === null && value.diagnostic === null ? { path, branch, outcome } : null;
-	}
-	if (outcome === "failed") {
-		// A detached HEAD has no branch to look up, so it is never a failure.
-		if (branch === null || value.pullRequest !== null || !oneOf(REASONS, value.reason) || typeof value.diagnostic !== "string") return null;
-		const diagnostic = value.diagnostic.trim() === "" ? "Timber did not say why." : displayText(value.diagnostic.trim(), DIAGNOSTIC_LIMIT);
-		return { path, branch, outcome, reason: value.reason, diagnostic };
-	}
+	if (outcome === "found") return readFoundEntry(value, path, branch);
+	if (outcome === "none") return readNoneEntry(value, path, branch);
+	if (outcome === "failed") return readFailedEntry(value, path, branch);
 	return null;
+}
+
+/** A found entry's pull request, or null when its fields do not agree with the outcome. */
+function readFoundEntry(value: Fields, path: string, branch: string | null): PullRequestEntry | null {
+	if (value.reason !== null || value.diagnostic !== null) return null;
+	const pullRequest = readPullRequest(value.pullRequest);
+	return pullRequest === null ? null : { path, branch, outcome: "found", pullRequest };
+}
+
+/** An entry with no pull request, or null when its fields do not agree with the outcome. */
+function readNoneEntry(value: Fields, path: string, branch: string | null): PullRequestEntry | null {
+	return value.pullRequest === null && value.reason === null && value.diagnostic === null ? { path, branch, outcome: "none" } : null;
+}
+
+/** A failed entry's reason and diagnostic, or null when its fields do not agree with the outcome. */
+function readFailedEntry(value: Fields, path: string, branch: string | null): PullRequestEntry | null {
+	// A detached HEAD has no branch to look up, so it is never a failure.
+	if (branch === null || value.pullRequest !== null || !oneOf(REASONS, value.reason) || typeof value.diagnostic !== "string") return null;
+	return { path, branch, outcome: "failed", reason: value.reason, diagnostic: failureText(value.diagnostic, DIAGNOSTIC_LIMIT) };
 }
 
 /**
@@ -236,16 +244,10 @@ function readEntry(value: unknown): PullRequestEntry | null {
  * never a shorter or empty answer.
  */
 export function readPullRequestList(stdout: string, stderr: string, exitCode: number | null): PullRequestList {
-	const explained = () => failed(describeFailedRun(APP_PR_COMMAND, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-
-	const envelope = readEnvelope(stdout, APP_PR_COMMAND, SUPPORTED_APP_PR_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		// An older Timber without the command prints nothing and says so on standard error.
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { record } = envelope;
+	// An older Timber without the command prints nothing and says so on standard error.
+	const opened = openRecord(stdout, stderr, exitCode, APP_PR_COMMAND, SUPPORTED_APP_PR_SCHEMA_VERSION);
+	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const { record } = opened;
 	if (typeof record.diagnostic === "string" && record.diagnostic.trim() !== "") {
 		return failed(`${APP_PR_COMMAND} could not read the repository: ${displayText(record.diagnostic.trim(), DIAGNOSTIC_LIMIT)}`);
 	}
@@ -253,25 +255,37 @@ export function readPullRequestList(stdout: string, stderr: string, exitCode: nu
 	if (!Array.isArray(record.worktrees)) return unreadable("it has no list of worktrees");
 
 	// Missing from a Timber before 0.1.4, and null when the remote is on neither host.
-	const repository = record.pullRequestRepository;
-	let host: PullRequestHost | undefined;
-	if (repository !== undefined && repository !== null) {
-		if (!isFields(repository)) return unreadable("its pull request repository is not one");
-		// A host this app does not know would be named as GitHub, so the answer is not trusted.
-		if (!oneOf(HOSTS, repository.host)) return unreadable("its pull request repository is on a host this app does not know");
-		host = repository.host;
-	}
+	const repository = readRepositoryHost(record.pullRequestRepository);
+	if ("failure" in repository) return repository.failure;
+	const { host } = repository;
 
-	const worktrees: PullRequestEntry[] = [];
-	for (const [index, value] of record.worktrees.entries()) {
-		const entry = readEntry(value);
-		if (entry === null) return unreadable(`worktree ${index + 1} of ${record.worktrees.length} is not an entry this app can read`);
-		worktrees.push(entry);
-	}
+	const entries = readEntries(record.worktrees);
+	if ("failure" in entries) return entries.failure;
+	const { worktrees } = entries;
 	// Timber exits with 1 exactly when a lookup failed, so an answer that says otherwise is not trusted.
 	const anyFailed = worktrees.some(entry => entry.outcome === "failed");
 	if (anyFailed !== (exitCode === 1)) return unreadable(`it ${describeExit(exitCode)}, which does not match its entries`);
 	return host === undefined ? { ok: true, worktrees } : { ok: true, host, worktrees };
+}
+
+/** The host of the record's pull request repository, undefined when it names none, or why the answer is not trusted. */
+function readRepositoryHost(repository: unknown): { host: PullRequestHost | undefined } | { failure: PullRequestList } {
+	if (repository === undefined || repository === null) return { host: undefined };
+	if (!isFields(repository)) return { failure: unreadable("its pull request repository is not one") };
+	// A host this app does not know would be named as GitHub, so the answer is not trusted.
+	if (!oneOf(HOSTS, repository.host)) return { failure: unreadable("its pull request repository is on a host this app does not know") };
+	return { host: repository.host };
+}
+
+/** Every worktree's entry, or why the list is not used: it is used only as a whole. */
+function readEntries(values: unknown[]): { worktrees: PullRequestEntry[] } | { failure: PullRequestList } {
+	const worktrees: PullRequestEntry[] = [];
+	for (const [index, value] of values.entries()) {
+		const entry = readEntry(value);
+		if (entry === null) return { failure: unreadable(`worktree ${index + 1} of ${values.length} is not an entry this app can read`) };
+		worktrees.push(entry);
+	}
+	return { worktrees };
 }
 
 /** The entry for one worktree, by its Git-registered path, or null when the answer has none for it. */

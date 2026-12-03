@@ -1,7 +1,7 @@
 import { type Issue, readIssueValue } from "./issues";
 import { isHttpsLink } from "./timber-ls";
 import type { IssueTracker } from "./model";
-import { describeExit, describeFailedRun, displayText, isFields, readEnvelope } from "./timber-record";
+import { describeExit, failureText, type Fields, isFields, openRecord } from "./timber-record";
 
 /**
  * Searching a tracker's issues with `timber __app-issues search`, version 1
@@ -166,6 +166,22 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 	return { ...issue, worktree: { path: worktree.path, branch: worktree.branch }, ...additive };
 }
 
+/** A run of `timber __app-issues` that cannot be read, said as every reader of its records says it. */
+export type IssuesRecordFailure = { ok: false; unsupported: true; message: string } | { ok: false; unsupported: false; message: string };
+
+/**
+ * The record one run of `timber __app-issues` printed, or why there is
+ * none. A Timber without the command is `unsupported`, said with
+ * `unsupportedMessage`. Shared with the board's lists (./issue-lists.ts).
+ */
+export function openIssuesRecord(stdout: string, stderr: string, exitCode: number | null, unsupportedMessage: string): { ok: true; record: Fields } | IssuesRecordFailure {
+	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr)) return { ok: false, unsupported: true, message: unsupportedMessage };
+	const opened = openRecord(stdout, stderr, exitCode, APP_ISSUES_COMMAND, SUPPORTED_APP_ISSUES_SCHEMA_VERSION);
+	if (opened.ok) return opened;
+	const message = "message" in opened ? opened.message : `${APP_ISSUES_COMMAND} did not answer with a record this app can read: ${opened.detail}.`;
+	return { ok: false, unsupported: false, message };
+}
+
 /**
  * Read what one run of `timber __app-issues search --tracker <tracker>`
  * printed. `exitCode` is that process's, or null when it did not exit by
@@ -178,34 +194,32 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
  * guess.
  */
 export function readIssueSearchRecord(stdout: string, stderr: string, exitCode: number | null, tracker: IssueTracker): IssueSearchResult {
-	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr)) {
-		return { ok: false, unsupported: true, message: `This Timber has no ${APP_ISSUES_COMMAND}. Issue suggestions need a Timber built from its main branch.` };
-	}
-	const explained = () => failed(describeFailedRun(APP_ISSUES_COMMAND, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-
-	const envelope = readEnvelope(stdout, APP_ISSUES_COMMAND, SUPPORTED_APP_ISSUES_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { query, outcome, issues, truncated, reason, diagnostic } = envelope.record;
+	const opened = openIssuesRecord(stdout, stderr, exitCode, `This Timber has no ${APP_ISSUES_COMMAND}. Issue suggestions need a Timber built from its main branch.`);
+	if (!opened.ok) return opened;
+	const { record } = opened;
+	const { query, outcome, issues, truncated } = record;
 	if (query !== "search") return unreadable("it is not a search");
-	if (envelope.record.tracker !== tracker) return unreadable("it is about another tracker");
+	if (record.tracker !== tracker) return unreadable("it is about another tracker");
 	if (!Array.isArray(issues) || typeof truncated !== "boolean") return unreadable("its issues cannot be read");
 
-	if (outcome === "found" || outcome === "none") {
-		if (exitCode !== 0) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
-		if (reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
-		const read = issues.map(readListedIssue);
-		if (read.some(issue => issue === null)) return unreadable("an issue in it cannot be read");
-		return { ok: true, outcome: "found", issues: read as SuggestedIssue[], truncated };
-	}
-	if (outcome === "failed") {
-		if (exitCode !== 1) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
-		if (issues.length !== 0 || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
-		const text = diagnostic.trim() === "" ? "Timber did not say why." : displayText(diagnostic.trim(), DIAGNOSTIC_LIMIT);
-		return { ok: true, outcome, reason, diagnostic: text };
-	}
+	if (outcome === "found" || outcome === "none") return readFoundSearch(record, issues, truncated, exitCode);
+	if (outcome === "failed") return readFailedSearch(record, issues, exitCode);
 	return unreadable("its outcome is not one this app knows");
+}
+
+/** A found or none search record: every issue in it, read. */
+function readFoundSearch(record: Fields, issues: unknown[], truncated: boolean, exitCode: number | null): IssueSearchResult {
+	if (exitCode !== 0) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	if (record.reason !== null || record.diagnostic !== null) return unreadable("its fields do not match its outcome");
+	const read = issues.map(readListedIssue);
+	if (read.some(issue => issue === null)) return unreadable("an issue in it cannot be read");
+	return { ok: true, outcome: "found", issues: read as SuggestedIssue[], truncated };
+}
+
+/** A failed search record's reason and diagnostic. */
+function readFailedSearch(record: Fields, issues: unknown[], exitCode: number | null): IssueSearchResult {
+	const { reason, diagnostic } = record;
+	if (exitCode !== 1) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	if (issues.length !== 0 || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
+	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }

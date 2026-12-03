@@ -164,31 +164,33 @@ const parts = (path: string) => path.split(/[\\/]/).filter(part => part !== "");
  */
 export function worktreeRelativePath(worktree: string, path: string): string | null {
 	if (path === "" || path.includes("\0")) return null;
-	const absolute = isCompletePath(path);
-	let rest: string[];
-	if (absolute) {
-		const base = parts(worktree);
-		const given = parts(path);
-		const windowsPath = /^[A-Za-z]:/.test(worktree);
-		const same = (a: string, b: string) => windowsPath ? a.toLowerCase() === b.toLowerCase() : a === b;
-		if (given.length <= base.length || !base.every((part, index) => same(part, given[index]!))) return null;
-		rest = given.slice(base.length);
-	} else {
-		rest = parts(path);
-	}
+	const rest = isCompletePath(path) ? partsInside(worktree, path) : parts(path);
+	const resolved = rest === null ? null : resolveParts(rest);
+	if (resolved === null || resolved.length === 0) return null;
+	const relative = resolved.join("/");
+	return relativePathProblem(relative) === null ? relative : null;
+}
+
+/** The parts of an absolute path below the worktree, or null when it is not inside it. Drive letters match in any case. */
+function partsInside(worktree: string, path: string): string[] | null {
+	const base = parts(worktree);
+	const given = parts(path);
+	const windowsPath = /^[A-Za-z]:/.test(worktree);
+	const same = (a: string, b: string) => windowsPath ? a.toLowerCase() === b.toLowerCase() : a === b;
+	if (given.length <= base.length || !base.every((part, index) => same(part, given[index]!))) return null;
+	return given.slice(base.length);
+}
+
+/** The parts with `.` and `..` worked out, or null when a `..` steps out. */
+function resolveParts(rest: readonly string[]): string[] | null {
 	const resolved: string[] = [];
 	for (const part of rest) {
 		if (part === ".") continue;
-		if (part === "..") {
-			if (resolved.length === 0) return null;
-			resolved.pop();
-		} else {
-			resolved.push(part);
-		}
+		if (part !== "..") resolved.push(part);
+		else if (resolved.length === 0) return null;
+		else resolved.pop();
 	}
-	if (resolved.length === 0) return null;
-	const relative = resolved.join("/");
-	return relativePathProblem(relative) === null ? relative : null;
+	return resolved;
 }
 
 /**

@@ -299,23 +299,24 @@ export function readSettingsOutput(text: string, scope: TimberConfigScope): Read
 	const values = readTimberValues(parsed.values);
 	const effective = readTimberValues(parsed.effective);
 	if (values === null || effective === null) return fail("a value has a shape this app does not know");
-	if (!isTable(credentials) || !isTable(credentials.jira) || !isTable(credentials.linear)) return fail("it does not say which logins are saved");
+	const logins = readLogins(credentials);
+	if (logins === null) return fail("it does not say which logins are saved");
+	return { ok: true, value: { scope, path, exists, tracked, revision, values, effective, credentials: logins } };
+}
+
+/** Which logins are saved, as the `credentials` of a read says it, or null when it does not say. */
+function readLogins(credentials: unknown): TimberCredentialStates | null {
+	if (!isTable(credentials) || !isTable(credentials.jira) || !isTable(credentials.linear)) return null;
 	const { jira, linear } = credentials;
 	const jiraState = readCredentialState(jira.state);
 	const linearState = readCredentialState(linear.state);
 	if (jiraState === null || linearState === null || typeof jira.configured !== "boolean"
 		|| typeof jira.environmentOverride !== "boolean" || typeof linear.environmentOverride !== "boolean") {
-		return fail("it does not say which logins are saved");
+		return null;
 	}
 	return {
-		ok: true,
-		value: {
-			scope, path, exists, tracked, revision, values, effective,
-			credentials: {
-				jira: { configured: jira.configured, state: jiraState, environmentOverride: jira.environmentOverride },
-				linear: { state: linearState, environmentOverride: linear.environmentOverride },
-			},
-		},
+		jira: { configured: jira.configured, state: jiraState, environmentOverride: jira.environmentOverride },
+		linear: { state: linearState, environmentOverride: linear.environmentOverride },
 	};
 }
 

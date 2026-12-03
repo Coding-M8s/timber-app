@@ -156,21 +156,28 @@ function readReviewerOutcomes(value: unknown): ReviewerRequestOutcome[] | null {
 	if (!Array.isArray(value)) return null;
 	const outcomes: ReviewerRequestOutcome[] = [];
 	for (const entry of value) {
-		if (!isFields(entry)) return null;
-		const { name, kind, result, diagnostic } = entry;
-		if (typeof name !== "string" || name.trim() === "" || typeof kind !== "string" || !REVIEWER_KINDS.includes(kind)) return null;
-		if (typeof result !== "string" || !REVIEWER_RESULTS.includes(result)) return null;
-		const failed = result === "failed";
-		if (failed !== (typeof diagnostic === "string") || (failed ? (diagnostic as string).trim() === "" : diagnostic !== null)) return null;
-		outcomes.push({
-			// Up to the longest org/team Timber takes: 100 characters, a slash, and 100 more.
-			name: displayText(name.trim(), 201),
-			kind: kind as ReviewerRequestOutcome["kind"],
-			result: result as ReviewerRequestOutcome["result"],
-			diagnostic: typeof diagnostic === "string" ? displayText(diagnostic.trim()) : null,
-		});
+		const outcome = readReviewerOutcome(entry);
+		if (outcome === null) return null;
+		outcomes.push(outcome);
 	}
 	return outcomes;
+}
+
+/** One entry of the `reviewers` list, or null when it is not one. */
+function readReviewerOutcome(entry: unknown): ReviewerRequestOutcome | null {
+	if (!isFields(entry)) return null;
+	const { name, kind, result, diagnostic } = entry;
+	if (typeof name !== "string" || name.trim() === "" || typeof kind !== "string" || !REVIEWER_KINDS.includes(kind)) return null;
+	if (typeof result !== "string" || !REVIEWER_RESULTS.includes(result)) return null;
+	const failed = result === "failed";
+	if (failed !== (typeof diagnostic === "string") || (failed ? (diagnostic as string).trim() === "" : diagnostic !== null)) return null;
+	return {
+		// Up to the longest org/team Timber takes: 100 characters, a slash, and 100 more.
+		name: displayText(name.trim(), 201),
+		kind: kind as ReviewerRequestOutcome["kind"],
+		result: result as ReviewerRequestOutcome["result"],
+		diagnostic: typeof diagnostic === "string" ? displayText(diagnostic.trim()) : null,
+	};
 }
 
 /** The `pr` object of a record, or why it cannot be used. */
@@ -224,20 +231,28 @@ export function readPrResult(run: TimberRun, worktreePath: string): CreatePullRe
 	const fields = readFields(record.fields.pr);
 	if (typeof fields === "string") return unreadable(fields);
 
-	const { result: kind } = fields;
-	const reported = kind === "created" || kind === "exists";
-	if (reported !== (result.outcome === "succeeded")) return unreadable(`its result "${kind}" does not go with its outcome "${result.outcome}"`);
-	if (reported !== (fields.number !== null) || reported !== (fields.url !== null)) {
-		return unreadable(reported ? `it reports "${kind}" without a pull request` : `it names a pull request for a result of "${kind}"`);
-	}
-	if (fields.url !== null && !isPullRequestLink(fields.url)) return unreadable("its link is not a GitHub or Bitbucket link");
-	if (kind === "refused" && fields.published) return unreadable("it says a refused run published the branch");
-	if (!reported && fields.reviewers.length > 0) return unreadable(`it lists reviewers for a result of "${kind}"`);
+	const mismatch = prMismatch(fields, result.outcome);
+	if (mismatch !== null) return unreadable(mismatch);
 
-	if (reported) return { outcome: kind, number: fields.number!, url: fields.url!, base: fields.base, published: fields.published, reviewers: fields.reviewers };
+	const { result: kind } = fields;
+	if (kind === "created" || kind === "exists") return { outcome: kind, number: fields.number!, url: fields.url!, base: fields.base, published: fields.published, reviewers: fields.reviewers };
 	const failure = failureOf(run)!;
 	if (kind === "refused") return { outcome: "refused", failure };
 	return { outcome: "failed", ran: true, published: fields.published, failure };
+}
+
+/** Why a pr object does not go with Timber's outcome, or null when it does. */
+function prMismatch(fields: PrFields, outcome: string): string | null {
+	const { result: kind } = fields;
+	const reported = kind === "created" || kind === "exists";
+	if (reported !== (outcome === "succeeded")) return `its result "${kind}" does not go with its outcome "${outcome}"`;
+	if (reported !== (fields.number !== null) || reported !== (fields.url !== null)) {
+		return reported ? `it reports "${kind}" without a pull request` : `it names a pull request for a result of "${kind}"`;
+	}
+	if (fields.url !== null && !isPullRequestLink(fields.url)) return "its link is not a GitHub or Bitbucket link";
+	if (kind === "refused" && fields.published) return "it says a refused run published the branch";
+	if (!reported && fields.reviewers.length > 0) return `it lists reviewers for a result of "${kind}"`;
+	return null;
 }
 
 /** A record this app cannot use, in the voice of `readTimberResult`: what the command did is unknown. */

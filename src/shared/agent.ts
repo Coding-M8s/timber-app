@@ -127,23 +127,43 @@ export function readAgentSettings(value: unknown): AgentSetting[] | undefined {
 	if (!Array.isArray(value) || value.length > AGENT_LIMIT) return undefined;
 	const agents: AgentSetting[] = [];
 	for (const entry of value) {
-		if (!isRecord(entry)) return undefined;
-		const { name, command, agent, configFolder } = entry;
-		if (typeof name !== "string" || typeof command !== "string") return undefined;
-		if ((agent !== undefined && typeof agent !== "string") || (configFolder !== undefined && typeof configFolder !== "string")) return undefined;
-		const setting: AgentSetting = { name, command };
-		// An agent this version does not know, such as one a newer version added, is detected from the command instead: the one exception to reading the list whole.
-		const known = AGENTS.find(candidate => candidate.id === agent);
-		if (known !== undefined) setting.agent = known.id;
-		const folder = configFolder?.trim();
-		if (folder !== undefined && folder !== "") setting.configFolder = folder;
-		// Only a literal false turns plan limits off; anything else leaves them on, and never costs the list.
-		if (entry.planLimits === false) setting.planLimits = false;
-		if (cleanSessionName(name) !== name) return undefined;
+		const setting = readAgentEntry(entry);
+		if (setting === undefined) return undefined;
+		if (cleanSessionName(setting.name) !== setting.name) return undefined;
 		if (agentProblem(setting, agents.map(agent => agent.name)) !== null) return undefined;
 		agents.push(setting);
 	}
 	return agents;
+}
+
+/** Whether a value is absent or a string. */
+function isOptionalString(value: unknown): value is string | undefined {
+	return value === undefined || typeof value === "string";
+}
+
+/** The fields of an agent entry from outside, or undefined when it is not a record or a field has the wrong type. */
+function agentEntryFields(entry: unknown): { name: string; command: string; agent: string | undefined; configFolder: string | undefined; planLimits: unknown } | undefined {
+	if (!isRecord(entry)) return undefined;
+	const { name, command, agent, configFolder } = entry;
+	if (typeof name !== "string" || typeof command !== "string") return undefined;
+	if (!isOptionalString(agent) || !isOptionalString(configFolder)) return undefined;
+	return { name, command, agent, configFolder, planLimits: entry.planLimits };
+}
+
+/** One agent entry from outside, before its name is checked, or undefined when a field has the wrong type. */
+function readAgentEntry(value: unknown): AgentSetting | undefined {
+	const entry = agentEntryFields(value);
+	if (entry === undefined) return undefined;
+	const { name, command, agent, configFolder } = entry;
+	const setting: AgentSetting = { name, command };
+	// An agent this version does not know, such as one a newer version added, is detected from the command instead: the one exception to reading the list whole.
+	const known = AGENTS.find(candidate => candidate.id === agent);
+	if (known !== undefined) setting.agent = known.id;
+	const folder = configFolder?.trim();
+	if (folder !== undefined && folder !== "") setting.configFolder = folder;
+	// Only a literal false turns plan limits off; anything else leaves them on, and never costs the list.
+	if (entry.planLimits === false) setting.planLimits = false;
+	return setting;
 }
 
 /** The agents preference as it is written to the settings file. */

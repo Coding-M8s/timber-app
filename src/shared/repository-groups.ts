@@ -130,6 +130,26 @@ export function groupChainOf(groups: RepositoryGroups, path: string): string[] {
 	return id === null ? [] : [id, ...ancestorsOf(groups.groups, id).map(group => group.id)];
 }
 
+/** The fields of a group entry from outside: an object with a non-empty string id and a string name. Null otherwise. */
+function groupEntryFields(entry: unknown): { id: string; name: string; parent: unknown; color: unknown } | null {
+	if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return null;
+	const { id, name, parent, color } = entry as Record<string, unknown>;
+	if (typeof id !== "string" || id === "" || typeof name !== "string") return null;
+	return { id, name, parent, color };
+}
+
+/** One group entry from outside, its parent kept when it is a non-empty string other than its own id. Null when it is not a group. */
+function readGroupEntry(entry: unknown): RepositoryGroup | null {
+	const fields = groupEntryFields(entry);
+	if (fields === null) return null;
+	const { id, name, parent, color } = fields;
+	const clean = cleanGroupName(name);
+	if (clean === null) return null;
+	// A color that cannot be read costs only itself.
+	const kept: RepositoryGroup = { id, name: clean, ...(isTagColor(color) ? { color } : {}) };
+	return typeof parent === "string" && parent !== "" && parent !== id ? { ...kept, parent } : kept;
+}
+
 /**
  * Groups from outside. Never fails: skips entries that are not { id: non-empty string, name: cleanable string }, and
  * repeated ids. A `parent` is kept only when it names another group read, and is dropped, putting the group at the top
@@ -141,14 +161,8 @@ export function readGroups(value: unknown): RepositoryGroup[] {
 	const read: RepositoryGroup[] = [];
 	if (!Array.isArray(value)) return read;
 	for (const entry of value) {
-		if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-		const { id, name, parent, color } = entry as Record<string, unknown>;
-		if (typeof id !== "string" || id === "" || typeof name !== "string") continue;
-		const clean = cleanGroupName(name);
-		if (clean === null || read.some(group => group.id === id)) continue;
-		// A color that cannot be read costs only itself.
-		const kept: RepositoryGroup = { id, name: clean, ...(isTagColor(color) ? { color } : {}) };
-		read.push(typeof parent === "string" && parent !== "" && parent !== id ? { ...kept, parent } : kept);
+		const group = readGroupEntry(entry);
+		if (group !== null && !read.some(known => known.id === group.id)) read.push(group);
 	}
 	let groups = read.map(group => (group.parent !== undefined && !read.some(known => known.id === group.parent) ? withParent(group, null) : group));
 	// On a loop: following the parents from the group comes back to it.
@@ -369,6 +383,29 @@ export type GroupMove =
 	| { outcome: "too-deep" }
 	| { outcome: "name-taken"; name: string };
 
+/** Why a group cannot go inside `parent`: an unknown parent is `unchanged`, the group itself or a subgroup `inside-itself`. Null when it can. */
+function parentRefusal(groups: readonly RepositoryGroup[], id: string, parent: string | null): GroupMove | null {
+	if (parent === null) return null;
+	if (!groups.some(group => group.id === parent)) return { outcome: "unchanged" };
+	if (parent === id || descendantsOf(groups, id).includes(parent)) return { outcome: "inside-itself" };
+	return null;
+}
+
+/** Why a group cannot sit inside `parent`: `too-deep`, then `name-taken` when it changes parent. Null when it can. */
+function placeRefusal(groups: readonly RepositoryGroup[], known: RepositoryGroup, parent: string | null): GroupMove | null {
+	if ((parent === null ? 0 : depthOf(groups, parent)) + heightOf(groups, known.id) > MAX_GROUP_DEPTH) return { outcome: "too-deep" };
+	if (parent === parentOf(known)) return null;
+	const named = nameFor(groups, known.name, parent, known.id);
+	return named.outcome === "name-taken" ? named : null;
+}
+
+/** Where a group goes among `rest` inside `parent`: before `before` when that is one of its children there, else after the last of them, else at the end. */
+function insertionIndex(rest: readonly RepositoryGroup[], parent: string | null, before: string | null): number {
+	const siblings = childrenOf(rest, parent);
+	if (before !== null && siblings.some(group => group.id === before)) return rest.findIndex(group => group.id === before);
+	return siblings.length > 0 ? rest.indexOf(siblings[siblings.length - 1]!) + 1 : rest.length;
+}
+
 /**
  * The groups with `id` moved inside `parent` (null for the top level), before `before`, a group with that same
  * parent, or at the end of them when `before` is null or not one of them. Refused when `parent` is the group itself or
@@ -379,22 +416,10 @@ export function moveGroupAmong(groups: readonly RepositoryGroup[], id: string, p
 	const known = groups.find(group => group.id === id);
 	// Before itself is where it is.
 	if (!known || before === id) return { outcome: "unchanged" };
-	if (parent !== null) {
-		if (!groups.some(group => group.id === parent)) return { outcome: "unchanged" };
-		if (parent === id || descendantsOf(groups, id).includes(parent)) return { outcome: "inside-itself" };
-	}
-	if ((parent === null ? 0 : depthOf(groups, parent)) + heightOf(groups, id) > MAX_GROUP_DEPTH) return { outcome: "too-deep" };
-	if (parent !== parentOf(known)) {
-		const named = nameFor(groups, known.name, parent, id);
-		if (named.outcome === "name-taken") return named;
-	}
+	const refused = parentRefusal(groups, id, parent) ?? placeRefusal(groups, known, parent);
+	if (refused) return refused;
 	const rest = groups.filter(group => group.id !== id);
-	const siblings = childrenOf(rest, parent);
-	const at = before !== null && siblings.some(group => group.id === before)
-		? rest.findIndex(group => group.id === before)
-		: siblings.length > 0
-			? rest.indexOf(siblings[siblings.length - 1]!) + 1
-			: rest.length;
+	const at = insertionIndex(rest, parent, before);
 	const next = [...rest.slice(0, at), withParent(known, parent), ...rest.slice(at)];
 	// Only the order among siblings means anything, so a move that keeps it changes nothing.
 	const ids = (among: readonly RepositoryGroup[]) => childrenOf(among, parent).map(group => group.id).join("\n");

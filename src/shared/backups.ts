@@ -1,7 +1,7 @@
 import type { TimberFailure } from "./model";
 import { type Fields, isFields, isTextOrNull } from "./timber-ls";
 import { type TimberRun, failureOf } from "./timber-result";
-import { describeExit, describeFailedRun, readEnvelope } from "./timber-record";
+import { describeExit, openRecord } from "./timber-record";
 
 /**
  * Timber's recovery backups, version 1 of its backup records
@@ -152,25 +152,26 @@ function readAll<Item>(value: unknown, read: (item: unknown) => Item | null): It
 export function readBackupList(stdout: string, stderr: string, exitCode: number | null): BackupList {
 	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr)) return { state: "unsupported" };
 
-	const explained = () => failed(describeFailedRun(BACKUP_LIST_COMMAND, stderr, exitCode));
-	if (exitCode !== 0 && exitCode !== 1) return explained();
-
-	const envelope = readEnvelope(stdout, BACKUP_LIST_COMMAND, SUPPORTED_BACKUP_LIST_SCHEMA_VERSION);
-	if (!envelope.ok) {
-		if (envelope.problem === "not-json" && exitCode !== 0) return explained();
-		return envelope.problem === "version" ? failed(envelope.message) : unreadable(envelope.detail);
-	}
-	const { record } = envelope;
+	const opened = openRecord(stdout, stderr, exitCode, BACKUP_LIST_COMMAND, SUPPORTED_BACKUP_LIST_SCHEMA_VERSION);
+	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const { record } = opened;
 	const { outcome, diagnostic } = record;
 	if (record.exitCode !== exitCode) return unreadable(`it says exit code ${String(record.exitCode)}, but the process ${describeExit(exitCode)}`);
 	if (outcome !== "succeeded" && outcome !== "failed") return unreadable("its outcome is not one this app knows");
 	if ((outcome === "failed") !== (exitCode === 1)) return unreadable(`its outcome "${outcome}" does not go with exit code ${exitCode}`);
 	if (!isTextOrNull(diagnostic)) return unreadable("its diagnostic is not text");
-	if (outcome === "failed") {
-		const text = diagnostic?.trim() ?? "";
-		return failed(text === "" ? `${BACKUP_LIST_COMMAND} failed without saying why.` : `${BACKUP_LIST_COMMAND} failed: ${text}`);
-	}
+	if (outcome === "failed") return failedListing(diagnostic);
+	return readListing(record);
+}
 
+/** A list Timber failed to make, in its own words when it said any. */
+function failedListing(diagnostic: string | null): BackupList {
+	const text = diagnostic?.trim() ?? "";
+	return failed(text === "" ? `${BACKUP_LIST_COMMAND} failed without saying why.` : `${BACKUP_LIST_COMMAND} failed: ${text}`);
+}
+
+/** The entries of a list Timber made, used only as a whole. */
+function readListing(record: Fields): BackupList {
 	const backups = readAll(record.backups, readBackup);
 	if (backups === null) return unreadable("a backup in it cannot be read");
 	const unfinished = readAll(record.unfinished, readUnfinished);

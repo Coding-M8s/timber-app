@@ -1,7 +1,7 @@
 import type { IssueTracker } from "./model";
-import { APP_ISSUES_COMMAND, type IssueSearchFailureReason, type SuggestedIssue, SUPPORTED_APP_ISSUES_SCHEMA_VERSION, readListedIssue } from "./issue-search";
+import { APP_ISSUES_COMMAND, type IssueSearchFailureReason, type SuggestedIssue, openIssuesRecord, readListedIssue } from "./issue-search";
 import { type FilterRef, filterName } from "./saved-filters";
-import { type Fields, describeExit, displayText, failureText, isFields, openRecord } from "./timber-record";
+import { type Fields, describeExit, displayText, failureText, isFields } from "./timber-record";
 
 /**
  * Reading a list of a tracker's issues with `timber __app-issues sprint`,
@@ -110,12 +110,11 @@ export type IssueListResult =
 	| { ok: false; unsupported: false; message: string };
 
 const REASONS: readonly IssueListFailureReason[] = ["offline", "sign-in-needed", "not-configured", "not-found", "forbidden", "failed"];
+const OUTCOMES = ["found", "none", "failed"] as const;
 const SOURCES: readonly SprintSource[] = ["jira-board", "jira-jql", "github-iteration", "github-milestone", "linear-cycle"];
 const DIAGNOSTIC_LIMIT = 300;
 const SPRINT_NAME_LIMIT = 100;
-/** A Timber without the command exits with 1, prints nothing, and says so on standard error. */
-const UNKNOWN_TO_TIMBER = /^error: unknown command '__app-issues'/m;
-/** A Timber older than `sprint --assigned` rejects the option the same way. */
+/** A Timber older than `sprint --assigned` rejects the option as one without the command rejects that (see `openIssuesRecord`). */
 const ASSIGNED_UNKNOWN_TO_TIMBER = /^error: unknown option '--assigned'/m;
 
 /**
@@ -161,30 +160,39 @@ function readFilterRef(value: unknown, id: string): FilterRef | null {
  * guess.
  */
 export function readIssueListRecord(stdout: string, stderr: string, exitCode: number | null, list: IssueList, tracker: IssueTracker, filter?: string): IssueListResult {
-	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr)) {
-		return { ok: false, unsupported: true, message: UNSUPPORTED_LIST_MESSAGE };
-	}
-	const opened = openRecord(stdout, stderr, exitCode, APP_ISSUES_COMMAND, SUPPORTED_APP_ISSUES_SCHEMA_VERSION);
-	if (!opened.ok) return "message" in opened ? failed(opened.message) : unreadable(opened.detail);
+	const opened = openIssuesRecord(stdout, stderr, exitCode, UNSUPPORTED_LIST_MESSAGE);
+	if (!opened.ok) return opened;
 	const { record } = opened;
-	const { query, outcome, issues, truncated, reason, diagnostic, sprint } = record;
+	const { query, issues, truncated } = record;
 	if (query !== (filter === undefined ? queryOf(list) : "filter")) return unreadable("it is about another list");
 	if (record.tracker !== tracker) return unreadable("it is about another tracker");
 	if (!Array.isArray(issues) || typeof truncated !== "boolean") return unreadable("its issues cannot be read");
-	if (outcome !== "found" && outcome !== "none" && outcome !== "failed") return unreadable("its outcome is not one this app knows");
-	if (exitCode !== (outcome === "failed" ? 1 : 0)) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	return readListOutcome(record, issues, truncated, exitCode, list, filter);
+}
 
-	if (outcome === "failed") {
-		if (issues.length !== 0 || sprint !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
-		return { ok: true, outcome, reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
-	}
+/** A list record of the list and tracker asked about, read by its outcome. */
+function readListOutcome(record: Fields, issues: unknown[], truncated: boolean, exitCode: number | null, list: IssueList, filter: string | undefined): IssueListResult {
+	const { outcome, reason, diagnostic } = record;
+	if (!oneOf(OUTCOMES, outcome)) return unreadable("its outcome is not one this app knows");
+	if (exitCode !== (outcome === "failed" ? 1 : 0)) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
+	if (outcome === "failed") return readFailedList(record, issues);
 	if (reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
-	if (outcome === "none") {
-		// A filter's list is none only when its sprint toggle asked for a sprint and none is current.
-		if (issues.length !== 0 || sprint !== null || (filter !== undefined && !isSprintList(list))) return unreadable("its fields do not match its outcome");
-		return { ok: true, outcome };
-	}
+	if (outcome === "none") return readEmptyList(record, issues, list, filter);
 	return readFoundList(record, issues, truncated, list, filter);
+}
+
+/** A failed list's reason and diagnostic, once its exit code matched. */
+function readFailedList(record: Fields, issues: unknown[]): IssueListResult {
+	const { reason, diagnostic, sprint } = record;
+	if (issues.length !== 0 || sprint !== null || !oneOf(REASONS, reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
+	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
+}
+
+/** A list with nothing in it, checked against the list and the filter asked about. */
+function readEmptyList(record: Fields, issues: unknown[], list: IssueList, filter: string | undefined): IssueListResult {
+	// A filter's list is none only when its sprint toggle asked for a sprint and none is current.
+	if (issues.length !== 0 || record.sprint !== null || (filter !== undefined && !isSprintList(list))) return unreadable("its fields do not match its outcome");
+	return { ok: true, outcome: "none" };
 }
 
 /** A found list's sprint, filter, and issues, checked against the list and the filter asked about. */

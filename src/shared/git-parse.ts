@@ -37,20 +37,26 @@ export function parseBranchSync(output: string): Map<string, SyncState> {
 		const [ref, upstream, track, upstreamRef = "", remote = "", ...rest] = line.split("\0");
 		if (ref === undefined || upstream === undefined || track === undefined || rest.length > 0) continue;
 		if (!ref.startsWith(branchPrefix)) continue;
-		const branch = ref.slice(branchPrefix.length);
-		if (upstream === "") {
-			branches.set(branch, { kind: "unpublished" });
-		} else if (track === "gone") {
-			branches.set(branch, { kind: "gone", upstream });
-		} else {
-			const match = /^(?:ahead (\d+))?(?:, )?(?:behind (\d+))?$/.exec(track);
-			if (!match) continue;
-			const tracking: SyncState = { kind: "tracking", upstream, ahead: Number(match[1] ?? 0), behind: Number(match[2] ?? 0) };
-			const remoteTracking = isRemoteTracking(upstreamRef, remote);
-			branches.set(branch, remoteTracking ? { ...tracking, remote, upstreamRef } : tracking);
-		}
+		const state = syncStateOf(upstream, track, upstreamRef, remote);
+		if (state !== null) branches.set(ref.slice(branchPrefix.length), state);
 	}
 	return branches;
+}
+
+/** The sync state of a branch with this upstream, or null when its tracking state does not fit. */
+function syncStateOf(upstream: string, track: string, upstreamRef: string, remote: string): SyncState | null {
+	if (upstream === "") return { kind: "unpublished" };
+	if (track === "gone") return { kind: "gone", upstream };
+	const tracking = trackingState(upstream, track);
+	if (tracking === null) return null;
+	return isRemoteTracking(upstreamRef, remote) ? { ...tracking, remote, upstreamRef } : tracking;
+}
+
+/** How far a branch is ahead of and behind its upstream, or null when the tracking state does not fit. */
+function trackingState(upstream: string, track: string): Extract<SyncState, { kind: "tracking" }> | null {
+	const match = /^(?:ahead (\d+))?(?:, )?(?:behind (\d+))?$/.exec(track);
+	if (!match) return null;
+	return { kind: "tracking", upstream, ahead: Number(match[1] ?? 0), behind: Number(match[2] ?? 0) };
 }
 
 /**

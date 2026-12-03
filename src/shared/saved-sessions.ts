@@ -252,7 +252,7 @@ export function pickShown(indexes: readonly (number | null)[], shown: number): n
 		if (index < shown && (before < 0 || index > indexes[before]!)) before = position;
 		if (first < 0 || index < indexes[first]!) first = position;
 	}
-	return exact >= 0 ? exact : before >= 0 ? before : first;
+	return [exact, before, first].find(position => position >= 0) ?? -1;
 }
 
 /**
@@ -291,90 +291,133 @@ export interface SavedCarry {
 	pending(): Map<string, { index: number; session: SavedSession }[]>;
 }
 
-export function createSavedCarry(read: SavedSessions | null): SavedCarry {
-	// A copy, so what is put to sleep never changes what was handed to the window.
-	let previous: SavedSessions | null = read === null ? null : copySaved(read);
-	const settled = new Set<string>();
-	const misses = new Map<string, number>();
-	const forgotten = new Set<string>();
+/** What a `SavedCarry` keeps between calls. */
+interface CarryState {
+	previous: SavedSessions | null;
+	settled: Set<string>;
+	misses: Map<string, number>;
+	forgotten: Set<string>;
 	/** Indexes of closed chips, by worktree, that a session put to sleep may take again. */
-	const freed = new Map<string, Set<number>>();
-	const snoozed = new Set(read === null ? [] : Object.entries(read.worktrees).flatMap(([id, worktree]) => worktree.snoozed === true ? [id] : []));
-	const key = (tag: RestoreTag) => `${tag.index}\0${tag.worktree}`;
-	const known = (tag: RestoreTag) => previous !== null && Object.hasOwn(previous.worktrees, tag.worktree) && tag.index < previous.worktrees[tag.worktree]!.sessions.length;
+	freed: Map<string, Set<number>>;
+	snoozed: Set<string>;
+}
+
+/** The key of a restore tag in the carry's sets and maps. */
+const carryKey = (tag: RestoreTag) => `${tag.index}\0${tag.worktree}`;
+
+/** Whether a restore tag names a session the carry holds. */
+function isCarried(state: CarryState, tag: RestoreTag): boolean {
+	return state.previous !== null && Object.hasOwn(state.previous.worktrees, tag.worktree) && tag.index < state.previous.worktrees[tag.worktree]!.sessions.length;
+}
+
+/** The index a session put to sleep takes: the one it was restored from, else the lowest freed one (taken), else a new one. */
+function carrySlot(state: CarryState, worktree: string, restored: RestoreTag | null, sessions: readonly SavedSession[]): number {
+	const reuse = restored !== null && restored.worktree === worktree && isCarried(state, restored);
+	const free = state.freed.get(worktree);
+	const reused = reuse ? null : free === undefined || free.size === 0 ? null : Math.min(...free);
+	const index = reuse ? restored.index : reused ?? sessions.length;
+	if (reused !== null) free!.delete(reused);
+	return index;
+}
+
+/** `SavedCarry.put` on a carry's state. */
+function carryPut(state: CarryState, worktree: string, session: SavedSession, restored: RestoreTag | null): RestoreTag | null {
+	const previous = (state.previous ??= { worktrees: Object.create(null) as Record<string, SavedWorktree> });
+	if (!Object.hasOwn(previous.worktrees, worktree)) previous.worktrees[worktree] = { shown: 0, sessions: [] };
+	const sessions = previous.worktrees[worktree]!.sessions;
+	const index = carrySlot(state, worktree, restored, sessions);
+	if (index >= SAVED_SESSIONS_PER_WORKTREE) return null;
+	sessions[index] = session;
+	const tag = { worktree, index };
+	state.settled.delete(carryKey(tag));
+	state.misses.delete(carryKey(tag));
+	state.forgotten.delete(worktree);
+	return tag;
+}
+
+/** `SavedCarry.room` on a carry's state. */
+function carryRoom(state: CarryState, worktree: string, restored: readonly (RestoreTag | null)[]): boolean {
+	const { previous } = state;
+	const used = previous !== null && Object.hasOwn(previous.worktrees, worktree) ? previous.worktrees[worktree]!.sessions.length : 0;
+	const added = restored.filter(tag => tag === null || tag.worktree !== worktree || !isCarried(state, tag)).length;
+	return added <= (state.freed.get(worktree)?.size ?? 0) + SAVED_SESSIONS_PER_WORKTREE - used;
+}
+
+/** `SavedCarry.free` on a carry's state. */
+function carryFree(state: CarryState, tag: RestoreTag): void {
+	if (!isCarried(state, tag)) return;
+	state.settled.add(carryKey(tag));
+	if (!state.freed.has(tag.worktree)) state.freed.set(tag.worktree, new Set());
+	state.freed.get(tag.worktree)!.add(tag.index);
+}
+
+/** `SavedCarry.miss` on a carry's state. */
+function carryMiss(state: CarryState, tag: RestoreTag): void {
+	if (!isCarried(state, tag) || state.settled.has(carryKey(tag))) return;
+	// One miss per run is enough: the next launch tries again.
+	if (state.misses.has(carryKey(tag))) return;
+	const before = state.previous!.worktrees[tag.worktree]!.sessions[tag.index]!.missed ?? 0;
+	if (before + 1 >= SAVED_MISS_LIMIT) state.settled.add(carryKey(tag));
+	else state.misses.set(carryKey(tag), before + 1);
+}
+
+/** `SavedCarry.forget` on a carry's state. */
+function carryForget(state: CarryState, worktrees: readonly string[]): void {
+	for (const worktree of worktrees) {
+		state.forgotten.add(worktree);
+		state.snoozed.delete(worktree);
+		state.freed.delete(worktree);
+		// Its entries go, so a worktree made again at the same folder never brings them back.
+		if (state.previous !== null) delete state.previous.worktrees[worktree];
+	}
+}
+
+/** `SavedCarry.pending` on a carry's state. */
+function carryPending(state: CarryState): Map<string, { index: number; session: SavedSession }[]> {
+	const carried = new Map<string, { index: number; session: SavedSession }[]>();
+	if (state.previous === null) return carried;
+	for (const [worktree, saved] of Object.entries(state.previous.worktrees)) {
+		if (state.forgotten.has(worktree)) continue;
+		const entries: { index: number; session: SavedSession }[] = [];
+		for (const [index, session] of saved.sessions.entries()) {
+			const tag = { worktree, index };
+			if (state.settled.has(carryKey(tag))) continue;
+			const missed = state.misses.get(carryKey(tag));
+			entries.push({ index, session: missed === undefined ? session : { ...session, missed } });
+		}
+		if (entries.length > 0) carried.set(worktree, entries);
+	}
+	return carried;
+}
+
+export function createSavedCarry(read: SavedSessions | null): SavedCarry {
+	const state: CarryState = {
+		// A copy, so what is put to sleep never changes what was handed to the window.
+		previous: read === null ? null : copySaved(read),
+		settled: new Set<string>(),
+		misses: new Map<string, number>(),
+		forgotten: new Set<string>(),
+		freed: new Map<string, Set<number>>(),
+		snoozed: new Set(read === null ? [] : Object.entries(read.worktrees).flatMap(([id, worktree]) => worktree.snoozed === true ? [id] : [])),
+	};
 	return {
 		get previous() {
-			return previous;
+			return state.previous;
 		},
-		put(worktree, session, restored) {
-			previous ??= { worktrees: Object.create(null) as Record<string, SavedWorktree> };
-			if (!Object.hasOwn(previous.worktrees, worktree)) previous.worktrees[worktree] = { shown: 0, sessions: [] };
-			const sessions = previous.worktrees[worktree]!.sessions;
-			const reuse = restored !== null && restored.worktree === worktree && known(restored);
-			const free = freed.get(worktree);
-			const reused = reuse ? null : free === undefined || free.size === 0 ? null : Math.min(...free);
-			const index = reuse ? restored.index : reused ?? sessions.length;
-			if (reused !== null) free!.delete(reused);
-			if (index >= SAVED_SESSIONS_PER_WORKTREE) return null;
-			sessions[index] = session;
-			const tag = { worktree, index };
-			settled.delete(key(tag));
-			misses.delete(key(tag));
-			forgotten.delete(worktree);
-			return tag;
-		},
-		room(worktree, restored) {
-			const used = previous !== null && Object.hasOwn(previous.worktrees, worktree) ? previous.worktrees[worktree]!.sessions.length : 0;
-			const added = restored.filter(tag => tag === null || tag.worktree !== worktree || !known(tag)).length;
-			return added <= (freed.get(worktree)?.size ?? 0) + SAVED_SESSIONS_PER_WORKTREE - used;
-		},
-		free(tag) {
-			if (!known(tag)) return;
-			settled.add(key(tag));
-			if (!freed.has(tag.worktree)) freed.set(tag.worktree, new Set());
-			freed.get(tag.worktree)!.add(tag.index);
-		},
+		put: (worktree, session, restored) => carryPut(state, worktree, session, restored),
+		room: (worktree, restored) => carryRoom(state, worktree, restored),
+		free: tag => carryFree(state, tag),
 		snooze(worktree, on) {
-			if (on) snoozed.add(worktree);
-			else snoozed.delete(worktree);
+			if (on) state.snoozed.add(worktree);
+			else state.snoozed.delete(worktree);
 		},
-		snoozed: () => new Set(snoozed),
+		snoozed: () => new Set(state.snoozed),
 		settle(tag) {
-			if (known(tag)) settled.add(key(tag));
+			if (isCarried(state, tag)) state.settled.add(carryKey(tag));
 		},
-		miss(tag) {
-			if (!known(tag) || settled.has(key(tag))) return;
-			// One miss per run is enough: the next launch tries again.
-			if (misses.has(key(tag))) return;
-			const before = previous!.worktrees[tag.worktree]!.sessions[tag.index]!.missed ?? 0;
-			if (before + 1 >= SAVED_MISS_LIMIT) settled.add(key(tag));
-			else misses.set(key(tag), before + 1);
-		},
-		forget(worktrees) {
-			for (const worktree of worktrees) {
-				forgotten.add(worktree);
-				snoozed.delete(worktree);
-				freed.delete(worktree);
-				// Its entries go, so a worktree made again at the same folder never brings them back.
-				if (previous !== null) delete previous.worktrees[worktree];
-			}
-		},
-		pending() {
-			const carried = new Map<string, { index: number; session: SavedSession }[]>();
-			if (previous === null) return carried;
-			for (const [worktree, saved] of Object.entries(previous.worktrees)) {
-				if (forgotten.has(worktree)) continue;
-				const entries: { index: number; session: SavedSession }[] = [];
-				for (const [index, session] of saved.sessions.entries()) {
-					const tag = { worktree, index };
-					if (settled.has(key(tag))) continue;
-					const missed = misses.get(key(tag));
-					entries.push({ index, session: missed === undefined ? session : { ...session, missed } });
-				}
-				if (entries.length > 0) carried.set(worktree, entries);
-			}
-			return carried;
-		},
+		miss: tag => carryMiss(state, tag),
+		forget: worktrees => carryForget(state, worktrees),
+		pending: () => carryPending(state),
 	};
 }
 
@@ -394,20 +437,12 @@ export function savedSessionOf(session: LiveSession): SavedSession {
 	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation } };
 }
 
-/**
- * The smallest file that brings `live` back: grouped by worktree, in order.
- * `shown` maps a worktree id to the id of the session whose chip showed;
- * one that is gone shows the first. With `carry`, the saved sessions that
- * did not open again in this run are kept in their saved order among those
- * that did, and a worktree the window never reported keeps its saved chip
- * shown. Optional fields are left out, never null. Sleeping chips start in
- * any order, so a worktree's sessions are put in the window's chip order
- * first: those that came from a saved session by their saved index, then the
- * others in the order they started.
- */
-export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly<Record<string, string>>, selected: string | null, carry?: SavedCarry): SavedSessions {
-	interface Item { id: string | null; index: number | null; session: SavedSession }
-	const items = new Map<string, Item[]>();
+/** A session on its way into the file: its id when it runs, its saved index when it has one, and what is saved of it. */
+interface SavedItem { id: string | null; index: number | null; session: SavedSession }
+
+/** The running sessions by worktree, each list in chip order: those from a saved session by saved index, then the others in start order. */
+function liveItems(live: readonly LiveSession[]): Map<string, SavedItem[]> {
+	const items = new Map<string, SavedItem[]>();
 	for (const session of live) {
 		// An agent is always named; one that is not could not be opened again.
 		if (session.kind === "agent" && session.agent === null) continue;
@@ -423,7 +458,11 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 		const opened = list.filter(item => item.index !== null).sort((a, b) => a.index! - b.index!);
 		list.splice(0, list.length, ...opened, ...list.filter(item => item.index === null));
 	}
-	const pending = carry?.pending() ?? new Map<string, { index: number; session: SavedSession }[]>();
+	return items;
+}
+
+/** Put the carried sessions among the running ones, each in its saved order, skipping one a running session came from. */
+function addCarried(items: Map<string, SavedItem[]>, pending: ReadonlyMap<string, { index: number; session: SavedSession }[]>): void {
 	for (const [worktree, entries] of pending) {
 		const list = items.get(worktree) ?? [];
 		for (const entry of entries) {
@@ -435,14 +474,35 @@ export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly
 		}
 		if (list.length > 0) items.set(worktree, list);
 	}
+}
+
+/** The position of a worktree's shown chip in `list`: the one the window reported, else the saved one, else -1. */
+function shownPosition(list: readonly SavedItem[], worktree: string, shown: Readonly<Record<string, string>>, previous: SavedSessions | null): number {
+	if (Object.hasOwn(shown, worktree)) return list.findIndex(item => item.id === shown[worktree]);
+	if (previous !== null && Object.hasOwn(previous.worktrees, worktree)) return pickShown(list.map(item => item.index), previous.worktrees[worktree]!.shown);
+	return -1;
+}
+
+/**
+ * The smallest file that brings `live` back: grouped by worktree, in order.
+ * `shown` maps a worktree id to the id of the session whose chip showed;
+ * one that is gone shows the first. With `carry`, the saved sessions that
+ * did not open again in this run are kept in their saved order among those
+ * that did, and a worktree the window never reported keeps its saved chip
+ * shown. Optional fields are left out, never null. Sleeping chips start in
+ * any order, so a worktree's sessions are put in the window's chip order
+ * first: those that came from a saved session by their saved index, then the
+ * others in the order they started.
+ */
+export function buildSavedSessions(live: readonly LiveSession[], shown: Readonly<Record<string, string>>, selected: string | null, carry?: SavedCarry): SavedSessions {
+	const items = liveItems(live);
+	addCarried(items, carry?.pending() ?? new Map<string, { index: number; session: SavedSession }[]>());
 	const worktrees: Record<string, SavedWorktree> = Object.create(null);
 	const previous = carry?.previous ?? null;
 	// Within what a file is read with: the worktrees with running sessions come first, then those only carried.
 	for (const [worktree, whole] of [...items].slice(0, SAVED_WORKTREE_LIMIT)) {
 		const list = whole.slice(0, SAVED_SESSIONS_PER_WORKTREE);
-		let at = -1;
-		if (Object.hasOwn(shown, worktree)) at = list.findIndex(item => item.id === shown[worktree]);
-		else if (previous !== null && Object.hasOwn(previous.worktrees, worktree)) at = pickShown(list.map(item => item.index), previous.worktrees[worktree]!.shown);
+		const at = shownPosition(list, worktree, shown, previous);
 		const snoozed = carry?.snoozed().has(worktree) === true;
 		worktrees[worktree] = { shown: at < 0 ? 0 : at, sessions: list.map(item => item.session), ...(snoozed ? { snoozed: true as const } : {}) };
 	}

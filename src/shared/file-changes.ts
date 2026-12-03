@@ -473,26 +473,48 @@ export function parseStatus(output: string): FileChange[] {
 	const files: FileChange[] = [];
 	for (let index = 0; index < records.length; index++) {
 		const record = records[index]!;
-		const type = record.charAt(0);
-		if (type === "?") {
-			const path = record.slice(2);
-			if (record.charAt(1) === " " && path !== "") files.push({ area: "untracked", kind: "untracked", path, previousPath: null, added: null, removed: null, version: "" });
-		} else if (type === "1") {
-			const entry = splitEntry(record, 8);
-			if (entry) pushTracked(files, entry.fields, entry.path, null);
-		} else if (type === "2") {
-			const entry = splitEntry(record, 9);
-			// The original path is the next record. Without it the entry cannot be read.
-			const previous = records[index + 1];
+		if (record.charAt(0) === "2") {
+			// The original path is the next record.
+			pushRenamed(files, record, records[index + 1]);
 			index++;
-			if (entry && previous !== undefined && previous !== "") pushTracked(files, entry.fields, entry.path, previous);
-		} else if (type === "u") {
-			const entry = splitEntry(record, 10);
-			// The stage objects, then the file on disk, which the main process adds.
-			if (entry) files.push({ area: "conflicted", kind: "conflicted", path: entry.path, previousPath: null, added: null, removed: null, version: entry.fields.slice(3).join(" ") });
+		} else {
+			pushStatusRecord(files, record);
 		}
 	}
 	return files;
+}
+
+/** One status record other than a rename: untracked, changed, or conflicted. Any other is left out. */
+function pushStatusRecord(files: FileChange[], record: string): void {
+	const type = record.charAt(0);
+	if (type === "?") {
+		pushUntracked(files, record);
+	} else if (type === "1") {
+		const entry = splitEntry(record, 8);
+		if (entry) pushTracked(files, entry.fields, entry.path, null);
+	} else if (type === "u") {
+		pushConflicted(files, record);
+	}
+}
+
+/** One `?` record: an untracked file. */
+function pushUntracked(files: FileChange[], record: string): void {
+	const path = record.slice(2);
+	if (record.charAt(1) === " " && path !== "") files.push({ area: "untracked", kind: "untracked", path, previousPath: null, added: null, removed: null, version: "" });
+}
+
+/** One `2` record, a rename or copy, with the record after it, its original path. */
+function pushRenamed(files: FileChange[], record: string, previous: string | undefined): void {
+	const entry = splitEntry(record, 9);
+	// Without the original path the entry cannot be read.
+	if (entry && previous !== undefined && previous !== "") pushTracked(files, entry.fields, entry.path, previous);
+}
+
+/** One `u` record: a conflicted file. */
+function pushConflicted(files: FileChange[], record: string): void {
+	const entry = splitEntry(record, 10);
+	// The stage objects, then the file on disk, which the main process adds.
+	if (entry) files.push({ area: "conflicted", kind: "conflicted", path: entry.path, previousPath: null, added: null, removed: null, version: entry.fields.slice(3).join(" ") });
 }
 
 /**
@@ -557,56 +579,86 @@ export function readDiffOutput(output: string, truncated: boolean): FileDiff {
  */
 export function parseDiff(input: string | readonly string[]): FileDiff {
 	const lines = typeof input === "string" ? linesOf(input) : input;
-	const sections: DiffSection[] = [];
-	let section: DiffSection | null = null;
-	let hunk: DiffHunk | null = null;
-	let columns = 1;
-	let oldLine = 0;
-	let newLine = 0;
-	let numbered = false;
-
+	const state: DiffParse = { sections: [], section: null, hunk: null, columns: 1, oldLine: 0, newLine: 0, numbered: false };
 	for (const line of lines) {
-		if (line.startsWith("diff ")) {
-			section = { header: [], hunks: [] };
-			sections.push(section);
-			hunk = null;
-			continue;
-		}
-		if (section === null) {
-			section = { header: [], hunks: [] };
-			sections.push(section);
-		}
-		const opening = HUNK.exec(line);
-		if (opening) {
-			columns = opening[1]!.length - 1;
-			const plain = columns === 1 ? PLAIN_HUNK.exec(line) : null;
-			numbered = plain !== null;
-			oldLine = plain ? Number(plain[1]) : 0;
-			newLine = plain ? Number(plain[2]) : 0;
-			hunk = { header: line, lines: [] };
-			section.hunks.push(hunk);
-			continue;
-		}
-		if (hunk === null) {
-			if (line.startsWith("Binary files ") || line === "GIT binary patch") return { kind: "binary" };
-			if (!SKIPPED_HEADER.test(line)) section.header.push(line);
-			continue;
-		}
-		if (line.startsWith("\\")) {
-			hunk.lines.push({ kind: "note", text: line.slice(1).trim(), oldLine: null, newLine: null });
-			continue;
-		}
-		const markers = line.slice(0, columns);
-		const text = line.slice(columns);
-		if (markers.includes("-")) {
-			hunk.lines.push({ kind: "removed", text, oldLine: numbered ? oldLine++ : null, newLine: null });
-		} else if (markers.includes("+")) {
-			hunk.lines.push({ kind: "added", text, oldLine: null, newLine: numbered ? newLine++ : null });
-		} else {
-			hunk.lines.push({ kind: "context", text, oldLine: numbered ? oldLine++ : null, newLine: numbered ? newLine++ : null });
-		}
+		if (!readDiffLine(state, line)) return { kind: "binary" };
 	}
-	return { kind: "text", sections };
+	return { kind: "text", sections: state.sections };
+}
+
+/** Where `parseDiff` is in the patch text: the section and hunk being read, and the next line numbers. */
+interface DiffParse {
+	sections: DiffSection[];
+	section: DiffSection | null;
+	hunk: DiffHunk | null;
+	columns: number;
+	oldLine: number;
+	newLine: number;
+	numbered: boolean;
+}
+
+/** Read one line of the patch text. False when it says the file is binary. */
+function readDiffLine(state: DiffParse, line: string): boolean {
+	if (line.startsWith("diff ")) {
+		openSection(state);
+		return true;
+	}
+	const section = state.section ?? openSection(state);
+	const opening = HUNK.exec(line);
+	if (opening) {
+		openHunk(state, section, line, opening[1]!.length - 1);
+		return true;
+	}
+	if (state.hunk === null) return readHeaderLine(section, line);
+	state.hunk.lines.push(hunkLine(state, line));
+	return true;
+}
+
+/** Start a new section, with no hunk yet. */
+function openSection(state: DiffParse): DiffSection {
+	const section: DiffSection = { header: [], hunks: [] };
+	state.sections.push(section);
+	state.section = section;
+	state.hunk = null;
+	return section;
+}
+
+/** Start the hunk a `@@` line opens. Only a plain hunk's lines are numbered. */
+function openHunk(state: DiffParse, section: DiffSection, line: string, columns: number): void {
+	state.columns = columns;
+	const plain = columns === 1 ? PLAIN_HUNK.exec(line) : null;
+	state.numbered = plain !== null;
+	state.oldLine = plain ? Number(plain[1]) : 0;
+	state.newLine = plain ? Number(plain[2]) : 0;
+	state.hunk = { header: line, lines: [] };
+	section.hunks.push(state.hunk);
+}
+
+/** A line before a section's first hunk. False when it says the file is binary. */
+function readHeaderLine(section: DiffSection, line: string): boolean {
+	if (line.startsWith("Binary files ") || line === "GIT binary patch") return false;
+	if (!SKIPPED_HEADER.test(line)) section.header.push(line);
+	return true;
+}
+
+/** One line of a hunk: a note, or a removed, added, or context line. */
+function hunkLine(state: DiffParse, line: string): DiffLine {
+	if (line.startsWith("\\")) return { kind: "note", text: line.slice(1).trim(), oldLine: null, newLine: null };
+	const markers = line.slice(0, state.columns);
+	const text = line.slice(state.columns);
+	if (markers.includes("-")) return { kind: "removed", text, oldLine: nextOldLine(state), newLine: null };
+	if (markers.includes("+")) return { kind: "added", text, oldLine: null, newLine: nextNewLine(state) };
+	return { kind: "context", text, oldLine: nextOldLine(state), newLine: nextNewLine(state) };
+}
+
+/** The old side's number for the next line, counting it, or null in an unnumbered hunk. */
+function nextOldLine(state: DiffParse): number | null {
+	return state.numbered ? state.oldLine++ : null;
+}
+
+/** The new side's number for the next line, counting it, or null in an unnumbered hunk. */
+function nextNewLine(state: DiffParse): number | null {
+	return state.numbered ? state.newLine++ : null;
 }
 
 /** Whether two entries name the same file in the same area. */

@@ -21,36 +21,53 @@ export type CommandLineReading =
 const WHITESPACE = /[ \t\r\n\u00A0]/;
 
 export function splitCommandLine(text: string): CommandLineReading {
-	const words: string[] = [];
-	// Null between words. A string, possibly empty, once a word has started: `""` is an empty word.
-	let word: string | null = null;
-	let quote: "'" | "\"" | null = null;
-	let quoteStart = 0;
-
+	const state: Splitting = { words: [], word: null, quote: null, quoteStart: 0 };
 	for (let index = 0; index < text.length; index++) {
 		const character = text[index]!;
-		if (quote !== null) {
-			if (character === quote) quote = null;
-			else word += character;
-			continue;
-		}
-		if (character === "'" || character === "\"") {
-			quote = character;
-			quoteStart = index;
-			word ??= "";
-		} else if (WHITESPACE.test(character)) {
-			if (word !== null) words.push(word);
-			word = null;
-		} else {
-			word = (word ?? "") + character;
-		}
+		if (state.quote !== null) readQuoted(state, character);
+		else readUnquoted(state, character, index);
 	}
 
-	if (quote !== null) {
-		return { ok: false, message: `The ${quote === "'" ? "single" : "double"} quote at character ${quoteStart + 1} is never closed.` };
+	if (state.quote !== null) {
+		return { ok: false, message: `The ${state.quote === "'" ? "single" : "double"} quote at character ${state.quoteStart + 1} is never closed.` };
 	}
-	if (word !== null) words.push(word);
-	return { ok: true, words };
+	endWord(state);
+	return { ok: true, words: state.words };
+}
+
+/** How far `splitCommandLine` has read: the words so far, the word being read, and any open quote. */
+interface Splitting {
+	words: string[];
+	// Null between words. A string, possibly empty, once a word has started: `""` is an empty word.
+	word: string | null;
+	quote: "'" | "\"" | null;
+	quoteStart: number;
+}
+
+/** A character inside quotes: the closing quote, or part of the word. */
+function readQuoted(state: Splitting, character: string): void {
+	if (character === state.quote) state.quote = null;
+	else state.word += character;
+}
+
+/** A character outside quotes: an opening quote, a separator, or part of the word. */
+function readUnquoted(state: Splitting, character: string, index: number): void {
+	if (character === "'" || character === "\"") openQuote(state, character, index);
+	else if (WHITESPACE.test(character)) endWord(state);
+	else state.word = (state.word ?? "") + character;
+}
+
+/** Open a quote, which starts a word if none has started. */
+function openQuote(state: Splitting, quote: "'" | "\"", index: number): void {
+	state.quote = quote;
+	state.quoteStart = index;
+	state.word ??= "";
+}
+
+/** End the word being read, if one has started. */
+function endWord(state: Splitting): void {
+	if (state.word !== null) state.words.push(state.word);
+	state.word = null;
 }
 
 const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
