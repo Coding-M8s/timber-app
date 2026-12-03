@@ -74,6 +74,15 @@ interface FilesParts {
 	setFocused: (id: string | null) => void;
 }
 
+/** Whether the keyboard is in the tree, on a row other than `current`. */
+const keyboardElsewhereIn = (list: HTMLUListElement | null, current: string) =>
+	list !== null && list.contains(document.activeElement) && document.activeElement?.getAttribute("data-row") !== current;
+
+/** Give the keyboard to the row `current`, when it is in the tree on another row. */
+function keyboardFollows(list: HTMLUListElement | null, current: string) {
+	if (keyboardElsewhereIn(list, current)) list?.querySelector<HTMLElement>(`[data-row="${CSS.escape(current)}"]`)?.focus();
+}
+
 /** The focused row stays when the rows change, or moves to the nearest one that still shows; the keyboard follows it. */
 function useKeptFocus(rows: TreeRow[], worktreeId: string | null, treeRef: RefObject<HTMLUListElement | null>) {
 	const [focused, setFocused] = useState<string | null>(null);
@@ -84,10 +93,7 @@ function useKeptFocus(rows: TreeRow[], worktreeId: string | null, treeRef: RefOb
 		lastRows.current = rows;
 		if (current !== focused) setFocused(current);
 		if (before === rows || current === null) return;
-		const list = treeRef.current;
-		if (list !== null && list.contains(document.activeElement) && document.activeElement?.getAttribute("data-row") !== current) {
-			list.querySelector<HTMLElement>(`[data-row="${CSS.escape(current)}"]`)?.focus();
-		}
+		keyboardFollows(treeRef.current, current);
 	});
 	// Another worktree selected: start again from its first row.
 	useEffect(() => setFocused(null), [worktreeId]);

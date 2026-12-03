@@ -264,10 +264,8 @@ describe.skipIf(arenaTimber === null || windows)("ArenaCommands, with the real T
 		timber: async () => ready(arenaTimber!), isListed: path => Promise.resolve(path === repository), endSessionsIn: async () => stuck, environment,
 	});
 
-	test("create, then list, launch, and inspect, which change no file or ref; then pick", async () => {
-		const commands = commandsFor();
-		expect(await commands.list(repository)).toEqual({ state: "listed", arenas: [] });
-		expect(await commands.presets(repository)).toEqual({ ok: true, presets: [{ name: "stub", tool: "wrapper" }] });
+	/** The tools and models Timber lists, which write nothing. */
+	async function expectToolsAndModels(commands: ReturnType<typeof commandsFor>): Promise<void> {
 		// The released 0.2.0 has no tools action, and a newer Timber lists at least the three every Timber runs.
 		const tools = await commands.tools(repository);
 		if (tools.state === "failed") throw new Error(tools.message);
@@ -281,6 +279,13 @@ describe.skipIf(arenaTimber === null || windows)("ArenaCommands, with the real T
 		const codex = await commands.models({ repository, tool: "codex" });
 		if (codex.state === "failed") throw new Error(codex.message);
 		expect(fingerprint(base)).toBe(unchanged);
+	}
+
+	test("create, then list, launch, and inspect, which change no file or ref; then pick", async () => {
+		const commands = commandsFor();
+		expect(await commands.list(repository)).toEqual({ state: "listed", arenas: [] });
+		expect(await commands.presets(repository)).toEqual({ ok: true, presets: [{ name: "stub", tool: "wrapper" }] });
+		await expectToolsAndModels(commands);
 
 		const created = await commands.create({ repository, name: "demo", task: TASK, groups, base: null });
 		if (created.outcome !== "created") throw new Error(JSON.stringify(created));

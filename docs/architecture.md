@@ -168,8 +168,9 @@ JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
   relative, so no `--coverage-root` is needed. Fallow now starts only after
   every shard passed, so `check` finishes later than the shards by the
   fallow job's run, and a failed shard skips Fallow until the tests pass.
-  `bun run check:fallow` skips health for now, so the coverage it is given
-  takes effect when health is checked (issue 491).
+  The full check runs on pull requests as well as on main, since a change
+  can lower the coverage of a function in a file it does not touch, which
+  the audit, looking only at changed files, would miss.
 
 What the scores leave out, so measured coverage there reads low or falls
 back to the estimate:

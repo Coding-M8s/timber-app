@@ -50,7 +50,7 @@ export const editorKeys = (bindings: readonly KeyBinding[]) => bindings
 const searchFor = (text: string, caseSensitive: boolean) => new SearchQuery({ search: text, caseSensitive, literal: true });
 
 /** How many matches the query has, up to `MAX_MATCHES`, and which one is selected (-1 for none). */
-function countMatches(state: EditorState): { count: number; current: number } {
+export function countMatches(state: EditorState): { count: number; current: number } {
 	const query = getSearchQuery(state);
 	if (!query.valid) return { count: 0, current: -1 };
 	const { from, to } = state.selection.main;

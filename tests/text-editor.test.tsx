@@ -7,9 +7,9 @@ import { canEditFile, editRefusal } from "../src/mainview/file-view-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileView } from "../src/mainview/store/state";
-import { editorKeys, reloadFromDisk } from "../src/mainview/components/TextEditor";
+import { countMatches, editorKeys, reloadFromDisk } from "../src/mainview/components/TextEditor";
 import { defaultKeymap, deleteLine, historyKeymap, moveLineUp, toggleBlockComment, toggleComment, undo as undoCommand } from "@codemirror/commands";
-import { gotoLine, searchKeymap, selectNextOccurrence } from "@codemirror/search";
+import { SearchQuery, gotoLine, search, searchKeymap, selectNextOccurrence, setSearchQuery } from "@codemirror/search";
 import { MAX_MATCHES, describeCaret, describeLineCount, describeMatches, indentUnitOf } from "../src/mainview/text-editor-format";
 import type { Engine } from "../src/shared/engine";
 import { countLines, lineEndingProblem } from "../src/shared/worktree-files";
@@ -47,6 +47,18 @@ describe("the editor's words and rules", () => {
 		expect(describeMatches("x", 12, -1)).toBe("12 matches");
 		expect(describeMatches("x", 12, 2)).toBe("3 of 12");
 		expect(describeMatches("x", MAX_MATCHES, 0)).toBe("1 of 10,000 or more");
+	});
+
+	test("counts the matches of the search, up to the most it counts, and which one is selected", () => {
+		const searched = (doc: string, text: string, selection = { anchor: 0, head: 0 }) => {
+			const state = EditorState.create({ doc, selection, extensions: [search()] });
+			return state.update({ effects: setSearchQuery.of(new SearchQuery({ search: text, literal: true })) }).state;
+		};
+		expect(countMatches(searched("a b a", "a"))).toEqual({ count: 2, current: -1 });
+		expect(countMatches(searched("a b a", "a", { anchor: 4, head: 5 }))).toEqual({ count: 2, current: 1 });
+		expect(countMatches(searched("a b a", "c"))).toEqual({ count: 0, current: -1 });
+		expect(countMatches(searched("a b a", ""))).toEqual({ count: 0, current: -1 });
+		expect(countMatches(searched("a".repeat(MAX_MATCHES + 5), "a")).count).toBe(MAX_MATCHES);
 	});
 
 	test("says where the caret is and how long the file is", () => {

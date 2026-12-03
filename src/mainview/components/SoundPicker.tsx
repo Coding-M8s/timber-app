@@ -27,8 +27,9 @@ export interface SoundPickerProps {
 export function SoundPicker({ label, id, sound, customPath, disabled, onPick, onChooseFile, onPlay }: SoundPickerProps) {
 	const choose = (value: string) => {
 		const picked = pickSound(value, customPath);
-		if (picked?.kind === "set") onPick(picked.sound);
-		else if (picked?.kind === "choose-file") onChooseFile();
+		if (picked === null) return;
+		if (picked.kind === "set") onPick(picked.sound);
+		else onChooseFile();
 	};
 	return (
 		<>

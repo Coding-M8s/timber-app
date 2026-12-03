@@ -35,10 +35,15 @@ function plainGit(cwd: string, ...args: string[]): { stdout: string; exitCode: n
 	return { stdout: result.stdout.toString(), exitCode: result.exitCode };
 }
 
+/** Whether two porcelain status letters mark a path Git could not merge. */
+function unmerged(x: string, y: string): boolean {
+	return x === "U" || y === "U" || (x === y && (x === "A" || x === "D"));
+}
+
 /** The area and path entries one porcelain status record stands for, by its two status letters. */
 function porcelainEntries(x: string, y: string, path: string): string[] {
 	if (x === "?") return [`untracked ${path}`];
-	if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) return [`conflicted ${path}`];
+	if (unmerged(x, y)) return [`conflicted ${path}`];
 	const entries: string[] = [];
 	if (x !== " ") entries.push(`staged ${path}`);
 	if (y !== " ") entries.push(`unstaged ${path}`);

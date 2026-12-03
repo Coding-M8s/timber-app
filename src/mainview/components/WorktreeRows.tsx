@@ -1,6 +1,6 @@
 import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
-import { DRAG_THRESHOLD, moveStep, worktreeDropPlace, worktreeStaysPut } from "../repository-drag";
+import { dragsNow, moveStep, pressBy, worktreeDropPlace, worktreeStaysPut } from "../repository-drag";
 import { useStore } from "../store/react";
 
 export interface WorktreeRowsProps {
@@ -21,6 +21,12 @@ export interface WorktreeRowsProps {
 	 * the row.
 	 */
 	after?: (worktree: Worktree) => ReactNode;
+}
+
+/** Whether a press is on a control beside the row's button, such as its pull request or Pull, which is pressed, not dragged. */
+function onControl(target: EventTarget): boolean {
+	const control = (target as Element).closest("button, a, input");
+	return control !== null && !control.classList.contains("row");
 }
 
 /** A press on a row that has not moved far enough to be a drag yet, or the drag it became. */
@@ -60,34 +66,36 @@ export function WorktreeRows({ repository, worktrees, movable, first, render, af
 	function onPointerDown(path: string, event: PointerEvent<HTMLLIElement>) {
 		// Whatever press was left over, such as one released outside the list, is over.
 		press.current = null;
-		if (event.button !== 0 || !movable) return;
-		// A control beside the row's button, such as its pull request or Pull, is pressed, not dragged.
-		const control = (event.target as Element).closest("button, a, input");
-		if (control && !control.classList.contains("row")) return;
+		if (event.button !== 0 || !movable || onControl(event.target)) return;
 		press.current = { path, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 	}
 
+	/** The press ended where this list heard nothing. */
+	function dropPress() {
+		press.current = null;
+		if (drag) setDrag(null);
+	}
+
+	/** Show the row dragged before this one, or at the end, unless it shows there already. */
+	function showDrag(path: string, before: string | null) {
+		if (drag?.path !== path || drag.before !== before) setDrag({ path, before });
+	}
+
 	function onPointerMove(event: PointerEvent<HTMLLIElement>) {
-		const current = press.current;
-		if (!current || current.pointerId !== event.pointerId) return;
+		const current = pressBy(press.current, event.pointerId);
+		if (!current) return;
 		// The button was let go where this list heard nothing: that was the end of the press.
 		if ((event.buttons & 1) === 0) {
-			press.current = null;
-			if (drag) setDrag(null);
+			dropPress();
 			return;
 		}
-		if (!current.dragging) {
-			if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD) return;
-			current.dragging = true;
-			event.currentTarget.setPointerCapture(event.pointerId);
-		}
-		const before = placeAt(current.path, event.clientY);
-		if (drag?.path !== current.path || drag.before !== before) setDrag({ path: current.path, before });
+		if (!dragsNow(current, event)) return;
+		showDrag(current.path, placeAt(current.path, event.clientY));
 	}
 
 	function onPointerUp(event: PointerEvent<HTMLLIElement>) {
-		const current = press.current;
-		if (!current || current.pointerId !== event.pointerId) return;
+		const current = pressBy(press.current, event.pointerId);
+		if (!current) return;
 		press.current = null;
 		setDrag(null);
 		if (!current.dragging) return;

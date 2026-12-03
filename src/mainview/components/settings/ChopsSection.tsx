@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import type { AgentSetting } from "../../../shared/agent";
-import { CHOP_DESCRIPTION_LIMIT, CHOP_TEXT_LIMIT, type ChopList, type PersonalChop, chopKindWord, samePersonalChops } from "../../../shared/chops";
-import { renameInArrangements, sameChopArrangements } from "../../../shared/chop-order";
+import { CHOP_DESCRIPTION_LIMIT, CHOP_TEXT_LIMIT, type ChopList, type PersonalChop, chopKindWord } from "../../../shared/chops";
 import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
-	type ChopDraft, type ChopDraftChange, type ChopsSwitches, addChopDraft, chopAgentOptions, chopsSectionChange, chopsSectionRenames, chopDraftsOf, chopScopeOptions, chopsDraftModel, describeChopSource, describeChopsFile,
+	type ChopDraft, type ChopDraftChange, type ChopsSwitches, addChopDraft, chopAgentOptions, chopRenamesUndone, chopsSectionChange, chopsSectionSave, chopDraftsOf, chopScopeOptions, chopsDraftModel, describeChopSource, describeChopsFile,
 	describeOverride, editChopDraft, isBlankChopDraft, removeChopDraft,
 } from "../../chop-format";
 import { useAppState, useStore } from "../../store/react";
@@ -245,13 +244,11 @@ export function ChopsSection() {
 	const onSave = async () => {
 		if (pending === null) return;
 		// A renamed chop keeps its place and star in the chops panel, saved with it, from the order on screen.
-		const renames = pending.chops === undefined ? [] : chopsSectionRenames(saved, fromSaved, drafts);
-		const order = shownChopOrder(store.getState());
-		const chopOrder = renames.length === 0 ? null : renameInArrangements(order, renames);
+		const { change: sent, renames } = chopsSectionSave(pending, shownChopOrder(store.getState()), saved, fromSaved, drafts);
 		store.noteChopRenames(renames);
-		await commit(chopOrder === null || sameChopArrangements(order, chopOrder) ? pending : { ...pending, chopOrder }, () => setChosen({}));
+		await commit(sent, () => setChosen({}));
 		// Nothing was renamed when the save failed, so the panel keeps the saved order by the names it lists.
-		if (renames.length > 0 && !samePersonalChops(store.getState().preferences.chops, pending.chops ?? [])) store.noteChopRenames([]);
+		if (chopRenamesUndone(renames, store.getState().preferences.chops, pending)) store.noteChopRenames([]);
 	};
 	const view = state.chops !== null && state.chops.repository === repositoryPath ? state.chops.list : null;
 

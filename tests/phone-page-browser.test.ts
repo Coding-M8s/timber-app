@@ -808,17 +808,21 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 		const pairs: string[] = [];
 		for (let index = 0; index < tokens.length; index += 1) {
 			const token = tokens[index]!;
-			if (token.startsWith("? ")) pairs.push(`untracked ${token.slice(2)}`);
-			else if (token.startsWith("1 ") || token.startsWith("2 ")) {
-				const fields = token.split(" ");
-				const [x, y] = [fields[1]![0]!, fields[1]![1]!];
-				const path = token.startsWith("1 ") ? fields.slice(8).join(" ") : fields.slice(9).join(" ");
-				if (token.startsWith("2 ")) index += 1;
-				if (x !== ".") pairs.push(`staged ${path}`);
-				if (y !== ".") pairs.push(`unstaged ${path}`);
-			}
+			pairs.push(...recordPairs(token));
+			// A renamed or copied record is followed by its original path.
+			if (token.startsWith("2 ")) index += 1;
 		}
 		return pairs.sort();
+	}
+
+	/** The path and area pairs of one porcelain v2 record: an untracked one, or an ordinary or renamed change. */
+	function recordPairs(token: string): string[] {
+		if (token.startsWith("? ")) return [`untracked ${token.slice(2)}`];
+		if (!token.startsWith("1 ") && !token.startsWith("2 ")) return [];
+		const fields = token.split(" ");
+		const [x, y] = [fields[1]![0]!, fields[1]![1]!];
+		const path = fields.slice(token.startsWith("1 ") ? 8 : 9).join(" ");
+		return [...(x !== "." ? [`staged ${path}`] : []), ...(y !== "." ? [`unstaged ${path}`] : [])];
 	}
 
 	const expectedLines = (diff: Extract<Awaited<ReturnType<FileChanges["diff"]>>, { outcome: "read" }>["diff"]) => {

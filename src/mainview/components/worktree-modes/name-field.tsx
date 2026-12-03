@@ -70,6 +70,12 @@ function SuggestionList({ id, issues, active, caption, onPick }: SuggestionListP
 	);
 }
 
+/** What the suggestion list did with a key: nothing (false), kept it (true), or the issue it picked. Nothing while there is no list or the field is disabled. */
+function listKey(suggestions: Suggestions | null, disabled: boolean, key: string): SuggestedIssue | boolean {
+	if (!suggestions || disabled) return false;
+	return suggestions.controller.key(key);
+}
+
 /**
  * The Name field of "New branch", with the tracker's issues that match the
  * typed text listed under it, and my issues in the current sprint while it
@@ -93,8 +99,7 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (!suggestions || disabled) return;
-		const used = suggestions.controller.key(event.key);
+		const used = listKey(suggestions, disabled, event.key);
 		if (used === false) return;
 		// The list used the key: Enter does not submit, and Escape does not close the dialog.
 		event.preventDefault();

@@ -21,7 +21,7 @@ import { returnFocusToOpener } from "./OperationDialog";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /** Ctrl+Enter, or Cmd+Enter, saves a note from its text field; Escape cancels. */
-function noteKeys(event: KeyboardEvent<HTMLTextAreaElement>, save: () => void, cancel: () => void): void {
+export function noteKeys(event: Pick<KeyboardEvent<HTMLTextAreaElement>, "key" | "ctrlKey" | "metaKey" | "preventDefault" | "stopPropagation">, save: () => void, cancel: () => void): void {
 	if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
 		event.preventDefault();
 		save();

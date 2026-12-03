@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
+import { WorktreeMenu, WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { WorktreeRow } from "../src/mainview/components/WorktreeRow";
 import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
 import {
@@ -137,5 +137,17 @@ describe("a worktree row with a menu", () => {
 		const markup = renderToStaticMarkup(<WorktreeRow worktree={linked} selected={false} onSelect={() => {}} />);
 		expect(markup).not.toContain("aria-keyshortcuts");
 		expect(markup).not.toContain('role="menu"');
+	});
+});
+
+describe("WorktreeMenu", () => {
+	test("draws the worktree's menu where it was asked for, with no menu open beside an entry", () => {
+		const markup = renderToStaticMarkup(
+			<WorktreeMenu label={describeWorktreeMenu(linked)} items={worktreeMenuItems(linked)} at={{ left: 10, top: 20 }} onClose={() => {}} onChoose={() => {}} start="last" />,
+		);
+		expect(markup).toContain('role="menu" aria-label="Actions for feat/x"');
+		expect(markup).toContain('style="left:10px;top:20px"');
+		expect(markup).toContain('<span class="session-menu-label">Done</span>');
+		expect(markup).not.toContain("worktree-submenu");
 	});
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ArenaInspection, type InspectedAttempt, type PickedAttempt, arenaInspectCommand } from "../../shared/arenas";
+import { type ArenaInspection, type InspectedAttempt, type PickArenaResult, type PickedAttempt, arenaInspectCommand } from "../../shared/arenas";
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import {
@@ -173,12 +173,8 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 		// The comparison is read again before the person confirms, so they keep what is there now.
 		if (label !== null) void compare();
 	};
-	const pick = async () => {
-		if (choosing === null || submission.running) return;
-		const winner = choosing;
-		setSubmission({ running: true, failure: null });
-		const result = await store.pickArena({ repository, arena, winner });
-		setChoosing(null);
+	// What the pick came to: the attempts' outcomes, and a toast once it worked or the failure in the dialog.
+	const settlePick = (result: PickArenaResult, winner: string) => {
 		if (result.outcome === "picked") {
 			setOutcomes(result.pick.attempts);
 			setSubmission({ running: false, failure: null });
@@ -187,6 +183,14 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 			setOutcomes(result.pick?.attempts ?? []);
 			setSubmission({ running: false, failure: result.failure });
 		}
+	};
+	const pick = async () => {
+		if (choosing === null || submission.running) return;
+		const winner = choosing;
+		setSubmission({ running: true, failure: null });
+		const result = await store.pickArena({ repository, arena, winner });
+		setChoosing(null);
+		settlePick(result, winner);
 		void compare();
 	};
 

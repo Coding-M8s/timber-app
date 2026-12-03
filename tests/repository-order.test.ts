@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DRAG_THRESHOLD, type DropSlot, type GroupDropSlot, canMoveWorktrees, dropPlace, groupDropPlace, moveStep, worktreeDropPlace, worktreeStaysPut } from "../src/mainview/repository-drag";
+import { DRAG_THRESHOLD, type DropSlot, type GroupDropSlot, canMoveWorktrees, draggingPress, dropPlace, groupDropPlace, moveStep, pressBy, sameGroupDropPlace, worktreeDropPlace, worktreeStaysPut } from "../src/mainview/repository-drag";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, sameOrder, stepBefore } from "../src/shared/repository-order";
 
 const items = (...paths: string[]) => paths.map(path => ({ path }));
@@ -237,5 +237,54 @@ describe("canMoveWorktrees", () => {
 		expect(canMoveWorktrees(2, "")).toBe(true);
 		expect(canMoveWorktrees(1, "")).toBe(false);
 		expect(canMoveWorktrees(3, "feat")).toBe(false);
+	});
+});
+
+describe("the press a pointer move or release belongs to", () => {
+	const press = () => ({ pointerId: 3, startY: 100, dragging: false });
+	const move = (pointerId: number, clientY: number) => {
+		const captured: number[] = [];
+		return { captured, event: { pointerId, clientY, currentTarget: { setPointerCapture: (id: number) => void captured.push(id) } } };
+	};
+
+	test("is the press going on only for the pointer that started it", () => {
+		const current = press();
+		expect(pressBy(current, 3)).toBe(current);
+		expect(pressBy(current, 4)).toBeNull();
+		expect(pressBy(null, 3)).toBeNull();
+	});
+
+	test("drags once the pointer went far enough, and then its element keeps the pointer", () => {
+		const current = press();
+		const near = move(3, 100 + DRAG_THRESHOLD - 1);
+		expect(draggingPress(current, near.event)).toBeNull();
+		expect(near.captured).toEqual([]);
+		const far = move(3, 100 + DRAG_THRESHOLD);
+		expect(draggingPress(current, far.event)).toBe(current);
+		expect(current.dragging).toBe(true);
+		expect(far.captured).toEqual([3]);
+	});
+
+	test("another pointer, or no press, never drags", () => {
+		const current = press();
+		const other = move(4, 500);
+		expect(draggingPress(current, other.event)).toBeNull();
+		expect(current.dragging).toBe(false);
+		expect(other.captured).toEqual([]);
+		expect(draggingPress(null, move(3, 500).event)).toBeNull();
+	});
+});
+
+describe("sameGroupDropPlace", () => {
+	test("the end is the same only as the end", () => {
+		expect(sameGroupDropPlace({ kind: "end" }, { kind: "end" })).toBe(true);
+		expect(sameGroupDropPlace({ kind: "end" }, { kind: "before", id: "g" })).toBe(false);
+		expect(sameGroupDropPlace({ kind: "into", id: "g" }, { kind: "end" })).toBe(false);
+	});
+
+	test("another place is the same when its kind and its group are", () => {
+		expect(sameGroupDropPlace({ kind: "before", id: "g" }, { kind: "before", id: "g" })).toBe(true);
+		expect(sameGroupDropPlace({ kind: "before", id: "g" }, { kind: "after", id: "g" })).toBe(false);
+		expect(sameGroupDropPlace({ kind: "into", id: "g" }, { kind: "into", id: "h" })).toBe(false);
 	});
 });

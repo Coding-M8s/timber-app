@@ -3,20 +3,19 @@ import { createPortal } from "react-dom";
 import type { Comparison, DiffLine, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
 import { InlineNote, NoteForm } from "./ReviewNotes";
-import { type DragStop, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
-import { sameFileChange } from "../../shared/file-changes";
+import { type DragStop, type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea } from "../changes-format";
 import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
-import { baseCommit, closeTargets, fileNotesOf, firstTabStop, forThisFile, layoutHunks, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
+import { baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, layoutHunks, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { type DiffMarks, DiffText, useDiffMarks } from "./DiffText";
 import type { CodeSpan } from "../diff-highlight";
-import { type DiffSide, MIN_SPLIT_WIDTH, SPLIT_TOO_NARROW, shownLayout, splitRows, trackLines } from "../../shared/diff-split";
+import { type DiffSide, MIN_SPLIT_WIDTH, SPLIT_TOO_NARROW, type SplitRow, shownLayout, splitRows, trackLines } from "../../shared/diff-split";
 import { DIFF_LAYOUTS, type DiffLayout } from "../../shared/layout";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import type { WordRange } from "../diff-words";
@@ -163,17 +162,27 @@ function lineWords(line: DiffLine): string {
 	return `removed line ${line.oldLine}`;
 }
 
+/** Whether a key moves among the line number buttons: Up and Down do; Alt+Up and Alt+Down open the previous and next file instead. */
+const stepsLines = (key: string, altKey: boolean) => (key === "ArrowDown" || key === "ArrowUp") && !altKey;
+
+/** The line number buttons of the diff on the side of `from`: in Split, its column; in Unified, all of them. */
+function sideTargets(from: HTMLElement): HTMLButtonElement[] {
+	const side = from.getAttribute("data-side");
+	return [...(from.closest(".diff-body")?.querySelectorAll<HTMLButtonElement>(".diff-note-target") ?? [])].filter(target => target.getAttribute("data-side") === side);
+}
+
 /** The next or previous line number button of the diff, for the arrows: in Split, on the same side. */
 function stepLineTarget(from: HTMLElement, key: string, altKey: boolean): boolean {
-	// Alt+Up and Alt+Down open the previous and next file instead.
-	if ((key !== "ArrowDown" && key !== "ArrowUp") || altKey) return false;
-	const side = from.getAttribute("data-side");
-	const all = [...(from.closest(".diff-body")?.querySelectorAll<HTMLButtonElement>(".diff-note-target") ?? [])].filter(target => target.getAttribute("data-side") === side);
+	if (!stepsLines(key, altKey)) return false;
+	const all = sideTargets(from);
 	const at = all.indexOf(from as HTMLButtonElement);
 	const next = all[at + (key === "ArrowDown" ? 1 : -1)];
 	next?.focus();
 	return true;
 }
+
+/** Whether a line in a range on one side of Split is marked: a cell on that side is, and in Unified (null) a line of that side's track is. */
+const onSideOf = (track: ReadonlySet<number>, side: DiffSide | null, index: number, cell: DiffSide | null) => cell === null ? track.has(index) : cell === side;
 
 /**
  * How notes mark the lines of one hunk: the note being written there, and
@@ -191,8 +200,8 @@ function hunkMarks(noting: Noting, section: number, hunkIndex: number, lines: re
 		const high = Math.max(range.anchor, range.end);
 		const onSide = range.side === null ? null : new Set(trackLines(lines, range.side));
 		return (index: number, cell: DiffSide | null) => {
-			if (index < low || index > high || onSide === null) return index >= low && index <= high;
-			return cell === null ? onSide.has(index) : cell === range.side;
+			if (index < low || index > high) return false;
+			return onSide === null || onSideOf(onSide, range.side, index, cell);
 		};
 	};
 	const inDraft = drafting === null ? () => false : within(drafting);
@@ -342,6 +351,23 @@ function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchang
 	);
 }
 
+/** The lines of a row of Split, left then right, that are in the note's range. */
+const draftedIndexes = (row: SplitRow, inDraft: (index: number, cell: DiffSide | null) => boolean) =>
+	(["old", "new"] as const).filter(side => row[side] !== null && inDraft(row[side], side)).map(side => row[side]!);
+
+/** Where the note's field goes in Split: under the last row with a line of its range, and the line it is written for, the range's last. */
+function splitFormPlace(rows: readonly SplitRow[], lines: readonly DiffLine[], high: number, inDraft: (index: number, cell: DiffSide | null) => boolean) {
+	let formRow = -1;
+	let formLine: DiffLine | null = null;
+	rows.forEach((row, at) => {
+		for (const index of draftedIndexes(row, inDraft)) {
+			formRow = at;
+			if (index === high) formLine = lines[index]!;
+		}
+	});
+	return { formRow, formLine: formLine ?? lines[high] ?? null };
+}
+
 /**
  * A hunk side by side (`splitRows`): old lines on the left with their old
  * numbers, new on the right with their new numbers, an edited line beside
@@ -352,21 +378,7 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 	const { drafting, inDraft, chosen, anchored } = hunkMarks(noting, section, hunkIndex, lines);
 	const rows = useMemo(() => splitRows(lines), [lines]);
 	// The note's field goes under the last row with a line of its range.
-	let formRow = -1;
-	let formLine: DiffLine | null = null;
-	if (drafting !== null) {
-		const high = Math.max(drafting.anchor, drafting.end);
-		rows.forEach((row, at) => {
-			for (const side of ["old", "new"] as const) {
-				const index = row[side];
-				if (index !== null && inDraft(index, side)) {
-					formRow = at;
-					if (index === high) formLine = lines[index]!;
-				}
-			}
-		});
-		formLine ??= lines[high] ?? null;
-	}
+	const { formRow, formLine } = drafting === null ? { formRow: -1, formLine: null } : splitFormPlace(rows, lines, Math.max(drafting.anchor, drafting.end), inDraft);
 	const cell = (index: number | null, side: DiffSide) => {
 		if (index === null) return <div className="diff-cell-empty" aria-hidden="true" />;
 		const line = lines[index]!;
@@ -528,22 +540,37 @@ function dropDrag(kit: DragKit, held = false) {
 	if (held) window.addEventListener("pointerup", () => skipClick(kit), { capture: true, once: true });
 }
 
+/** In Split, the rows of a side, with the empty cells left out: a pointer over one is in the gap under the row above. In Unified (null), every row. */
+const rowsOfSide = (side: DiffSide | null) => side === null ? ":scope > .diff-line" : `.diff-line[data-side="${side}"]`;
+
+/** Whether a hunk is drawn in the layout a drag started in: Split for a drag on a side, Unified for one with none. */
+const drawnAsDragged = (hunkElement: Element, side: DiffSide | null) => hunkElement.classList.contains("diff-hunk-split") === (side !== null);
+
+/** The rows on screen of the drag's track, or null once the hunk was drawn again with other lines, or in the other layout, since the drag started. */
+function dragRows(body: HTMLDivElement | null, { section, hunk, side }: Drag, trackLength: number): HTMLElement[] | null {
+	const hunkElement = body?.querySelector(`[data-hunk="${section}-${hunk}"]`);
+	if (!hunkElement || !drawnAsDragged(hunkElement, side)) return null;
+	const rows = [...hunkElement.querySelectorAll<HTMLElement>(rowsOfSide(side))];
+	return rows.length === trackLength ? rows : null;
+}
+
+/** Whether a range ends where the drag already does. */
+const sameEnd = (drag: Drag, range: DraggedRange) => range.end === drag.end && range.stop === drag.stop;
+
 /** Find the line of the hunk under the pointer and where the range ends, from the rows on screen near the anchor. */
 function measureDrag(kit: DragKit) {
 	const live = kit.dragging.current;
 	if (live === null) return;
-	const { section, hunk, anchor, side } = live.drag;
-	const hunkElement = kit.body.current?.querySelector(`[data-hunk="${section}-${hunk}"]`);
-	// In Split, the rows of the drag's side, with the empty cells left out: a pointer over one is in the gap under the row above.
-	const rows = [...(hunkElement?.querySelectorAll<HTMLElement>(side === null ? ":scope > .diff-line" : `.diff-line[data-side="${side}"]`) ?? [])];
+	const { anchor, side } = live.drag;
 	const track = trackLines(live.lines, side);
+	const rows = dragRows(kit.body.current, live.drag, track.length);
 	// The hunk was drawn again with other lines, or in the other layout, since the drag started: it ends.
-	if (rows.length !== track.length || hunkElement?.classList.contains("diff-hunk-split") !== (side !== null)) return dropDrag(kit);
+	if (rows === null) return dropDrag(kit);
 	const start = track.indexOf(anchor);
 	const from = Math.max(0, start - NOTE_LINE_LIMIT);
 	const near = rows.slice(from, start + NOTE_LINE_LIMIT + 1).map(row => row.getBoundingClientRect());
 	const range = dragNoteEnd(live.lines, anchor, from + rowAtY(near, live.y), side);
-	if (range.end === live.drag.end && range.stop === live.drag.stop) return;
+	if (sameEnd(live.drag, range)) return;
 	live.drag = { ...live.drag, ...range, moved: true, label: describeDraggedRange(live.lines, anchor, range, side) };
 	kit.setDrag(live.drag);
 }
@@ -600,6 +627,18 @@ function useShownLayout(result: FileDiffResult | null, layout: DiffLayout) {
 	return { section, layoutNote, shown, setForced };
 }
 
+/** Where the keyboard goes for a reference: its note, or else the first line number button of its lines. */
+const referenceFocus = (note: HTMLElement | null, first: HTMLElement | null) => note ?? first?.querySelector<HTMLElement>(".diff-note-target") ?? null;
+
+/** Scroll a reference's lines, or its note, into view, and give the keyboard to it. */
+function showNoteIn(body: HTMLElement, id: string) {
+	const first = body.querySelector<HTMLElement>(".diff-line.shown");
+	const note = body.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`);
+	// An outdated note whose lines all left the diff has nowhere to show: the Review section said so.
+	(first ?? note)?.scrollIntoView({ block: "center" });
+	referenceFocus(note, first)?.focus({ preventScroll: true });
+}
+
 /** A reference chosen in the Review section comes into view once its file's diff shows, and its lines stay marked for a moment. */
 function useNoteInView({ store, inView, inViewNote, selected, view, worktree, body }: {
 	store: AppStore;
@@ -613,14 +652,9 @@ function useNoteInView({ store, inView, inViewNote, selected, view, worktree, bo
 	// The note this effect brought into view last, so that reading the diff again does not scroll to it again.
 	const scrolled = useRef<object | null>(null);
 	useEffect(() => {
-		if (inView === null || inView.worktree !== worktree.id || view.diff === null || scrolled.current === inView) return;
-		if (inViewNote !== null && (selected === null || !sameFileChange(selected, inViewNote.file))) return;
+		if (inView === null || !bringsNoteIntoView(inView, { worktree: worktree.id, diffRead: view.diff !== null, scrolled: scrolled.current, note: inViewNote, selected })) return;
 		scrolled.current = inView;
-		const first = body.current?.querySelector<HTMLElement>(".diff-line.shown") ?? null;
-		const note = body.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(inView.id)}"]`) ?? null;
-		// An outdated note whose lines all left the diff has nowhere to show: the Review section said so.
-		(first ?? note)?.scrollIntoView({ block: "center" });
-		(note ?? first?.querySelector<HTMLElement>(".diff-note-target") ?? null)?.focus({ preventScroll: true });
+		if (body.current !== null) showNoteIn(body.current, inView.id);
 		setTimeout(() => {
 			if (store.getState().noteInView === inView) store.reviewNoteShown();
 		}, SHOWN_LINES_MS);

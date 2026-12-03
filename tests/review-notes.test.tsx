@@ -9,6 +9,7 @@ import {
 	reviewAlreadyWaiting, reviewTooLong,
 } from "../src/mainview/review-format";
 import { onlyAgent, reviewWaiting, runningAgents, waitsOnPerson } from "../src/mainview/agent-sessions";
+import { noteKeys } from "../src/mainview/components/ReviewNotes";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../src/shared/agent-prompt";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -69,6 +70,26 @@ async function startAgent(store: ReturnType<typeof createAppStore>, agent: strin
 	await settle();
 	return sessionsOf(store.getState(), FEATURE.id).find(session => session.name === agent)!;
 }
+
+describe("the keys of a note's field", () => {
+	const pressed = (key: string, held: { ctrlKey?: boolean; metaKey?: boolean } = {}) => {
+		const heard: string[] = [];
+		noteKeys(
+			{ key, ctrlKey: false, metaKey: false, ...held, preventDefault: () => heard.push("prevent"), stopPropagation: () => heard.push("stop") },
+			() => heard.push("save"),
+			() => heard.push("cancel"),
+		);
+		return heard;
+	};
+
+	test("Ctrl+Enter or Cmd+Enter saves, Escape cancels, and the rest are the field's", () => {
+		expect(pressed("Enter", { ctrlKey: true })).toEqual(["prevent", "save"]);
+		expect(pressed("Enter", { metaKey: true })).toEqual(["prevent", "save"]);
+		expect(pressed("Escape")).toEqual(["prevent", "stop", "cancel"]);
+		expect(pressed("Enter")).toEqual([]);
+		expect(pressed("a", { ctrlKey: true })).toEqual([]);
+	});
+});
 
 describe("review notes", () => {
 	test("are kept in the window and never sent while they are written", async () => {

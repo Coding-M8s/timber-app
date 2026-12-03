@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	baseCommit, closeTargets, fileNotesOf, firstTabStop, forThisFile, hunkTabStop, layoutHunks, notedNewLines, noteInView, noteShownHere,
+	baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, hunkTabStop, layoutHunks, notedNewLines, noteInView, noteShownHere,
 } from "../src/mainview/components/diff-view-parts";
 import type { ShownSection } from "../src/mainview/diff-unchanged";
 import type { ChangesView } from "../src/mainview/store/state";
@@ -100,5 +100,28 @@ describe("the diff's layout and focus", () => {
 		expect(baseCommit({ compared: "uncommitted", base })).toBeNull();
 		expect(baseCommit({ compared: "base", base: { usable: false, commit: "abc123" } as unknown as ChangesView["base"] })).toBeNull();
 		expect(baseCommit({ compared: "base", base: null })).toBeNull();
+	});
+});
+
+describe("a reference chosen in the Review section", () => {
+	const inView = { worktree: "w", id: "n1" };
+	const asked = { worktree: "w", diffRead: true, scrolled: null, note: null, selected: null };
+
+	test("comes into view once this worktree's diff was read", () => {
+		expect(bringsNoteIntoView(inView, asked)).toBe(true);
+		expect(bringsNoteIntoView(inView, { ...asked, worktree: "other" })).toBe(false);
+		expect(bringsNoteIntoView(inView, { ...asked, diffRead: false })).toBe(false);
+	});
+
+	test("only once", () => {
+		expect(bringsNoteIntoView(inView, { ...asked, scrolled: inView })).toBe(false);
+		expect(bringsNoteIntoView(inView, { ...asked, scrolled: { ...inView } })).toBe(true);
+	});
+
+	test("with a note, only once the note's file is the one selected", () => {
+		const noted = { ...asked, note: reviewNote("n1") };
+		expect(bringsNoteIntoView(inView, noted)).toBe(false);
+		expect(bringsNoteIntoView(inView, { ...noted, selected: file })).toBe(true);
+		expect(bringsNoteIntoView(inView, { ...noted, selected: { ...file, path: "src/b.ts" } })).toBe(false);
 	});
 });

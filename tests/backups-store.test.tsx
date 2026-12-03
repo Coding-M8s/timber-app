@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { cleanText, deleteCommandFor, describeBackupsProblem, describeCreated, formatBytes, restoreCommandFor } from "../src/mainview/backup-format";
-import { DeleteBackupView, type DeleteBackupViewProps, RestoreBackupView, type RestoreBackupViewProps } from "../src/mainview/components/BackupDialogs";
+import { BACKUP_DELETED, cleanText, deleteCommandFor, describeBackupsProblem, describeCreated, describeRestored, formatBytes, restoreCommandFor } from "../src/mainview/backup-format";
+import { DeleteBackupView, type DeleteBackupViewProps, RestoreBackupView, type RestoreBackupViewProps, deleteOutcome, restoreOutcome, stillListed } from "../src/mainview/components/BackupDialogs";
 import { sampleBackups } from "../src/mainview/engine/mock-backups";
 import { createMockEngine, sampleRepositories, sampleStatesRepository, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { BACKUP_READ_SPACING_MS, createAppStore } from "../src/mainview/store/store";
 import type { SubmissionState } from "../src/mainview/store/submission";
-import type { Backup, BackupList } from "../src/shared/backups";
+import type { Backup, BackupList, RemainingDeletion } from "../src/shared/backups";
 import type { TimberStatus } from "../src/shared/model";
 import { manualClock } from "./support/clock";
 
@@ -307,6 +307,43 @@ describe("after a dialog ran its command", () => {
 		const restored = restore({ listed: "gone", ran: true, submission: { running: false, failure: { ...failure, diagnostic: "Backup x was not found." } } });
 		expect(restored).not.toContain("no longer listed");
 		expect(restored).toContain(">Could not restore the backup</p>");
+	});
+});
+
+describe("what a dialog makes of the list and of an answer", () => {
+	test("the backup is the same while it is listed as it was, or while the list is not known", () => {
+		expect(stillListed(timberBackups, usable)).toBe("same");
+		expect(stillListed(undefined, usable)).toBe("same");
+		expect(stillListed({ state: "unsupported" }, usable)).toBe("same");
+		expect(stillListed({ ...timberBackups, backups: [protectedBackup, detached] }, usable)).toBe("gone");
+		expect(stillListed(timberBackups, { ...usable, recordSha256: "other" })).toBe("changed");
+		expect(usable.protection.protected).toBe(false);
+		expect(stillListed(timberBackups, { ...usable, protection: protectedBackup.protection })).toBe("changed");
+	});
+
+	const failure = { command: "timber", diagnostic: "No.", output: null };
+
+	test("a restore that worked closes with a toast; one that stopped part of the way hands over what it left", () => {
+		const partials: unknown[] = [];
+		const keep = (partial: unknown) => partials.push(partial);
+		expect(restoreOutcome({ outcome: "restored", worktree: "/w", branch: "recovery/x", commit: "c" }, keep)).toEqual({ ok: true, toast: describeRestored("recovery/x") });
+		expect(restoreOutcome({ outcome: "refused", failure }, keep)).toEqual({ ok: false, failure });
+		expect(restoreOutcome({ outcome: "failed", ran: true, failure }, keep)).toEqual({ ok: false, failure });
+		expect(partials).toEqual([]);
+		expect(restoreOutcome({ outcome: "partial", remaining: { worktree: "/w", branch: null }, cleanup: ["rm -r /w"], failure }, keep)).toEqual({ ok: false, failure });
+		expect(partials).toEqual([{ worktree: "/w", branch: null, cleanup: ["rm -r /w"] }]);
+	});
+
+	test("a delete that worked closes with a toast; one that stopped part of the way hands over what it left", () => {
+		const partials: unknown[] = [];
+		const keep = (partial: unknown) => partials.push(partial);
+		const remaining: RemainingDeletion = { directory: "/d", directoryState: "present", files: 1, ref: "refs/x", refState: "removed" };
+		expect(deleteOutcome({ outcome: "deleted" }, keep)).toEqual({ ok: true, toast: BACKUP_DELETED });
+		expect(deleteOutcome({ outcome: "refused", failure }, keep)).toEqual({ ok: false, failure });
+		expect(deleteOutcome({ outcome: "failed", ran: false, failure }, keep)).toEqual({ ok: false, failure });
+		expect(partials).toEqual([]);
+		expect(deleteOutcome({ outcome: "partial", remaining, cleanup: ["git update-ref -d refs/x"], failure }, keep)).toEqual({ ok: false, failure });
+		expect(partials).toEqual([{ remaining, cleanup: ["git update-ref -d refs/x"] }]);
 	});
 });
 

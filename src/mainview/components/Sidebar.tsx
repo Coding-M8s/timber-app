@@ -1,7 +1,7 @@
 import { Fragment, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MOVE_GROUP_HINT, describeGroupNameProblem, describeListNotice, describeReloadError, worktreeLabel } from "../format";
 import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
-import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, dragsNow, dropPlace, groupDropPlace, moveStep } from "../repository-drag";
+import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, draggingPress, dropPlace, groupDropPlace, moveStep, pressBy, sameGroupDropPlace } from "../repository-drag";
 import { type GroupMenuChoice, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
 import { type RepositoryGroup, ancestorsOf } from "../../shared/repository-groups";
@@ -192,21 +192,28 @@ const namingOpener = (view: SidebarView, was: Naming | null) => () => {
 	return NAMING_OPENERS[kind](view, key);
 };
 
+/** Save the name typed: a new group, or a group's new name. Answers whether it was saved. */
+const saveName = (view: SidebarView, was: Naming, name: string) => (was.kind === "new" ? view.store.createGroup(name, was.repository, was.parent) : view.store.renameGroup(was.id, name));
+
+/** The group made is the one that was not there before. None was made when its parent went meanwhile. */
+const madeGroup = (view: SidebarView, known: ReadonlySet<string>) => view.store.getState().repositoryGroups.groups.find(group => !known.has(group.id))?.id;
+
+/** Where the keyboard goes once naming ends: the group a new name made, else where naming started. */
+function afterNaming(view: SidebarView, was: Naming, saved: boolean, known: ReadonlySet<string>) {
+	if (!saved || was.kind !== "new") return namingOpener(view, was);
+	const made = madeGroup(view, known);
+	return made === undefined ? namingOpener(view, was) : () => view.repositoryGroupHeaders.current.get(made);
+}
+
 async function submitName(view: SidebarView, name: string) {
 	const { store } = view;
 	const was = view.naming;
 	if (!was) return;
 	const known = new Set(store.getState().repositoryGroups.groups.map(group => group.id));
-	const saved = was.kind === "new" ? await store.createGroup(name, was.repository, was.parent) : await store.renameGroup(was.id, name);
+	const saved = await saveName(view, was, name);
 	// A name that is empty or taken keeps the field, with the reason under it.
 	if (!saved && store.getState().groupNameProblem) return;
-	if (saved && was.kind === "new") {
-		// The group made is the one that was not there before. None was made when its parent went meanwhile.
-		const made = store.getState().repositoryGroups.groups.find(group => !known.has(group.id))?.id;
-		stopNaming(view, made === undefined ? namingOpener(view, was) : () => view.repositoryGroupHeaders.current.get(made));
-		return;
-	}
-	stopNaming(view, namingOpener(view, was));
+	stopNaming(view, afterNaming(view, was, saved, known));
 }
 
 function onHeaderPointerDown(view: SidebarView, path: string, event: PointerEvent<HTMLButtonElement>) {
@@ -214,17 +221,20 @@ function onHeaderPointerDown(view: SidebarView, path: string, event: PointerEven
 	view.press.current = { path, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 }
 
+/** Whether a repository dragged is shown at this place already. */
+const showsDrag = (drag: SidebarView["drag"], path: string, place: { group: string | null; before: string | null }) =>
+	drag?.path === path && drag.place.group === place.group && drag.place.before === place.before;
+
 function onHeaderPointerMove(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
-	const { drag } = view;
-	const current = view.press.current;
-	if (!current || current.pointerId !== event.pointerId || !dragsNow(current, event)) return;
+	const current = draggingPress(view.press.current, event);
+	if (!current) return;
 	const place = placeAt(view, current.path, event.clientY);
-	if (drag?.path !== current.path || drag.place.group !== place.group || drag.place.before !== place.before) view.setDrag({ path: current.path, place });
+	if (!showsDrag(view.drag, current.path, place)) view.setDrag({ path: current.path, place });
 }
 
 function onHeaderPointerUp(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
-	const current = view.press.current;
-	if (!current || current.pointerId !== event.pointerId) return;
+	const current = pressBy(view.press.current, event.pointerId);
+	if (!current) return;
 	view.press.current = null;
 	view.setDrag(null);
 	if (!current.dragging) return;
@@ -258,18 +268,19 @@ function onGroupPointerDown(view: SidebarView, id: string, event: PointerEvent<H
 	view.groupPress.current = { id, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 }
 
+/** Whether a group dragged is shown at this place already. */
+const showsGroupDrag = (groupDrag: SidebarView["groupDrag"], id: string, place: GroupDropPlace) => groupDrag?.id === id && sameGroupDropPlace(groupDrag.place, place);
+
 function onGroupPointerMove(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
-	const { groupDrag } = view;
-	const current = view.groupPress.current;
-	if (!current || current.pointerId !== event.pointerId || !dragsNow(current, event)) return;
+	const current = draggingPress(view.groupPress.current, event);
+	if (!current) return;
 	const place = groupPlaceAt(view, event.clientY);
-	const same = groupDrag?.id === current.id && groupDrag.place.kind === place.kind && (place.kind === "end" || (groupDrag.place.kind !== "end" && groupDrag.place.id === place.id));
-	if (!same) view.setGroupDrag({ id: current.id, place });
+	if (!showsGroupDrag(view.groupDrag, current.id, place)) view.setGroupDrag({ id: current.id, place });
 }
 
 function onGroupPointerUp(view: SidebarView, event: PointerEvent<HTMLButtonElement>) {
-	const current = view.groupPress.current;
-	if (!current || current.pointerId !== event.pointerId) return;
+	const current = pressBy(view.groupPress.current, event.pointerId);
+	if (!current) return;
 	view.groupPress.current = null;
 	view.setGroupDrag(null);
 	if (!current.dragging) return;
