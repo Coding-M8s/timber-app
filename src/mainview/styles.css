@@ -4208,6 +4208,19 @@ pre:focus-visible {
 	font-weight: 600;
 }
 
+/* The Ready title with Select all and Select none beside it (issue 532). They wrap under it when the dialog is narrow. */
+.clean-up-ready-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+}
+
+.clean-up-select {
+	display: flex;
+	gap: 12px;
+}
+
 .clean-up-reason {
 	font-size: 12px;
 	color: var(--text-2);

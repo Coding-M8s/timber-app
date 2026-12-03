@@ -9219,3 +9219,29 @@ Run on Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0:
 - Not run: the desktop app, a real GitHub or Bitbucket login (a found list
   is tested from records written by hand in the contract's form), Windows,
   and macOS.
+
+## Clean up merged: choose which worktrees to remove (issue 532)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run typecheck`: exited 0.
+- `bun run test tests/clean-up-merged.test.tsx tests/dialogs-parts.test.tsx
+  tests/clean-up-merged-browser.test.ts tests/settings-buttons-browser.test.ts`:
+  70 passed, 0 failed. Before the change, tests/clean-up-merged.test.tsx and
+  tests/dialogs-parts.test.tsx passed 31 of 31.
+- Over the mock engine: every Ready row starts ticked; an untick survives
+  Preview again; Select none leaves Remove nothing to do, also for rows
+  that turn Ready after it; with two of three Ready rows unticked, Remove
+  removes only the ticked one, and the others stay listed with their
+  sessions. The dialog's commands, sessions total, and Remove count only
+  ticked rows.
+- tests/clean-up-merged-browser.test.ts in headless Chrome at 480 pixels
+  wide: real clicks on Select none, Select all, and two row boxes; Remove
+  reads "Remove 1 worktree", the command shown is that one `apply`, Select
+  none keeps the keyboard, the dialog does not scroll sideways, and after
+  Remove only feat/coupons left the list.
+- `bun run check:fallow:quick`: no issues found.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
+  issues in 8 changed files.
+- No em dashes in the changed files.
+- Not run: the desktop app, Windows, and macOS.

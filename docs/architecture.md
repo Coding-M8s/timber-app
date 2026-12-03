@@ -607,13 +607,15 @@ once per worktree.
   the agent or shell that built them open. A Ready row whose worktree has
   running sessions says how many removing it ends, in a per-row form of the
   Done dialog's warning (`describeReadySessions`), and the dialog says above
-  Remove how many end in total over the Ready rows
-  (`describeCleanUpSessionsTotal`). The counts are read from the app's state
-  as it renders, so a session started while the dialog is open is counted.
-  Each count looks the worktree up by path in the list as it is now, as
-  closing its sessions does. Sessions of Skipped worktrees are not counted,
-  since Remove leaves them. Once a worktree is queued, no new session starts
-  in it, so the count at Remove is the most it ends. A session may commit
+  Remove how many end in total over the ticked Ready rows
+  (`describeCleanUpSessionsTotal`). An unticked row keeps its own line,
+  which helps decide whether to tick it, but is left out of the total. The
+  counts are read from the app's state as it renders, so a session started
+  while the dialog is open is counted. Each count looks the worktree up by
+  path in the list as it is now, as closing its sessions does. Sessions of
+  Skipped or unticked worktrees are not counted, since Remove leaves them.
+  Once a worktree is queued, no new session starts in it, so the count at
+  Remove is the most it ends. A session may commit
   after the preview, or while the worktree waits its turn: Timber then
   refuses the apply, since the worktree no longer matches the snapshot, and
   the row keeps a failure record with Details and its sessions.
@@ -622,13 +624,24 @@ once per worktree.
   discards local commits without asking, as `timber done` does, and does not
   check that they are integrated. So the Ready row says, in the Done
   dialog's words, that commits only on the branch are deleted with it.
-- **What is shown.** Every preview command, and one `apply` command per Ready
-  row, before Remove, in a footer that scrolls once it is long. A preview
-  that expires takes its row out of Ready at once, and Remove checks the
-  time again. The dialog says that a worktree whose turn comes more than ten
+- **Choosing.** Each Ready row has a box, ticked by default, and Select all
+  and Select none sit beside the Ready title (issue 532). The session keeps
+  the paths of the unticked rows (`unticked` in its state, `tick` and
+  `tickAll`; `tickedRows` lists the rest), so a choice survives Preview
+  again, and a row that turns Ready later starts ticked. Select none
+  unticks the rows still loading too, so after it nothing arrives ticked;
+  Select all forgets every untick. Neither button is ever disabled, so the
+  keyboard stays on it. Remove reads "Remove 1 worktree" or "Remove 3 worktrees" for the ticked count
+  (`describeCleanUpSubmit`) and is off at none. An unticked row's preview is
+  never approved and simply expires.
+- **What is shown.** Every preview command, and one `apply` command per
+  ticked Ready row, before Remove, in a footer that scrolls once it is
+  long. A preview that expires takes its row out of Ready at once, and
+  Remove checks the time again. The dialog says that a worktree whose turn comes more than ten
   minutes after the previews is not removed. When the repository leaves the
   list or its folder goes, the dialog closes.
-- **Remove** hands the Ready rows, each with its own preview's name, to the
+- **Remove** checks every Ready row against the clock and the list again,
+  and hands the ticked ones, each with its own preview's name, to the
   store (`cleanUpMerged` in `src/mainview/store/store.ts`) and closes the
   dialog. The store queues them all as `waiting` removals, which turns their
   actions off as a running removal does, and removes them one at a time

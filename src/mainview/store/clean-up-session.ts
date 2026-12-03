@@ -19,6 +19,12 @@ export type CleanUpRow = { worktree: Worktree } & (
 
 export interface CleanUpSessionState {
 	rows: readonly CleanUpRow[];
+	/**
+	 * The paths of the worktrees whose box was unticked. Every other Ready row
+	 * is ticked, so a row that turns Ready later, or again after Preview
+	 * again, starts ticked unless it was unticked before.
+	 */
+	unticked: ReadonlySet<string>;
 }
 
 /** One worktree to remove, with the preview its removal approves. */
@@ -56,7 +62,8 @@ export interface CleanUpSessionDependencies {
  * - A preview that expires takes its row out of Ready at once, and Remove
  *   checks the time again, so an expired preview is never approved.
  * - Nothing is removed before `remove`, and `remove` approves only the
- *   Ready rows, each with its own preview.
+ *   ticked Ready rows, each with its own preview. An unticked row's preview
+ *   is never approved, and it simply expires.
  */
 export interface CleanUpSession {
 	getState(): CleanUpSessionState;
@@ -67,18 +74,31 @@ export interface CleanUpSession {
 	stop(): void;
 	/** Ask for every preview again. */
 	refresh(): void;
+	/** Tick or untick the Ready row of the worktree at this path. Any other row is left as it is. */
+	tick(path: string, ticked: boolean): void;
 	/**
-	 * Start removing every row that is Ready right now, checked once more
-	 * against the clock and the list. Running sessions never hold a row back:
-	 * a worktree's sessions end once Timber reports it removed. False, with
-	 * nothing started, when there is none.
+	 * Tick every row, or untick every one. Unticking covers the rows still
+	 * loading too, so a row that turns Ready after Select none arrives
+	 * unticked. Ticking forgets every earlier untick.
+	 */
+	tickAll(ticked: boolean): void;
+	/**
+	 * Start removing every ticked row that is Ready right now, checked once
+	 * more against the clock and the list. Running sessions never hold a row
+	 * back: a worktree's sessions end once Timber reports it removed. False,
+	 * with nothing started, when there is none.
 	 */
 	remove(): boolean;
 }
 
-/** The rows Remove would remove. */
+/** The rows Remove could remove, ticked or not. */
 export function readyRows(state: CleanUpSessionState): Extract<CleanUpRow, { kind: "ready" }>[] {
 	return state.rows.filter((row): row is Extract<CleanUpRow, { kind: "ready" }> => row.kind === "ready");
+}
+
+/** The rows Remove would remove: the Ready rows that are ticked. */
+export function tickedRows(state: CleanUpSessionState): Extract<CleanUpRow, { kind: "ready" }>[] {
+	return readyRows(state).filter(row => !state.unticked.has(row.worktree.path));
 }
 
 const skipped = (worktree: Worktree, reason: string, failure: TimberFailure | null = null): CleanUpRow => ({ worktree, kind: "skipped", reason, failure });
@@ -88,13 +108,13 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 	const { repository, schedule = scheduleWithTimer, now = Date.now } = dependencies;
 	const previewed = dependencies.candidates.slice(0, CLEAN_UP_LIMIT);
 	const over = dependencies.candidates.slice(CLEAN_UP_LIMIT).map(worktree => skipped(worktree, OVER_LIMIT_REASON));
-	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over] };
+	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over], unticked: new Set() };
 	const listeners = new Set<() => void>();
 	let ticket = 0;
 	const timers: (() => void)[] = [];
 
-	function update(rows: readonly CleanUpRow[]): void {
-		state = { rows };
+	function update(rows: readonly CleanUpRow[], unticked: ReadonlySet<string> = state.unticked): void {
+		state = { rows, unticked };
 		for (const listener of [...listeners]) listener();
 	}
 
@@ -171,6 +191,16 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 			forgetTimers();
 		},
 		refresh: ask,
+		tick(path, ticked) {
+			if (!readyRows(state).some(row => row.worktree.path === path) || state.unticked.has(path) !== ticked) return;
+			const unticked = new Set(state.unticked);
+			if (ticked) unticked.delete(path);
+			else unticked.add(path);
+			update(state.rows, unticked);
+		},
+		tickAll(ticked) {
+			update(state.rows, ticked ? new Set() : new Set([...state.unticked, ...state.rows.map(row => row.worktree.path)]));
+		},
 		remove() {
 			const items: CleanUpItem[] = [];
 			const rows = state.rows.map((row): CleanUpRow => {
@@ -181,7 +211,7 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 				if (!worktree) return skipped(row.worktree, GONE_REASON);
 				const reason = blocked(worktree);
 				if (reason !== null) return skipped(worktree, reason);
-				items.push({ worktree, preview: row.id, shown: row.preview });
+				if (!state.unticked.has(row.worktree.path)) items.push({ worktree, preview: row.id, shown: row.preview });
 				return row;
 			});
 			if (rows.some((row, index) => row !== state.rows[index])) update(rows);

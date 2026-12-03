@@ -94,9 +94,19 @@ export function describeReadyWarning(preview: DonePreview, worktree: Pick<Worktr
 	return worktree.sync?.kind === "gone" ? describeUnpublishedCommits(preview, worktree.sync) : null;
 }
 
-/** The commands Remove runs, one `apply` per Ready worktree, in the order they run. */
-export function describeCleanUpCommands(paths: readonly string[]): string {
-	return paths.length === 0 ? "Nothing is ready, so Remove runs nothing." : paths.map(describeDoneApply).join("\n");
+/**
+ * The commands Remove runs, one `apply` per ticked Ready worktree, in the
+ * order they run. `ready` counts the Ready rows, ticked or not, to say why
+ * nothing runs.
+ */
+export function describeCleanUpCommands(paths: readonly string[], ready: number): string {
+	if (paths.length > 0) return paths.map(describeDoneApply).join("\n");
+	return ready === 0 ? "Nothing is ready, so Remove runs nothing." : "No worktree is ticked, so Remove runs nothing.";
+}
+
+/** The words of Remove, for the number of ticked Ready rows it removes. */
+export function describeCleanUpSubmit(ticked: number): string {
+	return ticked === 0 ? "Remove" : `Remove ${counted(ticked, "worktree")}`;
 }
 
 /** The toast once a run ended. `failed` counts the worktrees that were not removed, each of which the sidebar shows. */
@@ -135,8 +145,8 @@ export function describeReadySessions(running: number): string | null {
 	return running === 1 ? "A session is running in it. Removing it ends the session and everything running in it." : `${running} sessions are running in it. Removing it ends them and everything running in them.`;
 }
 
-/** What the dialog says above Remove about every session Remove ends, or null when none runs in a Ready worktree. */
+/** What the dialog says above Remove about every session Remove ends, or null when none runs in a ticked Ready worktree. */
 export function describeCleanUpSessionsTotal(running: number): string | null {
 	if (running === 0) return null;
-	return `Remove ends ${counted(running, "running session")} in these worktrees, and everything running in ${running === 1 ? "it" : "them"}. A worktree that is not removed keeps its sessions.`;
+	return `Remove ends ${counted(running, "running session")} in the ticked worktrees, and everything running in ${running === 1 ? "it" : "them"}. A worktree that is not removed keeps its sessions.`;
 }
