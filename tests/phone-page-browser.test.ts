@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +22,7 @@ import { serializeSettings } from "../src/shared/settings";
 import { AREA_TITLES, KIND_LETTERS, groupFileChanges } from "../src/mainview/changes-format";
 import { MORE_CHANGED_NOTE, changeCounts, changedLabel, groupLabel } from "../src/phone/phone-format";
 import { NO_LONGER_CHANGED_MS } from "../src/phone/screens/DiffScreen";
+import { NO_OFFER_REASON } from "../src/phone/app-parts";
 import { BUSY_REASON, REMOVED_REASON, STALE_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/App";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
@@ -362,7 +364,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		phone = await openPhonePage(`${origin}/`);
 		await onScreen("welcome");
 		expect(await phone.evaluate(`[document.querySelector("h1").textContent, document.querySelector("input").placeholder]`))
-			.toEqual(["Your worktrees and agents, on your phone", "http://…:7420/#…"]);
+			.toEqual(["Your worktrees and agents, on your phone", "XXXX-XXXX or https://…"]);
 		expect(await phone.evaluate(`document.querySelector("[data-connection]")`)).toBeNull();
 
 		// A link cut short.
@@ -604,6 +606,102 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		}
 	});
 
+	test("the built page links its manifest and icons, which are served with the right types and parse", async () => {
+		const { origin } = startBridge({ handlers: EMPTY });
+		const html = await (await fetch(`${origin}/`)).text();
+		expect(html).toContain('<link rel="manifest" href="./manifest.webmanifest">');
+		expect(html).toContain('<link rel="apple-touch-icon" href="./apple-touch-icon.png">');
+		expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes">');
+		const manifestAnswer = await fetch(`${origin}/manifest.webmanifest`);
+		expect(manifestAnswer.headers.get("content-type")).toStartWith("application/manifest+json");
+		const manifest = await manifestAnswer.json() as { name: string; start_url: string; scope: string; display: string; icons: { src: string; sizes: string; type: string; purpose: string }[] };
+		expect(manifest).toMatchObject({ name: "Timber", start_url: "./", scope: "./", display: "standalone" });
+		expect(manifest.icons.map(icon => icon.purpose)).toEqual(["any", "any", "maskable"]);
+		for (const icon of [...manifest.icons, { src: "apple-touch-icon.png", sizes: "180x180" }]) {
+			const answer = await fetch(`${origin}/${icon.src}`);
+			expect(answer.headers.get("content-type")).toBe("image/png");
+			const bytes = new Uint8Array(await answer.arrayBuffer());
+			expect([...bytes.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+			// The PNG's width and height sit in its first chunk, big-endian.
+			const view = new DataView(bytes.buffer);
+			expect(`${view.getUint32(16)}x${view.getUint32(20)}`).toBe(icon.sizes);
+		}
+	});
+
+	test("Welcome takes the short code under the QR code: Confirm shows the desktop's fingerprint, Pair then pairs, and a wrong code is refused by the desktop", async () => {
+		const { bridge, pairing, origin } = startBridge({ handlers: EMPTY });
+		const { code } = bridge.newOffer();
+		phone = await openPhonePage(`${origin}/`);
+		await onScreen("welcome");
+		expect(await phone.evaluate(`document.querySelector("#pairing-link").placeholder`)).toBe("XXXX-XXXX or https://…");
+		await phone.tap("#pairing-link");
+		await phone.type(`${code.slice(0, 4).toLowerCase()} - ${code.slice(4)}`);
+		await phone.tap(".button-main");
+		await onScreen("confirm");
+		expect(await confirmField("key")).toBe(pairing.fingerprint());
+		expect(await confirmField("address")).toBe(`127.0.0.1:${bridge.port}`);
+		// Confirm first: nothing is paired or saved, and nothing was sent.
+		expect(pairing.list()).toEqual([]);
+		expect(await savedDesktop()).toBeNull();
+		expect(await phone.evaluate(`window.sentFrames.length`)).toBe(0);
+		await phone.tap(".button-main");
+		await onScreen("workspace");
+		expect(pairing.list()).toHaveLength(1);
+		expect(await connectionShown()).toBe("Live");
+		await phone.evaluate(`localStorage.clear()`);
+
+		// A wrong code reaches Confirm too, and only the desktop's refusal after Pair says it was wrong. The first offer was used, so this is a new one.
+		const fresh = bridge.newOffer().code;
+		const wrong = fresh.startsWith("0") ? "1234-5678" : "0000-0000";
+		await phone.open(`${origin}/`);
+		await onScreen("welcome");
+		await phone.tap("#pairing-link");
+		await phone.type(wrong);
+		await phone.tap(".button-main");
+		await onScreen("confirm");
+		await phone.tap(".button-main");
+		await phone.until(`document.querySelector("#pairing-reason")`, "the refusal was named");
+		expect(await reasonShown()).toBe(USED_REASON);
+	});
+
+	test("typing a code with no code on offer says so", async () => {
+		const { origin } = startBridge({ handlers: EMPTY });
+		phone = await openPhonePage(`${origin}/`);
+		await onScreen("welcome");
+		await phone.tap("#pairing-link");
+		await phone.type("ABCD-EFGH");
+		await phone.tap(".button-main");
+		await phone.until(`document.querySelector("#pairing-reason")`, "the reason showed");
+		expect(await reasonShown()).toBe(NO_OFFER_REASON);
+	});
+
+	test.skipIf(Bun.which("openssl") === null)("over https the page is a secure context and pairs from the https link, and plain http to the same name is not one", async () => {
+		const certs = mkdtempSync(join(root, "tls-"));
+		const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=timber.test", "-addext", "subjectAltName=DNS:timber.test", "-keyout", join(certs, "key.pem"), "-out", join(certs, "cert.pem")]);
+		expect(made.status).toBe(0);
+		const { bridge, pairing, port } = startBridge({ handlers: EMPTY });
+		const secured = bridge.secure({ host: "127.0.0.1", name: "timber.test", port: 0, cert: readFileSync(join(certs, "cert.pem"), "utf8"), key: readFileSync(join(certs, "key.pem"), "utf8") });
+		expect(secured).toEqual({ ok: true });
+		const secureAddress = bridge.secureAddress!;
+		expect(secureAddress).toStartWith("timber.test:");
+		const offer = bridge.newOffer();
+		expect(offer.link).toStartWith(`https://${secureAddress}/#`);
+		const flags = ["--ignore-certificate-errors", "--host-resolver-rules=MAP timber.test 127.0.0.1"];
+		phone = await openPhonePage(offer.link, { flags });
+		await onScreen("confirm");
+		expect(await phone.evaluate(`[isSecureContext, location.protocol]`)).toEqual([true, "https:"]);
+		expect(await confirmField("key")).toBe(pairing.fingerprint());
+		await phone.tap(".button-main");
+		await onScreen("workspace");
+		expect(await connectionShown()).toBe("Live");
+		expect(pairing.list()).toHaveLength(1);
+		expect(JSON.parse((await savedDesktop())!).origin).toBe(`https://${secureAddress}`);
+
+		// The same name over plain http is not a secure context: it is the https that makes it one.
+		await phone.open(`http://timber.test:${port}/`);
+		expect(await phone.evaluate(`[isSecureContext, location.protocol]`)).toEqual([false, "http:"]);
+	});
+
 	test("Welcome looks as the mock does, and the demo shows every screen on sample data without opening a socket or saving a desktop", async () => {
 		const { origin, link } = startBridge({ handlers: EMPTY });
 		const watchSockets = `window.__sockets = [];
@@ -614,9 +712,9 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		// The texts, in order, and the sizes the issue gives.
 		expect(await phone.evaluate(`[...document.querySelectorAll("[data-screen=welcome] h1, [data-screen=welcome] p, [data-screen=welcome] label, [data-screen=welcome] button")].map(element => element.textContent)`)).toEqual([
 			"Your worktrees and agents, on your phone",
-			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere in the house.",
-			"To pair, open Settings, Phone on the desktop and scan its code with your phone's camera.",
-			"Or paste the pairing link",
+			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.",
+			"To pair, open Settings, Phone on the desktop and scan its code with your phone's camera, or type the short code under it.",
+			"Or type the code, or paste the link",
 			"Connect",
 			"Try the demo",
 			"The demo runs on sample repositories. Nothing leaves the phone.",

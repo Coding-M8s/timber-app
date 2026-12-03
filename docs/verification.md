@@ -11090,3 +11090,71 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   `bunx --no-install fallow audit --base origin/main`: no introduced issues.
 - No em dashes in the changed files.
 - Not run: a real workflow agent in the desktop window, macOS, and Windows.
+
+## Phone home-screen app and HTTPS through Tailscale (issue 459)
+
+Run on Linux x64 with Bun 1.4.2, on 2026-12-02:
+
+- `bun run test tests/phone-page-browser.test.ts tests/phone-bridge.test.ts
+  tests/phone-pairing.test.ts tests/phone-offer.test.ts
+  tests/phone-mock.test.ts tests/phone-section.test.tsx
+  tests/tailscale.test.ts tests/phone-secure.test.ts tests/store.test.ts
+  tests/phone-saved-desktop.test.ts tests/phone-app-parts.test.ts
+  tests/phone-appearance.test.ts tests/phone-socket-engine.test.ts
+  tests/phone-live-browser.test.ts`: 311 passed, 0 failed, none skipped
+  (Chrome and openssl were found). They cover:
+  - the built page linking the manifest and the Apple tags, and the bridge
+    serving the manifest as `application/manifest+json` and the icons as
+    PNG;
+  - pairing in headless Chrome at phone size by typing the short code on
+    Welcome: Confirm shows the desktop's fingerprint, Pair pairs, and a
+    wrong code is refused by the desktop;
+  - `GET /offer` answering the key, device id, and name with no token or
+    code, 404 with no offer, and the code voided after 10 wrong tries while
+    the QR token still pairs;
+  - the https listener, with a certificate made by openssl at test time for
+    `timber.test` (no key is committed): Chrome, with `timber.test` mapped
+    to 127.0.0.1, opens the https link, `isSecureContext` is true, and the
+    page pairs and shows Live over wss, while `http://timber.test` on the
+    plain listener is not a secure context;
+  - plain http on the LAN listener pairing and working as before;
+  - `tailscale status --json` read for every state, and `tailscale cert`
+    run with a stand-in spawn, with the folder and files made 0700 and 0600.
+- `bun run typecheck`, `bun run typecheck:desktop`: no errors.
+- `bun run check:fallow`: no issues.
+- `bun run build:phone`: `dist-phone/` holds `manifest.webmanifest`,
+  `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, and
+  `apple-touch-icon.png`.
+- No em dashes in the change.
+- Not run then: a real tailnet (tailscaled was not running here), macOS,
+  and Windows.
+
+Then on a real tailnet, on 2026-12-04, Linux x64 (Fedora) with Bun 1.4.5
+and Tailscale 1.102.5, the desktop and an iPhone on the same personal
+tailnet with MagicDNS and HTTPS certificates on:
+
+- `tailscale cert` as the operator user, without sudo, wrote a Let's
+  Encrypt certificate for the machine's `ts.net` name, valid three months.
+- `bun run start`, Settings, Phone, Let phones connect: the log said `Phone
+  bridge on at <LAN address>:7420.` and `Phone bridge on over https at
+  <Tailscale address>:7420.`, both listeners were up, and `phone-tls/` was
+  0700 with the certificate and key 0600.
+- The iPhone, with the Tailscale app on, paired over the HTTPS address and
+  stayed connected: an established connection from the phone's Tailscale
+  address to the https listener, and the phone listed in Settings, Phone.
+  It paired twice, once in Safari and once from the home-screen icon,
+  which keeps its own storage.
+- After the rebase onto main with issue 450, the same iPhone in Chrome,
+  paired by scanning the QR code over the HTTPS address, opened a terminal
+  session from the desktop and its output and typing worked through
+  Tailscale. CI on that commit passed every job (tests, Windows, build,
+  typecheck, Fallow with coverage).
+- Found while setting up, now in docs/phone.md and the README: `tailscale
+  up` refuses until the existing non-default flags are repeated; the login
+  page offers to create an organization tailnet, which would split the
+  devices; the machine's name goes into the public certificate logs.
+- Still for a person, to be recorded here:
+  - Android: Install app over the HTTPS address opens full screen, and
+    pairing inside it works; over plain http it is a shortcut to a tab.
+  - iPhone on mobile data with the Wi-Fi off, and over the plain http Wi-Fi
+    address, both confirmed separately.

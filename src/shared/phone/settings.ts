@@ -2,17 +2,26 @@
 export interface PhoneBridgeStatus {
 	enabled: boolean;
 	running: boolean;
-	/** "host:port" while running. */
+	/** "host:port" of the Wi-Fi address while running, or null when the bridge is reached only through Tailscale. */
 	address: string | null;
 	/** Why the bridge is not running although it is on, in plain words. */
 	problem: string | null;
 	/** The desktop key's fingerprint, to compare with the phone's. */
 	fingerprint: string | null;
+	/** "name:port" of the https address through Tailscale while it listens, or null. */
+	secureAddress: string | null;
+	/** Why there is no https address although Tailscale is on, in plain words. A note, not an error: the Wi-Fi address still works. */
+	secureProblem: string | null;
 }
 
 /** The one-time pairing link, shown as a QR code. */
 export interface PhoneOffer {
+	/** The link the QR code holds: https through Tailscale when it listens, else the Wi-Fi one. */
 	link: string;
+	/** The same offer's http link on the Wi-Fi, or null when the bridge has no Wi-Fi address. */
+	wifiLink: string | null;
+	/** The short code, `XXXX-XXXX`, typed into the installed app instead of scanning. */
+	code: string;
 	/** Milliseconds since the epoch. */
 	expiresAt: number;
 }

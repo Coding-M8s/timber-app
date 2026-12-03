@@ -1412,4 +1412,6 @@ export interface Engine {
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
 	/** Hear the paired phones each time one pairs, connects, disconnects, or is removed. Returns a function that stops listening. */
 	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
+	/** Hear the bridge's status each time it changes without being asked, for example when the https address comes up. Returns a function that stops listening. */
+	onPhoneStatusChanged(listener: (status: PhoneBridgeStatus) => void): () => void;
 }

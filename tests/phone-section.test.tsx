@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PhoneSectionView, type PhoneSectionViewProps } from "../src/mainview/components/settings/PhoneSection";
+import { PhoneSectionView, shownLink, type PhoneSectionViewProps } from "../src/mainview/components/settings/PhoneSection";
 import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/shell";
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8" };
-const OFFER = { link: "http://192.168.1.24:7420/#offer", expiresAt: NOW + 600_000 };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null };
+const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
+const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
+const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
 
 const noop = () => {};
 const props = (more: Partial<PhoneSectionViewProps> = {}): PhoneSectionViewProps => ({
@@ -25,7 +27,7 @@ describe("Settings, Phone", () => {
 	test("shows the title, the intro, and an unchecked box by default, with no pairing parts", () => {
 		const markup = view();
 		expect(markup).toContain(">Phone</h3>");
-		expect(markup).toContain("Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi.");
+		expect(markup).toContain("Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.");
 		expect(markup).toContain("Let phones connect");
 		expect(markup).not.toContain("checked");
 		expect(markup).not.toContain("<svg");
@@ -47,6 +49,36 @@ describe("Settings, Phone", () => {
 		expect(markup).toContain("Copy link");
 		expect(markup).toContain("New code");
 		expect(markup).not.toContain("#offer");
+	});
+
+	test("shows the short code under the QR code, in mono", () => {
+		const markup = view({ status: ON, offer: OFFER });
+		expect(markup).toContain("Or type this code in the Timber app:");
+		expect(markup).toContain('<span class="mono phone-code">7K3Q-M9XD</span>');
+		expect(view({ status: ON, offer: null })).not.toContain("Or type this code");
+	});
+
+	test("with an https address, it is shown beside the Wi-Fi one, and the switch is offered", () => {
+		const markup = view({ status: SECURE, offer: SECURE_OFFER });
+		expect(markup).toContain("https://desk.tail1234.ts.net:7420");
+		expect(markup).toContain("192.168.1.24:7420");
+		expect(view({ status: SECURE, offer: SECURE_OFFER, onSwitchLink: noop })).toContain(">Use Wi-Fi address</button>");
+		expect(view({ status: SECURE, offer: SECURE_OFFER, useWifi: true, onSwitchLink: noop })).toContain(">Use HTTPS address</button>");
+		expect(view({ status: ON, offer: OFFER, onSwitchLink: noop })).not.toContain("Use Wi-Fi address");
+	});
+
+	test("the QR code and Copy link use the https link, or the Wi-Fi one when asked", () => {
+		expect(shownLink(SECURE_OFFER, false)).toBe("https://desk.tail1234.ts.net:7420/#offer");
+		expect(shownLink(SECURE_OFFER, true)).toBe("http://192.168.1.24:7420/#offer");
+		expect(shownLink({ ...SECURE_OFFER, wifiLink: null }, true)).toBe("https://desk.tail1234.ts.net:7420/#offer");
+	});
+
+	test("a Tailscale problem is a plain note, not an alert, and the Wi-Fi pairing stays", () => {
+		const note = "Tailscale is on, but HTTPS certificates are off for this tailnet.";
+		const markup = view({ status: { ...ON, secureProblem: note }, offer: OFFER });
+		expect(markup).toContain(`<p class="phone-copy phone-note">${note}</p>`);
+		expect(markup).not.toContain('role="alert"');
+		expect(markup).toContain("Copy link");
 	});
 
 	test("lists phones as connected now or last seen, with Revoke", () => {

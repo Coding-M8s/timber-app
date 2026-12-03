@@ -5,13 +5,16 @@ import { readOffer } from "../src/shared/phone/offer";
 describe("the mock engine's phone bridge", () => {
 	test("is off at first, runs at an address when switched on, and makes offers only then", async () => {
 		const engine = createMockEngine();
-		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null });
+		expect(await engine.phoneBridgeStatus()).toEqual({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null });
 		expect(engine.newPhoneOffer()).rejects.toThrow("The phone bridge is not running. Turn on Let phones connect first.");
 		const on = await engine.setPhoneBridge({ enabled: true });
 		expect(on).toMatchObject({ enabled: true, running: true, address: "192.168.1.24:7420" });
 		expect(on.fingerprint).toMatch(/^\S{4} · \S{4} · \S{4}$/);
 		const offer = await engine.newPhoneOffer();
 		expect(readOffer(offer.link).ok).toBe(true);
+		expect(offer.link.startsWith("http://")).toBe(true);
+		expect(offer.wifiLink).toBe(offer.link);
+		expect(offer.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
 		expect(offer.expiresAt).toBeGreaterThan(Date.now());
 		expect((await engine.newPhoneOffer()).link).not.toBe(offer.link);
 		expect(await engine.setPhoneBridge({ enabled: false })).toMatchObject({ enabled: false, running: false, address: null });
@@ -47,5 +50,23 @@ describe("the mock engine's phone bridge", () => {
 		await engine.setPhoneBridge({ enabled: false });
 		expect(heard).toEqual([[false]]);
 		expect(await engine.listPhones()).toMatchObject([{ id, connected: false }]);
+	});
+
+	test("an https address changes the offer's link, keeps the Wi-Fi one, and tells status listeners", async () => {
+		const engine = createMockEngine();
+		const heard: (string | null)[] = [];
+		const stop = engine.onPhoneStatusChanged(status => heard.push(status.secureAddress));
+		await engine.setPhoneBridge({ enabled: true });
+		engine.setMockPhoneSecure("desk.tail1234.ts.net:7420");
+		expect(await engine.phoneBridgeStatus()).toMatchObject({ secureAddress: "desk.tail1234.ts.net:7420", secureProblem: null });
+		const offer = await engine.newPhoneOffer();
+		expect(offer.link.startsWith("https://desk.tail1234.ts.net:7420/#")).toBe(true);
+		expect(offer.wifiLink?.startsWith("http://192.168.1.24:7420/#")).toBe(true);
+		expect(readOffer(offer.link)).toMatchObject({ ok: true, origin: "https://desk.tail1234.ts.net:7420" });
+		engine.setMockPhoneSecure(null, "Tailscale is on, but HTTPS certificates are off for this tailnet.");
+		expect(await engine.phoneBridgeStatus()).toMatchObject({ secureAddress: null, secureProblem: expect.stringContaining("HTTPS certificates are off") });
+		stop();
+		engine.setMockPhoneSecure("x:1");
+		expect(heard).toEqual(["desk.tail1234.ts.net:7420", null]);
 	});
 });

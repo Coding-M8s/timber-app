@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
-import type { OfferData } from "../shared/phone/offer";
+import { OFFER_PATH, type OfferData } from "../shared/phone/offer";
 import { messageOf } from "../shared/error-message";
 import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
@@ -10,7 +10,7 @@ import type { PhonePlatform } from "./platform";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import { EMPTY, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
@@ -34,15 +34,18 @@ import { WorktreeScreen } from "./screens/WorktreeScreen";
  * nothing saved.
  */
 
-export const USED_REASON = "This code was used or is too old. Press New code in Settings, Phone on the desktop and scan again.";
+export const USED_REASON = "This code was wrong, used, or is too old. Press New code in Settings, Phone on the desktop and scan again.";
 export const REMOVED_REASON = "This phone was removed on the desktop.";
 export const UNKNOWN_REASON = "This desktop no longer knows this phone. Press New code in Settings, Phone on the desktop and scan again.";
 export const STALE_REASON = "This page is older than Timber on your desktop. Close this tab and open the link again.";
 export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
 /** How long a phone back at the front waits for an answer before it takes the socket for dead. */
 const PROBE_MS = 3000;
-const unreachableReason = (origin: string) =>
-	`Could not reach Timber at ${new URL(origin).host}. Check that Let phones connect is on in Settings, Phone and that this phone is on the same Wi-Fi.`;
+const unreachableReason = (origin: string) => {
+	const { host, protocol } = new URL(origin);
+	const where = protocol === "https:" ? "has Tailscale on" : "is on the same Wi-Fi";
+	return `Could not reach Timber at ${host}. Check that Let phones connect is on in Settings, Phone and that this phone ${where}.`;
+};
 /** What the page says for a connection that did not open and proves nothing about the pairing. */
 function failureReason(result: Connection, origin: string): string {
 	if (result.state === "busy") return BUSY_REASON;
@@ -307,19 +310,44 @@ function sayFailure({ setScreen, setWorkspace }: PhoneState, pairing: Offered | 
 }
 
 /**
- * A link, from the address bar or pasted: show Confirm for it, with no network, since a connection would spend
- * the one-time offer. A link to another desktop opens that desktop's own page, which does the same.
+ * A link, from the address bar or pasted, or a short code typed: show Confirm for it. A link needs no network,
+ * since a connection would spend the one-time offer. A code reads the desktop's public offer from this page's own
+ * origin, which spends nothing, and Confirm shows its fingerprint as for a link. A link to another desktop opens
+ * that desktop's own page, which does the same.
  */
 function useLink(phone: PhoneState) {
 	return useCallback((text: string, fromAddress: boolean) => {
-		const step = linkStep(text, location.origin);
-		if ("elsewhere" in step) return location.assign(step.elsewhere);
-		if (fromAddress) history.replaceState(null, "", `${location.pathname}${location.search}`);
-		// A link wins over the demo, even one still loading.
-		leaveDemo(phone);
-		if ("reason" in step) return phone.setScreen({ name: "welcome", reason: step.reason });
-		phone.setScreen({ name: "confirm", reason: null, ...step });
+		const code = typedCode(text);
+		if (code !== null) return void openCode(phone, code);
+		openLink(phone, text, fromAddress);
 	}, []);
+}
+
+/** Shows Confirm for a pasted or opened link, goes to another desktop's page, or says why the link is no use. */
+function openLink(phone: PhoneState, text: string, fromAddress: boolean) {
+	const step = linkStep(text, location.origin);
+	if ("elsewhere" in step) return location.assign(step.elsewhere);
+	if (fromAddress) history.replaceState(null, "", `${location.pathname}${location.search}`);
+	// A link wins over the demo, even one still loading.
+	leaveDemo(phone);
+	if ("reason" in step) return phone.setScreen({ name: "welcome", reason: step.reason });
+	phone.setScreen({ name: "confirm", reason: null, ...step });
+}
+
+/** Reads the offer on offer from this page's desktop, and shows Confirm for `code`, or says why it cannot. */
+async function openCode(phone: PhoneState, code: string) {
+	leaveDemo(phone);
+	phone.setBusy(true);
+	let step: ReturnType<typeof codeStepOffer>;
+	try {
+		const answer = await fetch(`${location.origin}${OFFER_PATH}`, { cache: "no-store" });
+		step = codeStepOffer(code, location.origin, answer.ok ? await answer.json() : null);
+	} catch {
+		step = { reason: unreachableReason(location.origin) };
+	}
+	phone.setBusy(false);
+	if ("reason" in step) phone.setScreen({ name: "welcome", reason: step.reason });
+	else phone.setScreen({ name: "confirm", reason: null, ...step });
 }
 
 /**

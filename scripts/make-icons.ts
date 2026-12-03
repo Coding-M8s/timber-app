@@ -13,6 +13,12 @@ const root = resolve(import.meta.dirname, "..");
 const logo = join(root, "src/mainview/assets/logo.png");
 const icons = join(root, "icons");
 const iconset = join(icons, "icon.iconset");
+/** The phone page's home screen icons, served with the page. Not under icons/, which is emptied first. */
+const phoneIcons = join(root, "src/phone/public");
+/** Timber Dark's app background (bgApp in src/shared/builtin-themes.ts), behind the phone icons that must be opaque. */
+const PHONE_BACKGROUND = "#0e0e10";
+/** The logo's share of a maskable icon: a phone may crop the outer fifth, so it sits inside the middle 80%. */
+const MASKABLE_LOGO = 0.6;
 
 /** The size of the Linux icon, used for the menu entry, the window, and the taskbar. */
 const LINUX_SIZE = 512;
@@ -30,6 +36,11 @@ function scaled(size: number, target: string): Promise<void> {
 	return magick(logo, "-filter", "Lanczos", "-resize", `${size}x${size}`, "-strip", target);
 }
 
+/** The logo at `inner` pixels in the middle of an opaque square of `size`. */
+function onBackground(size: number, inner: number, target: string): Promise<void> {
+	return magick(logo, "-filter", "Lanczos", "-resize", `${inner}x${inner}`, "-background", PHONE_BACKGROUND, "-gravity", "center", "-extent", `${size}x${size}`, "-alpha", "remove", "-alpha", "off", "-strip", target);
+}
+
 await rm(icons, { recursive: true, force: true });
 await mkdir(iconset, { recursive: true });
 
@@ -39,4 +50,9 @@ for (const size of MAC_SIZES) {
 	await scaled(size, join(iconset, `icon_${size}x${size}.png`));
 	await scaled(size * 2, join(iconset, `icon_${size}x${size}@2x.png`));
 }
+await mkdir(phoneIcons, { recursive: true });
+await scaled(192, join(phoneIcons, "icon-192.png"));
+await scaled(512, join(phoneIcons, "icon-512.png"));
+await onBackground(512, Math.round(512 * MASKABLE_LOGO), join(phoneIcons, "icon-maskable-512.png"));
+await onBackground(180, 180, join(phoneIcons, "apple-touch-icon.png"));
 console.log(`Wrote the icons to ${icons}`);

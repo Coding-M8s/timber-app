@@ -1,10 +1,11 @@
 # Timber on a phone
 
-The Phone milestone (issues 449 to 458) lets a phone watch and later drive
-the workspace of a Timber desktop on the same Wi-Fi. This page records the
+The Phone milestone (issues 449 to 459) lets a phone watch and later drive
+the workspace of a Timber desktop on the same Wi-Fi, or from anywhere
+through Tailscale. This page records the
 decisions for the milestone, how a phone pairs and what the link protects
-(issue 451, secure pairing), what issue 449 did before it, and the demo
-(issue 456). How the bridge is built is in
+(issue 451, secure pairing), what issue 449 did before it, the demo
+(issue 456), and the home-screen app and HTTPS address (issue 459). How the bridge is built is in
 [the architecture's phone bridge section](architecture.md#phone-bridge); the
 screens are in [design](design.md#phone).
 
@@ -67,7 +68,9 @@ off by default, takes effect at once, and is saved in `phone.json` (see
 `TIMBER_PHONE_BRIDGE` no longer does anything. `TIMBER_PHONE_HOST` still
 picks the address the bridge binds, such as `TIMBER_PHONE_HOST=192.168.1.20`.
 Nothing about the link or the token is printed or logged. The bridge logs
-only `Phone bridge on at <host>:<port>.`
+only `Phone bridge on at <host>:<port>.`, and `Phone bridge on over https at
+<host>:<port>.` when it listens through Tailscale (see
+[the HTTPS address](#the-https-address-through-tailscale)).
 
 The bridge binds one address on port 7420, never every address. It takes the
 first IPv4 address of a network interface that is not internal and not
@@ -90,7 +93,8 @@ no LAN address, port 7420 in use, or a `phone.json` that cannot be read.
 Settings, Phone shows a QR code while the bridge runs. Scan it with the
 phone's camera, or paste the whole link into the phone's pairing field.
 
-The link is `http://<host>:<port>/#<payload>`. The payload after `#` is
+The link is `http://<host>:<port>/#<payload>`, or
+`https://<name>:<port>/#<payload>` through Tailscale. The payload after `#` is
 base64url JSON, so a browser never sends it in a request. Its fields:
 
 - `v`: 1.
@@ -230,7 +234,8 @@ new code and one scan. It also happens without anyone choosing it:
   storage after seven days without a visit.
 - A home-screen app has its own storage, separate from the browser's.
 - A desktop address that changes is a new origin to the phone, so the phone
-  is paired again from the start.
+  is paired again from the start. The Wi-Fi address and the HTTPS address
+  are two origins too: a phone paired on one is not paired on the other.
 
 The desktop's keys and paired devices survive a restart, so a phone that
 still has its saved desktop reconnects after Timber starts again.
@@ -242,8 +247,8 @@ on the same Wi-Fi can answer in the desktop's place with a page of their own,
 which would show a Confirm screen and take the code. The fingerprint helps
 here: the phone's Confirm screen shows the key from the QR code, and Settings,
 Phone shows the desktop's key while the bridge runs, so the two should be
-compared. HTTPS through a
-private network is a later issue.
+compared. Over the HTTPS address (issue 459) the page comes with a
+certificate for the desktop's Tailscale name, so it cannot be swapped.
 
 Traffic size and timing still show on the Wi-Fi. Someone watching can see that
 a phone connects and how much it sends, but not what it says.
@@ -584,6 +589,138 @@ key row and a field for typing.
   check, and is 16px so a phone does not zoom into it. Setting the field's
   value back while Ctrl is held may misbehave with some Android keyboards'
   composition; that is not checked on a real phone yet.
+
+## The home-screen app (issue 459)
+
+The page has a web app manifest (`src/phone/public/manifest.webmanifest`),
+icons made by `bun run icons` from the logo (192 and 512 pixels, a maskable
+512 with the logo in the middle 60%, and a 180 pixel `apple-touch-icon`, the
+last two on Timber Dark's background so no phone paints them black), and
+the Apple web app tags in `src/phone/index.html`. There is no service
+worker: the page needs the desktop anyway.
+
+- **iPhone.** Safari, Share, Add to Home Screen gives a Timber icon that
+  opens full screen, over the Wi-Fi address or the HTTPS one.
+- **Android.** Chrome installs a real app, full screen, only from a secure
+  page. Over the HTTPS address, Add to Home Screen (or Install app) gives a
+  full-screen Timber icon. Over plain http on the Wi-Fi it makes a shortcut
+  that opens a Chrome tab with the address bar.
+- **Its own storage.** A home-screen app keeps its own storage, apart from
+  the browser's, so a pairing made in the browser is not in the app.
+
+### Pairing inside the app
+
+When the app opens with no saved desktop it shows Welcome, whose field
+takes the short code under the QR code in Settings, Phone (`XXXX-XXXX`), or
+a pasted link. Case, spaces and dashes do not matter, and O is read as 0,
+I and L as 1.
+
+A typed code reads `GET /offer` from the page's own origin: the desktop's
+public key, the offer's device id, and its name, never the token or the
+code. The page then shows Confirm with the desktop's fingerprint, as for a
+scanned link. On Pair, the hello box carries the code and 32 random bytes
+of the phone's own in place of the offer's token. The box is sealed to the
+desktop's key, so the code never crosses the network in clear, and the
+desktop keeps the SHA-256 of the whole, so the phone's lasting token is as
+strong as a scanned one.
+
+The code is the one secret here, since `/offer` gives the key and device id
+to anyone who can reach the bridge. It is 40 bits, works for one offer and
+10 minutes like the QR code, and after 10 wrong tries for that offer it no
+longer pairs; the QR code still does until the offer ends. Someone on the
+Wi-Fi can use up those tries on purpose; New code makes a new code. Over
+plain http, someone who can answer in the desktop's place could also hand
+the page another key and learn the code, which is why Confirm always shows
+the fingerprint: compare it with Settings, Phone. Over the HTTPS address,
+the certificate rules that out.
+
+Setting up an iPhone on the Wi-Fi:
+
+1. On the desktop, turn on Settings, Phone, Let phones connect.
+2. Scan the QR code with the camera. Safari opens Confirm. Do not press
+   Pair: pairing in Safari spends the code, and then New code is needed.
+3. Share, Add to Home Screen, Add.
+4. Open Timber from the home screen, type the code under the QR code, check
+   the key matches, and press Pair.
+
+## The HTTPS address through Tailscale
+
+From our research, a private network that gives each computer a name with a
+real certificate is the cheapest way to reach the desktop from anywhere and
+to make the page a secure context, with no server of ours and no
+certificate made by Timber. Tailscale's free personal plan does this.
+Timber uses it when it is there and never needs it: the Wi-Fi address keeps
+working over plain http, as before.
+
+How it works: while the bridge runs, Timber asks `tailscale status --json`
+in the background. When this computer is on a tailnet with MagicDNS and
+HTTPS certificates on, Timber runs `tailscale cert` for the computer's name
+(such as `desk.tail1234.ts.net`), which gets a Let's Encrypt certificate
+through Tailscale, and starts a second listener with it on the computer's
+Tailscale address, port 7420. Settings, Phone then shows
+`https://desk.tail1234.ts.net:7420` beside the Wi-Fi address, and the QR
+code and Copy link use it. "Use Wi-Fi address" switches them to the same
+offer's http link for a phone without Tailscale. Timber asks for the
+certificate again once a day, and Tailscale renews it before it runs out.
+Until the HTTPS address is up, Timber asks Tailscale again every minute, so
+one that connects after Timber starts is found. If Tailscale stays off for
+three checks in a row, the HTTPS address is dropped and the QR code goes
+back to the Wi-Fi link.
+
+The certificate and its key are kept in `phone-tls/` beside `phone.json`
+(folder 0700, files 0600), never logged, and deleted by uninstall's forget
+settings. If Tailscale is on but cannot give a certificate, Settings, Phone
+says why in a note, and the Wi-Fi address still works.
+
+### On the desktop
+
+1. Install Tailscale and sign in. On Linux, `sudo systemctl enable --now
+   tailscaled`, then `sudo tailscale up` and open the login link. If `up`
+   says changing settings requires mentioning all non-default flags, run
+   the command it prints instead (such as `tailscale up --accept-dns=false`).
+2. When the login page asks for a tailnet, pick your personal one, on the
+   desktop and on each phone. "Create" next to an organization makes a
+   second tailnet, and devices on different tailnets cannot reach each
+   other.
+3. Optional: rename the machine in the admin console's Machines page before
+   the next step. The certificate's name is public (see below), and a
+   random hostname becomes the address otherwise.
+4. In the Tailscale admin console, under DNS, turn on MagicDNS and HTTPS
+   Certificates.
+5. On Linux, let your user ask for certificates once:
+   `sudo tailscale set --operator=$USER`.
+6. In Settings, Phone, turn Let phones connect off and on (or restart
+   Timber). After a moment, the HTTPS address shows. The first certificate
+   can take up to a minute.
+
+Do not set `TIMBER_PHONE_HOST` to the Tailscale address: plain http would
+take port 7420 there, and the HTTPS listener could not start.
+
+On macOS, Timber runs `tailscale` from the path, or else the app's own
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale`. This was not tried
+on macOS or Windows.
+
+### On each phone
+
+1. Install Tailscale from the App Store or Google Play, sign in to the same
+   tailnet, and leave it on.
+2. Scan the QR code in Settings, Phone. It opens the HTTPS address.
+3. iPhone: as in the steps above, Add to Home Screen before Pair, then type
+   the code in the app. Android: in Chrome, Install app (or Add to Home
+   Screen), open it, and type the code; or press Pair in Chrome and install
+   after, since Chrome's installed app shares Chrome's storage.
+
+The phone then reaches the desktop from anywhere while both are on the
+tailnet.
+
+### What it changes
+
+- The page is a secure context, and nobody on the Wi-Fi can swap it.
+- Every device on the tailnet can reach port 7420 on the desktop. It still
+  has to pair, as on the Wi-Fi.
+- A public certificate names the computer: its Tailscale name is in the
+  public certificate logs, as for every Let's Encrypt certificate.
+- The messages inside are the same encrypted session as on the Wi-Fi.
 
 ## Not yet
 

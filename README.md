@@ -137,6 +137,31 @@ When the app does not start, run
 (without `--delete-data` the web data and cache stay). See
 [uninstalling from the app](docs/architecture.md#uninstalling-from-the-app).
 
+## Phone away from home
+
+Settings, Phone pairs a phone on the same Wi-Fi over plain http. To use it
+from anywhere, over HTTPS, put the desktop and the phone on the same
+Tailscale tailnet (the free personal plan is enough):
+
+1. Install Tailscale on the desktop and sign in. On Linux, start it with
+   `sudo systemctl enable --now tailscaled`, then `sudo tailscale up` and
+   open the login link it prints.
+2. When asked to pick a tailnet, choose your personal one on both the
+   desktop and the phone. Creating a new one for an organization puts them
+   on different tailnets.
+3. Optional: rename the machine in the admin console's Machines page first.
+   Its name goes into the public certificate logs.
+4. In the admin console, under DNS, turn on MagicDNS and HTTPS Certificates.
+5. On Linux, let your user ask for certificates:
+   `sudo tailscale set --operator=$USER`.
+6. Install Tailscale on the phone and sign in with the same account.
+7. In Settings, Phone, turn on Let phones connect. Within a minute an
+   `https://<machine>.<tailnet>.ts.net:7420` address shows, and the QR code
+   uses it.
+
+Details, the home-screen app, and what this exposes:
+[the HTTPS address through Tailscale](docs/phone.md#the-https-address-through-tailscale).
+
 ## More
 
 - [Architecture](docs/architecture.md): layers, the boundary with Timber, milestones, and what has been verified

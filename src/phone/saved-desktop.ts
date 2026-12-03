@@ -7,7 +7,7 @@ import { b64, fromB64 } from "../shared/phone/secure-channel";
  * is made again from its secret key.
  */
 export interface SavedDesktop {
-	/** The desktop's http origin, such as `http://192.168.1.20:7420`. */
+	/** The desktop's http or https origin, such as `http://192.168.1.20:7420` or `https://desk.tail1234.ts.net:7420`. */
 	origin: string;
 	/** The desktop's long-term public key, pinned from the QR offer. */
 	desktopKey: string;
@@ -37,7 +37,8 @@ export function parseSavedDesktop(text: string | null): SavedDesktop | null {
 	if (typeof origin !== "string" || typeof desktopName !== "string" || typeof deviceId !== "string" || typeof deviceToken !== "string") return null;
 	if (deviceId === "" || deviceToken === "" || !isKey(desktopKey) || !isKey(phoneSecretKey)) return null;
 	try {
-		if (new URL(origin).protocol !== "http:") return null;
+		const { protocol } = new URL(origin);
+		if (protocol !== "http:" && protocol !== "https:") return null;
 	} catch {
 		return null;
 	}

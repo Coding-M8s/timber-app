@@ -4,7 +4,7 @@ import { Electroview } from "electrobun/view";
 import type { Engine } from "../../shared/engine";
 import type { AppUpdateState } from "../../shared/app-update";
 import type { RepositoryFetch } from "../../shared/git-fetch";
-import type { PairedPhone } from "../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { AppRPC } from "../../shared/rpc";
 import type { TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
@@ -35,6 +35,7 @@ export function createDesktopEngine(): Engine {
 	const timberChanges = listeners<void>();
 	const appUpdates = listeners<AppUpdateState>();
 	const phoneChanges = listeners<PairedPhone[]>();
+	const phoneStatusChanges = listeners<PhoneBridgeStatus>();
 	const shownSessions = listeners<string>();
 	const handoffs = listeners<WorktreeHandoff>();
 	const chopChanges = listeners<string>();
@@ -63,6 +64,7 @@ export function createDesktopEngine(): Engine {
 				timberChanged: () => timberChanges.call(),
 				appUpdateChanged: state => appUpdates.call(state),
 				phonesChanged: ({ phones }) => phoneChanges.call(phones),
+				phoneStatusChanged: status => phoneStatusChanges.call(status),
 			},
 		},
 	});
@@ -270,5 +272,6 @@ export function createDesktopEngine(): Engine {
 		listPhones: () => rpc.request.listPhones({}),
 		revokePhone: request => rpc.request.revokePhone(request),
 		onPhonesChanged: phoneChanges.add,
+		onPhoneStatusChanged: phoneStatusChanges.add,
 	};
 }

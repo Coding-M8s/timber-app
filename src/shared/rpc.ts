@@ -45,7 +45,7 @@ import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSetting
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
 import type { UninstallRequest } from "./uninstall";
 import type { AppUpdateInstallRequest, AppUpdateState } from "./app-update";
-import type { PairedPhone } from "./phone/settings";
+import type { PairedPhone, PhoneBridgeStatus } from "./phone/settings";
 
 /** What the engine answers for a request, so the bridge and the contract cannot drift apart. */
 type Answer<Name extends keyof Engine> = Awaited<ReturnType<Engine[Name]>>;
@@ -287,6 +287,8 @@ export type AppRPC = {
 			appUpdateChanged: AppUpdateState;
 			/** A phone paired, connected, disconnected, or was removed. */
 			phonesChanged: { phones: PairedPhone[] };
+			/** The phone bridge's status changed without being asked, for example the https address came up. */
+			phoneStatusChanged: PhoneBridgeStatus;
 		};
 	}>;
 };

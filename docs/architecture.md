@@ -9019,7 +9019,27 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `Cache-Control: no-store`. The WebSocket is at `/ws` beside it. It takes
   its handlers, and the pairing store, as options, and imports nothing of
   Electrobun, so the tests run it on a real socket on their own. It logs
-  only `Phone bridge on at host:port.`: never a link, token, or key.
+  only `Phone bridge on at host:port.` and, for the https listener, `Phone
+  bridge on over https at host:port.`: never a link, token, or key. `GET
+  /offer` answers the public part of the offer on offer (key, device id,
+  name) for a typed short code, and `.webmanifest` is served as
+  `application/manifest+json`.
+- **HTTPS through Tailscale (`src/bun/tailscale.ts`, `src/bun/phone-secure.ts`,
+  issue 459).** `bridge.secure({ host, name, cert, key })` starts a second
+  listener, with TLS, on the Tailscale IPv4, sharing the pages, sockets,
+  and state of the http one; `secure(null)` stops it. After the http
+  listener is up, `startSecureKeeper` asks `tailscale status --json` (3
+  seconds), and when the tailnet offers certificates for this machine's
+  name, runs `tailscale cert` (up to 2 minutes) into `phone-tls/` beside
+  phone.json (folder 0700, files 0600), starts the listener, and pushes
+  `phoneStatusChanged`. It runs again every 24 hours while serving, and
+  every 60 seconds while not or after a failed check; after 3 checks in a
+  row with no usable Tailscale it stops the listener. It restarts only the
+  listener, only when the address or certificate changed. With no LAN
+  address the bridge starts with no http listener and stays on only if
+  https comes up. Arguments go to `tailscale` as arrays; on macOS the app's
+  own binary is tried when none is on the path. Uninstall's forget settings
+  deletes `phone-tls/`.
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the
@@ -9031,8 +9051,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 - **Pairing (`src/shared/phone/offer.ts`).** `newPhoneOffer` makes one offer:
   a 32-byte token, a 12-byte device id, the desktop's public key, and the
   computer's name, valid for 10 minutes. A new offer or a restart voids the
-  old one. `offerLink` builds `http://<host>:<port>/#<base64url JSON>` and
-  `readOffer` validates one. The offer link is the only Engine answer that
+  old one. `offerLink` builds `http://<host>:<port>/#<base64url JSON>`, or
+  `https://<name>:<port>/#…` over Tailscale, and `readOffer` validates
+  either. Each offer also has a short code, 8 Crockford base32 characters,
+  shown as `XXXX-XXXX`; a phone that types it puts `<code>.<32 random
+  bytes>` in the hello box in place of the token, and after 10 wrong tries
+  the code no longer pairs for that offer. The offer link is the only Engine answer that
   carries a token or key, by design. The QR code is drawn in the window with
   uqr 0.1.3 (`src/mainview/phone-settings-format.ts`), not in a log.
 - **Secure channel (`src/shared/phone/secure-channel.ts`).** Pure code for
@@ -9193,7 +9217,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   The Engine calls for the phone section are `phoneBridgeStatus`,
   `setPhoneBridge`, `newPhoneOffer`, `listPhones`, and `revokePhone`, with
   the `phonesChanged` rpc message sent on pair, connect, disconnect, and
-  revoke (`src/shared/engine.ts`, `src/shared/rpc.ts`). The mock engine
+  revoke, and `phoneStatusChanged` when the https address comes or goes (`src/shared/engine.ts`, `src/shared/rpc.ts`). The mock engine
   answers the same calls, with its mock phones in `src/mainview/engine/mock-phone.ts`.
   The bridge stops in the branch of `guardQuit` where quitting goes ahead. A
   bridge that cannot start (no LAN address, port taken, page not built, a

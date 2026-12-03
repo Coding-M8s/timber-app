@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import nacl from "tweetnacl";
 import { fingerprint } from "../shared/phone/fingerprint";
-import type { OfferData } from "../shared/phone/offer";
+import { type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
 import { b64, b64url, fromB64 } from "../shared/phone/secure-channel";
 import type { PairedPhone } from "../shared/phone/settings";
@@ -60,8 +60,13 @@ export interface PhoneDevice {
 	lastSeen: number | null;
 }
 
+/** Wrong tries that void the short code of one offer. The QR token still works until the offer ends. */
+export const MAX_CODE_TRIES = 10;
+
 /** The pairing offer in memory. */
 export interface PendingOffer extends OfferData {
+	/** The short code, 8 Crockford base32 characters. A token made from it (`codeToken`) pairs like the offer's own. */
+	code: string;
 	expiresAt: number;
 }
 
@@ -75,6 +80,10 @@ export interface PhonePairing {
 	fingerprint(): string;
 	/** Make an offer, voiding the one before. */
 	newOffer(): PendingOffer;
+	/** The offer now usable, or null. */
+	currentOffer(): PendingOffer | null;
+	/** Count a wrong try against the offer. After MAX_CODE_TRIES, a code token no longer matches it. */
+	offerMiss(offer: PendingOffer): void;
 	/** The offer for this device id when it is not used, not voided, and not expired. */
 	offerFor(deviceId: string): PendingOffer | null;
 	device(id: string): PhoneDevice | null;
@@ -82,7 +91,7 @@ export interface PhonePairing {
 	revokedDevice(id: string): { id: string; phoneKey: Uint8Array } | null;
 	/** Whether the token is the one this device paired with. */
 	tokenMatches(id: string, token: string): boolean;
-	/** Whether the token is the offer's. */
+	/** Whether the token is the offer's own, or one made from its short code while tries are left. */
 	offerTokenMatches(offer: PendingOffer, token: string): boolean;
 	/** Use the offer: the phone becomes a device, and the offer is gone. Null when it is used, voided, or expired. */
 	acceptOffer(deviceId: string, phoneKey: Uint8Array, name: string, token: string): PhoneDevice | null;
@@ -159,6 +168,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [] };
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
+	let misses = 0;
 
 	function save(): void {
 		if (problem !== null) return;
@@ -209,6 +219,13 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		return offer;
 	}
 
+	/** The token is the offer's own, or carries its code while the code has tries left. Both compares are of hashes, in constant time. */
+	function offerAccepts(pending: PendingOffer, token: string): boolean {
+		if (same(sha256(pending.token), sha256(token))) return true;
+		const code = codeOfToken(token);
+		return code !== null && misses < MAX_CODE_TRIES && same(sha256(pending.code), sha256(code));
+	}
+
 	return {
 		problem: () => problem,
 		enabled: () => data.enabled,
@@ -225,10 +242,19 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 				publicKey: keys().publicKey,
 				deviceId: b64url(nacl.randomBytes(12)),
 				token: b64url(nacl.randomBytes(32)),
+				code: makeCode(),
 				desktopName,
 				expiresAt: now() + OFFER_LIFE_MS,
 			};
+			misses = 0;
 			return offer;
+		},
+		currentOffer() {
+			if (offer === null) return null;
+			return usableOffer(offer.deviceId);
+		},
+		offerMiss(pending) {
+			if (pending === offer) misses += 1;
 		},
 		offerFor: usableOffer,
 		device(id) {
@@ -243,10 +269,10 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			const stored = data.devices.find(each => each.id === id);
 			return stored !== undefined && same(Buffer.from(stored.tokenHash, "hex"), sha256(token));
 		},
-		offerTokenMatches: (pending, token) => same(sha256(pending.token), sha256(token)),
+		offerTokenMatches: offerAccepts,
 		acceptOffer(deviceId, phoneKey, name, token) {
 			const pending = usableOffer(deviceId);
-			if (pending === null || !same(sha256(pending.token), sha256(token))) return null;
+			if (pending === null || !offerAccepts(pending, token)) return null;
 			const stored: StoredDevice = { id: deviceId, name, phoneKey: b64(phoneKey), tokenHash: sha256(token).toString("hex"), pairedAt: now(), lastSeen: now() };
 			const { devices, revoked } = data;
 			data.devices = [...devices.filter(each => each.id !== deviceId), stored];

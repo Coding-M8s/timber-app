@@ -43,7 +43,7 @@ export interface SocketEngine extends PhoneEngine {
 }
 
 export interface SocketEngineOptions {
-	/** The desktop's http origin, such as `http://192.168.1.20:7420`. */
+	/** The desktop's http or https origin, such as `http://192.168.1.20:7420`; https connects over wss. */
 	origin: string;
 	/** The desktop's long-term public key, pinned from the offer. */
 	desktopKey: Uint8Array;

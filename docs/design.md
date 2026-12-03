@@ -510,7 +510,7 @@ change them here first when they change.
   copy and paste in a terminal, and zoom.
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
   "Watch and control worktrees, sessions, and agents from your phone on the
-  same Wi-Fi." A "Let phones connect" checkbox (16px, in the ahead color)
+  same Wi-Fi, or anywhere through Tailscale." A "Let phones connect" checkbox (16px, in the ahead color)
   sits under it, with the address in mono text 3 while the bridge runs. It is
   off by default and takes effect at once, with no Save. A problem the bridge
   has, such as a port in use, shows under it in the error color. While the
@@ -519,7 +519,14 @@ change them here first when they change.
   scan this code. It holds this desktop's key, so the phone only talks to
   this desktop. A new code is made for each phone." Below it come "This
   desktop's key" and the fingerprint in mono, and two 30px buttons on
-  bgRaised, "Copy link" and "New code". A new code is asked for when the
+  bgRaised, "Copy link" and "New code". Under the QR tile, "Or type this
+  code in the Timber app:" and the short code, `XXXX-XXXX`, in mono, for a
+  home-screen app that no camera link reaches (issue 459). When Tailscale
+  gives the desktop an https address, the address line shows it beside the
+  Wi-Fi address, the QR code and Copy link use it, and a third button, "Use
+  Wi-Fi address" (then "Use HTTPS address"), switches them to the same
+  offer's http link, one QR code at a time. Why Tailscale gives no https
+  address, when it is on, is a plain note in text 3, not an error. A new code is asked for when the
   bridge starts, when the last one runs out, and when a phone pairs. "Paired
   phones" lists each phone's name, then "connected now" or "last seen" and
   how long ago, with a 28px Revoke button outlined in the error color.
@@ -2707,16 +2714,21 @@ at least 44px, except the 36px Disconnect button the design asks for.
   mode" mock): 24px side padding, 44px below the safe area at the top, 20px
   between items. The 64px logo with radius 16; "Your worktrees and agents,
   on your phone" in 26px semibold, line height 1.2; "Pair with Timber on your
-  desktop to watch sessions, answer agents, and ship from anywhere in the
-  house." in 15px `text2`. Then, pushed to the foot: "To pair, open
+  desktop to watch sessions, answer agents, and ship from anywhere."
+  in 15px `text2`. Then, pushed to the foot: "To pair, open
   Settings, Phone on the desktop and scan its code with your phone's
-  camera." in 13px `text2`; the field "Or paste the pairing link" with a 48px
+  camera, or type the short code under it." in 13px `text2`; the field "Or
+  type the code, or paste the link" (placeholder "XXXX-XXXX or https://…")
+  with a 48px
   Connect button; the 48px second button "Try the demo" (the same size and
   label size as Connect, in regular weight, transparent, with a 1px `line`
   border and its label in `text`); and "The demo runs on sample
   repositories. Nothing leaves the phone." in 12px `text3`, centered. It has
   no connection label. A pasted link that is not one Timber made says why
-  under the field.
+  under the field. A typed code reads the desktop's offer and opens Confirm
+  like a scanned one; with no code on offer it says "No code is on offer.
+  Check that Settings, Phone on the desktop shows one, and that Let phones
+  connect is on."
 - **Confirm**, for a scanned or pasted code, before anything goes over the
   network: the 56px logo, "Pair with this desktop?" in 22px semibold, and a
   card of three rows divided by the line color: Desktop (the desktop's
@@ -2727,12 +2739,13 @@ at least 44px, except the 36px Disconnect button the design asks for.
   filled button and Cancel the outlined one; Cancel goes back to Welcome and
   saves nothing. A refused pairing says why above the buttons.
 - Pairing messages, in plain words under the field or the Confirm card:
-  "This code was used or is too old. Press New code in Settings, Phone on
-  the desktop and scan again." for a refused code, "This phone was removed
+  "This code was wrong, used, or is too old. Press New code in Settings,
+  Phone on the desktop and scan again." for a refused code, "This phone was removed
   on the desktop." for a removed one, which also sends the page back to
   Welcome, and "Could not reach Timber at <host>. Check that Let phones
   connect is on in Settings, Phone and that this phone is on the same
-  Wi-Fi." when the desktop does not answer. A bare close never shows the
+  Wi-Fi." when the desktop does not answer ("that this phone has Tailscale
+  on" for an https address). A bare close never shows the
   first two.
 - **Workspace**: the 28px logo, "Workspace", the sun button (an 18px sun in
   a 44px button, in `text2`, that steps through System, Light, and Dark and

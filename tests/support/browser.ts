@@ -311,13 +311,13 @@ interface StartedBrowser {
 }
 
 /** A headless browser with one blank tab, over its debugging protocol. It is ended and its folders removed when starting it fails. */
-async function startBrowser(): Promise<StartedBrowser> {
+async function startBrowser(flags: string[] = []): Promise<StartedBrowser> {
 	if (browserPath === null) throw new Error("No browser is installed.");
 	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
 	const browser = spawn(browserPath, [
 		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-extensions", "--no-sandbox", "about:blank",
+		"--disable-sync", "--disable-extensions", "--no-sandbox", ...flags, "about:blank",
 	], { stdio: ["ignore", "ignore", "pipe"] });
 	const stop = () => stopBrowser(browser, profile, resolve(tmpdir()));
 	try {
@@ -496,13 +496,14 @@ export interface PhonePage {
 export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /**
- * Open `url` as a phone would: 390 by 844, mobile, touch, a phone's user
+ * Open `url` as a phone would (`flags` are more command line flags for Chrome,
+ * such as `--ignore-certificate-errors` for a test's own certificate): 390 by 844, mobile, touch, a phone's user
  * agent, and with `crypto.subtle` and `crypto.randomUUID` taken off
  * Crypto.prototype before any script of the page runs, as on a phone's plain
  * http page. (A test's 127.0.0.1 counts as secure, so they are there otherwise.)
  */
-export async function openPhonePage(url: string, options: { before?: string } = {}): Promise<PhonePage> {
-	const { send, evaluate, until, navigate, close } = await startBrowser();
+export async function openPhonePage(url: string, options: { before?: string; flags?: string[] } = {}): Promise<PhonePage> {
+	const { send, evaluate, until, navigate, close } = await startBrowser(options.flags);
 	await send("Page.enable");
 	await send("Runtime.enable");
 	await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });

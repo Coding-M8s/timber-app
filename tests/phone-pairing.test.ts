@@ -3,7 +3,8 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
-import { OFFER_LIFE_MS, createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
+import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
+import { codeToken } from "../src/shared/phone/offer";
 
 let folder: string;
 let file: string;
@@ -158,5 +159,76 @@ describe("removing a phone", () => {
 		store.revoke(device!.id);
 		store.touch(device!.id);
 		expect(store.list()).toEqual([]);
+	});
+});
+
+describe("pairing with the short code", () => {
+	test("each offer has its own code", () => {
+		const store = open();
+		const one = store.newOffer();
+		expect(one.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
+		expect(store.newOffer().code).not.toBe(one.code);
+		expect(store.currentOffer()?.code).not.toBe(one.code);
+	});
+
+	test("a token made from the code pairs, and the whole token is what is hashed", () => {
+		const store = open();
+		const offer = store.newOffer();
+		const token = codeToken(offer.code);
+		expect(store.offerTokenMatches(offer, token)).toBe(true);
+		expect(store.offerTokenMatches(offer, offer.token)).toBe(true);
+		const device = store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "iPhone", token);
+		expect(device).not.toBeNull();
+		const text = readFileSync(file, "utf8");
+		expect(text).not.toContain(token);
+		expect(text).not.toContain(offer.code);
+		expect(store.tokenMatches(device!.id, token)).toBe(true);
+		expect(store.tokenMatches(device!.id, codeToken(offer.code))).toBe(false);
+		expect(store.tokenMatches(device!.id, offer.code)).toBe(false);
+	});
+
+	test("a wrong code does not pair", () => {
+		const store = open();
+		const offer = store.newOffer();
+		const wrong = offer.code === "00000000" ? "11111111" : "00000000";
+		expect(store.offerTokenMatches(offer, codeToken(wrong))).toBe(false);
+		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(wrong))).toBeNull();
+		expect(store.offerTokenMatches(offer, "garbage")).toBe(false);
+	});
+
+	test("after ten wrong tries the code is void for that offer, and the QR token still works", () => {
+		const store = open();
+		const offer = store.newOffer();
+		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) {
+			expect(store.offerTokenMatches(offer, codeToken(offer.code))).toBe(true);
+			store.offerMiss(offer);
+		}
+		expect(store.offerTokenMatches(offer, codeToken(offer.code))).toBe(false);
+		expect(store.offerTokenMatches(offer, offer.token)).toBe(true);
+		expect(store.acceptOffer(offer.deviceId, nacl.box.keyPair().publicKey, "x", codeToken(offer.code))).toBeNull();
+	});
+
+	test("a new offer starts the count again, and a miss on an old offer counts for nothing", () => {
+		const store = open();
+		const old = store.newOffer();
+		const fresh = store.newOffer();
+		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(old);
+		expect(store.offerTokenMatches(fresh, codeToken(fresh.code))).toBe(true);
+		for (let tries = 0; tries < MAX_CODE_TRIES; tries += 1) store.offerMiss(fresh);
+		expect(store.offerTokenMatches(fresh, codeToken(fresh.code))).toBe(false);
+		const next = store.newOffer();
+		expect(store.offerTokenMatches(next, codeToken(next.code))).toBe(true);
+	});
+
+	test("the current offer is gone once expired or used", () => {
+		const store = open();
+		expect(store.currentOffer()).toBeNull();
+		const offer = store.newOffer();
+		expect(store.currentOffer()).toBe(offer);
+		clock += OFFER_LIFE_MS;
+		expect(store.currentOffer()).toBeNull();
+		const used = store.newOffer();
+		store.acceptOffer(used.deviceId, nacl.box.keyPair().publicKey, "x", used.token);
+		expect(store.currentOffer()).toBeNull();
 	});
 });
