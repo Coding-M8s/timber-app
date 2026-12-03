@@ -1,6 +1,7 @@
-import type { ReportedWorktree } from "../../shared/model";
+import type { ReportedWorktree, Worktree } from "../../shared/model";
 import { baseFromText } from "../../shared/timber-base";
-import { describeAdopted } from "../adopt-format";
+import { type AdoptIssue, describeAdopted } from "../adopt-format";
+import { worktreeLabel } from "../format";
 import { type BaseFailureKind, presentSetBase } from "../base-change-format";
 import type { AppStore } from "../store/store";
 import type { SubmissionOutcome } from "../store/submission";
@@ -18,6 +19,27 @@ export interface AdoptionPlan {
 	issue: string | null;
 	/** Run setup in a session of its own, with the workflow picked, or null for no setup. */
 	setup: { workflow: string | null } | null;
+}
+
+/**
+ * The plan Set up with Timber runs from what is in its fields, or null when
+ * nothing can run: the worktree left the list, or the Issue field holds
+ * text that cannot be linked. Setup passes the workflow only when ticked.
+ */
+export function adoptionPlan(
+	repository: string,
+	worktree: Worktree | null,
+	fields: { base: string; issue: AdoptIssue; setup: boolean; workflow: string | null },
+): AdoptionPlan | null {
+	if (worktree === null || fields.issue.kind === "invalid") return null;
+	return {
+		repository,
+		worktree: { id: worktree.id, path: worktree.path, branch: worktree.branch },
+		label: worktreeLabel(worktree),
+		base: fields.base,
+		issue: fields.issue.kind === "selector" ? fields.issue.selector : null,
+		setup: fields.setup ? { workflow: fields.workflow } : null,
+	};
 }
 
 export interface AdoptionResult {

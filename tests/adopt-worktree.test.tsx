@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { WorktreeRow } from "../src/mainview/components/WorktreeRow";
 import { AdoptWorktreeDialogView, type AdoptWorktreeDialogViewProps } from "../src/mainview/components/AdoptWorktreeDialog";
-import { runAdoption } from "../src/mainview/components/adopt-worktree-parts";
+import { adoptionPlan, runAdoption } from "../src/mainview/components/adopt-worktree-parts";
 import {
 	ADOPT_LABEL, NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE, adoptFollowUps, adoptIssueSelector, describeAdopted,
 } from "../src/mainview/adopt-format";
@@ -151,6 +151,22 @@ describe("The commands Set up with Timber shows", () => {
 	test("the toast says what was done", () => {
 		expect(describeAdopted("feat/x", null, false)).toBe("feat/x is set up with Timber: its base is saved.");
 		expect(describeAdopted("feat/x", "github:42", true)).toBe("feat/x is set up with Timber: its base is saved, it is linked to github:42, and setup started.");
+	});
+});
+
+describe("The plan Set up with Timber runs from its fields", () => {
+	const none = { kind: "none" } as const;
+
+	test("names the worktree, the base as typed, the issue, and setup with its workflow only when ticked", () => {
+		expect(adoptionPlan(API, handMade, { base: "origin/main", issue: { kind: "selector", selector: "github:42" }, setup: true, workflow: "web" })).toEqual({
+			repository: API, worktree: { id: "id:hand", path: PATH, branch: "feat/x" }, label: "feat/x", base: "origin/main", issue: "github:42", setup: { workflow: "web" },
+		});
+		expect(adoptionPlan(API, handMade, { base: "origin/main", issue: none, setup: false, workflow: "web" })).toMatchObject({ issue: null, setup: null });
+	});
+
+	test("is nothing for a worktree that left the list, or an issue that cannot be linked", () => {
+		expect(adoptionPlan(API, null, { base: "origin/main", issue: none, setup: false, workflow: null })).toBeNull();
+		expect(adoptionPlan(API, handMade, { base: "origin/main", issue: { kind: "invalid", reason: "x" }, setup: false, workflow: null })).toBeNull();
 	});
 });
 

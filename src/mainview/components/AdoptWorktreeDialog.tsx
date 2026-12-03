@@ -13,7 +13,7 @@ import type { DialogRequest } from "../store/state";
 import type { SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
-import { type AdoptionResult, runAdoption } from "./adopt-worktree-parts";
+import { type AdoptionResult, adoptionPlan, runAdoption } from "./adopt-worktree-parts";
 import { useBaseSuggestions } from "./base-suggestions";
 import { useListedWorktree } from "./listed-worktree";
 import { setBaseCommandFor } from "./SetBaseDialog";
@@ -182,16 +182,8 @@ export function AdoptWorktreeDialog({ request }: { request: Extract<DialogReques
 	};
 
 	const run = () => {
-		const linked = typedIssue({ issue, trackers, tracker });
-		if (!worktree || linked.kind === "invalid") return;
-		const plan = {
-			repository: request.repository,
-			worktree: { id: worktree.id, path: worktree.path, branch: worktree.branch },
-			label: worktreeLabel(worktree),
-			base,
-			issue: linked.kind === "selector" ? linked.selector : null,
-			setup: setup ? { workflow: chosenWorkflow(workflows, workflow) } : null,
-		};
+		const plan = adoptionPlan(request.repository, worktree, { base, issue: typedIssue({ issue, trackers, tracker }), setup, workflow: chosenWorkflow(workflows, workflow) });
+		if (plan === null) return;
 		setResult({ failed: null, baseFailureKind: null });
 		void submission.submit(async () => {
 			const ran = await runAdoption(store, plan);
