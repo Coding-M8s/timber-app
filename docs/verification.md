@@ -9245,3 +9245,36 @@ Run on Linux x64 with Bun 1.4.5:
   issues in 8 changed files.
 - No em dashes in the changed files.
 - Not run: the desktop app, Windows, and macOS.
+
+## Cut CI time: split the slowest browser test, five shards, CI timings (issue 580)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts tests/button-look.test.ts`:
+  36 passed, 0 failed, the same 32 Settings button tests as before the
+  split. Alone, the three files took 5.6, 13.8, and 15.5 seconds; the one
+  file before took 29.6.
+- `bun run test tests/timings.test.ts tests/release-workflow.test.ts`: 17
+  passed. Before tests/timings.json was refreshed, tests/timings.test.ts
+  failed, listing the 164 test files it had no duration for.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no issues
+  found. `bunx --no-install fallow audit --base origin/main`: exit 0.
+- CI on pull request 583, from the run's start to `check`: run 47027192099
+  (five shards, old timings) took 143 seconds, with shards of 71 to 110
+  seconds; run 47027637951 (refreshed timings) took 224 seconds, of which
+  73 were one shard's `bun install`, with test steps of 57 to 99 seconds.
+  Before the change, run 47023673532 (three shards) took 190 seconds, with
+  shards of 125 to 155 seconds.
+- tests/timings.json is the average of those two runs' `timings-*`
+  artifacts, which hold 488 files, one entry each.
+- In CI the Settings files took 43, 40, and 28 seconds, against 75 for the
+  one file before. Other browser files still take more than 40 seconds in
+  CI (tests/text-editor-browser.test.ts, tests/changes-quiet-browser.test.ts,
+  tests/phone-page-browser.test.ts, tests/chops-panel-browser.test.ts, and
+  six more), and a file's duration moves by up to half between runs, so the
+  shards are not yet within 15 seconds of each other.
+- No em dashes in the changed files.
+- Not run: the whole suite locally (CI ran it), Windows beyond CI's job, and
+  macOS.

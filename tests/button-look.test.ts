@@ -5,7 +5,7 @@ import { join } from "node:path";
 /**
  * The shared button keeps its label on one line inside its outline (issue
  * 310). The layout itself is checked in a real browser in
- * ./settings-buttons-browser.test.ts; these check the rules where there is none.
+ * ./settings-buttons-browser.test.ts and the files beside it; these check the rules where there is none.
  */
 
 // A Windows checkout may end lines with CRLF; the lookups below expect LF.

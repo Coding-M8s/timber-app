@@ -86,15 +86,30 @@ starts Git, Timber, or a browser can be slow on a machine busy with other
 files. Bun ignores a `timeout` key in `bunfig.toml`, so the flag is in
 `package.json`. A file that calls `setDefaultTimeout` sets its own.
 
-CI runs the Linux tests as three shards (`bun run test --shard=N/3`) on
+CI runs the Linux tests as five shards (`bun run test --shard=N/5`) on
 separate runners, with the build in a job of its own. `tests/timings.json`
-holds each file's measured duration, so Bun balances the shards by time and
-starts the slowest files first. A file missing from it still runs. Refresh it
-when files are added, removed, or get much slower or faster, with four
-workers, as CI's runners have:
+holds each file's duration as measured in CI, so Bun balances the shards by
+time and starts the slowest files first. `tests/timings.test.ts` fails while a
+test file is missing from it or it names a file that is gone. A shard can
+never finish faster than its slowest file, so split a file that takes much
+more than 40 seconds in CI.
+
+When you add a test file, give it a duration by running it alone. Bun keeps
+the other files' durations as they are:
 
 ```bash
-bun test --parallel=4 --timeout=30000 --timings tests/timings.json --update-timings
+bun test --timeout=30000 --timings tests/timings.json --update-timings tests/new-thing.test.ts
+```
+
+When you remove or rename one, take its old name out of the file by hand.
+When the shards drift apart, refresh every duration from a CI run on a pull
+request or on main. Each shard uploads its own files' durations as
+`timings-<shard>`; join them:
+
+```bash
+gh run download <run-id> --pattern 'timings-*' --dir timings
+jq -s '{version: 1, files: (map(.files) | add)}' timings/*/timings.json > tests/timings.json
+rm -r timings
 ```
 
 ## Making changes

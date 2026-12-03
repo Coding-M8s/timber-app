@@ -158,10 +158,10 @@ JavaScriptCore and writes neither: `bun test --coverage` writes text or lcov.
   as long as it is there. Its hits are by line number, so after an edit
   that moves lines the scores are wrong, not just old: delete the file, or
   run `bun run coverage` again.
-- **In CI.** Each of the three `test` shards runs with
+- **In CI.** Each of the five `test` shards runs with
   `--coverage --coverage-reporter=lcov` and uploads its `lcov.info` as the
   artifact `lcov-<shard>`, failing when there is none. The `fallow` job waits
-  for the shards (`needs: test`), downloads the three, merges them, and
+  for the shards (`needs: test`), downloads the five, merges them, and
   passes `--coverage coverage/coverage-final.json` to both the audit and the
   full check. The merge names each shard's file, so a missing one fails the
   job instead of leaving the scores estimated. The paths are already

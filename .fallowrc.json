@@ -20,8 +20,8 @@
   // more than it needs. An export that nothing uses at all, in its file or
   // elsewhere, is still reported.
   "ignoreExportsUsedInFile": true,
-  // Fallow reads `bun run test --shard=${{ matrix.shard }}/3` in
-  // .github/workflows/ci.yml as a test path and warns that `}}/3/**` is a bad
+  // Fallow reads `bun run test --shard=${{ matrix.shard }}/5` in
+  // .github/workflows/ci.yml as a test path and warns that `}}/5/**` is a bad
   // glob. The entries above already name every file a bun command runs.
   "ignoreCommandEntries": ["bun"],
   // setsid is the operating system's (tests/ports.test.ts), not a package's.

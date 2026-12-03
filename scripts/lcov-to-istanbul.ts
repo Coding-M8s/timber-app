@@ -1,7 +1,7 @@
 // Turns the lcov that `bun test --coverage` writes into the Istanbul coverage
 // map (coverage-final.json) that Fallow reads for its CRAP scores:
 //   bun scripts/lcov-to-istanbul.ts coverage/lcov.info
-//   bun scripts/lcov-to-istanbul.ts shard-1/lcov.info shard-2/lcov.info shard-3/lcov.info
+//   bun scripts/lcov-to-istanbul.ts shard-1/lcov.info shard-2/lcov.info shard-3/lcov.info shard-4/lcov.info shard-5/lcov.info
 // Several files, such as one per CI shard, are merged by summing each line's
 // hits. Bun's lcov counts hits per line only (DA); it names no functions and
 // no branches, so only line hits are merged. Fallow matches an Istanbul
