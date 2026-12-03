@@ -9147,6 +9147,31 @@ against the mock engine only.
 - Not run: the desktop window (WebKitGTK), where the click bug was seen, so
   that fix is not confirmed there; Windows; and macOS.
 
+### A click on the New worktree mode switch in WebKit (issue 577)
+
+Run on 2026-12-02, Linux x64 with Bun 1.4.5, headless Chrome, and
+Playwright's WebKit build (WPE MiniBrowser, the same engine as the desktop
+window's WebKitGTK but not that window), against the mock engine only.
+
+- A plain page with the switch's markup, a label holding an absolute,
+  transparent radio and its text: a mouse click in WebKit hit the label's
+  `SPAN` with `detail` 1, and the label then sent the radio a click with
+  `detail` 0. Chrome hit the radio itself with `detail` 1. So `pickedBy`
+  read WebKit's click as the keys, and no field took the keyboard.
+- The sidebar test page in Playwright's WebKit, a real mouse click on
+  Existing branch and then New branch: before the change the keyboard stayed
+  on the radio both times; after it, in the branch field, then in Name.
+- `tests/mode-switch-focus-browser.test.ts` gained a test that sends a
+  pointer press and then the label's own click, which reaches the radio with
+  `detail` 0 as in WebKit. It failed before the change and passes after, and
+  the arrow-key test still keeps the keyboard on the switch. A unit test
+  covers `pickedBy` with a press.
+- `bun run test` on the files issue 543 ran: 377 passed, 0 failed.
+- `bun run typecheck`: no errors. `bun run check:fallow`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0.
+- No em dashes in the changed files.
+- Not run: the desktop window itself, Windows, and macOS.
+
 ## Reviewer suggestions from everyone who can review (issue 400)
 
 Run on Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0:

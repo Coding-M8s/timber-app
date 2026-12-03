@@ -530,6 +530,12 @@ describe("the keyboard when the dialog opens", () => {
 		expect(pickedBy({})).toBe("keys");
 	});
 
+	test("a click with no press count after a pointer press on the switch counts as the pointer, as WebKitGTK sends one through the label", () => {
+		expect(pickedBy({ detail: 0 }, true)).toBe("pointer");
+		expect(pickedBy({ detail: 0 }, false)).toBe("keys");
+		expect(pickedBy({ detail: 1 }, false)).toBe("pointer");
+	});
+
 	test("the form shows again when the same mode stops showing an outcome, as after Back to the form", () => {
 		const setup = { label: "New branch", outcome: true };
 		const form = { label: "New branch", outcome: false };

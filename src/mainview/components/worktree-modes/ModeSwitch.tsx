@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 interface ModeSwitchProps {
 	/** One per mode, in order, for example "New branch" and "Existing branch". */
@@ -25,10 +25,14 @@ export type PickedBy = "pointer" | "keys";
 /**
  * How the click that changed a radio came about: a click or tap counts at
  * least one press in `detail`, while the arrow keys and Space make a click
- * with none. A click from a script or assistive technology counts none too,
- * so it reads as "keys" and the keyboard stays on the switch.
+ * with none. WebKitGTK, the desktop window, hits the label's text and passes
+ * the radio a click with none too, so `pressed`, a pointer press on the
+ * switch since its last key, also makes it "pointer". A click from a script
+ * or assistive technology counts none and has no press, so it reads as
+ * "keys" and the keyboard stays on the switch.
  */
-export function pickedBy(event: object): PickedBy {
+export function pickedBy(event: object, pressed = false): PickedBy {
+	if (pressed) return "pointer";
 	return "detail" in event && typeof event.detail === "number" && event.detail > 0 ? "pointer" : "keys";
 }
 
@@ -39,8 +43,21 @@ export function pickedBy(event: object): PickedBy {
  */
 export function ModeSwitch({ labels, selected, disabled, onSelect, label = "What to make the worktree from", describedBy, unavailable = [], notes = [] }: ModeSwitchProps) {
 	const name = useId();
+	// A pointer went down on the switch since its last key. Any key forgets it, so a press dragged off a mode does not make the next arrow a click.
+	const pressed = useRef(false);
 	return (
-		<div className="mode-switch" role="radiogroup" aria-label={label} aria-describedby={describedBy}>
+		<div
+			className="mode-switch"
+			role="radiogroup"
+			aria-label={label}
+			aria-describedby={describedBy}
+			onPointerDown={() => {
+				pressed.current = true;
+			}}
+			onKeyDown={() => {
+				pressed.current = false;
+			}}
+		>
 			{labels.map((label, index) => (
 				<label key={label} className={index === selected ? "mode-option selected" : "mode-option"} title={notes[index] ?? undefined}>
 					<input
@@ -49,7 +66,11 @@ export function ModeSwitch({ labels, selected, disabled, onSelect, label = "What
 						name={name}
 						checked={index === selected}
 						disabled={disabled || unavailable[index] === true}
-						onChange={event => onSelect(index, pickedBy(event.nativeEvent))}
+						onChange={event => {
+							const by = pickedBy(event.nativeEvent, pressed.current);
+							pressed.current = false;
+							onSelect(index, by);
+						}}
 					/>
 					<span className="mode-label">{label}</span>
 				</label>
