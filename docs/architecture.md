@@ -3575,9 +3575,11 @@ found. `timberMock.setIssue(worktreePath, lookup)` changes one
 
 ### Issue suggestions
 
-The New worktree dialog suggests issues while a Name is typed, found by
-Timber with its own logins, and lists my issues in the current sprint while
-the Name is empty.
+The app reads the selected repository's open issues that are mine or
+unassigned ahead of the New worktree dialog, so it opens with them, lists
+them while the Name is empty, filters them
+as a Name is typed, and asks Timber's search, with its own logins, only when
+those issues may miss a match.
 
 - **Asking.** `searchIssues` on the `Engine`, answered by
   `src/bun/issue-search.ts`, with a repository in the list, a tracker, and
@@ -3598,42 +3600,92 @@ the Name is empty.
   worktree Timber says is linked to each issue. `none` reads as an empty
   list. A Timber without the command (exit 1, nothing printed, "unknown
   command '__app-issues'") is `unsupported`, never confused with a crash.
-- **Typing.** `createIssueSuggestions` in
-  `src/mainview/components/worktree-modes/issue-suggestions.ts` holds the
-  list, apart from the form, so a key press never waits for a search. A
+- **Preloading.** Given a `preload` read, `createIssueSuggestions` in
+  `src/mainview/components/worktree-modes/issue-suggestions.ts` reads three
+  of the board's lists of a tracker at the same time the first time the
+  tracker is wanted, whatever the Name holds: `open` and `assigned`
+  (`timber __app-issues open|assigned --tracker <tracker> --limit 50`) and
+  `my-sprint` (`sprint --tracker <tracker> --assigned`; a Timber without
+  `--assigned` takes up to three runs, joined by `intersectMySprint`, so
+  `assigned` runs twice then). `useNewBranchMode` passes `store.listIssues`
+  through `preloadedList`, which keeps only issues a pick can name here
+  (`listedHere`): a GitHub project's sprint can hold issues of other
+  repositories, and `github:42` names issue 42 of this one. Each list is
+  read at most once per tracker for the dialog's life, a failure included,
+  only while New branch is the mode shown at its form (`suggestingTracker`)
+  and once the trackers are known. `preloadedIssues` in
+  `src/mainview/components/worktree-modes/issue-preload.ts`, pure, makes
+  the suggestions from what was read: open issues, and my sprint's issues
+  that are not closed, once each, leaving out every issue `otherAssignee`
+  (`src/mainview/start-work-format.ts`, the rule Start work uses) names as
+  someone else's, and keeping one whose `assignedToMe` is null. My sprint's
+  come first, then mine (`assignedToMe` or in `assigned`), then the rest,
+  each in the order the lists gave. `assigned` keeps my issues when `open`
+  is capped at 50; `my-sprint` only orders them, and its failures are never
+  told.
+- **Reading ahead.** The store keeps what the suggestions are made from
+  in `createIssueSuggestionCache` (`src/mainview/store/issue-suggestion-cache.ts`):
+  per repository its trackers, and per tracker the three lists. Once the
+  selection or Timber has settled for a second, and then every minute,
+  `prefetch` reads for the selected repository whatever was not read, nor
+  tried, in the last five minutes: the trackers, then the lists of the
+  tracker the dialog would use with nothing picked
+  (`defaultSuggestionTracker`). So moving through the sidebar runs nothing
+  for each repository passed, and a repository left selected costs at most four
+  Timber runs every five minutes, offline included (six with a Timber
+  without `sprint --assigned`). Only a running store reads ahead: a store
+  stopped or not yet started reads nothing. Only answers that do not change by themselves are kept (a list,
+  an empty one, a setting that is missing, a refused login, a Timber
+  without the command); an offline or failed read answers with what was
+  kept, so a passing failure never empties a list read before. Two reads of
+  the same list at once share one run; tracker reads are never shared, and
+  an older one that answers last is not kept, so a read after a settings
+  change never takes an older answer. A saved setting drops what was kept
+  for that repository (or every one, for machine defaults), and reads
+  begun before the save keep nothing, so the dialog never shows issues of
+  a tracker the save changed. The store's
+  `readIssueTrackers` goes through it too. When New branch opens,
+  `createNewBranchModel` starts from the kept trackers, the controller
+  starts each list from the kept one (the `kept` option, filtered by
+  `listedHere` as the reads are), and `useNewBranchMode` tells it the empty
+  Name in a layout effect, so the list is in the dialog's first paint. The
+  three lists are still read again behind it, and fill in as above.
+- **Empty Name.** `preloadNote` gives the list as soon as one read has an
+  issue to list, under `describeSuggestionList` of the board's words
+  ("Open issues in GitHub, yours or unassigned, 23 issues", "23+" when
+  `open` was capped, ", may be incomplete" when `open` failed). As the other
+  lists answer, the list is rebuilt keeping whether it is open and the
+  highlighted issue, found again by tracker and key. With nothing to list,
+  "Reading open issues" stays until `open` and `assigned` answered, then the quiet
+  line names `open`'s failure, else `assigned`'s, else says no open issue
+  is mine or unassigned. Escape with nothing highlighted is left to the
+  dialog. The list, for an empty Name or typed text, opens by itself only
+  while Name has the keyboard, so a late answer or a tracker picked below
+  never covers the fields.
+- **Typing.** Typed text filters the preloaded issues at once, in the same
+  call, on `issueMatch` (`src/shared/issue-search.ts`, also the mock
+  engine's search): a key that starts with the text, or a title holding
+  every word of it, case ignored. Timber's search is asked only when no
+  preloaded issue matches, or `open` was capped, failed, or is still read
+  (`settlesText`), so a failed or slow read leaves typing as it was. That
   search starts once typing pauses for 250 ms, at most one runs at a time,
-  and only the latest text waits behind it. Lists are kept by tracker and
+  and only the latest text waits behind it. A read that answers while a
+  search waits, and settles the text, drops that search. The search's
+  issues go under the local matches (`mergeUnder`), never someone else's
+  and never twice, so they never move a local match, and arrows and Enter
+  work on the local matches while it runs. Answers are kept by tracker and
   text for the dialog's life, so typing back to earlier text shows its list
   at once. An answer for text no longer in the field is kept but not shown.
   The tracker is the one picked in the Tracker field, else Timber's default,
-  else the only one set up. A Name that already names a tracker
-  (`jira:ENG-4`) is not searched. Sign-in needed, not configured, not
-  found, forbidden, and a Timber without the command stop the searches of
-  that tracker (or of all, for the last) until the dialog opens again;
-  offline and failed ask again on the next text. Each shows a quiet hint
-  under Name, never a dialog.
-- **Opening list.** Given an `opening` read, the same controller lists my
-  issues in the current sprint under an empty Name. `useNewBranchMode`
-  passes `store.listIssues` with the board's `my-sprint` list
-  (`timber __app-issues sprint --tracker <tracker> --assigned`; a Timber
-  without `--assigned` takes up to three runs, joined by `intersectMySprint`,
-  and the line above the list then says it may be incomplete). It reads at
-  once, with no pause, only while New branch is the mode shown at its form
-  (`suggestingTracker`) and once the trackers are known, and at most once
-  per tracker for the dialog's life, a failure included. Clearing the Name
-  shows the kept answer. Issues whose status category is closed are left
-  out. An answer that comes once the Name has text is kept but not shown.
-  A Timber without the command stops the searches too, as a search that
-  found that out stops this read. `openingNote` gives the line above the
-  list (`describeListSummary` of the board) or the quiet hint: no current
-  sprint, no sprint set up, the search's reasons, or nothing left to do.
-  Escape with nothing highlighted is left to the dialog. The hook keeps
-  only issues a pick can name here (`listedHere`): a GitHub project's
-  sprint can hold issues of other repositories, and `github:42` names issue
-  42 of this one, so those are left out, as Start work refuses them. The
-  list opens by itself only while Name has the keyboard, so a late answer
-  or a tracker picked below with Name empty never covers the fields. The arena's Name
-  field (#529) can reuse it by passing the same option.
+  else the only one set up; another tracker's issues never show. A Name
+  that already names a tracker (`jira:ENG-4`) is not searched. Sign-in
+  needed, not configured, not found, forbidden, and a Timber without the
+  command stop the searches of that tracker (or of all, for the last, which
+  also stops the reads) until the dialog opens again, and show at once for
+  newer text too; offline and failed
+  ask again on the next text. Each shows a quiet hint under Name, beside
+  any local matches, never a dialog. The arena's Name field (#529) can
+  reuse the controller by passing the same options.
 - **Showing.** `NameField` in
   `src/mainview/components/worktree-modes/name-field.tsx` draws the list
   over the fields below Name. Nothing is highlighted at first, so Enter on

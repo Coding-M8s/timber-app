@@ -1918,27 +1918,39 @@ logins. The app never reads a tracker login and never signs in.
   changes. With Jira or Linear picked, a branch name shaped like a key, such
   as `fix-2`, reads as a key too; Default or `feature/fix-2` keeps it a
   branch. Linear is listed when its login is saved, but has not been tested
-  with a real Linear workspace. While a Name is typed in "New branch", close matches from the
-  tracker picked there (or Timber's default, or the only one set up) list
-  under it, once typing pauses: each with its key, title, and status, and
-  "Has a worktree" when one already exists for it. Timber matches key
-  prefixes such as `ENG-4` and title words such as `login`. Nothing is
+  with a real Linear workspace. While "New branch" shows, the open issues of the
+  tracker picked there (or Timber's default, or the only one set up) that
+  are yours or unassigned are ready when it opens: the app reads them
+  ahead for the selected repository, a second after it is selected and
+  again when they are five minutes old, and New branch shows those at once
+  while it reads them again behind the list. Another tracker picked in the
+  dialog is read when picked. Issues Timber says are someone else's are
+  never suggested, as Start work refuses them, and issues whose assignee
+  nobody can tell are.
+  While Name is empty, as when the dialog opens, they list under it, your
+  issues in the current sprint first, then your other issues, then
+  unassigned ones, under a line such as "Open issues in GitHub, yours or
+  unassigned, 23 issues" (with a "+", as "23+ issues", when Timber listed
+  only the first 50 open issues). The list shows as soon as the first read answers and fills in as the
+  others do, without moving the highlight off the issue it is on, with
+  "Reading open issues" before. Typing filters the same issues at once on
+  key prefixes such as `ENG-4` and title words such as `login`, case
+  ignored: each with its key, title, and status, and "Has a worktree" when
+  one already exists for it. Only when nothing listed matches, or the open
+  issues were cut off or could not be read, Timber's search is asked too,
+  once typing pauses, and its issues go under the ones already shown
+  without moving them. Nothing is
   highlighted until an arrow key moves there, so Enter on typed text still
   creates; Enter or a click on a suggestion fills Name with `jira:ENG-42` or
   `github:42`, and Timber still decides the branch. Escape closes the list
-  and leaves the dialog open. Typing never waits for the list. While Name
-  is empty, as when the dialog opens, the list holds my issues in the
-  current sprint of that tracker that are not done, under a line naming the
-  sprint, as Existing branch lists the branches: read once when the mode
-  shows, with "Reading your issues in the current sprint" meanwhile. Typing
-  replaces it with matches, and clearing Name brings it back without a
-  second read. Picking and the arrow keys work as for matches, but Escape
-  with nothing highlighted closes the dialog, as it would without the list.
-  The list covers the fields below Name while Name has the keyboard, and
-  only GitHub issues of this repository are listed, since a project's
-  sprint can hold others that `github:<n>` would not name. No
-  current sprint, no sprint set up, a failed read, or nothing left to do
-  shows a quiet line instead; with no tracker nothing shows. Offline,
+  and leaves the dialog open. Typing never waits for the list. Clearing
+  Name brings the first list back without a second read. Picking and the
+  arrow keys work there as for matches, but Escape with nothing highlighted
+  closes the dialog, as it would without the list. The list covers the
+  fields below Name while Name has the keyboard, and only GitHub issues of
+  this repository are listed, since a project's sprint can hold others that
+  `github:<n>` would not name. Nothing open that is yours or unassigned, or
+  a failed read, shows a quiet line instead; with no tracker nothing shows. Offline,
   sign-in needed, or a Timber without issue search shows no list, only a
   quiet line under Name. Sign-in needed names Settings, Repository, Issue
   tracking for Jira and Linear, and `gh auth login` for GitHub. The dialog opens with the keyboard in Name, so

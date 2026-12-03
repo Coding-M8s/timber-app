@@ -37,7 +37,7 @@ interface SuggestionListProps {
 	issues: SuggestedIssue[];
 	/** The highlighted row, or -1. */
 	active: number;
-	/** The line above the opening list, or null for search results. */
+	/** The line above an empty Name's list, or null for typed text. */
 	caption: string | null;
 	onPick: (issue: SuggestedIssue) => void;
 }
@@ -78,12 +78,13 @@ function listKey(suggestions: Suggestions | null, disabled: boolean, key: string
 
 /**
  * The Name field of "New branch", with the tracker's issues that match the
- * typed text listed under it, and my issues in the current sprint while it
- * is empty, under a line saying so (see ./issue-suggestions.ts). The list is only a
+ * typed text listed under it, and the open issues that are mine or
+ * unassigned while it is empty, under a line saying so (see
+ * ./issue-suggestions.ts). The list is only a
  * help: whatever is typed is used as it is. Nothing is marked until an arrow
  * key moves there, so Enter on typed text still creates. Enter takes the
  * marked issue, and Escape closes the list without closing the dialog,
- * except on the opening list with nothing marked, where it closes the dialog.
+ * except on an empty Name's list with nothing marked, where it closes the dialog.
  */
 export function NameField({ value, suggestions, disabled, onChange }: NameFieldProps) {
 	const inputId = useId();

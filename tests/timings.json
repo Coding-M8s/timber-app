@@ -411,6 +411,7 @@
     "tests/agent-registry.test.ts": 10,
     "tests/app-updates.test.ts": 10,
     "tests/format-split.test.ts": 10,
+    "tests/issue-suggestion-cache.test.ts": 10,
     "tests/listing-pace.test.ts": 10,
     "tests/phone-format.test.ts": 10,
     "tests/sync-actions-split.test.ts": 10,

@@ -24,6 +24,10 @@ import { type Fields, describeExit, displayText, failureText, isFields } from ".
 export const ISSUE_LISTS = ["sprint", "assigned", "open", "my-sprint"] as const;
 export type IssueList = typeof ISSUE_LISTS[number];
 
+/** The lists the New worktree dialog's suggestions are made from, read at the same time: see src/mainview/components/worktree-modes/issue-preload.ts. */
+export const SUGGESTION_LISTS = ["open", "assigned", "my-sprint"] as const satisfies readonly IssueList[];
+export type SuggestionList = typeof SUGGESTION_LISTS[number];
+
 /** The board's two toggles. */
 export interface ListToggles {
 	sprint: boolean;
