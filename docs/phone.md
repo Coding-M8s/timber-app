@@ -28,8 +28,11 @@ screens are in [design](design.md#phone).
   the same React, `package.json`, `bun test`, and `bun run typecheck` as the
   desktop. No native toolchain and no separate project.
 - **Screens take a `PhoneEngine`, never the socket.** `PhoneEngine` is the
-  part of the desktop's `Engine` the allowlist names. A WebSocket client
-  answers it, and the demo of issue 456 answers it with the mock engine.
+  part of the desktop's `Engine` the allowlist names, plus the few calls the
+  bridge answers itself for following a terminal (`PhoneTerminals`, issue
+  450), which are not the Engine's. A WebSocket client answers it, and the
+  demo of issue 456 answers it with the mock engine and a small adapter for
+  those calls.
 - **A small `platform` interface.** Storing the saved desktop and the
   theme chosen with the sun button, notifying, and vibrating go through
   `src/phone/platform.ts`. The browser fills it now;
@@ -259,17 +262,31 @@ Issue 451 replaces the token with the keys above, so none of this crosses
 the Wi-Fi in clear any more, except what is in the page itself and the
 traffic metadata named above.
 
-## Phone methods stay read only
+## What a phone may call
 
-Phone methods are still read only until the issue that needs writes (#450).
-The allowlist holds only `hello`, `listRepositories`, `listTerminals`,
-`listSidebarTags`, `listTags`, and `loadRepository` (issue 452), and
-`readFileChanges` and `readFileDiff` (issue 453), and the bridge still
-refuses to start with a handler that writes. Nothing a phone can call changes anything on the desktop beyond the housekeeping the
-window's own list does: forgetting the tags and saved worktree order of
-worktrees that are no longer listed, and the force-push marks it shows. The
-live events of issue 452 go inside the same encrypted session as every
-answer.
+The allowlist holds `hello`, `listRepositories`, `listTerminals`,
+`listSidebarTags`, `listTags`, and `loadRepository` (issue 452),
+`readFileChanges` and `readFileDiff` (issue 453), and `readTerminal`,
+`subscribeTerminal`, `unsubscribeTerminal`, and `writeTerminal` (issue 450).
+`writeTerminal` is the one call that writes. Until issue 450 a phone could
+only read; every other call still changes nothing on the desktop beyond the
+housekeeping the window's own list does: forgetting the tags and saved
+worktree order of worktrees that are no longer listed, and the force-push
+marks it shows. Every call and event goes inside the encrypted session, and
+the bridge answers a writing call only on an encrypted, paired connection.
+
+**Typing is running commands.** `writeTerminal` types into a session as a
+person at the desktop would, so a paired phone can run any command in any
+running session it can list: agents, shells, Timber setup sessions, and the
+terminal editor alike. That is the point of the phone, and it is why it
+needs secure pairing first: only a paired phone, over the encrypted channel,
+with its own token that Revoke takes away, can type. Keep the list of paired
+phones short, and revoke a phone that is lost.
+
+Known gaps: a paired phone's typing has no rate or volume cap beyond the
+64 KiB message limit and 8,192 characters a request, and nothing on the
+desktop shows that a phone typed, or which one. What is typed is never
+logged.
 
 ## What a phone's calls run
 
@@ -380,7 +397,7 @@ Issue 457 gave the page Timber Light and each agent's mark.
   in the text color. Claude's orange and Gemini's gradient are their makers'
   own colors, not theme colors, so they are not held to the contrast
   minimums; the agent's name and "Agent" are always beside a mark in words.
-  The terminal screen of issue 450 shows the same mark in its header.
+  The Terminal screen of issue 450 names the session and "Agent" or "Shell" in words in its header, with no mark.
 
 ## Losing the desktop
 
@@ -419,16 +436,85 @@ what the page holds.
   size (the device toolbar of its developer tools). A built page, including
   the one the bridge serves, never starts in the demo by itself.
 - **Later phone issues add their sample data.** The demo answers as the whole
-  mock engine, typed as `PhoneEngine`. A later issue that adds a call to
-  `src/shared/phone/methods.ts` adds that call's sample data to the mock
+  mock engine, typed as `PhoneEngine`. A later issue that adds an Engine call
+  to `src/shared/phone/methods.ts` adds that call's sample data to the mock
   engine, and its screen works in the demo with no change to the demo itself.
+  The calls the bridge answers itself, for following a terminal, come from
+  `demoTerminals` in `src/phone/demo-engine.ts`, over the mock engine's
+  `readTerminal`, output, and sizes; typing in the demo goes to the mock
+  engine's sessions.
   The mock engine is loaded when the demo starts, so a phone that never taps
   Try the demo does not load it.
 
+## Issue 450: watching and typing in terminals
+
+A session row on the Worktree screen can be tapped, and opens the Terminal
+screen: the session's scrollback, then its live output, in xterm.js, and a
+key row and a field for typing.
+
+- **The phone's own tap.** The window's output stops once the window is
+  1 MiB of draws behind (`held` in `src/bun/terminals.ts`), so a hidden
+  window would have silenced a phone that listened to it. The terminal
+  sessions have a second tap, `onPart`, called in `flush` for every part
+  appended to the scrollback whatever `held` says, and the bridge passes the
+  parts on from there. Only the window's `terminalDrawn` moves what the
+  window has left to draw; a phone never acknowledges anything.
+- **Subscribing.** `subscribeTerminal` answers the scrollback, the `seq` of
+  its last part, and the pseudo terminal's columns and rows, read and
+  recorded at once with nothing awaited, so no part slips between the
+  snapshot and the parts after it. Every later part goes to that phone as a
+  `terminalOutput` event, and a size change as `terminalSize`, once per
+  change. The page drops a part at or below the `seq` it has
+  (`src/phone/terminal-feed.ts`). A phone follows at most 4 terminals at
+  once; following one again replaces it. Closing the socket, a revoke, or
+  the session closing on the desktop ends a phone's subscriptions.
+- **Each phone's own back-pressure.** While more than 4 MiB waits to go out
+  on a phone's socket, its parts are dropped. Once its socket is empty again
+  (checked when Bun says it drained, with each new part, and every 250 ms
+  while it is behind), the phone gets
+  one fresh snapshot marked `reset`, and never a plain part in between, so
+  the snapshot holds everything it missed. The page then clears its screen
+  and draws it. The limit is 4 MiB, not 1 MiB, because one scrollback of
+  512 Ki characters seals to about 1 MiB once JSON escapes and base64 are
+  added, so a 1 MiB limit would make a phone fall behind on every snapshot.
+- **The size is the desktop's.** The phone draws xterm at the pseudo
+  terminal's own size and scrolls sideways. `resizeTerminal` is not on the
+  allowlist, so the pseudo terminal's size never changes because of a phone.
+- **Typing.** xterm on the phone only shows output; its `onData` is never
+  wired, so drawing a snapshot again never answers a program's queries a
+  second time. Every byte goes through the field and the key row
+  (`src/phone/terminal-keys.ts`): Esc, Tab, ^C, Ctrl, and the four arrows,
+  which send `ESC O` and a letter once the program asked for application
+  cursor keys, as xterm reads it from the output. Ctrl stays held until the
+  next key; a letter typed in the field then sends its code AND `0x1f` and
+  stays out of the field, and any other key lets Ctrl go and acts as usual.
+  Enter sends the field's text and `\r` and clears it, and Enter with an
+  empty field sends `\r`. Stop sends Ctrl-C. A request types at most 8,192
+  characters (`MAX_TYPED_LENGTH`); the field holds 4,096. Typing is never
+  queued: while the page is not connected the keys, the field, and Stop are
+  off, and a write asked meanwhile is dropped, never sent after a reconnect.
+  A write is answered before any read in flight and never counts toward the
+  8 reads in flight.
+- **Coming back.** After the screen was locked, the page connects again (see
+  [Losing the desktop](#losing-the-desktop)) and subscribes again on the new
+  connection, which clears the screen and draws one clean snapshot.
+- **Ended, closed, unsupported.** An ended or crashed session says how it
+  ended ("The session ended. Exited with code 3." or "Stopped by SIGSEGV")
+  and turns the keys, the field, and Stop off. A session closed on the
+  desktop sends the phone back to the Worktree screen with "The session was
+  closed on the desktop." Where terminals cannot run, subscribing answers the
+  desktop's reason and the screen shows it, although no session can be open
+  there to tap.
+- **xterm is loaded with the screen.** A phone that never opens a terminal
+  never loads it. The field turns off autocapitalize, autocorrect, and spell
+  check, and is 16px so a phone does not zoom into it. Setting the field's
+  value back while Ctrl is held may misbehave with some Android keyboards'
+  composition; that is not checked on a real phone yet.
+
 ## Not yet
 
-Watching and typing in terminals (450), committing (454), new worktrees and
-actions (455), and Done and discard (458). Timber Light and agent marks
+Committing (454), new worktrees and actions (455), and Done and discard
+(458). Watching and typing in terminals (450) is above. Timber Light and agent marks
 (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification.md) when it is done.

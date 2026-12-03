@@ -1,5 +1,6 @@
 import type nacl from "tweetnacl";
-import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents } from "../shared/phone/methods";
+import { messageOf } from "../shared/error-message";
+import type { PhoneEngine, PhoneEngineMethod, PhoneEventName, PhoneEvents, PhoneSocketMethod } from "../shared/phone/methods";
 import { PHONE_CLOSE, PHONE_SOCKET_PATH, parseServerMessage } from "../shared/phone/protocol";
 import { type Channel, type SessionKeys, createChannel, makeHello, openWelcome } from "../shared/phone/secure-channel";
 
@@ -81,21 +82,19 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	let lastId = 0;
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
-	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = { terminalChanged: new Set(), repositoryChanged: new Set() };
+	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
+		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(),
+	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
 		return () => void (heard[event] as Set<typeof listener>).delete(listener);
 	}
 	/** An event from the desktop, passed on only while connected. Malformed data is dropped. */
 	function hear(event: string, data: unknown): void {
-		if (connection.state !== "connected") return;
-		if (event === "terminalChanged") {
-			const change = readTerminalChange(data);
-			if (change !== null) for (const listener of heard.terminalChanged) listener(change);
-		} else if (event === "repositoryChanged") {
-			const path = (data as { path?: unknown } | null)?.path;
-			if (typeof path === "string") for (const listener of heard.repositoryChanged) listener({ path });
-		}
+		if (connection.state !== "connected" || !Object.hasOwn(EVENT_READERS, event)) return;
+		const name = event as PhoneEventName;
+		const read = (EVENT_READERS[name] as (data: unknown) => PhoneEvents[typeof name] | null)(data);
+		if (read !== null) for (const listener of heard[name] as Set<(data: typeof read) => void>) listener(read);
 	}
 
 	function change(next: Connection): void {
@@ -124,7 +123,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		});
 	}
 
-	function call(method: PhoneEngineMethod, params?: unknown, waitMs?: number): Promise<unknown> {
+	function call(method: PhoneEngineMethod | PhoneSocketMethod, params?: unknown, waitMs?: number): Promise<unknown> {
 		if (connection.state !== "connected" || socket === null || channel === null) return Promise.reject(new Error(NOT_CONNECTED));
 		return send(socket, channel, method, params, waitMs);
 	}
@@ -278,8 +277,42 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
 		readFileChanges: request => call("readFileChanges", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileChanges"]>,
 		readFileDiff: request => call("readFileDiff", request, readTimeoutMs) as ReturnType<PhoneEngine["readFileDiff"]>,
+		readTerminal: id => call("readTerminal", id) as ReturnType<PhoneEngine["readTerminal"]>,
+		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
+		writeTerminal: (id, data) => void call("writeTerminal", { id, data }).catch((error: unknown) => console.warn(`Typing did not reach Timber: ${messageOf(error)}`)),
+		subscribeTerminal: id => call("subscribeTerminal", id) as ReturnType<PhoneEngine["subscribeTerminal"]>,
+		unsubscribeTerminal: id => void call("unsubscribeTerminal", id).catch(() => undefined),
+		onTerminalOutput: listener => listen("terminalOutput", listener),
+		onTerminalSize: listener => listen("terminalSize", listener),
 	};
 }
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */
+function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null {
+	const part = data as { id?: unknown; seq?: unknown; data?: unknown; reset?: unknown } | null;
+	if (typeof part?.id !== "string" || !isCount(part.seq) || typeof part.data !== "string") return null;
+	return part.reset === true ? { id: part.id, seq: part.seq, data: part.data, reset: true } : { id: part.id, seq: part.seq, data: part.data };
+}
+
+/** A terminal's size as the desktop sends it: an id and whole columns and rows. Anything else is null. */
+function readTerminalSize(data: unknown): PhoneEvents["terminalSize"] | null {
+	const size = data as { id?: unknown; cols?: unknown; rows?: unknown } | null;
+	if (typeof size?.id !== "string" || !isCount(size.cols) || !isCount(size.rows) || size.cols === 0 || size.rows === 0) return null;
+	return { id: size.id, cols: size.cols, rows: size.rows };
+}
+
+/** How each event the desktop passes on is read: what it carries, or null for anything malformed, which is dropped. */
+const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[Name] | null } = {
+	terminalChanged: data => readTerminalChange(data),
+	repositoryChanged: data => {
+		const path = (data as { path?: unknown } | null)?.path;
+		return typeof path === "string" ? { path } : null;
+	},
+	terminalOutput: data => readTerminalOutput(data),
+	terminalSize: data => readTerminalSize(data),
+};
 
 /** A terminal change as the desktop sends it: an id, and the session or null. Anything else is null. */
 function readTerminalChange(data: unknown): PhoneEvents["terminalChanged"] | null {

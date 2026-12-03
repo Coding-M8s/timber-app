@@ -8,6 +8,8 @@ describe("the phone's handlers", () => {
 	const listed: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [] };
 	const loaded: string[] = [];
 	const changesAsked: unknown[] = [];
+	const terminalsRead: string[] = [];
+	const typed: [string, string][] = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -18,6 +20,10 @@ describe("the phone's handlers", () => {
 		fileChanges: {
 			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
 			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
+		},
+		terminals: {
+			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3 } : null),
+			write: (id, data) => void typed.push([id, data]),
 		},
 	});
 
@@ -40,5 +46,13 @@ describe("the phone's handlers", () => {
 		expect(await handlers.readFileChanges(list)).toEqual({ outcome: "not-listed", message: "none" });
 		expect(await handlers.readFileDiff({ ...list, file })).toEqual({ outcome: "failed", message: "none" });
 		expect(changesAsked).toEqual([list, { ...list, file }]);
+	});
+	test("read a terminal and type into it through the sessions' own read and write, the write before anything is awaited", async () => {
+		expect(await handlers.readTerminal("s1")).toEqual({ data: "hello", seq: 3 });
+		expect(await handlers.readTerminal("gone")).toBeNull();
+		expect(terminalsRead).toEqual(["s1", "gone"]);
+		void handlers.writeTerminal({ id: "s1", data: "a" });
+		void handlers.writeTerminal({ id: "s1", data: "b" });
+		expect(typed).toEqual([["s1", "a"], ["s1", "b"]]);
 	});
 });

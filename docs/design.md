@@ -2299,8 +2299,8 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Phone
 
-The phone page (issues 449, 451, 453, 456, and 457, see
-[docs/phone.md](phone.md)) has five screens, in Timber Light or Timber Dark
+The phone page (issues 449, 450, 451, 453, 456, and 457, see
+[docs/phone.md](phone.md)) has six screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, rows, and footer on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px
@@ -2372,8 +2372,11 @@ at least 44px, except the 36px Disconnect button the design asks for.
   tappable; the selected tab has a 2px `text` underline. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
-  "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell;
-  and "Opening a session is not available yet." An agent's icon is its
+  "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
+  and a `text3` chevron on the right: tapping the row opens the session on
+  the Terminal screen (issue 450). After a session open on the phone is
+  closed on the desktop, the list says "The session was closed on the
+  desktop." above the rows. An agent's icon is its
   mark, drawn by the desktop's `AgentIcon` at 20px (one-color marks in the
   text color); an agent the registry does not know has a generic agent icon
   in the outgoing color, and a shell the shell icon in `text2`.
@@ -2405,6 +2408,28 @@ at least 44px, except the 36px Disconnect button the design asks for.
   "Binary file, not shown", "Too large to show", "Empty file", "No line
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
   the error text.
+
+- **Terminal** (issue 450): a header like the worktree's with a 44px back
+  chevron ("Back to <worktree>"), the session's name in 16px semibold, and
+  under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later
+  issue puts the live status there), and on the right Stop, 36px high,
+  outlined in `error` with its label in `error`. A notice line under the
+  header, 13px `text2` on the surface, says "Not connected", how the session
+  ended ("The session ended. Exited with code 3."), or the desktop's reason
+  where terminals cannot run. The terminal is xterm.js drawn in the page, in
+  12px Geist Mono on `bgPane`, in the theme's terminal colors with the
+  desktop's minimum contrast, at the pseudo terminal's own columns and rows,
+  so the pane scrolls both ways; it opens on the scrollback and follows live
+  output while scrolled to the end. Under it, on the surface, a key row that
+  scrolls sideways: Esc, Tab, ^C, Ctrl, and the four arrows, each 36px high
+  and at least 44px wide, radius 8, on `bgRaised` with a 1px `line` border,
+  in 12px mono; Ctrl while held is drawn filled in `text` with its label in
+  the surface color. Then the field, labelled "Send to terminal" for screen
+  readers, with the placeholder "Type, then Enter", 44px high, radius 10, on
+  `bgRaised`, in 16px mono, and the filled Enter button. The screen ends
+  above the phone's keyboard, so the field stays in sight. While not
+  connected, after the session ended, or while it is not followed yet, the
+  keys, the field, Enter, and Stop are off and drawn at 60% opacity.
 
 Statuses take the desktop's words and colors: Working and Running in
 `ahead`, Needs you in `behind`, Done in `untracked`, Error and Crashed in

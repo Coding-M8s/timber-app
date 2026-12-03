@@ -402,12 +402,12 @@ function screenOf(view: ScreenView) {
 }
 
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
-function worktreeScreen({ phone }: ScreenView, screen: Screen) {
+function worktreeScreen({ phone, appearance }: ScreenView, screen: Screen) {
 	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} onBack={() => setScreen({ name: "workspace" })} />;
+	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} />;
 }
 
 function welcomeScreen({ phone, openLink, startDemo }: ScreenView, reason: string | null) {

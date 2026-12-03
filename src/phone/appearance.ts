@@ -70,3 +70,11 @@ export function themeColor(appearance: PhoneAppearance, systemDark: boolean, hea
 	const theme = appearanceTheme(appearance, systemDark);
 	return theme.ui[header ? phoneSurface(theme) : "bgApp"];
 }
+
+/**
+ * The colors of the Terminal screen's xterm (issue 450): the theme's own terminal colors, on `bgPane` as the
+ * screen draws its pane. Theme data, never a color written out, so it follows Timber Light and Timber Dark.
+ */
+export function phoneTerminalColors(theme: Theme): Theme["terminal"] {
+	return { ...theme.terminal, background: theme.ui.bgPane };
+}

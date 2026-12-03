@@ -557,6 +557,36 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(reset.seq).toBe(sessions.read(session.id)!.seq);
 	});
 
+	test("the phone's tap gets every part past 1 MiB while the window never acknowledges, and only the window's acknowledgement brings its reset", async () => {
+		const parts: TerminalOutput[] = [];
+		start({ undrawnLimit: 2000, onPart: part => parts.push(part) });
+		const { session } = await opened();
+		// The window never says it drew anything.
+		await run(session.id, "i=0; while [ $i -lt 40000 ]; do echo line-$i-xxxxxxxxxxxxxxxx; i=$((i+1)); done; echo done-$((6*7))", /line-\d+-x/);
+		expect(await until(() => parts.some(part => part.data.includes("done-42")), 30_000)).toBe(true);
+		const tapped = parts.filter(part => part.id === session.id);
+		expect(tapped.reduce((total, part) => total + part.data.length, 0)).toBeGreaterThan(1024 * 1024);
+		// In order, one by one, with nothing missing.
+		expect(tapped.every((part, index) => part.seq === tapped[0]!.seq + index)).toBe(true);
+		// The window was sent no more than the limit and the part that passed it, and no reset, since it acknowledged nothing.
+		const toWindow = outputs.filter(output => output.id === session.id);
+		expect(toWindow.reduce((total, output) => total + output.data.length, 0)).toBeLessThan(2000 + 2 * PART_LIMIT);
+		expect(toWindow.some(output => output.reset)).toBe(false);
+		// The tap never counts as drawn: the window's acknowledgement alone brings it its fresh start.
+		sessions.drawn(session.id, toWindow.at(-1)!.seq);
+		expect(outputs.at(-1)!.reset).toBe(true);
+		expect(outputs.at(-1)!.data).toContain("done-42");
+	}, 60_000);
+
+	test("a session's size is what it was given, and a phone reading it changes nothing", async () => {
+		start();
+		const { session } = await opened(worktree, { cols: 100, rows: 30 });
+		expect(sessions.size(session.id)).toEqual({ cols: 100, rows: 30 });
+		sessions.resize(session.id, 90, 20);
+		expect(sessions.size(session.id)).toEqual({ cols: 90, rows: 20 });
+		expect(sessions.size("gone")).toBeNull();
+	});
+
 	describe("a command chop", () => {
 		async function openedChop(name: string, text: string) {
 			const result = await sessions.open({ repository, worktree, cols: 80, rows: 24 }, { kind: "command", name, text });

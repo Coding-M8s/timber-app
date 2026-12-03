@@ -20,7 +20,7 @@ import type { TerminalChange } from "../src/shared/terminal";
 import { DEFAULT_TAGS, type SidebarTags } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
-import { noFileChanges } from "./support/phone";
+import { noFileChanges, noTerminals } from "./support/phone";
 
 /*
  * Issue 452 end to end: the phone page as it ships, the real bridge on 127.0.0.1, and the main process's own chain
@@ -143,6 +143,7 @@ async function startDesktop(): Promise<string> {
 		includes: path => repositories.includes(path),
 		loadRepository: path => repositories.reload(path),
 		fileChanges: noFileChanges,
+		terminals: noTerminals,
 	});
 	mkdirSync(join(root, "store"));
 	const started: PhoneBridge = startPhoneBridge({
