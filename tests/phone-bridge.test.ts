@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,8 +7,9 @@ import nacl from "tweetnacl";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
+import { spawnSync } from "node:child_process";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
-import { readOffer } from "../src/shared/phone/offer";
+import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
 import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
@@ -31,6 +32,7 @@ beforeAll(() => {
 	mkdirSync(join(pageFolder, "assets"), { recursive: true });
 	writeFileSync(join(pageFolder, "index.html"), "<!doctype html><title>Timber</title>");
 	writeFileSync(join(pageFolder, "assets", "index.js"), "console.log(1)");
+	writeFileSync(join(pageFolder, "manifest.webmanifest"), JSON.stringify({ name: "Timber" }));
 	writeFileSync(join(pageFolder, "phone-build.json"), JSON.stringify({ build: "page-1" }));
 	writeFileSync(join(pageRoot, "timber-app-phone-secret.txt"), "outside");
 });
@@ -84,9 +86,14 @@ function scan(started: Started): Pairing {
 	return { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link };
 }
 
+/** A WebSocket to the bridge. A test certificate is self-signed, so wss is opened without checking it. */
+function openSocket(socketUrl: string): WebSocket {
+	return socketUrl.startsWith("wss:") ? new WebSocket(socketUrl, { tls: { rejectUnauthorized: false } } as never) : new WebSocket(socketUrl);
+}
+
 /** A phone: a real WebSocket that keeps what it was sent and how it was closed. */
 async function connect(socketUrl: string, held: Pairing, extra: { name?: string; build?: string; ready?: boolean; frame?: string } = {}) {
-	const socket = new WebSocket(socketUrl);
+	const socket = openSocket(socketUrl);
 	const frames: string[] = [];
 	let closed: { code: number } | null = null;
 	const ended = new Promise<{ code: number }>(resolve => socket.addEventListener("close", event => resolve(closed = { code: event.code })));
@@ -719,13 +726,23 @@ describe("the bridge's status and start", () => {
 	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA" });
 
 	test("a running bridge says where it listens and its key", () => {
-		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420 }, "old")).toEqual({
-			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA",
+		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: null }, "old")).toEqual({
+			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null,
 		});
 	});
 
+	test("a bridge with an https address says it, and a note about Tailscale", () => {
+		const status = bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: "desk.ts.net:7420" }, null, "note");
+		expect(status).toMatchObject({ running: true, address: "10.0.0.2:7420", secureAddress: "desk.ts.net:7420", secureProblem: "note" });
+	});
+
+	test("a bridge with only the https address runs with no Wi-Fi address, and with neither it is not running yet", () => {
+		expect(bridgeStatus(store(null), { host: null, port: 7420, secureAddress: "desk.ts.net:7420" }, null)).toMatchObject({ running: true, address: null, secureAddress: "desk.ts.net:7420" });
+		expect(bridgeStatus(store(null), { host: null, port: 7420, secureAddress: null }, null)).toMatchObject({ running: false, address: null, secureAddress: null });
+	});
+
 	test("an off bridge says why: the file's problem first, else the start's", () => {
-		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null });
+		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null });
 		expect(bridgeStatus(store(null), null, "start").problem).toBe("start");
 		expect(bridgeStatus(store(null), null, null).problem).toBeNull();
 	});
@@ -1151,5 +1168,145 @@ describe("terminals on a phone (issue 450)", () => {
 			expect((await client.ended).code).toBe(PHONE_CLOSE.badMessage);
 			expect(typed).toEqual([]);
 		});
+	});
+});
+
+describe("the offer's public part", () => {
+	test("is served as JSON, never kept, with the key and no token or code", async () => {
+		const started = start();
+		const made = started.pairing.newOffer();
+		const answer = await fetch(`${started.origin}/offer`);
+		expect(answer.status).toBe(200);
+		expect(answer.headers.get("content-type")).toContain("application/json");
+		expect(answer.headers.get("cache-control")).toBe("no-store");
+		const text = await answer.text();
+		expect(text).not.toContain(made.token);
+		expect(text).not.toContain(made.code);
+		expect(readPublicOffer(JSON.parse(text))).toEqual({ publicKey: made.publicKey, deviceId: made.deviceId, desktopName: "desk" });
+	});
+
+	test("is a 404 with no offer, a used offer, or an expired one", async () => {
+		const started = start();
+		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
+		const made = started.pairing.newOffer();
+		clock += 11 * 60 * 1000;
+		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
+		const again = started.bridge.newOffer();
+		expect((await fetch(`${started.origin}/offer`)).status).toBe(200);
+		const read = readOffer(again.link);
+		if (!read.ok) throw new Error(read.reason);
+		started.pairing.acceptOffer(read.offer.deviceId, nacl.box.keyPair().publicKey, "x", read.offer.token);
+		expect((await fetch(`${started.origin}/offer`)).status).toBe(404);
+		expect(made.code).toHaveLength(8);
+	});
+
+	test("a manifest is served with its own type", async () => {
+		const started = start();
+		const answer = await fetch(`${started.origin}/manifest.webmanifest`);
+		expect(answer.headers.get("content-type")).toBe("application/manifest+json");
+	});
+});
+
+describe("pairing with the short code over the socket", () => {
+	/** What a phone that typed the code holds: the public part from /offer and a token made from the code. */
+	async function typed(started: Started, code: string, wrongKey = false): Promise<Pairing> {
+		const publicPart = readPublicOffer(await (await fetch(`${started.origin}/offer`)).json());
+		if (publicPart === null) throw new Error("no offer");
+		return { desktopKey: wrongKey ? nacl.box.keyPair().publicKey : publicPart.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: publicPart.deviceId, token: codeToken(code), link: "" };
+	}
+
+	test("a typed code pairs a phone", async () => {
+		const started = start();
+		const offer = started.bridge.newOffer();
+		expect(offer.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+		const held = await typed(started, readCode(offer.code)!);
+		const client = await connect(started.socketUrl, held);
+		expect(client.readyAnswer).toEqual({ t: "ready" });
+		expect(started.pairing.list()).toHaveLength(1);
+	});
+
+	test("a wrong code is refused, and ten wrong tries void the code but not the QR token", async () => {
+		const started = start();
+		const offer = started.bridge.newOffer();
+		const code = readCode(offer.code)!;
+		const wrong = code === "00000000" ? "11111111" : "00000000";
+		for (let tries = 0; tries < 10; tries += 1) {
+			const refused = await connect(started.socketUrl, await typed(started, wrong));
+			expect(refused.welcome).toEqual({ t: "refused", revoked: false });
+		}
+		const voided = await connect(started.socketUrl, await typed(started, code));
+		expect(voided.welcome).toEqual({ t: "refused", revoked: false });
+		const read = readOffer(offer.link);
+		if (!read.ok) throw new Error(read.reason);
+		const scanned = await connect(started.socketUrl, { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link: offer.link });
+		expect(scanned.readyAnswer).toEqual({ t: "ready" });
+	});
+});
+
+describe("the https listener", () => {
+	const openssl = spawnSync("openssl", ["version"]).status === 0;
+	let tls: { cert: string; key: string } | null = null;
+	beforeAll(() => {
+		if (!openssl) return;
+		const folder = mkdtempSync(join(tmpdir(), "timber-app-phone-tls-"));
+		const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+			"-keyout", join(folder, "key.pem"), "-out", join(folder, "cert.pem")]);
+		if (made.status === 0) tls = { cert: readFileSync(join(folder, "cert.pem"), "utf8"), key: readFileSync(join(folder, "key.pem"), "utf8") };
+		rmSync(folder, { recursive: true, force: true });
+	});
+	const secureTest = openssl ? test : test.skip;
+	const insecure = { tls: { rejectUnauthorized: false } } as RequestInit;
+
+	secureTest("serves the page and pairs a phone over wss, and offers an https link beside the Wi-Fi one", async () => {
+		const started = start();
+		expect(started.bridge.secureAddress).toBeNull();
+		expect(started.bridge.newOffer().link.startsWith("http://127.0.0.1:")).toBe(true);
+		const result = started.bridge.secure({ host: "127.0.0.1", name: "desk.tail1234.ts.net", port: 0, ...tls! });
+		expect(result).toEqual({ ok: true });
+		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
+		expect(started.bridge.secureAddress).toBe(`desk.tail1234.ts.net:${securePort}`);
+		const page = await fetch(`https://127.0.0.1:${securePort}/`, insecure);
+		expect(await page.text()).toContain("<title>Timber</title>");
+		const offer = started.bridge.newOffer();
+		expect(offer.link.startsWith(`https://desk.tail1234.ts.net:${securePort}/#`)).toBe(true);
+		expect(offer.wifiLink?.startsWith(`http://127.0.0.1:${started.bridge.port}/#`)).toBe(true);
+		expect(readOffer(offer.link)).toMatchObject({ ok: true, origin: `https://desk.tail1234.ts.net:${securePort}` });
+		expect((await fetch(`https://127.0.0.1:${securePort}/offer`, insecure)).status).toBe(200);
+		const read = readOffer(offer.wifiLink!);
+		if (!read.ok) throw new Error(read.reason);
+		const held = { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link: offer.link };
+		const client = await connect(`wss://127.0.0.1:${securePort}/ws`, held);
+		expect(client.readyAnswer).toEqual({ t: "ready" });
+		expect(started.bridge.connectedIds().has(held.deviceId)).toBe(true);
+	});
+
+	secureTest("secure(null) stops only the https listener, and a bad start is reported, not thrown", async () => {
+		const started = start();
+		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
+		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
+		expect(started.bridge.secure(null)).toEqual({ ok: true });
+		expect(started.bridge.secureAddress).toBeNull();
+		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
+		expect((await fetch(`${started.origin}/`)).status).toBe(200);
+		const taken = started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: started.bridge.port, ...tls! });
+		expect(taken).toMatchObject({ ok: false });
+		const refused = started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, cert: "not a certificate", key: "not a key" });
+		expect(refused).toMatchObject({ ok: false, problem: expect.stringContaining("could not start") });
+		expect(started.bridge.secureAddress).toBeNull();
+		expect((await fetch(`${started.origin}/`)).status).toBe(200);
+	});
+
+	secureTest("a bridge with no Wi-Fi address listens over https only, and stop closes both", async () => {
+		const started = start({ host: null });
+		expect(() => started.bridge.newOffer()).toThrow("no address");
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A" }, started.bridge, null).running).toBe(false);
+		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
+		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
+		const offer = started.bridge.newOffer();
+		expect(offer.wifiLink).toBeNull();
+		expect(offer.link.startsWith(`https://desk.ts.net:${securePort}/#`)).toBe(true);
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A" }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
+		started.bridge.stop();
+		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
 	});
 });

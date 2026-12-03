@@ -98,6 +98,8 @@ import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath } from "./phone-pairing";
+import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
+import { createTailscale, phoneTlsFolder } from "./tailscale";
 import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
 import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
@@ -672,6 +674,7 @@ const uninstaller = createUninstaller({
 		sessionLayout.discard();
 		stopPhoneBridgeNow();
 		rmSync(phoneFilePath(settingsFile), { force: true });
+		rmSync(phoneTlsFolder(settingsFile), { recursive: true, force: true });
 		await settings.discard();
 	},
 	// The person agreed to quit when they agreed to uninstall, so the terminals end without another question.
@@ -1071,21 +1074,42 @@ function phonesNow(): PairedPhone[] {
 
 const tellPhones = () => tell("the paired phones", () => rpc.send.phonesChanged({ phones: phonesNow() }));
 
-const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem);
+/** Why there is no https address although Tailscale is on, for the status. */
+let secureProblem: string | null = null;
+/** Keeps the https listener in step with Tailscale while the bridge runs (see ./phone-secure.ts). */
+let secureKeeper: SecureKeeper | null = null;
+
+const phoneStatus = (): PhoneBridgeStatus => bridgeStatus(phonePairing, phoneBridge, phoneProblem, secureProblem);
+
+const tellPhoneStatus = () => tell("the phone bridge's status", () => rpc.send.phoneStatusChanged(phoneStatus()));
 
 /** A paired phone watches the workspace: while one is connected, changes reach it with the window hidden. */
 const watchPhones = () => watching.phone((phoneBridge?.connectedIds().size ?? 0) > 0);
 
 function stopPhoneBridgeNow(): void {
+	secureKeeper?.stop();
+	secureKeeper = null;
+	secureProblem = null;
 	phoneBridge?.stop();
 	phoneBridge = null;
 	watchPhones();
 }
 
+/** Applies what a finished secure check decided: with neither address working the bridge is off, for the Wi-Fi's reason. */
+function applySecureCheck({ stop, phoneProblem: stopped, secureProblem: note }: ReturnType<typeof afterSecureCheck>): void {
+	if (stop) {
+		stopPhoneBridgeNow();
+		phoneProblem = stopped;
+	} else secureProblem = note;
+	tellPhoneStatus();
+}
+
 function startPhoneBridgeNow(): void {
 	phoneProblem = null;
 	if (phoneBridge !== null || phonePairing.problem() !== null) return;
-	const started = startedBridge(phoneHost(process.env, networkInterfaces()), host => startPhoneBridge({
+	const { host: lanHost, lanReason } = wifiOrNone(phoneHost(process.env, networkInterfaces()));
+	// With no Wi-Fi address the bridge may still listen over https through Tailscale, so it starts with no http listener.
+	const started = startedBridge(lanHost, host => startPhoneBridge({
 		host,
 		pageFolder: join(import.meta.dir, "..", "views", "phone"),
 		handlers: phoneHandlers({
@@ -1109,8 +1133,22 @@ function startPhoneBridgeNow(): void {
 			watchPhones();
 		},
 	}), text => console.warn(text));
-	if ("bridge" in started) phoneBridge = started.bridge;
-	else phoneProblem = started.problem;
+	if ("problem" in started) {
+		phoneProblem = started.problem;
+		return;
+	}
+	const bridge = started.bridge;
+	phoneBridge = bridge;
+	// Tailscale is asked in the background, so the Wi-Fi address is up at once.
+	secureKeeper = startSecureKeeper({
+		bridge,
+		tailscale: createTailscale({ folder: phoneTlsFolder(settingsFile) }),
+		onDone: ({ secured, problem }) => {
+			if (phoneBridge !== bridge) return;
+			applySecureCheck(afterSecureCheck({ secured, problem, wifiHost: bridge.host, lanReason }));
+		},
+	});
+	void secureKeeper.check();
 }
 
 function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {

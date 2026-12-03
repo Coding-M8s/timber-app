@@ -232,6 +232,8 @@
     "tests/port-addresses-browser.test.ts": 3614,
     "tests/outside-file-browser.test.ts": 3125,
     "tests/phone-bridge.test.ts": 2892,
+    "tests/phone-secure.test.ts": 100,
+    "tests/tailscale.test.ts": 100,
     "tests/repository-header-look-browser.test.ts": 1979,
     "tests/restart.test.ts": 1743,
     "tests/pull-requests.test.ts": 1616,

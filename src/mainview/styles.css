@@ -10165,6 +10165,17 @@ pre:focus-visible {
 	color: var(--text-3);
 }
 
+.phone-note {
+	margin: 8px 0 0;
+}
+
+.phone-code {
+	font-size: 14px;
+	letter-spacing: 0.08em;
+	color: var(--text);
+	user-select: all;
+}
+
 .phone-problem {
 	margin: 8px 0 0;
 }

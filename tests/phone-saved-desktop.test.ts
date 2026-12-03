@@ -30,6 +30,12 @@ describe("the saved desktop", () => {
 		expect(parseSavedDesktop(JSON.stringify({ ...saved, origin: "nope" }))).toBeNull();
 	});
 
+	test("an https origin is kept, and a scheme that is neither http nor https is refused", () => {
+		const saved = newSavedDesktop("https://desk.tail1234.ts.net:7420", offer);
+		expect(parseSavedDesktop(serializeSavedDesktop(saved))).toEqual(saved);
+		for (const origin of ["ws://x:1", "wss://x:1", "file:///x", "javascript:alert(1)"]) expect(parseSavedDesktop(JSON.stringify({ ...saved, origin }))).toBeNull();
+	});
+
 	test("an old token alone is not a saved desktop", () => {
 		expect(parseSavedDesktop("A".repeat(43))).toBeNull();
 	});

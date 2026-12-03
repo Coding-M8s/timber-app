@@ -1,4 +1,4 @@
-import type { ServerWebSocket } from "bun";
+import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import type { NetworkInterfaceInfo } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -10,7 +10,7 @@ import {
 	type TerminalSubscription, isPhoneMethod,
 } from "../shared/phone/methods";
 import type { TerminalOutput, TerminalSnapshot } from "../shared/terminal";
-import { offerLink } from "../shared/phone/offer";
+import { OFFER_PATH, offerLink, publicOffer, formatCode } from "../shared/phone/offer";
 import {
 	HELLO_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE, PHONE_PORT, PHONE_SOCKET_PATH, type PhoneAnswer, type PhoneRequest, parseRequest,
 } from "../shared/phone/protocol";
@@ -68,8 +68,8 @@ export const PHONE_OUTPUT_LIMIT = 4 * 1024 * 1024;
 const CATCH_UP_MS = 250;
 
 export interface PhoneBridgeOptions {
-	/** The one address to bind. Never every address. */
-	host: string;
+	/** The one address to bind. Never every address. Null when this computer has no Wi-Fi address: only `secure` then listens. */
+	host: string | null;
 	/** PHONE_PORT in the app, 0 for a free port in a test. */
 	port?: number;
 	/** The built phone page: index.html, its assets, and phone-build.json. */
@@ -91,10 +91,31 @@ export interface PhoneBridgeOptions {
 	bufferedAmount?: (deviceId: string) => number;
 }
 
-export interface PhoneBridge {
+/** What `secure` needs to listen over https: the address of the private network, the name its certificate is for, and PEM text. */
+export interface SecureOptions {
+	/** The IPv4 to bind, the Tailscale address. */
 	host: string;
+	/** The DNS name in the https link. */
+	name: string;
+	cert: string;
+	key: string;
+	/** The port. The bridge's own port by default. */
+	port?: number;
+}
+
+export interface PhoneBridge {
+	/** The Wi-Fi address, or null when only the https listener may run. */
+	host: string | null;
+	/** The port of the Wi-Fi listener, or the one the https listener will try when there is none. */
 	port: number;
-	/** The pairing link and when it stops working. Makes a new offer and voids the one before. */
+	/** `name:port` of the https listener while it runs. */
+	readonly secureAddress: string | null;
+	/**
+	 * Start, restart, or (with null) stop only the https listener, with the same pages, sockets, and state as the
+	 * http one. A start that fails says why and leaves the http listener alone.
+	 */
+	secure(options: SecureOptions | null): { ok: true } | { ok: false; problem: string };
+	/** The pairing link and when it stops working. Makes a new offer and voids the one before. Throws when nothing listens. */
 	newOffer(): PhoneOffer;
 	/** Ids of the phones connected now. */
 	connectedIds(): Set<string>;
@@ -160,11 +181,23 @@ export function phoneHost(
 /** What the desktop says about its bridge: running at an address, or off with the reason, if any. */
 export function bridgeStatus(
 	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint">,
-	bridge: Pick<PhoneBridge, "host" | "port"> | null,
+	bridge: Pick<PhoneBridge, "host" | "port" | "secureAddress"> | null,
 	startProblem: string | null,
+	secureProblem: string | null = null,
 ): PhoneBridgeStatus {
-	if (bridge === null) return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null };
-	return { enabled: pairing.enabled(), running: true, address: `${bridge.host}:${bridge.port}`, problem: null, fingerprint: pairing.fingerprint() };
+	const running = bridge !== null && (bridge.host !== null || bridge.secureAddress !== null);
+	if (!running) {
+		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null };
+	}
+	return {
+		enabled: pairing.enabled(),
+		running: true,
+		address: bridge.host === null ? null : `${bridge.host}:${bridge.port}`,
+		problem: null,
+		fingerprint: pairing.fingerprint(),
+		secureAddress: bridge.secureAddress,
+		secureProblem,
+	};
 }
 
 /**
@@ -172,8 +205,8 @@ export function bridgeStatus(
  * through `warn`; a host with no address only says why in the status.
  */
 export function startedBridge(
-	host: ReturnType<typeof phoneHost>,
-	start: (host: string) => PhoneBridge,
+	host: { ok: true; host: string | null } | { ok: false; reason: string },
+	start: (host: string | null) => PhoneBridge,
 	warn: (text: string) => void,
 ): { bridge: PhoneBridge } | { problem: string } {
 	if (!host.ok) return { problem: host.reason };
@@ -205,6 +238,7 @@ const CONTENT_TYPES: Record<string, string> = {
 	".js": "text/javascript; charset=utf-8",
 	".css": "text/css; charset=utf-8",
 	".json": "application/json",
+	".webmanifest": "application/manifest+json",
 	".png": "image/png",
 	".svg": "image/svg+xml",
 	".woff2": "font/woff2",
@@ -425,11 +459,15 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			socket.send(makeRefusal({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, revoked }));
 			socket.close(PHONE_CLOSE.refused, "Timber refused this phone.");
 		};
-		// The box opened, so the sender holds the key from the code: it is told the code is of no use. Never a removal.
+		// The box opened, so the sender holds the desktop's key. That key is public (OFFER_PATH serves it); the secret is the token or the code. It is told this is of no use. Never a removal.
 		if (stranger) return refuse(false);
 		if (known === null && removed !== undefined && removed !== null) return refuse(true);
 		const tokenGood = known !== null ? pairing.tokenMatches(known.id, inner.token) : pending !== null && pairing.offerTokenMatches(pending, inner.token);
-		if (!tokenGood) return refuse(false);
+		if (!tokenGood) {
+			// A wrong try at the offer counts toward voiding its short code.
+			if (known === null && pending !== null) pairing.offerMiss(pending);
+			return refuse(false);
+		}
 		const stale = inner.build !== build;
 		const welcome = makeWelcome({ phoneKey: frame.phoneKey, desktopSecret: secret, echo: inner.session, build, stale });
 		socket.send(welcome.frame);
@@ -514,76 +552,114 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		reads -= 1;
 	}
 
-	let server: ReturnType<typeof Bun.serve<SocketState>>;
-	try {
-		server = Bun.serve<SocketState>({
-			hostname: host,
-			port,
-			fetch(request, server) {
-				const url = new URL(request.url);
-				if (url.pathname === PHONE_SOCKET_PATH) {
-					const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null };
-					if (server.upgrade(request, { data })) return undefined;
-					return new Response("Expected a WebSocket.", { status: 400 });
-				}
-				const file = request.method === "GET" ? files.get(url.pathname) : undefined;
-				if (file === undefined) return new Response("Not found.", { status: 404 });
-				const extension = file.slice(file.lastIndexOf("."));
-				const headers: Record<string, string> = { "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream", "x-content-type-options": "nosniff" };
-				if (extension === ".html") headers["cache-control"] = "no-store";
-				return new Response(Bun.file(file), { headers });
-			},
-			websocket: {
-				maxPayloadLength: MAX_MESSAGE_BYTES,
-				open(socket) {
-					if (waiting.size >= MAX_WAITING) {
-						socket.close(PHONE_CLOSE.busy, "Too many phones are pairing.");
-						return;
-					}
-					waiting.add(socket);
-					socket.data.timer = setTimeout(() => socket.close(PHONE_CLOSE.lateHello, "No hello in time."), helloTimeoutMs);
-				},
-				message(socket, message) {
-					if (typeof message !== "string") return void socket.close(PHONE_CLOSE.badMessage, "That is not a message.");
-					const { stage } = socket.data;
-					if (stage === "waiting") return hello(socket, message);
-					const payload = socket.data.channel!.open(message);
-					if (payload === null) return void socket.close(PHONE_CLOSE.badMessage, "That message did not open.");
-					if (stage === "welcomed") return ready(socket, payload);
-					const request = parseRequest(JSON.stringify(payload));
-					if (request === null) return void socket.close(PHONE_CLOSE.badMessage, "That is not a request.");
-					void answer(socket, request);
-				},
-				drain(socket) {
-					if (socket.data.stage === "paired") catchUp(socket);
-				},
-				close(socket) {
-					socket.data.subscriptions.clear();
-					stopCatching(socket);
-					waiting.delete(socket);
-					if (socket.data.timer) clearTimeout(socket.data.timer);
-					if (connected.get(socket.data.deviceId) === socket) {
-						connected.delete(socket.data.deviceId);
-						touch(socket.data.deviceId);
-						changed();
-					}
-				},
-			},
-		});
-	} catch (error) {
-		if ((error as { code?: string }).code === "EADDRINUSE") throw new Error(`Port ${port} is in use by another program.`);
-		throw error;
-	}
+	const handleFetch = (request: Request, server: Bun.Server<SocketState>): Response | undefined => {
+		const url = new URL(request.url);
+		if (url.pathname === PHONE_SOCKET_PATH) {
+			const data: SocketState = { stage: "waiting", subscriptions: new Map(), catchTimer: null, timer: null, deviceId: "", name: "", token: "", frame: null, channel: null };
+			if (server.upgrade(request, { data })) return undefined;
+			return new Response("Expected a WebSocket.", { status: 400 });
+		}
+		if (url.pathname === OFFER_PATH && request.method === "GET") {
+			const current = pairing.currentOffer();
+			if (current === null) return new Response("No code is on offer.", { status: 404, headers: { "cache-control": "no-store" } });
+			return Response.json(publicOffer(current), { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+		}
+		const file = request.method === "GET" ? files.get(url.pathname) : undefined;
+		if (file === undefined) return new Response("Not found.", { status: 404 });
+		const extension = file.slice(file.lastIndexOf("."));
+		const headers: Record<string, string> = { "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream", "x-content-type-options": "nosniff" };
+		if (extension === ".html") headers["cache-control"] = "no-store";
+		return new Response(Bun.file(file), { headers });
+	};
 
-	const boundPort = server.port ?? port;
-	log(`Phone bridge on at ${host}:${boundPort}.`);
+	const sockets: WebSocketHandler<SocketState> = {
+		maxPayloadLength: MAX_MESSAGE_BYTES,
+		open(socket) {
+			if (waiting.size >= MAX_WAITING) {
+				socket.close(PHONE_CLOSE.busy, "Too many phones are pairing.");
+				return;
+			}
+			waiting.add(socket);
+			socket.data.timer = setTimeout(() => socket.close(PHONE_CLOSE.lateHello, "No hello in time."), helloTimeoutMs);
+		},
+		message(socket, message) {
+			if (typeof message !== "string") return void socket.close(PHONE_CLOSE.badMessage, "That is not a message.");
+			const { stage } = socket.data;
+			if (stage === "waiting") return hello(socket, message);
+			const payload = socket.data.channel!.open(message);
+			if (payload === null) return void socket.close(PHONE_CLOSE.badMessage, "That message did not open.");
+			if (stage === "welcomed") return ready(socket, payload);
+			const request = parseRequest(JSON.stringify(payload));
+			if (request === null) return void socket.close(PHONE_CLOSE.badMessage, "That is not a request.");
+			void answer(socket, request);
+		},
+		drain(socket) {
+			if (socket.data.stage === "paired") catchUp(socket);
+		},
+		close(socket) {
+			socket.data.subscriptions.clear();
+			stopCatching(socket);
+			waiting.delete(socket);
+			if (socket.data.timer) clearTimeout(socket.data.timer);
+			if (connected.get(socket.data.deviceId) === socket) {
+				connected.delete(socket.data.deviceId);
+				touch(socket.data.deviceId);
+				changed();
+			}
+		},
+	};
+
+	/** The listener on the Wi-Fi address and the one on the private network share these pages, sockets, and state. */
+	const listen = (hostname: string, listenPort: number, tls?: { cert: string; key: string }) =>
+		Bun.serve<SocketState>({ hostname, port: listenPort, ...(tls ? { tls } : {}), fetch: handleFetch, websocket: sockets });
+
+	let server: ReturnType<typeof listen> | null = null;
+	if (host !== null) {
+		try {
+			server = listen(host, port);
+		} catch (error) {
+			if ((error as { code?: string }).code === "EADDRINUSE") throw new Error(`Port ${port} is in use by another program.`);
+			throw error;
+		}
+	}
+	let secureServer: ReturnType<typeof listen> | null = null;
+	let secureName = "";
+
+	const boundPort = server?.port ?? port;
+	if (host !== null) log(`Phone bridge on at ${host}:${boundPort}.`);
+
+	function stopSecure(): void {
+		secureServer?.stop(true);
+		secureServer = null;
+	}
 
 	return {
 		host,
 		port: boundPort,
+		get secureAddress() {
+			return secureServer === null ? null : `${secureName}:${secureServer.port}`;
+		},
+		secure(secureOptions) {
+			stopSecure();
+			if (secureOptions === null || stopped) return { ok: true };
+			try {
+				secureServer = listen(secureOptions.host, secureOptions.port ?? boundPort, { cert: secureOptions.cert, key: secureOptions.key });
+			} catch (error) {
+				const problem = (error as { code?: string }).code === "EADDRINUSE"
+					? `Port ${secureOptions.port ?? boundPort} is in use at ${secureOptions.host}.`
+					: `The https address could not start: ${messageOf(error)}`;
+				return { ok: false, problem };
+			}
+			secureName = secureOptions.name;
+			log(`Phone bridge on over https at ${secureOptions.host}:${secureServer.port}.`);
+			return { ok: true };
+		},
 		newOffer() {
+			if (host === null && secureServer === null) throw new Error("The phone bridge has no address to offer yet.");
 			const made = pairing.newOffer();
-			return { link: offerLink(host, boundPort, made), expiresAt: made.expiresAt };
+			const wifiLink = host === null ? null : offerLink("http", host, boundPort, made);
+			const link = secureServer === null ? wifiLink! : offerLink("https", secureName, secureServer.port ?? boundPort, made);
+			return { link, wifiLink, code: formatCode(made.code), expiresAt: made.expiresAt };
 		},
 		connectedIds: () => new Set(connected.keys()),
 		send(event, data) {
@@ -626,7 +702,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				stopCatching(socket);
 			}
 			connected.clear();
-			server.stop(true);
+			server?.stop(true);
+			stopSecure();
 		},
 	};
 }

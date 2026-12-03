@@ -1125,6 +1125,8 @@ export interface AppStore {
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
 	/** Hear the paired phones each time they change. Returns a function that stops listening. */
 	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
+	/** Hear the phone bridge's status each time it changes without being asked. Returns a function that stops listening. */
+	onPhoneStatusChanged(listener: (status: PhoneBridgeStatus) => void): () => void;
 	/** Remove the app from this computer. The app quits right after a good answer, unless the answer has something to tell. */
 	uninstall(request: UninstallRequest): Promise<UninstallResult>;
 	/** Whether this copy of the app can restart itself. A failed read says why in `reason`. Never throws. */
@@ -6116,14 +6118,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				return await engine.phoneBridgeStatus();
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null };
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null };
 			}
 		},
 		async setPhoneBridge(request) {
 			try {
 				return await engine.setPhoneBridge(request);
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null };
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null };
 			}
 		},
 		newPhoneOffer: () => engine.newPhoneOffer(),
@@ -6136,6 +6138,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		revokePhone: request => engine.revokePhone(request),
 		onPhonesChanged: listener => engine.onPhonesChanged(listener),
+		onPhoneStatusChanged: listener => engine.onPhoneStatusChanged(listener),
 		async uninstall(request) {
 			try {
 				return await engine.uninstall(request);

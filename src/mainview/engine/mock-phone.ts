@@ -1,5 +1,5 @@
 import type { Engine } from "../../shared/engine";
-import { offerLink } from "../../shared/phone/offer";
+import { formatCode, makeCode, offerLink } from "../../shared/phone/offer";
 import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 
 export interface PhoneControls {
@@ -9,6 +9,8 @@ export interface PhoneControls {
 	setMockPhoneConnected(id: string, connected: boolean): void;
 	/** Make the next switch of the bridge fail with this problem, as the main process says it, or pass null to let it work. */
 	failPhoneBridge(problem: string | null): void;
+	/** Put the https address (`name:port`) up or take it down, with an optional note why it cannot be had, as Tailscale does in the main process. Tells status listeners. */
+	setMockPhoneSecure(address: string | null, problem?: string | null): void;
 }
 
 const ADDRESS = "192.168.1.24:7420";
@@ -16,17 +18,23 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged"> & PhoneControls {
+export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
 	let phones: PairedPhone[] = [];
 	let made = 0;
+	let secureAddress: string | null = null;
+	let secureProblem: string | null = null;
 	const listeners = new Set<(phones: PairedPhone[]) => void>();
+	const statusListeners = new Set<(status: PhoneBridgeStatus) => void>();
 
 	const status = (): PhoneBridgeStatus => {
 		const running = enabled && problem === null;
-		return { enabled, running, address: running ? ADDRESS : null, problem, fingerprint: running ? FINGERPRINT : null };
+		return {
+			enabled, running, address: running ? ADDRESS : null, problem, fingerprint: running ? FINGERPRINT : null,
+			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null,
+		};
 	};
 	const tell = () => {
 		for (const listener of [...listeners]) listener(structuredClone(phones));
@@ -51,11 +59,14 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 			if (!status().running) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 			made += 1;
 			const bytes = (seed: number, length: number) => Uint8Array.from({ length }, (_, index) => (seed * 31 + index * 7) % 256);
-			const link = offerLink("192.168.1.24", 7420, {
+			const secure = status().secureAddress;
+			const data = {
 				publicKey: bytes(1, 32), deviceId: btoa(String.fromCharCode(...bytes(made, 12))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
 				token: btoa(String.fromCharCode(...bytes(made + 100, 32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), desktopName: "mock-desktop",
-			});
-			return { link, expiresAt: Date.now() + OFFER_LIFE_MS };
+			};
+			const wifiLink = offerLink("http", "192.168.1.24", 7420, data);
+			const link = secure === null ? wifiLink : offerLink("https", secure.slice(0, secure.lastIndexOf(":")), Number(secure.slice(secure.lastIndexOf(":") + 1)), data);
+			return { link, wifiLink, code: formatCode(makeCode()), expiresAt: Date.now() + OFFER_LIFE_MS };
 		},
 		async listPhones() {
 			return structuredClone(phones);
@@ -67,6 +78,15 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		onPhonesChanged(listener) {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
+		},
+		onPhoneStatusChanged(listener) {
+			statusListeners.add(listener);
+			return () => void statusListeners.delete(listener);
+		},
+		setMockPhoneSecure(address, note = null) {
+			secureAddress = address;
+			secureProblem = note;
+			for (const listener of [...statusListeners]) listener(status());
 		},
 		pairMockPhone(name) {
 			const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;

@@ -1,5 +1,5 @@
 import type { Repository, Worktree } from "../shared/model";
-import { type OfferData, readOffer } from "../shared/phone/offer";
+import { type OfferData, codeToken, readCode, readOffer, readPublicOffer } from "../shared/phone/offer";
 import type { Connection, SocketEngine } from "./socket-engine";
 
 /**
@@ -117,4 +117,22 @@ export function linkStep(text: string, origin: string): { elsewhere: string } | 
 	if (!read.ok) return { reason: read.reason };
 	if (read.origin !== origin) return { elsewhere: `${read.origin}/${new URL(text.trim()).hash}` };
 	return { origin: read.origin, offer: read.offer };
+}
+
+/** What the page says when the desktop has no code on offer, or answers one this page cannot read. */
+export const NO_OFFER_REASON = "No code is on offer. Check that Settings, Phone on the desktop shows one, and that Let phones connect is on.";
+
+/** The short code in `text`, as the desktop made it, or null when `text` is not one (a link, say). */
+export const typedCode = (text: string): string | null => readCode(text);
+
+/**
+ * The offer for a typed `code`, from what the desktop's OFFER_PATH answered at
+ * `origin` (`answer` is the parsed JSON, or null when there was none): the
+ * public part of its offer, and a token of the code's own. Confirm still
+ * shows it, with the desktop's fingerprint, before anything is paired.
+ */
+export function codeStepOffer(code: string, origin: string, answer: unknown): { origin: string; offer: OfferData & { endpoint: string } } | { reason: string } {
+	const published = readPublicOffer(answer);
+	if (published === null) return { reason: NO_OFFER_REASON };
+	return { origin, offer: { ...published, token: codeToken(code), endpoint: new URL(origin).host } };
 }

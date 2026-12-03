@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-	TAKEN_OVER_REASON, answersWithin, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
+import nacl from "tweetnacl";
+import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
 import type { Repository } from "../src/shared/model";
 
 const memory = () => {
@@ -121,5 +123,32 @@ describe("a link", () => {
 		const offer = { v: 1, endpoint: "10.0.0.9:7420", deviceToken: "t".repeat(43), publicKeyB64: "A".repeat(43) + "=", deviceId: "d".repeat(16), desktopName: "Desk" };
 		const link = `http://10.0.0.9:7420/#${Buffer.from(JSON.stringify(offer)).toString("base64url")}`;
 		expect(linkStep(link, "http://10.0.0.2:7420")).toEqual({ elsewhere: link });
+	});
+});
+
+describe("a typed code", () => {
+	const origin = "http://10.0.0.2:7420";
+	const published = publicOffer({ publicKey: nacl.box.keyPair().publicKey, deviceId: "d".repeat(16), token: "", desktopName: "Desk" });
+
+	test("is read however it is typed, and a link or other text is not a code", () => {
+		expect(typedCode("abcd-efgh")).toBe("ABCDEFGH");
+		expect(typedCode(" 0o1i lLzz ")).toBe("001111ZZ");
+		expect(typedCode("http://10.0.0.2:7420/#abc")).toBeNull();
+		expect(typedCode("ABCD-EFG")).toBeNull();
+		expect(typedCode("")).toBeNull();
+	});
+
+	test("makes the offer for Confirm from the desktop's public offer, with a token that holds the code and is its own", () => {
+		const first = codeStepOffer("ABCDEFGH", origin, published);
+		const second = codeStepOffer("ABCDEFGH", origin, published);
+		if (!("offer" in first) || !("offer" in second)) throw new Error("expected offers");
+		expect(first.origin).toBe(origin);
+		expect(first.offer).toMatchObject({ endpoint: "10.0.0.2:7420", deviceId: published.deviceId, desktopName: "Desk" });
+		expect(codeOfToken(first.offer.token)).toBe("ABCDEFGH");
+		expect(first.offer.token).not.toBe(second.offer.token);
+	});
+
+	test("says there is no code on offer when the desktop answered nothing it made", () => {
+		for (const answer of [null, {}, "x", { ...published, v: 2 }, { ...published, publicKeyB64: "AA==" }]) expect(codeStepOffer("ABCDEFGH", origin, answer)).toEqual({ reason: NO_OFFER_REASON });
 	});
 });
