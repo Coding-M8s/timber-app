@@ -1,0 +1,345 @@
+import { describe, expect, test } from "bun:test";
+import { FILE_CHECK_MILLISECONDS, type FileViewerHost, createFileViewer } from "../src/mainview/store/file-viewer";
+import { newFileView } from "../src/mainview/store/open-file";
+import type { AppState, FileView } from "../src/mainview/store/state";
+import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "../src/shared/worktree-files";
+
+/*
+ * The file viewer module on its own: a fake engine whose reads, stamps, and
+ * saves answer at once unless a test holds them, a fake clock, and plain
+ * state, with no component.
+ */
+
+const REPO = "/repo";
+const W = "w";
+const OTHER = "other";
+const OUTSIDE = "/elsewhere/notes.txt";
+
+/** A promise the test resolves when it chooses. */
+function gate<T>() {
+	let open!: (value: T) => void;
+	const promise = new Promise<T>(resolve => {
+		open = resolve;
+	});
+	return { promise, open };
+}
+
+/** Let every answer already given land. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+const textResult = (path: string, text: string): WorktreeFileResult => ({ outcome: "read", path, content: { kind: "text", text, lines: text.split("\n").length } });
+const textOf = (view: FileView | undefined) => (view?.result?.outcome === "read" && view.result.content.kind === "text" ? view.result.content.text : null);
+
+/** What is on the pretend disk at a path: text, or a link that leads out. */
+type OnDisk = { text: string } | { link: string };
+
+function setup() {
+	const worktreePaths: Record<string, string> = { [W]: "/repo/w", [OTHER]: "/repo/other" };
+	const state: Pick<AppState, "files" | "tab" | "board" | "selection"> = { files: {}, tab: "file", board: null, selection: { repository: REPO, worktree: W } };
+	// The pretend disk, by worktree path and path, and outside every worktree by complete path.
+	const disk = new Map<string, OnDisk>();
+	const keyOf = (request: WorktreeFileRequest | OutsideFileRequest) => ("worktree" in request ? `${request.worktree}:${request.path}` : request.path);
+	const stampOf = (key: string) => JSON.stringify(disk.get(key) ?? null);
+	let holdReads = false;
+	const heldReads: (() => void)[] = [];
+	let holdStamps = false;
+	const heldStamps: (() => void)[] = [];
+	let holdSaves = false;
+	let saveUnheard = false;
+	const heldSaves: (() => void)[] = [];
+	const reads: string[] = [];
+	const stamps: string[] = [];
+	const saves: WorktreeFileWriteRequest[] = [];
+	const reloads: string[] = [];
+	let stampsRunning = 0;
+	let mostStampsRunning = 0;
+	const timers: { task: () => void; milliseconds: number; cancelled: boolean }[] = [];
+
+	/** Answer now, or once the test lets held answers go: what the disk holds then. */
+	function answer<T>(hold: boolean, held: (() => void)[], value: () => T): Promise<T> {
+		if (!hold) return Promise.resolve(value());
+		const waiting = gate<T>();
+		held.push(() => waiting.open(value()));
+		return waiting.promise;
+	}
+
+	function readAt(key: string, path: string): WorktreeFileResult {
+		const found = disk.get(key);
+		if (found === undefined) return { outcome: "missing", path, message: `${path} is missing.` };
+		if ("link" in found) return { outcome: "outside", path, message: `${path} leads out.`, target: found.link };
+		return textResult(path, found.text);
+	}
+
+	const host: FileViewerHost = {
+		engine: {
+			readWorktreeFile: request => {
+				reads.push(keyOf(request));
+				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path));
+			},
+			readFileOutside: request => {
+				reads.push(keyOf(request));
+				return answer(holdReads, heldReads, () => readAt(keyOf(request), request.path));
+			},
+			readImageFile: () => Promise.reject(new Error("no pictures here")),
+			readFileStamp: async request => {
+				stamps.push(keyOf(request));
+				stampsRunning += 1;
+				mostStampsRunning = Math.max(mostStampsRunning, stampsRunning);
+				const stamp = await answer(holdStamps, heldStamps, () => stampOf(keyOf(request)));
+				stampsRunning -= 1;
+				return stamp;
+			},
+			writeWorktreeFile: request => {
+				saves.push(request);
+				if (saveUnheard) return Promise.reject(new Error("the bridge is down"));
+				return answer<WorktreeFileWriteResult>(holdSaves, heldSaves, () => {
+					disk.set(`${request.worktree}:${request.path}`, { text: request.text });
+					return { outcome: "saved", path: request.path, content: { kind: "text", text: request.text, lines: request.text.split("\n").length } };
+				});
+			},
+		},
+		state: () => state,
+		update: patch => {
+			Object.assign(state, patch);
+			module.follow();
+		},
+		schedule: (task, milliseconds) => {
+			const timer = { task, milliseconds, cancelled: false };
+			timers.push(timer);
+			return () => {
+				timer.cancelled = true;
+			};
+		},
+		watching: () => true,
+		reloadRepository: path => reloads.push(path),
+		unheard: what => `No answer about ${what}.`,
+	};
+	const module = createFileViewer(host);
+
+	return {
+		state,
+		module,
+		reads,
+		stamps,
+		saves,
+		reloads,
+		timers,
+		mostStampsRunning: () => mostStampsRunning,
+		view: (worktreeId = W) => state.files[worktreeId],
+		write(worktreeId: string, path: string, onDisk: OnDisk | null) {
+			const key = `${worktreePaths[worktreeId]}:${path}`;
+			if (onDisk === null) disk.delete(key);
+			else disk.set(key, onDisk);
+		},
+		writeOutside(path: string, text: string) {
+			disk.set(path, { text });
+		},
+		/** Open `path` in a worktree, as the store's `openFile` does, and read it. */
+		async open(worktreeId: string, path: string) {
+			const view = newFileView({ repository: REPO, worktreePath: worktreePaths[worktreeId]!, path, wanted: path, outside: false, from: "workspace", place: null });
+			host.update({ files: { ...state.files, [worktreeId]: view } });
+			await module.read(worktreeId);
+			await settle();
+		},
+		holdReads(hold: boolean) {
+			holdReads = hold;
+			if (!hold) for (const release of heldReads.splice(0)) release();
+		},
+		holdStamps(hold: boolean) {
+			holdStamps = hold;
+			if (!hold) for (const release of heldStamps.splice(0)) release();
+		},
+		/** Whether the engine answers a save. */
+		hearSaves(heard: boolean) {
+			saveUnheard = !heard;
+		},
+		holdSaves(hold: boolean) {
+			holdSaves = hold;
+			if (!hold) for (const release of heldSaves.splice(0)) release();
+		},
+		/** Run the latest check the module asked the clock for, unless it was called off. */
+		async tick() {
+			const timer = timers.at(-1);
+			if (timer && !timer.cancelled) {
+				timer.cancelled = true;
+				timer.task();
+			}
+			await settle();
+		},
+	};
+}
+
+describe("a late read over a draft", () => {
+	test("a read that began before the first edit keeps the draft and the text it started from, and says the disk changed (274a187)", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		viewer.holdReads(true);
+		const late = viewer.module.read(W);
+		await settle();
+		// An agent writes the file while the person starts typing.
+		viewer.write(W, "notes.txt", { text: "agent" });
+		viewer.module.change(W, { mode: "edit", draft: "first, edited" });
+		viewer.holdReads(false);
+		await late;
+		expect(viewer.view()?.draft).toBe("first, edited");
+		expect(textOf(viewer.view())).toBe("first");
+		expect(viewer.view()?.diskChange).toBe("changed");
+		// A save checks against the text the edits started from, so the agent's text is not written over unasked.
+		await viewer.module.save(W);
+		expect(viewer.saves.at(-1)?.expected).toBe("first");
+	});
+
+	test("a read that began before a save does not land over the save's answer", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "saved text" });
+		viewer.holdReads(true);
+		const late = viewer.module.read(W);
+		await settle();
+		expect(await viewer.module.save(W)).toBe(true);
+		expect(viewer.view()?.saving).toBe(false);
+		// The read answers only after the save ended, with the file as it was before the write.
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.holdReads(false);
+		await late;
+		expect(textOf(viewer.view())).toBe("saved text");
+		expect(viewer.view()?.draft).toBe("saved text");
+		expect(viewer.reloads).toEqual([REPO]);
+	});
+	test("a read that began while a save ran does not land over the save's answer", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "saved text" });
+		viewer.holdSaves(true);
+		const saved = viewer.module.save(W);
+		await settle();
+		// A read begins while the write is under way, and finds the file as it was before it.
+		viewer.holdReads(true);
+		const late = viewer.module.read(W);
+		await settle();
+		viewer.holdSaves(false);
+		expect(await saved).toBe(true);
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.holdReads(false);
+		await late;
+		expect(textOf(viewer.view())).toBe("saved text");
+		expect(viewer.view()?.draft).toBe("saved text");
+	});
+});
+
+describe("a link that leads out", () => {
+	test("unsaved edits stay on the file, and the disk is said to have changed (5d4a528)", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.writeOutside(OUTSIDE, "outside text");
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "first, edited" });
+		const memory = viewer.module.editMemory(W, "notes.txt");
+		viewer.write(W, "notes.txt", { link: OUTSIDE });
+		await viewer.module.read(W);
+		expect(viewer.view()).toMatchObject({ path: "notes.txt", outside: false, draft: "first, edited", diskChange: "changed" });
+		expect(memory.forgotten).toBe(false);
+	});
+
+	test("with nothing unsaved, its target shows read-only in its place, and the editor's memory goes", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.writeOutside(OUTSIDE, "outside text");
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "first" });
+		const memory = viewer.module.editMemory(W, "notes.txt");
+		viewer.write(W, "notes.txt", { link: OUTSIDE });
+		await viewer.module.read(W);
+		expect(viewer.view()).toMatchObject({ path: OUTSIDE, outside: true, draft: null, diskChange: null });
+		expect(textOf(viewer.view())).toBe("outside text");
+		expect(memory.forgotten).toBe(true);
+		// The memory asked for again is a new one, for a new editor.
+		expect(viewer.module.editMemory(W, OUTSIDE)).not.toBe(memory);
+	});
+});
+
+describe("the disk check", () => {
+	test("the shown file is checked at once, a file just read is not read again, and a new stamp reads it", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		// Shown: checked at once, and the stamp the read took says nothing changed since.
+		expect(viewer.stamps.filter(key => key === "/repo/w:notes.txt").length).toBe(2);
+		expect(viewer.reads).toEqual(["/repo/w:notes.txt"]);
+		expect(viewer.timers.at(-1)?.milliseconds).toBe(FILE_CHECK_MILLISECONDS);
+		// Nothing changed: the next check reads nothing.
+		await viewer.tick();
+		expect(viewer.reads.length).toBe(1);
+		viewer.write(W, "notes.txt", { text: "agent" });
+		await viewer.tick();
+		expect(viewer.reads.length).toBe(2);
+		expect(textOf(viewer.view())).toBe("agent");
+	});
+
+	test("a stamp heard while a save runs reads nothing, and the check after the save does", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "mine" });
+		viewer.holdSaves(true);
+		const saved = viewer.module.save(W);
+		await settle();
+		// The write is under way: the disk already holds something new, and the check hears it.
+		viewer.write(W, "notes.txt", { text: "half" });
+		await viewer.tick();
+		expect(viewer.reads.length).toBe(1);
+		viewer.holdSaves(false);
+		expect(await saved).toBe(true);
+		expect(textOf(viewer.view())).toBe("mine");
+		// The stamp heard while saving was not kept, so the next check reads the saved file, which changes nothing shown.
+		await viewer.tick();
+		expect(viewer.reads.length).toBe(2);
+		expect(textOf(viewer.view())).toBe("mine");
+	});
+
+	test("another file that shows while a check runs is checked once that check ends, never two at once", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		viewer.write(OTHER, "plan.md", { text: "plan" });
+		viewer.state.tab = "workspace";
+		await viewer.open(W, "notes.txt");
+		await viewer.open(OTHER, "plan.md");
+		viewer.holdStamps(true);
+		viewer.state.tab = "file";
+		viewer.module.follow();
+		await settle();
+		expect(viewer.stamps.at(-1)).toBe("/repo/w:notes.txt");
+		// The other worktree shows while the check of the first file runs.
+		viewer.state.selection = { repository: REPO, worktree: OTHER };
+		viewer.module.follow();
+		await settle();
+		expect(viewer.stamps.at(-1)).toBe("/repo/w:notes.txt");
+		viewer.holdStamps(false);
+		await settle();
+		// Checked at once, not after the clock.
+		expect(viewer.stamps.at(-1)).toBe("/repo/other:plan.md");
+		expect(viewer.mostStampsRunning()).toBe(1);
+	});
+
+	test("a save that wrote nothing forgets the stamp, so the next check reads again", async () => {
+		const viewer = setup();
+		viewer.write(W, "notes.txt", { text: "first" });
+		await viewer.open(W, "notes.txt");
+		viewer.module.change(W, { mode: "edit", draft: "mine" });
+		viewer.hearSaves(false);
+		expect(await viewer.module.save(W)).toBe(false);
+		expect(viewer.view()?.saveProblem?.message).toContain("It may or may not have been saved.");
+		expect(viewer.reloads).toEqual([]);
+		// The stamp did not change, yet the next check reads, since a read dropped while the save ran may have had news.
+		await viewer.tick();
+		expect(viewer.reads.length).toBe(2);
+	});
+});

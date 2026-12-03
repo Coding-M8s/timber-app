@@ -35,7 +35,7 @@ import type { FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/g
 import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
-import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, relativePathProblem, sameFileChange } from "../../shared/file-changes";
+import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
 import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueFilter, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
@@ -92,15 +92,16 @@ import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../wait
 import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
-import { fileFrom, fileReadStep, isOpenAlready, movesOpenFiles, newFileView, readOutdated, reopened, unheardRead } from "./open-file";
+import { fileFrom, isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
 import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
+import { createFileViewer } from "./file-viewer";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
 import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
 import { goneSavedWorktrees, restoreJobs, restoreRequest, savedChipsOf, shownChipOf } from "./restore";
 import type { SavedSessions } from "../../shared/saved-sessions";
-import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, normalCompletePath, textToSave } from "../../shared/worktree-files";
+import { type WorktreeFileResult, normalCompletePath } from "../../shared/worktree-files";
 import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
 import { type CommitResult, commitBlocker } from "../../shared/commit-staged";
@@ -109,10 +110,10 @@ import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-
 import { type GenerateKind, type GenerateTextResult, type GeneratedText, describeGenerateCommand, generateCommand } from "../../shared/generate-text";
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardResult } from "../../shared/discard-files";
-import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
-import { afterSave, canEditFile, editableFileText, fileText, hasUnsavedEdits, initialFileMode, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
+import type { FileEditMemory } from "../text-editor-format";
+import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
@@ -1159,7 +1160,7 @@ export const ARENA_READ_SPACING_MS = 15_000;
 export const FETCH_TRIGGER_SPACING_MS = 30_000;
 
 /** How often the open file of the File tab that shows is checked on disk, so an agent's edit shows by itself. */
-export const FILE_CHECK_MILLISECONDS = 2000;
+export { FILE_CHECK_MILLISECONDS } from "./file-viewer";
 
 /** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
 function agentRequest(agent: SessionAgent): Pick<OpenTerminalRequest, "agent" | "workflowAgent"> {
@@ -1307,8 +1308,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** How many files with unsaved edits the main process was last told of. */
 	let reportedUnsaved = 0;
-	// The editor's undo history, caret, and scroll per worktree (see `fileEditMemory`).
-	const editMemories = new Map<string, FileEditMemory>();
 
 	/** The bot runner while the store runs (see ./bot-runner.ts). */
 	let botRunner: BotRunner | null = null;
@@ -1322,7 +1321,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const settled = settleTabs(state);
 		if (settled) state = { ...state, ...settled };
 		// The editor's memory goes with its file: closed, replaced, or gone with its worktree.
-		for (const [id, memory] of editMemories) if (state.files[id]?.path !== memory.path) forgetEditMemory(id);
+		fileViewer.forgetGoneMemories();
 		reportUnsaved();
 	}
 
@@ -1396,24 +1395,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		attend();
 		noteForcePush();
 		followFileTree();
-		followOpenFile();
+		fileViewer.follow();
 	}
-
-	/*
-	 * The open file of the File tab that shows is checked on disk (see
-	 * docs/architecture.md, "The file viewer"): at once when it comes into
-	 * view, then every `FILE_CHECK_MILLISECONDS` after the last check
-	 * answered, through `readFileStamp`, which only looks at the file's
-	 * metadata. A new stamp reads the file, and `readOpenFile` decides what
-	 * changes. `checkedFile` is the file that shows and its last stamp; it
-	 * starts from the stamp `readOpenFile` took before its latest read
-	 * (`stampsRead`, by worktree), so a file read just now is not read again.
-	 */
-	const stampsRead = new Map<string, { key: string; stamp: string }>();
-	let checkedFile: { key: string; worktreeId: string; stamp: string | null } | null = null;
-	let cancelFileCheck: (() => void) | null = null;
-	let checkingFile = false;
-	let checkFileSoon = false;
 
 	/*
 	 * The file explorer (see docs/architecture.md, "File explorer"). Each
@@ -2253,6 +2236,22 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readAgain: (repository, worktreeId) => readChanges(repository, worktreeId),
 		unheard,
 	});
+	/*
+	 * The File tab's reads, disk checks, and saves (see ./file-viewer.ts): the
+	 * latest read of each worktree's open file wins, a save's answer wins over
+	 * any read from either side of it, and the shown file is checked on disk.
+	 */
+	const fileViewer = createFileViewer({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		schedule,
+		watching: () => attending && windowState.visible,
+		reloadRepository: path => {
+			if (state.repositories.some(repository => repository.path === path)) void reloadOne(path);
+		},
+		unheard,
+	});
 
 	/**
 	 * A file's diff read again, with its lines on disk where they are its new
@@ -2346,146 +2345,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ reviews: notes.length > 0 ? { ...others, [worktreeId]: notes } : others, ...(chosenGone ? { chosenNote: null } : {}) });
 	}
 
-	/* The latest read of each worktree's open file wins, and an answer for a file no longer open there is dropped. */
-	const fileTickets = new Map<string, number>();
-
-	function forgetEditMemory(worktreeId: string): void {
-		const memory = editMemories.get(worktreeId);
-		if (memory) memory.forgotten = true;
-		editMemories.delete(worktreeId);
-	}
-
-	function fileEditMemory(worktreeId: string, path: string): FileEditMemory {
-		let memory = editMemories.get(worktreeId);
-		if (!memory || memory.path !== path) {
-			memory = createFileEditMemory(path);
-			editMemories.set(worktreeId, memory);
-		}
-		return memory;
-	}
-
-	async function readOpenFile(worktreeId: string): Promise<void> {
-		const view = state.files[worktreeId];
-		if (!view) return;
-		const ticket = (fileTickets.get(worktreeId) ?? 0) + 1;
-		fileTickets.set(worktreeId, ticket);
-		await stampBeforeRead(worktreeId, view);
-		const { result, leadsTo } = await readFileOf(view);
-		const now = state.files[worktreeId];
-		// A save started or answered since this read began (it takes a ticket too): its answer says what the file is.
-		if (fileTickets.get(worktreeId) !== ticket || !now || readOutdated(now, view)) return;
-		// A read that failed, or a worktree not listed for a moment, says nothing new about the file: the next check reads again.
-		if (unheardRead(result)) forgetStamp(worktreeId);
-		const step = fileReadStep(now, result, leadsTo);
-		if (step.kind === "change") changeFile(worktreeId, step.change);
-		// A draft of a file that now leads out goes with the editor.
-		if (step.kind === "leads-out") forgetEditMemory(worktreeId);
-		if (step.kind === "leads-out" || step.kind === "show") update({ files: { ...state.files, [worktreeId]: step.view } });
-	}
-
-	/** The stamp before the read, so the first check of the file finds it unchanged since, or reads it once more. */
-	async function stampBeforeRead(worktreeId: string, view: FileView): Promise<void> {
-		const check = fileCheckOf(worktreeId, view);
-		if (check === null) return;
-		try {
-			stampsRead.set(worktreeId, { key: check.key, stamp: await engine.readFileStamp(check.request) });
-		} catch {
-			stampsRead.delete(worktreeId);
-		}
-	}
-
-	/**
-	 * Read an open file. A link in the worktree that leads out opens its target, read-only, as a file outside it: `leadsTo`.
-	 * A file whose opening bytes are an image is read again whole, as a picture (`readImageFile`).
-	 */
-	async function readFileOf(view: FileView): Promise<{ result: WorktreeFileResult; leadsTo: string | null }> {
-		let leadsTo: string | null = null;
-		const asPicture = async (request: WorktreeFileRequest | OutsideFileRequest, result: WorktreeFileResult) =>
-			result.outcome === "read" && result.image !== undefined ? engine.readImageFile(request) : result;
-		try {
-			if (view.outside) return { result: await asPicture({ path: view.path }, await engine.readFileOutside({ path: view.path })), leadsTo };
-			const inside = { repository: view.repository, worktree: view.worktreePath, path: view.path };
-			const result = await engine.readWorktreeFile(inside);
-			if (result.outcome !== "outside" || result.target === undefined) return { result: await asPicture(inside, result), leadsTo };
-			leadsTo = result.target;
-			return { result: await asPicture({ path: leadsTo }, await engine.readFileOutside({ path: leadsTo })), leadsTo };
-		} catch (error) {
-			return { result: { outcome: "failed", message: unheard(`the file ${leadsTo ?? view.path}`, error) }, leadsTo };
-		}
-	}
-
-	/** Forget the stamp a worktree's open file was last checked or read at, so its next check reads it again. */
-	function forgetStamp(worktreeId: string): void {
-		stampsRead.delete(worktreeId);
-		if (checkedFile?.worktreeId === worktreeId) checkedFile = { ...checkedFile, stamp: null };
-	}
-
-	/** What checks an open file on disk, and a key that names it; null for a path that steps out of the worktree, which is never read. */
-	function fileCheckOf(worktreeId: string, view: FileView): { key: string; request: WorktreeFileRequest | OutsideFileRequest } | null {
-		if (!view.outside && relativePathProblem(view.path) !== null) return null;
-		const request = view.outside ? { path: view.path } : { repository: view.repository, worktree: view.worktreePath, path: view.path };
-		return { key: JSON.stringify([worktreeId, view.repository, view.worktreePath, view.path, view.outside]), request };
-	}
-
-	/** The open file of the File tab that shows, while the window shows, with what checks it; null when none does. */
-	function shownFile(): { key: string; worktreeId: string; request: WorktreeFileRequest | OutsideFileRequest } | null {
-		if (!attending || !windowState.visible || state.tab !== "file" || state.board !== null) return null;
-		const worktreeId = state.selection?.worktree;
-		const view = worktreeId === undefined ? undefined : state.files[worktreeId];
-		// Not while the first read runs.
-		if (worktreeId === undefined || !view || view.result === null) return null;
-		const check = fileCheckOf(worktreeId, view);
-		return check === null ? null : { ...check, worktreeId };
-	}
-
-	/** Check the shown file at once when another one shows, or it comes into view; stop checking while none shows. */
-	function followOpenFile(): void {
-		const shown = shownFile();
-		if (shown?.key === checkedFile?.key) return;
-		const read = shown === null ? undefined : stampsRead.get(shown.worktreeId);
-		checkedFile = shown === null ? null : { key: shown.key, worktreeId: shown.worktreeId, stamp: read?.key === shown.key ? read.stamp : null };
-		cancelFileCheck?.();
-		cancelFileCheck = null;
-		if (shown === null) return;
-		if (checkingFile) checkFileSoon = true;
-		else void checkOpenFile();
-	}
-
-	/**
-	 * One check of the shown file: its stamp, and a read when the stamp is new.
-	 * An engine that did not answer keeps the stamp, so it reads nothing. The
-	 * next check is at least `FILE_CHECK_MILLISECONDS` after this one ended,
-	 * and ten times as long as it took, so a slow disk is not kept busy.
-	 */
-	async function checkOpenFile(): Promise<void> {
-		cancelFileCheck = null;
-		const shown = shownFile();
-		if (shown === null || checkingFile) return;
-		checkingFile = true;
-		const began = Date.now();
-		let stamp: string | null = null;
-		try {
-			stamp = await engine.readFileStamp(shown.request);
-		} catch {
-			// Not heard: the next check asks again.
-		}
-		checkingFile = false;
-		const view = state.files[shown.worktreeId];
-		// A save under way changes the file itself: the stamp is not kept, so the next check after it reads.
-		if (stamp !== null && checkedFile?.key === shown.key && stamp !== checkedFile.stamp && view && !view.saving) {
-			checkedFile = { key: shown.key, worktreeId: shown.worktreeId, stamp };
-			void readOpenFile(shown.worktreeId);
-		}
-		if (checkFileSoon) {
-			checkFileSoon = false;
-			void checkOpenFile();
-			return;
-		}
-		if (shownFile() !== null && cancelFileCheck === null) {
-			cancelFileCheck = schedule(() => void checkOpenFile(), Math.max(FILE_CHECK_MILLISECONDS, (Date.now() - began) * 10));
-		}
-	}
-
 	/**
 	 * Whether a step that would drop the open file's draft may go ahead now.
 	 * With unsaved edits it may not: the File tab shows, and the person is
@@ -2563,7 +2422,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!mayDropDraft(worktreeId, { kind: "open", path, ...(place !== null ? { at: place } : {}) })) return;
 		const view = newFileView({ repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, from: fileFrom(state, worktreeId, open), place });
 		update({ selection, board: null, files: { ...state.files, [worktreeId]: view }, tab: "file" });
-		if (wanted !== null) void readOpenFile(worktreeId);
+		if (wanted !== null) void fileViewer.read(worktreeId);
 	}
 
 	function closeFile(worktreeId: string): void {
@@ -2577,66 +2436,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function loadFromDisk(worktreeId: string): void {
 		const view = state.files[worktreeId];
 		if (!view || view.saving || !mayDropDraft(worktreeId, { kind: "load" })) return;
-		// Loading drops the draft, which holds nothing unsaved now, and leaves edit mode; a new editor starts from the file.
-		forgetEditMemory(worktreeId);
-		if (view.draft !== null || view.mode === "edit" || view.saveProblem !== null || view.diskChange !== null) {
-			changeFile(worktreeId, { draft: null, mode: view.mode === "edit" ? initialFileMode(view.path) : view.mode, saveProblem: null, diskChange: null });
-		}
-		void readOpenFile(worktreeId);
-	}
-
-	function changeFile(worktreeId: string, change: Partial<FileView>): void {
-		const view = state.files[worktreeId];
-		if (view) update({ files: { ...state.files, [worktreeId]: { ...view, ...change } } });
+		fileViewer.load(worktreeId);
 	}
 
 	function editFile(worktreeId: string): void {
 		const view = state.files[worktreeId];
 		if (!view || !canEditFile(view)) return;
-		changeFile(worktreeId, { mode: "edit", draft: view.draft ?? editableFileText(view)! });
-	}
-
-	function discardEdits(worktreeId: string): void {
-		const view = state.files[worktreeId];
-		if (!view) return;
-		forgetEditMemory(worktreeId);
-		changeFile(worktreeId, { draft: null, saveProblem: null, mode: view.mode === "edit" ? initialFileMode(view.path) : view.mode });
-		// The file changed on disk meanwhile: with nothing unsaved now, it shows as it is there.
-		if (view.diskChange !== null) void readOpenFile(worktreeId);
-	}
-
-	async function saveFile(worktreeId: string, options: { overwrite?: boolean } = {}): Promise<boolean> {
-		const view = state.files[worktreeId];
-		// A file outside the worktree is never saved here.
-		if (!view || view.draft === null || view.saving || view.outside) return false;
-		const original = fileText(view);
-		// A file that is not text any more is saved over only when asked to.
-		if (original === null && !options.overwrite) {
-			changeFile(worktreeId, { saveProblem: { kind: "changed", message: `${view.path} is not the text it was when it was opened. Nothing was saved.` } });
-			return false;
-		}
-		const draft = view.draft;
-		const text = textToSave(original ?? "", draft);
-		// A read on its way may be from before the write or after it: the save's answer says what the file is.
-		const dropReads = () => fileTickets.set(worktreeId, (fileTickets.get(worktreeId) ?? 0) + 1);
-		dropReads();
-		changeFile(worktreeId, { saving: true, saveProblem: null });
-		let answer: Awaited<ReturnType<Engine["writeWorktreeFile"]>>;
-		try {
-			answer = await engine.writeWorktreeFile({ repository: view.repository, worktree: view.worktreePath, path: view.path, text, expected: options.overwrite ? null : original });
-		} catch (error) {
-			answer = { outcome: "failed", message: `${unheard(`the save of ${view.path}`, error)} It may or may not have been saved.` };
-		}
-		dropReads();
-		// Nothing written: a read dropped while the save ran may have had news, so the next check reads again.
-		if (answer.outcome !== "saved") forgetStamp(worktreeId);
-		// The row's counts follow at once, also when the file was closed meanwhile. Not waited for: the save has ended.
-		if (answer.outcome === "saved" && state.repositories.some(repository => repository.path === view.repository)) void reloadOne(view.repository);
-		const now = state.files[worktreeId];
-		// Closed or replaced meanwhile: nothing here to tell.
-		if (!now || now.path !== view.path || now.worktreePath !== view.worktreePath) return answer.outcome === "saved";
-		update({ files: { ...state.files, [worktreeId]: afterSave(now, answer) } });
-		return answer.outcome === "saved";
+		fileViewer.change(worktreeId, { mode: "edit", draft: view.draft ?? editableFileText(view)! });
 	}
 
 	/** Take the step a question about unsaved edits held back, now that the draft may go. */
@@ -2656,13 +2462,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		if (answer === "save") {
 			// The question stays while saving. When the save did not write, it closes and the reason shows in the File tab.
-			const saved = await saveFile(worktree);
+			const saved = await fileViewer.save(worktree);
 			if (!saved) {
 				if (state.dialog === dialog) update({ dialog: null });
 				return;
 			}
 		} else {
-			discardEdits(worktree);
+			fileViewer.discardEdits(worktree);
 		}
 		if (state.dialog === dialog) update({ dialog: null });
 		continueAfterDraft(worktree, then);
@@ -3268,12 +3074,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	function discardFiles(files: readonly FileChangeTarget[]): Promise<DiscardResult | null> {
 		const worktreeId = state.changes?.worktree;
 		return changesView.discardFiles(files, (worktreePath, paths) => {
-			const open = worktreeId === undefined ? undefined : state.files[worktreeId];
-			if (worktreeId === undefined || !open || open.worktreePath !== worktreePath || !paths.includes(open.path)) return;
-			// Not through loadFromDisk, which keeps unsaved edits while a dialog is open: the person chose to lose them.
-			forgetEditMemory(worktreeId);
-			changeFile(worktreeId, { draft: null, saveProblem: null, mode: open.mode === "edit" ? initialFileMode(open.path) : open.mode });
-			void readOpenFile(worktreeId);
+			if (worktreeId !== undefined) fileViewer.discarded(worktreeId, worktreePath, paths);
 		});
 	}
 
@@ -5452,9 +5253,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				botRunner?.stop();
 				botRunner = null;
 				for (const stop of stops) stop();
-				cancelFileCheck?.();
-				cancelFileCheck = null;
-				checkedFile = null;
+				fileViewer.stop();
 			};
 		},
 		windowChanged(next) {
@@ -5665,23 +5464,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openFile,
 		loadFromDisk,
 		closeFile,
-		showFileAs: (worktreeId, mode) => changeFile(worktreeId, mode === "rendered" ? { mode, goTo: null } : { mode }),
+		showFileAs: (worktreeId, mode) => fileViewer.change(worktreeId, mode === "rendered" ? { mode, goTo: null } : { mode }),
 		wentTo: (worktreeId, goTo) => {
-			if (state.files[worktreeId]?.goTo === goTo) changeFile(worktreeId, { goTo: null });
+			if (state.files[worktreeId]?.goTo === goTo) fileViewer.change(worktreeId, { goTo: null });
 		},
 		editFile,
-		changeDraft: (worktreeId, text) => {
-			const view = state.files[worktreeId];
-			// A file other than Markdown is edited where it shows, so its first change starts the draft.
-			if (!view || !(view.draft !== null || (view.mode === "edit" && canEditFile(view)))) return;
-			changeFile(worktreeId, { draft: text });
-			// Edits undone while the file changed on disk: with nothing unsaved now, it shows as it is there.
-			const now = state.files[worktreeId];
-			if (now?.diskChange && !hasUnsavedEdits(now)) void readOpenFile(worktreeId);
-		},
-		saveFile,
-		discardEdits,
-		fileEditMemory,
+		changeDraft: (worktreeId, text) => fileViewer.changeDraft(worktreeId, text),
+		saveFile: (worktreeId, options) => fileViewer.save(worktreeId, options),
+		discardEdits: worktreeId => fileViewer.discardEdits(worktreeId),
+		fileEditMemory: (worktreeId, path) => fileViewer.editMemory(worktreeId, path),
 		answerUnsavedFile,
 		readChanges,
 		readChops,
