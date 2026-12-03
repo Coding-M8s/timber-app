@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { describeNoDefaultAgent } from "../../shared/agent-lookup";
-import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
-import { initialOnto, ontoFromText, rebaseBases } from "../../shared/rebase-command";
+import type { BranchSuggestion, Worktree } from "../../shared/model";
+import { initialOnto, ontoFromText } from "../../shared/rebase-command";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import { describeRebaseBase } from "../base-format";
@@ -18,6 +18,7 @@ import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BranchField } from "./BranchField";
 import { OperationDialog } from "./OperationDialog";
 import { useListedWorktree } from "./listed-worktree";
+import { useBaseSuggestions } from "./base-suggestions";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 import { rebaseFailureWords } from "./rebase-dialog-parts";
 import { useDialogDismiss } from "./dialog-dismiss";
@@ -200,7 +201,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	const [conflictsLabel, setConflictsLabel] = useState<string | null>(null);
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
 
-	const bases = useRebaseBases(store, request.repository, repository);
+	const bases = useBaseSuggestions(store, request.repository, repository);
 	const resolve = resolveChoice(state.preferences.agents, state.agentLocations, repositoryPick(state, request.repository));
 	// The agent button names the default agent: look again for which agents are installed once the rebase stops, as the Send review dialog does.
 	useEffect(() => {
@@ -244,21 +245,6 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			onClose={() => store.closeDialog()}
 		/>
 	);
-}
-
-/** The bases the Onto field offers: read when the dialog opens, and again whenever the repository was read again. */
-function useRebaseBases(store: AppStore, repositoryPath: string, repository: Repository | undefined): BranchSuggestion[] | null | undefined {
-	const [bases, setBases] = useState<BranchSuggestion[] | null | undefined>(undefined);
-	useEffect(() => {
-		let gone = false;
-		void store.listBranches(repositoryPath).then(branches => {
-			if (!gone) setBases(branches && rebaseBases(branches));
-		});
-		return () => {
-			gone = true;
-		};
-	}, [store, repositoryPath, repository]);
-	return bases;
 }
 
 /** Closes the dialog, then starts a session in the worktree: a terminal, or the agent that resolves the conflicts. */

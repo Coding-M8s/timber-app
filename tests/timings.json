@@ -489,6 +489,8 @@
     "tests/signal-name.test.ts": 4,
     "tests/win32-input.test.ts": 4,
     "tests/window-state.test.ts": 4,
-    "tests/search-path.test.ts": 3
+    "tests/search-path.test.ts": 3,
+    "tests/adopt-worktree-timber.test.ts": 832,
+    "tests/adopt-worktree.test.tsx": 90
   }
 }

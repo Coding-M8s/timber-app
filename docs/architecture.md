@@ -8849,6 +8849,35 @@ picked in the app, never the command in Timber's `[agent]`, from which it
 reads only `wait_for_setup`; and by default the agent starts beside setup,
 where the plain CLI runs setup first. docs/setup.md says both.
 
+### Worktrees not created with Timber (issue 324)
+
+Timber records nothing about which tool made a worktree. Its only trace is
+the base `timber new` always saves in `.git/worktrees/<name>/timber/base.json`,
+so `notFromTimber` in `src/shared/worktree-origin.ts` marks a linked worktree
+whose listed base is `unassigned`; the primary checkout, a saved base, and
+a `null` base (a record that does not say) are not marked. With the
+installed Timber 0.3.0, a `git worktree add` worktree and the primary
+checkout both list as unassigned and a `timber new` one as assigned
+(`tests/adopt-worktree-timber.test.ts`).
+
+- **The flag.** `describeRowMarkers` puts a `not-from-timber` state marker
+  first among the flags, an ordinary `row-flag`. Its words are in
+  `src/mainview/adopt-format.ts`.
+- **The entry.** `worktreeMenuItems` leads a marked row's menu with `adopt`,
+  whose `separatorAfter` draws a line after it, and `worktreeMenuChoice`
+  opens an `adopt-worktree` dialog; the palette lists the same for a
+  selected marked worktree. Neither offers it for other worktrees, and
+  `openDialog` does not open it on one Timber is removing.
+- **The dialog.** `AdoptWorktreeDialog.tsx` runs `runAdoption`
+  (`adopt-worktree-parts.ts`): `store.setWorktreeBase` (`timber base
+  --set`), then, with an issue, `store.openWorktree` with the worktree's
+  exact path as the selector and `--issue`, which creates nothing and runs
+  no setup, then, when ticked, `store.startSessionsIn` with `setup: true`,
+  the picked workflow, and no agent. No new engine capability: both Timber
+  commands already had one. The base field's suggestions come from
+  `useBaseSuggestions` (`base-suggestions.ts`), shared with Rebase and Set
+  base.
+
 ## App identity
 
 What the built app is called, how it is told apart, and what it looks like.

@@ -205,7 +205,7 @@ describe("sample data", () => {
 		const worktrees = browserSampleRepositories.flatMap(repository => repository.worktrees);
 		const kinds = new Set(worktrees.flatMap(worktree => describeRowMarkers(worktree)).map(marker => marker.kind));
 		expect([...kinds].sort()).toEqual([
-			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "modified", "prunable", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
+			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "modified", "not-from-timber", "prunable", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
 		]);
 		expect(worktrees.some(worktree => describeRowMarkers(worktree).length === 0)).toBe(true);
 		expect(new Set(worktrees.map(worktree => worktree.id)).size).toBe(worktrees.length);

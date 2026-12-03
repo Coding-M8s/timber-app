@@ -2518,6 +2518,35 @@ Repository and Machine says: "In a new
 worktree, the app and Orca terminals start the agent only once setup
 succeeds, not beside it." docs/setup.md is the guide for people.
 
+A worktree not created with Timber, such as one from plain `git worktree
+add` or another tool, has no saved base (issue 324). Its second line reads
+`Worktree · not from Timber`: an ordinary row flag in the quiet flag color,
+first among the row's flags, with the tooltip "This worktree was not
+created with Timber, so it has no saved base. Rebase and Changes against
+base cannot run until it has one. Choose Set up with Timber to add it.",
+which is also part of the row's description; the flag itself is hidden from
+screen readers. A linked worktree is marked when Timber lists its base as
+unassigned. The primary checkout and any worktree with a saved base are
+not, and neither is a record from a Timber that does not say. A Timber
+worktree whose base was cleared with `timber base --clear` is marked too,
+because Timber cannot tell the two apart.
+
+A marked row's menu starts with "Set up with Timber…", then a line, then
+the usual entries; the palette lists it for a selected marked worktree. Its
+dialog, "Set up <worktree> with Timber", has a required Base field that
+starts as the repository's default base and offers its branches as Set
+base does, an optional Issue field (`github:42`, `jira:ENG-12`,
+`linear:ENG-12`, or a bare key or number for the default or picked
+tracker, with a Tracker field when two or more are set up), and an
+unticked "Run setup scripts" box with a Workflow field while it is
+ticked. The footer shows `timber base --set`, then `timber open --issue
+<issue> --no-setup ... -- <path>` and `timber open --setup` under notes
+saying they follow, each only when asked for. "Set up" runs them in that
+order and stops at the first failure, which stays in the dialog with
+Timber's words; a failed link says the base was saved. A worktree already
+linked to an issue says so under the field. Every step that worked closes
+the dialog with a toast, and the flag is gone at the next listing.
+
 Every color is a theme's. Timber Dark is the look above and the default;
 Timber Light and a few well known palettes come with the app. A theme keeps
 the meanings: each has its own incoming, outgoing, change, and error colors,

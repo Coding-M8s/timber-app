@@ -9366,3 +9366,52 @@ Run on 2026-12-02, Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0.
   introduced issues in 19 changed files", no function worse than on main. No em dashes in the changed files.
 - Not run: the desktop window by hand, Jira and Linear against a real
   tracker, Windows, and macOS. The rest of the suite was left to CI.
+
+## Mark worktrees not created with Timber, and set them up (issue 324)
+
+Run on 2026-12-03, Linux x64 with Bun 1.4.5 and the installed Timber 0.3.0.
+
+- By hand, in a throwaway repository: after `git worktree add -b hand
+  ../hand` and `timber new --base refs/heads/main -- made`, `timber ls
+  --json` listed the primary checkout and `hand` with base `{"kind":
+  "unassigned"}` and `made` with `{"kind": "assigned", "ref":
+  "refs/heads/main"}`. After `timber base --set refs/heads/main --
+  <hand>`, `hand` listed as assigned and had a `timber/base.json` beside
+  `made`'s.
+- `tests/adopt-worktree-timber.test.ts` repeats that through the app's
+  repository list on the installed Timber: only the `git worktree add`
+  worktree is marked, and saving its base removes the mark at the next
+  listing while its files and the refs stay as they were.
+- `tests/adopt-worktree.test.tsx` covers the marking rule, the flag
+  (first among the flags, its tooltip and description, its markup), the
+  menu entry and its separator, the palette entry, issue text to
+  selector, the commands shown, and `runAdoption` on the mock engine:
+  success with the flag gone, a refused base that links nothing, an issue
+  Timber cannot find and a second issue Timber refuses (both after the base
+  was saved), setup started with no agent, and the dialog's markup for each.
+  The mock's hand-made worktree is `feat/rate-limit-headers` in
+  `api-server`.
+- `tests/branch-status.test.ts` makes its worktrees with `git worktree
+  add`, so they are now flagged; its marker lists leave that flag out.
+  `tests/format.test.ts` lists the new marker among the browser build's.
+- `bun run test` on the 44 files in the PR description (the new ones, the
+  tests of every changed module, and five headless Chrome tests that show
+  the mock's rows): 869 passed, 0 failed. `bun run test
+  tests/timings.test.ts`: 2 passed, with the two new files' durations added
+  to tests/timings.json.
+- `bun run typecheck`: passed. `bun run check:fallow:quick`: passed.
+  `bunx --no-install fallow audit --base origin/main`: passed, with one
+  warning: `worktreeDialog` in Dialogs.tsx has one more case. `bun run
+  check:fallow` without CI's coverage file fails on health with 200
+  findings, as main does.
+- GitHub, real: in a throwaway clone of this repository, on a worktree
+  from `git worktree add`, the dialog's two commands, `timber base --set
+  origin/main -- <path>` and `timber open --issue github:324 --no-setup
+  --result-file <file> --no-editor --no-agent -- <path>`, saved the base
+  and printed "Linked github:324" and "Opened existing worktree"; `timber
+  ls --json` then listed the worktree as assigned and linked to
+  github:324.
+- Not tested: Jira and Linear, which are not set up on this machine. Their
+  selectors (`jira:ENG-12`, `linear:ENG-12`) go through the same `timber
+  open --issue` and are covered only by the pure tests. Not checked in the
+  desktop window.

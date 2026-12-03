@@ -144,7 +144,8 @@ describe.skipIf(realTimber === null)("branch status with the installed Timber, o
 	const reader = () => createRepositoryReader(async () => ({ state: "ready", source: "path", path: realTimber!, version: "0.1.1" }));
 	const read = async (): Promise<Repository> => (await reader().reload(primary))!;
 	const at = (repository: Repository, name: string): Worktree => repository.worktrees.find(worktree => worktree.path === (name === "main" ? primary : tree(name)))!;
-	const shown = (worktree: Worktree) => describeRowMarkers(worktree).map(marker => marker.kind === "ahead" ? `up ${marker.text}` : marker.kind === "behind" ? `down ${marker.text}` : marker.text);
+	// These worktrees come from git worktree add, so each is also flagged as not from Timber (tests/adopt-worktree-timber.test.ts covers that).
+	const shown = (worktree: Worktree) => describeRowMarkers(worktree).filter(marker => marker.kind !== "not-from-timber").map(marker => marker.kind === "ahead" ? `up ${marker.text}` : marker.kind === "behind" ? `down ${marker.text}` : marker.text);
 
 	test("the counts in the row match git status, for every kind of change", async () => {
 		const worktree = at(await read(), "changes");
@@ -182,7 +183,7 @@ describe.skipIf(realTimber === null)("branch status with the installed Timber, o
 		expect(shown(at(repository, "ahead"))).toEqual(["up 2"]);
 		expect(shown(at(repository, "behind"))).toEqual(["down 3"]);
 		expect(shown(at(repository, "both"))).toEqual(["down 1", "up 2"]);
-		expect(describeRowMarkers(at(repository, "both")).map(marker => marker.tooltip)).toEqual([
+		expect(describeRowMarkers(at(repository, "both")).filter(marker => marker.kind !== "not-from-timber").map(marker => marker.tooltip)).toEqual([
 			"1 commit to pull from origin/both, as of the last fetch.",
 			"2 commits to push to origin/both, as of the last fetch.",
 		]);

@@ -417,6 +417,8 @@ export type DialogRequest =
 	 * showing the command, from its menu or the palette. `worktree` is `Worktree.id`.
 	 */
 	| { kind: "run-setup"; repository: string; worktree: string }
+	/** Set up with Timber for a worktree not created with Timber (issue 324): save a base, and optionally link an issue and run setup. */
+	| { kind: "adopt-worktree"; repository: string; worktree: string }
 	/**
 	 * The setup wizard, for the repository named by the path of its primary
 	 * checkout, starting on `scope`: the repository's own settings unless it
