@@ -3,7 +3,7 @@ import { type ArenaInspection, type InspectedAttempt, type PickArenaResult, type
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import {
-	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
+	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, pickTakesArenaName, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
 } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import { sessionsOf } from "../store/state";
@@ -43,7 +43,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 	const { arena, inspection, rows, choosing, ending, keeping, submission, onChoose, onCompare, onPick, onOpenChanges, onStartAgent, onClose } = props;
 	const confirming = choosing !== null;
 	// Only a Timber whose help lists --take-name is asked to give the winner the arena's name (issue 530).
-	const takesName = inspection?.state === "inspected" && inspection.takesName;
+	const takesName = pickTakesArenaName(inspection);
 	const others = rows.filter(row => row.attempt.label !== choosing && !row.attempt.removed).map(row => row.attempt.label);
 	return (
 		<OperationDialog
@@ -201,8 +201,7 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 		const winner = choosing;
 		setSubmission({ running: true, failure: null });
 		// The command shown is the one that runs: --take-name only when this Timber's help lists it.
-		const takeName = inspection?.state === "inspected" && inspection.takesName;
-		const result = await store.pickArena({ repository, arena, winner, takeName });
+		const result = await store.pickArena({ repository, arena, winner, takeName: pickTakesArenaName(inspection) });
 		setChoosing(null);
 		settlePick(result, winner);
 		void compare();
