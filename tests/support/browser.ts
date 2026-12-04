@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { openBrowsers } from "./open-browsers";
 import { testPages } from "./test-pages";
@@ -319,7 +319,7 @@ async function startBrowser(): Promise<StartedBrowser> {
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
 		"--disable-sync", "--disable-extensions", "--no-sandbox", "about:blank",
 	], { stdio: ["ignore", "ignore", "pipe"] });
-	const stop = () => stopBrowser(browser, profile);
+	const stop = () => stopBrowser(browser, profile, resolve(tmpdir()));
 	try {
 		return await connect(browser, stop);
 	} catch (error) {
@@ -337,9 +337,11 @@ const BROWSER_STOP_WAIT = 5000;
  * process of the browser has ended: Chrome and its helpers (renderers, GPU,
  * network) write to it while they shut down, so removing it sooner left it
  * behind. Chrome's own folder is the one the profile's SingletonSocket link
- * points into.
+ * points into, when that is a folder directly in `temporary`, the temporary
+ * folder Chrome was started with (named org.chromium.Chromium.* by Chromium
+ * and com.google.Chrome.* by Google Chrome).
  */
-async function stopBrowser(browser: ChildProcess, profile: string): Promise<void> {
+async function stopBrowser(browser: ChildProcess, profile: string, temporary: string): Promise<void> {
 	const own = await readlink(join(profile, "SingletonSocket")).then(dirname, () => null);
 	if (browser.exitCode === null && browser.signalCode === null) {
 		const ended = new Promise(done => browser.once("exit", done));
@@ -350,7 +352,7 @@ async function stopBrowser(browser: ChildProcess, profile: string): Promise<void
 	}
 	await helpersEnded(profile);
 	await rm(profile, { recursive: true, force: true }).catch(() => {});
-	if (own !== null && basename(own).startsWith("org.chromium.Chromium.")) await rm(own, { recursive: true, force: true }).catch(() => {});
+	if (own !== null && dirname(own) === temporary) await rm(own, { recursive: true, force: true }).catch(() => {});
 }
 
 /**

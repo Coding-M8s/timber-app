@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,8 @@ import { join } from "node:path";
  * TMPDIR, TEMP, and TMP name the run's folder, so every `tmpdir()` of the
  * tests, and every process they start (Git, Chrome, stand-ins, shells), makes
  * its files there. `bun test` runs in a process group of its own, so the
- * processes it leaves running are stopped with it. A run stopped by Ctrl+C,
+ * processes it leaves running are stopped with it, and on Linux so are those
+ * in another session that work in the folder, name it, or have it as TMPDIR. A run stopped by Ctrl+C,
  * SIGTERM, or SIGHUP is cleaned up at once. A run killed outright (SIGKILL)
  * cannot be, so each run first removes the folders of runs whose process is gone.
  *
@@ -39,16 +40,70 @@ export function alive(pid: number): boolean {
 	}
 }
 
-/** Remove the run folders in `base` of runs whose process is gone. Anything else in `base` is left alone. */
+/** Remove a folder, and say so instead of throwing when it cannot be: a cleanup must not change the run's result. */
+function removeFolder(folder: string): boolean {
+	try {
+		rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+		return true;
+	} catch (error) {
+		console.warn(`Could not remove ${folder}: ${String(error)}`);
+		return false;
+	}
+}
+
+/** Remove the run folders in `base` of runs whose process is gone, with the processes still in them. Anything else in `base` is left alone. */
 export function removeAbandonedRuns(base: string, isAlive: (pid: number) => boolean = alive): string[] {
 	const removed: string[] = [];
 	for (const name of readdirSync(base)) {
 		const owner = runFolderOwner(name);
 		if (owner === null || isAlive(owner)) continue;
-		rmSync(join(base, name), { recursive: true, force: true, maxRetries: 3 });
-		removed.push(name);
+		killProcessesOf(join(base, name));
+		if (removeFolder(join(base, name))) removed.push(name);
 	}
 	return removed;
+}
+
+/** Whether `path` is `folder` or inside it. */
+const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+/** Whether a process belongs to the run with this folder: it works in it, names it in its arguments, or has it as TMPDIR. */
+function belongsTo(pid: string, run: string, proc: string): boolean {
+	try {
+		if (within(readlinkSync(join(proc, pid, "cwd")), run)) return true;
+		if (readFileSync(join(proc, pid, "cmdline"), "utf8").split("\0").some(part => part.includes(run))) return true;
+		return readFileSync(join(proc, pid, "environ"), "utf8").split("\0").some(entry => entry.startsWith("TMPDIR=") && within(entry.slice(7), run));
+	} catch {
+		// Gone, or another user's.
+		return false;
+	}
+}
+
+/**
+ * The processes of the run with this folder, found in /proc on Linux, where
+ * no process group reaches them: a terminal's shell leads a session of its
+ * own, and what it starts stays in that session. Empty elsewhere.
+ */
+export function processesOf(run: string, proc = "/proc"): number[] {
+	if (process.platform !== "linux") return [];
+	return readdirSync(proc)
+		.filter(entry => /^\d+$/.test(entry) && Number(entry) !== process.pid && belongsTo(entry, run, proc))
+		.map(Number);
+}
+
+/** Kill the processes of the run with this folder, a few rounds in case one started another meanwhile. */
+function killProcessesOf(run: string): void {
+	for (let round = 0; round < 3; round += 1) {
+		const left = processesOf(run);
+		if (left.length === 0) return;
+		for (const pid of left) {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				// Already gone.
+			}
+		}
+		Bun.sleepSync(100);
+	}
 }
 
 /** Stop the tests and everything they started: their process group, or on Windows their process tree. */
@@ -86,7 +141,8 @@ function main(args: string[]): void {
 	}
 	tests.once("exit", (code, signal) => {
 		stopAll(tests, "SIGKILL");
-		rmSync(run, { recursive: true, force: true, maxRetries: 3 });
+		killProcessesOf(run);
+		removeFolder(run);
 		const ended = stopping ?? signal;
 		process.exit(ended === null ? (code ?? 1) : 128 + osSignal(ended));
 	});

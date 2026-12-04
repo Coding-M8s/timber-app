@@ -3,8 +3,8 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { alive, removeAbandonedRuns, runFolderOwner } from "../scripts/test";
-import { until, windows } from "./support/runtime";
+import { alive, processesOf, removeAbandonedRuns, runFolderOwner } from "../scripts/test";
+import { until } from "./support/runtime";
 
 const script = resolve(import.meta.dir, "../scripts/test.ts");
 const fixture = resolve(import.meta.dir, "fixtures/test-run/leaves-things.ts");
@@ -30,6 +30,25 @@ describe("run folders", () => {
 		expect(readdirSync(root).sort()).toEqual(["other", "timber-app-browser-cccccc", "timber-app-test-222-bbbbbb"]);
 	});
 
+	test.skipIf(process.platform !== "linux")("a run's processes are those that work in its folder, name it, or have it as TMPDIR, in any session", async () => {
+		const run = join(root, "timber-app-test-1-aaaaaa");
+		mkdirSync(run);
+		const quiet = { stdio: "ignore" as const, detached: true };
+		// Detached is a session of its own (setsid), as a terminal's shell is.
+		const working = spawn("sleep", ["30"], { ...quiet, cwd: run, env: { PATH: process.env.PATH } });
+		const naming = spawn("sh", ["-c", "sleep 30; :", run], { ...quiet, cwd: root });
+		const temporary = spawn("sleep", ["30"], { ...quiet, cwd: root, env: { PATH: process.env.PATH, TMPDIR: join(run, "inner") } });
+		const other = spawn("sleep", ["30"], { ...quiet, cwd: root, env: { PATH: process.env.PATH, TMPDIR: `${run}x` } });
+		const all = [working, naming, temporary, other];
+		try {
+			const ours = [working.pid!, naming.pid!, temporary.pid!].sort();
+			expect(await until(() => JSON.stringify(processesOf(run).sort()) === JSON.stringify(ours))).toBe(true);
+			expect(processesOf(run)).not.toContain(other.pid!);
+		} finally {
+			for (const child of all) process.kill(-child.pid!, "SIGKILL");
+		}
+	});
+
 	test("this process is running, and a pid no process has is not", () => {
 		expect(alive(process.pid)).toBe(true);
 		expect(alive(2 ** 22 + 1)).toBe(false);
@@ -51,46 +70,46 @@ function runFixture(mode: "pass" | "fail" | "wait") {
 		detached: true,
 	});
 	const ended = new Promise<number | null>(done => run.once("exit", code => done(code)));
-	const sleeper = async () => {
+	const sleepers = async () => {
 		expect(await until(() => existsSync(report) && readFileSync(report, "utf8") !== "", 20_000)).toBe(true);
-		return Number(readFileSync(report, "utf8"));
+		return readFileSync(report, "utf8").split(" ").map(Number);
 	};
-	return { run, ended, sleeper, base };
+	return { run, ended, sleepers, base };
 }
 
-/** Whether a process is gone, waiting a little for it to be reaped. */
-const gone = (pid: number) => until(() => !alive(pid), 5000);
+/** Whether these processes are gone, waiting a little for them to be reaped. */
+const gone = (pids: number[]) => until(() => pids.every(pid => !alive(pid)), 5000);
 
-describe.skipIf(windows)("a run through scripts/test.ts leaves nothing behind", () => {
+describe.skipIf(process.platform !== "linux")("a run through scripts/test.ts leaves nothing behind", () => {
 	test("when its tests pass", async () => {
-		const { ended, sleeper, base } = runFixture("pass");
+		const { ended, sleepers, base } = runFixture("pass");
 		expect(await ended).toBe(0);
-		expect(await gone(await sleeper())).toBe(true);
+		expect(await gone(await sleepers())).toBe(true);
 		expect(readdirSync(base)).toEqual([]);
 	}, 40_000);
 
 	test("when a test fails", async () => {
-		const { ended, sleeper, base } = runFixture("fail");
+		const { ended, sleepers, base } = runFixture("fail");
 		expect(await ended).toBe(1);
-		expect(await gone(await sleeper())).toBe(true);
+		expect(await gone(await sleepers())).toBe(true);
 		expect(readdirSync(base)).toEqual([]);
 	}, 40_000);
 
 	test("when it is stopped with SIGTERM", async () => {
-		const { run, ended, sleeper, base } = runFixture("wait");
-		const pid = await sleeper();
+		const { run, ended, sleepers, base } = runFixture("wait");
+		const pids = await sleepers();
 		run.kill("SIGTERM");
 		expect(await ended).toBe(143);
-		expect(await gone(pid)).toBe(true);
+		expect(await gone(pids)).toBe(true);
 		expect(readdirSync(base)).toEqual([]);
 	}, 40_000);
 
 	test("when Ctrl+C interrupts its whole process group", async () => {
-		const { run, ended, sleeper, base } = runFixture("wait");
-		const pid = await sleeper();
+		const { run, ended, sleepers, base } = runFixture("wait");
+		const pids = await sleepers();
 		process.kill(-run.pid!, "SIGINT");
 		expect(await ended).toBe(130);
-		expect(await gone(pid)).toBe(true);
+		expect(await gone(pids)).toBe(true);
 		expect(readdirSync(base)).toEqual([]);
 	}, 40_000);
 });
