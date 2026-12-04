@@ -10343,5 +10343,50 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
   `bunx --no-install fallow audit --base origin/main`: exit 0, no issues
   in the changed files.
+
+## Settings, Chops in Behaviour, Your chops, and From the repository (issue 595)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/chops-section.test.tsx tests/chop-sounds.test.tsx
+  tests/chops-panel-edit.test.tsx tests/button-look.test.ts
+  tests/settings-chops-browser.test.ts tests/chops-panel-browser.test.ts
+  tests/chops-order-browser.test.ts tests/chops-panel.test.tsx
+  tests/chop-order.test.tsx tests/settings-group.test.tsx
+  tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts
+  tests/theme-section-parts.test.ts tests/timings.test.ts
+  tests/app-shell.test.tsx`: 257 passed, 0 failed, 16 files, browser
+  tests included.
+- tests/chops-section.test.tsx checks that the groups are Behaviour, Your
+  chops, then From the repository, each a labelled group with its line,
+  with the two switches in a panel; that the person's chops and the
+  repository's are cards of the shared style, in lists named "Your chops"
+  and "Chops from the repository", with an overridden chop's text marked;
+  that Read again, then the file's path, come before the cards; that the
+  empty note sits under Add a chop and above the cards, and "Too many
+  chops" under the cards, both in Your chops; that with no worktree the
+  repository's group has only its note; that `timber-block-title` and
+  `chops-repository` are gone; and that the description, each group's
+  line, and each hint are one or two sentences.
+- tests/button-look.test.ts checks that `.chop-actions`, the row of Add a
+  chop and of Read again, wraps.
+- tests/settings-chops-browser.test.ts, in headless Chrome over the mock
+  engine, checks that the groups are drawn top to bottom, that the
+  person's cards and the repository's have the same 1px border and
+  corners, and that Add a chop gives the keyboard to the new card's name.
+- Against the view and styles as they were on main, the group, card, and
+  button row tests above fail: 8 tests.
+- tests/chops-panel-browser.test.ts and tests/chops-order-browser.test.ts
+  pass unchanged, so the chops panel, which shares `.chop-item-head`,
+  `.chop-item-name`, `.chop-item-meta`, and `.chop-item-sound`, looks and
+  behaves as before, and a rename saved in Settings keeps its place.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x1400 in Timber Dark, with personal chops, a new blank chop, and the
+  sample repository's file chops and an overridden one.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.

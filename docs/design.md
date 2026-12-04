@@ -2258,8 +2258,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Layout, Rendering, Tags, Terminal, and Theme follow
-  them, and each other section adopts them in its own issue:
+  of setting; Agents, Chops, Layout, Rendering, Tags, Terminal, and
+  Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2323,6 +2323,15 @@ logins. The app never reads a tracker login and never signs in.
   with what this run uses and why under them, which the choice is described
   by. The label shows once, as the choice's legend. Its description is one
   sentence.
+  Settings, Chops (issue 595) has three groups: "Behaviour" (Use chops,
+  then Play each chop's sound, in a panel of their own), "Your chops" (Add
+  a chop, then "You have no chops of your own." when there are none, then
+  a card per chop in a list named "Your chops", then "Too many chops"),
+  and "From the repository" (Read again, the repository's name and the
+  file's path, what the read came to, then a card per chop the file
+  shares, read-only, in a list named "Chops from the repository"). Add a
+  chop sits above the cards, as the rules ask. Its description, each
+  group's line, and each hint are one or two sentences.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2353,24 +2362,27 @@ logins. The app never reads a tracker login and never signs in.
   Timber's settings not edited here, said below the groups. New worktree
   offers a saved workflow the next time it opens.
 - **Chops:** a Settings section for saved commands and prompts to run in a
-  worktree. A "Use chops" switch at its top, on by default, saved with the
-  section's Save (on its own while the rows are as saved), removes the
-  chops panel, its title bar button, the chop shortcuts, and every other
-  place chops are offered when off, and keeps the saved chops. A chop has a name, a kind (Command or Prompt), its text, and an
-  optional description; a prompt can name the agent that gets it, or leave
-  it to the default agent ("Default agent"): the repository's, or the first
-  saved agent that was found. The person's own chops are rows with Remove and "Add a
-  chop", each for every repository or for one, saved with the section's
-  Save. The chops panel makes, changes, and deletes the same chops. Below, "From the repository" lists the chops the selected
-  worktree's repository shares in `.timber/chops.json` in its main
-  checkout, read-only, with the file's path. Chops belong to a repository,
-  not to a worktree: every worktree of it shows the same list, and a
-  branch's change to the file shows once it reaches the main checkout. A
-  personal chop with the same name, ignoring case, wins: the file's chop is
-  listed as "Overridden by your chop". A main checkout with no file gets a
-  quiet hint naming where one would go; a damaged file gets its reason,
-  quietly, and personal chops still work. A change to the file shows on its
-  own; "Read again" reads it now.
+  worktree, in three groups. In "Behaviour", a "Use chops" switch, on by
+  default, saved with the section's Save (on its own while the cards are
+  as saved), removes the chops panel, its title bar button, the chop
+  shortcuts, and every other place chops are offered when off, and keeps
+  the saved chops. A chop has a name, a kind (Command or Prompt), its
+  text, and an optional description; a prompt can name the agent that
+  gets it, or leave it to the default agent ("Default agent"): the
+  repository's, or the first saved agent that was found. In "Your chops",
+  the person's own chops are cards with Remove, under "Add a chop", each
+  for every repository or for one, saved with the section's Save. The
+  chops panel makes, changes, and deletes the same chops. "From the
+  repository" lists the chops the selected worktree's repository shares
+  in `.timber/chops.json` in its main checkout, read-only, as cards, with
+  the file's path. Chops belong to a repository, not to a worktree: every
+  worktree of it shows the same list, and a branch's change to the file
+  shows once it reaches the main checkout. A personal chop with the same
+  name, ignoring case, wins: the file's chop is listed as "Overridden by
+  your chop". A main checkout with no file gets a quiet hint naming where
+  one would go; a damaged file gets its reason, quietly, and personal
+  chops still work. A change to the file shows on its own; "Read again"
+  reads it now.
 - **Running a chop:** a command chop runs in the active worktree only; to
   run it elsewhere, switch worktree first. The Workspace "+" menu has a
   Chops part listing the repository's command chops by name, with the

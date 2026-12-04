@@ -392,6 +392,16 @@ export const CHOPS_NOT_READ = "The chops of this repository are being read.";
 export const SESSION_ENDED_FOR_CHOP = "The session has ended, so nothing can be typed into it.";
 export const NO_CHOPS_FOR_SESSION = "This repository has no command chops. Add some in Settings, Chops.";
 
+/** The words of Settings, Chops (issue 595): the description, each group's line, and the switches' hints, one or two sentences each. */
+export const CHOPS_SECTION_TEXT = {
+	description: "Saved commands and prompts to run in a worktree, listed in the chops panel. Yours are kept in the app's settings, and a repository can share more in .timber/chops.json.",
+	behaviour: "Whether chops show in the app, and whether they play their sounds.",
+	useChopsHint: "Off, chops are gone from the app, from the title bar's Chops button to the session menus. Your chops stay saved here and come back when you turn it on.",
+	soundsHint: "A chop's sound, chosen in the chops panel, plays as the chop starts, one at a time for at most 4 seconds. Off, none plays, and each chop keeps its sound.",
+	yourChops: "Each is for every repository or for one. The chops panel makes, changes, and deletes the same chops.",
+	fromRepository: "The app reads them from the main checkout, for every worktree, and never changes the file. Your chop with the same name wins.",
+} as const;
+
 /**
  * What the dialog before a repository chop runs says. `defaultName` is the
  * default agent's name (`defaultAgentName`), or null while there is none known.
