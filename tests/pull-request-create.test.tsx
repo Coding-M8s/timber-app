@@ -6,7 +6,7 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { REVIEWER_REFUSED, actOutPullRequest, pullRequestEndings } from "../src/mainview/engine/mock-pr";
 import { sampleAnswer } from "../src/mainview/engine/mock-pull-requests";
 import { sampleBitbucketMembers } from "../src/mainview/engine/mock-reviewers";
-import { BITBUCKET_REVIEWERS_HINT, CREATE_RUNNING, CREATE_SUBMIT, REVIEWERS_HINT, defaultPullRequestTitle, issueMentionHint, matchReviewers, presentPullRequestCreation, pullRequestCommandFor, reviewerSuggestions, reviewerToken, titleKeyOf, withReviewerPicked } from "../src/mainview/pull-request-create-format";
+import { CREATE_RUNNING, CREATE_SUBMIT, REVIEWERS_HINT, defaultPullRequestTitle, issueMentionHint, presentPullRequestCreation, pullRequestCommandFor, reviewerSuggestions, titleKeyOf, withReviewerToggled } from "../src/mainview/pull-request-create-format";
 import type { PullRequestForm } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { IssueLink, Repository, Worktree } from "../src/shared/model";
@@ -77,8 +77,8 @@ describe("the words and the command", () => {
 		expect(pullRequestCommandFor("/work/w", { ...fields, base: "   " })).not.toContain("--base");
 	});
 
-	test("each reviewer typed is its own --reviewer in the command, and none passes nothing", () => {
-		const fields = { title: "Add login", body: "", base: "", draft: false, reviewers: "alice, example/core  bob," };
+	test("each reviewer chosen is its own --reviewer in the command, once, in order, and none passes nothing", () => {
+		const fields = { title: "Add login", body: "", base: "", draft: false, reviewers: "alice, example/core  bob, Alice" };
 		expect(pullRequestCommandFor("/work/w", fields))
 			.toBe("timber pr --title 'Add login' --reviewer alice --reviewer example/core --reviewer bob --result-file <temporary file> -- /work/w");
 		expect(pullRequestCommandFor("/work/w", { ...fields, reviewers: " , " })).not.toContain("--reviewer");
@@ -86,10 +86,10 @@ describe("the words and the command", () => {
 
 	test("suggests the people and teams the repository's pull requests list, each once, by name, and no bots", () => {
 		expect(reviewerSuggestions(sampleAnswer(sampleRepositories[0]!))).toEqual([
-			{ id: "alice", name: "alice", kind: "user", label: null },
-			{ id: "bob", name: "bob", kind: "user", label: null },
-			{ id: "carol", name: "carol", kind: "user", label: null },
-			{ id: "example/maintainers", name: "example/maintainers", kind: "team", label: "team" },
+			{ id: "alice", name: "alice", chip: "alice", kind: "user", label: null },
+			{ id: "bob", name: "bob", chip: "bob", kind: "user", label: null },
+			{ id: "carol", name: "carol", chip: "carol", kind: "user", label: null },
+			{ id: "example/maintainers", name: "example/maintainers", chip: "example/maintainers", kind: "team", label: "team" },
 		]);
 		const pullRequest = (reviewers: { name: string; kind: "user" | "team" | "bot" }[]) => ({ ...samplePull(), reviewers: reviewers.map(reviewer => ({ ...reviewer, state: "requested" as const, url: null })) });
 		const list: PullRequestList = { ok: true, worktrees: [
@@ -103,21 +103,6 @@ describe("the words and the command", () => {
 		expect(reviewerSuggestions({ ...list, host: "bitbucket" })).toEqual([]);
 		expect(reviewerSuggestions({ ...list, host: "github" }).map(suggestion => suggestion.name)).toEqual(["alice", "Zed"]);
 		expect(reviewerSuggestions({ ok: false, message: "offline" })).toEqual([]);
-	});
-
-	test("the name being typed narrows the suggestions, leaving out the ones already typed, and a pick takes its place", () => {
-		const suggestion = (id: string, kind: "user" | "team" = "user") => ({ id, name: id, kind, label: null });
-		const suggestions = [suggestion("alice"), suggestion("alina"), suggestion("example/core", "team")];
-		expect(reviewerToken("bob, al")).toBe("al");
-		expect(reviewerToken("bob ")).toBe("");
-		// Nothing shows until a character of a name is typed.
-		expect(matchReviewers(suggestions, "")).toEqual([]);
-		expect(matchReviewers(suggestions, "Alice, ")).toEqual([]);
-		expect(matchReviewers(suggestions, "AL").map(suggestion => suggestion.name)).toEqual(["alice", "alina"]);
-		expect(matchReviewers(suggestions, "Alice, ali").map(suggestion => suggestion.name)).toEqual(["alina"]);
-		expect(matchReviewers(suggestions, "alice, CORE").map(suggestion => suggestion.name)).toEqual(["example/core"]);
-		expect(withReviewerPicked("bob, al", "alice")).toBe("bob, alice, ");
-		expect(withReviewerPicked("", "example/core")).toBe("example/core, ");
 	});
 
 	test("created is a toast, and already open is a note that names it", () => {
@@ -187,9 +172,13 @@ describe("PullRequestFormView", () => {
 	test("title, description, base, reviewers, and a draft switch, then the exact command", () => {
 		const markup = formMarkup(form({ body: "Closes #3", draft: true, reviewers: "alice, example/core" }));
 		expect(markup).toContain('role="combobox"');
-		expect(markup).toContain('name="reviewers" value="alice, example/core"');
+		// The chosen ones show as chips; the box holds only what is typed to narrow the list.
+		expect(markup).toContain('aria-label="Reviewers chosen"');
+		expect(markup).toContain('title="alice">alice</span>');
+		expect(markup).toContain('aria-label="Remove example/core"');
+		expect(markup).toContain('name="reviewers" value=""');
 		expect(markup).toContain(REVIEWERS_HINT);
-		// The suggestions show only while the field has the focus.
+		// The list shows only while the field has the focus.
 		expect(markup).not.toContain('role="listbox"');
 		expect(markup).toContain('name="title" value="Run on macOS"');
 		expect(markup).toContain("<textarea");
@@ -416,7 +405,7 @@ describe("the Pull request tab's form", () => {
 		expect(panel()).toContain("Pull request #9 opened.</span> It shows here once GitHub lists it");
 	});
 
-	test("on Bitbucket the form names Bitbucket, a pick shows the display name and passes the account ID, and a created pull request's note names Bitbucket", async () => {
+	test("on Bitbucket the form names Bitbucket, a chosen one shows the display name and passes the account ID, and a created pull request's note names Bitbucket", async () => {
 		const { engine, store, open, panel, calls } = await started();
 		const answer = withoutPortability();
 		if (!answer.ok) throw new Error("sample");
@@ -428,17 +417,17 @@ describe("the Pull request tab's form", () => {
 		await settle();
 		const shown = panel();
 		expect(shown).toContain("Timber publishes the branch, then opens the pull request on Bitbucket with its own login.");
-		expect(shown).toContain(BITBUCKET_REVIEWERS_HINT);
+		expect(shown).toContain(REVIEWERS_HINT);
 		expect(shown).toContain('name="reviewers"');
 		expect(shown).not.toContain("Add reviewers on Bitbucket");
 		// Never filled in, default reviewers included.
 		expect(store.getState().pullRequestForms[id]?.reviewers).toBe("");
 		const priya = sampleBitbucketMembers[0]!;
-		store.editPullRequestForm(id, { reviewers: withReviewerPicked("Pri", priya.id) });
+		store.editPullRequestForm(id, { reviewers: withReviewerToggled("", priya.id) });
 		const picked = panel();
 		expect(picked).toContain(`title="${priya.id}">Priya Natarajan</span>`);
 		expect(picked).toContain('aria-label="Remove Priya Natarajan"');
-		// The box holds only the name being typed; the command and the run pass the account ID.
+		// The box holds only what is typed to narrow the list; the command and the run pass the account ID.
 		expect(picked).toContain('name="reviewers" value=""');
 		expect(picked).toContain(`--reviewer ${priya.id} --result-file`);
 		const result: CreatePullRequestResult = {

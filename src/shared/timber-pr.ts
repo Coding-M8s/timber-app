@@ -70,12 +70,19 @@ export function pullRequestBaseFromText(text: string): string | null {
 
 /**
  * The Reviewers field's text as Timber takes it: each name between commas or
- * spaces, in the order typed, with empty ones left out. Nothing else is
- * checked or merged here: Timber trims, deduplicates, and refuses what it
- * cannot request, before it reads a login or pushes.
+ * spaces, in the order chosen, with empty ones left out and each once
+ * whatever its case, the first kept, so the command shown and the one run
+ * list each reviewer once. Nothing else is checked here: Timber trims,
+ * deduplicates, and refuses what it cannot request, before it reads a
+ * login or pushes.
  */
 export function pullRequestReviewersFromText(text: string): string[] {
-	return text.split(/[\s,]+/).filter(name => name !== "");
+	const seen = new Set<string>();
+	return text.split(/[\s,]+/).filter(name => {
+		if (name === "" || seen.has(name.toLowerCase())) return false;
+		seen.add(name.toLowerCase());
+		return true;
+	});
 }
 
 /**

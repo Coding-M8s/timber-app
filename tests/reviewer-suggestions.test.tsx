@@ -6,7 +6,7 @@ import { actOutPullRequest, BITBUCKET_REVIEWER_REFUSED } from "../src/mainview/e
 import { sampleAnswer } from "../src/mainview/engine/mock-pull-requests";
 import { sampleBitbucketMembers } from "../src/mainview/engine/mock-reviewers";
 import {
-	SHOWN_REVIEWERS, matchReviewers, removesLastChip, reviewerChips, reviewerFieldOf, reviewerNamesOf, reviewerNotes, reviewerSuggestions, reviewersHostOf, reviewersWorthReadingAgain, withReviewerPicked, withoutReviewer,
+	SHOWN_REVIEWERS, chosenReviewers, matchReviewers, reviewerChips, reviewerFieldOf, reviewerKeyAction, reviewerKeyStep, reviewerListNote, reviewerNamesOf, reviewerNotes, reviewerSuggestions, reviewersHostOf, reviewersWorthReadingAgain, withReviewerToggled, withoutReviewerAt,
 } from "../src/mainview/pull-request-create-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -45,13 +45,13 @@ describe("what is offered", () => {
 		const lookup = found([user("alice", { codeOwner: true }), { ...user("example/core"), kind: "team", codeOwner: true }, user("Bob"), user("zed")]);
 		const suggestions = reviewerSuggestions(sampleAnswer(sampleRepositories[0]!), lookup);
 		expect(suggestions).toEqual([
-			{ id: "alice", name: "alice", kind: "user", label: "code owner" },
-			{ id: "example/core", name: "example/core", kind: "team", label: "team, code owner" },
-			{ id: "Bob", name: "Bob", kind: "user", label: null },
-			{ id: "zed", name: "zed", kind: "user", label: null },
+			{ id: "alice", name: "alice", chip: "alice", kind: "user", label: "code owner" },
+			{ id: "example/core", name: "example/core", chip: "example/core", kind: "team", label: "team, code owner" },
+			{ id: "Bob", name: "Bob", chip: "Bob", kind: "user", label: null },
+			{ id: "zed", name: "zed", chip: "zed", kind: "user", label: null },
 			// From the pull requests, without the ones Timber listed and without the bot.
-			{ id: "carol", name: "carol", kind: "user", label: null },
-			{ id: "example/maintainers", name: "example/maintainers", kind: "team", label: "team" },
+			{ id: "carol", name: "carol", chip: "carol", kind: "user", label: null },
+			{ id: "example/maintainers", name: "example/maintainers", chip: "example/maintainers", kind: "team", label: "team" },
 		]);
 	});
 
@@ -66,8 +66,10 @@ describe("what is offered", () => {
 		const list: PullRequestList = { ...sampleAnswer(sampleStatesRepository), host: "bitbucket" } as PullRequestList;
 		const suggestions = reviewerSuggestions(list, BITBUCKET);
 		expect(suggestions.map(suggestion => suggestion.id)).toEqual(sampleBitbucketMembers.map(member => member.id));
-		expect(suggestions[0]).toEqual({ id: sampleBitbucketMembers[0]!.id, name: "Priya Natarajan", kind: "user", label: "default reviewer" });
-		expect(suggestions.filter(suggestion => suggestion.name === "Alex Doe").map(suggestion => suggestion.label)).toEqual(["ID ...555555", "ID ...0a1b2c"]);
+		expect(suggestions[0]).toEqual({ id: sampleBitbucketMembers[0]!.id, name: "Priya Natarajan", chip: "Priya Natarajan", kind: "user", label: "default reviewer" });
+		const alexes = suggestions.filter(suggestion => suggestion.name === "Alex Doe");
+		expect(alexes.map(suggestion => suggestion.label)).toEqual(["ID ...555555", "ID ...0a1b2c"]);
+		expect(alexes.map(suggestion => suggestion.chip)).toEqual(["Alex Doe (ID ...555555)", "Alex Doe (ID ...0a1b2c)"]);
 		// The pull requests' Bitbucket reviewers are display names without an ID, so they are not offered.
 		expect(reviewerSuggestions(list, null)).toEqual([]);
 	});
@@ -75,7 +77,10 @@ describe("what is offered", () => {
 	test("the field's suggestions, host, and notes come together, the same for the tab and the one-click dialog", () => {
 		const list = sampleAnswer(sampleRepositories[0]!);
 		const lookup = found([user("alice", { codeOwner: true })]);
-		expect(reviewerFieldOf(list, lookup)).toEqual({ suggestions: reviewerSuggestions(list, lookup), host: reviewersHostOf(list, lookup), notes: reviewerNotes(lookup, reviewersHostOf(list, lookup)) });
+		expect(reviewerFieldOf(list, lookup)).toEqual({ suggestions: reviewerSuggestions(list, lookup), host: reviewersHostOf(list, lookup), notes: reviewerNotes(lookup, reviewersHostOf(list, lookup)), reading: false });
+		// Reading until Timber first answers, whatever it answers.
+		expect(reviewerFieldOf(list, null).reading).toBe(true);
+		expect(reviewerFieldOf(list, { ok: false, message: "x" }).reading).toBe(false);
 		expect(reviewerFieldOf(list, BITBUCKET).host).toBe("bitbucket");
 		// A failed read leaves the pull requests' reviewers to offer, with a quiet line saying why.
 		const failed = reviewerFieldOf(list, { ok: false, message: "unknown command" });
@@ -93,54 +98,149 @@ describe("what is offered", () => {
 		expect(reviewersHostOf({ ok: false, message: "x" }, { ok: false, message: "y" })).toBeUndefined();
 	});
 
-	test("a Bitbucket name is matched by the display name, and a pick puts the account ID in the text", () => {
-		const suggestions = reviewerSuggestions(undefined, BITBUCKET);
-		expect(matchReviewers(suggestions, "natar", true).map(suggestion => suggestion.name)).toEqual(["Priya Natarajan"]);
-		expect(matchReviewers(suggestions, "alex", true).length).toBe(2);
-		// A display name holds spaces: only a comma ends the name being typed.
-		expect(matchReviewers(suggestions, "Priya Nat", true).map(suggestion => suggestion.name)).toEqual(["Priya Natarajan"]);
-		expect(reviewerChips("Priya Nat", suggestions)).toEqual([]);
-		// The opaque account ID is not matched: "5" is in every ID and in no name.
-		expect(matchReviewers(suggestions, "5", true)).toEqual([]);
-		expect(matchReviewers(suggestions, "e", true).map(suggestion => suggestion.name)).toEqual(["Priya Natarajan", "Alex Doe", "Alex Doe", "Erin Example", "Sam Lee"].filter(name => name.toLowerCase().includes("e")));
-		const picked = withReviewerPicked("Priya Nat", sampleBitbucketMembers[0]!.id, true);
-		expect(picked).toBe(`${sampleBitbucketMembers[0]!.id},`);
-		// Already picked: not offered again, and the next name may hold spaces too.
-		expect(matchReviewers(suggestions, `${picked}priya`, true)).toEqual([]);
-		expect(matchReviewers(suggestions, `${picked}Sam L`, true).map(suggestion => suggestion.name)).toEqual(["Sam Lee"]);
-	});
-
-	test("at most SHOWN_REVIEWERS show at once", () => {
-		const many = reviewerSuggestions(undefined, found(Array.from({ length: 300 }, (_, index) => user(`person${index}`))));
-		expect(matchReviewers(many, "p").length).toBe(SHOWN_REVIEWERS);
+	test("Bitbucket default reviewers come first, Timber's order kept within each part; GitHub's order is Timber's", () => {
+		const members = [user("a1", { defaultReviewer: false }), user("a2", { defaultReviewer: true }), user("a3"), user("a4", { defaultReviewer: true })];
+		expect(reviewerSuggestions(undefined, found(members, [], "bitbucket")).map(suggestion => suggestion.id)).toEqual(["a2", "a4", "a1", "a3"]);
+		const owners = [user("b1"), user("b2", { codeOwner: true })];
+		expect(reviewerSuggestions(undefined, found(owners)).map(suggestion => suggestion.id)).toEqual(["b1", "b2"]);
 	});
 });
 
-describe("the Bitbucket chips", () => {
-	const [priya, alex] = sampleBitbucketMembers;
+describe("the list", () => {
+	const suggestion = (id: string, kind: "user" | "team" = "user") => ({ id, name: id, chip: id, kind, label: null });
+	const github = [suggestion("alice"), suggestion("alina"), suggestion("example/core", "team")];
+	const names = (matches: { shown: { name: string }[] }) => matches.shown.map(shown => shown.name);
+
+	test("with nothing typed, every one; typing narrows by login, team, or display name, whatever the case, chosen ones kept", () => {
+		expect(names(matchReviewers(github, ""))).toEqual(["alice", "alina", "example/core"]);
+		expect(names(matchReviewers(github, "  "))).toEqual(["alice", "alina", "example/core"]);
+		expect(names(matchReviewers(github, "AL"))).toEqual(["alice", "alina"]);
+		expect(names(matchReviewers(github, "core"))).toEqual(["example/core"]);
+		expect(matchReviewers(github, "nobody")).toEqual({ shown: [], more: 0, count: 0 });
+		const bitbucket = reviewerSuggestions(undefined, BITBUCKET);
+		expect(names(matchReviewers(bitbucket, "Priya Nat"))).toEqual(["Priya Natarajan"]);
+		expect(matchReviewers(bitbucket, "alex").count).toBe(2);
+		// The opaque account ID is not matched: "5" is in every ID and in no name.
+		expect(matchReviewers(bitbucket, "5").count).toBe(0);
+	});
+
+	test("at most SHOWN_REVIEWERS show at once, and the rest are counted", () => {
+		const many = reviewerSuggestions(undefined, found(Array.from({ length: 300 }, (_, index) => user(`person${index}`))));
+		const all = matchReviewers(many, "");
+		expect(all.shown.length).toBe(SHOWN_REVIEWERS);
+		expect(all.more).toBe(300 - SHOWN_REVIEWERS);
+		expect(matchReviewers(many, "person29").count).toBe(11);
+	});
+
+	test("a line beside the list while Timber reads, or when nobody is offered or matches", () => {
+		expect(reviewerListNote(true, 0, 0)).toBe("Reading who can review.");
+		expect(reviewerListNote(true, 4, 4)).toBe("Reading who can review. More may show.");
+		expect(reviewerListNote(false, 0, 0)).toBe("Nobody to offer.");
+		expect(reviewerListNote(false, 4, 0)).toBe("Nobody listed matches that.");
+		expect(reviewerListNote(false, 4, 2)).toBeNull();
+	});
+});
+
+describe("choosing", () => {
+	const [priya, alex, alex2] = sampleBitbucketMembers;
 	const suggestions = reviewerSuggestions(undefined, BITBUCKET);
 
-	test("each reviewer before the name being typed, named when Timber listed it, else by the id typed", () => {
-		expect(reviewerChips(`${priya!.id}, 5b10a2844c20165700ede21g ${alex!.id}, sa`, suggestions)).toEqual([
+	test("checking adds at the end, checking again takes it out, each once whatever its case", () => {
+		expect(withReviewerToggled("", "alice")).toBe("alice");
+		expect(withReviewerToggled("alice", "example/core")).toBe("alice, example/core");
+		expect(withReviewerToggled("alice, example/core", "ALICE")).toBe("example/core");
+		expect(withReviewerToggled("alice, Alice bob", "carol")).toBe("alice, bob, carol");
+		expect(chosenReviewers("alice, Alice bob,")).toEqual(["alice", "bob"]);
+		expect(withoutReviewerAt("alice, bob, carol", 1)).toBe("alice, carol");
+		expect(withoutReviewerAt("alice", 0)).toBe("");
+	});
+
+	test("chips name each chosen one, in order: two people of one name told apart, one no longer offered by its id or the end of it", () => {
+		expect(reviewerChips(`${priya!.id}, ${alex!.id}, ${alex2!.id}, 5b10a2844c20165700ede21g`, suggestions, true)).toEqual([
 			{ id: priya!.id, name: "Priya Natarajan" },
-			{ id: "5b10a2844c20165700ede21g", name: "5b10a2844c20165700ede21g" },
-			{ id: alex!.id, name: "Alex Doe" },
+			{ id: alex!.id, name: "Alex Doe (ID ...555555)" },
+			{ id: alex2!.id, name: "Alex Doe (ID ...0a1b2c)" },
+			{ id: "5b10a2844c20165700ede21g", name: "ID ...ede21g" },
 		]);
-		expect(reviewerChips("sa", suggestions)).toEqual([]);
+		expect(reviewerChips("alice, zed", [{ id: "alice", name: "alice", chip: "alice", kind: "user", label: null }], false)).toEqual([{ id: "alice", name: "alice" }, { id: "zed", name: "zed" }]);
+		expect(reviewerChips("", suggestions, true)).toEqual([]);
+	});
+});
+
+describe("the keys in the Reviewers box", () => {
+	const at = (key: string, change: Partial<{ open: boolean; count: number; active: number; box: string }> = {}) =>
+		reviewerKeyAction(key, { open: true, count: 3, active: -1, box: "", ...change });
+
+	test("the arrows open the list, then move", () => {
+		expect(at("ArrowDown", { open: false })).toEqual({ kind: "open" });
+		expect(at("ArrowUp", { open: false })).toEqual({ kind: "open" });
+		expect(at("ArrowDown")).toEqual({ kind: "step", step: 1 });
+		expect(at("ArrowUp")).toEqual({ kind: "step", step: -1 });
+		expect(at("ArrowDown", { count: 0 })).toBeNull();
 	});
 
-	test("Backspace in the empty box on Bitbucket puts away the last chip, and nothing else does", () => {
-		expect(removesLastChip("Backspace", "", true)).toBe(true);
-		expect(removesLastChip("Backspace", "Sa", true)).toBe(false);
-		expect(removesLastChip("Backspace", "", false)).toBe(false);
-		expect(removesLastChip("Delete", "", true)).toBe(false);
+	test("Space and Enter toggle the marked one; a space is typed with none marked", () => {
+		expect(at(" ", { active: 1 })).toEqual({ kind: "toggle" });
+		expect(at("Enter", { active: 1 })).toEqual({ kind: "toggle" });
+		expect(at(" ", { box: "Alex" })).toBeNull();
+		expect(at(" ", { open: false, active: 1 })).toBeNull();
 	});
 
-	test("removing one keeps the others in order and the name being typed", () => {
-		const text = `${priya!.id}, a1 a2,Sam L`;
-		expect(withoutReviewer(text, 0)).toBe("a1,a2,Sam L");
-		expect(withoutReviewer(text, 2)).toBe(`${priya!.id},a1,Sam L`);
-		expect(withoutReviewer("a1,", 0)).toBe("");
+	test("Enter with the list open or text typed, and none marked, marks the first match and never submits; only closed and empty it submits", () => {
+		expect(at("Enter", { box: "ali" })).toEqual({ kind: "mark-first" });
+		expect(at("Enter", { box: "ali", open: false })).toEqual({ kind: "mark-first" });
+		expect(at("Enter")).toEqual({ kind: "mark-first" });
+		expect(at("Enter", { open: false })).toBeNull();
+	});
+
+	test("Escape closes the list, then is the dialog's; Backspace in the empty box takes out the last chip", () => {
+		expect(at("Escape")).toEqual({ kind: "close" });
+		expect(at("Escape", { open: false })).toBeNull();
+		expect(at("Backspace")).toEqual({ kind: "remove-last" });
+		expect(at("Backspace", { box: "a" })).toBeNull();
+		expect(at("Delete")).toBeNull();
+		expect(at("a")).toBeNull();
+	});
+});
+
+describe("what a key in the Reviewers box does", () => {
+	const shown = ["alice", "bob", "carol"];
+	const box = (change: Partial<Parameters<typeof reviewerKeyStep>[1]> = {}) =>
+		({ open: true, count: 3, active: -1, box: "", marked: null, shown, matched: shown, value: "dana, erin", repeat: false, disabled: false, ...change });
+	const step = (key: string, change: Partial<Parameters<typeof reviewerKeyStep>[1]> = {}) => reviewerKeyStep(key, { ...box(change), active: (change.shown ?? shown).indexOf(change.marked ?? "") });
+	const kept = { open: true, marked: null, value: "dana, erin" };
+
+	test("the arrows open the closed list, then move the mark and wrap", () => {
+		expect(step("ArrowDown", { open: false })).toEqual({ ...kept, open: true });
+		expect(step("ArrowDown")).toEqual({ ...kept, marked: "alice" });
+		expect(step("ArrowUp")).toEqual({ ...kept, marked: "carol" });
+		expect(step("ArrowDown", { marked: "carol" })).toEqual({ ...kept, marked: "alice" });
+		expect(step("ArrowUp", { marked: "alice" })).toEqual({ ...kept, marked: "carol" });
+		expect(step("ArrowDown", { marked: "bob" })).toEqual({ ...kept, marked: "carol" });
+		// A mark no longer listed starts again from the end it moves from.
+		expect(step("ArrowDown", { marked: "zed" })).toEqual({ ...kept, marked: "alice" });
+		expect(step("ArrowDown", { shown: [], count: 0 })).toBeNull();
+	});
+
+	test("Space and Enter toggle the marked id; Enter with none marked marks the first match", () => {
+		expect(step(" ", { marked: "bob" })).toEqual({ ...kept, marked: "bob", value: "dana, erin, bob" });
+		expect(step("Enter", { marked: "bob", value: "dana, bob" })).toEqual({ ...kept, marked: "bob", value: "dana" });
+		expect(step("Enter", { open: false, box: "car", matched: ["carol"] })).toEqual({ ...kept, marked: "carol" });
+		expect(step("Enter", { matched: [] })).toEqual(kept);
+		expect(step("Enter", { open: false })).toBeNull();
+	});
+
+	test("Escape closes and unmarks; Backspace in the empty box takes the last chip, unless held", () => {
+		expect(step("Escape", { marked: "bob" })).toEqual({ ...kept, open: false });
+		expect(step("Backspace")).toEqual({ ...kept, value: "dana" });
+		expect(step("Backspace", { value: "" })).toEqual({ ...kept, value: "" });
+		expect(step("Backspace", { repeat: true })).toBeNull();
+		expect(step("Backspace", { box: "a" })).toBeNull();
+	});
+
+	test("no key is the field's while Timber runs", () => {
+		expect(step("ArrowDown", { disabled: true })).toBeNull();
+		expect(step("Enter", { disabled: true, marked: "bob" })).toBeNull();
 	});
 });
 

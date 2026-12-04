@@ -90,6 +90,7 @@ function pullRequestFormPanel({ store, worktree, form, issue, list, failures, ge
 					host={host}
 					reviewersHost={reviewers.host}
 					reviewerNotes={reviewers.notes}
+					reviewersReading={reviewers.reading}
 					onChange={change => store.editPullRequestForm(worktree.id, change)}
 					onSubmit={() => void store.createPullRequest(worktree.id)}
 					generation={generation}
@@ -306,6 +307,8 @@ export interface PullRequestFormViewProps {
 	reviewersHost?: PullRequestHost | undefined;
 	/** Quiet lines under the Reviewers field about who is offered (`reviewerNotes`). */
 	reviewerNotes?: readonly string[];
+	/** True until Timber first answers who can review, so the Reviewers list says it is reading. */
+	reviewersReading?: boolean;
 	onChange: (change: Partial<PullRequestFields>) => void;
 	onSubmit: () => void;
 	/** Having an agent write the title and description. No buttons for it when left out. */
@@ -320,7 +323,7 @@ export interface PullRequestFormViewProps {
  * what Timber printed in a details area that starts closed, until a field
  * changes or the next run.
  */
-export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions, host, reviewersHost = host, reviewerNotes: notes = [], onChange, onSubmit, generation }: PullRequestFormViewProps) {
+export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions, host, reviewersHost = host, reviewerNotes: notes = [], reviewersReading = false, onChange, onSubmit, generation }: PullRequestFormViewProps) {
 	const headingId = useId();
 	const bodyId = useId();
 	const { running, failure } = form;
@@ -343,7 +346,7 @@ export function PullRequestFormView({ form, afterIssue, mentionHint, suggestions
 					<input className="field-input mono" name="base" value={form.base} placeholder="Saved base" spellCheck={false} onChange={event => onChange({ base: event.target.value })} />
 					<span className="field-hint">{BASE_HINT}</span>
 				</label>
-				<ReviewersField value={form.reviewers} suggestions={suggestions} host={reviewersHost} notes={notes} disabled={running} onChange={reviewers => onChange({ reviewers })} />
+				<ReviewersField value={form.reviewers} suggestions={suggestions} host={reviewersHost} notes={notes} reading={reviewersReading} disabled={running} onChange={reviewers => onChange({ reviewers })} />
 				<label className="check">
 					<input type="checkbox" role="switch" name="draft" checked={form.draft} onChange={event => onChange({ draft: event.target.checked })} />
 					<span>Open as a draft</span>
