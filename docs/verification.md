@@ -9737,3 +9737,41 @@ sessions:
   "1 done", and "3 working" at start.
 - Not run: the full suite (CI runs it), the desktop window, Windows, and
   macOS.
+
+## Hidden terminals draw nothing (issue 604)
+
+Run on 2026-12-04, Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/terminal-parse.test.ts tests/terminal-store.test.tsx
+  tests/terminals.test.ts tests/mock-terminals.test.ts
+  tests/phone-terminal-feed.test.ts tests/phone-handlers.test.ts
+  tests/phone-protocol.test.ts tests/phone-socket-engine.test.ts
+  tests/phone-bridge.test.ts tests/phone-demo-engine.test.ts
+  tests/terminal-appearance.test.tsx tests/phone-terminal-browser.test.ts`:
+  365 passed, 0 failed (after the rebase onto main). They cover a
+  drawn terminal hearing its session only once it shows; off screen, parts
+  kept and said drawn at once, then drawn in one part when it shows, and the
+  terminal fitted only after that; a part that starts afresh replacing what
+  was kept; past the limit, the watch stopped and a fresh one on the next
+  show; a watch stopped and started again getting one part, starting afresh,
+  with what was printed meanwhile; and a real xterm (`@xterm/xterm` runs in
+  Bun without a page) answering `CSI 6n` when not muted, and none of `CSI
+  6n`, `CSI c`, `CSI > c`, `CSI ? 6n`, `CSI ? 2004 $ p`, `OSC 11 ; ?`, or
+  `DCS $ q` while muted, with the text around them still drawn, and a color
+  set never muted. After a review: the draw writer on a real xterm leaves a
+  replayed part unanswered while the live parts queued on either side of it
+  are answered; the first read of a session is not muted; and the mode
+  tracker puts back bracketed paste, the mouse, focus reports, the cursor,
+  and the alternate screen the dropped text left, reads a sequence cut
+  between parts whole, forgets them at `ESC c`, and a fresh xterm drawing a
+  snapshot past the limit is in bracketed paste and on the alternate screen.
+  After a second look: dropped text is read in the order printed, also when
+  one part is longer than the limit; a sequence cut where the kept text
+  starts is drawn whole; turning off any mouse tracking mode turns tracking
+  off; and the session's first read, come while off screen, is not muted.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- No em dashes in the added lines.
+- Not run: the desktop window by hand, CPU of bun and WebKit with several
+  agents before and after, Windows, and macOS.

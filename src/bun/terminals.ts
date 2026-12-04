@@ -34,8 +34,12 @@ import { type ChopInput, batchRefusal, checkOpenRequest, conversationPick, deliv
 
 /** How long a closed session's processes get to end after a hang-up, before they are killed. */
 const CLOSE_MILLISECONDS = 2000;
-/** Output is gathered this long before it is sent, so a busy program sends a few large parts, not many small ones. */
-const FLUSH_MILLISECONDS = 4;
+/**
+ * Output is gathered this long before it is sent, so a busy program sends a
+ * few large parts, not many small ones: one a frame at most, so a typed key
+ * still echoes within a frame.
+ */
+const FLUSH_MILLISECONDS = 16;
 /** A part is sent at once when it reaches this many code units. */
 export const PART_LIMIT = 64 * 1024;
 /**

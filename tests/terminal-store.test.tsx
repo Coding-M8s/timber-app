@@ -93,6 +93,32 @@ describe("terminals in the store", () => {
 		expect(engine.drawnUpTo(session.id)).toBe((await engine.readTerminal(session.id))!.seq);
 	});
 
+	test("a terminal shown again after a long time off screen gets what the engine kept in one part that starts afresh (issue 604)", async () => {
+		const { store, session } = await withTerminal();
+		const first: Draw[] = [];
+		const stop = store.watchTerminal(session.id, (draw, done) => {
+			first.push(draw);
+			done();
+		});
+		await settle();
+		stop();
+		// Off screen and no longer heard: printed now, it is only kept by the engine.
+		store.writeTerminal(session.id, "pwd\r");
+		await settle();
+		expect(first.map(draw => draw.data).join("")).not.toContain(`\r\n${FEATURE}\r\n`);
+		const again: Draw[] = [];
+		const stopAgain = store.watchTerminal(session.id, (draw, done) => {
+			again.push(draw);
+			done();
+		});
+		await settle();
+		expect(again).toHaveLength(1);
+		expect(again[0]!.reset).toBe(true);
+		expect(again[0]!.data).toContain(`A pretend shell in ${FEATURE}`);
+		expect(again[0]!.data).toContain(`\r\n${FEATURE}\r\n`);
+		stopAgain();
+	});
+
 	test("a session that exits stays with its exit code, and Dismiss takes it away", async () => {
 		const { store, engine, session } = await withTerminal();
 		engine.endTerminal(session.id, 2);

@@ -1130,6 +1130,15 @@ logins. The app never reads a tracker login and never signs in.
   tab's tooltip ends in "(unsaved)", and assistive technology hears the same
   word after the name. Saving or discarding the edits, or undoing them all,
   takes it away.
+- A session's terminal draws only while it shows (issue 604), so agents
+  working behind other chips cost the window no drawing. Shown again, it
+  draws what was printed meanwhile in one go and keeps its scrollback and
+  scroll position. After a long, busy time off screen it is drawn afresh
+  from the last 512 KiB the app kept, in the modes its program set, such as
+  bracketed paste or the full screen: older history is gone from it, and it
+  opens at the bottom. Questions a program asked its terminal in that text, such as
+  where the cursor is, go unanswered, so their answers never land at a
+  prompt.
 - When the terminal takes the keyboard. The shown session's terminal takes
   it when a worktree is chosen by any route but the arrows in the sidebar: a
   click, Enter, or Space on its row, its chip, the command palette (also for
