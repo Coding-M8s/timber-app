@@ -2334,6 +2334,15 @@ logins. The app never reads a tracker login and never signs in.
   saved is told under its own field, in place of the field's hint, each at
   once when both are wrong, and holds Save. Text size stays a field to type
   in, as before.
+  Settings, Editor (issue 339) says it sets the editor this app's Open in
+  editor starts, and under its fields that Timber's own editor, which
+  `timber new` and `timber open` start when run by hand, is set apart, with
+  Machine and Repository buttons that show those sections. Timber's Editor
+  group, there and in the setup wizard, says it is what `timber new` and
+  `timber open` start and that the app never starts it; in Settings it has
+  an Editor button back. The executable's field is called Command in all
+  three places; in Timber's groups its hint says it holds the executable
+  only, with the arguments below.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,
@@ -2369,9 +2378,9 @@ logins. The app never reads a tracker login and never signs in.
   machine's too, tagged "From the machine". New workflow opens a form below
   the list: Name, told as it is typed when Timber would refuse it or the
   scope has one by that name, with "Add workflow" held until it is
-  corrected; Description; Setup commands; and Editor and Agent, each "Use the
-  Editor setting" (or the Coding assistant setting), Off, or set, with the
-  presets. Its own workflows have Edit and Remove; in a repository a
+  corrected; Description; Setup commands; and Editor and Agent, each "Use
+  Timber's Editor setting" (or its Coding assistant setting), Off, or set,
+  with the presets. Its own workflows have Edit and Remove; in a repository a
   machine workflow has Hide, which tags it "Hidden here" with Show again.
   Changes collect in the group and go with its Save, held while the form is
   open. A row Timber refused a field of is outlined, and the field shows

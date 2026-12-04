@@ -35,6 +35,15 @@ export const TIMBER_GROUP_TITLES: Record<TimberGroup, string> = {
 };
 
 /**
+ * What Timber's Editor group says it sets, in Settings and in the setup
+ * wizard, so it is not taken for the app's own Editor setting (issue 339).
+ */
+export const TIMBER_EDITOR_DESCRIPTION = "The editor Timber starts when you run timber new or timber open yourself. The app never starts it: its Open in editor uses Settings, Editor.";
+
+/** The hint of a launcher's Command field, which holds the executable alone, unlike the app's Editor command. */
+export const LAUNCHER_COMMAND_HINT = "The executable only: a name found on the PATH, or a full path. Its arguments go below, one each.";
+
+/**
  * The groups of Settings: those above, which the setup wizard also shows,
  * and the named workflows, which only Settings edits (see
  * ./workflow-settings-format.ts).

@@ -13,6 +13,16 @@ import type { EditorProblem } from "./store/state";
 
 export const OPEN_IN_EDITOR = "Open in editor";
 
+/**
+ * What the Editor section of Settings says it sets, and where Timber's own
+ * editor is set, so the two are not taken for one another (issue 339).
+ */
+export const EDITOR_SECTION_TEXT = {
+	description: "The editor that this app's Open in editor starts for a worktree. It runs the command without a shell, detached, so the editor stays open when the app closes.",
+	timberNote: "Timber's own editor, which timber new and timber open start when you run them yourself, is set elsewhere: for this machine, or for the repository shown in Settings, Repository.",
+	timberLinks: "Timber's editor",
+} as const;
+
 /** What an "Open in editor" control offers for one worktree. */
 export interface EditorAction {
 	/** False when pressing it could not open anything. `reason` then says why. */

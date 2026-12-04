@@ -5,7 +5,7 @@ import { describeTimberCommand } from "../../shared/timber-result";
 import { WIZARD_STEPS, WIZARD_STEP_TITLES, type WizardStep, describeChoices, describeScope } from "../setup-wizard-format";
 import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { type GroupDrafts, type GroupOutcome, type TimberGroup, DRAWN_PATHS, IDLE_OUTCOME as IDLE, TIMBER_GROUP_TITLES, groupMessages, outcomeOfSave } from "../timber-settings-format";
+import { type GroupDrafts, type GroupOutcome, type TimberGroup, DRAWN_PATHS, IDLE_OUTCOME as IDLE, TIMBER_EDITOR_DESCRIPTION, TIMBER_GROUP_TITLES, groupMessages, outcomeOfSave } from "../timber-settings-format";
 import { GitFields, LauncherFields, SaveOutcomeNotes, ScriptsFields, TrackingFields, useTimberDrafts, useTimberRead } from "./settings/TimberSections";
 import { reservedLabels } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
@@ -234,7 +234,12 @@ function fieldsBody(parts: WizardParts) {
 	const { look, timberDrafts, actions } = parts;
 	return (
 		<>
-			{onStep(parts, "editor", () => <LauncherFields kind="editor" {...groupProps(parts, "editor")} />)}
+			{onStep(parts, "editor", () => (
+				<>
+					<p className="settings-section-text">{TIMBER_EDITOR_DESCRIPTION}</p>
+					<LauncherFields kind="editor" {...groupProps(parts, "editor")} />
+				</>
+			))}
 			{onStep(parts, "agent", () => <LauncherFields kind="agent" {...groupProps(parts, "agent")} />)}
 			{onStep(parts, "git", () => <GitFields {...groupProps(parts, "git")} />)}
 			{onStep(parts, "scripts", () => <ScriptsFields {...groupProps(parts, "scripts")} />)}

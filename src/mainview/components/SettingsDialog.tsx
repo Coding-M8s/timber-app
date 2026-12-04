@@ -14,6 +14,7 @@ import { NotificationsSection } from "./settings/NotificationsSection";
 import { LayoutSection } from "./settings/LayoutSection";
 import { TagsSection } from "./settings/TagsSection";
 import { SettingsSavingContext } from "./settings/settings-saving";
+import { SettingsNavigationContext, useSettingsNavigation } from "./settings/SettingsLinks";
 import { CloseIcon, SettingsSectionIcon } from "./settings/SettingsIcons";
 import { RenderingSection } from "./settings/RenderingSection";
 import { MachineSection, RepositorySection } from "./settings/TimberSections";
@@ -46,6 +47,16 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	machine: MachineSection,
 	repository: RepositorySection,
 };
+
+/** One section's panel, drawn always and shown only while it is the one chosen. */
+function sectionPanel(candidate: SettingsSection, section: SettingsSection, id: string, labelledBy: string) {
+	const View = SECTION_VIEWS[candidate];
+	return (
+		<div key={candidate} className="settings-panel" id={id} aria-labelledby={labelledBy} hidden={candidate !== section}>
+			<View />
+		</div>
+	);
+}
 
 /**
  * The app's own settings, with the sections down the side. Each section saves
@@ -87,6 +98,8 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 		setSaving(savingCount.current > 0);
 	}, []);
 	const savingContext = useMemo(() => ({ reportSaving }), [reportSaving]);
+
+	const navigation = useSettingsNavigation(section, setSection, saving, savingCount, current);
 
 	// Opened as a modal, so the rest of the window is inert and focus stays inside. Focus starts on the section that shows.
 	useEffect(() => {
@@ -142,14 +155,9 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 						</div>
 					)}
 					<SettingsSavingContext value={savingContext}>
-						{SETTINGS_SECTIONS.map(candidate => {
-							const View = SECTION_VIEWS[candidate];
-							return (
-								<div key={candidate} className="settings-panel" id={panelId(candidate)} aria-labelledby={navId(candidate)} hidden={candidate !== section}>
-									<View />
-								</div>
-							);
-						})}
+						<SettingsNavigationContext value={navigation}>
+							{SETTINGS_SECTIONS.map(candidate => sectionPanel(candidate, section, panelId(candidate), navId(candidate)))}
+						</SettingsNavigationContext>
 					</SettingsSavingContext>
 				</div>
 			</div>

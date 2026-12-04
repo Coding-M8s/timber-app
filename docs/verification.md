@@ -10525,3 +10525,35 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   lists are in code this change does not touch or were there before.
 - No em dashes in the changed files.
 - Not run: the desktop window, `bun run dev:web`, Windows, and macOS.
+
+## Editor settings in one wording in all three places (issue 339)
+
+Run on Linux with Bun 1.4.5 and the installed browser, in the mock engine.
+
+- `bun run test tests/open-in-editor.test.tsx tests/timber-settings.test.tsx
+  tests/dialogs-parts.test.tsx tests/settings-editor-links-browser.test.ts
+  tests/setup-wizard.test.ts tests/setup-wizard-dialog-parts.test.ts
+  tests/setup-prompt.test.tsx tests/button-look.test.ts
+  tests/app-shell.test.tsx tests/settings-set-up-timber-browser.test.ts
+  tests/jira-token-browser.test.ts`: 162 passed, 0 failed, 11 files.
+- tests/setup-wizard.test.ts: the wizard's review says "(no command)" for
+  an editor set with nothing typed, where it said "(no program)".
+- tests/open-in-editor.test.tsx: Settings, Editor says it is the app's Open
+  in editor, names Timber's own editor as set apart, and keeps "Command";
+  the Machine and Repository buttons show only inside Settings, and are
+  disabled while a section saves.
+- tests/timber-settings.test.tsx: the editor's and the assistant's field is
+  "Command", never "Program", with the hint that it holds the executable
+  only; Timber's Editor group says what uses it and is described by that
+  line, with an Editor button only inside Settings; a workflow's launcher
+  says "Use Timber's Editor setting".
+- tests/settings-editor-links-browser.test.ts, in a real browser: Machine
+  from Settings, Editor shows Machine with the focus on its entry in the
+  list, Editor from Timber's Editor group shows Editor again with Zed still
+  chosen and not saved; Repository shows Repository; the setup wizard's
+  Editor step says the same line as the group, with no link.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
+  issues in 16 changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, `bun run dev:web` by hand, Windows, and macOS.

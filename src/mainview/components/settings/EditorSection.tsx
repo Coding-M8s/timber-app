@@ -2,9 +2,10 @@ import { useId } from "react";
 import type { EditorSetting } from "../../../shared/editor";
 import { PATH_TOKEN } from "../../../shared/editor";
 import {
-	EDITOR_CHOICES, EXAMPLE_WORKTREE, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
+	EDITOR_CHOICES, EDITOR_SECTION_TEXT, EXAMPLE_WORKTREE, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
 } from "../../editor-format";
 import { useAppState } from "../../store/react";
+import { SettingsLinks } from "./SettingsLinks";
 import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface EditorSectionViewProps {
@@ -24,7 +25,7 @@ export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave
 	return (
 		<SettingsSection
 			title="Editor"
-			description="The editor that Open in editor starts for a worktree. The app has no editor of its own. It starts this command without a shell, detached, so the editor stays open when the app closes."
+			description={EDITOR_SECTION_TEXT.description}
 			save={save}
 			canSave={model.canSave}
 			onSave={onSave}
@@ -85,6 +86,8 @@ export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave
 				</div>
 			)}
 			{draft.choice === "none" && <p className="dialog-note">With no editor, Open in editor brings you here to choose one.</p>}
+			<p className="dialog-note">{EDITOR_SECTION_TEXT.timberNote}</p>
+			<SettingsLinks label={EDITOR_SECTION_TEXT.timberLinks} sections={["machine", "repository"]} />
 		</SettingsSection>
 	);
 }

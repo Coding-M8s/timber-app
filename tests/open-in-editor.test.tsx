@@ -5,8 +5,9 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { EditorSectionView, type EditorSectionViewProps } from "../src/mainview/components/settings/EditorSection";
+import { SettingsNavigationContext } from "../src/mainview/components/settings/SettingsLinks";
 import {
-	EXAMPLE_WORKTREE, FOLDER_MISSING_REASON, NO_EDITOR_HINT, chooseEditor, describeEditorAction, draftOf, editEditor, editorDraftModel,
+	EDITOR_SECTION_TEXT, EXAMPLE_WORKTREE, FOLDER_MISSING_REASON, NO_EDITOR_HINT, chooseEditor, describeEditorAction, draftOf, editEditor, editorDraftModel,
 } from "../src/mainview/editor-format";
 import { createMockEngine, sampleRepositories, sampleUnavailableRepository } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -305,6 +306,28 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain('value="code"');
 		expect(markup).toContain(`<pre class="dialog-command" aria-label="Example command">code &#x27;${EXAMPLE_WORKTREE}&#x27;</pre>`);
 		expect(markup).toContain(`<button type="submit" class="button primary" data-reserve="Saving" aria-disabled="false">Save</button>`);
+	});
+
+	test("says it is the app's Open in editor, apart from Timber's own editor, and links to Machine and Repository inside Settings", () => {
+		const markup = view({});
+		expect(markup).toContain(`<p class="settings-section-text">${EDITOR_SECTION_TEXT.description.replaceAll("'", "&#x27;")}</p>`);
+		expect(EDITOR_SECTION_TEXT.description).toContain("Open in editor");
+		expect(markup).toContain(EDITOR_SECTION_TEXT.timberNote.replaceAll("'", "&#x27;"));
+		expect(markup).toContain(">Command</label>");
+		// Outside Settings there is nothing to show, so no link is drawn.
+		expect(markup).not.toContain('role="group"');
+		const linked = renderToStaticMarkup(
+			<SettingsNavigationContext value={{ show: () => {}, saving: false }}>
+				<EditorSectionView draft={none} saved={null} save={{ state: "idle" }} onChoose={() => {}} onEdit={() => {}} onSave={() => {}} />
+			</SettingsNavigationContext>,
+		);
+		expect(linked).toContain(`<div class="preset-row" role="group" aria-label="Timber&#x27;s editor"><span class="field-label">Timber&#x27;s editor</span><button type="button" class="button quiet">Machine</button><button type="button" class="button quiet">Repository</button></div>`);
+		const saving = renderToStaticMarkup(
+			<SettingsNavigationContext value={{ show: () => {}, saving: true }}>
+				<EditorSectionView draft={none} saved={null} save={{ state: "idle" }} onChoose={() => {}} onEdit={() => {}} onSave={() => {}} />
+			</SettingsNavigationContext>,
+		);
+		expect(saving).toContain(`<button type="button" class="button quiet" disabled="">Machine</button>`);
 	});
 
 	test("an unreadable command says why, and Save is disabled", () => {

@@ -43,7 +43,7 @@ export function describeScope(scope: TimberConfigScope, repositoryName: string):
 function describeLauncher(draft: LauncherDraft, inherit: string, automatic: string): string {
 	if (draft.mode === "inherit") return inherit;
 	if (draft.mode === "off") return "Off";
-	const line = draft.command === "" ? "(no program)" : describeCommandLine([draft.command, ...draft.args]);
+	const line = draft.command === "" ? "(no command)" : describeCommandLine([draft.command, ...draft.args]);
 	return draft.enabled ? `${line}, ${automatic}` : line;
 }
 
