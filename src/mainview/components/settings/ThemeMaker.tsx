@@ -12,7 +12,7 @@ import {
 	pickedColor,
 	pickerValue,
 } from "../../theme-format";
-import { type SectionSave, SettingsSection } from "./SettingsSection";
+import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection } from "./SettingsSection";
 import { TerminalSample, ThemeSample } from "./ThemeSamples";
 
 const APPEARANCE_LABELS = { dark: "Dark", light: "Light" } as const;
@@ -98,7 +98,7 @@ function nameField({ draft, model, ids, onEdit }: ThemeMakerParts) {
 
 function appearanceField({ draft, ids, onEdit }: ThemeMakerParts) {
 	return (
-		<fieldset className="settings-choice inline">
+		<fieldset className="settings-choice">
 			<legend className="field-label">This theme is</legend>
 			{APPEARANCES.map(appearance => (
 				<label key={appearance} className="check">
@@ -173,9 +173,9 @@ function colorGroup(parts: ThemeMakerParts, group: ColorGroup) {
 
 /**
  * The theme maker, as drawn from its data so it can be tested without a
- * window: the name, whether the theme is dark or light, every color, the
- * contrast check, and previews of the interface and of a terminal that
- * change as the colors do.
+ * window: its details (the name, and whether the theme is dark or light),
+ * the contrast check, and every color, in three groups, beside previews of
+ * the interface and of a terminal that change as the colors do.
  */
 export function ThemeMakerView(props: ThemeMakerViewProps) {
 	const { draft, start, themes, level, save, onSave, onCancel } = props;
@@ -196,11 +196,19 @@ export function ThemeMakerView(props: ThemeMakerViewProps) {
 		>
 			<div className="theme-maker">
 				<div className="theme-maker-fields">
-					{nameField(parts)}
-					{appearanceField(parts)}
-					{levelField(parts)}
-					{contrastCheck(parts)}
-					{COLOR_GROUPS.map(group => colorGroup(parts, group))}
+					<SettingsGroup title="Details">
+						<SettingsRows>
+							{nameField(parts)}
+							{appearanceField(parts)}
+						</SettingsRows>
+					</SettingsGroup>
+					<SettingsGroup title="Contrast">
+						<SettingsRows>{levelField(parts)}</SettingsRows>
+						{contrastCheck(parts)}
+					</SettingsGroup>
+					<SettingsGroup title="Colors" description="Each takes a color from its picker, or its text, which also takes rgba() for see-through colors.">
+						<SettingsRows>{COLOR_GROUPS.map(group => colorGroup(parts, group))}</SettingsRows>
+					</SettingsGroup>
 				</div>
 				<div className="theme-maker-preview">
 					<ThemeSample theme={model.preview} />

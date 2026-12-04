@@ -432,6 +432,34 @@ describe("settings dialog", () => {
 		expect(markup).toMatch(/<option value="custom-mine" selected="">Mine<\/option>/);
 	});
 
+	test("Theme shows Appearance and Your themes as labelled groups, with a card per theme of your own and New theme above them (issue 591)", async () => {
+		const { store } = await startedStore();
+		store.openDialog({ kind: "settings", section: "theme" });
+		const empty = render(store);
+		const themeSection = (markup: string) => markup.slice(markup.indexOf(">Theme</h3>"), markup.indexOf("</form>", markup.indexOf(">Theme</h3>")));
+		// With none of your own there is the hint and no list.
+		expect(themeSection(empty)).not.toContain("custom-theme-cards");
+		const description = themeSection(empty).match(/<p class="settings-section-text">([^<]*)<\/p>/)![1]!;
+		expect(description.split(". ").length).toBeLessThanOrEqual(2);
+		const mine = { ...findTheme("nord"), id: "custom-mine", name: "Mine" };
+		const other = { ...findTheme("nord"), id: "custom-other", name: "Other" };
+		await store.savePreferences({ customThemes: [mine, other] });
+		const section = themeSection(render(store));
+		expect([...section.matchAll(/<h4 id="[^"]+" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(["Appearance", "Your themes"]);
+		expect(section.match(/<div role="group" class="settings-group" aria-labelledby="[^"]+" aria-describedby="[^"]+">/g)).toHaveLength(2);
+		// Use and the theme cards are rows of the Appearance group's panel.
+		const appearance = section.slice(section.indexOf(">Appearance</h4>"), section.indexOf(">Your themes</h4>"));
+		expect(appearance).toMatch(/<div class="settings-rows"><fieldset class="settings-choice"><legend class="field-label">Use<\/legend>/);
+		expect(appearance).toContain('<fieldset class="theme-grid"><legend class="field-label">Theme</legend>');
+		// Your themes: Start from, New theme, and Import above a card for each theme, and no "Export this one".
+		const yours = section.slice(section.indexOf(">Your themes</h4>"));
+		expect(yours.indexOf(">New theme</button>")).toBeLessThan(yours.indexOf('<ul class="settings-cards custom-theme-cards" aria-label="Your themes">'));
+		expect(yours.indexOf(">Import a theme file</button>")).toBeLessThan(yours.indexOf("settings-cards"));
+		expect(yours.match(/<li class="settings-card"><div class="settings-card-fields"><div class="custom-theme">/g)).toHaveLength(2);
+		for (const action of ["Export Mine", "Export Other"]) expect(yours).toContain(`aria-label="${action}"`);
+		expect(section).not.toContain("Export this one");
+	});
+
 	test("Layout offers the zoom, with the saved one chosen", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings" });

@@ -2577,7 +2577,7 @@ pre:focus-visible {
  * A section's settings sit in one panel, a row each. Errors keep their own
  * look inside it, set in from the panel's edges.
  */
-.settings-section > .dialog-fields:not(:has(> .settings-group)),
+.settings-section > .dialog-fields:not(:has(.settings-group)),
 .settings-rows {
 	display: flex;
 	flex-direction: column;
@@ -2586,17 +2586,18 @@ pre:focus-visible {
 	border-radius: 10px;
 }
 
-.settings-section > .dialog-fields:not(:has(> .settings-group)) > :not(.sidebar-error),
+.settings-section > .dialog-fields:not(:has(.settings-group)) > :not(.sidebar-error),
 .settings-rows > :not(.sidebar-error) {
 	padding: 14px 16px;
 }
 
-.settings-section > .dialog-fields:not(:has(> .settings-group)) > * + *,
-.settings-rows > * + * {
+/* `.settings-section` lifts the hairline above a row's own `border: 0`, such as a fieldset's (.settings-choice, .theme-grid, .theme-colors). */
+.settings-section > .dialog-fields:not(:has(.settings-group)) > * + *,
+.settings-section .settings-rows > * + * {
 	border-top: 1px solid var(--line);
 }
 
-.settings-section > .dialog-fields:not(:has(> .settings-group)) > .sidebar-error,
+.settings-section > .dialog-fields:not(:has(.settings-group)) > .sidebar-error,
 .settings-rows > .sidebar-error {
 	margin: 12px 16px;
 }
@@ -2608,10 +2609,11 @@ pre:focus-visible {
 
 /*
  * Settings layout (docs/design.md): a section whose settings are in labelled
- * groups stacks the groups apart, each a heading, a short description, then
+ * groups, even inside a part of its own such as the theme maker's fields,
+ * stacks the groups apart, each a heading, a short description, then
  * its rows in a panel of their own or its list as cards.
  */
-.settings-section > .dialog-fields:has(> .settings-group) {
+.settings-section > .dialog-fields:has(.settings-group) {
 	gap: 28px;
 }
 
@@ -3054,50 +3056,12 @@ pre:focus-visible {
 	color: var(--error);
 }
 
-.settings-choice.inline {
-	flex-direction: row;
-	flex-wrap: wrap;
-	gap: 6px 16px;
-}
-
-.settings-choice.inline legend {
-	width: 100%;
-}
-
-/* Settings, Theme: the person's own themes. */
-.custom-themes {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding-top: 12px;
-	border-top: 1px solid var(--line);
-}
-
-.custom-themes h4 {
-	margin: 0;
-}
-
-.custom-theme-list {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
+/* Settings, Theme: the person's own themes, a card each, its colors, name, and actions on one line. */
 .custom-theme {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
-	min-height: 36px;
-	padding: 4px 6px;
-	border-radius: 7px;
-}
-
-.custom-theme:hover {
-	background: var(--fill-hover);
 }
 
 .custom-theme-swatches {
@@ -3163,7 +3127,7 @@ pre:focus-visible {
 .theme-maker-fields {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: 28px;
 	min-width: 0;
 }
 
@@ -3223,11 +3187,6 @@ pre:focus-visible {
 	margin: 0;
 	padding: 0;
 	border: 0;
-}
-
-.theme-colors legend {
-	margin-bottom: 4px;
-	padding: 0;
 }
 
 .theme-color {

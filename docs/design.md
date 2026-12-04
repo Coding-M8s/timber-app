@@ -2258,8 +2258,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents and Tags follow them, and each other section adopts
-  them in its own issue:
+  of setting; Agents, Layout, Tags, and Theme follow them, and each other
+  section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2301,6 +2301,15 @@ logins. The app never reads a tracker login and never signs in.
   comes into view. One exception to the keyboard order: a tag's color
   picker comes after Custom for the keyboard but shows on a line of its own
   under the tag's name, as it did before (issue 531).
+  Settings, Theme (issue 591) has two groups: "Appearance" (Use, then the
+  theme cards, in a panel of their own) and "Your themes" (Start from, New
+  theme, and Import a theme file, with what the last action came to under
+  them, then a card per theme of the person's own, each with Edit,
+  Export, and Delete). The theme maker has three:
+  "Details" (Name, then whether the theme is dark or light), "Contrast"
+  (the level, then the check), and "Colors" (one row per color group).
+  The maker's groups sit in its fields column beside the previews, so a
+  section counts as grouped when a group is anywhere in its fields.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2421,14 +2430,17 @@ logins. The app never reads a tracker login and never signs in.
   the section is saved.
 - **Theme:** a Settings section with a card for each theme, a small
   picture of the app drawn in it. Choosing one shows it at once; Close
-  without Save goes back to the saved one. Below the cards, "Your themes"
-  lists the person's own with Edit, Export, and Delete, and a theme to
-  start a new one from. Delete asks first, in place, and says when the
-  theme is in use. Import a theme file adds it and shows it; a file that is
-  not a whole theme is refused with the reason and changes nothing.
+  without Save goes back to the saved one. Below, "Your themes" has a
+  theme to start a new one from, New theme, and Import a theme file, what
+  the last of these actions came to, then a card for each of the person's
+  own with Edit, Export, and Delete. Delete asks first, in place, and says
+  when the theme is in use. Import a theme file adds it and shows it; a
+  file that is not a whole theme is refused with the reason and changes
+  nothing.
 - **Theme maker:** the Theme section's place while a theme is made or
-  changed, in a wider dialog. Name, dark or light, and every color, each
-  with a picker and its text, which also takes `rgba()`. Previews of the
+  changed, in a wider dialog, in three groups: Details (name, dark or
+  light), Contrast, and Colors, every color with a picker and its text,
+  which also takes `rgba()`. Previews of the
   sidebar, a diff, buttons, a toast, and a real terminal showing the mock
   shell's `sample` follow every change. The contrast check, at WCAG AA or
   AAA, lists the colors too close to their surfaces and marks their rows;
