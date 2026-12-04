@@ -16,7 +16,7 @@ import { paletteEntries } from "../src/mainview/palette";
 import { groupMenuItems, repositoryMenuItems } from "../src/mainview/repository-menu-format";
 import { chooseFromRepositoryMenu } from "../src/mainview/sidebar-groups";
 import { createAppStore } from "../src/mainview/store/store";
-import { addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel } from "../src/mainview/tags-settings-format";
+import { MERGED_GROUP_DESCRIPTION, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel } from "../src/mainview/tags-settings-format";
 import { tagMenuItems, tagOfMenuItem, worktreeMenuItems, worktreeMenuKeyAction } from "../src/mainview/worktree-menu-format";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { DEFAULT_TAGS, type Tag, emptySidebarTags, worktreeTagId } from "../src/shared/worktree-tags";
@@ -299,6 +299,43 @@ describe("Settings, Tags", () => {
 		expect(markup).toContain(">Merged worktree name</label>");
 		expect(markup).toContain('<option value="purple" selected="">Purple (the merged color)</option>');
 		for (const word of ["Blue", "Pink", "Yellow", "Green", "No color"]) expect(markup).toContain(`>${word}</option>`);
+	});
+
+	test("shows two labelled groups, Add tag above a card per tag, the Work note in Work's card, and the merged name apart (issue 590)", () => {
+		const view = (drafts: TagDraft[]) => renderToStaticMarkup(<TagsSectionView drafts={drafts} saved={BOTS} save={{ state: "idle" }} onChange={() => {}} mergedName="purple" savedMergedName="purple" onMergedNameChange={() => {}} onSave={() => {}} />);
+		const markup = view(tagDraftsOf(BOTS));
+		const fields = markup.slice(markup.indexOf("<fieldset"), markup.indexOf("</fieldset>"));
+		expect([...fields.matchAll(/<h4[^>]*>([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(["Tags", "Merged worktrees"]);
+		expect(fields.indexOf(">Add tag</button>")).toBeLessThan(fields.indexOf('<ul class="settings-cards tag-cards" aria-label="Tags">'));
+		const cards = fields.slice(fields.indexOf('<ul class="settings-cards tag-cards"'), fields.indexOf("</ul>")).split('<li class="settings-card">').slice(1);
+		expect(cards).toHaveLength(3);
+		// The note is in Work's card, under its row, and describes its name field; no other card has it.
+		const note = new RegExp(`<span id="([^"]+)" class="field-hint">${WORK_KEPT_NOTE.replaceAll(".", "\\.")}</span>`);
+		const noteId = note.exec(cards[0]!)![1]!;
+		expect(cards[0]).toContain(">Default</span>");
+		expect(cards[0]).toMatch(new RegExp(`aria-label="Name of the default tag"[^>]*aria-describedby="${noteId}"`));
+		expect(cards.slice(1).some(card => card.includes(WORK_KEPT_NOTE))).toBe(false);
+		expect(fields.slice(fields.indexOf("</ul>"))).not.toContain(WORK_KEPT_NOTE);
+		// The merged name is in its own group, in a panel of rows, after the tags.
+		const merged = fields.slice(fields.indexOf(">Merged worktrees</h4>"));
+		expect(merged).toContain(MERGED_GROUP_DESCRIPTION.replaceAll("'", "&#x27;"));
+		expect(merged).toMatch(/<div class="settings-rows"><div class="field"><label class="field-label"[^>]*>Merged worktree name<\/label>/);
+		expect(fields.slice(0, fields.indexOf(">Merged worktrees</h4>"))).not.toContain("Merged worktree name");
+		// The description is two sentences at most.
+		expect(TAGS_SECTION_DESCRIPTION.split(/\.(?:\s|$)/).filter(part => part.trim() !== "").length).toBeLessThanOrEqual(2);
+		// A removed tag says what happens to its worktrees, under the cards; at the most tags, Add tag says why it is off.
+		const removed = view(removeTagDraft(tagDraftsOf(BOTS), "tag-1"));
+		const removedAt = removed.indexOf(`${REMOVE_TAG_NOTE} Removed: Bots.`);
+		expect(removedAt).toBeGreaterThan(removed.indexOf("</ul>"));
+		expect(removedAt).toBeLessThan(removed.indexOf(">Merged worktrees</h4>"));
+		let full = tagDraftsOf(BOTS);
+		for (let next = addTagDraft(full, BOTS); next !== null; next = addTagDraft(full, BOTS)) full = next;
+		expect(view(full)).toMatch(/<button type="button" class="button" disabled="" aria-describedby="([^"]+)">Add tag<\/button><span id="\1" class="field-hint">There can be at most \d+ tags\.<\/span>/);
+		// Work with a name that cannot be saved is described by the problem and the note, in that order.
+		const unnamed = view(editTagDraft(tagDraftsOf(BOTS), "work", { name: "" }));
+		const problem = /<span id="([^"]+)" class="field-hint error tag-problem" role="alert">Give the tag a name\.<\/span>/.exec(unnamed)![1]!;
+		const unnamedNote = note.exec(unnamed)![1]!;
+		expect(unnamed).toMatch(new RegExp(`aria-label="Name of the default tag" aria-invalid="true" aria-describedby="${problem} ${unnamedNote}"`));
 	});
 
 	test("each tag offers Custom beside the five colors, and a custom color shows pressed with its swatch (issue 531)", () => {

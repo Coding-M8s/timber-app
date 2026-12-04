@@ -15,7 +15,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 
 const STORE = "window.timberTestStore";
 const SETTINGS = "dialog.settings-dialog[open]";
-const WORK_ROW = `${SETTINGS} .tag-row:first-child`;
+const WORK_ROW = `${SETTINGS} .tag-cards > li:first-child`;
 const HEX = `${WORK_ROW} .color-picker-hex input`;
 const SQUARE = `${WORK_ROW} .color-picker-square`;
 const HEADER_DIALOG = "dialog.header-color-dialog[open]";
@@ -53,6 +53,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tag c
 		await page.click(`${WORK_ROW} .tag-color-custom`);
 		await page.until(`document.querySelector(${JSON.stringify(SQUARE)}) !== null`, "the picker opened");
 		expect(await page.evaluate<string | null>(`document.querySelector("${WORK_ROW} .tag-color-custom").getAttribute("aria-pressed")`)).toBe("true");
+		// In Work's card the picker takes a line of its own under the name, and the note that Work is the default comes after it (issue 590).
+		const layout = await page.evaluate<{ name: number; panel: number; panelEnd: number; note: number; inCard: boolean }>(`(() => {
+			const card = document.querySelector(${JSON.stringify(WORK_ROW)});
+			const panel = card.querySelector(".tag-color-panel").getBoundingClientRect();
+			const note = [...card.querySelectorAll(".field-hint")].find(hint => hint.textContent.startsWith("Work is the default tag"));
+			return { name: card.querySelector(".tag-name").getBoundingClientRect().bottom, panel: panel.top, panelEnd: panel.bottom, note: note.getBoundingClientRect().top, inCard: note.closest(".settings-card") === card };
+		})()`);
+		expect(layout.inCard).toBe(true);
+		expect(layout.panel).toBeGreaterThanOrEqual(layout.name);
+		expect(layout.note).toBeGreaterThanOrEqual(layout.panelEnd);
 
 		// A press near the square's top right corner, inside its rounding: nearly full saturation and brightness.
 		await page.middle(SQUARE);
@@ -81,7 +91,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tag c
 		expect(await page.evaluate<boolean>(`document.activeElement === document.querySelector("${WORK_ROW} .tag-color-custom")`)).toBe(true);
 		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(SETTINGS)}) !== null`)).toBe(true);
 
-		await page.click(`${SETTINGS} form:has(.tag-rows) button[type=submit].primary`);
+		await page.click(`${SETTINGS} form:has(.tag-cards) button[type=submit].primary`);
 		await page.until(`${STORE}.getState().preferences.tags[0].color === "#ff8800"`, "the custom color was saved");
 		await page.press("Escape");
 		await page.until(`document.querySelector(${JSON.stringify(SETTINGS)}) === null`, "Settings closed");
@@ -94,6 +104,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tag c
 		await page.until(`(${WORK_STYLE})?.tint === ${JSON.stringify(light)}`, "the tint followed the light theme");
 		expect(await page.evaluate<{ tag: string }>(WORK_STYLE)).toMatchObject({ tag: "#ff8800" });
 	}, 60_000);
+
+	test("Add tag, above the cards, gives the keyboard to the new tag's name in the last card (issue 590)", async () => {
+		await openTags();
+		const cards = `${SETTINGS} .tag-cards > li`;
+		const before = await page.evaluate<number>(`document.querySelectorAll(${JSON.stringify(cards)}).length`);
+		await page.click(`${SETTINGS} .tag-actions button`);
+		await page.until(`document.querySelectorAll(${JSON.stringify(cards)}).length === ${before + 1}`, "a card was added");
+		await page.until(`document.activeElement === document.querySelector("${cards}:last-child .tag-name")`, "the new tag's name took the keyboard");
+	}, 30_000);
 
 	test("Custom... in a group's Color menu opens the same picker with the keyboard in its square, and Save colors the header", async () => {
 		const path = await page.evaluate<string>(`${STORE}.getState().repositories[0].path`);

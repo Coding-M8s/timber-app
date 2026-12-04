@@ -10204,3 +10204,26 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+Run for Settings, Tags in two labelled groups (issue 590), Linux x64 with
+Bun 1.4.5:
+
+- `tests/worktree-tags-ui.test.tsx`: the section shows the groups "Tags"
+  and "Merged worktrees" in that order; Add tag sits above the list
+  `ul.settings-cards.tag-cards`, named "Tags", with a card per tag; the
+  note that Work is the default is in Work's card only, under its row,
+  and its name field is described by it; Merged worktree name is in a panel
+  of rows in its own group and nowhere before it; the description is at
+  most two sentences; the removed-tag note follows the cards; at the most
+  tags Add tag is off and is described by why; Work with a name that
+  cannot be saved is described by the problem, then the note.
+- `tests/tag-color-picker-browser.test.ts`, in headless Chrome: in Work's
+  card the color picker opens under the name and the Work note comes after
+  it; Add tag gives the keyboard to the new tag's name in the last card;
+  Custom, the square, the hex field, Escape, and Save behave as before.
+- `bun run test tests/worktree-tags-ui.test.tsx tests/merged-name.test.ts
+  tests/tag-color-picker-browser.test.ts tests/settings-group.test.tsx`:
+  42 passed, 0 failed (the browser file ran: 3 passed, none skipped). `bun run typecheck`: exit 0.
+  `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: no issues in 7 changed files.
+- Not run: the desktop window, Windows, and macOS.

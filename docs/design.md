@@ -2258,8 +2258,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents follows them, and each other section adopts them in
-  its own issue:
+  of setting; Agents and Tags follow them, and each other section adopts
+  them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2294,6 +2294,13 @@ logins. The app never reads a tracker login and never signs in.
   person changes it, and again once it is put back to what is saved, so a
   zoom the zoom keys save while Settings is open is kept by a later Save
   of another choice.
+  Settings, Tags (issue 590) has two groups: "Tags" (Add tag, then a card
+  per tag in a list named "Tags", then the note on removed tags) and
+  "Merged worktrees" (Merged worktree name, in a panel of its own). A tag
+  just added takes the keyboard in its name, so its card, under the others,
+  comes into view. One exception to the keyboard order: a tag's color
+  picker comes after Custom for the keyboard but shows on a line of its own
+  under the tag's name, as it did before (issue 531).
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2390,8 +2397,9 @@ logins. The app never reads a tracker login and never signs in.
   with a number, or the branch when it has no key). It is saved with the section's Save and names only sessions opened
   after it; open sessions keep their names, and any session can still be
   renamed.
-- **Tags:** a Settings section listing the tags, Work first, each with its
-  five tag colors to pick from, then Custom, its name, and Remove. Custom
+- **Tags:** a Settings section listing the tags, Work first, a card each
+  with its five tag colors to pick from, then Custom, its name, and Remove.
+  Custom
   (issue 531) chooses a color of one's own and shows the color picker on a
   line of its own under the tag: a square of saturation, growing to the
   right, and brightness, growing to the top, which takes the pointer and the
@@ -2403,10 +2411,11 @@ logins. The app never reads a tracker login and never signs in.
   leaves Settings open. Under the picker, notes name the built-in themes
   where the color's stripe is faint on the sidebar (under 3:1), which is
   allowed, and where its tint is lighter than the theme's so the words on
-  it stay clear. "Add tag" adds one
-  with no name yet and the color fewest tags have, up to 20. Work is marked
-  Default and has no Remove, since it is the default; it can be renamed and
-  recolored. A name is one line of at most 40 characters, and two tags
+  it stay clear. "Add tag", above the cards, adds one
+  with no name yet and the color fewest tags have, up to 20; at 20 it is
+  off and says so beside it. Work is marked Default and has no Remove,
+  since it is the default; under its row, in its card, it says so and that
+  it can be renamed and recolored. A name is one line of at most 40 characters, and two tags
   cannot share one, ignoring case; a name that cannot be saved is said under
   it. Removing a tag says its worktrees go back to Work, which happens when
   the section is saved.
@@ -2663,8 +2672,8 @@ theme; a theme change only changes the tint. Its stripe is the color as
 picked and may be faint in some themes, which the picker says.
 
 A row whose pull request is merged draws its name in the merged purple,
-like its merged mark and GitHub's. Settings, Tags has "Merged worktree
-name" to pick another: Blue, Pink, Yellow, or Green, which are the theme's
+like its merged mark and GitHub's. Settings, Tags, "Merged worktrees", has
+"Merged worktree name" to pick another: Blue, Pink, Yellow, or Green, which are the theme's
 tag colors of that hue, or No color, the row's own text color. Each is a
 theme color, so it follows the theme; the preference is `mergedName`
 (src/shared/merged-name.ts), and the page's root gives it to the rows as
