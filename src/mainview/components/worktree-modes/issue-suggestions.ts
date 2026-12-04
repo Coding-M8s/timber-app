@@ -68,7 +68,7 @@ export interface IssueSuggestions {
 	blur(): void;
 	/** Name has the keyboard again: an empty Name's list shows again. Name starts with it, as the dialog opens with the keyboard there. */
 	focus(): void;
-	/** The Name a pick fills in: `github:42` or `jira:ENG-42`. Closes the list. */
+	/** The Name a pick fills in (`pickedName` by default: `github:42` or `jira:ENG-42`). Closes the list. */
 	pick(issue: SuggestedIssue): string;
 	/**
 	 * Stop while the dialog is gone: the waiting search never starts, and the
@@ -85,6 +85,8 @@ export interface SuggestionsOptions {
 	/** A list as read before, such as ahead of the dialog, shown at once while `preload` reads it again. */
 	kept?: (tracker: IssueTracker, list: PreloadedList) => IssueListResult | undefined;
 	repository: string;
+	/** The Name a pick fills in, `pickedName` by default. Until that Name is edited, it lists and searches nothing. */
+	pickedName?: (issue: SuggestedIssue) => string;
 	schedule?: Schedule;
 	debounceMs?: number;
 }
@@ -156,6 +158,9 @@ interface Suggesting {
 	preload: SuggestionsOptions["preload"];
 	kept: SuggestionsOptions["kept"];
 	repository: string;
+	pickedName: (issue: SuggestedIssue) => string;
+	/** The Name the last pick filled in, until it is edited, or null. */
+	picked: string | null;
 	schedule: Schedule;
 	debounceMs: number;
 	listeners: Set<() => void>;
@@ -374,10 +379,20 @@ function wantText(s: Suggesting, query: Query): void {
 	if (s.state.searching) s.cancelWait = s.schedule(() => start(s, query), s.debounceMs);
 }
 
+/**
+ * The text to match and search for a Name, as `searchText`, or null for a
+ * Name a pick filled in, until it is edited: it is the issue already, even
+ * when it reads as text, such as `ENG-42`.
+ */
+function typedText(s: Suggesting, name: string): string | null {
+	if (s.picked !== name) s.picked = null;
+	return s.picked === null ? searchText(name) : null;
+}
+
 /** The Name or the tracker changed. */
 function typeName(s: Suggesting, name: string, tracker: IssueTracker | null): void {
 	if (tracker !== null) preloadFor(s, tracker);
-	const text = searchText(name);
+	const text = typedText(s, name);
 	if (tracker !== null && text !== null) {
 		s.wantedOpening = null;
 		return wantText(s, { tracker, text });
@@ -417,7 +432,7 @@ function pressKey(s: Suggesting, key: string): SuggestedIssue | boolean {
 export function createIssueSuggestions(options: SuggestionsOptions): IssueSuggestions {
 	const { search, preload, kept, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
 	const s: Suggesting = {
-		search, preload, kept, repository, schedule, debounceMs,
+		search, preload, kept, repository, pickedName: options.pickedName ?? pickedName, picked: null, schedule, debounceMs,
 		listeners: new Set(), answers: new Map(), failed: new Map(), stopped: new Map(),
 		state: EMPTY, wanted: null, stale: false, cancelWait: null, running: false, queued: null, asking: null,
 		preloads: new Map(), wantedOpening: null, focused: true,
@@ -444,7 +459,8 @@ export function createIssueSuggestions(options: SuggestionsOptions): IssueSugges
 		},
 		pick(issue) {
 			update(s, { ...EMPTY });
-			return pickedName(issue);
+			s.picked = s.pickedName(issue);
+			return s.picked;
 		},
 		pause() {
 			stopWaiting(s);

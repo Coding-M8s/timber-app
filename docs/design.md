@@ -1920,7 +1920,17 @@ logins. The app never reads a tracker login and never signs in.
   agent gets its own session, started with exactly the command Timber gives.
   A create that stopped part of the way starts no agent, says what Timber
   kept, and does not offer the same name again. The mode has no Agent
-  field: each attempt starts its own agent as Timber says.
+  field: each attempt starts its own agent as Timber says. The Name or
+  ticket field suggests issues as New branch's Name does (issue 529): the
+  same opening list, matches, keys, and quiet lines, from Timber's default
+  tracker, else the only one set up, as the mode has no Tracker field. A
+  pick fills the name with the key Timber reads as a ticket, `GH-42` for
+  GitHub and `ENG-42` for Jira and Linear, as `timber arena new` takes no
+  `github:42`, and fills Task with the issue's title, a blank line, and its
+  link, which stays editable. A task the person wrote is kept; one an
+  earlier pick filled is replaced. The list shows only while the field has
+  the keyboard, so reaching the mode with the arrow keys on the switch
+  leaves Task uncovered.
 - **Compare (Beta):** one row per attempt, from `timber arena pick <arena>
   --inspect --json`, shown in the footer: the agent's state in this app and
   Timber's, commits, committed and uncommitted changes against the arena's

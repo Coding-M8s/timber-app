@@ -16,7 +16,21 @@ interface NameFieldProps {
 	/** True while the dialog's command runs: nothing can be picked. */
 	disabled: boolean;
 	onChange: (value: string) => void;
+	/** A pick, with the name it fills in. Left out, a pick only fills the name. */
+	onPick?: (name: string, issue: SuggestedIssue) => void;
+	/** The field's words. Left out, New branch's. */
+	label?: string;
+	/** Null for none. */
+	placeholder?: string | null;
+	hint?: string;
 }
+
+/** New branch's words for the field. */
+const NEW_BRANCH_WORDS = {
+	label: "Name",
+	placeholder: "Fix login bug",
+	hint: "A branch name, a sentence, or an issue: github:123, jira:ENG-1, or linear:ENG-1. Timber decides the branch and the folder.",
+};
 
 /** One suggested issue: its key, title, and status, and a mark when it already has a worktree. */
 function SuggestionRow({ issue }: { issue: SuggestedIssue }) {
@@ -77,7 +91,7 @@ function listKey(suggestions: Suggestions | null, disabled: boolean, key: string
 }
 
 /**
- * The Name field of "New branch", with the tracker's issues that match the
+ * The Name field of "New branch", and Arena (Beta)'s "Name or ticket", with the tracker's issues that match the
  * typed text listed under it, and the open issues that are mine or
  * unassigned while it is empty, under a line saying so (see
  * ./issue-suggestions.ts). The list is only a
@@ -86,7 +100,7 @@ function listKey(suggestions: Suggestions | null, disabled: boolean, key: string
  * marked issue, and Escape closes the list without closing the dialog,
  * except on an empty Name's list with nothing marked, where it closes the dialog.
  */
-export function NameField({ value, suggestions, disabled, onChange }: NameFieldProps) {
+export function NameField({ value, suggestions, disabled, onChange, onPick, label = NEW_BRANCH_WORDS.label, placeholder = NEW_BRANCH_WORDS.placeholder, hint = NEW_BRANCH_WORDS.hint }: NameFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const hintId = useId();
@@ -96,7 +110,9 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 
 	const pick = (issue: SuggestedIssue) => {
 		if (disabled || !suggestions) return;
-		onChange(suggestions.controller.pick(issue));
+		const name = suggestions.controller.pick(issue);
+		if (onPick) onPick(name, issue);
+		else onChange(name);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -110,7 +126,7 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 
 	return (
 		<div className="field name-field">
-			<label className="field-label" htmlFor={inputId}>Name</label>
+			<label className="field-label" htmlFor={inputId}>{label}</label>
 			<input
 				id={inputId}
 				className="field-input"
@@ -122,7 +138,7 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 				aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
 				aria-describedby={hintId}
 				value={value}
-				placeholder="Fix login bug"
+				placeholder={placeholder ?? undefined}
 				autoComplete="off"
 				spellCheck={false}
 				onChange={event => onChange(event.target.value)}
@@ -133,7 +149,7 @@ export function NameField({ value, suggestions, disabled, onChange }: NameFieldP
 			/>
 			{open && <SuggestionList id={listId} issues={state.issues} active={active} caption={state.caption} onPick={pick} />}
 			<span id={hintId} className="field-hint">
-				A branch name, a sentence, or an issue: github:123, jira:ENG-1, or linear:ENG-1. Timber decides the branch and the folder.
+				{hint}
 				{/* Always there, so a screen reader hears the note when it changes, as Existing branch's "Reading branches". */}
 				<span role="status" className="suggestion-hint">{state?.hint ? ` ${state.hint}` : ""}</span>
 			</span>

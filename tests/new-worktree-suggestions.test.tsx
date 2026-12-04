@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SUGGEST_DEBOUNCE_MS, createIssueSuggestions } from "../src/mainview/components/worktree-modes/issue-suggestions";
-import { keptList, newBranchMode, preloadedList, suggestingTracker } from "../src/mainview/components/worktree-modes/new-branch";
+import { newBranchMode, suggestingTracker } from "../src/mainview/components/worktree-modes/new-branch";
+import { keptList, preloadedList } from "../src/mainview/components/worktree-modes/name-suggestions";
 import { createNewBranchModel } from "../src/mainview/components/worktree-modes/new-branch-model";
 import { type MockEngine, createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";

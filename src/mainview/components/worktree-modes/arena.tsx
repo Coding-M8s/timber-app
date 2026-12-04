@@ -1,7 +1,7 @@
 import { type TagChoice, TagField } from "../TagField";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { type ArenaCreation, MAX_ARENA_RUNS, newArenaProblem } from "../../../shared/arenas";
-import type { Repository } from "../../../shared/model";
+import type { IssueTracker, Repository } from "../../../shared/model";
 import {
 	AGENTS_FOLLOW_UP, ARENA_BETA_NOTE, ARENA_MODE_LABEL, type ArenaGroupDraft, LAUNCH_COMMAND, NEW_ARENA_NOTE, arenasUnavailable, firstGroupDraft, fitGroups, groupAgent,
 	groupChoices, modelTool, newArenaCommandFor, takesEffort, takesModel, toolsUnreadNote,
@@ -9,8 +9,12 @@ import {
 import { AgentIcon } from "../AgentIcon";
 import { useAppState, useStore } from "../../store/react";
 import type { Submission } from "../../store/submission";
-import { type ArenaForm, type ArenaFormState, arenaRequest, createArenaForm } from "./arena-form";
+import { type ArenaForm, type ArenaFormState, arenaRequest, createArenaForm, issueArenaName } from "./arena-form";
+import { suggestionTracker } from "./issue-suggestions";
 import { ModelField } from "./model-field";
+import { type Suggestions, NameField } from "./name-field";
+import { useNameSuggestions } from "./name-suggestions";
+import type { TrackerOptions } from "./tracker-choice";
 import type { WorktreeDialogMode } from "./mode";
 
 /** What a create that stopped left, for the person to see. Each attempt with how far it got, as Timber said. */
@@ -27,12 +31,33 @@ function Reserved({ arena }: { arena: ArenaCreation }) {
 	);
 }
 
+const NAME_HINT = "Lowercase letters, digits, - and _, or a ticket key such as ENG-12. Timber decides the arena's name from it.";
+
+/**
+ * The tracker the Name or ticket field suggests issues from: Timber's
+ * default, else the only tracker set up, as New branch with Default picked.
+ * None while the mode is not shown or the Timber found cannot make arenas,
+ * so no issue is read for a mode nobody sees.
+ */
+export function arenaSuggestingTracker(active: boolean, unavailable: string | null, trackers: TrackerOptions): IssueTracker | null {
+	return active && unavailable === null ? suggestionTracker(trackers, null) : null;
+}
+
 /**
  * The "Arena (Beta)" mode as the dialog shows it, for one state of its form:
  * the same fields and command as the New arena dialog had. `unavailable` says
- * why the Timber found cannot make arenas, or is null when it can.
+ * why the Timber found cannot make arenas, or is null when it can. The
+ * Name or ticket field suggests issues as New branch's Name does; a pick
+ * fills the name and the task (see `ArenaForm.pickIssue`).
  */
-export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGroups" | "setBase" | "run">, state: ArenaFormState, repository: string, unavailable: string | null = null, tag: TagChoice | null = null): WorktreeDialogMode {
+export function arenaMode(
+	form: Pick<ArenaForm, "setName" | "setTask" | "setGroups" | "setBase" | "run" | "pickIssue">,
+	state: ArenaFormState,
+	repository: string,
+	unavailable: string | null = null,
+	tag: TagChoice | null = null,
+	suggestions: Suggestions | null = null,
+): WorktreeDialogMode {
 	const { name, task, groups, base, tools, toolsProblem, presets, presetsProblem, models, reserved } = state;
 	const request = arenaRequest(repository, state);
 	const problem = newArenaProblem(request);
@@ -45,11 +70,16 @@ export function arenaMode(form: Pick<ArenaForm, "setName" | "setTask" | "setGrou
 		<>
 			<p className="dialog-note">{ARENA_BETA_NOTE}</p>
 			{unavailable !== null && <p className="field-hint error">{unavailable}</p>}
-			<label className="field">
-				<span className="field-label">Name or ticket</span>
-				<input className="field-input" name="name" value={name} autoComplete="off" spellCheck={false} onChange={event => form.setName(event.target.value)} />
-				<span className="field-hint">Lowercase letters, digits, - and _, or a ticket key such as ENG-12. Timber decides the arena's name from it.</span>
-			</label>
+			<NameField
+				value={name}
+				suggestions={suggestions}
+				disabled={false}
+				label="Name or ticket"
+				placeholder={null}
+				hint={NAME_HINT}
+				onChange={form.setName}
+				onPick={form.pickIssue}
+			/>
 			{/* Every attempt takes it. */}
 			{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={false} onPick={tag.onPick} />}
 			<label className="field">
@@ -145,7 +175,15 @@ export function useArenaMode(repository: Repository, submission: Submission, act
 	const [form] = useState(() => createArenaForm(store, repository.path, submission));
 	const state = useSyncExternalStore(form.subscribe, form.getState, form.getState);
 	useEffect(() => {
-		if (active && unavailable === null) void form.readChoices();
+		if (active && unavailable === null) {
+			void form.readChoices();
+			void form.readTrackers();
+		}
 	}, [form, active, unavailable]);
-	return arenaMode(form, state, repository.path, unavailable, tag);
+	const suggestions = useNameSuggestions(store, repository.path, form, state.name, arenaSuggestingTracker(active, unavailable, state.trackers), issueArenaName);
+	// The field is drawn again when the mode shows, and has the keyboard only if the switch is clicked, so the list waits for it.
+	useLayoutEffect(() => {
+		if (!active) suggestions.controller.blur();
+	}, [suggestions.controller, active]);
+	return arenaMode(form, state, repository.path, unavailable, tag, suggestions);
 }

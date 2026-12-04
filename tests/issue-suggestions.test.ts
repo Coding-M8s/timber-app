@@ -280,6 +280,26 @@ describe("keys in the Name field", () => {
 		expect(hand.asked).toHaveLength(1);
 	});
 
+	test("a pick can fill another name, such as a bare ticket key, and that name lists and searches nothing until it is edited", async () => {
+		const clock = manualClock();
+		const hand = handSearch();
+		const suggestions = createIssueSuggestions({ search: hand.search, repository: "/work/timber", schedule: clock.schedule, pickedName: picked => picked.key });
+		suggestions.type("ENG", "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		await hand.asked[0]!.answer(found("ENG-1", "ENG-2"));
+		const name = suggestions.pick(issue("ENG-2"));
+		expect(name).toBe("ENG-2");
+		suggestions.type(name, "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS * 2);
+		expect(hand.asked).toHaveLength(1);
+		expect(suggestions.getState()).toMatchObject({ open: false, issues: [], searching: false, hint: null });
+		// An edit is typed text again.
+		suggestions.type("ENG-2 ", "jira");
+		suggestions.type("ENG-", "jira");
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		expect(hand.texts()).toEqual(["ENG", "ENG-"]);
+	});
+
 	test("while the next list is found, arrows and Enter are left alone", async () => {
 		const { suggestions, state } = await withList();
 		suggestions.key("ArrowDown");

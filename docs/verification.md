@@ -10032,3 +10032,44 @@ long as before; not verified.
   the tests with `taskkill /T /F`, which is not tried, and the browser's
   helpers are not waited for. On macOS and Windows there is no `/proc` scan,
   so a process in a session of its own is not stopped.
+
+## Arena: look up the issue as New branch does (issue 529)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/arena-issue-suggestions.test.tsx
+  tests/arena-issue-suggestions-browser.test.ts tests/arenas-view.test.tsx
+  tests/issue-suggestions.test.ts tests/issue-suggestions-parts.test.ts
+  tests/new-worktree-suggestions.test.tsx tests/new-worktree-dialog.test.tsx
+  tests/new-worktree-tracker.test.tsx tests/issue-suggestion-cache.test.ts
+  tests/mode-switch-focus-browser.test.ts tests/arena-form-width-browser.test.ts
+  tests/arena-model-field-browser.test.ts`: 223 passed, 0 failed, 12 files,
+  browser tests included. `bun run test tests/timings.test.ts`: passed.
+- tests/arena-issue-suggestions.test.tsx over the mock engine: the empty
+  Name or ticket lists the open issues under their caption; typing filters
+  them; Arrow Down and Enter fill the name with `GH-41` and Task with the
+  issue's title and link; the filled name opens no list and searches
+  nothing; the footer ends `-- GH-41`; an edited task is what the run sends;
+  Enter with nothing highlighted is left to the form; a task the person
+  wrote is kept while one an earlier pick filled is replaced; with Jira as
+  Timber's default a pick fills `TIM-88`; `arenaSuggestingTracker` is null
+  while the mode is hidden, unavailable, or the trackers are unread.
+  `issueArenaName` and `issueArenaTask` are covered there too.
+- tests/issue-suggestions.test.ts: a `pickedName` option fills another name,
+  which lists and searches nothing until it is edited.
+- tests/arena-issue-suggestions-browser.test.ts in headless Chrome: reaching
+  Arena with the arrow keys shows no list while the switch has the
+  keyboard; a click in the field lists the open issues, and a pick fills the
+  name and Task without creating the arena. With the blur on hiding the mode
+  removed, its first test failed, then passed again once restored.
+- `timber arena new --help` and Timber's `arenaIdentity` (Timber 0.4.0)
+  checked: the name is a plain lowercase name or a ticket key matching
+  `[A-Z][A-Z0-9]*-[0-9]+`, so `github:42` would be refused, and `GH-42`
+  becomes arena `gh-42` with ticket `GH-42`.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0; the two
+  complexity warnings left (`pressKey`, the arena's group row) are
+  inherited.
+- No em dashes in the changed files.
+- Not run: the desktop window, a real `timber arena new` from a picked issue,
+  real GitHub, Jira, and Linear trackers, Windows, and macOS.

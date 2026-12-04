@@ -3708,13 +3708,16 @@ those issues may miss a match.
   (`timber __app-issues open|assigned --tracker <tracker> --limit 50`) and
   `my-sprint` (`sprint --tracker <tracker> --assigned`; a Timber without
   `--assigned` takes up to three runs, joined by `intersectMySprint`, so
-  `assigned` runs twice then). `useNewBranchMode` passes `store.listIssues`
+  `assigned` runs twice then). `useNameSuggestions` in
+  `src/mainview/components/worktree-modes/name-suggestions.ts`, the hook
+  New branch and Arena (Beta) share, passes `store.listIssues`
   through `preloadedList`, which keeps only issues a pick can name here
   (`listedHere`): a GitHub project's sprint can hold issues of other
   repositories, and `github:42` names issue 42 of this one. Each list is
   read at most once per tracker for the dialog's life, a failure included,
-  only while New branch is the mode shown at its form (`suggestingTracker`)
-  and once the trackers are known. `preloadedIssues` in
+  only while New branch is the mode shown at its form (`suggestingTracker`),
+  or Arena (Beta) is shown and the Timber found makes arenas
+  (`arenaSuggestingTracker`), and once the trackers are known. `preloadedIssues` in
   `src/mainview/components/worktree-modes/issue-preload.ts`, pure, makes
   the suggestions from what was read: open issues, and my sprint's issues
   that are not closed, once each, leaving out every issue `otherAssignee`
@@ -3785,13 +3788,30 @@ those issues may miss a match.
   also stops the reads) until the dialog opens again, and show at once for
   newer text too; offline and failed
   ask again on the next text. Each shows a quiet hint under Name, beside
-  any local matches, never a dialog. The arena's Name field (#529) can
-  reuse the controller by passing the same options.
+  any local matches, never a dialog.
+- **Arena.** The arena's Name or ticket field (issue 529) is the same
+  `NameField` and controller. Its form reads the trackers once, the first
+  time the mode shows, and has no Tracker field, so it suggests from
+  Timber's default tracker, else the only one set up. `timber arena new`
+  takes a plain name or a ticket key such as `ENG-12`, never `github:42`,
+  so the controller's `pickedName` option is `issueArenaName`
+  (`worktree-modes/arena-form.ts`): `GH-<n>` for GitHub, as Timber names a
+  GitHub issue's ticket, and the key in capitals for Jira and Linear. Such a
+  name reads as text, so the controller remembers what a pick filled in and
+  lists and searches nothing until it is edited. `ArenaForm.pickIssue` sets
+  the name and fills the task with the issue's title and link
+  (`issueArenaTask`), unless the person wrote the task: only an empty task, or
+  one the last pick filled, is replaced. The arena's fields are drawn again
+  when the mode shows, and the keyboard goes to the field only when the
+  switch is clicked, so `useArenaMode` tells the controller the field lost
+  the keyboard while the mode is hidden, and the list waits for the field's
+  focus.
 - **Showing.** `NameField` in
   `src/mainview/components/worktree-modes/name-field.tsx` draws the list
   over the fields below Name. Nothing is highlighted at first, so Enter on
   typed text still creates. Arrow keys move the highlight, Enter or a click
-  fills Name with `github:42` or `jira:ENG-42`, and Escape closes the list
+  fills Name with `github:42` or `jira:ENG-42` (the arena's with `GH-42` or
+  `ENG-42`, see above), and Escape closes the list
   without closing the dialog (on the opening list, only with an issue
   highlighted). Leaving Name closes it too, so it never covers
   the fields below; another tracker's list is dropped at once. Each row shows the key, the title, the

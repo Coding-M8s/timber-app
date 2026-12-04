@@ -4,6 +4,8 @@ import type { ArenaModelSuggestions } from "../../arena-models-format";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
 import type { ModeRun } from "./agent-choice";
+import type { SuggestedIssue } from "../../../shared/issue-search";
+import type { TrackerOptions } from "./tracker-choice";
 
 export interface ArenaFormState {
 	/** A name or ticket key, as typed. Timber decides the arena's name from it. */
@@ -36,6 +38,23 @@ export interface ArenaFormState {
 	 * keeps its name, so the same name is not offered again.
 	 */
 	reserved: ArenaCreation | null;
+	/** The trackers the repository has set up, for the issue suggestions: undefined until read. */
+	trackers: TrackerOptions;
+}
+
+/**
+ * The name a picked issue fills in: its key as Timber reads a ticket, `GH-<n>`
+ * for GitHub, as Timber names a GitHub issue's branch, and the key in
+ * capitals for Jira and Linear. Timber makes the arena's name from it and
+ * looks for the ticket's branch.
+ */
+export function issueArenaName(issue: Pick<SuggestedIssue, "tracker" | "key">): string {
+	return issue.tracker === "github" ? `GH-${issue.key}` : issue.key.toUpperCase();
+}
+
+/** The task a picked issue fills in: its title, then its link. */
+export function issueArenaTask(issue: Pick<SuggestedIssue, "title" | "url">): string {
+	return `${issue.title}\n\n${issue.url}`;
 }
 
 /**
@@ -51,6 +70,14 @@ export interface ArenaForm {
 	setTask(task: string): void;
 	setGroups(groups: readonly ArenaGroupDraft[]): void;
 	setBase(base: string): void;
+	/**
+	 * Take a picked issue: `name` (see `issueArenaName`) becomes the name, and
+	 * the issue's title and link the task, unless the person wrote the task:
+	 * only an empty task, or one the last pick filled in, is replaced.
+	 */
+	pickIssue(name: string, issue: SuggestedIssue): void;
+	/** Read the repository's trackers, for the issue suggestions, once. Never throws. */
+	readTrackers(): Promise<void>;
 	/**
 	 * Read the Timber's tools and the repository's presets, once: later calls
 	 * read nothing, as each read runs Timber. Then, and whenever a group
@@ -73,14 +100,17 @@ export function arenaRequest(repository: string, state: Pick<ArenaFormState, "na
 
 /** `repository` is the path of the primary checkout. */
 export function createArenaForm(
-	store: Pick<AppStore, "newArena" | "listArenaPresets" | "listArenaTools" | "listArenaModels">,
+	store: Pick<AppStore, "newArena" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "readIssueTrackers"> & Partial<Pick<AppStore, "keptIssueTrackers">>,
 	repository: string,
 	submission: Pick<Submission, "clearFailure">,
 ): ArenaForm {
 	const tools = offeredArenaTools({ state: "older" });
-	let state: ArenaFormState = { name: "", task: "", groups: [firstGroupDraft(tools)], base: "", tools, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null };
+	let state: ArenaFormState = { name: "", task: "", groups: [firstGroupDraft(tools)], base: "", tools, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: store.keptIssueTrackers?.(repository) };
 	const listeners = new Set<() => void>();
 	let choicesAsked = false;
+	let trackersAsked = false;
+	/** The task the last pick filled in, or null. */
+	let filled: string | null = null;
 	let choicesRead = false;
 	/** False for a Timber without `__app-arena tools`, which has no `models` action either, so it is not asked. */
 	let modelsListed = true;
@@ -123,6 +153,17 @@ export function createArenaForm(
 			readModels();
 		},
 		setBase: base => edit({ base }),
+		pickIssue(name, issue) {
+			const keep = state.task.trim() !== "" && state.task !== filled;
+			const task = keep ? state.task : issueArenaTask(issue);
+			if (!keep) filled = task;
+			edit({ name, task });
+		},
+		async readTrackers() {
+			if (trackersAsked) return;
+			trackersAsked = true;
+			update({ trackers: await store.readIssueTrackers(repository) });
+		},
 		async readChoices() {
 			if (choicesAsked) return;
 			choicesAsked = true;
