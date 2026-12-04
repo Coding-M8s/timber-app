@@ -18,8 +18,9 @@ interface ReviewersFieldProps {
 }
 
 /**
- * The Reviewers field of the pull request form: ids separated by commas or
- * spaces, GitHub logins or `org/team`, or Bitbucket account IDs. Once a
+ * The Reviewers field of the pull request form, in the Pull request tab and
+ * in the one-click dialog, which edits the same form: ids separated by
+ * commas or spaces, GitHub logins or `org/team`, or Bitbucket account IDs. Once a
  * character of a name is typed (the text after the last comma or space),
  * the people and teams who can review that match it show under the field,
  * without the ones already typed. Nothing is ever filled in for the person.

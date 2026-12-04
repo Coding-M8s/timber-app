@@ -3,7 +3,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import { type PullRequestHost, type PullRequestList, pullRequestOf } from "../../shared/pull-requests";
 import type { GeneratorChoice } from "../../shared/generate-text";
 import type { IssueDescription } from "../issue-format";
-import { BASE_HINT, CREATE_HEADING, CREATE_RUNNING, CREATE_SUBMIT, type PullRequestFields, createNote, issueMentionHint, type ReportedPullRequestView, type ReviewerFailuresView, type ReviewerSuggestion, pullRequestCommandFor, reviewerNotes, reviewerSuggestions, reviewersHostOf } from "../pull-request-create-format";
+import { BASE_HINT, CREATE_HEADING, CREATE_RUNNING, CREATE_SUBMIT, type PullRequestFields, createNote, issueMentionHint, type ReportedPullRequestView, type ReviewerFailuresView, type ReviewerSuggestion, pullRequestCommandFor, reviewerFieldOf } from "../pull-request-create-format";
 import { NO_DESCRIPTION, OPEN_IN_BROWSER, type PullRequestTabView, RUN_STATUS_LABELS, describePullRequestTab } from "../pull-request-tab-format";
 import { pullRequestHostName } from "../pull-request-format";
 import { useAppState, useStore } from "../store/react";
@@ -75,8 +75,7 @@ interface FormPanelProps {
 /** The tab for a branch with no pull request yet: what Timber reported, or the form that runs `timber pr`. */
 function pullRequestFormPanel({ store, worktree, form, issue, list, failures, generation }: FormPanelProps) {
 	const host = list?.ok ? list.host : undefined;
-	const { lookup } = form.suggested;
-	const reviewersHost = reviewersHostOf(list, lookup);
+	const reviewers = reviewerFieldOf(list, form.suggested.lookup);
 	return (
 		<div className="pull-tab">
 			{issue && <IssueSection issue={issue} />}
@@ -87,10 +86,10 @@ function pullRequestFormPanel({ store, worktree, form, issue, list, failures, ge
 					form={form}
 					afterIssue={issue !== null}
 					mentionHint={issueMentionHint(worktree.issue)}
-					suggestions={reviewerSuggestions(list, lookup)}
+					suggestions={reviewers.suggestions}
 					host={host}
-					reviewersHost={reviewersHost}
-					reviewerNotes={reviewerNotes(lookup, reviewersHost)}
+					reviewersHost={reviewers.host}
+					reviewerNotes={reviewers.notes}
 					onChange={change => store.editPullRequestForm(worktree.id, change)}
 					onSubmit={() => void store.createPullRequest(worktree.id)}
 					generation={generation}

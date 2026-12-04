@@ -6,7 +6,7 @@ import { actOutPullRequest, BITBUCKET_REVIEWER_REFUSED } from "../src/mainview/e
 import { sampleAnswer } from "../src/mainview/engine/mock-pull-requests";
 import { sampleBitbucketMembers } from "../src/mainview/engine/mock-reviewers";
 import {
-	SHOWN_REVIEWERS, matchReviewers, removesLastChip, reviewerChips, reviewerNamesOf, reviewerNotes, reviewerSuggestions, reviewersHostOf, reviewersWorthReadingAgain, withReviewerPicked, withoutReviewer,
+	SHOWN_REVIEWERS, matchReviewers, removesLastChip, reviewerChips, reviewerFieldOf, reviewerNamesOf, reviewerNotes, reviewerSuggestions, reviewersHostOf, reviewersWorthReadingAgain, withReviewerPicked, withoutReviewer,
 } from "../src/mainview/pull-request-create-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -70,6 +70,19 @@ describe("what is offered", () => {
 		expect(suggestions.filter(suggestion => suggestion.name === "Alex Doe").map(suggestion => suggestion.label)).toEqual(["ID ...555555", "ID ...0a1b2c"]);
 		// The pull requests' Bitbucket reviewers are display names without an ID, so they are not offered.
 		expect(reviewerSuggestions(list, null)).toEqual([]);
+	});
+
+	test("the field's suggestions, host, and notes come together, the same for the tab and the one-click dialog", () => {
+		const list = sampleAnswer(sampleRepositories[0]!);
+		const lookup = found([user("alice", { codeOwner: true })]);
+		expect(reviewerFieldOf(list, lookup)).toEqual({ suggestions: reviewerSuggestions(list, lookup), host: reviewersHostOf(list, lookup), notes: reviewerNotes(lookup, reviewersHostOf(list, lookup)) });
+		expect(reviewerFieldOf(list, BITBUCKET).host).toBe("bitbucket");
+		// A failed read leaves the pull requests' reviewers to offer, with a quiet line saying why.
+		const failed = reviewerFieldOf(list, { ok: false, message: "unknown command" });
+		expect(failed.suggestions).toEqual(reviewerSuggestions(list));
+		expect(failed.notes).toEqual(["Timber could not say who can review, so only reviewers of this repository's pull requests are offered. unknown command"]);
+		// While Timber reads, no line.
+		expect(reviewerFieldOf(list, null).notes).toEqual([]);
 	});
 
 	test("the host Timber says the pull request opens on decides, once read", () => {

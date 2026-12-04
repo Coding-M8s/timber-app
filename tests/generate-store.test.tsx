@@ -6,6 +6,8 @@ import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSec
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { commitBlockerOf, describeGenerated, describeHeld, describeUncommitted, generateTitle, generatorOf, pullRequestBlockerOf } from "../src/mainview/generate-format";
+import { REVIEWER_REFUSED } from "../src/mainview/engine/mock-pr";
+import { pullRequestCommandFor } from "../src/mainview/pull-request-create-format";
 import { createAppStore } from "../src/mainview/store/store";
 import { DEFAULT_AGENTS } from "../src/shared/agent";
 import type { FileChange } from "../src/shared/file-changes";
@@ -205,7 +207,7 @@ describe("generating a pull request's text", () => {
 		expect(tab).toContain("pull-create-body");
 	});
 
-	test("one click: the text comes back and goes nowhere, and Cancel leaves the form as it was", async () => {
+	test("one click: the text comes back and goes nowhere, and Cancel leaves the form's title and description as they were", async () => {
 		const { engine, store } = await withForm();
 		const before = store.getState().pullRequestForms[SPIKE.id];
 		const result = await store.writePullRequest(TIMBER, SPIKE.id, "one");
@@ -224,6 +226,38 @@ describe("generating a pull request's text", () => {
 		expect(store.getState().pullRequestForms[SPIKE.id]).toBeUndefined();
 		expect((await store.writePullRequest(TIMBER, SPIKE.id, "one")).outcome).toBe("generated");
 		expect(store.getState().pullRequestForms[SPIKE.id]).toBeDefined();
+	});
+
+	test("one click reads who can review at once, while the agent still writes", async () => {
+		const { engine, store } = await started(undefined, SPIKE);
+		engine.setGenerateDelay(60_000);
+		const running = store.writePullRequest(TIMBER, SPIKE.id, "one");
+		await settle();
+		expect(engine.reviewerReads(SPIKE.path)).toBe(1);
+		expect(store.getState().pullRequestForms[SPIKE.id]?.suggested.lookup).toMatchObject({ ok: true, outcome: "found" });
+		store.stopRun("one");
+		expect(await running).toEqual({ outcome: "stopped" });
+	});
+
+	test("one click shares the reviewers with the tab's form: the command lists each in order, the run passes them, and the ones not requested show in the tab", async () => {
+		const { engine, store } = await withForm();
+		const requests: { reviewers: readonly string[] }[] = [];
+		const { createPullRequest } = engine;
+		engine.createPullRequest = request => (requests.push(request), createPullRequest(request));
+		engine.endPullRequestResults("created-reviewer-failed");
+		// Typed in the tab, then more in the dialog: one value.
+		store.editPullRequestForm(SPIKE.id, { reviewers: "ghost" });
+		const written = await store.writePullRequest(TIMBER, SPIKE.id, "one");
+		if (written.outcome !== "generated" || written.text.kind !== "pull-request") throw new Error("not written");
+		store.editPullRequestForm(SPIKE.id, { reviewers: "ghost, bob example/maintainers" });
+		const form = store.getState().pullRequestForms[SPIKE.id]!;
+		const text = { title: written.text.title, body: written.text.body };
+		expect(pullRequestCommandFor(form.worktree, { ...form, ...text })).toContain("--reviewer ghost --reviewer bob --reviewer example/maintainers --result-file");
+		const shown = await store.createPullRequest(SPIKE.id, { announce: false, text });
+		expect(requests.map(request => request.reviewers)).toEqual([["ghost", "bob", "example/maintainers"]]);
+		expect(shown?.reviewerFailures).not.toBeNull();
+		store.showTab("pull-request");
+		expect(render(store)).toContain(`Review could not be requested from ghost. ${REVIEWER_REFUSED}`);
 	});
 });
 
