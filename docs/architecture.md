@@ -3421,51 +3421,75 @@ version gate of its own.
   says what it needs. The app checks no title, length, or base itself:
   Title is always passed, even empty, and Timber refuses it.
 - **Reviewers.** `ReviewersField` in
-  `src/mainview/components/ReviewersField.tsx`, a text field in the form,
-  and in the one-click dialog, which edits the same form, for ids separated by commas or spaces: GitHub logins or `org/team`, or
-  Bitbucket account IDs (`pullRequestReviewersFromText` in
-  `src/shared/timber-pr.ts` splits them and leaves out empty ones, nothing
-  more). Timber trims, deduplicates, and refuses a value that is not a
-  login or `org/team` on GitHub or not an account ID on Bitbucket, more
-  than 15, and a team outside the base repository's owner, all before it
-  reads a login or pushes, so the app checks none of that. The text is the
-  form's only reviewer state, so the command shown and the one run pass the
-  same ids in the order typed. Once at least one character of a name is
-  typed (the text after the last comma or space, with the caret taken to be
-  at the end), `matchReviewers` in
-  `src/mainview/pull-request-create-format.ts` lists the suggestions whose
-  name contains it (on GitHub the id is the name; a Bitbucket account ID
-  is opaque and not matched), without the ones typed before it, at most
-  `SHOWN_REVIEWERS` (50) at once, and `withReviewerPicked` puts a picked
-  one's id in its place. Arrow keys move, Enter takes the marked one, and
-  Enter with none marked submits the form (`suggestionKeyAction` in
-  `src/mainview/components/BranchField.tsx`, which the branch fields use
-  too). While Timber runs, nothing is offered. Nothing is ever put in the
-  field for the person, Bitbucket default reviewers and code owners
+  `src/mainview/components/ReviewersField.tsx`, a multiselect list in the
+  form, and in the one-click dialog, which edits the same form (issue 616).
+  The form keeps the reviewers chosen as text of ids separated by commas:
+  GitHub logins or `org/team`, or Bitbucket account IDs.
+  `pullRequestReviewersFromText` in `src/shared/timber-pr.ts` splits them,
+  leaves out empty ones, and keeps each once whatever its case, the first
+  kept, so the command shown and the one run list each reviewer once, in
+  the order chosen. Timber trims, deduplicates, and refuses a value that is
+  not a login or `org/team` on GitHub or not an account ID on Bitbucket,
+  more than 15, and a team outside the base repository's owner, all before
+  it reads a login or pushes, so the app checks none of that. The field
+  writes only ids it listed (`withReviewerToggled`, `withoutReviewerAt` in
+  `src/mainview/pull-request-create-format.ts`); the text typed in the box
+  is the component's own state and only narrows the list, so it never
+  becomes a `--reviewer`.
+  Focus or a click on the box opens the list, a `listbox` with
+  `aria-multiselectable`, over the fields below, so opening and closing it
+  moves nothing. `matchReviewers` lists the suggestions whose name contains
+  the text typed (on GitHub the id is the name; a Bitbucket account ID is
+  opaque and not matched), every one with nothing typed, chosen ones
+  included, at most `SHOWN_REVIEWERS` (100) at once with "N more. Type to
+  narrow the list." after them. Each option has a drawn checkbox and
+  `aria-selected` for whether it is chosen. `reviewerKeyAction` says what a
+  key does, and `reviewerKeyStep` what follows from it (whether the list
+  shows, the mark, and the field's value), both pure, so the unit tests
+  cover the keys that only a browser can press: the arrows open the list, then move the mark; Space and Enter
+  check or uncheck the marked one, so a space can be typed in a name while
+  none is marked; Enter with the list open or text typed, and none marked,
+  marks the first match and never submits, since submitting publishes the
+  branch; only with the list closed and the box empty does Enter submit
+  the form; Escape closes the list, and only the next Escape is the
+  dialog's; Backspace in the empty box takes out the last chip, but a held
+  one does not go on past the text. The mark is kept by id, so it stays on
+  the same person when Timber's answer changes the list. A press anywhere
+  on the list keeps the focus in the box, so the list stays open, and when
+  it opens it is scrolled into view, so a short dialog shows it. The box's
+  `aria-expanded` follows whether the list shows. A quiet line beside the
+  list, outside it (`reviewerListNote`), says that Timber still reads who
+  can review (`reviewerFieldOf` gives `reading` until Timber's first
+  answer), that nobody is offered, or that nobody matches; a status region
+  mounted from the start carries the same words for screen readers. While
+  Timber runs, nothing is offered, the box is read-only with
+  `aria-disabled`, and the list closes. Nothing is ever
+  checked for the person, Bitbucket default reviewers and code owners
   included.
   `reviewerSuggestions` offers who Timber lists (see
-  [who can review](#who-can-review)), in Timber's order, each once by id
-  whatever its case, with a quiet word beside the name: "team", "code
-  owner", "default reviewer", or, for two Bitbucket people of one display
-  name, the end of each account ID. On GitHub the people and teams the
-  repository's last `timber __app-pr` answer lists as reviewers follow, by
-  name, without bots, which `--reviewer` does not take, and without the
-  ones Timber listed. On Bitbucket those are display names without the
-  account ID `--reviewer` takes, so they are not offered. Until Timber
-  answers, and when it could not, the field offers what it offered before:
-  the pull requests' reviewers on GitHub, nobody on Bitbucket.
+  [who can review](#who-can-review)), in Timber's order except that on
+  Bitbucket the default reviewers come first, each once by id whatever its
+  case, with a quiet word beside the name: "team", "code owner", "default
+  reviewer", or, for two Bitbucket people of one display name, the end of
+  each account ID. On GitHub the people and teams the repository's last
+  `timber __app-pr` answer lists as reviewers follow, by name, without
+  bots, which `--reviewer` does not take, and without the ones Timber
+  listed. On Bitbucket those are display names without the account ID
+  `--reviewer` takes, so they are not offered. Until Timber answers, and
+  when it could not, the field offers what it offered before: the pull
+  requests' reviewers on GitHub, nobody on Bitbucket. Since only listed
+  entries can be chosen, a reviewer cannot be typed by hand then.
   The host the field works for (`reviewersHostOf`) is the one Timber says
   the pull request opens on, once read, which can differ from the one
   `__app-pr` read with forks, and otherwise the one the pull requests were
-  read from. On Bitbucket only a comma ends the name being typed, since a
-  display name holds spaces, and a pick ends with a comma. The ids before
-  it show as chips
-  (`reviewerChips`), each with the display name Timber listed for that
-  account ID, or the ID as typed, and a button that puts it away
-  (`withoutReviewer`); Backspace in the empty box puts away the last. The
-  text box holds only the name being typed. A reviewer Timber could not
-  request is named on Bitbucket by the display name (`reviewerNamesOf`),
-  since Timber names it by the account ID.
+  read from. The chosen ones show above the box as chips
+  (`reviewerChips`), on both hosts, each with a button that takes it out:
+  the id on GitHub, the display name on Bitbucket, with the end of the
+  account ID when two people share the name. One no longer offered, after
+  a read that failed or left it out, stays chosen and shows by its id on
+  GitHub, or by the end of its account ID on Bitbucket. A reviewer Timber
+  could not request is named on Bitbucket by the display name
+  (`reviewerNamesOf`), since Timber names it by the account ID.
   Quiet lines under the field (`reviewerNotes`), each named by the box's
   `aria-describedby`: on GitHub, the code owners GitHub asks for a review
   anyway, at most ten by name and the rest counted, which are not added as
@@ -3618,8 +3642,10 @@ Bitbucket and holds no token.
   and with a remote on gitlab.com, checking that no file or ref changes.
   `tests/reviewer-suggestions.test.tsx` covers what is offered, the chips,
   the quiet lines, the background read, and the mock's samples;
-  `tests/reviewers-field-browser.test.ts` picks with the keys and a click
-  in a real browser.
+  `tests/reviewers-field-browser.test.ts` opens the list on focus, filters,
+  checks and unchecks with the keys and a click, takes chips out, tells two
+  Bitbucket people of one name apart, and shows the line while Timber reads
+  and a failed read on both hosts, in a real browser.
 
 ## Linked issues
 
@@ -5490,7 +5516,7 @@ diff with the base.
   host, and notes as the tab, and `writePullRequest` starts the form, and so
   the background reviewer read, before the agent is asked. A failure stays in
   the dialog, and Cancel stops the agent and leaves the form's title and
-  description as they were; reviewers typed in the dialog stay. It is disabled only for
+  description as they were; reviewers chosen in the dialog stay. It is disabled only for
   what the window knows (no branch, a pull request there or being created,
   nothing ahead of the base, no agent); whether the branch can be published
   is Timber's to say.

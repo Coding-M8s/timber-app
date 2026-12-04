@@ -1363,15 +1363,18 @@ logins. The app never reads a tracker login and never signs in.
   mentions, images, HTML, and closing words under "Check before you
   publish", and the `timber pr` command, with Cancel and Publish and open.
   Nothing is published before that. Under the text is the form's Reviewers
-  field, with the same suggestions, chips, and quiet lines as the tab's: it
-  edits the tab's form, so reviewers typed in either show in both, each is
-  its own `--reviewer` in the command shown and the one run, and they stay
-  after Cancel. It shows only once the agent has written, and is disabled
-  while the request runs. Who can review is read when the dialog opens,
-  in the background as the tab's form does, so the dialog never waits; a
-  failed read leaves the field as plain text with a quiet line saying why.
-  Enter on a marked suggestion picks it, and Escape then only unmarks it;
-  with none marked, Enter publishes and Escape cancels. Reviewers Timber could not request
+  field, the same list, chips, and quiet lines as the tab's: it edits the
+  tab's form, so reviewers chosen in either show in both, each is its own
+  `--reviewer` in the command shown and the one run, and they stay after
+  Cancel. It shows only once the agent has written, and is disabled while
+  the request runs. Who can review is read when the dialog opens, in the
+  background as the tab's form does, so the dialog never waits; a failed
+  read offers what the tab's field offers then, with a quiet line saying
+  why. The list opens over the fields below, and the dialog scrolls to show
+  it. Space or Enter on a marked entry checks it, and Enter with the list
+  open or text typed only marks the first match; Escape with the list open
+  only closes it. With the list closed and the box empty, Enter publishes,
+  and Escape cancels. Reviewers Timber could not request
   show in the tab as they do for the form. Cancel leaves the form's title
   and description as they were.
 - A worktree on a branch with no pull request yet gets a form in the tab,
@@ -1386,24 +1389,38 @@ logins. The app never reads a tracker login and never signs in.
   and the app never guesses from the branch name), Base (the saved base as Timber takes it, `origin/main`, or empty for
   Timber's own choice when the saved base is a local branch, a commit, or
   none),
-  Reviewers (logins or `org/team`, or on Bitbucket account IDs, separated by
-  commas or spaces; once a character of a name is typed, everyone who can
-  review that matches it shows under the field: who Timber lists, read in
-  the background when the form opens so the form never waits, then on
+  Reviewers (a multiselect list, issue 616: focusing or clicking the box
+  opens everyone who can review, without typing: who Timber lists, read
+  in the background when the form opens so the form never waits, then on
   GitHub the people and teams the repository's pull requests already list,
-  each once, without bots and the ones already typed, at most 50, with a
-  quiet "team", "code owner", or "default reviewer" beside the name; Arrow
-  keys, Enter, and a click pick, and a pick takes the place of that name.
-  Nothing is ever filled in, default reviewers included. On Bitbucket a name
-  is matched by the display name, which may hold spaces, so only a comma
-  ends it; a pick shows as a chip with the person's display name, which a
-  button or Backspace puts away, while the command and the run pass the
-  account ID.
+  each once, without bots, at most 100 with "N more. Type to narrow the
+  list." after them. On GitHub that is collaborators, teams as `org/team`,
+  and the pull requests' reviewers; on Bitbucket, workspace members, with
+  the default reviewers first. Typing only narrows the list, by login,
+  team, or display name. Each entry has a checkbox and a quiet "team",
+  "code owner", or "default reviewer" beside the name, and two Bitbucket
+  people of one display name show the end of each account ID. A click, or
+  Space or Enter on the entry the arrows marked, checks or unchecks it,
+  and the list stays open. Enter with the list open or text typed, and
+  nothing marked, marks the first match, never submitting the form, which
+  would publish the branch; Escape closes the list. The list opens over
+  the fields below, and what holds the form scrolls to show it. The
+  ones chosen show above the box as chips, in the order chosen: the login
+  or team on GitHub, the display name on Bitbucket, with the end of the
+  account ID when two share it. A chip's button, or Backspace in the empty
+  box, takes it out. Only listed entries can be chosen: what is typed is
+  never a reviewer. The command and the run pass each chosen one once, in
+  order: the login or team, or the Bitbucket account ID. Nothing is ever
+  checked for the person, default reviewers and code owners included.
+  While Timber reads, the list says "Reading who can review." beside what
+  it offers so far; with nobody to offer it says "Nobody to offer.", and
+  with nobody matching, "Nobody listed matches that."
   Quiet lines under the field name the code owners GitHub asks anyway,
   which are not added, the lists Timber could not read whole and why, and,
   when Timber could not say who can review, why, with the field offering
   what it did before: the pull requests' reviewers on GitHub, nobody on
-  Bitbucket), and
+  Bitbucket. Since only listed entries can be chosen, a reviewer cannot be
+  typed by hand then; Timber's own `timber pr --reviewer` still can), and
   an "Open as a draft" switch. A quiet line says
   Timber publishes the branch and opens the pull request, and the app never
   pushes on its own. The exact `timber pr` command shows above "Publish and

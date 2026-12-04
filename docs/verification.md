@@ -10390,3 +10390,81 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Reviewers field as a multiselect list (issue 616)
+
+Run on Linux x64 with Bun 1.4.5, over the mock engine:
+
+- `bun run test tests/reviewer-suggestions.test.tsx
+  tests/pull-request-create.test.tsx tests/timber-pr-parse.test.ts
+  tests/generate-store.test.tsx tests/generate-pull-request-parts.test.ts
+  tests/reviewers-field-browser.test.ts tests/generate-text-browser.test.ts
+  tests/theme.test.ts`, and the files that import a changed module,
+  `tests/bots.test.ts tests/dialogs-parts.test.tsx tests/start-work.test.tsx
+  tests/workspace-hooks.test.tsx tests/worktree-pr.test.ts`: 337 passed, 0
+  failed (the two browser files ran in headless Chrome, none skipped).
+  Before the change, the four reviewer files then present passed 78 of 78.
+- tests/reviewer-suggestions.test.tsx: with nothing typed every entry is
+  listed, chosen ones included; typing narrows by login, team, or display
+  name, never by a Bitbucket account ID; at most 100 show, the rest
+  counted; Bitbucket default reviewers come first, Timber's order kept
+  within each part; checking adds at the end, checking again takes it
+  out, each once whatever its case; chips name two Bitbucket people of one
+  name apart, and one no longer offered by its id or the end of it; the
+  line beside the list while Timber reads, with nobody offered, and with
+  nobody matching; and each key: the arrows open, then move; Space and
+  Enter toggle only a marked entry; Enter with the list open or text typed
+  marks the first match and never submits, and only with the list closed
+  and the box empty submits; Escape closes; Backspace in the empty box
+  takes out the last chip.
+- tests/timber-pr-parse.test.ts: `pullRequestReviewersFromText` keeps each
+  reviewer once whatever its case, the first kept, so the command shown
+  and the run list each once.
+- tests/reviewers-field-browser.test.ts in headless Chrome: while Timber
+  reads, focus opens the list with "Reading who can review. More may
+  show." and the pull requests' reviewers, also in the status region, and
+  a mark on bob stays on bob when Timber's answer changes the list, then
+  Timber's answer shows with nothing checked; on GitHub focus opens the whole list
+  (`aria-multiselectable`, `aria-expanded`), typing narrows it, Arrow and
+  Space check and the list stays open, Enter with text typed only marks,
+  a click unchecks, Escape closes and ArrowDown opens again, a press on
+  the line beside the list keeps it open with "zed" typed, "zed" never
+  reaches the command, and Backspace takes out the last chip; the list
+  opens over the fields below, so the draft switch does not move and
+  takes one click; Enter with the list open and the box empty marks the
+  first entry and submits nothing; on Bitbucket the default reviewer comes first although
+  Timber listed it last, both people named Alex Doe are told apart in the
+  list and as chips, "Priya Nat" is typed with its space, the command
+  passes the account IDs in the order chosen, and a chip's button takes it
+  out and gives the keyboard back to the box; a failed read says why and
+  offers the pull requests' reviewers on GitHub, and "Nobody to offer." on
+  Bitbucket, with `aria-expanded` true and the line in the status region,
+  and typing chooses no one on either.
+- tests/generate-text-browser.test.ts in headless Chrome: in the Create
+  pull request dialog, a reviewer chosen in the tab's form shows checked
+  and as a chip, Enter on a marked entry checks it without publishing,
+  the first Escape only closes the list and the second cancels with the
+  reviewers kept in the form; at 1100x560 the dialog scrolls so the list
+  shows whole when it opens; after a failed read, Enter with "zed" typed
+  publishes nothing and passes no reviewer, and the field is disabled
+  while the request runs.
+- The list was looked at in headless Chrome over the mock engine at
+  1300x1000 in Timber Dark: chips above the box, the list over the draft
+  switch and command, checked boxes for the chosen ones.
+- CI's first run failed tests/theme.test.ts's check that the stylesheet
+  has no color of its own, on a white tick in an SVG; the tick is now drawn
+  with borders in `--bg-pane`. Its second run failed the Fallow audit with
+  measured coverage on two key handlers in the component that only the
+  browser tests reach (CRAP 56 and 30); what a key does is now the pure
+  `reviewerKeyStep`, unit tested in tests/reviewer-suggestions.test.tsx.
+  `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`, with coverage from `bun test
+  tests/reviewer-suggestions.test.tsx tests/pull-request-create.test.tsx
+  tests/timber-pr-parse.test.ts tests/generate-store.test.tsx --coverage`
+  converted by scripts/lcov-to-istanbul.ts: no introduced issues in 13
+  changed files; coverage/ deleted after.
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Timber Light, Windows, and
+  macOS.

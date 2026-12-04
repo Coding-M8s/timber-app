@@ -92,8 +92,8 @@ describe("the Reviewers field", () => {
 		expect(pullRequestReviewersFromText("alice, example/core,bob  carol\n")).toEqual(["alice", "example/core", "bob", "carol"]);
 	});
 
-	test("checks and merges nothing: that is Timber's", () => {
-		expect(pullRequestReviewersFromText("alice, Alice, not/a/team, @x")).toEqual(["alice", "Alice", "not/a/team", "@x"]);
+	test("each once whatever its case, the first kept, and checks nothing else: that is Timber's", () => {
+		expect(pullRequestReviewersFromText("alice, Alice, not/a/team, @x, ALICE")).toEqual(["alice", "not/a/team", "@x"]);
 	});
 });
 

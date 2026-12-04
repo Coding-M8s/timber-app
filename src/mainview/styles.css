@@ -4072,18 +4072,87 @@ pre:focus-visible {
 	overflow-y: auto;
 }
 
-/* The Reviewers field's suggestions: only as tall as they need, up to the branch list's height. */
+/* The Reviewers box, under which the list opens over the fields below, so opening and closing it moves nothing. */
+.reviewer-box {
+	position: relative;
+}
+
+.reviewer-box > .field-input {
+	width: 100%;
+}
+
+.reviewer-popup {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	right: 0;
+	z-index: 2;
+	border: 1px solid var(--line-raised);
+	border-radius: 7px;
+	background: var(--bg-main);
+	box-shadow: 0 8px 24px var(--shadow-strong);
+}
+
+/* Who can review: only as tall as it needs, up to about eight entries. */
 .reviewer-list {
-	max-height: 138px;
+	max-height: 220px;
 	margin: 0;
 	padding: 4px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
 	list-style: none;
 	overflow-y: auto;
 }
 
-/* Bitbucket reviewers picked or typed, by display name, before the box where the next name is typed. */
+.branch-option.reviewer-option {
+	justify-content: flex-start;
+	align-items: center;
+	gap: 8px;
+}
+
+.reviewer-option .branch-kind {
+	margin-left: auto;
+}
+
+/* The checkbox is drawn, so an option's text is only its name and its quiet word. */
+.reviewer-check {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	border: 1px solid var(--line-raised);
+	border-radius: 3px;
+	background: var(--bg-main);
+	position: relative;
+}
+
+.reviewer-option[aria-selected="true"] .reviewer-check {
+	border-color: var(--ahead);
+	background: var(--ahead);
+}
+
+/* The tick, drawn as two borders of a turned box in the pane's color. */
+.reviewer-option[aria-selected="true"] .reviewer-check::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 1px;
+	width: 4px;
+	height: 8px;
+	border: solid var(--bg-pane);
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+
+.reviewer-list-note {
+	margin: 0;
+	padding: 8px 10px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.reviewer-list + .reviewer-list-note {
+	border-top: 1px solid var(--line);
+}
+
+/* The reviewers chosen, by name, above the box where the next is looked for. */
 .reviewer-chips {
 	display: flex;
 	flex-wrap: wrap;

@@ -16,9 +16,7 @@ export const CREATE_HEADING = "Open a pull request";
 export const createNote = (host: PullRequestHost | undefined): string =>
 	`Timber publishes the branch, then opens the pull request on ${pullRequestHostName(host)} with its own login. The app never pushes on its own.`;
 export const BASE_HINT = "Empty uses the base Timber saved for this worktree. Otherwise type a branch on the remote, such as origin/main.";
-export const REVIEWERS_HINT = "Logins or org/team, separated by commas or spaces. Timber asks each one for a review once the pull request is open.";
-/** On Bitbucket a pick shows the display name, and Timber takes the account ID. */
-export const BITBUCKET_REVIEWERS_HINT = "Type a name and pick the person, or type Atlassian account IDs, each followed by a comma. Timber asks each one for a review once the pull request is open.";
+export const REVIEWERS_HINT = "Check who to ask in the list; typing narrows it. Timber asks each one for a review once the pull request is open.";
 export const CREATE_SUBMIT = "Publish and open";
 export const CREATE_RUNNING = "Publishing and opening";
 
@@ -29,7 +27,7 @@ export interface PullRequestFields {
 	/** The Base field as typed. Empty means the base Timber saved. */
 	base: string;
 	draft: boolean;
-	/** The Reviewers field as typed: logins or `org/team`, separated by commas or spaces. */
+	/** The reviewers chosen, in order: logins or `org/team`, or Bitbucket account IDs, separated by commas. */
 	reviewers: string;
 }
 
@@ -113,15 +111,17 @@ export function pullRequestCommandFor(worktreePath: string, fields: PullRequestF
 export interface ReviewerSuggestion {
 	/** What `timber pr --reviewer` takes and what a pick puts in the field: a GitHub login or `org/team`, or a Bitbucket account ID. */
 	id: string;
-	/** What the list shows: the id on GitHub, the display name on Bitbucket. */
+	/** What the list shows and typing matches: the id on GitHub, the display name on Bitbucket. */
 	name: string;
+	/** What its chip shows once chosen: the name, with the end of the account ID when two Bitbucket people share it. */
+	chip: string;
 	kind: "user" | "team";
 	/** A quiet word beside the name, such as "team" or "code owner", or null. */
 	label: string | null;
 }
 
-/** At most this many suggestions show at once: a host can list a thousand people, and typing narrows them. */
-export const SHOWN_REVIEWERS = 50;
+/** At most this many suggestions show at once: Timber can list 3,000 people, and typing narrows them. */
+export const SHOWN_REVIEWERS = 100;
 
 /** The host the Reviewers field works for: the one Timber says the pull request opens on, once read, else the one the pull requests were read from. */
 export function reviewersHostOf(list: PullRequestList | undefined, lookup: ReviewersLookup | null): PullRequestHost | undefined {
@@ -129,13 +129,16 @@ export function reviewersHostOf(list: PullRequestList | undefined, lookup: Revie
 	return list?.ok ? list.host : undefined;
 }
 
+/** The end of a Bitbucket account ID, which tells two people of one display name apart. */
+const idEnd = (id: string) => `ID ...${id.slice(-6)}`;
+
 function candidateLabel(candidate: ReviewerCandidate, sharedName: boolean): string | null {
 	const marks = [
 		...(candidate.kind === "team" ? ["team"] : []),
 		...(candidate.codeOwner ? ["code owner"] : []),
 		...(candidate.defaultReviewer ? ["default reviewer"] : []),
 		// Bitbucket display names are not unique: the end of the account ID tells two apart.
-		...(sharedName ? [`ID ...${candidate.id.slice(-6)}`] : []),
+		...(sharedName ? [idEnd(candidate.id)] : []),
 	];
 	return marks.length === 0 ? null : marks.join(", ");
 }
@@ -156,17 +159,22 @@ export function reviewerSuggestions(list: PullRequestList | undefined, lookup: R
 	return [...fromTimber, ...pullRequestSuggestions(list, new Set(fromTimber.map(suggestion => suggestion.id.toLowerCase())))];
 }
 
-/** Who Timber lists, each once by id whatever its case, in Timber's order. */
+/**
+ * Who Timber lists, each once by id whatever its case, in Timber's order,
+ * except that on Bitbucket the default reviewers come first.
+ */
 function timberSuggestions(candidates: readonly ReviewerCandidate[], host: ReviewersHost): ReviewerSuggestion[] {
 	const named = new Map<string, number>();
 	for (const { name } of candidates) named.set(name.toLowerCase(), (named.get(name.toLowerCase()) ?? 0) + 1);
-	const byId = new Map<string, ReviewerSuggestion>();
+	const byId = new Map<string, ReviewerSuggestion & { first: boolean }>();
 	for (const candidate of candidates) {
 		if (byId.has(candidate.id.toLowerCase())) continue;
 		const shared = host === "bitbucket" && named.get(candidate.name.toLowerCase())! > 1;
-		byId.set(candidate.id.toLowerCase(), { id: candidate.id, name: candidate.name, kind: candidate.kind, label: candidateLabel(candidate, shared) });
+		const chip = shared ? `${candidate.name} (${idEnd(candidate.id)})` : candidate.name;
+		byId.set(candidate.id.toLowerCase(), { id: candidate.id, name: candidate.name, chip, kind: candidate.kind, label: candidateLabel(candidate, shared), first: host === "bitbucket" && candidate.defaultReviewer });
 	}
-	return [...byId.values()];
+	// A stable sort: Timber's order holds within each part.
+	return [...byId.values()].sort((left, right) => Number(right.first) - Number(left.first)).map(({ first: _, ...suggestion }) => suggestion);
 }
 
 /** The reviewers the repository's GitHub pull requests list, without bots and the ids in `taken`, each once whatever its case, by name. */
@@ -177,82 +185,180 @@ function pullRequestSuggestions(list: Extract<PullRequestList, { ok: true }>, ta
 		for (const { name, kind } of entry.pullRequest.reviewers) {
 			if (kind === "bot" || name === "" || taken.has(name.toLowerCase())) continue;
 			taken.add(name.toLowerCase());
-			suggestions.push({ id: name, name, kind, label: kind === "team" ? "team" : null });
+			suggestions.push({ id: name, name, chip: name, kind, label: kind === "team" ? "team" : null });
 		}
 	}
 	return suggestions.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
 }
 
+/** The reviewers chosen, each once whatever its case, in the order chosen. */
+export function chosenReviewers(text: string): string[] {
+	return pullRequestReviewersFromText(text);
+}
+
+const reviewersText = (ids: readonly string[]) => ids.join(", ");
+
+/** The field's text with a listed reviewer checked, at the end, or unchecked when it was chosen. */
+export function withReviewerToggled(text: string, id: string): string {
+	const chosen = chosenReviewers(text);
+	const kept = chosen.filter(chosenId => chosenId.toLowerCase() !== id.toLowerCase());
+	return reviewersText(kept.length < chosen.length ? kept : [...chosen, id]);
+}
+
+/** The field's text without the chosen reviewer at `index`. */
+export function withoutReviewerAt(text: string, index: number): string {
+	return reviewersText(chosenReviewers(text).filter((_, at) => at !== index));
+}
+
+/** What the list shows for what is typed: the first `SHOWN_REVIEWERS` matches, and how many more match. */
+export interface ReviewerMatches {
+	shown: ReviewerSuggestion[];
+	more: number;
+	/** How many match in all. */
+	count: number;
+}
+
 /**
- * What ends the name being typed: a comma or a space, or on Bitbucket a
- * comma only, since a display name holds spaces. An account ID holds
- * neither, so the ids before it still split on both.
+ * The suggestions whose name contains the text typed, whatever its case,
+ * chosen ones included, in the order offered: every one for no text. On
+ * GitHub the id is the name; a Bitbucket account ID is opaque and not
+ * matched.
  */
-const separatorOf = (bitbucket: boolean) => bitbucket ? /,/ : /[\s,]/;
-
-/** Where the name being typed starts: after the last separator. The caret is taken to be at the end. */
-function tokenStart(text: string, bitbucket: boolean): number {
-	const separator = separatorOf(bitbucket);
-	for (let index = text.length - 1; index >= 0; index -= 1) {
-		if (separator.test(text.charAt(index))) return index + 1;
-	}
-	return 0;
+export function matchReviewers(suggestions: readonly ReviewerSuggestion[], query: string): ReviewerMatches {
+	const typed = query.trim().toLowerCase();
+	const matches = suggestions.filter(suggestion => suggestion.name.toLowerCase().includes(typed));
+	return { shown: matches.slice(0, SHOWN_REVIEWERS), more: Math.max(0, matches.length - SHOWN_REVIEWERS), count: matches.length };
 }
 
-/** The name being typed in the Reviewers field: the text after the last comma or space, or on Bitbucket after the last comma, without the spaces it starts with. */
-export function reviewerToken(text: string, bitbucket = false): string {
-	return text.slice(tokenStart(text, bitbucket)).trimStart();
-}
-
-/** The reviewers already typed or picked: the text before the name being typed, separators included. */
-export function reviewersBeforeToken(text: string, bitbucket = false): string {
-	return text.slice(0, tokenStart(text, bitbucket));
-}
-
-/**
- * The suggestions whose name contains the name being typed, whatever its
- * case, leaving out the ones already typed before it, at most
- * `SHOWN_REVIEWERS`. On GitHub the id is the name; on Bitbucket the opaque
- * account ID is not matched. None until at least one character of a name
- * is typed.
- */
-export function matchReviewers(suggestions: readonly ReviewerSuggestion[], text: string, bitbucket = false): ReviewerSuggestion[] {
-	const query = reviewerToken(text, bitbucket).toLowerCase();
-	if (query === "") return [];
-	const typed = new Set(pullRequestReviewersFromText(reviewersBeforeToken(text, bitbucket)).map(name => name.toLowerCase()));
-	return suggestions.filter(suggestion => !typed.has(suggestion.id.toLowerCase()) && suggestion.name.toLowerCase().includes(query)).slice(0, SHOWN_REVIEWERS);
-}
-
-/** How a reviewer before the name being typed ends: `, ` on GitHub, a comma on Bitbucket, where the box holds only the name being typed. */
-const endOf = (bitbucket: boolean) => bitbucket ? "," : ", ";
-
-/** The field's text with the name being typed replaced by a picked id, ready for the next. */
-export function withReviewerPicked(text: string, id: string, bitbucket = false): string {
-	return `${reviewersBeforeToken(text, bitbucket)}${id}${endOf(bitbucket)}`;
-}
-
-/** A reviewer already typed or picked, as a Bitbucket chip shows it: the display name when the id is one Timber listed, else the id. */
+/** A chosen reviewer as its chip shows it. */
 export interface ReviewerChip {
 	id: string;
 	name: string;
 }
 
-/** Each Bitbucket reviewer before the name being typed, in order, named from the suggestions. */
-export function reviewerChips(text: string, suggestions: readonly ReviewerSuggestion[]): ReviewerChip[] {
-	const names = new Map(suggestions.map(suggestion => [suggestion.id.toLowerCase(), suggestion.name]));
-	return pullRequestReviewersFromText(reviewersBeforeToken(text, true)).map(id => ({ id, name: names.get(id.toLowerCase()) ?? id }));
+/**
+ * Each chosen reviewer, in order, named as its suggestion's chip. One no
+ * longer offered, after a read that failed or left it out, stays chosen and
+ * shows by its id on GitHub, or by the end of its account ID on Bitbucket.
+ */
+export function reviewerChips(text: string, suggestions: readonly ReviewerSuggestion[], bitbucket: boolean): ReviewerChip[] {
+	const names = new Map(suggestions.map(suggestion => [suggestion.id.toLowerCase(), suggestion.chip]));
+	return chosenReviewers(text).map(id => ({ id, name: names.get(id.toLowerCase()) ?? (bitbucket ? idEnd(id) : id) }));
 }
 
-/** Whether a key in the Reviewers box puts away the last chip: Backspace in the empty box, on Bitbucket. */
-export function removesLastChip(key: string, box: string, bitbucket: boolean): boolean {
-	return bitbucket && key === "Backspace" && box === "";
+/**
+ * A quiet line beside the list, or null: that Timber still reads who can
+ * review, that nobody is offered, or that nobody matches what is typed.
+ */
+export function reviewerListNote(reading: boolean, offered: number, matched: number): string | null {
+	if (reading) return matched === 0 ? "Reading who can review." : "Reading who can review. More may show.";
+	if (offered === 0) return "Nobody to offer.";
+	return matched === 0 ? "Nobody listed matches that." : null;
 }
 
-/** The Bitbucket field's text without the reviewer at `index` of the ones before the name being typed, which stays. */
-export function withoutReviewer(text: string, index: number): string {
-	const kept = pullRequestReviewersFromText(reviewersBeforeToken(text, true)).filter((_, at) => at !== index);
-	return `${kept.map(id => `${id}${endOf(true)}`).join("")}${reviewerToken(text, true)}`;
+/** What a key does in the Reviewers box. */
+export type ReviewerKey =
+	| { kind: "open" }
+	| { kind: "close" }
+	| { kind: "step"; step: 1 | -1 }
+	| { kind: "toggle" }
+	| { kind: "mark-first" }
+	| { kind: "remove-last" };
+
+/** Where the Reviewers box stands when a key comes. */
+export interface ReviewerKeyState {
+	/** The list shows. */
+	open: boolean;
+	/** How many entries the list shows. */
+	count: number;
+	/** The marked entry, -1 for none. */
+	active: number;
+	/** The text typed in the box. */
+	box: string;
 }
+
+/**
+ * The field's use of a key, or null when the key is the box's own or the
+ * form's. The arrows open the list, then move the mark. Space and Enter
+ * check or uncheck the marked entry, so a space can be typed in a name
+ * while nothing is marked. Enter with the list open or text typed, and
+ * nothing marked, marks the first match and never submits the form, which
+ * would publish the branch; only with the list closed and the box empty
+ * does Enter submit it, as in any field. Escape closes the list, and
+ * Backspace in the empty box takes out the last chip.
+ */
+export function reviewerKeyAction(key: string, state: ReviewerKeyState): ReviewerKey | null {
+	return REVIEWER_KEYS.get(key)?.(state) ?? null;
+}
+
+/** The box's state as `reviewerKeyStep` reads it. */
+export interface ReviewerBoxState extends ReviewerKeyState {
+	/** The marked entry's id, or null. */
+	marked: string | null;
+	/** The ids the list shows, in order. */
+	shown: readonly string[];
+	/** The ids that match what is typed, shown or not, in order. */
+	matched: readonly string[];
+	/** The field's value: the ids chosen. */
+	value: string;
+	/** The key is held down. */
+	repeat: boolean;
+	/** Timber runs: no key is the field's. */
+	disabled: boolean;
+}
+
+/** What a key in the Reviewers box does: whether the list shows after it, which entry is marked, and the field's value after it, with the marked one checked or unchecked, or the last chip gone. */
+export interface ReviewerKeyStep {
+	open: boolean;
+	marked: string | null;
+	value: string;
+}
+
+/**
+ * What a key in the Reviewers box does (`reviewerKeyAction`), or null when
+ * it is not the field's. A held Backspace that empties the box does not go
+ * on to take out the chips.
+ */
+export function reviewerKeyStep(key: string, state: ReviewerBoxState): ReviewerKeyStep | null {
+	const action = state.disabled ? null : reviewerKeyAction(key, state);
+	if (action === null || (action.kind === "remove-last" && state.repeat)) return null;
+	const same: ReviewerKeyStep = { open: state.open, marked: state.marked, value: state.value };
+	const chosen = chosenReviewers(state.value).length;
+	switch (action.kind) {
+		case "open": return { ...same, open: true };
+		case "close": return { ...same, open: false, marked: null };
+		case "toggle": return { ...same, value: state.marked === null ? state.value : withReviewerToggled(state.value, state.marked) };
+		case "remove-last": return { ...same, value: chosen === 0 ? state.value : withoutReviewerAt(state.value, chosen - 1) };
+		case "mark-first": return { ...same, open: true, marked: state.matched[0] ?? null };
+		case "step": return { ...same, marked: steppedTo(state.shown, state.marked, action.step) };
+	}
+}
+
+/** The id one step on from the marked one, wrapping, or the first or last when none is marked. */
+function steppedTo(shown: readonly string[], marked: string | null, step: 1 | -1): string | null {
+	if (shown.length === 0) return null;
+	const at = marked === null ? -1 : shown.indexOf(marked);
+	if (at === -1) return step === 1 ? shown[0]! : shown.at(-1)!;
+	return shown[(at + step + shown.length) % shown.length]!;
+}
+
+/** The arrows open the list, then move the mark while anything is listed. */
+const arrow = (step: 1 | -1) => ({ open, count }: ReviewerKeyState): ReviewerKey | null => {
+	if (!open) return { kind: "open" };
+	return count > 0 ? { kind: "step", step } : null;
+};
+
+const REVIEWER_KEYS: ReadonlyMap<string, (state: ReviewerKeyState) => ReviewerKey | null> = new Map<string, (state: ReviewerKeyState) => ReviewerKey | null>([
+	["ArrowDown", arrow(1)],
+	["ArrowUp", arrow(-1)],
+	[" ", ({ open, active }) => open && active >= 0 ? { kind: "toggle" } : null],
+	["Enter", ({ open, active, box }) => {
+		if (open && active >= 0) return { kind: "toggle" };
+		return open || box.trim() !== "" ? { kind: "mark-first" } : null;
+	}],
+	["Escape", ({ open }) => open ? { kind: "close" } : null],
+	["Backspace", ({ box }) => box === "" ? { kind: "remove-last" } : null],
+]);
 
 const LIST_NAMES: Readonly<Record<Exclude<ReviewerListName, "account">, string>> = {
 	"collaborators": "collaborators",
@@ -300,10 +406,14 @@ export function reviewerNotes(lookup: ReviewersLookup | null, host: PullRequestH
 	return lines;
 }
 
-/** What the Reviewers field offers and notes, the same in the Pull request tab's form and in the one-click dialog. */
-export function reviewerFieldOf(list: PullRequestList | undefined, lookup: ReviewersLookup | null): { suggestions: ReviewerSuggestion[]; host: PullRequestHost | undefined; notes: string[] } {
+/**
+ * What the Reviewers field offers and notes, the same in the Pull request
+ * tab's form and in the one-click dialog. `reading` is true until Timber's
+ * first answer; a read again keeps showing the answer before it.
+ */
+export function reviewerFieldOf(list: PullRequestList | undefined, lookup: ReviewersLookup | null): { suggestions: ReviewerSuggestion[]; host: PullRequestHost | undefined; notes: string[]; reading: boolean } {
 	const host = reviewersHostOf(list, lookup);
-	return { suggestions: reviewerSuggestions(list, lookup), host, notes: reviewerNotes(lookup, host) };
+	return { suggestions: reviewerSuggestions(list, lookup), host, notes: reviewerNotes(lookup, host), reading: lookup === null };
 }
 
 /**
