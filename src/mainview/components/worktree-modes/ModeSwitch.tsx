@@ -11,8 +11,6 @@ interface ModeSwitchProps {
 	onSelect: (index: number, by: PickedBy) => void;
 	/** What the choice is about, for a screen reader. */
 	label?: string;
-	/** The id of a hint that says more about the choice. */
-	describedBy?: string;
 	/** Per mode, true when that one mode cannot be chosen now. The others stay usable. */
 	unavailable?: readonly boolean[];
 	/** Per mode, a tooltip, such as why it cannot be chosen now. */
@@ -41,7 +39,7 @@ export function pickedBy(event: object, pressed = false): PickedBy {
  * buttons drawn as one segmented control, so Tab reaches it, the arrow keys
  * move the choice, and a screen reader hears one choice out of several.
  */
-export function ModeSwitch({ labels, selected, disabled, onSelect, label = "What to make the worktree from", describedBy, unavailable = [], notes = [] }: ModeSwitchProps) {
+export function ModeSwitch({ labels, selected, disabled, onSelect, label = "What to make the worktree from", unavailable = [], notes = [] }: ModeSwitchProps) {
 	const name = useId();
 	// A pointer went down on the switch since its last key. Any key forgets it, so a press dragged off a mode does not make the next arrow a click.
 	const pressed = useRef(false);
@@ -50,7 +48,6 @@ export function ModeSwitch({ labels, selected, disabled, onSelect, label = "What
 			className="mode-switch"
 			role="radiogroup"
 			aria-label={label}
-			aria-describedby={describedBy}
 			onPointerDown={() => {
 				pressed.current = true;
 			}}

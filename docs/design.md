@@ -2258,8 +2258,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Layout, Tags, and Theme follow them, and each other
-  section adopts them in its own issue:
+  of setting; Agents, Layout, Rendering, Tags, Terminal, and Theme follow
+  them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2317,6 +2317,12 @@ logins. The app never reads a tracker login and never signs in.
   saved is told under its own field, in place of the field's hint, each at
   once when both are wrong, and holds Save. Text size stays a field to type
   in, as before.
+  Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
+  choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
+  Auto, On, and Off as radio chips, as other single choices in Settings,
+  with what this run uses and why under them, which the choice is described
+  by. The label shows once, as the choice's legend. Its description is one
+  sentence.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact

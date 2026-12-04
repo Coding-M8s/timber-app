@@ -10314,3 +10314,34 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Rendering in one Renderer group (issue 593)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/app-shell.test.tsx
+  tests/settings-rendering-browser.test.ts tests/restart-prompt.test.tsx
+  tests/webkit-rendering.test.ts tests/restart.test.ts
+  tests/settings-group.test.tsx tests/timings.test.ts
+  tests/new-worktree-dialog.test.tsx`: 118 passed, 0 failed, 8 files,
+  browser tests included.
+- tests/app-shell.test.tsx checks that Rendering's description is one
+  sentence, that it has one labelled group, Renderer, with its line, and
+  one panel; that "DMA-BUF renderer" shows once, as the legend of a
+  `settings-choice` fieldset of Auto, On, and Off radios, with Auto
+  checked by default; that the status line follows the fieldset and is
+  what it is described by; that no `settings-row` or mode switch is left;
+  and that a saved Off shows checked, with the status asking for a
+  restart.
+- tests/settings-rendering-browser.test.ts, in headless Chrome over the
+  mock engine, checks that the panel has one row, its label 14px below the
+  row's top, the three chips on one line, and the status under them inside
+  the panel; and that choosing Off and Save saves `dmabuf: "off"`, offers
+  "Restart now", and the status says to restart.
+- ModeSwitch's `describedBy` prop, used only by Rendering, is removed;
+  tests/new-worktree-dialog.test.tsx covers the switch.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no issues
+  in the changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.
