@@ -96,6 +96,14 @@ export interface TerminalSession {
 	 * running `kind: "terminal"` session; left out otherwise.
 	 */
 	typed?: TypedMark;
+	/**
+	 * When the session's status last became Working (`alertStatus`), in
+	 * milliseconds since the epoch, by the main process's clock, so the window
+	 * can order working agents and say how long each has worked, even after it
+	 * reloads (issue 561). Left out while the session is not Working. Set by
+	 * `withWorkingSince` on every change the main process sends.
+	 */
+	workingSince?: number;
 }
 
 /** An agent typed into a Terminal chip: the agent of the registry, and the name it was typed as. */

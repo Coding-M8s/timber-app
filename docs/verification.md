@@ -9688,3 +9688,52 @@ terminals of issue 450, on 2026-12-04, on Linux x64 with Bun 1.4.5:
 - `bunx --no-install fallow audit --base origin/main --coverage
   coverage/coverage-final.json`: no introduced issues. `bun run
   check:fallow --coverage coverage/coverage-final.json`: no issues.
+
+Run for working agents in the title bar (issue 561), on 2026-12-04, Linux x64
+with Bun 1.4.5, against the mock engine and the main process's terminal
+sessions:
+
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+- `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: exit 0, no introduced issues.
+- `bun run test` with tests/working-agents.test.tsx,
+  tests/working-agents-browser.test.ts, tests/terminals.test.ts,
+  tests/waiting.test.tsx, tests/palette.test.ts, tests/palette-split.test.ts,
+  tests/shortcuts.test.ts, tests/shortcuts-section.test.tsx,
+  tests/preferences.test.ts, tests/workspace-keys.test.ts,
+  tests/workspace-keys-browser.test.ts, tests/sidebar-reveal.test.tsx,
+  tests/sidebar-reveal-browser.test.ts, tests/mock-terminals.test.ts,
+  tests/terminal-store.test.tsx, tests/store.test.ts, tests/timings.test.ts,
+  every other test file that imports a changed module, and main's
+  tests/typed-agent-chip.test.tsx, tests/typed-watch.test.ts,
+  tests/terminal-format.test.ts, tests/sleep-window.test.tsx,
+  tests/sleeping-chip-window.test.tsx, and tests/sleeping-row-marks.test.tsx,
+  after the rebase onto main (7e23454), 42 files: 934 passed, 0 failed.
+  - `tests/working-agents.test.tsx`: `withWorkingSince` stamps, keeps, drops,
+    and stamps again; the order by time, ties in start order, and plain
+    terminals, exited sessions, and agents that need you, are done, or have a
+    task that needs you left out; the words and times; the default key is
+    free; on the mock engine with agents in timber and api-server, the
+    shortcut's order, wrap, and nothing with none or behind a dialog, a
+    session leaving for Needs you and joining at the end when it works
+    again, the title bar's words and ARIA, and the palette's entries; the
+    browser build's sample agents (three working in two repositories, one
+    that needs you, one done), their absence from the save at quit, and
+    that each can still be put to sleep.
+  - `tests/terminals.test.ts`: the main process's changes carry
+    `workingSince` on its clock, keep it while working, and drop it when
+    the session needs you.
+  - `tests/working-agents-browser.test.ts` (headless Chrome): the menu lists
+    only the working agents, longest first, with focus on the first entry;
+    the arrows wrap, Down on the button opens it, Home and End jump; Escape
+    closes it and focuses the button; a press outside closes it; an agent
+    that stops while its entry is focused hands the keyboard to the first
+    entry; Ctrl+Shift+M with the menu open shows the agent and closes the
+    menu; Enter reveals the agent and scrolls its sidebar row into sight;
+    Ctrl+Shift+M goes through both agents and wraps, never to the one that
+    needs you. The last two cases and the sleep case were each seen to fail
+    with their fix taken out.
+- `bun run dev:web` in headless Chrome: the title bar shows "1 needs you",
+  "1 done", and "3 working" at start.
+- Not run: the full suite (CI runs it), the desktop window, Windows, and
+  macOS.

@@ -16,10 +16,11 @@ import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
+import { NONE_WORKING, WORKING_LABEL, describeWorking, describeWorkingWhere, goToAgentLabel, type WorkingAgent } from "./working-agents";
 import { PULLING_REASON, SYNC_ACTION_WORDS, type SyncMenuEntry, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
 
 /** The palette's entry for choosing the selected worktree's tag (issue 409), and the other words that find it. */
@@ -42,6 +43,10 @@ export type PaletteAction =
 	| { kind: "add-repository" }
 	/** Show the next session that needs the person or is done, as the title bar item does. */
 	| { kind: "next-waiting" }
+	/** Show the next working agent, as its shortcut does. */
+	| { kind: "next-working" }
+	/** Show this session, as a click on a working agent in the title bar's menu does. */
+	| { kind: "show-session"; session: string }
 	| { kind: "editor"; repository: string; worktree: string }
 	/** Start the shell, or the agent named, in a worktree: `worktree` is its identity, `path` its registered path. */
 	| { kind: "terminal"; repository: string; worktree: string; path: string; agent: string | null }
@@ -443,12 +448,28 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	return [
 		actionEntry(inApp("next"), "next-waiting", WAITING_LABEL, "Shows the session that has waited longest, then the one that finished first.", waiting + finished === 0 ? NONE_WAITING : null,
 			{ kind: "next-waiting" }, ["needs you", "waiting", "done", "finished", "agent", "jump", "attention"], describeToVisit(waiting, finished), shortcutKeys(state.preferences.shortcuts, "next-waiting", mac)),
+		...workingEntries(state, mac),
 		...chopsAppEntries(state, mac),
 		...sidePanelEntries(state, mac),
 		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"], "", shortcutKeys(state.preferences.shortcuts, "settings", mac)),
 		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 			{ kind: "add-repository" }, ["folder", "project"]),
 	];
+}
+
+/** Show next working agent, and one entry per working agent, in any repository (issue 561). */
+function workingEntries(state: AppState, mac: boolean): PaletteEntry[] {
+	const agents = workingAgents(state);
+	return [
+		actionEntry(inApp("next"), "next-working", WORKING_LABEL, "Shows the agent that has worked longest, then the next one.", agents.length === 0 ? NONE_WORKING : null,
+			{ kind: "next-working" }, ["working", "agent", "busy", "running", "jump"], describeWorking(agents.length), shortcutKeys(state.preferences.shortcuts, "next-working", mac)),
+		...agents.map(agent => goToAgentEntry(agent)),
+	];
+}
+
+function goToAgentEntry({ session, repository, branch }: WorkingAgent): PaletteEntry {
+	return actionEntry(inApp("agent"), `go-to-agent:${session.id}`, goToAgentLabel(session.name), `Shows ${session.name}, working in ${repository} on ${branch}.`, null,
+		{ kind: "show-session", session: session.id }, ["working", "agent", repository, branch], describeWorkingWhere(repository, branch));
 }
 
 /** Show or hide chops, and Run chop. */

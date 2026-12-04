@@ -23,7 +23,8 @@ change them here first when they change.
     Open existing branch, New arena, Fetch now, Set up Timber, Clean up
     merged), the
     repository's worktrees with the current one marked and their sessions'
-    marks, and App (next session, Show chops, Run a chop, Show files,
+    marks, and App (next session, next working agent, one "Go to agent:"
+    entry per working agent, Show chops, Run a chop, Show files,
     Show changes, Settings, Add repository). Actions that cannot run now are
     left out and named in one line under the list.
   - A command with a keyboard shortcut shows it at the end of its row, Ctrl
@@ -48,6 +49,33 @@ change them here first when they change.
   click does the same as the shortcut. With none the key does nothing and
   the title bar shows nothing. The command palette has "Show next session
   that needs you or is done", with the shortcut beside it.
+- **Working agents** (issue 561). Apart from the button above, and after
+  it, the title bar says "3 working" with the Working mark (the open ring)
+  while any agent session works, in any repository, and shows nothing when
+  none does. Only agent sessions count: a plain terminal never does, even
+  when its program reports working, and neither does a sleeping session or
+  one whose task needs you. Its tooltip names the key: "Show working agents
+  (Ctrl+Shift+M)". A click opens a menu under it of every working agent,
+  the one that has worked longest first, each with its agent's mark, its
+  session name, "repository / branch", and how long it has worked ("45s",
+  "14m", "2h 5m"), the time going on while the menu is open. The menu takes
+  the keyboard at its first entry; Up and Down move and wrap, Home and End
+  jump, Enter or a click shows that session as a notification's click
+  does (its worktree selected, the session shown, its sidebar row scrolled
+  into sight, and its terminal given the keyboard), and Escape closes the
+  menu and gives the keyboard back to the button. A press outside closes
+  it, and so does the last agent stopping. Ctrl+Shift+M (Cmd+Shift+M on
+  macOS) goes to the next working agent in the menu's order, wrapping
+  around, and does nothing with none; like Ctrl+Shift+J a terminal never
+  gets it. An agent leaves the list when it needs you, is done, ends, or
+  closes, and joins it at the end when it works again. How long comes from
+  the main process, so it holds after the window reloads. The palette has
+  "Show next working agent" with the key, and "Go to agent: <session>"
+  with "repository / branch" for each working agent. Like any new default,
+  Ctrl+Shift+M takes the place of a key a person had saved for another
+  shortcut, which then goes back to its own default, or to no key. `bun run dev:web`
+  starts with agents working in timber and api-server, one that needs you,
+  and one done.
 - **Plan limits** (issue 555). A button after the waiting button and
   before Chops shows each agent's mark and its 5-hour window, such as "42%",
   by the owner's choice even when the weekly window is more used; a plan
@@ -403,8 +431,8 @@ change them here first when they change.
   Ctrl+N and Ctrl+T. The desktop window has not been checked yet.
 - Settings, Shortcuts, under Workflow after Chops, lists the app's
   shortcuts with their keys as set: open the command palette
-  (Ctrl+Shift+P), quick open a file in the selected worktree (Ctrl+P), the next session that needs you (Ctrl+Shift+J), the
-  session chips from a terminal (Ctrl+Shift+S), show or hide the files
+  (Ctrl+Shift+P), quick open a file in the selected worktree (Ctrl+P), the next session that needs you (Ctrl+Shift+J), the next working
+  agent (Ctrl+Shift+M), the session chips from a terminal (Ctrl+Shift+S), show or hide the files
   (Ctrl+Shift+E) and the changes (Ctrl+Shift+G), and, while "Use chops" is
   on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T),
   then New worktree for the selected worktree's repository (Ctrl+N), a new

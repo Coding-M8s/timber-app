@@ -13,7 +13,7 @@ import {
 	type TerminalSnapshot, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../shared/terminal";
-import { recordsForWindow } from "../shared/session-status";
+import { recordsForWindow, withWorkingSince } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner, createStatusRecords, createStatusScanner } from "../shared/program-status";
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
@@ -891,8 +891,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	function changed(live: Live, session: TerminalSession | null): void {
-		if (session) live.session = session;
-		onChange({ id: live.session.id, session: session ? { ...session } : null });
+		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked.
+		if (session) live.session = withWorkingSince(live.session, session, now());
+		onChange({ id: live.session.id, session: session ? { ...live.session } : null });
 	}
 
 	/** What a session starts with: the shell, or an agent's executable as found on the PATH, with its arguments. */

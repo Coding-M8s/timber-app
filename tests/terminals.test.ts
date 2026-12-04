@@ -266,6 +266,27 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 			expect(changes.at(-1)!.session).toMatchObject({ state: { kind: "exited", exitCode: 4 }, status: { state: "done" } });
 		});
 
+		test("a change says when the session started working, by the main process's clock, and drops it once it stops (issue 561)", async () => {
+			let clock = 1000;
+			start({ now: () => clock });
+			const { session } = await opened();
+			await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent1", "sent1\r\n");
+			expect(await until(() => statusOf(session.id)?.state === "working")).toBe(true);
+			expect(changes.at(-1)!.session!.workingSince).toBe(1000);
+			clock = 5000;
+			await run(session.id, "printf '\\033]7501;state=working:msg=VGhpbmtpbmc=\\007'; echo sent2", "sent2\r\n");
+			expect(await until(() => statusOf(session.id)?.message === "Thinking")).toBe(true);
+			expect(changes.at(-1)!.session!.workingSince).toBe(1000);
+			expect(sessions.list().find(listedSession => listedSession.id === session.id)!.workingSince).toBe(1000);
+			await run(session.id, "printf '\\033]7501;state=blocked:kind=permission\\007'; echo sent3", "sent3\r\n");
+			expect(await until(() => statusOf(session.id)?.state === "blocked")).toBe(true);
+			expect(changes.at(-1)!.session!.workingSince).toBeUndefined();
+			clock = 9000;
+			await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent4", "sent4\r\n");
+			expect(await until(() => statusOf(session.id)?.state === "working")).toBe(true);
+			expect(changes.at(-1)!.session!.workingSince).toBe(9000);
+		});
+
 		test("working ends with the process, in the same change that says it exited", async () => {
 			start();
 			const { session } = await opened();

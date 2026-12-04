@@ -2059,6 +2059,34 @@ pure functions in `src/mainview/shell.ts`.
   needs you" or "2 need you", a sentence, where a collapsed header's summary
   keeps "2 needs you", and its accessible name joins the parts with a comma.
   Not verified that a desktop webview leaves Ctrl+Shift+J to the page.
+- **Working agents** (issue 561). The main process stamps each session
+  with `workingSince` (`src/shared/terminal.ts`), the time its status, as
+  `alertStatus` tells it, became Working: `withWorkingSince` in
+  `src/shared/session-status.ts` runs in `changed()` of
+  `src/bun/terminals.ts`, the one place a session changes, on the
+  injectable clock (`now`), keeping the time while it stays Working and
+  dropping it once it stops. The mock engine stamps the same way. The field
+  rides on `TerminalSession`, so the RPC schema needs no change. The window
+  keeps no order of its own, unlike `waitingOrder`: `workingOrder` in
+  `src/mainview/working-agents.ts` sorts the running agent sessions that
+  are Working by `workingSince` (one with none after, ties in start order),
+  and `workingSessions` in `src/mainview/store/state.ts` keeps those whose
+  worktree the list has, so the order and the times hold after a reload.
+  `workingAgents` adds each one's repository name and branch for the menu
+  and the palette. The title bar's `WorkingAgents` component
+  (`src/mainview/components/WorkingAgents.tsx`) draws the button and its
+  menu, reusing the "+" menu's closing and focus helpers from
+  `TerminalPanel.tsx` and `menuIndexAfterKey`, and ticks once a second
+  only while the menu is open. Choosing an entry, and the palette's "Go to
+  agent:" entries (`show-session`), call `revealSession`; Ctrl+Shift+M and
+  "Show next working agent" call the store's `jumpToWorking`, which shares
+  `jumpToWaiting`'s guards and cycling (`jumpToNext`). `WaitingShortcut`
+  hears both keys, and `terminalLeavesToApp` always leaves `next-working`
+  to the app. The browser build starts with sample agents
+  (`browserSampleAgents` in `src/mainview/engine/mock-sample-agents.ts`,
+  the `sampleAgents` option of `createMockEngine`), which the mock leaves
+  out of the save at quit (`leaveOutOfSave`) so a reload starts them
+  afresh. Not verified in the desktop window.
 - **Bringing a session's row into sight.** `revealSession` in
   `src/mainview/store/store.ts`, which every jump to a session goes through
   (the next session that needs you, a notification click, a session just

@@ -503,6 +503,8 @@
     "tests/phone-commit-plan.test.ts": 50,
     "tests/phone-write-params.test.ts": 9,
     "tests/phone-writes.test.ts": 1292,
-    "tests/phone-commit-screens.test.tsx": 102
+    "tests/phone-commit-screens.test.tsx": 102,
+    "tests/working-agents.test.tsx": 368,
+    "tests/working-agents-browser.test.ts": 3136
   }
 }

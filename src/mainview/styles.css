@@ -115,8 +115,9 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
-/* "2 need you, 1 done": each part in its state's color with its shape. */
-.titlebar-waiting {
+/* "2 need you, 1 done": each part in its state's color with its shape. "3 working" (issue 561) is the same pill, apart from it. */
+.titlebar-waiting,
+.titlebar-working {
 	flex: none;
 	display: inline-flex;
 	align-items: center;
@@ -131,14 +132,36 @@ pre:focus-visible {
 	cursor: pointer;
 }
 
-.titlebar-waiting-part {
+.titlebar-waiting-part,
+.titlebar-working-part {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
 }
 
-.titlebar-waiting:hover {
+.titlebar-waiting:hover,
+.titlebar-working:hover {
 	background: var(--fill-hover);
+}
+
+/* The working agents' menu (issue 561), under its title bar button: each entry the agent's icon, its name, where it works, and how long. */
+.working-menu {
+	min-width: 360px;
+	max-width: min(520px, 80vw);
+}
+
+.working-menu-item {
+	align-items: center;
+}
+
+.working-menu-time {
+	flex: none;
+	min-width: 3ch;
+	text-align: right;
+	font-size: 11.5px;
+	color: var(--text-3);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 /* Shows or hides the chops panel, or the files. Pressed while the panel shows that. */

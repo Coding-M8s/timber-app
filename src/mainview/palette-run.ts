@@ -35,6 +35,12 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 		case "next-waiting":
 			store.jumpToWaiting();
 			return;
+		case "next-working":
+			store.jumpToWorking();
+			return;
+		case "show-session":
+			store.revealSession(action.session);
+			return;
 		case "editor":
 			void store.openInEditor({ repository: action.repository, worktree: action.worktree });
 			return;
