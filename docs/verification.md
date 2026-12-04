@@ -10043,8 +10043,9 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   tests/new-worktree-suggestions.test.tsx tests/new-worktree-dialog.test.tsx
   tests/new-worktree-tracker.test.tsx tests/issue-suggestion-cache.test.ts
   tests/mode-switch-focus-browser.test.ts tests/arena-form-width-browser.test.ts
-  tests/arena-model-field-browser.test.ts`: 223 passed, 0 failed, 12 files,
-  browser tests included. `bun run test tests/timings.test.ts`: passed.
+  tests/arena-model-field-browser.test.ts tests/timings.test.ts`: 227
+  passed, 0 failed, 13 files, browser tests included, after rebasing on
+  main with its new test runner.
 - tests/arena-issue-suggestions.test.tsx over the mock engine: the empty
   Name or ticket lists the open issues under their caption; typing filters
   them; Arrow Down and Enter fill the name with `GH-41` and Task with the
@@ -10056,16 +10057,30 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   while the mode is hidden, unavailable, or the trackers are unread.
   `issueArenaName` and `issueArenaTask` are covered there too.
 - tests/issue-suggestions.test.ts: a `pickedName` option fills another name,
-  which lists and searches nothing until it is edited.
+  which lists and searches nothing until it is edited; a pick that fills
+  exactly the typed text, with `open` cut off, starts no search and opens
+  no list though the field never tells the controller again (failed before
+  `pick` stopped the wait). tests/arena-issue-suggestions.test.tsx also
+  shows no list while the command runs.
 - tests/arena-issue-suggestions-browser.test.ts in headless Chrome: reaching
   Arena with the arrow keys shows no list while the switch has the
-  keyboard; a click in the field lists the open issues, and a pick fills the
-  name and Task without creating the arena. With the blur on hiding the mode
+  keyboard; a click in the field lists the open issues, its first row is
+  what `elementFromPoint` finds at its centre, and a pick fills the
+  name and Task without creating the arena. tests/mode-switch-focus-browser.test.ts's
+  New branch Name selector now leaves out the arena's field, which has the
+  same class. With the blur on hiding the mode
   removed, its first test failed, then passed again once restored.
 - `timber arena new --help` and Timber's `arenaIdentity` (Timber 0.4.0)
-  checked: the name is a plain lowercase name or a ticket key matching
-  `[A-Z][A-Z0-9]*-[0-9]+`, so `github:42` would be refused, and `GH-42`
-  becomes arena `gh-42` with ticket `GH-42`.
+  read: the name is a plain lowercase name or a ticket key matching
+  `[A-Z][A-Z0-9]*-[0-9]+`, so `github:42` would be refused.
+- Timber 0.4.0 run in a throwaway repository (`git init`, one empty
+  commit, deleted after): `timber arena new --no-editor --no-agent --tool
+  manual --runs 2 --prompt ... --result-file <file> -- GH-41` exited 0 with
+  arena `gh-41`, ticket `GH-41`, source `refs/heads/main`, and a succeeded
+  result. With a branch `GH-42-show-header`, `-- GH-42` started from
+  `refs/heads/GH-42-show-header`. With a second branch `GH-42-other`, it
+  exited 1: "Multiple arena starting branches (2; showing 2)" and "Use
+  --base <exact-local-or-remote-ref>", with a failed result.
 - `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
   `bunx --no-install fallow audit --base origin/main`: exit 0; the two
   complexity warnings left (`pressKey`, the arena's group row) are

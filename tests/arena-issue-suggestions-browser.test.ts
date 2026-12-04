@@ -46,6 +46,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("issue sug
 	test("with the keyboard in the field, the open issues list under it, and a pick fills the name and the task", async () => {
 		await page.click("dialog[open] input[name=name]");
 		await page.until(`${LIST} !== null && ${LIST}.querySelector(".suggestion-caption")?.textContent.startsWith("Open issues in GitHub")`, "the open issues listed");
+		// The list is on top of the fields below, Task included, and inside the dialog: its first row is what a click there reaches.
+		expect(await page.evaluate<boolean>(`(() => { const row = ${LIST}.querySelector(".suggestion"); const box = row.getBoundingClientRect(); return row.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); })()`)).toBe(true);
 		await page.type("look up");
 		await page.until(`[...${LIST}?.querySelectorAll(".suggestion-key") ?? []].some(key => key.textContent === "#41")`, "#41 matched");
 		await page.press("ArrowDown");

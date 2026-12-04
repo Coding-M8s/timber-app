@@ -16,7 +16,7 @@ const ON_SWITCH = `document.activeElement?.classList.contains("mode-radio") === 
 const BRANCH = `document.querySelector('dialog[open] input[aria-autocomplete="list"]:not([name])')`;
 const NAME = `document.querySelector("dialog[open] input[name=name]")`;
 const ARENA_NAME = `(document.querySelector("dialog[open] .arena-task") ? ${NAME} : null)`;
-const NEW_NAME = `(document.querySelector("dialog[open] .name-field") ? ${NAME} : null)`;
+const NEW_NAME = `(document.querySelector("dialog[open] .name-field") && !document.querySelector("dialog[open] .arena-task") ? ${NAME} : null)`;
 
 /** Lets any focus moved by a timer or a late default action land before the next look. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 150));
