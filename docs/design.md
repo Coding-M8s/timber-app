@@ -2287,6 +2287,13 @@ logins. The app never reads a tracker login and never signs in.
   (Generate text with); "Per repository"; and "Plan limits" (only a key
   saved for an agent no row runs). "Too many
   agents" shows under the cards. A group with nothing to show is left out.
+  Settings, Layout has three groups, in this order: "Window" (Sidebar side,
+  then Zoom), "Plan limits" ("Where the limits show": in the title bar or
+  at the foot of the sidebar), and "Files" (Show ignored files). Its
+  description is one sentence. Each choice follows what is saved until the
+  person changes it, and again once it is put back to what is saved, so a
+  zoom the zoom keys save while Settings is open is kept by a later Save
+  of another choice.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
