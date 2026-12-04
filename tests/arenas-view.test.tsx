@@ -190,7 +190,7 @@ describe("arena words and rules", () => {
 
 describe("the Arena mode of the New worktree dialog", () => {
 	const repository = sampleRepositories[0]!;
-	const form = { setName() {}, setTask() {}, setGroups() {}, setBase() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) };
+	const form = { setName() {}, setTask() {}, setGroups() {}, setBase() {}, pickIssue() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) };
 	const fake = (label: string): WorktreeDialogMode => ({
 		label, fields: <p>{label} fields</p>, command: "timber new x", canSubmit: true, submitLabel: "Create worktree", submitLabels: ["Create worktree"], runningLabel: "Running", failureTitle: "Failed",
 		agentStart: "always", setupStart: "always", worktree: null, workflow: null, run: async () => ({ outcome: { ok: true, toast: "" }, created: null, setup: null }),
@@ -198,7 +198,7 @@ describe("the Arena mode of the New worktree dialog", () => {
 	type Change = Partial<ArenaFormState> & { submission?: SubmissionState; unavailable?: string | null; selected?: number };
 	const frame = (change: Change = {}) => {
 		const { submission = { running: false, failure: null }, unavailable = null, selected = 2, ...fields } = change;
-		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: "", tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, models: {}, reserved: null, ...fields };
+		const state: ArenaFormState = { name: "demo", task: TASK, groups: [firstGroupDraft(OLDER)], base: "", tools: OLDER, toolsProblem: null, presets: [{ name: "stub", tool: "wrapper" }], presetsProblem: null, models: {}, reserved: null, trackers: undefined, ...fields };
 		const modes = [fake("New branch"), fake("Existing branch"), arenaMode(form, state, TIMBER, unavailable)];
 		const agents = [{ name: "Codex", command: "codex", args: [] }];
 		return renderToStaticMarkup(
@@ -261,8 +261,8 @@ describe("the Arena mode of the New worktree dialog", () => {
 			expect(markup).toContain(`class="agent-icon agent-icon-${tool}"`);
 			expect(markup).toMatch(/<input [^>]*role="combobox"[^>]*placeholder="Tool default" value="some-model"\/>/);
 			expect(markup).toContain('<input class="field-input" disabled="" placeholder="Not for this tool" spellCheck="false" value=""/>');
-			expect(arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) },
-				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null }, TIMBER).command)
+			expect(arenaMode({ setName() {}, setTask() {}, setGroups() {}, setBase() {}, pickIssue() {}, run: async () => ({ outcome: { ok: true as const, toast: "" }, created: null, setup: null }) },
+				{ name: "demo", task: TASK, groups: [{ choice: `tool:${tool}`, model: "some-model", effort: "", runs: "2" }], base: "", tools: EVERY, toolsProblem: null, presets: [], presetsProblem: null, models: {}, reserved: null, trackers: undefined }, TIMBER).command)
 				.toContain(`--tool=${tool} --model=some-model --runs=2`);
 		}
 		// A preset shows its tool's mark when that is an agent of the registry, and a wrapper preset none.

@@ -1,11 +1,9 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Suggestions, NameField } from "./name-field";
-import { createIssueSuggestions, listedHere, suggestionTracker } from "./issue-suggestions";
-import type { PreloadedList } from "./issue-preload";
+import { suggestionTracker } from "./issue-suggestions";
+import { useNameSuggestions } from "./name-suggestions";
 import type { IssueTracker, Repository } from "../../../shared/model";
 import { useStore } from "../../store/react";
-import type { AppStore } from "../../store/store";
-import type { IssueListResult } from "../../../shared/issue-lists";
 import type { Submission } from "../../store/submission";
 import type { WorktreeDialogMode } from "./mode";
 import { type NewBranchModel, type NewBranchState, canCreate, createNewBranchModel, describeStep, reportedLabel, shownCommand } from "./new-branch-model";
@@ -115,31 +113,6 @@ export function suggestingTracker(active: boolean, state: Pick<NewBranchState, "
 	return active && state.step.kind === "form" ? suggestionTracker(state.trackers, state.fields.tracker) : null;
 }
 
-/**
- * The read of one list the suggestions preload (`open`, `assigned`, or
- * `my-sprint`), through the store, which keeps it for the next dialog, with
- * only the issues a pick can name here (see `listedHere`). The trackers are read by the time a tracker is known, so
- * this repository's GitHub name is known too.
- */
-export function preloadedList(store: Pick<AppStore, "readSuggestionList">, repository: string, model: Pick<NewBranchModel, "getState">) {
-	return async (tracker: IssueTracker, list: PreloadedList): Promise<IssueListResult> => {
-		return listedHere(await store.readSuggestionList({ repository, list, tracker }), githubRepositoryOf(model));
-	};
-}
-
-/** The same list as the store kept it, read ahead while the repository was selected, so the dialog opens with it. Undefined when none was kept. */
-export function keptList(store: Pick<AppStore, "keptSuggestionList">, repository: string, model: Pick<NewBranchModel, "getState">) {
-	return (tracker: IssueTracker, list: PreloadedList): IssueListResult | undefined => {
-		const kept = store.keptSuggestionList({ repository, list, tracker });
-		return kept && listedHere(kept, githubRepositoryOf(model));
-	};
-}
-
-function githubRepositoryOf(model: Pick<NewBranchModel, "getState">): string | null {
-	const { trackers } = model.getState();
-	return trackers?.ok ? trackers.githubRepository : null;
-}
-
 /** The mode for creating a worktree on a new branch with `timber new`, in `repository`. `active` is whether it is the mode shown. */
 export function useNewBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, active: boolean, tag: TagChoice | null = null): WorktreeDialogMode {
 	const store = useStore();
@@ -149,20 +122,6 @@ export function useNewBranchMode(repository: Repository, submission: Submission,
 	useEffect(() => {
 		void model.readTrackers();
 	}, [model]);
-	const [suggestions] = useState(() => createIssueSuggestions({
-		search: request => store.searchIssues(request),
-		// Read once when a tracker is first wanted and filtered as the Name is typed, as Existing branch lists the branches.
-		preload: preloadedList(store, repository.path, model),
-		kept: keptList(store, repository.path, model),
-		repository: repository.path,
-	}));
-	const shown = useSyncExternalStore(suggestions.subscribe, suggestions.getState, suggestions.getState);
-	const tracker = suggestingTracker(active, state);
-	// Typing never waits for this: the field has its new text already, the preloaded matches show at once, and a search's follow when Timber answers.
-	// Before the first paint, so a dialog opened with the issues read ahead shows them at once.
-	useLayoutEffect(() => {
-		suggestions.type(state.fields.name, tracker);
-	}, [suggestions, state.fields.name, tracker]);
-	useEffect(() => () => suggestions.pause(), [suggestions]);
-	return newBranchMode(model, state, repository, submission, workflows, { controller: suggestions, state: shown }, tag);
+	const suggestions = useNameSuggestions(store, repository.path, model, state.fields.name, suggestingTracker(active, state));
+	return newBranchMode(model, state, repository, submission, workflows, suggestions, tag);
 }
