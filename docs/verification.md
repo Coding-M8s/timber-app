@@ -9775,3 +9775,33 @@ Run on 2026-12-04, Linux x64 with Bun 1.4.5:
 - No em dashes in the added lines.
 - Not run: the desktop window by hand, CPU of bun and WebKit with several
   agents before and after, Windows, and macOS.
+
+Run for stopping endless animations while the window is away (issue 606), on
+2026-12-04, Linux x64 (Hyprland 0.57.2), Bun 1.4.5, WebKitGTK 2.54 (API 4.1):
+
+- First, in the installed app with two agents working: its WebKitWebProcess
+  used about 8% of a core over 30 s, 3% of it on the threaded compositor.
+  Focus was not tracked during that sample, and Claude Code's spinner was
+  redrawing a terminal. Turning off `org.gnome.desktop.interface
+  enable-animations` changed nothing, and screenshots showed the rings still
+  turning: the running app does not take that setting, so it was set back
+  and the cost was measured apart.
+- A WebKitGTK 2.54 window loading `src/mainview/styles.css`, sampled for
+  25 s per case from `/proc` per thread. Four working rings, a running bar,
+  and a fetching arrow: 3.4% (compositor 2.5%). The same with GTK's
+  `gtk-enable-animations` off in that process, where the page reports
+  `prefers-reduced-motion: reduce`: 0.0%. One turning ring alone: 2.9%;
+  four: 3.3%. Four rings pulsing their opacity in place of turning: 3.4%.
+  Rings with `animation: none`: 0.2%; with `animation-play-state: paused`:
+  0.1%. No rings: 0.0%.
+- After the change, the rings, bar, and arrow under `data-away`: 0.0%.
+- The real page with the mock engine (`vite --port 5180`) in a WebKitGTK
+  2.54 window, with one working ring added, read every 2 s while Hyprland
+  moved the focus to it, away, and back: in front, no `data-away` and
+  `status-turn` running; away, `data-away` and no animation; back in front,
+  turning again. No other animation ran on the page.
+- `bun run test tests/endless-animations.test.ts tests/window-state.test.ts
+  tests/changes-tab.test.tsx tests/timings.test.ts`: 51 passed.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: no issues.
+- Not run: the desktop app built from this branch, by hand.

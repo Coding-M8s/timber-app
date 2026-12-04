@@ -1548,6 +1548,9 @@ repository through the path described [above](#shared-state-and-live-updates).
   also reports the selected worktree's repository, at most once in 2
   seconds. Until the window has said anything it counts as shown, so a
   webview that never sends these events still gets every change.
+  The same reports set `data-away` on the page's root while the window is
+  hidden or not focused (`markAway`), which stops the stylesheet's endless
+  animations.
 - **No double reloads.** Before the selected worktree's repository is
   reported, its stamp is read again, and the next check compares against
   that. So a commit is reloaded once, by the watcher, and not again by the

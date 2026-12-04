@@ -71,6 +71,7 @@
     "tests/app-parts.test.ts": 15,
     "tests/captured-output.test.ts": 14,
     "tests/agent-resume.test.ts": 11,
+    "tests/endless-animations.test.ts": 10,
     "tests/agent-conversations-split.test.ts": 10,
     "tests/agent-lookup.test.ts": 10,
     "tests/command-palette-parts.test.ts": 10,
