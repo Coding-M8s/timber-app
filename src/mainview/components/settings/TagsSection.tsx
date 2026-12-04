@@ -1,10 +1,10 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MERGED_NAME_COLORS, MERGED_NAME_COLOR_LABELS, type MergedNameColor } from "../../../shared/merged-name";
 import { MAX_TAG_NAME, MAX_TAGS, type Tag, WORK_TAG_ID } from "../../../shared/worktree-tags";
 import { useAppState } from "../../store/react";
-import { MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
+import { MERGED_GROUP_DESCRIPTION, MERGED_NAME_HINT, REMOVE_TAG_NOTE, TAGS_GROUP_DESCRIPTION, TAGS_SECTION_DESCRIPTION, type TagDraft, WORK_KEPT_NOTE, addTagDraft, editTagDraft, removeTagDraft, tagDraftsOf, tagsDraftModel, tagsSectionChange } from "../../tags-settings-format";
 import { TagColorChoice } from "../TagColorPicker";
-import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface TagsSectionViewProps {
 	drafts: readonly TagDraft[];
@@ -18,33 +18,50 @@ export interface TagsSectionViewProps {
 	onSave: () => void;
 }
 
-/** One tag in the section: its color, its name, and Remove. */
-function TagRow({ draft, problem, onEdit, onRemove }: { draft: TagDraft; problem: string | undefined; onEdit: (change: Partial<TagDraft>) => void; onRemove: () => void }) {
+/**
+ * One tag in the section, in a card: its color, its name, and Remove, then
+ * for Work the note that it is the default. The note sits outside the row,
+ * so the color picker, which takes a line of its own in the row, comes
+ * before it. A tag just added takes the keyboard in its name, which brings
+ * its card into view under the others.
+ */
+function TagCard({ draft, problem, focusName, onEdit, onRemove }: { draft: TagDraft; problem: string | undefined; focusName: boolean; onEdit: (change: Partial<TagDraft>) => void; onRemove: () => void }) {
+	const name = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (focusName) name.current?.focus();
+	}, [focusName]);
 	const nameId = useId();
 	const problemId = useId();
+	const noteId = useId();
 	const work = draft.id === WORK_TAG_ID;
 	const label = draft.name.trim() === "" ? "the new tag" : draft.name.trim();
-	return (
-		<li className="tag-row">
-			<TagColorChoice color={draft.color} label={label} onChange={color => color !== null && onEdit({ color })} />
-			<input
-				id={nameId}
-				className="field-input tag-name"
-				aria-label={work ? "Name of the default tag" : `Name of ${label}`}
-				aria-invalid={problem !== undefined}
-				aria-describedby={problem === undefined ? undefined : problemId}
-				value={draft.name}
-				maxLength={MAX_TAG_NAME}
-				autoComplete="off"
-				spellCheck={false}
-				onChange={event => onEdit({ name: event.target.value })}
-			/>
-			{work
-				? <span className="field-hint tag-default">Default</span>
-				: <button type="button" className="button quiet" aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>}
-			{problem !== undefined && <span id={problemId} className="field-hint error tag-problem" role="alert">{problem}</span>}
-		</li>
+	const describedBy = [problem === undefined ? null : problemId, work ? noteId : null].filter(id => id !== null).join(" ");
+	const fields = (
+		<>
+			<div className="tag-row">
+				<TagColorChoice color={draft.color} label={label} onChange={color => color !== null && onEdit({ color })} />
+				<input
+					ref={name}
+					id={nameId}
+					className="field-input tag-name"
+					aria-label={work ? "Name of the default tag" : `Name of ${label}`}
+					aria-invalid={problem !== undefined}
+					aria-describedby={describedBy === "" ? undefined : describedBy}
+					value={draft.name}
+					maxLength={MAX_TAG_NAME}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={event => onEdit({ name: event.target.value })}
+				/>
+				{work
+					? <span className="field-hint tag-default">Default</span>
+					: <button type="button" className="button quiet" aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>}
+				{problem !== undefined && <span id={problemId} className="field-hint error tag-problem" role="alert">{problem}</span>}
+			</div>
+			{work && <span id={noteId} className="field-hint">{WORK_KEPT_NOTE}</span>}
+		</>
 	);
+	return <SettingsCard fields={fields} />;
 }
 
 /** The Tags section as drawn from its data, so it can be tested without a window. */
@@ -53,32 +70,47 @@ export function TagsSectionView({ drafts, saved, save, onChange, mergedName, sav
 	const added = addTagDraft(drafts, saved);
 	const mergedId = useId();
 	const mergedHintId = useId();
+	const mostId = useId();
+	// The tag Add tag added last, whose name takes the keyboard.
+	const [addedId, setAddedId] = useState<string | null>(null);
+	const add = () => {
+		if (added === null) return;
+		setAddedId(added.at(-1)!.id);
+		onChange(added);
+	};
 	const canSave = tagsSectionChange(drafts, saved, mergedName, savedMergedName) !== null;
 	return (
 		<SettingsSection title="Tags" description={TAGS_SECTION_DESCRIPTION} save={save} canSave={canSave} onSave={onSave}>
-			<ul className="tag-rows">
-				{drafts.map(draft => (
-					<TagRow
-						key={draft.id}
-						draft={draft}
-						problem={model.problems[draft.id]}
-						onEdit={change => onChange(editTagDraft(drafts, draft.id, change))}
-						onRemove={() => onChange(removeTagDraft(drafts, draft.id))}
-					/>
-				))}
-			</ul>
-			<div className="tag-actions">
-				<button type="button" className="button" disabled={added === null} onClick={() => added && onChange(added)}>Add tag</button>
-				<span className="field-hint">{added === null ? `There can be at most ${MAX_TAGS} tags.` : WORK_KEPT_NOTE}</span>
-			</div>
-			{model.removed.length > 0 && <p className="dialog-note" role="status">{`${REMOVE_TAG_NOTE} Removed: ${model.removed.join(", ")}.`}</p>}
-			<div className="field">
-				<label className="field-label" htmlFor={mergedId}>Merged worktree name</label>
-				<select id={mergedId} className="field-input" aria-describedby={mergedHintId} value={mergedName} onChange={event => onMergedNameChange(event.target.value as MergedNameColor)}>
-					{MERGED_NAME_COLORS.map(color => <option key={color} value={color}>{MERGED_NAME_COLOR_LABELS[color]}</option>)}
-				</select>
-				<span id={mergedHintId} className="field-hint">{MERGED_NAME_HINT}</span>
-			</div>
+			<SettingsGroup title="Tags" description={TAGS_GROUP_DESCRIPTION}>
+				<div className="tag-actions">
+					<button type="button" className="button" disabled={added === null} aria-describedby={added === null ? mostId : undefined} onClick={add}>Add tag</button>
+					{added === null && <span id={mostId} className="field-hint">{`There can be at most ${MAX_TAGS} tags.`}</span>}
+				</div>
+				<ul className="settings-cards tag-cards" aria-label="Tags">
+					{drafts.map(draft => (
+						<TagCard
+							key={draft.id}
+							draft={draft}
+							problem={model.problems[draft.id]}
+							focusName={draft.id === addedId}
+							onEdit={change => onChange(editTagDraft(drafts, draft.id, change))}
+							onRemove={() => onChange(removeTagDraft(drafts, draft.id))}
+						/>
+					))}
+				</ul>
+				{model.removed.length > 0 && <p className="dialog-note" role="status">{`${REMOVE_TAG_NOTE} Removed: ${model.removed.join(", ")}.`}</p>}
+			</SettingsGroup>
+			<SettingsGroup title="Merged worktrees" description={MERGED_GROUP_DESCRIPTION}>
+				<SettingsRows>
+					<div className="field">
+						<label className="field-label" htmlFor={mergedId}>Merged worktree name</label>
+						<select id={mergedId} className="field-input" aria-describedby={mergedHintId} value={mergedName} onChange={event => onMergedNameChange(event.target.value as MergedNameColor)}>
+							{MERGED_NAME_COLORS.map(color => <option key={color} value={color}>{MERGED_NAME_COLOR_LABELS[color]}</option>)}
+						</select>
+						<span id={mergedHintId} className="field-hint">{MERGED_NAME_HINT}</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
 		</SettingsSection>
 	);
 }

@@ -15,8 +15,10 @@ export interface TagDraft {
 	color: TagColor;
 }
 
-export const TAGS_SECTION_DESCRIPTION = "A tag names a kind of worktree and marks its row in the sidebar with a stripe and a tint in one of the theme's five tag colors, which follow the theme, or in a color of your own from Custom, so your own work, pull requests you review, and experiments stand apart. Work is the default: a worktree with no other tag is a Work worktree. Tags are kept in the app's settings, never in Timber's metadata.";
-export const MERGED_NAME_HINT = "The color of a worktree's name in the sidebar once its pull request is merged. Each choice is the theme's own color, so it changes with the theme.";
+export const TAGS_SECTION_DESCRIPTION = "A tag marks a worktree's row in the sidebar with a stripe and a tint in its color, so kinds of work stand apart. Tags are kept in the app's settings, never in Timber's metadata.";
+export const TAGS_GROUP_DESCRIPTION = "Each tag's color and name. A theme color follows the theme; Custom picks one of your own.";
+export const MERGED_GROUP_DESCRIPTION = "The color of a worktree's name in the sidebar once its pull request is merged.";
+export const MERGED_NAME_HINT = "Each choice is the theme's own color, so it changes with the theme.";
 export const WORK_KEPT_NOTE = "Work is the default tag, so it cannot be removed. It can be renamed and recolored.";
 export const REMOVE_TAG_NOTE = "Removing a tag moves its worktrees back to Work when you save.";
 

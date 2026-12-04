@@ -2697,6 +2697,36 @@ pre:focus-visible {
 	margin: 0;
 }
 
+/*
+ * Settings, Tags: Add tag above a card per tag. In a card, the tag's
+ * colors, its name, and Default or Remove on one line, and the color
+ * picker on a line of its own after the name.
+ */
+.tag-actions,
+.tag-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.tag-row .tag-color-choice {
+	display: contents;
+}
+
+.tag-name {
+	flex: 1 1 160px;
+	min-width: 0;
+}
+
+.tag-default {
+	min-width: 60px;
+}
+
+.tag-problem {
+	flex-basis: 100%;
+}
+
 /* A fieldset's legend sits in its top edge, so the row's top space goes on the legend instead. */
 .settings-section > .dialog-fields > fieldset,
 .settings-section .settings-rows > fieldset {
@@ -9546,23 +9576,7 @@ pre:focus-visible {
 	pointer-events: none;
 }
 
-/* Settings, Tags: one row per tag, its colors, its name, and Remove. */
-.tag-rows {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.tag-row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px;
-}
-
+/* The theme's five tag colors to pick from, in Settings, Tags and in a header's color dialog. */
 .tag-colors {
 	display: flex;
 	gap: 2px;
@@ -9612,10 +9626,6 @@ pre:focus-visible {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
-}
-
-.tag-row .tag-color-choice {
-	display: contents;
 }
 
 .tag-color-custom {
@@ -9718,26 +9728,6 @@ pre:focus-visible {
 
 .header-color-dialog .tag-color-panel {
 	max-width: none;
-}
-
-.tag-name {
-	flex: 1 1 160px;
-	min-width: 0;
-}
-
-.tag-default {
-	min-width: 60px;
-}
-
-.tag-problem {
-	flex-basis: 100%;
-}
-
-.tag-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px;
 }
 
 /* Moving a worktree row: the dragged one fades, and a line shows where it will land. */
