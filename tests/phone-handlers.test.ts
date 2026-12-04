@@ -11,6 +11,7 @@ describe("the phone's handlers", () => {
 	const terminalsRead: string[] = [];
 	const typed: [string, string][] = [];
 	const writesAsked: Array<[string, unknown]> = [];
+	const actionsAsked: Array<[string, unknown]> = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -28,9 +29,19 @@ describe("the phone's handlers", () => {
 		terminals: {
 			read: id => (terminalsRead.push(id), id === "s1" ? { data: "hello", seq: 3 } : null),
 			write: (id, data) => void typed.push([id, data]),
+			open: async request => (actionsAsked.push(["open", request]), { outcome: "not-listed", message: "none" }),
 		},
 		runSyncAction: async request => (writesAsked.push(["sync", request]), { outcome: "done", action: request.action, moved: true, fetchFailure: null }),
 		readPullSetting: async () => ({ ask: false, skip: [] }),
+		listStartableAgents: async () => ["Claude"],
+		readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
+		worktrees: {
+			create: async request => (actionsAsked.push(["new", request]), { outcome: "cancelled" }),
+			rebase: async request => (actionsAsked.push(["rebase", request]), { outcome: "failed", ran: false, failure: { command: null, diagnostic: "none", output: null } }),
+			pullRequest: async request => (actionsAsked.push(["pr", request]), { outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "none", output: null } }),
+			headSubject: async request => (actionsAsked.push(["subject", request]), "Subject"),
+		},
+		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
 	});
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
@@ -73,5 +84,28 @@ describe("the phone's handlers", () => {
 		expect(await handlers.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
 		expect(writesAsked).toEqual([["stage", index], ["unstage", index], ["commit", commit], ["sync", sync]]);
 		expect(await handlers.readPullSetting(undefined)).toEqual({ ask: false, skip: [] });
+	});
+
+	test("the Actions run the window's own functions with the request as checked", async () => {
+		const place = { repository: listed.path, worktree: `${listed.path}-feat` };
+		expect(await handlers.listStartableAgents(undefined)).toEqual(["Claude"]);
+		expect(await handlers.readSetupWait(listed.path)).toEqual({ agent: true, workflows: {} });
+		expect(await handlers.readHeadSubject(place)).toBe("Subject");
+		expect(await handlers.newWorktree({ repository: listed.path, name: "idea", base: null })).toEqual({ outcome: "cancelled" });
+		expect(await handlers.openTerminal({ ...place, cols: 80, rows: 24 })).toMatchObject({ outcome: "not-listed" });
+		expect(await handlers.rebaseWorktree({ ...place, onto: null })).toMatchObject({ outcome: "failed" });
+		const pr = { ...place, title: "T", body: "", base: null, draft: true, reviewers: [] };
+		expect(await handlers.createPullRequest(pr)).toMatchObject({ outcome: "failed" });
+		expect(actionsAsked.map(([name]) => name)).toEqual(["wait", "subject", "new", "open", "rebase", "pr"]);
+		expect(actionsAsked[5]).toEqual(["pr", pr]);
+	});
+
+	test("a tag is set only in a repository in the app's list, and is `unknown` for any other, without asking", async () => {
+		const before = actionsAsked.length;
+		expect(await handlers.setWorktreeTag({ repository: "/home/someone/secret", worktree: "/home/someone/secret-feat", tag: "work" })).toEqual({ outcome: "unknown" });
+		expect(actionsAsked.length).toBe(before);
+		const own = { repository: listed.path, worktree: `${listed.path}-feat`, tag: "work" };
+		expect(await handlers.setWorktreeTag(own)).toMatchObject({ outcome: "saved" });
+		expect(actionsAsked.at(-1)).toEqual(["tag", own]);
 	});
 });

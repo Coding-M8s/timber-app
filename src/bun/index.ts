@@ -36,6 +36,7 @@ import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { createUsageReader } from "./agent-usage";
 import { createGitWrites } from "./git-writes";
+import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createWorktreeFileList } from "./worktree-file-list";
@@ -666,6 +667,10 @@ const sessionSleep = createSessionSleep({
 	idleMinutes: async () => (await preferences.load()).idleSleep,
 	attention: () => attention,
 });
+/** The saved agents whose executable was found, by name only: no command or path leaves. The window's call and the phone's are this one. */
+const startableAgents = async () => foundNames(await terminals.locateAgents());
+/** What Timber's settings say about waiting for setup in a listed repository, as the window reads it. */
+const readSetupWait = (repository: string) => readSetupWaitWith(request => timberSettings.read(request), repository);
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => attention });
 
 
@@ -796,6 +801,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			// Looks for the saved agents' executables only; nothing starts (see ./terminals.ts).
 			locateAgents: () => terminals.locateAgents(),
+			listStartableAgents: () => startableAgents(),
+			readSetupWait: ({ repository }) => readSetupWait(repository),
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
@@ -1108,6 +1115,10 @@ function startPhoneBridgeNow(): void {
 			listTerminals: () => terminals.list(),
 			listSidebarTags: () => sidebarTags.list(),
 			listTags: async () => (await preferences.load()).tags,
+			listStartableAgents: () => startableAgents(),
+			readSetupWait: path => readSetupWait(path),
+			worktrees,
+			sidebarTags,
 			includes: path => repositories.includes(path),
 			loadRepository: path => loadMarkedRepository(path),
 			fileChanges,

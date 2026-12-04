@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileChangeTarget, FileChangesRequest, FileChangesResult } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -8,6 +8,7 @@ import type { PhoneAppearance } from "../appearance";
 import type { ReadChanges } from "../commit-plan";
 import { SESSION_CLOSED_NOTE, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
 import { useRead } from "../use-read";
+import { ActionsPanel } from "./ActionsPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommitScreen } from "./CommitScreen";
 import { DiffScreen } from "./DiffScreen";
@@ -27,22 +28,31 @@ export interface WorktreeScreenProps {
 	onBack: () => void;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
+	/** A session the Actions tab started, to put in the page's list. The screen opens its terminal. */
+	onSession: (session: TerminalSession) => void;
+	/** Open the New worktree screen for this repository. */
+	onNewWorktree: () => void;
 }
 
-type Tab = "sessions" | "changes";
+type Tab = "sessions" | "changes" | "actions";
 
 /**
  * One worktree: its sessions, each of which opens on the Terminal screen (issue 450), and its changes with a
- * read-only diff of each file, and Commit with Pull and Push (issue 454). Actions comes in a later issue. A session
+ * read-only diff of each file, and Commit with Pull and Push (issue 454), and Actions: New worktree, a shell, Run setup,
+ * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload }: WorktreeScreenProps) {
+export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
 	const { shownSession, closedNote, open, close } = useOpenSession(sessions);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
 	const { request, opened, setOpened } = changes;
 	const commit = useCommit(changes.read.result);
+	const started = (session: TerminalSession) => {
+		onSession(session);
+		open(session.id);
+	};
 
 	if (shownSession !== null) {
 		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
@@ -60,13 +70,17 @@ export function WorktreeScreen({ engine, repository, worktree, sessions, status,
 		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
 	}
 
+	// Only the chosen tab's panel is drawn.
+	const panels: Record<Tab, ReactNode> = {
+		sessions: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />,
+		changes: <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} />,
+		actions: <ActionsPanel engine={engine} repository={repository} worktree={worktree} onSession={started} onNewWorktree={onNewWorktree} onReload={onReload} />,
+	};
 	return (
 		<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 			<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} />
 			<Tabs tab={tab} onTab={setTab} />
-			{onChanges
-				? <ChangesPanel read={changes.read} onRefresh={changes.load} onOpen={setOpened} onCommit={commit.start} note={commit.note} scrollTop={changes.listTop} />
-				: <SessionsPanel sessions={sessionsIn(sessions, worktree)} closedNote={closedNote} onOpen={open} />}
+			{panels[tab]}
 		</main>
 	);
 }
@@ -127,7 +141,7 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 		<div className="tabs" role="tablist">
 			<button type="button" role="tab" className="tab" aria-selected={tab === "sessions"} onClick={() => onTab("sessions")}>Sessions</button>
 			<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
-			<button type="button" role="tab" className="tab" aria-selected="false" disabled>Actions</button>
+			<button type="button" role="tab" className="tab" aria-selected={tab === "actions"} onClick={() => onTab("actions")}>Actions</button>
 		</div>
 	);
 }

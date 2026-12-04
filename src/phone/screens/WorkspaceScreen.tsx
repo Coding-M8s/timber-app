@@ -25,6 +25,8 @@ export interface WorkspaceScreenProps {
 	/** Why the last read failed, or null. */
 	problem: string | null;
 	status: Status;
+	/** What did not start after the last New worktree, one line each. Empty when all started. */
+	notice: readonly string[];
 	refreshing: boolean;
 	onRefresh: () => void;
 	onOpen: (worktreeId: string) => void;
@@ -35,7 +37,7 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, refreshing, onRefresh, onOpen, onDisconnect, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onDisconnect, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
@@ -55,6 +57,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<PullStrip refreshing={refreshing} pull={pull} />
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
+				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} onOpen={onOpen} />
 			</div>
 			<footer className="footer">

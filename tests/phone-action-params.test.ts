@@ -1,0 +1,107 @@
+import { describe, expect, test } from "bun:test";
+import { MAX_BODY_LENGTH, MAX_NAME_LENGTH, MAX_PATH_LENGTH, readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "../src/shared/phone/action-params";
+import { PHONE_METHODS } from "../src/shared/phone/methods";
+
+const place = { repository: "/r", worktree: "/r-feat" };
+const pr = { ...place, title: "Add it", body: "Why", base: "main", draft: false, reviewers: [] as string[] };
+const shell = { ...place, cols: 80, rows: 24 };
+
+/** The reason a reader gives for a request it does not take. */
+function reason(read: (params: unknown) => unknown, params: unknown): string {
+	try {
+		read(params);
+	} catch (error) {
+		return (error as Error).message;
+	}
+	throw new Error("The reader took a request it should refuse.");
+}
+
+describe("what a phone may send for the Actions", () => {
+	test("a head subject and a repository take exactly their shapes", () => {
+		expect(readHeadSubjectParams(place)).toEqual(place);
+		expect(reason(readHeadSubjectParams, { ...place, extra: 1 })).toContain("extra");
+		expect(reason(readHeadSubjectParams, { repository: "/r" })).toContain("worktree");
+		expect(readRepositoryParam("/r")).toBe("/r");
+		expect(reason(readRepositoryParam, "")).toContain("path");
+		expect(reason(readRepositoryParam, { repository: "/r" })).toContain("path");
+		expect(reason(readRepositoryParam, "x".repeat(MAX_PATH_LENGTH + 1))).toContain(String(MAX_PATH_LENGTH));
+	});
+
+	test("a new worktree takes a name on Timber's base and nothing else", () => {
+		expect(readNewWorktreeParams({ repository: "/r", name: "  my idea ", base: null })).toEqual({ repository: "/r", name: "  my idea ", base: null });
+		for (const extra of ["workflow", "branch", "assign", "allowClosed"]) expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: null, [extra]: "x" })).toContain(extra);
+		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n", base: "main" })).toContain("base");
+		expect(reason(readNewWorktreeParams, { repository: "/r", name: "n" })).toContain("base");
+		expect(reason(readNewWorktreeParams, { repository: "/r", name: "   ", base: null })).toContain("name");
+		expect(reason(readNewWorktreeParams, { repository: "/r", name: "x".repeat(MAX_NAME_LENGTH + 1), base: null })).toContain("name");
+		expect(readNewWorktreeParams({ repository: "/r", name: "x".repeat(MAX_NAME_LENGTH), base: null }).name).toHaveLength(MAX_NAME_LENGTH);
+		expect(reason(readNewWorktreeParams, { name: "n", base: null })).toContain("repository");
+	});
+
+	test("a tag takes three non-empty texts and a path of at most 4096", () => {
+		expect(readWorktreeTagParams({ ...place, tag: "review" })).toEqual({ ...place, tag: "review" });
+		expect(reason(readWorktreeTagParams, { ...place, tag: "" })).toContain("tag");
+		expect(reason(readWorktreeTagParams, { ...place, tag: "a", extra: 1 })).toContain("extra");
+		expect(reason(readWorktreeTagParams, { ...place, worktree: "x".repeat(MAX_PATH_LENGTH + 1), tag: "a" })).toContain("worktree");
+		expect(reason(readWorktreeTagParams, { ...place, tag: 3 })).toContain("tag");
+	});
+
+	test("a terminal is a shell, one saved agent, or setup with no workflow, at 80 by 24", () => {
+		expect(readOpenTerminalParams(shell)).toEqual(shell);
+		expect(readOpenTerminalParams({ ...shell, agent: "Claude" })).toEqual({ ...shell, agent: "Claude" });
+		expect(readOpenTerminalParams({ ...shell, timberWorktreeSetup: {} })).toEqual({ ...shell, timberWorktreeSetup: {} });
+		expect(reason(readOpenTerminalParams, { ...shell, cols: 100 })).toContain("80");
+		expect(reason(readOpenTerminalParams, { ...shell, rows: 30 })).toContain("24");
+		expect(reason(readOpenTerminalParams, { ...place })).toContain("80");
+		expect(reason(readOpenTerminalParams, { ...shell, agent: "" })).toContain("agent");
+		expect(reason(readOpenTerminalParams, { ...shell, agent: 4 })).toContain("agent");
+	});
+
+	test("a terminal refuses every other field of the window's OpenTerminalRequest, and an agent with setup", () => {
+		const others: Record<string, unknown> = {
+			arenaAttempt: { arena: "a", attempt: "b" },
+			workflowAgent: { workflow: "w" },
+			resume: "00000000-0000-4000-8000-000000000000",
+			name: "Mine",
+			restore: { worktree: "w", index: 0 },
+			review: "text",
+			future: true,
+		};
+		for (const [key, value] of Object.entries(others)) expect(reason(readOpenTerminalParams, { ...shell, [key]: value })).toContain(key);
+		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: { workflow: "w" } })).toContain("workflow");
+		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: null })).toContain("setup");
+		expect(reason(readOpenTerminalParams, { ...shell, timberWorktreeSetup: [] })).toContain("setup");
+		expect(reason(readOpenTerminalParams, { ...shell, agent: "Claude", timberWorktreeSetup: {} })).toContain("not both");
+	});
+
+	test("a rebase is onto the saved base only", () => {
+		expect(readRebaseParams({ ...place, onto: null })).toEqual({ ...place, onto: null });
+		expect(reason(readRebaseParams, { ...place, onto: "main" })).toContain("onto");
+		expect(reason(readRebaseParams, place)).toContain("onto");
+		expect(reason(readRebaseParams, { ...place, onto: null, extra: 1 })).toContain("extra");
+	});
+
+	test("a pull request has a title, a body, a base or null, a draft flag, and no reviewers", () => {
+		expect(readPullRequestParams(pr)).toEqual(pr);
+		expect(readPullRequestParams({ ...pr, title: "", body: "", base: null, draft: true }).title).toBe("");
+		expect(reason(readPullRequestParams, { ...pr, reviewers: ["octo"] })).toContain("reviewers");
+		expect(reason(readPullRequestParams, { ...pr, reviewers: undefined })).toContain("reviewers");
+		expect(reason(readPullRequestParams, { ...pr, draft: "yes" })).toContain("draft");
+		expect(reason(readPullRequestParams, { ...pr, title: "x".repeat(MAX_NAME_LENGTH + 1) })).toContain("title");
+		expect(reason(readPullRequestParams, { ...pr, body: "x".repeat(MAX_BODY_LENGTH + 1) })).toContain("body");
+		expect(reason(readPullRequestParams, { ...pr, base: "x".repeat(MAX_NAME_LENGTH + 1) })).toContain("base");
+		expect(reason(readPullRequestParams, { ...pr, base: 4 })).toContain("base");
+		expect(reason(readPullRequestParams, { ...pr, assignees: [] })).toContain("assignees");
+		expect(readPullRequestParams({ ...pr, body: "x".repeat(MAX_BODY_LENGTH) }).body).toHaveLength(MAX_BODY_LENGTH);
+	});
+
+	test("the allowlist lists them as reads and writes, and its params keep the reasons", () => {
+		for (const method of ["listStartableAgents", "readSetupWait", "readHeadSubject"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
+		for (const method of ["newWorktree", "setWorktreeTag", "openTerminal", "rebaseWorktree", "createPullRequest"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: true });
+		expect(PHONE_METHODS.listStartableAgents.params()).toEqual({ ok: true, value: undefined });
+		expect(PHONE_METHODS.readSetupWait.params("/r")).toEqual({ ok: true, value: "/r" });
+		expect(PHONE_METHODS.readSetupWait.params("")).toMatchObject({ ok: false });
+		expect(PHONE_METHODS.openTerminal.params({ ...shell, arenaAttempt: {} })).toMatchObject({ ok: false, reason: expect.stringContaining("arenaAttempt") });
+		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "n", base: null } });
+	});
+});

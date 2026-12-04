@@ -4,14 +4,16 @@ import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
 import type { SyncActionRequest, SyncActionResult } from "../shared/sync-actions";
 import type { FileChanges } from "./file-changes";
 import type { PhoneHandlers } from "./phone-bridge";
+import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalSessions } from "./terminals";
+import type { WorktreeCommands } from "./worktree-commands";
 
 /**
  * The phone's handlers (see docs/phone.md), from the main process's own: the
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags"> {
+export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -20,11 +22,15 @@ export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "
 	/** The window's own Changes reads and index writes, and its commit. */
 	fileChanges: Pick<FileChanges, "read" | "diff" | "stage" | "unstage" | "commit">;
 	/** The terminal sessions' own read and write, the ones the window's `readTerminal` and `writeTerminal` call. */
-	terminals: Pick<TerminalSessions, "read" | "write">;
+	terminals: Pick<TerminalSessions, "read" | "write" | "open">;
 	/** The window's own Pull and Push. */
 	runSyncAction(request: SyncActionRequest): Promise<SyncActionResult>;
 	/** The saved Pull setting, as the window reads it. */
 	readPullSetting(): Promise<PullConfirmSetting>;
+	/** The window's own new worktree, rebase, pull request, and head subject (see ./worktree-commands.ts). */
+	worktrees: Pick<WorktreeCommands, "create" | "rebase" | "pullRequest" | "headSubject">;
+	/** The window's own tag for a worktree (see ./sidebar-tags.ts). */
+	sidebarTags: Pick<SidebarTagStore, "setWorktreeTag">;
 }
 
 export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
@@ -48,5 +54,14 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		unstageFiles: request => sources.fileChanges.unstage(request),
 		commitStaged: request => sources.fileChanges.commit(request),
 		runSyncAction: request => sources.runSyncAction(request),
+		// Issue 455. The bridge checked each shape (src/shared/phone/action-params.ts). The window's own functions check the listing, except the tag, which only changes the app's settings: it is set only in a repository in the list, and answers `unknown` otherwise, as the window's does.
+		listStartableAgents: () => sources.listStartableAgents(),
+		readSetupWait: repository => sources.readSetupWait(repository),
+		readHeadSubject: request => sources.worktrees.headSubject(request),
+		newWorktree: request => sources.worktrees.create(request),
+		setWorktreeTag: async request => await sources.includes(request.repository) ? sources.sidebarTags.setWorktreeTag(request) : { outcome: "unknown" },
+		openTerminal: request => sources.terminals.open(request),
+		rebaseWorktree: request => sources.worktrees.rebase(request),
+		createPullRequest: request => sources.worktrees.pullRequest(request),
 	};
 }

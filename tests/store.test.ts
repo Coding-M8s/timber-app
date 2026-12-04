@@ -239,6 +239,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		runChop: async () => ({ outcome: "no-chop", message: "No chops here." }),
 		resolveRebaseConflicts: async () => ({ outcome: "not-configured", message: "No agent here." }),
 		readPullSetting: async () => ({ ask: true, skip: [] }),
+		listStartableAgents: async () => [],
+		readSetupWait: async () => null,
 		readPorts: async () => ({ outcome: "read", docker: { state: "read", ports: [] }, sessions: { state: "read", ports: [] }, clashes: [] }),
 	};
 	const push = (path: string) => {

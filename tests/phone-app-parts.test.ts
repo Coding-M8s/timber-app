@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -74,6 +74,14 @@ describe("a connection that worked", () => {
 		const confirm = { name: "confirm", reason: null };
 		expect(connectedScreen(confirm, true)).toEqual({ name: "workspace" });
 		expect(connectedScreen(confirm, false)).toBe(confirm);
+	});
+});
+
+describe("setup waits on a connection change (issue 455)", () => {
+	test("a lost or revoked socket ends them, and nothing else does", () => {
+		expect(endsSetupWaits("lost")).toBe(true);
+		expect(endsSetupWaits("revoked")).toBe(true);
+		for (const state of ["connecting", "connected", "stale", "refused", "unreachable", "busy"] as const) expect(endsSetupWaits(state)).toBe(false);
 	});
 });
 

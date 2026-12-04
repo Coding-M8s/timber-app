@@ -1111,3 +1111,109 @@ button {
 .sheet .button-second {
 	background: transparent;
 }
+
+/* Actions (issue 455): rows like the worktree's, chips, the switch, and what an action said. */
+
+.action-row:disabled {
+	cursor: default;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.chip {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 40px;
+	padding: 0 14px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	font-size: 14px;
+	color: var(--text);
+}
+
+/* The chosen chip has a 2px border, the tag's color for a tag and the text color for Start. Its padding gives the pixel back. */
+.chip[aria-pressed="true"] {
+	padding: 0 13px;
+	border-width: 2px;
+}
+
+.chip-start[aria-pressed="true"] {
+	border-color: var(--text);
+}
+
+.chip-dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 5px;
+}
+
+.switch-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+	font-size: 14px;
+}
+
+.switch-row input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--ahead);
+}
+
+.sheet-note {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.sheet-input {
+	height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 14px;
+}
+
+.sheet-outcome {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.sheet-outcome-title {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.conflict-files {
+	margin: 0;
+	padding: 0 0 0 18px;
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.sheet-link {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	font-size: 14px;
+	color: var(--text);
+	text-decoration: underline;
+}

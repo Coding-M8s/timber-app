@@ -2930,9 +2930,30 @@ at least 44px, except the 36px Disconnect button the design asks for.
   work" and Disconnect. In the demo the connection is an amber `behind` dot
   with "Demo" (here, on Worktree, and on the diff), and the footer says
   "Sample data · nothing leaves the phone".
+- **Actions** (issue 455): rows of at least 44px on the surface, each a label
+  and a `text3` chevron: "New worktree…", "Open a shell", "Run setup",
+  "Rebase onto <base>" (or "Rebase…"), and "Open pull request…". A row whose
+  folder is missing is off, with the desktop's reason under it. Rebase, Run
+  setup, and Open pull request open a bottom sheet (radius 16 on `bgRaised`):
+  its title in 18px semibold, notes in `text2`, the command in mono on
+  `bgPane` under "Runs on the desktop", then how it ended, Run in the `text`
+  fill, and Cancel (Close once it worked). A conflict lists its files in mono
+  and offers "Open a shell". A pull request's link is underlined `text` and
+  opens in a new tab.
+- **New worktree** (issue 455): a back chevron, "New worktree" with the
+  repository in mono, "New worktree in <repository>" in 18px semibold, a Name
+  field in mono (44px, radius 10), Tag chips and Start chips (40px, radius 10,
+  `bgRaised` with a 1px `line`; every Tag chip has a 10px dot in its tag color, and the chosen one a 2px
+  border in the same color, the chosen Start chip a 2px `text` border), a
+  "Run setup scripts" switch, "Runs on the desktop" with the `timber new`
+  command and, with setup on, the setup command, then Create worktree (the
+  main button, "Creating…" while it runs) and Cancel. A bad name or a refusal
+  shows its reason under the field in `error`. The button says
+  "Creating…", "Setting the tag…", "Starting setup…", or "Starting…" while it
+  runs, and never waits for setup: an agent that waits for it is started later
+  by the page, and Workspace says so in `text2` above the list.
 - **Worktree**: a back chevron, the worktree's name, and "repository · ↑n"
-  in mono; the Sessions, Changes, and Actions tabs, Actions not yet
-  tappable; the selected tab has a 2px `text` underline. Sessions has a 60px
+  in mono; the Sessions, Changes, and Actions tabs; the selected tab has a 2px `text` underline. Sessions has a 60px
   row per session with an agent or shell icon, its name,
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,

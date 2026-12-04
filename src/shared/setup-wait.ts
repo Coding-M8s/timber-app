@@ -1,4 +1,4 @@
-import type { TimberValues } from "./timber-config";
+import type { TimberSettingsReadResult, TimberSettingsRequest, TimberValues } from "./timber-config";
 
 /**
  * Whether an agent the app starts in a new worktree waits for that
@@ -47,4 +47,25 @@ export function setupWaitOf(effective: TimberValues): SetupWait {
 export function waitsForSetup(rule: SetupWait, workflow: string | null = null): boolean {
 	const own = workflow === null ? null : rule.workflows[workflow] ?? null;
 	return own ?? rule.agent;
+}
+
+/** Whether one agent location has an executable to start, as `locateAgents` found it. */
+export const foundNames = (locations: ReadonlyArray<{ name: string; lookup: { state: string } }>): string[] =>
+	locations.filter(location => location.lookup.state === "found").map(location => location.name);
+
+/**
+ * What the settings that apply to a repository say about waiting, read
+ * through Timber with `read` (the window's `readTimberSettings`). Null when
+ * the read fails or throws, so a repository not in the list is null too. The
+ * window's store, the main process's phone handler, and the mock engine read
+ * it this one way.
+ */
+export async function readSetupWaitWith(read: (request: TimberSettingsRequest) => Promise<TimberSettingsReadResult>, repository: string): Promise<SetupWait | null> {
+	let result: TimberSettingsReadResult;
+	try {
+		result = await read({ scope: "repository", repository });
+	} catch {
+		return null;
+	}
+	return result.outcome === "read" ? setupWaitOf(result.settings.effective) : null;
 }

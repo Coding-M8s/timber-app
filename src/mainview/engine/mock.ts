@@ -4,6 +4,7 @@ import { type StatusHookControls, createMockStatusHooks } from "./mock-status-ho
 import { type Attention, assumedAttention } from "../../shared/attention";
 import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
+import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
@@ -1504,6 +1505,8 @@ export function createMockEngine(
 		...sidebarTagEngine,
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),
+		listStartableAgents: async () => foundNames(await terminals.locateAgents()),
+		readSetupWait: repository => readSetupWaitWith(request => timberConfig.readTimberSettings(request), repository),
 		readPullSetting: async () => structuredClone(preferences.pull),
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),

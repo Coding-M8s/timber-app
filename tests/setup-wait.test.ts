@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { agentAfterSetupNote, describeAgentHeldBack, sessionAgentLabel, setupWaitReason } from "../src/mainview/setup-format";
 import { createAppStore } from "../src/mainview/store/store";
-import { STARTS_BESIDE, setupWaitOf, waitsForSetup } from "../src/shared/setup-wait";
+import { STARTS_BESIDE, foundNames, readSetupWaitWith, setupWaitOf, waitsForSetup } from "../src/shared/setup-wait";
 import type { TimberValues } from "../src/shared/timber-config";
 import { until } from "./support/runtime";
 
@@ -128,5 +128,38 @@ describe("starting setup and an agent in a new worktree on the mock engine", () 
 		expect(await until(() => toasts().some(text => text.includes("setup was closed or stopped before it finished")))).toBe(true);
 		await Bun.sleep(50);
 		expect(agents()).toEqual([]);
+	});
+});
+
+describe("the phone's reads of agents and the wait rule (issue 455)", () => {
+	test("foundNames keeps the names of the agents whose executable was found, in order, and nothing else", () => {
+		expect(foundNames([
+			{ name: "Claude", lookup: { state: "found" } },
+			{ name: "Gone", lookup: { state: "not-found" } },
+			{ name: "Relative", lookup: { state: "unusable" } },
+			{ name: "Codex", lookup: { state: "found" } },
+		])).toEqual(["Claude", "Codex"]);
+	});
+
+	test("readSetupWaitWith answers the rule that applies, and null when the settings cannot be read", async () => {
+		const asked: unknown[] = [];
+		const reading = (outcome: "read" | "failed") => async (request: unknown) => {
+			asked.push(request);
+			return (outcome === "read" ? { outcome, command: "timber config", settings: { effective: { agent: launcher(true) } } } : { outcome, failure: { command: null, diagnostic: "no", output: null } }) as never;
+		};
+		expect(await readSetupWaitWith(reading("read"), "/r")).toEqual({ agent: true, workflows: {} });
+		expect(asked).toEqual([{ scope: "repository", repository: "/r" }]);
+		expect(await readSetupWaitWith(reading("failed"), "/r")).toBeNull();
+		expect(await readSetupWaitWith(async () => { throw new Error("gone"); }, "/r")).toBeNull();
+	});
+
+	test("the mock engine lists the startable agents by name only, and reads the wait rule of a known repository", async () => {
+		const engine = createMockEngine();
+		const names = await engine.listStartableAgents();
+		const located = await engine.locateAgents();
+		expect(names).toEqual(located.filter(location => location.lookup.state === "found").map(location => location.name));
+		expect(names.length).toBeGreaterThan(0);
+		expect(await engine.readSetupWait(TIMBER)).toMatchObject({ agent: false });
+		expect(await engine.readSetupWait("/not/listed")).toBeNull();
 	});
 });

@@ -1,6 +1,7 @@
 import type { Engine } from "../engine";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams } from "./changes-params";
+import { readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
 /**
@@ -9,7 +10,8 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * without one for a method here that is the desktop's own call. Each later
  * phone issue adds its calls here and a handler in src/bun/phone-handlers.ts.
  * Writes came with issue 450 (typing) and issue 454 (stage, commit, pull,
- * push).
+ * push); issue 455 adds the Actions: a new worktree and its tag, a shell, an
+ * agent or setup in a terminal, a rebase, and a pull request.
  *
  * `kind` says who answers: "engine" for a call the main process's own handler
  * answers, as the window's does (the handlers table, see
@@ -32,6 +34,14 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * own writes, with the same request: `shown` or `target` as the phone showed
  * them (see ./write-params.ts). readPullSetting answers whether Pull asks
  * first, so the phone asks where the window does.
+ *
+ * listStartableAgents, readSetupWait, readHeadSubject, newWorktree,
+ * setWorktreeTag, openTerminal, rebaseWorktree, and createPullRequest are the
+ * window's own calls, taken only in the shapes of ./action-params.ts: no
+ * workflow, branch, or issue for a new worktree, no reviewers for a pull
+ * request, and for a terminal only a shell, a saved agent, or setup with no
+ * workflow. listStartableAgents and readSetupWait answer names and a rule
+ * only, never a command, a path, or a setting's value.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -84,6 +94,15 @@ export const PHONE_METHODS = {
 	unstageFiles: { kind: "engine", writes: true, params: (params: unknown) => checked(readIndexWriteParams, params) },
 	commitStaged: { kind: "engine", writes: true, params: (params: unknown) => checked(readCommitParams, params) },
 	runSyncAction: { kind: "engine", writes: true, params: (params: unknown) => checked(readSyncParams, params) },
+	// Issue 455: the Actions of a worktree.
+	listStartableAgents: { kind: "engine", writes: false, params: none },
+	readSetupWait: { kind: "engine", writes: false, params: (params: unknown) => checked(readRepositoryParam, params) },
+	readHeadSubject: { kind: "engine", writes: false, params: (params: unknown) => checked(readHeadSubjectParams, params) },
+	newWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readNewWorktreeParams, params) },
+	setWorktreeTag: { kind: "engine", writes: true, params: (params: unknown) => checked(readWorktreeTagParams, params) },
+	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
+	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
+	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;

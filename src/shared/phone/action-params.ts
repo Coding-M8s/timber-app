@@ -1,0 +1,125 @@
+import { isRecord, text } from "./changes-params";
+import type { CreatePullRequestRequest, HeadSubjectRequest } from "../timber-pr";
+import type { NewWorktreeRequest } from "../model";
+import type { OpenTerminalRequest } from "../terminal";
+import type { RebaseRequest } from "../timber-rebase";
+import type { SetWorktreeTagRequest } from "../worktree-tags";
+
+/**
+ * Reads what a phone sent for the calls of issue 455: startable agents, the
+ * setup wait rule, a worktree's head subject, a new worktree, its tag, a
+ * terminal, a rebase, and a pull request. Each must be exactly the request
+ * the window sends, with the fields a phone never fills fixed to the values
+ * it may send: a key that is not named here is refused, so a field added to
+ * a request later is refused until it is read here. The main process then
+ * checks the request again as it does for the window (the repository and
+ * worktree are listed). Pure; a bad shape throws an Error, which the bridge
+ * answers as an error without calling the handler.
+ */
+
+/** The longest a name, title, or base may be, in UTF-16 code units. */
+export const MAX_NAME_LENGTH = 1000;
+/** The longest a pull request's description may be. Well inside one bridge message. */
+export const MAX_BODY_LENGTH = 16000;
+/** The longest path a phone may name. */
+export const MAX_PATH_LENGTH = 4096;
+
+/** The size a phone's terminal starts at: it never sizes a terminal, and draws at whatever the desktop reports. */
+export const PHONE_COLS = 80;
+export const PHONE_ROWS = 24;
+
+/** Refuses a record that holds a key outside `allowed`. */
+function only(record: Record<string, unknown>, allowed: readonly string[], what: string): void {
+	const extra = Object.keys(record).find(key => !allowed.includes(key));
+	if (extra !== undefined) throw new Error(`A phone may not send ${extra} with ${what}.`);
+}
+
+function asRecord(params: unknown, what: string): Record<string, unknown> {
+	if (!isRecord(params)) throw new Error(`The request for ${what} needs its fields.`);
+	return params;
+}
+
+/** A non-empty text of at most `limit` code units. */
+function limited(record: Record<string, unknown>, key: string, limit: number): string {
+	const value = text(record, key);
+	if (value.trim() === "") throw new Error(`The request needs ${key} as text that is not empty.`);
+	if (value.length > limit) throw new Error(`The request needs ${key} of at most ${limit} characters.`);
+	return value;
+}
+
+const path = (record: Record<string, unknown>, key: string): string => limited(record, key, MAX_PATH_LENGTH);
+
+/** The path of a repository, as readSetupWait takes it. */
+export function readRepositoryParam(params: unknown): string {
+	if (typeof params !== "string" || params === "") throw new Error("The request needs the repository's path.");
+	if (params.length > MAX_PATH_LENGTH) throw new Error(`The request needs a path of at most ${MAX_PATH_LENGTH} characters.`);
+	return params;
+}
+
+/** The head subject read of one worktree. Throws when it is not exactly that. */
+export function readHeadSubjectParams(params: unknown): HeadSubjectRequest {
+	const record = asRecord(params, "a head subject");
+	only(record, ["repository", "worktree"], "a head subject");
+	return { repository: path(record, "repository"), worktree: path(record, "worktree") };
+}
+
+/** A new worktree from a name, on Timber's base, with no workflow, branch, assignment, or closed issue. Throws when it is not exactly that. */
+export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
+	const record = asRecord(params, "a new worktree");
+	only(record, ["repository", "name", "base"], "a new worktree");
+	if (record.base !== null) throw new Error("A phone starts a new worktree from Timber's base (base: null).");
+	const name = limited(record, "name", MAX_NAME_LENGTH);
+	return { repository: path(record, "repository"), name, base: null };
+}
+
+/** A tag for a worktree. Throws when it is not exactly that. */
+export function readWorktreeTagParams(params: unknown): SetWorktreeTagRequest {
+	const record = asRecord(params, "a tag");
+	only(record, ["repository", "worktree", "tag"], "a tag");
+	return { repository: path(record, "repository"), worktree: path(record, "worktree"), tag: limited(record, "tag", MAX_NAME_LENGTH) };
+}
+
+/**
+ * A shell, one saved agent, or the worktree's setup scripts, at the size a
+ * phone starts a terminal. Never an arena attempt, a workflow's agent, a
+ * workflow for setup, a resumed or restored session, a name, or a review.
+ */
+export function readOpenTerminalParams(params: unknown): OpenTerminalRequest {
+	const record = asRecord(params, "a terminal");
+	only(record, ["repository", "worktree", "cols", "rows", "agent", "timberWorktreeSetup"], "a terminal");
+	if (record.cols !== PHONE_COLS || record.rows !== PHONE_ROWS) throw new Error(`A phone starts a terminal at ${PHONE_COLS} by ${PHONE_ROWS}.`);
+	const request: OpenTerminalRequest = { repository: path(record, "repository"), worktree: path(record, "worktree"), cols: PHONE_COLS, rows: PHONE_ROWS };
+	const hasAgent = Object.hasOwn(record, "agent");
+	const hasSetup = Object.hasOwn(record, "timberWorktreeSetup");
+	if (hasAgent && hasSetup) throw new Error("A phone starts an agent or setup, not both.");
+	if (hasAgent) request.agent = limited(record, "agent", MAX_NAME_LENGTH);
+	if (hasSetup) {
+		const setup = record.timberWorktreeSetup;
+		if (!isRecord(setup) || Object.keys(setup).length !== 0) throw new Error("A phone runs setup with no workflow (timberWorktreeSetup: {}).");
+		request.timberWorktreeSetup = {};
+	}
+	return request;
+}
+
+/** A rebase onto the worktree's saved base. Throws when it is not exactly that. */
+export function readRebaseParams(params: unknown): RebaseRequest {
+	const record = asRecord(params, "a rebase");
+	only(record, ["repository", "worktree", "onto"], "a rebase");
+	if (record.onto !== null) throw new Error("A phone rebases onto the worktree's saved base (onto: null).");
+	return { repository: path(record, "repository"), worktree: path(record, "worktree"), onto: null };
+}
+
+/** A pull request with no reviewers. Throws when it is not exactly that. */
+export function readPullRequestParams(params: unknown): CreatePullRequestRequest {
+	const record = asRecord(params, "a pull request");
+	only(record, ["repository", "worktree", "title", "body", "base", "draft", "reviewers"], "a pull request");
+	const title = text(record, "title");
+	const body = text(record, "body");
+	if (title.length > MAX_NAME_LENGTH) throw new Error(`The request needs title of at most ${MAX_NAME_LENGTH} characters.`);
+	if (body.length > MAX_BODY_LENGTH) throw new Error(`The request needs body of at most ${MAX_BODY_LENGTH} characters.`);
+	const base = record.base;
+	if (base !== null && (typeof base !== "string" || base.length > MAX_NAME_LENGTH)) throw new Error(`The request needs base as text of at most ${MAX_NAME_LENGTH} characters, or null.`);
+	if (typeof record.draft !== "boolean") throw new Error("The request needs draft as true or false.");
+	if (!Array.isArray(record.reviewers) || record.reviewers.length !== 0) throw new Error("A phone asks for no reviewers (reviewers: []).");
+	return { repository: path(record, "repository"), worktree: path(record, "worktree"), title, body, base, draft: record.draft, reviewers: [] };
+}

@@ -96,7 +96,7 @@ import { describeHandoffNotListed, handoffSession, handoffSessions } from "../ha
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { workflowAgentLabel } from "../agent-format";
 import { describeAgentHeldBack, describeAgentWaiting, sessionAgentLabel, setupWaitReason } from "../setup-format";
-import { type SetupWait, setupWaitOf, waitsForSetup } from "../../shared/setup-wait";
+import { type SetupWait, readSetupWaitWith, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
 import { wantSidebarReveal } from "../sidebar-reveal";
@@ -5363,15 +5363,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
-		let read: TimberSettingsReadResult;
-		try {
-			read = await engine.readTimberSettings({ scope: "repository", repository: repositoryPath });
-		} catch {
-			return null;
-		}
-		if (read.outcome !== "read") return null;
-		const rule = setupWaitOf(read.settings.effective);
-		update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule } });
+		const rule = await readSetupWaitWith(request => engine.readTimberSettings(request), repositoryPath);
+		if (rule !== null) update({ setupWaits: { ...state.setupWaits, [repositoryPath]: rule } });
 		return rule;
 	}
 

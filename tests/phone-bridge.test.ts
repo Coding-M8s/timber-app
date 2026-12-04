@@ -240,12 +240,12 @@ describe("choosing the address and the handlers", () => {
 		expect(() => start({ handlers: { ...handlers, removeRepository: async () => null } as unknown as PhoneHandlers }).bridge).toThrow();
 	});
 
-	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, and Pull and Push write, and resizing is not allowed", () => {
+	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, and the Actions write, and resizing is not allowed", () => {
 		expect(PHONE_METHODS.readFileChanges.writes).toBe(false);
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "runSyncAction", "stageFiles", "unstageFiles", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -507,7 +507,7 @@ describe("the encrypted session", () => {
 
 	test("a method off the allowlist is refused, and the phone stays", async () => {
 		const { client } = await paired();
-		for (const method of ["addRepository", "openTerminal", "toString", "__proto__", "hello"]) {
+		for (const method of ["addRepository", "resizeTerminal", "toString", "__proto__", "hello"]) {
 			expect(await client.ask(method)).toMatchObject({ error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` });
 		}
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
