@@ -19,20 +19,23 @@ import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelc
  * module. The handlers are stand-ins, since what they answer is the main process's business.
  */
 
+/** The page folder and, beside it, a file outside the page that no request may reach. */
+let pageRoot: string;
 let pageFolder: string;
 let storeFolder: string;
 let clock: number;
 
 beforeAll(() => {
-	pageFolder = mkdtempSync(join(tmpdir(), "timber-app-phone-page-"));
-	mkdirSync(join(pageFolder, "assets"));
+	pageRoot = mkdtempSync(join(tmpdir(), "timber-app-phone-page-"));
+	pageFolder = join(pageRoot, "page");
+	mkdirSync(join(pageFolder, "assets"), { recursive: true });
 	writeFileSync(join(pageFolder, "index.html"), "<!doctype html><title>Timber</title>");
 	writeFileSync(join(pageFolder, "assets", "index.js"), "console.log(1)");
 	writeFileSync(join(pageFolder, "phone-build.json"), JSON.stringify({ build: "page-1" }));
-	writeFileSync(join(tmpdir(), "timber-app-phone-secret.txt"), "outside");
+	writeFileSync(join(pageRoot, "timber-app-phone-secret.txt"), "outside");
 });
 
-afterAll(() => rmSync(pageFolder, { recursive: true, force: true }));
+afterAll(() => rmSync(pageRoot, { recursive: true, force: true }));
 
 beforeEach(() => {
 	storeFolder = mkdtempSync(join(tmpdir(), "timber-app-phone-store-"));

@@ -1,6 +1,8 @@
 {
   "version": 1,
   "files": {
+    "tests/test-run.test.ts": 2000,
+    "tests/browser-cleanup-browser.test.ts": 1500,
     "tests/changes-quiet-browser.test.ts": 61302,
     "tests/chops-panel-browser.test.ts": 36883,
     "tests/arena-model-field-browser.test.ts": 23065,

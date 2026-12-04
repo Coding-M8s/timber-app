@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, normalize } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
+import type { Readable } from "node:stream";
+import { openBrowsers } from "./open-browsers";
 import { testPages } from "./test-pages";
 
 /**
@@ -134,7 +136,10 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 	const server = await servePage(page, routes);
 	const url = `http://127.0.0.1:${server.port}/timber-test.html`;
 
-	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser();
+	const { send, evaluate, accessibleName, until, navigate, close: closeBrowser } = await startBrowser().catch(async (error: unknown) => {
+		await server.stop(true);
+		throw error;
+	});
 
 	async function load(): Promise<void> {
 		await navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
@@ -158,9 +163,15 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		return box;
 	}
 
-	await send("Page.enable");
-	await send("Runtime.enable");
-	await load();
+	try {
+		await send("Page.enable");
+		await send("Runtime.enable");
+		await load();
+	} catch (error) {
+		await closeBrowser();
+		await server.stop(true);
+		throw error;
+	}
 
 	return {
 		reload: load,
@@ -289,8 +300,7 @@ type Send = <Result = unknown>(method: string, params?: Record<string, unknown>)
  */
 const PAGE_LOAD_WAIT = 20_000;
 
-/** A headless browser with one blank tab, over its debugging protocol. */
-async function startBrowser(): Promise<{
+interface StartedBrowser {
 	send: Send;
 	evaluate<Value>(expression: string): Promise<Value>;
 	accessibleName(selector: string): Promise<string>;
@@ -298,7 +308,10 @@ async function startBrowser(): Promise<{
 	/** Open `url` in the tab and wait until `ready` is true in it, navigating again when the network change dropped part of the load. */
 	navigate(url: string, ready: string, what: string): Promise<void>;
 	close(): Promise<void>;
-}> {
+}
+
+/** A headless browser with one blank tab, over its debugging protocol. It is ended and its folders removed when starting it fails. */
+async function startBrowser(): Promise<StartedBrowser> {
 	if (browserPath === null) throw new Error("No browser is installed.");
 	const profile = await mkdtemp(join(tmpdir(), "timber-app-browser-"));
 	const browser = spawn(browserPath, [
@@ -306,6 +319,62 @@ async function startBrowser(): Promise<{
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
 		"--disable-sync", "--disable-extensions", "--no-sandbox", "about:blank",
 	], { stdio: ["ignore", "ignore", "pipe"] });
+	const stop = () => stopBrowser(browser, profile);
+	try {
+		return await connect(browser, stop);
+	} catch (error) {
+		await stop();
+		throw error;
+	}
+}
+
+/** How long a browser gets to end after SIGTERM before it is killed. */
+const BROWSER_STOP_WAIT = 5000;
+
+/**
+ * End the browser and remove its profile and the folder Chrome made for
+ * itself in the temporary folder. The profile is removed only once every
+ * process of the browser has ended: Chrome and its helpers (renderers, GPU,
+ * network) write to it while they shut down, so removing it sooner left it
+ * behind. Chrome's own folder is the one the profile's SingletonSocket link
+ * points into.
+ */
+async function stopBrowser(browser: ChildProcess, profile: string): Promise<void> {
+	const own = await readlink(join(profile, "SingletonSocket")).then(dirname, () => null);
+	if (browser.exitCode === null && browser.signalCode === null) {
+		const ended = new Promise(done => browser.once("exit", done));
+		browser.kill();
+		const timer = setTimeout(() => browser.kill("SIGKILL"), BROWSER_STOP_WAIT);
+		await ended;
+		clearTimeout(timer);
+	}
+	await helpersEnded(profile);
+	await rm(profile, { recursive: true, force: true }).catch(() => {});
+	if (own !== null && basename(own).startsWith("org.chromium.Chromium.")) await rm(own, { recursive: true, force: true }).catch(() => {});
+}
+
+/**
+ * Wait until no process names `profile`, which every helper of the browser
+ * has in its arguments, and kill those still there after BROWSER_STOP_WAIT.
+ * The profile is a new temporary folder, so no other process names it.
+ * Not on Windows, which has no pgrep.
+ */
+async function helpersEnded(profile: string): Promise<void> {
+	if (process.platform === "win32") return;
+	const left = () => Bun.spawnSync(["pgrep", "-f", profile], { stdout: "pipe", stderr: "ignore" }).exitCode === 0;
+	const deadline = performance.now() + BROWSER_STOP_WAIT;
+	let killed = false;
+	while (left()) {
+		if (!killed && performance.now() > deadline) {
+			Bun.spawnSync(["pkill", "-KILL", "-f", profile], { stdout: "ignore", stderr: "ignore" });
+			killed = true;
+		}
+		await Bun.sleep(25);
+	}
+}
+
+/** Reach the started browser over its debugging protocol, with one blank tab. `stop` ends it. */
+async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop: () => Promise<void>): Promise<StartedBrowser> {
 	const debugUrl = await new Promise<string>((found, failed) => {
 		let seen = "";
 		const timer = setTimeout(() => failed(new Error(`The browser did not start: ${seen.slice(0, 300)}`)), 20_000);
@@ -391,18 +460,13 @@ async function startBrowser(): Promise<{
 		throw new Error(`Never happened: ${what}`);
 	}
 
-	return {
-		send,
-		evaluate,
-		accessibleName,
-		until,
-		navigate,
-		async close() {
-			socket.close();
-			browser.kill();
-			await rm(profile, { recursive: true, force: true }).catch(() => {});
-		},
-	};
+	async function close(): Promise<void> {
+		openBrowsers.delete(close);
+		socket.close();
+		await stop();
+	}
+	openBrowsers.add(close);
+	return { send, evaluate, accessibleName, until, navigate, close };
 }
 
 /** A phone's browser, as the phone page's tests see it. */
@@ -470,7 +534,12 @@ export async function openPhonePage(url: string, options: { before?: string } = 
 
 	const touch = (type: string, points: { x: number; y: number }[]) => send("Input.dispatchTouchEvent", { type, touchPoints: points });
 
-	await open(url);
+	try {
+		await open(url);
+	} catch (error) {
+		await close();
+		throw error;
+	}
 	return {
 		evaluate,
 		until,

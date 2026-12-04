@@ -73,7 +73,13 @@ bun run test:serial                   # one process, for debugging
 ```
 
 `bun run test` is `bun test --parallel=4 --timeout=30000 --timings
-tests/timings.json`. Bun starts four workers, so several runs at once, such as
+tests/timings.json`, run by `scripts/test.ts`. That gives the run a temporary
+folder of its own (TMPDIR, TEMP, and TMP name it, for the tests and every
+process they start) and runs `bun test` in a process group of its own. When
+the run ends, passing, failing, or stopped with Ctrl+C or SIGTERM, it stops
+what the tests left running and removes the folder. A run killed outright
+leaves its folder until the next run, which removes the folders of runs whose
+process is gone. A plain `bun test` has none of this. Bun starts four workers, so several runs at once, such as
 one per worktree, do not saturate the machine, and each test file
 gets a fresh global, module registry, and environment. The tests in one file
 still run one after another. So a test file must not depend on another: make
@@ -97,7 +103,9 @@ more than 40 seconds in CI.
 The browser tests (`*-browser.test.ts`) build their pages once and keep the
 build in `node_modules/.cache/timber-test-pages`, built again when the
 sources change; see [the architecture](docs/architecture.md#browser-tests).
-Delete that folder to build them again regardless.
+Delete that folder to build them again regardless. A browser a test file left
+open, such as after a failed test, is closed when the file ends
+(`tests/support/cleanup.ts`).
 
 When you add a test file, give it a duration by running it alone. Bun keeps
 the other files' durations as they are:
