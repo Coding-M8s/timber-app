@@ -7133,35 +7133,32 @@ pre:focus-visible {
 	overflow-y: auto;
 }
 
-/* Settings, Shortcuts: the shortcuts side by side where there is room, then the keys that stay as they are. */
-.shortcut-fields {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-	gap: 12px;
-}
-
+/*
+ * Settings, Shortcuts: a row per shortcut in its group. The field keeps its
+ * width, so Reset showing beside it moves nothing. Fixed keys is a list in
+ * a panel, a row per key.
+ */
 .shortcut-row {
 	display: flex;
 	gap: 8px;
 	align-items: center;
 }
 
+/* The field's width follows the panel's, never Reset, with room kept beside it for Reset. */
 .shortcut-row .field-input {
-	flex: 1 1 auto;
-	min-width: 0;
+	flex: none;
+	width: min(16em, calc(100% - 6em));
 	cursor: pointer;
 }
 
-.shortcut-fixed {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+/* Reset takes the field's height and top, so the row does not grow when it shows. */
+.shortcut-row .button {
+	align-self: stretch;
+	height: auto;
+	margin-top: 0;
 }
 
 .shortcut-fixed-list {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
 	margin: 0;
 }
 
@@ -7172,7 +7169,7 @@ pre:focus-visible {
 }
 
 .shortcut-fixed-row dt {
-	min-width: 16em;
+	min-width: 18em;
 	color: var(--text);
 }
 

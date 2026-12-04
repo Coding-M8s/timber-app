@@ -1,16 +1,19 @@
 import { useId, useState } from "react";
 import {
-	CHOP_SHORTCUT_IDS, SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, type Chord, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, defaultChord, describeChord,
+	CHOP_SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, type Chord, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, defaultChord, describeChord,
 	pressedKeyProblem, reservedReason, resetShortcut, sameShortcuts, shortcutChord, shortcutProblem, withShortcut,
 } from "../../../shared/shortcuts";
 import type { ZoomStep } from "../../../shared/zoom";
 import { isMac } from "../../platform";
 import { zoomKey } from "../../zoom-keys";
 import { useAppState } from "../../store/react";
-import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
-/** What each field says under its key: a shortcut is taken from a program in a terminal too. */
-export const TERMINAL_NOTE = "It works in a terminal too, so the program there does not get it.";
+/** Said once, as the first group's line: a shortcut is taken from a program in a terminal too. */
+export const TERMINAL_NOTE = "Each key in General, Panels, New, and Chops works in a terminal too, so the program there does not get it.";
+
+/** What the Chops group says in place of its keys while "Use chops" is off. */
+export const CHOPS_OFF_NOTE = "The chop shortcuts are listed here while Use chops is on, in Settings, Chops.";
 
 /** What a field shows for a shortcut with no key. */
 export const NO_KEY = "None";
@@ -76,12 +79,25 @@ export function resetShortcutChange(id: ShortcutId, settings: ShortcutSettings, 
 	return { problem, next: problem === null ? resetShortcut(settings, id) : null };
 }
 
-/** The shortcuts Settings lists: every one, without the chop shortcuts while "Use chops" is off. */
-export function listedShortcuts(useChops: boolean): ShortcutId[] {
-	return SHORTCUT_IDS.filter(id => useChops || !CHOP_SHORTCUT_IDS.includes(id));
+/** A group of shortcuts in Settings, Shortcuts: its heading and its keys, in the order shown. */
+export interface ShortcutGroup {
+	title: string;
+	ids: readonly ShortcutId[];
 }
 
-/** The app's keys that cannot be changed, as Settings lists them under the ones that can. */
+const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+	{ title: "General", ids: ["palette", "quick-open", "settings", "next-waiting", "next-working", "session-chips"] },
+	{ title: "Panels", ids: ["files-panel", "changes-panel"] },
+	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
+	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },
+];
+
+/** The groups Settings, Shortcuts shows, in order. While "Use chops" is off the Chops group lists no keys and says where they went. */
+export function shortcutGroups(useChops: boolean): ShortcutGroup[] {
+	return SHORTCUT_GROUPS.map(group => ({ title: group.title, ids: useChops ? group.ids : group.ids.filter(id => !CHOP_SHORTCUT_IDS.includes(id)) }));
+}
+
+/** The app's keys that cannot be changed, as Settings lists them in Fixed keys, under the ones that can. */
 export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
 	return mac
 		? [
@@ -152,10 +168,16 @@ export function ShortcutField({ id, settings, context, onChange }: { id: Shortcu
 				)}
 			</div>
 			{problem === null
-				? <span id={`${fieldId}-hint`} className="field-hint">{defaultNote(chord, id, mac)}{id === "session-chips" ? "" : ` ${TERMINAL_NOTE}`}</span>
+				? <span id={`${fieldId}-hint`} className="field-hint">{defaultNote(chord, id, mac)}</span>
 				: <span id={`${fieldId}-hint`} className="field-error" role="alert">{problem}</span>}
 		</div>
 	);
+}
+
+/** A shortcut group's line: the terminal note for the first, where the chop shortcuts went for an empty Chops, or none. */
+function groupLine(group: ShortcutGroup, first: boolean): { description?: string } {
+	if (first) return { description: TERMINAL_NOTE };
+	return group.ids.length === 0 ? { description: CHOPS_OFF_NOTE } : {};
 }
 
 export interface ShortcutsSectionViewProps {
@@ -173,25 +195,27 @@ export interface ShortcutsSectionViewProps {
 
 /** Settings, Shortcuts as drawn from its data, so it can be tested without a window. */
 export function ShortcutsSectionView({ mac = false, shortcuts, useChops, canSave, save, onChange, onSave }: ShortcutsSectionViewProps) {
-	const fixedId = useId();
 	const context: ShortcutContext = { mac, useChops };
 	const modifier = mac ? "Cmd" : "Ctrl";
 	return (
 		<SettingsSection
 			title="Shortcuts"
-			description={`The app's keys, each ${modifier} and a letter or digit, with or without Shift, or ${modifier} and a comma. They work anywhere in the window, a terminal included. To change one, focus its field and press the new key. A key that a terminal, the text editor, text fields, or zoom keep, or that another shortcut has, is refused with the reason. They are kept in the app's settings file.`}
+			description={`The app's keys, each ${modifier} and a letter or digit, with or without Shift, or ${modifier} and a comma. To change one, focus its field and press the new key; a key that is taken is refused with the reason.`}
 			save={save}
 			canSave={canSave}
 			onSave={onSave}
 		>
-			<div className="shortcut-fields">
-				{listedShortcuts(useChops).map(id => <ShortcutField key={id} id={id} settings={shortcuts} context={context} onChange={onChange} />)}
-			</div>
-			{!useChops && <p className="field-hint">The chop shortcuts are listed here while Use chops is on, in Settings, Chops.</p>}
-			<section className="shortcut-fixed" aria-labelledby={fixedId}>
-				<h4 id={fixedId} className="timber-block-title">Keys that stay as they are</h4>
-				<p className="field-hint">These follow the ways of terminals and browsers.</p>
-				<dl className="shortcut-fixed-list">
+			{shortcutGroups(useChops).map((group, index) => (
+				<SettingsGroup key={group.title} title={group.title} {...groupLine(group, index === 0)}>
+					{group.ids.length > 0 && (
+						<SettingsRows>
+							{group.ids.map(id => <ShortcutField key={id} id={id} settings={shortcuts} context={context} onChange={onChange} />)}
+						</SettingsRows>
+					)}
+				</SettingsGroup>
+			))}
+			<SettingsGroup title="Fixed keys" description="These follow the ways of terminals and browsers.">
+				<dl className="settings-rows shortcut-fixed-list">
 					{fixedKeys(mac).map(entry => (
 						<div key={entry.keys} className="shortcut-fixed-row">
 							<dt className="mono">{entry.keys}</dt>
@@ -199,7 +223,7 @@ export function ShortcutsSectionView({ mac = false, shortcuts, useChops, canSave
 						</div>
 					))}
 				</dl>
-			</section>
+			</SettingsGroup>
 		</SettingsSection>
 	);
 }

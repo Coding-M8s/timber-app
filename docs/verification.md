@@ -10641,3 +10641,42 @@ Run on Linux with Bun 1.4.5 and the installed browser, in the mock engine.
   showed its layout but not its colors; the menu uses the same theme
   variables as the Plan limits popover. Not run: the desktop window, a
   real Jira site, a screen reader, Windows, and macOS.
+
+## Settings, Shortcuts in General, Panels, New, Chops, and Fixed keys (issue 596)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/shortcuts-section.test.tsx
+  tests/settings-shortcuts-browser.test.ts tests/shortcut-keys-browser.test.ts
+  tests/settings-buttons-browser.test.ts tests/run-chop-browser.test.ts
+  tests/quick-open-browser.test.ts tests/button-look.test.ts
+  tests/settings-layout-browser.test.ts tests/app-shell.test.tsx
+  tests/timings.test.ts`: 102 passed, 0 failed, 10 files, browser tests
+  included.
+- tests/shortcuts-section.test.tsx checks that the groups are General,
+  Panels, New, Chops, then Fixed keys, with every shortcut in exactly one
+  group and the fields in the groups' order; that the terminal note shows
+  once, as General's line, and under no field; that with Use chops off the
+  Chops group has only its line and no panel; that the description is the
+  two new sentences; and that `timber-block-title` and "Keys that stay as
+  they are" are gone.
+- tests/settings-shortcuts-browser.test.ts, in headless Chrome over the
+  mock engine, checks that the groups are drawn top to bottom with each
+  shortcut a row of its group's panel, that the note shows once, and that
+  the field's place and width and the row's size stay the same when Reset
+  shows and after it puts the key back, at the default window and at
+  360px wide, with Reset at the field's top and height.
+- A first version with the field flexing to fill the row and Reset at the
+  standard button look failed that check: the row grew 2px when Reset
+  showed.
+- tests/shortcut-keys-browser.test.ts now checks the note once in the
+  section instead of under the palette's field; setting, refusing, and
+  saving keys pass unchanged, as do tests/run-chop-browser.test.ts and
+  tests/quick-open-browser.test.ts.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x813 in Timber Dark, with a changed key showing Reset.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.
