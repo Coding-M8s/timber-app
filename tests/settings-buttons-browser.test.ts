@@ -104,6 +104,44 @@ describeSettingsButtons(DEFAULT_LIGHT_THEME, page => {
 			expect(misfits).toEqual([]);
 		}, 60_000);
 
+		test("Theme, in its groups, with a theme exported from its card (issue 591)", async () => {
+			await page().resize(1040, 800);
+			await show(page(), "theme");
+			const titles = `[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`;
+			/** The top border of each row after the first in each panel of rows, which draws the hairline between them. */
+			const hairlines = `[...${PANEL}.querySelectorAll(".settings-rows > * + *")].map(row => getComputedStyle(row).borderTopWidth)`;
+			const tops = `[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top)`;
+			expect(await page().evaluate<string[]>(titles)).toEqual(["Appearance", "Your themes"]);
+			expect(await page().evaluate<string[]>(hairlines)).toEqual(["1px"]);
+			// Following the system, both grids are rows of Appearance's panel, each under a hairline.
+			await page().evaluate(`${PANEL}.querySelector('input[type=radio][value="system"]').click()`);
+			await page().until(`${PANEL}.querySelectorAll(".settings-rows > .theme-grid").length === 2`, "the two grids showed");
+			expect(await page().evaluate<string[]>(hairlines)).toEqual(["1px", "1px"]);
+			await page().evaluate(`${PANEL}.querySelector('input[type=radio][value="fixed"]').click()`);
+			await page().until(`${PANEL}.querySelectorAll(".settings-rows > .theme-grid").length === 1`, "one grid showed again");
+			expect(await page().evaluate<boolean>(`${tops}.every((top, index, all) => index === 0 || top > all[index - 1])`)).toBe(true);
+			await clickText("New theme");
+			await page().until(hasText("Cancel"), "the theme maker showed");
+			expect(await page().evaluate<string[]>(titles)).toEqual(["Details", "Contrast", "Colors"]);
+			// Between Name and "This theme is", and between each color group.
+			const rows = await page().evaluate<string[]>(hairlines);
+			expect(rows.length).toBeGreaterThan(2);
+			expect(rows.every(width => width === "1px")).toBe(true);
+			// The groups stand on their own, with no panel around them all.
+			expect(await page().evaluate<string>(`getComputedStyle(${PANEL}.querySelector(".settings-section > .dialog-fields")).borderTopWidth`)).toBe("0px");
+			await page().evaluate(`${PANEL}.querySelector("button[type=submit]").click()`);
+			await page().until(`${PANEL}.querySelector(".settings-cards .custom-theme") !== null`, "the new theme showed in a card");
+			const name = await page().evaluate<string>(`${PANEL}.querySelector(".settings-cards .settings-card:last-child .custom-theme-name").firstChild.textContent`);
+			const before = await page().evaluate<number>(`${ENGINE}.exportedThemes().length`);
+			await page().evaluate(`${PANEL}.querySelector(".settings-cards .settings-card:last-child [aria-label^='Export ']").click()`);
+			await page().until(`${ENGINE}.exportedThemes().length === ${before + 1}`, "the card's Export wrote a file");
+			expect(await page().evaluate<string>(`JSON.parse(${ENGINE}.exportedThemes().at(-1).text).name`)).toBe(name);
+			await page().until(`${PANEL}.textContent.includes("Exported ${name} to ")`, "the export was told");
+			// The notice shows under New theme and Import, above the cards.
+			expect(await page().evaluate<boolean>(`${PANEL}.querySelector(".custom-theme-new").nextElementSibling.matches(".settings-section-status")`)).toBe(true);
+			expect(await page().evaluate<boolean>(hasText("Export this one"))).toBe(false);
+		}, 60_000);
+
 		test("Shortcuts, with a shortcut changed so Reset shows", async () => {
 			await show(page(), "shortcuts");
 			await page().evaluate(`${PANEL}.querySelector(".shortcut-field input").focus()`);

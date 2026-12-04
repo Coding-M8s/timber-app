@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeMakerView, type ThemeMakerViewProps } from "../src/mainview/components/settings/ThemeMaker";
-import { draftFrom, draftOf } from "../src/mainview/theme-format";
+import { COLOR_GROUPS, draftFrom, draftOf } from "../src/mainview/theme-format";
 import { TERMINAL_COLORS, UI_COLORS, availableThemes, findTheme } from "../src/shared/theme";
 
 const nord = findTheme("nord");
@@ -40,6 +40,22 @@ describe("the theme maker", () => {
 		expect(markup).toContain("Every text and meaning color stands out enough");
 		// A see-through color keeps its alpha in the text, and the picker shows it without.
 		expect(markup).toContain('value="rgba(255, 255, 255, 0.06)"');
+	});
+
+	test("shows Details, Contrast, and Colors as labelled groups, each color group a row of the Colors panel (issue 591)", () => {
+		const markup = render({});
+		expect([...markup.matchAll(/<div role="group" class="settings-group" aria-labelledby="([^"]+)"[^>]*><div class="settings-group-head"><h4 id="\1" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[2])).toEqual(["Details", "Contrast", "Colors"]);
+		const details = markup.slice(markup.indexOf(">Details</h4>"), markup.indexOf(">Contrast</h4>"));
+		expect(details).toContain(">Name</label>");
+		expect(details).toContain('<fieldset class="settings-choice"><legend class="field-label">This theme is</legend>');
+		const contrast = markup.slice(markup.indexOf(">Contrast</h4>"), markup.indexOf(">Colors</h4>"));
+		expect(contrast).toContain(">Check contrast against</label>");
+		expect(contrast).toContain('class="theme-check clear" role="status"');
+		const colors = markup.slice(markup.indexOf(">Colors</h4>"));
+		expect(colors).toContain('<div class="settings-rows"><fieldset class="theme-colors">');
+		expect(colors.match(/<fieldset class="theme-colors">/g)).toHaveLength(COLOR_GROUPS.length);
+		for (const group of COLOR_GROUPS) expect(colors).toContain(`<legend class="field-label">${group.title}</legend>`);
+		expect(markup).not.toContain("settings-choice inline");
 	});
 
 	test("draws the previews in the draft's colors", () => {

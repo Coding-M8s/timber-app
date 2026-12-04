@@ -10227,3 +10227,51 @@ Bun 1.4.5:
   `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
   --base origin/main`: no issues in 7 changed files.
 - Not run: the desktop window, Windows, and macOS.
+
+## Settings, Theme in Appearance and Your themes, and the maker in Details, Contrast, and Colors (issue 591)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- tests/app-shell.test.tsx: the Theme section's groups are "Appearance"
+  and "Your themes" in that order, each a labelled, described group; Use
+  and the theme cards are rows of Appearance's panel; Start from, New
+  theme, and Import a theme file come before `ul.settings-cards`, named
+  "Your themes", with a card per theme of the person's own, each with its
+  Export; "Export this one" is gone; with none of their own there is the
+  hint and no list; the description is at most two sentences.
+- tests/theme-section-parts.test.ts: Delete asks in the theme's own card
+  while the other card keeps its actions, and what an action came to
+  (done or failed) shows under New theme and Import, above the cards.
+- tests/theme-maker.test.tsx: the maker's groups are "Details" (Name,
+  "This theme is", no longer `settings-choice inline`), "Contrast" (the
+  level and the check), and "Colors" (a row per entry of `COLOR_GROUPS`),
+  in that order.
+- tests/settings-buttons-browser.test.ts, in headless Chrome over the mock
+  engine: the picker's and the maker's group titles in order, drawn top to
+  bottom; every row after the first in a panel draws its 1px hairline
+  (between Use and the theme cards, between both grids while following
+  the system, between Name and "This theme is", and between each color
+  group), which failed with the shared hairline rule as it was, since
+  `.settings-choice`, `.theme-grid`, and `.theme-colors` set `border: 0`
+  later in the file; the maker's fields have no panel around them all; a
+  theme saved from the maker shows in a card, and that card's Export
+  writes the theme's file and says so, under New theme and Import. The
+  section's existing misfit test
+  still finds nothing at every width for the maker, the list, and the
+  delete question.
+- The picker, the maker, and the delete question were looked at in
+  headless Chrome over the mock engine at 1300x1000 in Timber Dark.
+- `bun run test tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts
+  tests/settings-layout-browser.test.ts
+  tests/tag-color-picker-browser.test.ts tests/worktree-tags-ui.test.tsx
+  tests/settings-group.test.tsx tests/app-shell.test.tsx
+  tests/theme-maker.test.tsx tests/theme-section-parts.test.ts
+  tests/agents-section-parts.test.ts`: 130 passed, 0 failed, 11 files,
+  browser tests included.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no issues
+  in 9 changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

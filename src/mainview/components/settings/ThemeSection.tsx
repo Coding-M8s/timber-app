@@ -6,7 +6,7 @@ import { useAppState, useStore } from "../../store/react";
 import type { AppStore } from "../../store/store";
 import { applySavedTheme, previewTheme } from "../../theme-apply";
 import { THEME_MODE_LABELS, type ContrastLevel, type ThemeDraft, choosing, draftFrom, draftModel, draftOf, switchThemeMode, themesFor, uses, withoutTheme } from "../../theme-format";
-import { type SectionSave, SettingsSection, useSectionSave } from "./SettingsSection";
+import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useSectionSave } from "./SettingsSection";
 import { ThemeMakerView } from "./ThemeMaker";
 import { ThemePreview } from "./ThemeSamples";
 
@@ -40,7 +40,7 @@ function ThemeGrid({ legend, name, themes, chosen, onChoose }: ThemeGridProps) {
 	);
 }
 
-/** What the last action on a theme file or a custom theme came to, shown under the list until the next one. */
+/** What the last action on a theme file or a custom theme came to, shown under New theme and Import until the next one. */
 export type ThemeNotice =
 	| { kind: "done"; text: string }
 	| { kind: "failed"; title: string; text: string };
@@ -66,23 +66,15 @@ export interface ThemeSectionViewProps {
 	onConfirmDelete: (id: string | null) => void;
 }
 
-/** The person's own themes, each with Edit, Export, and Delete, and how to make or import another. */
+/** The person's own themes: how to make or import another, then a card for each with Edit, Export, and Delete. */
 function CustomThemes(props: ThemeSectionViewProps) {
-	const { choice, themes, custom, busy, notice, onNew, onExport, onImport } = props;
+	const { choice, themes, custom, busy, notice, onNew, onImport } = props;
 	const startId = useId();
 	const inUse = resolveTheme(choice, systemIsDark(), themes).id;
 	const [from, setFrom] = useState<string | null>(null);
 	const start = from !== null && themes.some(theme => theme.id === from) ? from : inUse;
 	return (
-		<section className="custom-themes" aria-label="Your themes">
-			<h4 className="field-label">Your themes</h4>
-			{custom.length === 0 ? (
-				<p className="field-hint">None yet. Make one from any theme, or import a theme file someone shared.</p>
-			) : (
-				<ul className="custom-theme-list">
-					{custom.map(theme => customThemeRow(theme, props))}
-				</ul>
-			)}
+		<SettingsGroup title="Your themes" description="Themes you made or imported. Each one exports to a file you can share.">
 			<div className="custom-theme-new">
 				<label className="field-label" htmlFor={startId}>Start from</label>
 				<select id={startId} className="field-input" value={start} disabled={busy} onChange={event => setFrom(event.target.value)}>
@@ -90,20 +82,22 @@ function CustomThemes(props: ThemeSectionViewProps) {
 				</select>
 				<button type="button" className="button" disabled={busy} onClick={() => onNew(start)}>New theme</button>
 				<button type="button" className="button quiet" disabled={busy} onClick={onImport}>Import a theme file</button>
-				<button type="button" className="button quiet" disabled={busy} onClick={() => onExport(start)}>Export this one</button>
 			</div>
 			{themeNotice(notice)}
-		</section>
+			{custom.length === 0 ? (
+				<p className="field-hint">None yet. Make one from any theme, or import a theme file someone shared.</p>
+			) : (
+				<ul className="settings-cards custom-theme-cards" aria-label="Your themes">
+					{custom.map(theme => customThemeCard(theme, props))}
+				</ul>
+			)}
+		</SettingsGroup>
 	);
 }
 
-/** One of the person's own themes: its colors, name, and actions, or the question that confirms its Delete. */
-function customThemeRow(theme: Theme, props: ThemeSectionViewProps) {
-	return (
-		<li key={theme.id} className="custom-theme">
-			{props.confirming === theme.id ? deleteQuestion(theme, props) : customThemeControls(theme, props)}
-		</li>
-	);
+/** One of the person's own themes in a card: its colors, name, and actions, or the question that confirms its Delete. */
+function customThemeCard(theme: Theme, props: ThemeSectionViewProps) {
+	return <SettingsCard key={theme.id} fields={<div className="custom-theme">{props.confirming === theme.id ? deleteQuestion(theme, props) : customThemeControls(theme, props)}</div>} />;
 }
 
 /** What Delete says once the app goes back to its own theme, when this one is in use. Empty when it is not. */
@@ -145,7 +139,7 @@ function customThemeControls(theme: Theme, { saved, busy, onEdit, onExport, onCo
 	);
 }
 
-/** What the last action on a theme came to, under the list. */
+/** What the last action on a theme came to, under the buttons that start one, so it shows where the person looks. */
 function themeNotice(notice: ThemeNotice | null) {
 	return (
 		<>
@@ -168,28 +162,32 @@ export function ThemeSectionView(props: ThemeSectionViewProps) {
 	return (
 		<SettingsSection
 			title="Theme"
-			description="The colors of the whole app, the terminals included. A theme shows as soon as you choose it, Save keeps it, and closing Settings without saving goes back to the saved one. The app remembers it in its own settings file."
+			description="The colors of the whole app, the terminals included, saved in the app's settings file. A theme shows as soon as you choose it, and Save keeps it."
 			save={save}
 			canSave={!sameThemeChoice(choice, saved)}
 			onSave={onSave}
 		>
-			<fieldset className="settings-choice">
-				<legend className="field-label">Use</legend>
-				{THEME_MODES.map(mode => (
-					<label key={mode} className="check">
-						<input type="radio" name={`${name}-mode`} value={mode} checked={choice.mode === mode} onChange={() => onChoose(switchThemeMode(choice, mode, systemIsDark(), themes))} />
-						<span className="check-text">{THEME_MODE_LABELS[mode]}</span>
-					</label>
-				))}
-			</fieldset>
-			{choice.mode === "fixed" ? (
-				<ThemeGrid legend="Theme" name={`${name}-fixed`} themes={themes} chosen={choice.theme} onChoose={theme => onChoose({ mode: "fixed", theme })} />
-			) : (
-				<>
-					<ThemeGrid legend="When the system is light" name={`${name}-light`} themes={themesFor("light", themes)} chosen={choice.light} onChoose={light => onChoose({ ...choice, light })} />
-					<ThemeGrid legend="When the system is dark" name={`${name}-dark`} themes={themesFor("dark", themes)} chosen={choice.dark} onChoose={dark => onChoose({ ...choice, dark })} />
-				</>
-			)}
+			<SettingsGroup title="Appearance" description="Closing Settings without saving goes back to the saved theme.">
+				<SettingsRows>
+					<fieldset className="settings-choice">
+						<legend className="field-label">Use</legend>
+						{THEME_MODES.map(mode => (
+							<label key={mode} className="check">
+								<input type="radio" name={`${name}-mode`} value={mode} checked={choice.mode === mode} onChange={() => onChoose(switchThemeMode(choice, mode, systemIsDark(), themes))} />
+								<span className="check-text">{THEME_MODE_LABELS[mode]}</span>
+							</label>
+						))}
+					</fieldset>
+					{choice.mode === "fixed" ? (
+						<ThemeGrid legend="Theme" name={`${name}-fixed`} themes={themes} chosen={choice.theme} onChoose={theme => onChoose({ mode: "fixed", theme })} />
+					) : (
+						<>
+							<ThemeGrid legend="When the system is light" name={`${name}-light`} themes={themesFor("light", themes)} chosen={choice.light} onChoose={light => onChoose({ ...choice, light })} />
+							<ThemeGrid legend="When the system is dark" name={`${name}-dark`} themes={themesFor("dark", themes)} chosen={choice.dark} onChoose={dark => onChoose({ ...choice, dark })} />
+						</>
+					)}
+				</SettingsRows>
+			</SettingsGroup>
 			<CustomThemes {...props} />
 		</SettingsSection>
 	);
