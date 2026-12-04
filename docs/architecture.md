@@ -6846,9 +6846,21 @@ each starts when it is shown.
     - *The chip's mark while it runs (#512).* The same two parts also run
       every 1.5 s while the app is open (`createTypedWatch` in
       `src/bun/typed-watch.ts`, wired in `src/bun/index.ts`). It reads the
-      foreground of every running Terminal chip's shell in one pass, keeps
-      no environment variables, and tells `terminals.markTyped` only what
-      changed. The chip's `TerminalSession.typed` (`program` and the name it
+      foreground of every running Terminal chip's shell, keeps no
+      environment variables, and tells `terminals.markTyped` only what
+      changed. Each check reads only the shells' own stat files
+      (`createForegroundWatch` in `src/bun/foreground.ts`, #605) and lists
+      `/proc` only for a group that is new in front of its shell, once more
+      at the next check (a shell gives the terminal to the group before its
+      program runs), and then ever less often while the group stays: 1, 2,
+      4, 8, and 16 checks after it came in front, then every 10 checks. A
+      program that starts or ends inside a group that stays (`npx claude`
+      that first downloads, or a script that runs the agent after something
+      else) is seen at the group's next read: within 1.5 s in its first 3 s,
+      and within 15 s once the group has stayed 24 s. An agent typed at the
+      prompt is marked at the next check, and cleared at the check after it
+      ends, as is a wrapper that ends with its agent. The read at quit is not
+      cached. The chip's `TerminalSession.typed` (`program` and the name it
       was typed as) is then set, and left out again when the agent exits or
       when the shell ends. The window
       shows the agent's mark and says its name; it never reads the foreground.
@@ -8669,8 +8681,12 @@ Off for every agent until the person turns it on.
   its id, made empty before its program starts and deleted when the session
   ends or closes, and its path as `TIMBER_APP_STATUS`; one in the app's own
   environment is never passed on. A shell that takes over from an ended
-  agent keeps the file. The folder is watched, and looked at every 2
-  seconds as well. A file is read from where it stopped, a whole line at a
+  agent keeps the file. The folder is watched, and looked at once more
+  250 ms after the last change the watch saw, since Bun's watch can drop a
+  change that lands while the one before it is read (seen in tests with
+  OpenCode's plugin, which appends several lines in a row). It is looked at
+  every 2 seconds only when the watch could not be set up or stopped with
+  an error (#605). A file is read from where it stopped, a whole line at a
   time: a line over 128 bytes is dropped whole, a file past 64 KiB or one
   that shrank is read no further, and a file the app does not know, or
   anything not a regular file, is deleted unread.

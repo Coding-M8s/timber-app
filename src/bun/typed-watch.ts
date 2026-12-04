@@ -4,9 +4,11 @@ import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
 
 /**
  * Watches the Terminal chips for an agent the person typed, so the chip can
- * show its mark while it runs and `>_` again once it ends. Each check reads
- * the foreground of every shell at once (see ./foreground.ts), decides with
- * `typedAgent`, and tells only what changed since the last check. Nothing
+ * show its mark while it runs and `>_` again once it ends. Each check gets
+ * the foreground of every shell from `foreground`, which the app gives as
+ * `createForegroundWatch` (see ./foreground.ts): it reads only the shells'
+ * own stat files while nothing changed in front of them. It decides with
+ * `typedAgent` and tells only what changed since the last check. Nothing
  * names an agent here.
  */
 export interface TypedWatchDependencies {

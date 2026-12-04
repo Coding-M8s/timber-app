@@ -1,49 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bootTimeOf, pickEnvironment, readForeground, readStat } from "../src/bun/foreground";
+import { FOREGROUND_REFRESH_CHECKS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat } from "../src/bun/foreground";
+import { type FakeProcess, makeFakeProc, makeProcess, statLine } from "./support/fake-proc";
 
 let proc: string;
 beforeEach(() => {
-	proc = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-foreground-")));
-	writeFileSync(join(proc, "stat"), "cpu  1 2 3\nbtime 1700000000\nprocesses 99\n");
+	proc = makeFakeProc();
 });
 afterEach(() => {
 	rmSync(proc, { recursive: true, force: true });
 });
 
-/** A /proc/<pid>/stat line: state, parent, group, session, terminal, foreground group, then filler up to the start time (the 20th field). */
-function statLine(pid: number, name: string, parent: number, group: number, foreground: number, ticks: number): string {
-	const fields = ["S", parent, group, group, 34816, foreground, 4194560, 0, 0, 0, 0, 1, 1, 0, 0, 20, 0, 1, 0, ticks, 1000];
-	return `${pid} (${name}) ${fields.join(" ")}\n`;
-}
-
-interface Made {
-	name?: string;
-	parent?: number;
-	group: number;
-	foreground?: number;
-	ticks?: number;
-	argv?: string[];
-	exe?: string | null;
-	cwd?: string | null;
-	environ?: string | null;
-}
-
-/** One process folder of the fake /proc. */
-function make(pid: number, made: Made): void {
-	const folder = join(proc, String(pid));
-	mkdirSync(folder, { recursive: true });
-	const { name = "prog", parent = 1, group, foreground = group, ticks = 12345 } = made;
-	writeFileSync(join(folder, "stat"), statLine(pid, name, parent, group, foreground, ticks));
-	if (made.argv !== undefined) writeFileSync(join(folder, "cmdline"), `${made.argv.join("\0")}\0`);
-	for (const link of ["exe", "cwd"] as const) {
-		const target = made[link];
-		if (typeof target === "string") symlinkSync(target, join(folder, link));
-	}
-	if (typeof made.environ === "string") writeFileSync(join(folder, "environ"), made.environ);
-}
+const make = (pid: number, made: FakeProcess) => makeProcess(proc, pid, made);
 
 const VARIABLES = new Set(["HOME", "CLAUDE_CONFIG_DIR"]);
 
@@ -149,5 +118,77 @@ describe.skipIf(process.platform === "win32")("the programs in front of a shell"
 	test("a shell that cannot be read is left out", () => {
 		make(250, { group: 250, argv: ["x"] });
 		expect(readForeground([100], VARIABLES, [], proc).size).toBe(0);
+	});
+});
+
+describe.skipIf(process.platform === "win32")("the programs in front of a shell, read again and again", () => {
+	const argvOf = (found: Map<number, { argv: readonly string[] }[]>, leader: number) => found.get(leader)?.map(one => one.argv) ?? null;
+
+	test("a new group is read at once and at the next check, as its program may still be starting", () => {
+		const read = createForegroundWatch(proc);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		// Its programs not readable yet: nothing in front for now.
+		make(250, { group: 250 });
+		expect(read([100]).size).toBe(0);
+		// The shell's child became the program it started, in the same group.
+		make(250, { group: 250, argv: ["claude"] });
+		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
+	});
+
+	test("while a group stays, it is read ever less often, then every FOREGROUND_REFRESH_CHECKS checks", () => {
+		const read = createForegroundWatch(proc);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		const reads: number[] = [];
+		for (let check = 0; check <= 36; check += 1) {
+			// A program that changes at every check is seen only at a check that reads the group.
+			make(250, { group: 250, argv: [`c${check}`] });
+			if (argvOf(read([100]), 100)?.[0]?.[0] === `c${check}`) reads.push(check);
+		}
+		expect(reads).toEqual([0, 1, 2, 4, 8, 16, 16 + FOREGROUND_REFRESH_CHECKS, 16 + 2 * FOREGROUND_REFRESH_CHECKS]);
+	});
+
+	test("between its reads, a program gone from the group and one new in it are not seen", () => {
+		const read = createForegroundWatch(proc);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		make(250, { group: 250, argv: ["claude"] });
+		for (let check = 0; check < 3; check += 1) read([100]);
+		rmSync(join(proc, "250"), { recursive: true });
+		make(251, { group: 250, argv: ["codex"] });
+		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
+		expect(argvOf(read([100]), 100)).toEqual([["codex"]]);
+	});
+
+	test("another group in front is read at once, and a shell at its prompt or left out is forgotten", () => {
+		const read = createForegroundWatch(proc);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		make(250, { group: 250, argv: ["claude"] });
+		make(260, { group: 260, argv: ["codex"] });
+		read([100]);
+		read([100]);
+		make(100, { name: "bash", group: 100, foreground: 260, argv: ["bash"] });
+		expect(argvOf(read([100]), 100)).toEqual([["codex"]]);
+		make(100, { name: "bash", group: 100, foreground: 100, argv: ["bash"] });
+		expect(read([100]).size).toBe(0);
+		// Back in front, the group is read again, not taken from before.
+		make(100, { name: "bash", group: 100, foreground: 260, argv: ["bash"] });
+		make(260, { group: 260, argv: ["grok"] });
+		expect(argvOf(read([100]), 100)).toEqual([["grok"]]);
+		expect(read([]).size).toBe(0);
+		make(260, { group: 260, argv: ["claude"] });
+		expect(argvOf(read([100]), 100)).toEqual([["claude"]]);
+	});
+
+	test("each shell keeps its own group, and only the changed one is read", () => {
+		const read = createForegroundWatch(proc);
+		make(100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		make(200, { name: "bash", group: 200, foreground: 200, argv: ["bash"] });
+		make(250, { group: 250, argv: ["claude"] });
+		make(350, { group: 350, argv: ["codex"] });
+		for (let check = 0; check < 3; check += 1) read([100, 200]);
+		make(250, { group: 250, argv: ["changed"] });
+		make(200, { name: "bash", group: 200, foreground: 350, argv: ["bash"] });
+		const found = read([100, 200]);
+		expect(argvOf(found, 100)).toEqual([["claude"]]);
+		expect(argvOf(found, 200)).toEqual([["codex"]]);
 	});
 });

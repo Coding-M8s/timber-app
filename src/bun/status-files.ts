@@ -3,8 +3,16 @@ import { chmod, lstat, mkdtemp, open, readdir, rm, unlink } from "node:fs/promis
 import { join } from "node:path";
 import { STATUS_FILE_LIMIT, STATUS_LINE_LIMIT, type StatusLine, parseStatusLine } from "../shared/status-hooks";
 
-/** How often the folder is looked at besides when it changes, since a watch can miss a change on some file systems. */
+/** How often the folder is looked at when it cannot be watched: the watch could not be set up, or stopped with an error. */
 export const STATUS_POLL_MILLISECONDS = 2000;
+
+/**
+ * How long after the last change the watch saw the folder is looked at once
+ * more. Bun's watch can drop a change that lands while the one before it is
+ * being read (seen with OpenCode's plugin, which appends several lines in a
+ * row), and nothing else would look until the next change.
+ */
+export const STATUS_SETTLE_MILLISECONDS = 250;
 
 /** A session's file name: its id, which is only ever letters, digits, and `-`. */
 const SESSION_NAME = /^[A-Za-z0-9-]{1,64}$/;
@@ -43,8 +51,10 @@ export interface StatusFolderDependencies {
 	parent: string;
 	onLine: (session: string, line: StatusLine) => void;
 	onProblem?: (message: string) => void;
-	/** Tests pass 0 to look only when asked. */
+	/** How often to look when the folder cannot be watched. Tests pass 0 to look only when asked. */
 	pollMilliseconds?: number;
+	/** Watches the folder; tests pass one that fails. */
+	watchFolder?: (path: string, listener: () => void) => FSWatcher;
 }
 
 /** How far a session's file was read, and what is left of a line not ended yet. */
@@ -79,13 +89,14 @@ export function takeLines(partial: string, text: string): { lines: string[]; par
 	return { lines, partial: left };
 }
 
-export async function openStatusFolder({ parent, onLine, onProblem = () => {}, pollMilliseconds = STATUS_POLL_MILLISECONDS }: StatusFolderDependencies): Promise<StatusFolder> {
+export async function openStatusFolder({ parent, onLine, onProblem = () => {}, pollMilliseconds = STATUS_POLL_MILLISECONDS, watchFolder = watch }: StatusFolderDependencies): Promise<StatusFolder> {
 	const path = await mkdtemp(join(parent, "timber-app-status-"));
 	await chmod(path, 0o700);
 	/** Each known session's file: how far it was read, and what is left of a line not ended yet. */
 	const files = new Map<string, ReadState>();
 	let watcher: FSWatcher | null = null;
 	let timer: ReturnType<typeof setInterval> | null = null;
+	let settle: ReturnType<typeof setTimeout> | null = null;
 	let closed = false;
 	let running: Promise<void> | null = null;
 	let again = false;
@@ -155,13 +166,36 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 		return running;
 	}
 
+	/** Look every `pollMilliseconds` instead of watching, once the watch is gone. */
+	function poll(): void {
+		if (closed || timer !== null || pollMilliseconds <= 0) return;
+		timer = setInterval(() => void scan(), pollMilliseconds);
+		void scan();
+	}
+
+	/** Look now, as the watch saw a change, and once more when the changes have settled. */
+	function changed(): void {
+		if (closed) return;
+		void scan();
+		if (settle !== null) clearTimeout(settle);
+		settle = setTimeout(() => {
+			settle = null;
+			void scan();
+		}, STATUS_SETTLE_MILLISECONDS);
+	}
+
 	try {
-		watcher = watch(path, () => void scan());
-		watcher.on("error", error => onProblem(`Stopped watching the status folder: ${error.message}`));
+		watcher = watchFolder(path, changed);
+		watcher.on("error", error => {
+			onProblem(`Stopped watching the status folder: ${error.message}`);
+			watcher?.close();
+			watcher = null;
+			poll();
+		});
 	} catch (error) {
 		onProblem(`Could not watch the status folder: ${error instanceof Error ? error.message : String(error)}`);
+		poll();
 	}
-	if (pollMilliseconds > 0) timer = setInterval(() => void scan(), pollMilliseconds);
 
 	return {
 		path,
@@ -187,6 +221,7 @@ export async function openStatusFolder({ parent, onLine, onProblem = () => {}, p
 			closed = true;
 			watcher?.close();
 			if (timer !== null) clearInterval(timer);
+			if (settle !== null) clearTimeout(settle);
 			files.clear();
 			try {
 				rmSync(path, { recursive: true, force: true });

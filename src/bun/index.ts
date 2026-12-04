@@ -64,7 +64,7 @@ import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher"
 import { createWorktreeStamps } from "./worktree-stamp";
 import { createTerminalSessions } from "./terminals";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
-import { readForeground } from "./foreground";
+import { createForegroundWatch, readForeground } from "./foreground";
 import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
@@ -595,10 +595,10 @@ const terminals = createTerminalSessions({
 	},
 });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
-// No environment variables are kept: the mark needs only the program's names.
+// No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
 const typedWatch = createTypedWatch({
 	sessions: () => terminals.running().filter(session => session.kind === "terminal" && session.typed === null).map(({ id, pid }) => ({ id, pid })),
-	foreground: leaders => readForeground(leaders, new Set(), []),
+	foreground: createForegroundWatch(),
 	agents: () => terminals.knownAgents(),
 	mark: (id, typed) => terminals.markTyped(id, typed),
 });
