@@ -136,7 +136,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Backups as the mock acts them out. Their own tests are in backups.test.ts.
 		...createMockBackups({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
 		// Arenas as the mock acts them out. Their own tests are in arenas.test.ts and arenas-view.test.tsx.
-		...createMockArenas({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, removeWorktree: () => {}, endSessionsIn: async () => [], delay: () => 0 }),
+		...createMockArenas({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, removeWorktree: () => {}, endSessionsIn: async () => [], runningIn: async () => [], hasBranch: () => false, delay: () => 0 }),
 		// Bots as the mock acts them out, for no listed repository. Their own tests are in bots.test.ts.
 		...createMockBots({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
 		appInfo: async () => ({ version: "1.2.3", rendering: { applies: false } }),

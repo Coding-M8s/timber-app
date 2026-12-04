@@ -206,6 +206,7 @@ export type AppRPC = {
 			sleepable: { params: { sessions: string[] }; response: Answer<"sleepable"> };
 			sleepSessions: { params: SleepRequest; response: Answer<"sleepSessions"> };
 			setSnoozed: { params: { worktree: string; snoozed: boolean }; response: Answer<"setSnoozed"> };
+			moveSavedSessions: { params: { from: string; to: string }; response: Answer<"moveSavedSessions"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
 			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };

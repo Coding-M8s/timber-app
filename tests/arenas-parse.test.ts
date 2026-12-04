@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type ArenaGroup, arenaInspectArguments, arenaLaunchArguments, arenaNewArguments, arenaPickArguments, attemptAt, isArenaName, isAttemptLabel, newArenaProblem,
-	offeredArenaTools, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult, readPickArenaResult,
+	offeredArenaTools, pickTakesName, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult, readPickArenaResult,
 } from "../src/shared/arenas";
 import { RESULT_FILE_PLACEHOLDER, TASK_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { recordedArena } from "./support/timber";
@@ -256,6 +256,69 @@ describe("readPickArenaResult", () => {
 		const result = readPickArenaResult(runOf("arena-pick", recordedArena.pickKept, 1), { arena: "kept", winner: "manual-1" });
 		if (result.outcome !== "failed" || result.pick === null) throw new Error(JSON.stringify(result));
 		expect(result.pick.attempts[1]).toMatchObject({ label: "manual-2", outcome: "kept", reason: expect.stringContaining("identity is missing") });
+	});
+
+	test("a record from before --take-name has no rename, and is read as no rename", () => {
+		const result = readPickArenaResult(runOf("arena-pick", recordedArena.pickSucceeded, 0), { arena: "demo", winner: "manual-1" });
+		expect(result).toMatchObject({ outcome: "picked", pick: { rename: null, renameReason: null } });
+	});
+
+	test("with --take-name: where the winner was and is now, as Timber moved it", () => {
+		const result = readPickArenaResult(runOf("arena-pick", recordedArena.pickRenamed, 0), { arena: "demo", winner: "manual-1", takeName: true });
+		if (result.outcome !== "picked") throw new Error(JSON.stringify(result));
+		expect(result.pick.rename).toEqual({
+			fromBranch: "arena/demo/manual-1", toBranch: "demo",
+			fromPath: "/work/sample-worktrees/arena-demo-manual-1", toPath: "/work/sample-worktrees/demo",
+		});
+		expect(result.pick.attempts).toEqual([
+			{ label: "manual-1", outcome: "winner", archiveRef: null, reason: null },
+			{ label: "manual-2", outcome: "archived", archiveRef: "refs/timber/arena/demo/manual-2", reason: null },
+		]);
+	});
+
+	test("a taken name refuses the whole pick before anything changed, with Timber's reason and no pick", () => {
+		const result = readPickArenaResult(runOf("arena-pick", recordedArena.pickTaken, 1), { arena: "demo", winner: "manual-1", takeName: true });
+		expect(result).toMatchObject({ outcome: "failed", ran: true, pick: null, failure: { diagnostic: expect.stringContaining("Branch demo already exists") } });
+	});
+
+	test("a rename not done is a failure with Timber's reason, and the attempts it reached", () => {
+		const skipped = edit(recordedArena.pickRenamed, record => {
+			record.outcome = "failed";
+			record.exitCode = 1;
+			record.diagnostic = "manual-2 was kept.";
+			record.arenaPick.rename = null;
+			record.arenaPick.renameReason = "An attempt was kept, so the winner keeps its name.";
+		});
+		const result = readPickArenaResult(runOf("arena-pick", skipped, 1), { arena: "demo", winner: "manual-1", takeName: true });
+		expect(result).toMatchObject({ outcome: "failed", pick: { rename: null, renameReason: "An attempt was kept, so the winner keeps its name." } });
+	});
+
+	test("a success that did not take the name when asked, or a rename that cannot be trusted, is not used", () => {
+		const unnamed = edit(recordedArena.pickRenamed, record => { record.arenaPick.rename = null; });
+		expect(readPickArenaResult(runOf("arena-pick", unnamed, 0), { arena: "demo", winner: "manual-1", takeName: true })).toMatchObject({
+			outcome: "failed", pick: null, failure: { diagnostic: expect.stringContaining("did not take the arena's name") },
+		});
+		for (const change of [
+			(rename: Record<string, unknown>) => { rename.toBranch = "other"; },
+			(rename: Record<string, unknown>) => { rename.toPath = "relative/demo"; },
+			(rename: Record<string, unknown>) => { rename.fromBranch = 7; },
+		]) {
+			const bad = edit(recordedArena.pickRenamed, record => change(record.arenaPick.rename));
+			expect(readPickArenaResult(runOf("arena-pick", bad, 0), { arena: "demo", winner: "manual-1", takeName: true })).toMatchObject({ outcome: "failed", pick: null });
+		}
+	});
+
+	test("the arguments carry --take-name only when asked, before the result file", () => {
+		expect(arenaPickArguments({ arena: "demo", winner: "manual-1", takeName: true }, "/r.json")).toEqual(["arena", "pick", "demo", "--winner", "manual-1", "--take-name", "--result-file", "/r.json"]);
+		expect(arenaPickArguments({ arena: "demo", winner: "manual-1", takeName: false }, "/r.json")).toEqual(["arena", "pick", "demo", "--winner", "manual-1", "--result-file", "/r.json"]);
+	});
+
+	test("the help of a Timber with --take-name lists it as an option; the released 0.3.0's does not", () => {
+		expect(pickTakesName(recordedArena.pickHelpTakeName, 0)).toBe(true);
+		expect(pickTakesName(recordedArena.pickHelpOlder, 0)).toBe(false);
+		expect(pickTakesName(recordedArena.pickHelpTakeName, 1)).toBe(false);
+		// Only as an option: the words of a sentence do not count.
+		expect(pickTakesName("Nothing changes unless --take-name is given.\n", 0)).toBe(false);
 	});
 
 	test("a record about another arena or winner is not used", () => {

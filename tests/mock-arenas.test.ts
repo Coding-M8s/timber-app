@@ -112,6 +112,8 @@ describe("inspecting a mock arena", () => {
 		addWorktree: () => {},
 		removeWorktree: () => {},
 		endSessionsIn: async () => [],
+		runningIn: async () => [],
+		hasBranch: () => false,
 		delay: () => 0,
 	});
 

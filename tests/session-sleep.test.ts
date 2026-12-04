@@ -81,6 +81,32 @@ describe("the carry of sessions put to sleep", () => {
 		expect(carry.room("w", [{ worktree: "w", index: 0 }, null])).toBe(true);
 	});
 
+	test("a move takes a worktree's carried sessions, snooze, and misses to its new id, at the same indexes (issue 530)", () => {
+		const carry = createSavedCarry({ selected: "old", worktrees: { old: { shown: 1, snoozed: true, sessions: [claudeSaved, { kind: "terminal", asleep: true }] }, other: { shown: 0, sessions: [{ kind: "terminal" }] } } });
+		carry.miss({ worktree: "old", index: 0 });
+		const slept = carry.put("old", { kind: "terminal", asleep: true }, null);
+		expect(carry.move("old", "new")).toBe(true);
+		expect(slept).toEqual({ worktree: "old", index: 2 });
+		expect(carry.pending().get("old")).toBeUndefined();
+		expect(carry.pending().get("new")).toEqual([
+			{ index: 0, session: { ...claudeSaved, missed: 1 } }, { index: 1, session: { kind: "terminal", asleep: true } }, { index: 2, session: { kind: "terminal", asleep: true } },
+		]);
+		expect([...carry.snoozed()]).toEqual(["new"]);
+		const built = buildSavedSessions([], {}, null, carry);
+		expect(Object.keys(built.worktrees).sort()).toEqual(["new", "other"]);
+		expect(built).toMatchObject({ selected: "new", worktrees: { new: { shown: 1, snoozed: true } } });
+		// One that opened again is not carried under its new id either.
+		carry.settle({ worktree: "new", index: 1 });
+		expect(carry.pending().get("new")!.map(entry => entry.index)).toEqual([0, 2]);
+	});
+
+	test("a move to a worktree that has sessions carried, or to itself, moves nothing", () => {
+		const carry = createSavedCarry({ worktrees: { a: { shown: 0, sessions: [claudeSaved] }, b: { shown: 0, sessions: [{ kind: "terminal" }] } } });
+		expect(carry.move("a", "b")).toBe(false);
+		expect(carry.move("a", "a")).toBe(false);
+		expect([...carry.pending().keys()].sort()).toEqual(["a", "b"]);
+	});
+
 	test("a snooze is read from the file, written at quit, and dropped when the window finds its worktree gone", () => {
 		const carry = createSavedCarry({ worktrees: { a: { shown: 0, snoozed: true, sessions: [{ kind: "terminal", asleep: true }] }, b: { shown: 0, sessions: [{ kind: "terminal" }] } } });
 		carry.snooze("b", true);
@@ -107,7 +133,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 	return createSessionLayout({ file: sessionsFilePath(join(root, "settings.json")), running: () => live, find: () => null, exists: () => true, warn: () => undefined, ...overrides });
 }
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const aider = (id: string, worktree: string) => session(id, worktree, { kind: "agent", agent: "Aider" });
@@ -161,6 +187,23 @@ describe("putting sessions to sleep in the main process", () => {
 	test("the timer never puts a shell to sleep", () => {
 		live = [session("t", "w"), claude("c", "w")];
 		expect(layout().sleep(["t", "c"], { idle: 30 }).map(outcome => [outcome.id, outcome.outcome])).toEqual([["t", "kept"], ["c", "asleep"]]);
+	});
+
+	test("after a move, the old id hands out nothing, and the save at quit keeps the sleeping sessions under the new id", async () => {
+		live = [session("t", "old"), claude("c", "old")];
+		const first = layout();
+		const outcomes = first.sleep(["t", "c"], { snooze: "old" });
+		expect(outcomes.every(outcome => outcome.outcome === "asleep")).toBe(true);
+		live = [];
+		expect(first.move("old", "new")).toBe(true);
+		expect(first.move("new", "new")).toBe(false);
+		expect(first.typedAt({ worktree: "old", index: 0 })).toBeNull();
+		first.save();
+		const next = layout();
+		await next.load();
+		const saved = next.take()!;
+		expect(Object.keys(saved.worktrees)).toEqual(["new"]);
+		expect(saved.worktrees.new).toEqual({ shown: 0, snoozed: true, sessions: [{ kind: "terminal", asleep: true }, { ...claudeSaved, asleep: true }] });
 	});
 
 	test("a session restored from the file sleeps back into its own entry", async () => {

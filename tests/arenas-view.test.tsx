@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
-	arenasUnavailable, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
+	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
+	arenasUnavailable, describePicked, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
 import { WorktreeDialogFrame, openingMode } from "../src/mainview/components/NewWorktreeDialog";
@@ -69,6 +69,26 @@ describe("arena words and rules", () => {
 		// A branch or folder named like an attempt stays a plain worktree.
 		expect(grouped.plain.map(entry => entry.path)).toEqual(["/w/app", "/w/app-worktrees/feat", "/w/app-worktrees/arena-demo-codex-2", "/w/app-worktrees/arena-demo-codex-3"]);
 		expect(groupArenaRows(worktrees, { state: "unsupported" }).plain).toHaveLength(5);
+	});
+
+	test("a winner that took the arena's name is a plain worktree again, with no arena header", () => {
+		const worktrees = [worktree("/w/app", { primary: true }), worktree("/w/app-worktrees/demo")];
+		const list = listOf([{ label: "codex-1", path: "/w/app-worktrees/demo" }]);
+		const [arena] = list.state === "listed" ? list.arenas : [];
+		if (arena?.outcome === "read") arena.attempts[0]!.branch = "demo";
+		const grouped = groupArenaRows(worktrees, list);
+		expect(grouped.arenas).toEqual([]);
+		expect(grouped.plain.map(entry => entry.path)).toEqual(["/w/app", "/w/app-worktrees/demo"]);		// Compare offers no attempt's agent for it: Timber starts none once it has the arena's name.
+		expect(offersAttemptAgent({ tool: "codex", branch: "demo" }, "demo", false)).toBe(false);
+		expect(offersAttemptAgent({ tool: "codex", branch: "arena/demo/codex-1" }, "demo", false)).toBe(true);
+		expect(offersAttemptAgent({ tool: "manual", branch: "arena/demo/manual-1" }, "demo", false)).toBe(false);
+	});
+
+	test("a failed pick shows Timber's reason when the winner did not take the arena's name", () => {
+		const failure = { command: "timber arena pick demo --winner codex-1 --take-name", diagnostic: "codex-2 could not be removed.", output: null };
+		const pick = { name: "demo", winner: "codex-1", attempts: [], rename: null, renameReason: "codex-2 was kept, so codex-1 keeps its name." };
+		expect(pickFailure({ outcome: "failed", ran: true, pick, failure }).diagnostic).toBe("codex-2 could not be removed. codex-2 was kept, so codex-1 keeps its name.");
+		expect(pickFailure({ outcome: "failed", ran: true, pick: null, failure })).toBe(failure);
 	});
 
 	test("the command New arena shows names the task file, never the task", () => {
@@ -359,7 +379,7 @@ describe("comparing and keeping an attempt", () => {
 	const row = (label: string, fields: Partial<CompareRow> = {}): CompareRow => ({ attempt: attempt(label), worktree: worktree(`/w/${label}`), sessions: [], outcome: null, ...fields });
 	const props = (change: Partial<ArenaCompareViewProps> = {}): ArenaCompareViewProps => ({
 		arena: "demo",
-		inspection: { state: "inspected", arena: "demo", base: { ref: "refs/heads/main", commit: "abcdef0123456789" }, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")] },
+		inspection: { state: "inspected", arena: "demo", base: { ref: "refs/heads/main", commit: "abcdef0123456789" }, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: false },
 		rows: [row("codex-1"), row("claude-1")], choosing: null, ending: [], keeping: [], submission: { running: false, failure: null },
 		onChoose() {}, onCompare() {}, onPick() {}, onOpenChanges() {}, onStartAgent() {}, onClose() {}, ...change,
 	});
@@ -387,9 +407,32 @@ describe("comparing and keeping an attempt", () => {
 		expect(busy).toMatch(/<button type="button" class="button danger" data-reserve="Keep codex-1\nRunning">Keep codex-1<\/button>/);
 	});
 
+	test("a Timber without --take-name keeps the winner on its attempt branch, and says to update Timber for the arena's name", () => {
+		const confirming = renderToStaticMarkup(<ArenaCompareView {...props({ choosing: "codex-1" })} />);
+		expect(confirming).not.toContain("--take-name");
+		expect(confirming).toContain("The Timber found cannot give the kept attempt the arena&#x27;s name, so it stays on its attempt branch and folder. Update Timber for that.");
+	});
+
+	test("a Timber with --take-name shows that command, where the winner goes, and that its sessions stop and start again there", () => {
+		const inspection = { state: "inspected" as const, arena: "demo", base: null, winner: null, attempts: [attempt("codex-1"), attempt("claude-1")], takesName: true };
+		const confirming = renderToStaticMarkup(<ArenaCompareView {...props({ inspection, choosing: "codex-1", keeping: ["codex-1", "Terminal 1"] })} />);
+		expect(confirming).toContain('aria-label="Command that will run">timber arena pick demo --winner codex-1 --take-name --result-file &lt;temporary file&gt;</pre>');
+		expect(confirming).toContain("its branch becomes demo, and its folder moves to the one timber new demo would use.");
+		expect(confirming).toContain("Stops these sessions first and starts them again in the new folder: codex-1, Terminal 1.");
+		expect(confirming).not.toContain("Keeps open:");
+		expect(confirming).not.toContain("Update Timber for that.");
+		const idle = renderToStaticMarkup(<ArenaCompareView {...props({ inspection, choosing: "codex-1" })} />);
+		expect(idle).toContain("No session of the app is open in it.");
+	});
+
+	test("the toast says where the winner went once it took the arena's name", () => {
+		expect(describePicked("codex-1")).toBe("Kept codex-1; the other attempts were removed");
+		expect(describePicked("codex-1", { fromBranch: "arena/demo/codex-1", toBranch: "demo", fromPath: "/w/arena-demo-codex-1", toPath: "/w/demo" })).toBe("Kept codex-1 as demo in /w/demo; the other attempts were removed");
+	});
+
 	test("reports what pick did on each row, Timber's reason for a kept one included", () => {
 		const markup = renderToStaticMarkup(<ArenaCompareView {...props({
-			inspection: { state: "inspected", arena: "demo", base: null, winner: "codex-1", attempts: [attempt("codex-1"), attempt("claude-1")] },
+			inspection: { state: "inspected", arena: "demo", base: null, winner: "codex-1", attempts: [attempt("codex-1"), attempt("claude-1")], takesName: true },
 			rows: [row("codex-1", { outcome: { label: "codex-1", outcome: "winner", archiveRef: null, reason: null } }), row("claude-1", { outcome: { label: "claude-1", outcome: "kept", archiveRef: null, reason: "It is still running." } })],
 		})} />);
 		expect(markup).toContain('<span class="arena-outcome">Kept as the winner</span>');
@@ -418,6 +461,114 @@ describe("comparing and keeping an attempt", () => {
 		const list = store.getState().arenas[TIMBER];
 		expect(list?.state === "listed" && list.arenas[0]!.outcome === "read" && list.arenas[0]!.winner).toBe("codex-1");
 		expect(render(store)).toContain("1 attempt, codex-1 kept");
+	});
+
+	test("with --take-name, the winner's sessions stop, Timber moves it to the arena's name, and they start again in its new folder", async () => {
+		const { store, engine } = await startedStore();
+		const moved: [string, string][] = [];
+		const { moveSavedSessions, sleepSessions } = engine;
+		const sleeps: unknown[] = [];
+		engine.moveSavedSessions = (from, to) => (moved.push([from, to]), moveSavedSessions(from, to));
+		engine.sleepSessions = request => (sleeps.push(request), sleepSessions(request));
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		const winnerPath = "/work/timber-worktrees/arena-demo-codex-1";
+		const newPath = "/work/timber-worktrees/demo";
+		const listed = () => store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees;
+		const before = listed().find(entry => entry.path === winnerPath)!;
+		// A shell in the winner too, beside the attempt's agent.
+		await store.openTerminal({ repository: TIMBER, worktree: winnerPath, cols: 80, rows: 24 });
+		await settle();
+		store.select(before.id);
+
+		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
+		await settle();
+		expect(picked).toMatchObject({ outcome: "picked", pick: { rename: { fromBranch: "arena/demo/codex-1", toBranch: "demo", fromPath: winnerPath, toPath: newPath } } });
+		// Every session in the winner slept at once, the attempt's agent included.
+		expect(sleeps).toEqual([{ sessions: expect.any(Array), snooze: before.id, attempts: true }]);
+		// One worktree is left for the arena, on its name, and nothing is left at the old folder.
+		const after = listed().find(entry => entry.path === newPath)!;
+		expect(after.branch).toBe("demo");
+		expect(listed().some(entry => entry.path.includes("arena-demo"))).toBe(false);
+		expect(moved).toEqual([[before.id, after.id]]);
+		// Both sessions run again, in the new folder, and the selection followed.
+		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.repository === TIMBER && session.path.includes("timber-worktrees"));
+		expect(running.map(session => session.path)).toEqual([newPath, newPath]);
+		expect(store.getState().savedChips.filter(chip => !store.getState().settledChips.includes(chip.id))).toEqual([]);
+		expect(store.getState().snoozed).not.toContain(after.id);
+		expect(store.getState().selection?.worktree).toBe(after.id);
+		const list = store.getState().arenas[TIMBER];
+		expect(list?.state === "listed" && list.arenas[0]!.outcome === "read" && list.arenas[0]!.attempts.find(attempt => attempt.label === "codex-1")).toMatchObject({ branch: "demo", path: newPath });
+		// In the sidebar it is one plain worktree now, with no arena header to start an attempt's agent from.
+		expect(render(store)).not.toContain("Arena demo");
+	});
+
+	test("with --take-name, when the arenas cannot be read again, the sessions still start in the folder the pick named", async () => {
+		const { store, engine } = await startedStore();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		const { pickArena } = engine;
+		engine.pickArena = async request => {
+			const result = await pickArena(request);
+			engine.listArenas = async () => ({ state: "failed", message: "Timber did not answer." });
+			return result;
+		};
+		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
+		await settle();
+		expect(picked.outcome).toBe("picked");
+		const newPath = "/work/timber-worktrees/demo";
+		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("timber-worktrees"));
+		// The attempt's agent comes back typed into a Terminal chip, in its conversation.
+		expect(running.map(session => session.path)).toEqual([newPath]);
+		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.path.includes("arena-demo"))).toBe(false);
+	});
+
+	test("with --take-name, a Timber that turns out to lack it refuses before running, and the winner's sessions start again where they were", async () => {
+		const { store, engine } = await startedStore();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		const winnerPath = "/work/timber-worktrees/arena-demo-codex-1";
+		engine.setArenaTakesName(false);
+		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
+		await settle();
+		expect(picked).toMatchObject({ outcome: "failed", ran: false, failure: { diagnostic: "The Timber found cannot give codex-1 the arena's name. Update Timber, then keep codex-1 again. Nothing was run." } });
+		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("arena-demo"));
+		// The winner's agent came back where it was, typed into a Terminal chip; the other attempt's never stopped.
+		expect(running.map(session => session.path).sort()).toEqual([winnerPath, "/work/timber-worktrees/arena-demo-codex-2"]);
+		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.path === winnerPath)).toBe(true);
+	});
+
+	test("with --take-name, a taken name stops the pick, and the winner's sessions start again where they were", async () => {
+		const { store } = await startedStore();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		const winnerPath = "/work/timber-worktrees/arena-demo-codex-1";
+		// A worktree already on the branch the winner would take.
+		await store.newWorktree({ repository: TIMBER, name: "demo", base: null });
+		await settle();
+		expect(store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.some(entry => entry.branch === "demo")).toBe(true);
+		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
+		await settle();
+		expect(picked).toMatchObject({ outcome: "failed", ran: true, pick: null, failure: { diagnostic: expect.stringContaining("Branch demo already exists") } });
+		const running = store.getState().terminals.filter(session => session.state.kind === "running" && session.path === winnerPath);
+		expect(running.map(session => session.name)).toHaveLength(1);
+	});
+
+	test("with --take-name, a session that cannot sleep stops the pick before Timber runs, and nothing changes", async () => {
+		const { store, engine } = await startedStore();
+		await store.newArena({ repository: TIMBER, name: "demo", task: TASK, base: null, groups: [{ kind: "tool", tool: "codex", model: null, effort: null, runs: 2 }] });
+		await settle();
+		let picks = 0;
+		const { pickArena } = engine;
+		engine.pickArena = request => (picks++, pickArena(request));
+		engine.sleepSessions = async request => request.sessions.map(id => ({ id, outcome: "kept", reason: "A program runs in it that Timber could not bring back." }));
+		const picked = await store.pickArena({ repository: TIMBER, arena: "demo", winner: "codex-1", takeName: true });
+		expect(picked).toEqual({
+			outcome: "failed", ran: false, pick: null,
+			failure: { command: null, diagnostic: "These sessions in codex-1 cannot stop now and start again in the new folder: codex-1 (A program runs in it that Timber could not bring back.). Close them, then keep codex-1 again. Nothing was run.", output: null },
+		});
+		expect(picks).toBe(0);
+		expect(store.getState().terminals.filter(session => session.state.kind === "running" && session.path.includes("arena-demo")).map(session => session.name)).toEqual(["codex-1", "codex-2"]);
 	});
 });
 

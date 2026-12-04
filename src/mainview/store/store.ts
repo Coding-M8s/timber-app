@@ -44,7 +44,7 @@ import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { IssueLookup } from "../../shared/issues";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
-import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
+import { type ArenaInspection, type ArenaList, type ArenaModelList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type PickArenaRequest, type PickArenaResult, arenaOf } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import { applyOrder, moveBefore, moveInOrder, orderWithShown, stepBefore } from "../../shared/repository-order";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
@@ -116,7 +116,7 @@ import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -4188,6 +4188,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		for (const [path, count] of ended) showToast(describeOrphanTerminal(path, count));
 		// A worktree the list lost has no folder to start a sleeping chip in.
 		dropSleepingChips(chip => {
+			// The winner of an arena on its way to its new folder: its chips go along once the pick ends.
+			if (movingChips.has(chip.worktree)) return false;
 			const repository = state.repositories.find(candidate => candidate.path === chip.repository);
 			return repository !== undefined && repository.available && repository.failure === null && repository.worktrees.length > 0
 				&& !repository.worktrees.some(worktree => worktree.id === chip.worktree || worktree.path === chip.path);
@@ -4820,7 +4822,76 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
+	/** An arena attempt's worktree in the list, by what the last arena list says of its folder, or null. */
+	function attemptWorktree(repository: string, arena: string, label: string): Worktree | null {
+		const found = arenaOf(state.arenas[repository], arena);
+		const attempt = found?.outcome === "read" ? found.attempts.find(candidate => candidate.label === label) : undefined;
+		if (attempt === undefined) return null;
+		return state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(candidate => candidate.path === attempt.path) ?? null;
+	}
+
+	/** Worktrees whose sleeping chips are on their way to the winner's new folder (issue 530): a reload meanwhile keeps them. */
+	const movingChips = new Set<string>();
+
+	/**
+	 * Before the winner takes the arena's name (issue 530): every session in it sleeps, an attempt's agent as its agent
+	 * typed into a shell, so none runs while Timber moves its folder, and each comes back in the new one. None sleeps
+	 * unless all can. Why not, or null when they sleep, or there were none.
+	 */
+	async function sleepWinner(worktree: Worktree, winner: string): Promise<string | null> {
+		const sessions = sessionsOf(state, worktree.id);
+		const running = sessions.filter(session => session.state.kind === "running");
+		if (running.length > 0) {
+			let outcomes: SleepOutcome[];
+			try {
+				outcomes = await engine.sleepSessions({ sessions: running.map(session => session.id), snooze: worktree.id, attempts: true });
+			} catch (error) {
+				outcomes = running.map(session => ({ id: session.id, outcome: "kept", reason: `The app did not hear whether it slept: ${messageOf(error)}` }));
+			}
+			const kept = outcomes.flatMap(outcome => outcome.outcome === "kept" ? [outcome] : []);
+			if (kept.length > 0) {
+				const named = kept.map(outcome => `${running.find(session => session.id === outcome.id)?.name ?? "A session"} (${outcome.reason})`);
+				return `These sessions in ${winner} cannot stop now and start again in the new folder: ${named.join(", ")}. Close them, then keep ${winner} again.`;
+			}
+		}
+		// What ended has nothing to bring back: its chip goes, so every chip left sleeps.
+		for (const session of sessions) if (session.state.kind !== "running") await closeTerminal(session.id);
+		movingChips.add(worktree.id);
+		return null;
+	}
+
+	/**
+	 * After the pick: the winner's sleeping chips start again where Timber's list now says it is, in its new folder
+	 * once it took the arena's name, else where it was. A winner the list lost has nowhere to start them.
+	 */
+	async function wakeWinner(request: PickArenaRequest, result: PickArenaResult, before: Worktree, selected: boolean): Promise<void> {
+		const listed = state.repositories.find(candidate => candidate.path === request.repository)?.worktrees ?? [];
+		// Where Timber's list says the winner is, else where the pick said it went, as when the arenas could not be read again.
+		const after = attemptWorktree(request.repository, request.arena, request.winner)
+			?? listed.find(candidate => candidate.path === result.pick?.rename?.toPath)
+			?? listed.find(candidate => candidate.id === before.id) ?? null;
+		if (after === null) {
+			movingChips.delete(before.id);
+			dropSleepingChips(chip => chip.worktree === before.id);
+			return;
+		}
+		if (after.id !== before.id) {
+			await engine.moveSavedSessions(before.id, after.id).catch(() => false);
+			update(withWorktreeMoved(state, before.id, after.id, after.path));
+			if (selected) select(after.id);
+		}
+		// Only now: a reload while the saved sessions moved must not drop the chips still under the old worktree.
+		movingChips.delete(before.id);
+		await wakeWorktree(after.id);
+	}
+
 	async function pickArena(request: PickArenaRequest): Promise<PickArenaResult> {
+		const winner = request.takeName === true ? attemptWorktree(request.repository, request.arena, request.winner) : null;
+		const selected = winner !== null && state.selection?.worktree === winner.id;
+		if (winner !== null) {
+			const refused = await sleepWinner(winner, request.winner);
+			if (refused !== null) return { outcome: "failed", ran: false, pick: null, failure: { command: null, diagnostic: `${refused} Nothing was run.`, output: null } };
+		}
 		let result: PickArenaResult;
 		try {
 			result = await engine.pickArena(request);
@@ -4829,6 +4900,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			result = { outcome: "failed", ran: true, pick: null, failure };
 		}
 		await Promise.all([reloadOne(request.repository), refreshArenas(request.repository)]);
+		if (winner !== null) await wakeWinner(request, result, winner, selected);
 		return result;
 	}
 

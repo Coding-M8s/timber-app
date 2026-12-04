@@ -223,7 +223,8 @@ const agentWorktreeParents = createAgentWorktreeParents({
 	reader: createAgentWorktreeReader({ configFolder: () => claudeConfigFolder(process.env, homedir()) }),
 });
 // Arenas (see ./arenas.ts). The task and what Timber printed are private: never log either. Before a pick, the
-// sessions in the attempts it removes end, since Timber cannot see them; the winner's keep running.
+// sessions in the attempts it removes end, since Timber cannot see them; the winner's keep running, unless it takes the
+// arena's name, when the window puts them to sleep first and starts them again in the new folder.
 const arenas = createArenaCommands({
 	timber: () => timber.current(),
 	isListed: path => repositories.includes(path),
@@ -232,6 +233,7 @@ const arenas = createArenaCommands({
 		await Promise.all(inThem().map(session => terminals.close(session.id)));
 		return inThem().filter(session => session.state.kind === "running").map(session => session.name);
 	},
+	runningIn: async paths => terminals.list().filter(session => paths.includes(session.path) && session.state.kind === "running").map(session => session.name),
 	turns,
 });
 
@@ -884,6 +886,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			sleepable: async ({ sessions }) => sessionSleep.sleepable(sessions),
 			// Ends only sessions that can come back in their conversations, after telling the window (see ./session-sleep.ts).
 			sleepSessions: request => sessionSleep.sleep(request),
+			// After an arena's winner took its name (issue 530): its sleeping chips go to the worktree at its new folder.
+			moveSavedSessions: async ({ from, to }) => sessionLayout.move(from, to),
 			setSnoozed: async ({ worktree, snoozed }) => {
 				if (typeof worktree === "string" && worktree !== "") sessionLayout.snooze(worktree, snoozed === true);
 			},

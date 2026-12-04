@@ -227,6 +227,7 @@ export function createDesktopEngine(): Engine {
 		sleepable: sessions => rpc.request.sleepable({ sessions }),
 		sleepSessions: request => rpc.request.sleepSessions(request),
 		setSnoozed: (worktree, snoozed) => rpc.request.setSnoozed({ worktree, snoozed }),
+		moveSavedSessions: (from, to) => rpc.request.moveSavedSessions({ from, to }),
 		onSessionsSlept: sleeps.add,
 		// The main process reads the list first.
 		openTerminal: request => rpc.request.openTerminal(request, { maxRequestTime: 60_000 }),

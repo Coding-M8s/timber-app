@@ -14,6 +14,14 @@ export interface SleepRequest {
 	sessions: string[];
 	/** The worktree's id (`Worktree.id`) to snooze. */
 	snooze?: string;
+	/**
+	 * Also an arena attempt's agent, which Timber started: it sleeps as its
+	 * agent typed into a Terminal chip, to come back by the agent's own name
+	 * in its conversation, without Timber's arguments. Only for the winner
+	 * of a pick that takes the arena's name, whose folder moves (issue 530),
+	 * since Timber does not start a renamed winner's agent again.
+	 */
+	attempts?: boolean;
 }
 
 /** A session put to sleep: its saved session, and the tag its chip starts it again with. */

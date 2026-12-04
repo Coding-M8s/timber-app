@@ -4255,6 +4255,54 @@ run from `src/bun/arenas.ts`.
   `refs/timber/arena/...` ref, already removed, or kept or partly removed
   with Timber's reason, which makes the pick a failure to fix and run again.
   The repository and its arenas are read again after every outcome.
+- **The winner takes the arena's name** (issue 530). With a Timber whose
+  `timber arena pick --help` lists `--take-name` (Coding-M8s/timber#262;
+  Timber 0.3.0 has none, and a build since may still say 0.3.0, so the
+  help is what tells), `inspectArena` says so in `takesName`, and Keep runs
+  `timber arena pick <arena> --winner <label> --take-name --result-file`,
+  the command the dialog shows. Once the others are removed, Timber renames
+  the winner's branch to the arena's name and moves its folder to the one
+  `timber new <arena>` would use; the record's `rename` holds the old and
+  new branch and path, and `renameReason` why it was not done. The app
+  never renames or moves a worktree itself. With an older Timber, Keep runs
+  the pick as before and says the winner keeps its attempt branch. Timber
+  cannot see the app's sessions in the winner and moves its folder, so the
+  store first puts every one of them to sleep at once (`sleepSessions` with
+  `snooze` and `attempts`; none sleeps unless all can, else nothing runs and
+  the dialog says which and why), and the main process runs the pick only
+  when none of its sessions still runs in the winner and the help lists the
+  option. After the pick the list and the arenas are read again, and the
+  winner's sleeping chips start again where Timber's list now says it is:
+  `moveSavedSessions` and `withWorktreeMoved` take them, the chosen chip,
+  the snooze, and the selection from the old worktree id to the new one,
+  and `wakeWorktree` starts them in the new folder. A reload meanwhile does
+  not drop them (`movingChips`); when the arenas cannot be read again, the
+  record's `rename.toPath` says where it went. When the name was taken, the
+  rename was not done (the dialog adds Timber's `renameReason`), or the pick
+  did not run, they start where they were. A winner whose branch is now the
+  arena's name is a plain worktree in the sidebar, with no arena header,
+  and Timber's `__app-arena launch` starts no agent for it.
+- **Its sessions in the new folder.** A shell starts as a new shell there. An
+  agent from Settings goes back to its conversation as after a restart. The
+  agent Timber started for the attempt has no row in Settings and no
+  conversation the app knows, so with `attempts` the session layout reads
+  it as typed into a Terminal chip by its own name (`typedAgent` on its own
+  process, which must be the agent Timber named and run in the attempt's
+  folder), and finds its conversation as for a typed agent: by its process
+  (Claude Code), else by the search, which trusts it although its arguments
+  hold the task, because Timber starts an attempt's agent in a new
+  conversation. It comes back by the agent's own name in that conversation,
+  without Timber's arguments, so not with the attempt's model or other
+  options. One whose conversation is not found keeps the pick from running.
+  Finding it reads /proc, so on macOS and Windows an attempt's agent still
+  running in the winner keeps Keep from running until it is closed.
+  Checked on 2026-12-04 by moving a folder and going back by id from the
+  new one: Claude Code 2.1.336 (`-p --resume`), Codex CLI 0.173.0-alpha.4.1
+  (`exec resume`), and Cursor CLI 2026.12.02-5c6ebdc (`-p --resume`) all
+  went back to the conversation, and interactive Claude Code first asks
+  whether to trust the new folder. Grok Build and Pi were not checked; Pi's
+  `--session-id` uses the session of the current folder, so it may start a
+  new conversation there.
 - **Tests.** `tests/arenas-parse.test.ts` reads records recorded from
   Timber's main branch (`tests/fixtures/timber-arena`), `tools.json` from
   its commit 0d98eeb and the 0.2.0 release's answer to `tools` among them. `tests/arenas.test.ts`
@@ -4263,6 +4311,15 @@ run from `src/bun/arenas.ts`.
   one in a temporary repository with a stub wrapper preset: list, launch,
   and inspect leave every file and ref as they were, a pick whose sessions
   did not end changes nothing, and a pick archives the attempt with work.
+  When the Timber found has `--take-name` (set `TIMBER_APP_TIMBER_PATH` to a
+  build of Timber's main branch), a pick with it is run in a temporary
+  repository too: a taken branch name changes nothing, and then one
+  worktree is left, on the arena's name, with the winner's commits,
+  uncommitted, untracked, and ignored files, and the other attempt's work
+  under its ref. `tests/arenas-view.test.tsx` carries the winner's sessions
+  through a pick in the mock, and `tests/session-layout.test.ts` and
+  `tests/session-sleep.test.ts` cover an attempt's agent sleeping and the
+  move of saved sessions.
 
 ## Bots
 
