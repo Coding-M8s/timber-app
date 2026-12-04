@@ -1,7 +1,7 @@
 import { ISSUE_LISTS, type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import type { IssueTracker } from "../../shared/model";
-import type { FilterRef, SavedFilter, SavedFiltersResult } from "../../shared/saved-filters";
+import { BOARD_FILTER_LIMIT, type BoardFilter, type BoardFiltersResult, type FilterRef } from "../../shared/board-filters";
 import { boardTracker, shownList } from "../issue-board-format";
 
 /**
@@ -9,8 +9,8 @@ import { boardTracker, shownList } from "../issue-board-format";
  * shows. Pure. Lists are read only when the board opens, when another list or
  * tracker is picked, and on Refresh: never on a timer.
  *
- * Every answer is kept by tracker and list, and by saved filter for a
- * filter's list, so an answer that comes back after the person moved on
+ * Every answer is kept by tracker and list, and by the ticked custom
+ * filters for a narrowed list, so an answer that comes back after the person moved on
  * lands where it belongs and never on another list.
  */
 
@@ -34,20 +34,25 @@ export interface IssueBoard {
 	good: Readonly<Record<string, GoodRead>>;
 	/** The lists being read now, by `boardKey`, and `trackers` and `filters` while those are read. */
 	reading: readonly string[];
-	/** The latest answer about the Jira account's saved filters. Undefined until the first read answered. */
-	filters: SavedFiltersResult | undefined;
-	/** The saved filters of the latest read that found them, kept on screen when a later read failed. */
-	foundFilters: readonly SavedFilter[] | null;
-	/** The name of the remembered filter that turned out to be gone, for the hint, until another is picked. */
-	goneFilter: string | null;
+	/** The latest answer about the Jira board's custom filters. Undefined until the first read answered. */
+	filters: BoardFiltersResult | undefined;
+	/** The custom filters of the latest read that found them, kept on screen when a later read failed. */
+	foundFilters: readonly BoardFilter[] | null;
+	/** The names of the ticked filters that turned out to be gone, for the hint, until the ticks change. */
+	goneFilters: readonly string[];
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilter: null });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [] });
 
-/** Where the board keeps the answers of one list: of a tracker, and of a saved filter when one is named. */
-export const boardKey = (tracker: IssueTracker, list: IssueList, filter: string | null = null) => filter === null ? `${tracker} ${list}` : `${tracker} ${list} filter:${filter}`;
+/**
+ * Where the board keeps the answers of one list: of a tracker, and of the
+ * ticked custom filters when there are any. The IDs are sorted, since the
+ * same filters ticked in another order read the same issues.
+ */
+export const boardKey = (tracker: IssueTracker, list: IssueList, filters: readonly string[] = []) =>
+	filters.length === 0 ? `${tracker} ${list}` : `${tracker} ${list} filters:${[...filters].sort().join(",")}`;
 
-/** The reading key of the saved filters. */
+/** The reading key of the custom filters. */
 export const FILTERS_KEY = "filters";
 
 /** The tracker and list of a `boardKey`, plain or of a filter. */
@@ -62,8 +67,8 @@ const notConfigured = (read: BoardRead | undefined) => read !== undefined && rea
 
 /**
  * The newest answer of the sprint family of a tracker: `sprint` and
- * `my-sprint`, plain or of any saved filter with Current sprint on, which
- * all need the same setting.
+ * `my-sprint`, plain or narrowed by any custom filters, which all need the
+ * same setting.
  */
 function newestSprintRead(board: IssueBoard, tracker: IssueTracker): BoardRead | undefined {
 	let newest: BoardRead | undefined;
@@ -78,9 +83,9 @@ function newestSprintRead(board: IssueBoard, tracker: IssueTracker): BoardRead |
 /**
  * The lists of a tracker that Timber said are not set up. The lists of the
  * sprint family need the same setting, so they are not set up together,
- * when the newest answer of the family says so. Under a saved filter
- * (`filtered`) only the sprint can be missing: the filter's own list stands
- * in for Open issues and Assigned to me, which need no other setting.
+ * when the newest answer of the family says so. Under custom filters
+ * (`filtered`) only the sprint can be missing: the board stands in for the
+ * Jira project Open issues needs, and Assigned to me needs no setting.
  */
 export function hiddenLists(board: IssueBoard, tracker: IssueTracker, filtered = false): IssueList[] {
 	const sprintHidden = notConfigured(newestSprintRead(board, tracker));
@@ -124,72 +129,105 @@ export interface BoardView {
 	good: GoodRead | null;
 	/** Whether the list shown, or the trackers, are being read. */
 	reading: boolean;
-	/** The saved filter whose issues are shown, narrowed by the toggles, or null for the toggles alone. */
-	filter: FilterRef | null;
+	/** The ticked custom filters that narrow the list shown, in board order; empty for the toggles alone. */
+	filters: FilterRef[];
 }
-
-/** Whether the Timber found cannot list saved filters, as the latest answer says. */
-const filtersUnsupported = (board: IssueBoard) => board.filters !== undefined && !board.filters.ok && board.filters.unsupported;
 
 /**
- * The saved filter the board shows: the remembered one, on a Jira board,
- * unless the Timber found cannot list saved filters. Named as the latest
- * list of the account's filters names it, since a filter can be renamed.
+ * Whether the board has no custom filters to offer, as the latest answer
+ * says: the Timber found cannot list them, or Timber says they are not set
+ * up, as without `[jira].board`.
  */
-export function shownFilter(board: IssueBoard, tracker: IssueTracker | null, remembered: FilterRef | undefined): FilterRef | null {
-	if (remembered === undefined || tracker !== "jira" || filtersUnsupported(board)) return null;
-	const listed = board.foundFilters?.find(filter => filter.id === remembered.id);
-	return listed === undefined ? remembered : { id: listed.id, name: listed.name };
+function filtersOff(board: IssueBoard): boolean {
+	const result = board.filters;
+	if (result === undefined) return false;
+	return result.ok ? result.outcome === "failed" && result.reason === "not-configured" : result.unsupported;
 }
 
-export function boardView(board: IssueBoard, remembered: IssueList | undefined, rememberedFilter?: FilterRef): BoardView {
+/** The IDs of some filters, for a read and its key. */
+export const filterIds = (filters: readonly FilterRef[]) => filters.map(filter => filter.id);
+
+/**
+ * The custom filters that narrow the board: the ticked ones, on a Jira
+ * board, once the board's filters were read this run, unless the Timber
+ * found cannot list custom filters or the board has none set up. So a
+ * Timber without `--board-filter` is never asked for one. Named as the
+ * latest read of the board's filters names them, since a filter can be
+ * renamed.
+ */
+export function shownFilters(board: IssueBoard, tracker: IssueTracker | null, ticked: readonly FilterRef[] | undefined): FilterRef[] {
+	if (ticked === undefined || ticked.length === 0 || tracker !== "jira" || board.filters === undefined || filtersOff(board)) return [];
+	return ticked.map(filter => {
+		const listed = board.foundFilters?.find(one => one.id === filter.id);
+		return listed === undefined ? { id: filter.id, name: filter.name } : { id: listed.id, name: listed.name };
+	});
+}
+
+export function boardView(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[]): BoardView {
 	const tracker = boardTracker(board.trackers, board.picked);
-	if (tracker === null) return { tracker, list: null, hidden: [], latest: null, good: null, reading: board.reading.includes("trackers"), filter: null };
-	const filter = shownFilter(board, tracker, rememberedFilter);
-	const hidden = hiddenLists(board, tracker, filter !== null);
+	if (tracker === null) return { tracker, list: null, hidden: [], latest: null, good: null, reading: board.reading.includes("trackers"), filters: [] };
+	const filters = shownFilters(board, tracker, ticked);
+	const hidden = hiddenLists(board, tracker, filters.length > 0);
 	const list = shownList(remembered, hidden);
 	if (list === null) {
 		// Every list is not set up: the latest of the remembered one says why.
 		const latest = board.latest[boardKey(tracker, remembered ?? "sprint")] ?? null;
-		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(key => key !== FILTERS_KEY), filter };
+		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(key => key !== FILTERS_KEY), filters };
 	}
-	const key = boardKey(tracker, list, filter?.id ?? null);
+	const key = boardKey(tracker, list, filterIds(filters));
 	return {
-		tracker, list, hidden, filter,
+		tracker, list, hidden, filters,
 		latest: board.latest[key] ?? null,
 		good: board.good[key] ?? null,
 		reading: board.reading.includes(key) || board.reading.includes("trackers"),
 	};
 }
 
-/** The Saved filter select as the board shows it. */
-export type FilterPicker =
-	/** Not on a Jira board, or the Timber found cannot list saved filters. */
+/** The Custom filters menu as the board shows it. */
+export type FilterMenu =
+	/** Not on a Jira board, a Timber that cannot list custom filters, or a board without them set up. */
 	| { kind: "hidden" }
-	/** The first read of the filters is under way. */
-	| { kind: "reading" }
-	/** The account has no starred or owned filters. */
-	| { kind: "empty" }
-	/** The filters could not be read, and none is remembered: Timber's words on why. */
-	| { kind: "failed"; reason: string }
-	/** None, then these: the filters read, or only the remembered one when they could not be read. */
-	| { kind: "choices"; filters: readonly SavedFilter[] };
+	/** The board's filters, in board order, then any ticked one they do not list yet. */
+	| { kind: "choices"; filters: readonly FilterRef[]; state: "found" | "reading" | "failed"; reason: string };
 
-export function filterPicker(board: IssueBoard, tracker: IssueTracker | null, filter: FilterRef | null): FilterPicker {
-	if (tracker !== "jira" || filtersUnsupported(board)) return { kind: "hidden" };
-	const remembered: SavedFilter[] = filter === null ? [] : [{ ...filter, owner: null, starred: false, ownedByMe: false }];
-	if (board.foundFilters !== null) {
-		const listed = filter === null || board.foundFilters.some(one => one.id === filter.id) ? board.foundFilters : [...board.foundFilters, ...remembered];
-		return listed.length === 0 ? { kind: "empty" } : { kind: "choices", filters: listed };
-	}
-	if (filter !== null) return { kind: "choices", filters: remembered };
-	if (board.filters === undefined) return { kind: "reading" };
+/**
+ * What the menu offers. While the filters are read, or when they could not
+ * be, the ticked ones are offered alone, so they can still be unticked;
+ * `reason` is Timber's words on why they could not be read.
+ */
+export function filterMenu(board: IssueBoard, tracker: IssueTracker | null, ticked: readonly FilterRef[]): FilterMenu {
+	if (tracker !== "jira" || filtersOff(board)) return { kind: "hidden" };
+	const found = board.foundFilters ?? [];
+	const extra = ticked.filter(filter => !found.some(one => one.id === filter.id));
+	const filters = [...found.map(({ id, name }) => ({ id, name })), ...extra];
 	const result = board.filters;
-	return { kind: "failed", reason: result.ok ? (result.outcome === "failed" ? result.diagnostic : "") : result.message };
+	if (board.foundFilters !== null) return { kind: "choices", filters, state: "found", reason: "" };
+	if (result === undefined || board.reading.includes(FILTERS_KEY)) return { kind: "choices", filters, state: "reading", reason: "" };
+	const reason = result.ok ? (result.outcome === "failed" ? result.diagnostic : "") : result.message;
+	return { kind: "choices", filters, state: "failed", reason };
 }
 
-/** The board with the latest answer about the saved filters kept. A failure leaves the filters found before as they were. */
-export function withFilters(board: IssueBoard, result: SavedFiltersResult): IssueBoard {
+/**
+ * The ticked filters with one ticked or unticked, in board order (those the
+ * board does not list yet after them), or null when it would tick more
+ * than Timber takes.
+ */
+export function toggledFilters(board: IssueBoard, ticked: readonly FilterRef[], filter: FilterRef): FilterRef[] | null {
+	const on = ticked.some(one => one.id === filter.id);
+	if (!on && ticked.length >= BOARD_FILTER_LIMIT) return null;
+	const next = on ? ticked.filter(one => one.id !== filter.id) : [...ticked, { id: filter.id, name: filter.name }];
+	const order = (board.foundFilters ?? []).map(one => one.id);
+	const place = (one: FilterRef) => order.includes(one.id) ? order.indexOf(one.id) : order.length;
+	return next.map((one, index) => ({ one, index })).sort((a, b) => place(a.one) - place(b.one) || a.index - b.index).map(({ one }) => one);
+}
+
+/** A filter's description, when the latest read gave it one. */
+export function filterDescription(board: IssueBoard, id: string): string | null {
+	return board.foundFilters?.find(filter => filter.id === id)?.description ?? null;
+}
+
+/** The board with the latest answer about the custom filters kept. A failure leaves the filters found before as they were. */
+export function withFilters(board: IssueBoard, result: BoardFiltersResult): IssueBoard {
 	return {
 		...board,
 		filters: result,
@@ -199,12 +237,13 @@ export function withFilters(board: IssueBoard, result: SavedFiltersResult): Issu
 }
 
 /**
- * Whether a remembered filter is gone: the account's filters were found
- * and it is not among them, as for a filter deleted, unshared, or
- * unstarred and not owned. False while that cannot be told.
+ * The ticked filters that are gone: the latest read found the board's
+ * filters and they are not among them. None while that cannot be told.
  */
-export function filterGone(board: IssueBoard, filter: FilterRef): boolean {
-	return board.foundFilters !== null && board.filters?.ok === true && board.filters.outcome === "found" && !board.foundFilters.some(one => one.id === filter.id);
+export function goneFilters(board: IssueBoard, ticked: readonly FilterRef[]): FilterRef[] {
+	if (board.foundFilters === null || board.filters?.ok !== true || board.filters.outcome !== "found") return [];
+	const found = board.foundFilters;
+	return ticked.filter(filter => !found.some(one => one.id === filter.id));
 }
 
 /** The board with one answer kept. A failure leaves the last good answer as it was. */
@@ -222,26 +261,26 @@ export function withReading(board: IssueBoard, key: string): IssueBoard {
 	return board.reading.includes(key) ? board : { ...board, reading: [...board.reading, key] };
 }
 
-/** One list to read: of the tracker alone, or of a saved filter. */
+/** One list to read: of the tracker alone, or narrowed by the IDs of custom filters. */
 export interface BoardListRead {
 	list: IssueList;
-	filter: string | null;
+	filters: string[];
 }
 
 /**
- * The lists a Refresh, or opening the board, reads: the one shown, of the
- * saved filter shown if any, and each one hidden as not set up, plain, so
+ * The lists a Refresh, or opening the board, reads: the one shown, with
+ * the custom filters that narrow it, and each one hidden as not set up, plain, so
  * a list set up since shows again. Asking Timber about a list that is still
  * not set up contacts nothing. A sprint that is not set up is asked about
  * once, as `sprint`, never as `my-sprint` too, which a Timber without
  * `--assigned` reads in two runs.
  */
-export function listsToRead(board: IssueBoard, remembered: IssueList | undefined, rememberedFilter?: FilterRef): BoardListRead[] {
-	const view = boardView(board, remembered, rememberedFilter);
+export function listsToRead(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[]): BoardListRead[] {
+	const view = boardView(board, remembered, ticked);
 	if (view.tracker === null) return [];
-	const reads: BoardListRead[] = view.list === null ? [] : [{ list: view.list, filter: view.filter?.id ?? null }];
+	const reads: BoardListRead[] = view.list === null ? [] : [{ list: view.list, filters: filterIds(view.filters) }];
 	for (const list of view.hidden) {
-		if (list !== "my-sprint" && !reads.some(read => read.list === list && read.filter === null)) reads.push({ list, filter: null });
+		if (list !== "my-sprint" && !reads.some(read => read.list === list && read.filters.length === 0)) reads.push({ list, filters: [] });
 	}
 	return reads;
 }

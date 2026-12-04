@@ -972,45 +972,56 @@ logins. The app never reads a tracker login and never signs in.
   assigned, and on GitHub issues of other repositories in the project can
   be missing, so the summary adds "may be incomplete" and a line at the end
   says why.
-- On a Jira board a Saved filter select sits after the toggles, before
-  Tracker (issue 538): None, then the account's starred filters in Jira's
-  order, then the other filters it owns by name, under the groups Starred
-  and Yours. A filter that is both starred and owned is listed once, under
-  Starred, as "<name> (yours)". Choosing one lists that filter's issues,
-  as Jira defines it now; the toggles stay and narrow it, alone or
-  together, so "my issues in this sprint from Release 3.2 blockers" is one
-  view. None goes back to the toggles alone. The summary names the filter,
-  then the sprint and "assigned to you" when on, then the count, such as
-  "Release 3.2 blockers, TIM Sprint 14, assigned to you, 3 issues"; a
-  filter's list is capped at 50, also with Current sprint on, and then says
-  "50+ issues" and "The first 50 are shown. Jira has more." at its end.
-  The filter is remembered per repository beside the toggles. While the
-  filters are read for the first time the select is disabled and says
-  "Reading filters..."; an account with none has it disabled on "No saved
-  filters", with a line under the pickers on how to get one. Filters that
-  could not be read leave it disabled on "Filters not read", with a line
-  under the pickers giving Timber's reason, or, with a filter remembered,
-  offer None and that filter (outside the Starred and Yours groups, since
-  neither is known then). A remembered filter that is no longer among the
-  account's filters (deleted, unshared, or unstarred and not owned) is
-  forgotten: the select goes back to None, and a line names it:
-  "“Release 3.2 blockers” is no longer in your starred or saved filters:
-  it was deleted, unshared, or unstarred. The board shows the toggles
-  alone." It stays until another filter is picked. Only the account's
-  filters decide that: a filter's list answering not found keeps the
-  filter and shows Timber's reason, since that answer can also come from
-  a wrong site or board. A renamed filter is remembered by its new name.
-  GitHub and Linear boards have
-  no select, and neither does a Timber that cannot list saved filters
-  (0.3.0 and before); the board then works as without it.
+- On a Jira board a Custom filters button sits after the toggles, before
+  Tracker (issue 628). It opens a menu like Jira's board: a search box
+  ("Search custom filters"), then a checkbox per custom filter (Jira's
+  quick filters) of the repository's `[jira].board`, in board order, each
+  with its description under its name when it has one. Typing narrows the
+  list by name, case ignored, and a search that matches none says "No
+  custom filters match “...”." Ticking or unticking one reads the list at
+  once and keeps the menu open, so several can be ticked in a row. The
+  ticked filters narrow Open, In progress, and Done together with Current
+  sprint and Assigned to me: only the board's issues that match every
+  ticked filter show, so Open issues and Assigned to me then read the
+  board, not the Jira project, and still leave done work out. The menu
+  says so under the list. Timber takes at most 20; at 20 the other boxes
+  are disabled and a line says to untick one first. The button shows how
+  many are ticked, and a screen reader hears "Custom filters, 2 ticked".
+  The summary names them before the count, the first three and then how
+  many more, such as "TIM Sprint 14, Jira board, matching “To Do” and
+  “Needs my attention”, 2 issues" or "Open issues on the Jira board,
+  matching “Bugs”, 4 issues". A match of nothing says "Nothing matches the
+  ticked custom filters" and how to see more. Enter opens the menu with
+  the keyboard in the search box; Tab reaches the checkboxes and Space
+  ticks one; Enter in the search box ticks nothing; Escape closes the menu
+  and gives the keyboard back to the button, and a press outside it or the
+  keyboard leaving it closes it too. While the filters are read for the
+  first time the menu says "Reading the board's custom filters...", under
+  any ticked ones; a board with none says "This
+  Jira board has no custom filters." The ticked filters are remembered per
+  repository beside the toggles, in board order, and apply once the
+  board's filters were read in this run, so the board reads those first
+  when it opens with filters ticked. Filters that could not be read leave
+  a line under the pickers with Timber's reason, and the ticked ones still
+  apply and can be unticked in the menu. A ticked filter that is no longer
+  on the board is unticked, and a line names it: "“Bugs” is no longer a
+  custom filter of the Jira board, so it is no longer ticked." It stays
+  until the ticks change. Only the board's filters decide that: a list
+  answering not found keeps the ticks and shows Timber's reason, since
+  that answer can also come from a wrong site or board. A renamed filter
+  is remembered by its new name. The single saved filter an earlier
+  version remembered is read as none. GitHub and Linear boards have no
+  button, and neither does a Jira board without `[jira].board` or a Timber
+  that cannot list custom filters (0.4.0 and before); the board then works
+  as without it.
 - A Tracker field shows only when two or more trackers are set up. It starts
   on Timber's default tracker, else the first set up, and a pick lasts for
   the run.
 - Columns are Open, In progress, and Done, each with the tracker's own
   status names beside it. GitHub issues are only open or closed, so a
-  GitHub board has Open and Done. Done shows only with Current sprint on,
-  or with a saved filter, which can match done work: Assigned to me alone
-  and Open issues hold only issues that are not done. An issue whose
+  GitHub board has Open and Done. Done shows only with Current sprint on:
+  Assigned to me alone and Open issues hold only issues that are not done,
+  with custom filters ticked too. An issue whose
   status falls elsewhere still gets its column; none is ever left out.
 - Each card shows the key, the tracker's status (blue while in progress,
   always with its words), a control that opens the issue in the browser,
@@ -1100,9 +1111,10 @@ logins. The app never reads a tracker login and never signs in.
   out, Check out PR fails with Timber's reason where a plain open would
   not. When the list read afterwards does not show the worktree, the toast
   says so, and neither its tab nor setup starts.
-- The board reads when it opens, when a toggle is turned or a tracker or
-  saved filter is picked, and on Refresh; on a Jira board each of those
-  but a toggle also reads the saved filters. There is no timer. "Read 2 minutes ago" says when. Each
+- The board reads when it opens, when a toggle is turned, a tracker is
+  picked, or a custom filter is ticked or unticked, and on Refresh; on a
+  Jira board opening, a tracker picked, and Refresh also read the board's
+  custom filters. There is no timer. "Read 2 minutes ago" says when. Each
   column scrolls on its own and a long sprint draws only the cards in view.
   A sprint comes whole, up to Timber's 500, with or without Assigned to me;
   without Current sprint the board shows the first 50, and a cut-off list

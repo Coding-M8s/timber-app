@@ -1,8 +1,9 @@
-import { type IssueList, type IssueListFailureReason, LIST_LIMIT, type Sprint, type SprintSource, isSprintList, togglesOf } from "../shared/issue-lists";
+import { type IssueList, type IssueListFailureReason, LIST_LIMIT, type Sprint, type SprintSource, isSprintList } from "../shared/issue-lists";
 import type { SuggestedIssue } from "../shared/issue-search";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { IssueStatusCategory } from "../shared/issues";
 import type { IssueTracker } from "../shared/model";
+import { BOARD_FILTER_LIMIT } from "../shared/board-filters";
 import { TRACKER_NAMES } from "./issue-format";
 
 /**
@@ -36,15 +37,14 @@ export interface BoardColumn {
 
 /**
  * The columns of one list. GitHub issues are only open or closed, so a
- * GitHub board has no In progress column. Only a sprint list, and a saved
- * filter's list (`filtered`), which can match done work, have a Done
+ * GitHub board has no In progress column. Only a sprint list has a Done
  * column: Assigned to me alone and Open issues hold only issues that are
- * not done. An issue whose
- * status falls outside those columns still gets its column: nothing Timber
- * listed is ever left out.
+ * not done, with custom filters ticked too. An issue whose status falls
+ * outside those columns still gets its column: nothing Timber listed is
+ * ever left out.
  */
-export function boardColumns(issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker, filtered = false): BoardColumn[] {
-	const done = filtered || isSprintList(list);
+export function boardColumns(issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker): BoardColumn[] {
+	const done = isSprintList(list);
 	const wanted = new Set<BoardColumnId>(COLUMN_ORDER.filter(id => !(id === "in-progress" && tracker === "github") && !(id === "done" && !done)));
 	for (const issue of issues) wanted.add(COLUMN_OF[issue.status.category]);
 	const columns = COLUMN_ORDER.filter(id => wanted.has(id)).map((id): BoardColumn => ({ id, label: COLUMN_LABELS[id], statuses: [], issues: [] }));
@@ -66,19 +66,41 @@ const SOURCE_WORDS: Record<SprintSource, string> = {
 
 const count = (issues: number, truncated: boolean) => `${issues}${truncated ? "+" : ""} ${issues === 1 && !truncated ? "issue" : "issues"}`;
 
+/** Names in quotes, joined as a sentence lists them: "“A”", "“A” and “B”", "“A”, “B”, and “C”". */
+export function quotedNames(names: readonly string[]): string {
+	const quoted = names.map(name => `\u201c${name}\u201d`);
+	if (quoted.length <= 2) return quoted.join(" and ");
+	return `${quoted.slice(0, -1).join(", ")}, and ${quoted.at(-1)}`;
+}
+
+/** How many ticked filters the summary names before it counts the rest. */
+const NAMED_FILTERS = 3;
+
+/** The ticked filters as the summary names them: the first three, then how many more. */
+function namedFilters(names: readonly string[]): string {
+	if (names.length <= NAMED_FILTERS) return quotedNames(names);
+	const more = names.length - NAMED_FILTERS;
+	return `${names.slice(0, NAMED_FILTERS).map(name => `\u201c${name}\u201d`).join(", ")}, and ${more} more`;
+}
+
 /**
  * The line under the board's title, such as "Sprint 42, Jira board, 12
  * issues", or "Sprint 42, Jira board, assigned to you, 3 issues" with both
- * toggles on. `partial` adds that the list may be incomplete.
+ * toggles on. Ticked custom filters are named before the count, such as
+ * "Open issues on the Jira board, matching “To Do” and “Bugs”, 4 issues". `partial`
+ * adds that the list may be incomplete.
  */
-export function describeListSummary(list: IssueList, tracker: IssueTracker, sprint: Sprint | null, issues: number, truncated: boolean, partial = false): string {
+export function describeListSummary(list: IssueList, tracker: IssueTracker, sprint: Sprint | null, issues: number, truncated: boolean, partial = false, filters: readonly string[] = []): string {
 	const mine = list === "my-sprint" ? ", assigned to you" : "";
+	const matching = filters.length > 0 ? `, matching ${namedFilters(filters)}` : "";
 	const incomplete = partial ? ", may be incomplete" : "";
 	if (isSprintList(list) && sprint !== null) {
 		const name = sprint.name === null ? `The ${SOURCE_WORDS[sprint.source]}` : `${sprint.name}, ${SOURCE_WORDS[sprint.source]}`;
-		return `${name}${mine}, ${count(issues, truncated)}${incomplete}`;
+		return `${name}${mine}${matching}, ${count(issues, truncated)}${incomplete}`;
 	}
-	return `${LIST_LABELS[list]} in ${TRACKER_NAMES[tracker]}, ${count(issues, truncated)}${incomplete}`;
+	// Narrowed by custom filters, a list holds only the board's issues.
+	const place = filters.length > 0 ? `on the ${TRACKER_NAMES[tracker]} board` : `in ${TRACKER_NAMES[tracker]}`;
+	return `${LIST_LABELS[list]} ${place}${matching}, ${count(issues, truncated)}${incomplete}`;
 }
 
 /**
@@ -90,22 +112,6 @@ export function describeListSummary(list: IssueList, tracker: IssueTracker, spri
  */
 export function describeSuggestionList(tracker: IssueTracker, issues: number, truncated: boolean, incomplete: boolean): string {
 	return `${LIST_LABELS.open} in ${TRACKER_NAMES[tracker]}, yours or unassigned, ${count(issues, truncated)}${incomplete ? ", may be incomplete" : ""}`;
-}
-
-/**
- * The line under the board's title for a saved filter's list: the filter,
- * then what the toggles narrow it to, then the count, such as "Release 3.2
- * blockers, TIM Sprint 14, assigned to you, 3 issues". A sprint read from
- * saved sprint JQL has no name, so it is "the current sprint". Null
- * `sprint` with Current sprint on means no sprint is current.
- */
-export function describeFilterSummary(filter: string, list: IssueList, sprint: Sprint | null, issues: number, truncated: boolean): string {
-	const { sprint: inSprint, assigned } = togglesOf(list);
-	const parts = [filter];
-	if (inSprint) parts.push(sprint === null ? "no current sprint" : sprint.name ?? "the current sprint");
-	if (assigned) parts.push("assigned to you");
-	if (!inSprint || sprint !== null) parts.push(count(issues, truncated));
-	return parts.join(", ");
 }
 
 /** The line for my issues in the sprint from a Timber without `sprint --assigned`, which the app joined from two lists. */
@@ -120,9 +126,8 @@ export function sprintLabel(sprint: Sprint | null): string | null {
 }
 
 /** The line at the end of a list the tracker cut off. */
-export function describeTruncated(list: IssueList, tracker: IssueTracker, filtered = false): string {
-	// A filter's list is capped at LIST_LIMIT even with Current sprint on.
-	return isSprintList(list) && !filtered
+export function describeTruncated(list: IssueList, tracker: IssueTracker): string {
+	return isSprintList(list)
 		? `${TRACKER_NAMES[tracker]} has more issues in this sprint than Timber lists.`
 		: `The first ${LIST_LIMIT} are shown. ${TRACKER_NAMES[tracker]} has more.`;
 }
@@ -135,37 +140,45 @@ export function describeEmptyList(list: IssueList, tracker: IssueTracker): { tit
 	return { title: "No open issues", text: `Open ${TRACKER_NAMES[tracker]} issues show here, newest first.` };
 }
 
-/** The line for a saved filter's list with nothing in it, naming what the toggles narrowed it to. */
-export function describeEmptyFilter(filter: string, list: IssueList): { title: string; text: string } {
-	const { sprint, assigned } = togglesOf(list);
-	const narrowed = [assigned ? "assigned to you" : "", sprint ? "in the current sprint" : ""].filter(part => part !== "").join(" ");
-	if (narrowed === "") return { title: `Nothing in ${filter}`, text: "The saved filter matches no issues in Jira." };
-	return { title: `Nothing in ${filter} ${narrowed}`, text: "Turn the toggles off to see every issue the filter matches." };
+/** The line for a list narrowed by custom filters with nothing in it. */
+export const EMPTY_FILTERED = { title: "Nothing matches the ticked custom filters", text: "Only the board's issues that match every ticked filter show. Untick one, or turn a toggle off, to see more." };
+
+/** The Custom filters menu's button, its search box, and what the menu says when it lists none. */
+export const CUSTOM_FILTERS_LABEL = "Custom filters";
+export const SEARCH_FILTERS_LABEL = "Search custom filters";
+export const READING_FILTERS = "Reading the board's custom filters...";
+export const NO_BOARD_FILTERS = "This Jira board has no custom filters.";
+export const BOARD_ONLY_NOTE = "While a filter is ticked, only the board's issues that match every ticked one show.";
+export const FILTER_LIMIT_NOTE = `Timber applies at most ${BOARD_FILTER_LIMIT} at once. Untick one to tick another.`;
+
+/** The button's name for a screen reader, with how many are ticked. */
+export function describeFiltersButton(ticked: number): string {
+	return ticked === 0 ? CUSTOM_FILTERS_LABEL : `${CUSTOM_FILTERS_LABEL}, ${ticked} ticked`;
 }
 
-/** The Saved filter select's label, and what its first choice says. */
-export const FILTER_LABEL = "Saved filter";
-export const NO_FILTER = "None";
-export const READING_FILTERS = "Reading filters...";
-export const NO_FILTERS = "No saved filters";
-export const FILTERS_NOT_READ = "Filters not read";
-
-/** The words of one of the select's filters: one the account owns is marked, beside its name. */
-export function filterOption(filter: { name: string; ownedByMe: boolean; starred: boolean }): string {
-	return filter.starred && filter.ownedByMe ? `${filter.name} (yours)` : filter.name;
+/** What the menu says when a search matches none of the board's filters. */
+export function describeNoFilterMatch(text: string): string {
+	return `No custom filters match \u201c${text.trim()}\u201d.`;
 }
 
-/** The hint under the pickers for an account with no starred or owned filters. */
-export const NO_FILTERS_HINT = "You have no starred or saved filters in Jira. Star one there, or make one, and it shows here.";
+/**
+ * The menu's filters whose names hold the searched text, case ignored, in
+ * board order. Empty text keeps them all.
+ */
+export function matchingFilters<Filter extends { name: string }>(filters: readonly Filter[], text: string): Filter[] {
+	const wanted = text.trim().toLowerCase();
+	return wanted === "" ? [...filters] : filters.filter(filter => filter.name.toLowerCase().includes(wanted));
+}
 
-/** The hint under the pickers when the saved filters could not be read, with Timber's reason. */
+/** The hint under the pickers when the custom filters could not be read, with Timber's reason. */
 export function describeFiltersNotRead(reason: string): string {
-	return `Timber could not read your saved filters. ${reason}`.trim();
+	return `Timber could not read the board's custom filters. ${reason}`.trim();
 }
 
-/** The hint under the pickers for a remembered filter that is gone. */
-export function describeGoneFilter(name: string): string {
-	return `\u201c${name}\u201d is no longer in your starred or saved filters: it was deleted, unshared, or unstarred. The board shows the toggles alone.`;
+/** The hint under the pickers for ticked filters that are no longer on the board. */
+export function describeGoneFilters(names: readonly string[]): string {
+	const one = names.length === 1;
+	return `${quotedNames(names)} ${one ? "is" : "are"} no longer ${one ? "a custom filter" : "custom filters"} of the Jira board, so ${one ? "it is" : "they are"} no longer ticked.`;
 }
 
 /** The button that opens Settings at the repository's Issue tracking, where the default tracker, the Jira site, the sprint, project, milestone, and team, and the Jira and Linear logins are set. */

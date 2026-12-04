@@ -31,7 +31,7 @@ import type { IconChoice, IconTarget } from "./sidebar-icons";
 import type { HeaderTarget, SetWorktreeTagRequest, TagColor } from "./worktree-tags";
 import type { IssueSearchRequest } from "./issue-search";
 import type { IssueListRequest } from "./issue-lists";
-import type { SavedFiltersRequest } from "./saved-filters";
+import type { BoardFiltersRequest } from "./board-filters";
 import type { IssueRequest } from "./issues";
 import type { ReviewersRequest } from "./reviewers";
 import type { Theme } from "./theme";
@@ -140,7 +140,7 @@ export type AppRPC = {
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listIssues: { params: IssueListRequest; response: Answer<"listIssues"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
-			listSavedFilters: { params: SavedFiltersRequest; response: Answer<"listSavedFilters"> };
+			listBoardFilters: { params: BoardFiltersRequest; response: Answer<"listBoardFilters"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readBackups: { params: { repository: string }; response: Answer<"readBackups"> };
 			/** Answers only when Timber has ended, after it copied every file back, so the caller must not time it out. */

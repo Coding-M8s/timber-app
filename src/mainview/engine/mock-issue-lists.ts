@@ -1,13 +1,13 @@
 import type { Engine } from "../../shared/engine";
 import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
-import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint, togglesOf } from "../../shared/issue-lists";
+import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint } from "../../shared/issue-lists";
 import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
-import type { SavedFilter, SavedFiltersResult } from "../../shared/saved-filters";
+import type { BoardFilter, BoardFiltersResult } from "../../shared/board-filters";
 import type { TimberValues } from "../../shared/timber-config";
 
 /** The part of the engine about the issues board's lists. */
-export type IssueListCapabilities = Pick<Engine, "listIssues" | "listSavedFilters">;
+export type IssueListCapabilities = Pick<Engine, "listIssues" | "listBoardFilters">;
 
 export interface IssueListControls {
 	/** Decide what every list answers from now on, or only `list` when it is named; null for the samples. */
@@ -25,10 +25,10 @@ export interface IssueListControls {
 	issueListReads(): IssueListRequest[];
 	/** A found sprint of `count` issues, for trying a big board. */
 	sampleBigSprint(count: number, tracker?: IssueTracker): IssueListResult;
-	/** Decide what the saved filters answer from now on; null for the samples. An unsupported answer acts out a Timber without `filters`. */
-	setSavedFilters(result: SavedFiltersResult | null): void;
-	/** Every saved filters read that reached Timber, in order, by tracker. */
-	savedFilterReads(): IssueTracker[];
+	/** Decide what the board's custom filters answer from now on; null for the samples. An unsupported answer acts out a Timber without `board-filters`. */
+	setBoardFilters(result: BoardFiltersResult | null): void;
+	/** Every custom filters read that reached Timber, in order, by tracker. */
+	boardFilterReads(): IssueTracker[];
 }
 
 const github = (key: string, title: string, closed: boolean, assignee: string | null): Issue => ({
@@ -253,59 +253,67 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 	return { ok: true, outcome: "found", issues, truncated: false, sprint: { name: "Big sprint", source: tracker === "github" ? "github-milestone" : "jira-board" } };
 }
 
-/**
- * The sample account's saved Jira filters, as Timber lists them: starred
- * first, then the others owned. My team's bugs is both starred and owned,
- * so it is listed once.
- */
-export const sampleSavedFilters: readonly SavedFilter[] = [
-	{ id: "10010", name: "Release 3.2 blockers", owner: "Sam Okafor", starred: true, ownedByMe: false },
-	{ id: "10011", name: "My team's bugs", owner: "Alex Doe", starred: true, ownedByMe: true },
-	{ id: "10012", name: "Needs triage", owner: "Jo Park", starred: true, ownedByMe: false },
-	{ id: "10020", name: "Flaky tests", owner: "Alex Doe", starred: false, ownedByMe: true },
-	{ id: "10021", name: "Proxy and login work", owner: "Alex Doe", starred: false, ownedByMe: true },
+/** The sample Jira board's custom filters, in board order, as Timber lists them. */
+export const sampleBoardFilters: readonly BoardFilter[] = [
+	{ id: "101", name: "To Do", description: "Issues not started yet" },
+	{ id: "102", name: "In Progress", description: null },
+	{ id: "103", name: "I am a Stakeholder", description: "Issues that name me as a stakeholder" },
+	{ id: "104", name: "Needs my attention", description: "Mine, or nobody's" },
+	{ id: "105", name: "Bugs", description: null },
 ];
 
-/** The sample issues each saved filter matches, by key, in the filter's order. Done work is included, as a filter can match it. */
-const FILTER_ISSUES: Readonly<Record<string, readonly string[]>> = {
-	"10010": ["TIM-91", "TIM-95", "TIM-8", "TIM-88", "TIM-80", "TIM-70", "TIM-71"],
-	"10011": ["TIM-91", "TIM-90", "TIM-96"],
-	"10012": ["TIM-96", "TIM-95", "TIM-91"],
-	"10020": ["TIM-88", "TIM-70"],
-	"10021": ["TIM-96", "TIM-91"],
+/** What each sample custom filter matches, as its JQL would. */
+const BOARD_FILTER_MATCHES: Readonly<Record<string, (issue: Issue) => boolean>> = {
+	"101": issue => issue.status.category === "open",
+	"102": issue => issue.status.category === "in-progress",
+	"103": issue => ["TIM-91", "TIM-88", "TIM-96", "TIM-70"].includes(issue.key),
+	"104": issue => issue.assignee === null || issue.assignee === sampleLogin.jira,
+	"105": issue => ["TIM-91", "TIM-88", "TIM-8", "TIM-96", "TIM-70"].includes(issue.key),
 };
 
-const FILTERS_JIRA_ONLY = "Saved filters are Jira only for now.";
+/** The sample issue that is in the Jira project but on no column of the board, so a list narrowed by custom filters leaves it out. */
+const OFF_THE_BOARD = new Set(["TIM-95"]);
 
-/** What Timber would answer for the saved filters of one sample tracker. */
-export function sampleSavedFilterList(tracker: IssueTracker): SavedFiltersResult {
-	if (tracker !== "jira") return { ok: true, outcome: "failed", reason: "not-configured", diagnostic: FILTERS_JIRA_ONLY };
-	return { ok: true, outcome: "found", filters: structuredClone([...sampleSavedFilters]) };
+const NO_BOARD: IssueListResult & BoardFiltersResult = { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No Jira board is configured. Set [jira].board to a board to use its custom filters." };
+const FILTERS_JIRA_ONLY = (tracker: IssueTracker): IssueListResult & BoardFiltersResult =>
+	({ ok: true, outcome: "failed", reason: "not-configured", diagnostic: `Board custom filters are a Jira feature; Timber reads none from ${tracker === "github" ? "GitHub" : "Linear"}.` });
+
+/** Whether the settings Timber would apply leave Jira without a board. Without settings, the samples have one. */
+const noBoard = (settings: TimberValues | null) => settings !== null && !(typeof settings.jira === "object" && settings.jira.board !== undefined);
+
+/** What Timber would answer for the custom filters of one sample tracker. */
+export function sampleBoardFilterList(tracker: IssueTracker, settings: TimberValues | null = null): BoardFiltersResult {
+	if (tracker !== "jira") return FILTERS_JIRA_ONLY(tracker);
+	if (noBoard(settings)) return NO_BOARD;
+	return { ok: true, outcome: "found", filters: structuredClone([...sampleBoardFilters]) };
 }
 
 /**
- * What Timber would answer for one sample filter's issues, narrowed by the
- * toggles `list` stands for, before worktrees are marked: Current sprint
- * keeps the sample sprint's issues, and Assigned to me the signed-in
- * person's.
+ * What Timber would answer for one list of a sample tracker narrowed by
+ * custom filters, before worktrees are marked: the list's own issues that
+ * are on the board and match every filter, with the filters applied named
+ * in board order. An unknown ID is not found.
  */
-export function sampleFilterList(list: IssueList, tracker: IssueTracker, filter: string, settings: TimberValues | null = null): IssueListResult {
-	if (tracker !== "jira") return { ok: true, outcome: "failed", reason: "not-configured", diagnostic: FILTERS_JIRA_ONLY };
-	const saved = sampleSavedFilters.find(candidate => candidate.id === filter);
-	if (saved === undefined) return { ok: true, outcome: "failed", reason: "not-found", diagnostic: `Jira saved filter ${filter} does not exist or is not shared with you.` };
-	const all = [...(sampleSprints.jira?.issues ?? []), ...sampleOpen.jira];
-	let issues = FILTER_ISSUES[filter]!.map(key => all.find(issue => issue.key === key)!);
-	const { sprint, assigned } = togglesOf(list);
-	let named: Sprint | null = null;
-	if (sprint) {
-		const under = sprintUnder(tracker, settings);
-		if (under === "no-jira-sprint") return NO_JIRA_SPRINT;
-		if (under === null || under === "no-github-sprint") return NOT_CONFIGURED;
-		named = under.sprint;
-		issues = issues.filter(issue => under.issues.includes(issue));
-	}
-	if (assigned) issues = issues.filter(issue => issue.assignee === sampleLogin[tracker]);
-	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: named, filter: { id: saved.id, name: saved.name } };
+export function sampleFilteredList(list: IssueList, tracker: IssueTracker, filters: readonly string[], settings: TimberValues | null = null): IssueListResult {
+	if (tracker !== "jira") return FILTERS_JIRA_ONLY(tracker);
+	if (noBoard(settings)) return NO_BOARD;
+	const unknown = filters.find(id => BOARD_FILTER_MATCHES[id] === undefined);
+	if (unknown !== undefined) return { ok: true, outcome: "failed", reason: "not-found", diagnostic: `The Jira board has no custom filter ${unknown}.` };
+	// The board stands in for the project, so Open issues need no [jira].project here.
+	const answer = sampleIssueList(list, tracker, settings);
+	if (!answer.ok || answer.outcome !== "found") return answer;
+	const issues = answer.issues.filter(issue => !OFF_THE_BOARD.has(issue.key) && filters.every(id => BOARD_FILTER_MATCHES[id]!(issue)));
+	const applied = sampleBoardFilters.filter(filter => filters.includes(filter.id)).map(({ id, name }) => ({ id, name }));
+	return { ...answer, issues, boardFilters: applied };
+}
+
+/** The custom filters a sample list applied, named as the board's filters answered now name them. */
+function nameAsListed(answer: IssueListResult, filters: BoardFiltersResult | null): void {
+	if (!filters?.ok || filters.outcome !== "found" || !answer.ok || answer.outcome !== "found" || answer.boardFilters === undefined) return;
+	answer.boardFilters = answer.boardFilters.map(filter => {
+		const named = filters.filters.find(one => one.id === filter.id);
+		return named === undefined ? filter : { id: named.id, name: named.name };
+	});
 }
 
 /**
@@ -322,16 +330,14 @@ export function createMockIssueLists(
 	const chosen = new Map<IssueList | "every", IssueListResult>();
 	const reads: IssueListRequest[] = [];
 	const filterReads: IssueTracker[] = [];
-	let savedFilters: SavedFiltersResult | null = null;
+	let boardFilters: BoardFiltersResult | null = null;
 	let delay = 0;
 	let assignedOption = true;
-	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filter?: string): IssueListResult => {
-		const sample = () => filter === undefined ? sampleIssueList(list, tracker, settings(repository)) : sampleFilterList(list, tracker, filter, settings(repository));
+	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: readonly string[] = []): IssueListResult => {
+		const sample = () => filters.length === 0 ? sampleIssueList(list, tracker, settings(repository)) : sampleFilteredList(list, tracker, filters, settings(repository));
 		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sample());
 		// A sample filter is named as the filters answered now name it, as Jira would, so a rename in the samples shows on both.
-		const named = savedFilters?.ok && savedFilters.outcome === "found" ? savedFilters.filters.find(one => one.id === filter) : undefined;
-		const sampled = !chosen.has(list) && !chosen.has("every");
-		if (sampled && named !== undefined && answer.ok && answer.outcome === "found" && answer.filter !== undefined) answer.filter = { id: named.id, name: named.name };
+		if (!chosen.has(list) && !chosen.has("every")) nameAsListed(answer, boardFilters);
 		// An older Timber's records have no assignedToMe, and no blocks either.
 		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null });
 		return answer;
@@ -346,15 +352,15 @@ export function createMockIssueLists(
 	};
 	return {
 		async listIssues(request) {
-			const { repository, list, tracker, filter } = request;
+			const { repository, list, tracker, boardFilters: filters } = request;
 			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 			const refused = refusal(repository);
 			if (refused !== null) return { ok: false, unsupported: false, message: refused };
 			const found = listed(repository)!;
-			reads.push(filter === undefined ? { repository, list, tracker } : { repository, list, tracker, filter });
-			const answer = filter === undefined && list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
+			reads.push(filters === undefined ? { repository, list, tracker } : { repository, list, tracker, boardFilters: [...filters] });
+			const answer = filters === undefined && list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
 				? intersectMySprint(answerOf("sprint", tracker, repository), answerOf("assigned", tracker, repository))
-				: answerOf(list, tracker, repository, filter);
+				: answerOf(list, tracker, repository, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
 			for (const issue of answer.issues) {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
@@ -373,18 +379,18 @@ export function createMockIssueLists(
 		setIssueListDelay(milliseconds) {
 			delay = Math.max(0, milliseconds);
 		},
-		async listSavedFilters({ repository, tracker }) {
+		async listBoardFilters({ repository, tracker }) {
 			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 			const refused = refusal(repository);
 			if (refused !== null) return { ok: false, unsupported: false, message: refused };
 			filterReads.push(tracker);
-			return structuredClone(savedFilters ?? sampleSavedFilterList(tracker));
+			return structuredClone(boardFilters ?? sampleBoardFilterList(tracker, settings(repository)));
 		},
 		issueListReads: () => [...reads],
 		sampleBigSprint: (count, tracker) => bigSprint(count, tracker),
-		setSavedFilters(result) {
-			savedFilters = result === null ? null : structuredClone(result);
+		setBoardFilters(result) {
+			boardFilters = result === null ? null : structuredClone(result);
 		},
-		savedFilterReads: () => [...filterReads],
+		boardFilterReads: () => [...filterReads],
 	};
 }

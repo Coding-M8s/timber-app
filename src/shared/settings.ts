@@ -297,7 +297,7 @@ function writeLayout(layout: Layout) {
 		setupDismissed: [...layout.setupDismissed],
 		uncommittedChanges: [...layout.uncommittedChanges],
 		issueLists: { ...layout.issueLists },
-		// Written only once a saved filter was chosen, so an older file stays as it was.
+		// Written only once a custom filter was ticked, so an older file stays as it was.
 		...recordWhenAny("issueFilters", layout.issueFilters),
 		// Written only once a group is folded, so a file without groups stays as it was.
 		...listWhenAny("collapsedGroups", layout.collapsedGroups),

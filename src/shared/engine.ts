@@ -32,7 +32,7 @@ import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResul
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
-import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
+import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { PortsRequest, PortsResult } from "./ports";
@@ -652,16 +652,17 @@ export interface Engine {
 	 */
 	listIssues(request: IssueListRequest): Promise<IssueListResult>;
 	/**
-	 * The signed-in Jira account's saved filters, for the issues board's
-	 * Saved filter select: its starred filters, then the others it owns, each
-	 * once, read by `timber __app-issues filters` with Timber's own login
-	 * (./saved-filters.ts). A filter's issues are then listed by `listIssues`
-	 * with the filter's ID. Other trackers answer `not-configured`. Marked
-	 * unsupported when the Timber found cannot list saved filters, and then
-	 * the select is hidden. Names are text from the tracker: show them as
-	 * text only. Read-only: no file, ref, or issue changes. Safe to call again.
+	 * The custom filters (Jira's quick filters) of the repository's
+	 * `[jira].board`, for the issues board's Custom filters menu, in board
+	 * order, each once, read by `timber __app-issues board-filters` with
+	 * Timber's own login (./board-filters.ts). The ticked ones narrow a list
+	 * through `listIssues` with their IDs in `boardFilters`. Other trackers,
+	 * and Jira without a board, answer `not-configured`. Marked unsupported
+	 * when the Timber found cannot list custom filters, and then the menu is
+	 * hidden. Names are text from the tracker: show them as text only.
+	 * Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
-	listSavedFilters(request: SavedFiltersRequest): Promise<SavedFiltersResult>;
+	listBoardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
 	/**
 	 * Timber's recovery backups of a repository in the list, named by the path
 	 * of its primary checkout, read by `timber backup list --json`

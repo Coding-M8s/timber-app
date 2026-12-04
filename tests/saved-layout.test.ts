@@ -62,7 +62,7 @@ describe("the saved layout", () => {
 	});
 
 	test("is still there after a restart", async () => {
-		const layout = { sidebarWidth: 344, collapsed: [primary], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueFilters: { "/work/x": { id: "10010", name: "Release 3.2 blockers" } }, collapsedGroups: ["g-work"], openAgentLists: [`${primary}-worktrees/feature`], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const };
+		const layout = { sidebarWidth: 344, collapsed: [primary], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, collapsedGroups: ["g-work"], openAgentLists: [`${primary}-worktrees/feature`], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const };
 		const first = appOn();
 		expect(await first.layout.save(layout)).toEqual({ outcome: "saved" });
 		expect(await first.layout.load()).toEqual(layout);
