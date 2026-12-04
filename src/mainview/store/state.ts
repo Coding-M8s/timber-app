@@ -40,6 +40,8 @@ import type { RowSession } from "../terminal-format";
 import { sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import type { RenderingStatus } from "../../shared/rendering";
 import type { SeenStatuses } from "../seen-status";
+import { worktreeLabel } from "../format";
+import { type WorkingAgent, workingOrder } from "../working-agents";
 import { type RepositoryGroups, emptyGroups } from "../../shared/repository-groups";
 import type { PortAddresses } from "../../shared/port-addresses";
 import { type IconTarget, type SidebarIcons, emptyIcons } from "../../shared/sidebar-icons";
@@ -1384,6 +1386,27 @@ export function finishedSessions(state: Pick<AppState, "finishedOrder" | "termin
 /** Where the shortcut goes, in order: every session that needs the person, then every finished one. */
 export function sessionsToVisit(state: Pick<AppState, "waitingOrder" | "finishedOrder" | "terminals" | "repositories">): readonly string[] {
 	return [...waitingSessions(state), ...finishedSessions(state)];
+}
+
+/**
+ * The working agents that can be shown now, the one that has worked longest
+ * first: those whose worktree the list has (issue 561). The title bar's
+ * working button, its menu, the palette, and the next-working shortcut all
+ * read these, so the count is what the shortcut can reach. Derived from the
+ * sessions each time: when each started working comes with the session.
+ */
+export function workingSessions(state: Pick<AppState, "terminals" | "repositories">): readonly string[] {
+	return reachable(state, workingOrder(state.terminals));
+}
+
+/** The working agents to show, in the order of `workingSessions`. */
+export function workingAgents(state: Pick<AppState, "terminals" | "repositories">): WorkingAgent[] {
+	return workingSessions(state).flatMap(id => {
+		const session = state.terminals.find(candidate => candidate.id === id);
+		const repository = state.repositories.find(candidate => candidate.worktrees.some(worktree => worktree.id === session?.worktree));
+		const worktree = repository?.worktrees.find(candidate => candidate.id === session?.worktree);
+		return session && repository && worktree ? [{ session, repository: repository.name, branch: worktreeLabel(worktree) }] : [];
+	});
 }
 
 function reachable(state: Pick<AppState, "terminals" | "repositories">, order: readonly string[]): readonly string[] {

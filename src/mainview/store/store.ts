@@ -116,7 +116,7 @@ import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -1030,6 +1030,16 @@ export interface AppStore {
 	 * dialog or the quit question is open, or while Timber is not ready.
 	 */
 	jumpToWaiting(): boolean;
+	/**
+	 * Bring the next working agent, as the next-working shortcut does: every
+	 * working agent session, the one that has worked longest first, in any
+	 * repository (see ../working-agents.ts). It goes to the one after the
+	 * session on screen when that one is in the list, wrapping around, or else
+	 * to the first. Shown as `revealSession` does. Nothing happens, and the
+	 * answer is false, when none works, while a dialog or the quit question is
+	 * open, or while Timber is not ready.
+	 */
+	jumpToWorking(): boolean;
 	/**
 	 * Show the session `step` chips away from this one in its worktree,
 	 * wrapping around, for the keys that switch sessions from a terminal.
@@ -5110,8 +5120,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function jumpToWaiting(): boolean {
+		return jumpToNext(sessionsToVisit);
+	}
+
+	function jumpToWorking(): boolean {
+		return jumpToNext(workingSessions);
+	}
+
+	/** Reveal the session after the one on screen in a list, or its first, as the jumps do. */
+	function jumpToNext(list: (current: AppState) => readonly string[]): boolean {
 		if (state.dialog !== null || state.quitRequest !== null || !timberReady(state)) return false;
-		const next = nextWaitingSession(sessionsToVisit(state), sessionOnScreen(state)?.id ?? null);
+		const next = nextWaitingSession(list(state), sessionOnScreen(state)?.id ?? null);
 		if (next === null) return false;
 		revealSession(next);
 		return true;
@@ -5929,6 +5948,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wakeWorktree,
 		revealSession,
 		jumpToWaiting,
+		jumpToWorking,
 		stepSession,
 		renameTerminal,
 		closeTerminal,

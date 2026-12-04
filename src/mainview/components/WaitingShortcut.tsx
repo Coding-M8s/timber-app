@@ -21,14 +21,20 @@ export function handleWaitingKey(event: WaitingKey, jump: () => boolean, mac: bo
 
 /**
  * Shows the next session that needs the person or is done from the keyboard,
- * as the title bar item does. It draws nothing. It listens on the window in
- * the capture phase, so it hears the keys of a focused terminal too. The
- * store does nothing while a dialog is open or there is none.
+ * as the title bar item does, and the next working agent from its own key
+ * (issue 561). It draws nothing. It listens on the window in the capture
+ * phase, so it hears the keys of a focused terminal too. The store does
+ * nothing while a dialog is open or there is none.
  */
 export function WaitingShortcut() {
 	const store = useStore();
 	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => void handleWaitingKey(event, () => store.jumpToWaiting(), isMac(), shortcutChord(store.getState().preferences.shortcuts, "next-waiting"));
+		const onKeyDown = (event: KeyboardEvent) => {
+			const keys = store.getState().preferences.shortcuts;
+			const mac = isMac();
+			if (handleWaitingKey(event, () => store.jumpToWaiting(), mac, shortcutChord(keys, "next-waiting"))) return;
+			handleWaitingKey(event, () => store.jumpToWorking(), mac, shortcutChord(keys, "next-working"));
+		};
 		window.addEventListener("keydown", onKeyDown, true);
 		return () => window.removeEventListener("keydown", onKeyDown, true);
 	}, [store]);

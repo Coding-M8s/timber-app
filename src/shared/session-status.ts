@@ -152,6 +152,24 @@ export function alertStatus(session: Pick<TerminalSession, "state" | "status"> &
 	return { status: root, child: null };
 }
 
+/**
+ * A session as changed, with when it became Working (`workingSince`): kept
+ * from `before` while it stays Working, the time `now` when it starts
+ * Working, and left out once it stops. Working is as `alertStatus` tells it,
+ * so a child that needs the person ends it. Answers `after` itself when that
+ * is right already.
+ */
+export function withWorkingSince(before: TerminalSession | null, after: TerminalSession, now: number): TerminalSession {
+	if (alertStatus(after).status.kind !== "working") {
+		if (after.workingSince === undefined) return after;
+		const { workingSince: _gone, ...rest } = after;
+		return rest;
+	}
+	const kept = before !== null && alertStatus(before).status.kind === "working" ? before.workingSince : undefined;
+	const since = kept ?? after.workingSince ?? now;
+	return since === after.workingSince ? after : { ...after, workingSince: since };
+}
+
 /** The name a child goes by: its title, or its path when it gave none. */
 export function childName(child: Pick<ChildStatus, "id" | "title">): string {
 	return child.title ?? child.id;

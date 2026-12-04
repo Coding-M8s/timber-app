@@ -46,7 +46,7 @@ const ADD_SESSION_ID = "session-add";
  * click changed before a timer runs; an animation frame would wait for the
  * window to paint, which a hidden window never does.
  */
-const focusSoon = (id: string) => void setTimeout(() => document.getElementById(id)?.focus(), 0);
+export const focusSoon = (id: string) => void setTimeout(() => document.getElementById(id)?.focus(), 0);
 
 /** How long a pane's size must rest before the terminal follows it. */
 const RESIZE_MILLISECONDS = 50;
@@ -381,7 +381,7 @@ function chipMark(session: TerminalSession, seen: boolean) {
 }
 
 /** What kind of session a chip is: its agent's icon, or a mark for an agent or a shell. */
-function chipKind(session: TerminalSession) {
+export function chipKind(session: TerminalSession) {
 	const brand = chipBrand(session);
 	return brand !== null
 		? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={brand} /></span>
@@ -629,8 +629,8 @@ interface SessionMenuProps {
 	onSetUp: () => void;
 }
 
-/** The "+" menu closes on a press outside it and "+", and when nothing can start. */
-function useSessionMenuClosing(open: boolean, disabled: boolean, menu: RefObject<HTMLDivElement | null>, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
+/** The "+" menu closes on a press outside it and "+", and when nothing can start. The title bar's working agents menu closes the same way. */
+export function useSessionMenuClosing(open: boolean, disabled: boolean, menu: RefObject<HTMLDivElement | null>, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
 	useEffect(() => {
 		if (!open) return;
 		const away = (event: PointerEvent) => {
@@ -653,7 +653,7 @@ function runSessionMenuChoice(choice: SessionMenuChoice, run: Pick<SessionMenuPr
 }
 
 /** The position of the focused entry among the `entries` of the "+" menu, or the first when none has the keyboard. */
-function focusedItem(entries: number, itemId: (index: number) => string): number {
+export function focusedItem(entries: number, itemId: (index: number) => string): number {
 	const ids = Array.from({ length: entries }, (_, index) => itemId(index));
 	return Math.max(0, ids.indexOf(document.activeElement?.id ?? ""));
 }

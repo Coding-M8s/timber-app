@@ -9,6 +9,7 @@ import { type AppState, changesPanelShown, chopsEnabled, chopsPanelShown, filesP
 import { describeFinished, describeToVisit, describeWaiting, waitingHint } from "../waiting";
 import { StatusGlyph } from "./StatusGlyph";
 import { PlanLimits } from "./PlanLimits";
+import { WorkingAgents } from "./WorkingAgents";
 import { shortcutChord } from "../../shared/shortcuts";
 import { isMac } from "../platform";
 import { CHOPS_BUTTON_ID, CHOPS_BUTTON_LABEL, CHOPS_PANEL_ID, chopsButtonHint } from "../chops-panel-format";
@@ -167,6 +168,7 @@ export function TitleBar() {
 			{/* Long names are cut short here, so each part carries its whole name as a tooltip. */}
 			{breadcrumb(titleBarNames(state))}
 			{waitingButton(store, state, mac)}
+			<WorkingAgents mac={mac} />
 			<PlanLimits place="title-bar" />
 			{chopsEnabled(state) && chopsButton(store, state, mac)}
 			{timberReady(state) && filesButton(store, state, mac)}

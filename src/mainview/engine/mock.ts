@@ -51,6 +51,7 @@ import type { CreatePullRequestResult } from "../../shared/timber-pr";
 import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, modifiedSample } from "./mock-file-changes";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
+import { type MockSampleAgent, startSampleAgents } from "./mock-sample-agents";
 import { type AppUpdateInstallRequest, type AppUpdateState, UPDATES_FROM_SOURCE } from "../../shared/app-update";
 import type { MockSessionStorage } from "./mock-session-storage";
 import { type TimberConfigControls, createMockTimberConfig } from "./mock-timber-config";
@@ -795,6 +796,12 @@ export interface MockEngineOptions {
 	 * start from a sidebar with every worktree Work and no group.
 	 */
 	sidebar?: MockSidebarSample;
+	/**
+	 * Agent sessions to start with, each reporting its status (issue 561), as
+	 * `browserSampleAgents` gives the browser build. None by default, so tests
+	 * start with no session.
+	 */
+	sampleAgents?: readonly MockSampleAgent[];
 }
 
 /** What the sidebar starts with: tags in the preferences, tags and colors, and groups with the repositories in them. */
@@ -1340,6 +1347,11 @@ export function createMockEngine(
 			return pull.url;
 		},
 	});
+	if (options.sampleAgents) {
+		startSampleAgents(terminals, options.sampleAgents, id => terminals.leaveOutOfSave(id)).catch(() => {
+			// Then the build starts with the samples that opened, or none.
+		});
+	}
 	// As the main process does, every change is weighed for a desktop notification and a sound, which are only kept here.
 	const alertSettings = (): AlertSettings => ({ notify: preferences.statusNotifications, notifyStates: preferences.notifyStates, sounds: preferences.sounds });
 	const alerts = createAlertRunner({

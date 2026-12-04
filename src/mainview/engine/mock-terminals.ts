@@ -14,7 +14,7 @@ import {
 	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
-import { recordsForWindow } from "../../shared/session-status";
+import { recordsForWindow, withWorkingSince } from "../../shared/session-status";
 import { agentById } from "../../shared/agent-registry";
 import { typedAgent } from "../../shared/typed-agent";
 import { PROMPT_STILL_STARTING, promptEndedMessage } from "../../shared/agent-prompt";
@@ -105,6 +105,8 @@ export interface TerminalControls {
 	endWorktreeSetups(exitCode: number | null): void;
 	/** Act out the save at quit without quitting. */
 	saveSessionsNow(): void;
+	/** Leave this session out of every save at quit, as for the browser build's sample agents (./mock-sample-agents.ts). */
+	leaveOutOfSave(id: string): void;
 	/** Act out these conversations as gone from the agent's own storage. */
 	missingConversations(ids: readonly string[]): void;
 	/** The conversation each running agent session is in, by session id. */
@@ -571,6 +573,7 @@ export function createMockTerminals(
 	let opening = 0;
 	let mostOpening = 0;
 	let holdAgents = false;
+	const unsaved = new Set<string>();
 
 	/** A running terminal or agent session as the save keeps it, or null for any other. */
 	function liveOf(acted: Acted): LiveSession | null {
@@ -580,7 +583,8 @@ export function createMockTerminals(
 	}
 
 	function saveSessions(): void {
-		const running = [...sessions.values()].flatMap(acted => liveOf(acted) ?? []);
+		// One left out of saves still sleeps as any other does; only the save skips it.
+		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => liveOf(acted) ?? []);
 		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
 	}
 
@@ -618,7 +622,8 @@ export function createMockTerminals(
 			} else if (acted.records.apply(event)) statusChanged = true;
 		}
 		if (statusChanged && acted.session.state.kind === "running") {
-			acted.session = { ...acted.session, ...recordsForWindow(acted.records) };
+			// Stamped as the main process does: when it became Working, kept while it works, which the spread carries.
+			acted.session = withWorkingSince(null, { ...acted.session, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 		}
 		const seq = acted.scrollback.append(data);
@@ -662,13 +667,13 @@ export function createMockTerminals(
 			// A chip shows what runs in it now: an agent's chip is a numbered terminal's, unless the person renamed it.
 			const taken = [...sessions.values()].filter(other => other !== acted && other.session.worktree === acted.session.worktree).map(other => other.session.name);
 			const name = acted.session.kind === "agent" && !acted.renamed ? defaultSessionName(acted.terminalBase, taken) : acted.session.name;
-			acted.session = { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped };
+			acted.session = withWorkingSince(null, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...dropped }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 			print(acted, prompt(acted));
 			return;
 		}
 		const { typed: _typedMark, ...ending } = acted.session;
-		acted.session = { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped };
+		acted.session = withWorkingSince(null, { ...ending, state: { kind: "exited", exitCode, signal: null }, ...recordsForWindow(acted.records), ...dropped }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 	}
 
@@ -924,6 +929,9 @@ export function createMockTerminals(
 			if (attention.session !== null) shown[attention.selected.id] = attention.session;
 		},
 		saveSessionsNow: () => saveSessions(),
+		leaveOutOfSave(id) {
+			unsaved.add(id);
+		},
 		missingConversations(ids) {
 			goneConversations = [...ids];
 		},

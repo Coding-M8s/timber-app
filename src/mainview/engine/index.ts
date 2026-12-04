@@ -1,5 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import { browserSampleRepositories, browserSampleTags, createMockEngine, sampleTimberStatuses } from "./mock";
+import { browserSampleAgents } from "./mock-sample-agents";
 import { browserSessionStorage } from "./mock-session-storage";
 
 /**
@@ -23,7 +24,8 @@ export async function createEngine(): Promise<Engine> {
 	// Acted commands take a moment here, so a dialog's running state can be seen.
 	// The open sessions are kept in localStorage, so a reload acts out quitting and opening the app again.
 	// The sidebar starts with worktrees of every tag, the timber header colored, and a colored group, Clients.
-	const engine = createMockEngine(browserSampleRepositories, timber, { commandMilliseconds: 1200, savedSessions: browserSessionStorage(), sidebar: browserSampleTags });
+	// Agents start too: three working in timber and api-server, one that needs you, and one done (issue 561). They are not saved at quit.
+	const engine = createMockEngine(browserSampleRepositories, timber, { commandMilliseconds: 1200, savedSessions: browserSessionStorage(), sidebar: browserSampleTags, sampleAgents: browserSampleAgents });
 	// A reload or a closed tab is the quit of the browser build.
 	globalThis.addEventListener("pagehide", () => engine.saveSessionsNow());
 	// The browser console can act out what the main process would do, for example

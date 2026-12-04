@@ -82,7 +82,7 @@ describe("Settings, Shortcuts", () => {
 
 	test("does not list the chop shortcuts while Use chops is off, and says where they went", () => {
 		expect(listedShortcuts(true)).toEqual([...SHORTCUT_IDS]);
-		expect(listedShortcuts(false)).toEqual(["palette", "quick-open", "next-waiting", "session-chips", "files-panel", "changes-panel", "new-worktree", "new-terminal", "new-agent-session", "settings"]);
+		expect(listedShortcuts(false)).toEqual(["palette", "quick-open", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "new-worktree", "new-terminal", "new-agent-session", "settings"]);
 		const markup = view({}, { useChops: false });
 		expect(markup).not.toContain("Search and run a chop");
 		expect(markup).not.toContain("Show or hide the chops panel");
@@ -224,7 +224,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves each key as set to the app, and sends each default set aside to the program", async () => {
 		const { store } = await startedStore();
 		// Each moved to a letter no default has, so every default is set aside at once.
-		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "quick-open": "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+N", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+D", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
+		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "quick-open": "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+F", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+D", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
 			"new-worktree": "Ctrl+Shift+W", "new-terminal": "Ctrl+Shift+B", "new-agent-session": "Ctrl+Shift+I", settings: "Ctrl+Shift+H",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
@@ -244,7 +244,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves Ctrl and a letter or digit, without Shift, to the app once it is a shortcut, and sends it to the program otherwise", async () => {
 		const { store } = await startedStore();
 		const moved: ShortcutSettings = {
-			palette: "Ctrl+O", "quick-open": "Ctrl+4", "next-waiting": "Ctrl+K", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
+			palette: "Ctrl+O", "quick-open": "Ctrl+4", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R",
 			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", settings: "Ctrl+U",
 		};
 		for (const id of SHORTCUT_IDS.filter(id => id !== "session-chips")) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);
