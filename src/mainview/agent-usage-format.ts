@@ -1,4 +1,4 @@
-import { type AgentUsage, type UsageReading, type UsageWindow, USAGE_WARNING_PERCENT, mainWindows } from "../shared/agent-usage";
+import { type AgentUsage, type UsageReading, type UsageResetOutcome, type UsageResets, type UsageWindow, USAGE_WARNING_PERCENT, mainWindows } from "../shared/agent-usage";
 
 /*
  * How plan limits are said in the readout (issue 555). Pure, so the words
@@ -41,6 +41,35 @@ export function resetText(resetsAt: string | null, now: number, locale?: string)
 	const ahead = reset.getTime() - now;
 	if (ahead > 0 && ahead < 7 * DAY_MILLISECONDS) return `Resets ${reset.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
 	return `Resets ${reset.toLocaleDateString(locale, { month: "short", day: "numeric" })}`;
+}
+
+/**
+ * An account's free resets in one line: how many, and when the soonest
+ * expires, in local time: the weekday within a week, else the date.
+ */
+export function resetsText(resets: UsageResets, now: number, locale?: string): string {
+	const count = `${resets.available} ${resets.available === 1 ? "reset" : "resets"} available`;
+	const soonest = resets.credits[0]?.expiresAt ?? null;
+	const expires = soonest === null ? Number.NaN : new Date(soonest).getTime();
+	if (Number.isNaN(expires)) return count;
+	const ahead = expires - now;
+	const when = ahead > 0 && ahead < 7 * DAY_MILLISECONDS ? new Date(expires).toLocaleDateString(locale, { weekday: "short" }) : new Date(expires).toLocaleDateString(locale, { month: "short", day: "numeric" });
+	return `${count} · ${resets.available === 1 ? "expires" : "next expires"} ${when}`;
+}
+
+/** What the confirmation asks before a reset is used. */
+export function resetQuestion(resets: UsageResets, agentName: string): string {
+	const title = resets.credits[0]?.title ?? null;
+	const which = resets.available === 1 ? `your last ${agentName} reset` : `one of your ${resets.available} ${agentName} resets`;
+	return `Use ${which}${title === null ? "" : `, "${title}"`}? It resets the limits now and cannot be undone.`;
+}
+
+/** What using a reset came to, in words. */
+export function resetOutcomeText(outcome: UsageResetOutcome): string {
+	if (outcome === "reset" || outcome === "already-redeemed") return "Limits reset.";
+	if (outcome === "nothing-to-reset") return "Nothing to reset yet, so no reset was used.";
+	if (outcome === "no-credit") return "No resets left.";
+	return "Could not use a reset. Trying again never uses a second one.";
 }
 
 /** How long ago a reading was taken, in words. */

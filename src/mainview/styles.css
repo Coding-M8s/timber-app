@@ -405,6 +405,53 @@ pre:focus-visible {
 	font-size: 12px;
 }
 
+/* A Codex account's free resets: the count beside its button, then the confirmation in its place, then what the last came to. */
+.limits-resets {
+	margin-top: 10px;
+	font-size: 12px;
+}
+
+.limits-resets-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	color: var(--text-2);
+}
+
+.limits-reset-use {
+	margin-top: 0;
+	flex: none;
+}
+
+.limits-reset-confirm {
+	margin-top: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.limits-reset-question {
+	margin: 0;
+	color: var(--text-2);
+}
+
+.limits-reset-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 12px;
+	margin-top: 6px;
+}
+
+.limits-reset-actions .text-button {
+	margin-top: 0;
+}
+
+.limits-reset-outcome {
+	margin: 2px 0 0;
+	color: var(--text-3);
+}
+
 .limits-foot {
 	margin: 6px 0 0;
 	padding-top: 10px;

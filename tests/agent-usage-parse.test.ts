@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
-import { USAGE_PROTOCOLS, mainWindows, readClaudeUsage, readCodexUsage, windowLabel } from "../src/shared/agent-usage";
+import { USAGE_PROTOCOLS, mainWindows, readClaudeUsage, readCodexReset, readCodexUsage, windowLabel } from "../src/shared/agent-usage";
 import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../src/shared/cursor-usage";
 
 /*
@@ -63,6 +63,10 @@ describe("Codex's account/rateLimits/read answer", () => {
 				{ label: "5-hour", percentUsed: 9, resetsAt: new Date(1796252839 * 1000).toISOString(), model: null },
 				{ label: "Weekly", percentUsed: 1, resetsAt: new Date(1796839639 * 1000).toISOString(), model: null },
 			],
+			resets: { available: 2, credits: [
+				{ title: "Full reset (Weekly + 5 hr)", expiresAt: new Date(1797109570 * 1000).toISOString() },
+				{ title: "Full reset (Weekly + 5 hr)", expiresAt: new Date(1798263809 * 1000).toISOString() },
+			] },
 		});
 	});
 
@@ -70,6 +74,10 @@ describe("Codex's account/rateLimits/read answer", () => {
 		expect(readCodexUsage(fixture("codex-rate-limits-free.jsonl"))).toEqual({
 			state: "read",
 			windows: [{ label: "Monthly", percentUsed: 96, resetsAt: new Date(1798434000 * 1000).toISOString(), model: null }],
+			resets: { available: 2, credits: [
+				{ title: "Full reset (Weekly + 5 hr)", expiresAt: new Date(1797109570 * 1000).toISOString() },
+				{ title: "Full reset (Weekly + 5 hr)", expiresAt: new Date(1798263809 * 1000).toISOString() },
+			] },
 		});
 	});
 
@@ -102,11 +110,47 @@ describe("Codex's account/rateLimits/read answer", () => {
 		}
 	});
 
+	test("its resets: only those available, soonest to expire first, without their ids or descriptions; none gives none", () => {
+		const answer = (credits: unknown) => JSON.stringify({ id: 2, result: { rateLimits: { primary: { usedPercent: 20 } }, rateLimitResetCredits: credits } });
+		const reading = readCodexUsage(answer({ availableCount: 1, credits: [
+			{ id: "late", status: "available", expiresAt: 2_000_000_000, title: "Late", description: "Thanks" },
+			{ id: "used", status: "redeemed", expiresAt: 1_000_000_000, title: "Used" },
+			{ id: "soon", status: "available", expiresAt: 1_900_000_000, title: " " },
+		] }));
+		expect(reading).toEqual({ state: "read", windows: [{ label: "5-hour", percentUsed: 20, resetsAt: null, model: null }], resets: { available: 1, credits: [
+			{ title: null, expiresAt: new Date(1_900_000_000_000).toISOString() },
+			{ title: "Late", expiresAt: new Date(2_000_000_000_000).toISOString() },
+		] } });
+		expect(JSON.stringify(reading)).not.toContain("Thanks");
+		expect(JSON.stringify(reading)).not.toContain("soon");
+		for (const none of [{ availableCount: 0, credits: [] }, null, { credits: "no" }]) expect(readCodexUsage(answer(none))).not.toHaveProperty("resets");
+		expect(readCodexUsage(answer({ credits: [{ status: "available", expiresAt: null }] }))).toHaveProperty("resets", { available: 1, credits: [{ title: null, expiresAt: null }] });
+	});
+
 	test("its input stays open until the answer is there", () => {
 		const { answered } = USAGE_PROTOCOLS["codex-app-server"];
 		expect(answered(fixture("codex-rate-limits-plus.jsonl").split("\n").slice(0, 2).join("\n"))).toBe(false);
 		expect(answered(fixture("codex-rate-limits-plus.jsonl"))).toBe(true);
 		expect(answered(fixture("codex-rate-limits-signed-out.jsonl"))).toBe(true);
+	});
+});
+
+describe("Codex's account/rateLimitResetCredit/consume", () => {
+	test("sent after initialize with the attempt's key and no credit id, answered by its own id", () => {
+		const reset = USAGE_PROTOCOLS["codex-app-server"].reset!;
+		const sent = reset.input("attempt-1").trim().split("\n").map(line => JSON.parse(line));
+		expect(sent.map(message => message.method)).toEqual(["initialize", "initialized", "account/rateLimitResetCredit/consume"]);
+		expect(sent[2]).toEqual({ id: 2, method: "account/rateLimitResetCredit/consume", params: { idempotencyKey: "attempt-1" } });
+		expect(reset.answered(JSON.stringify({ id: 1, result: {} }))).toBe(false);
+		expect(reset.answered(JSON.stringify({ id: 2, result: { outcome: "reset" } }))).toBe(true);
+		expect(USAGE_PROTOCOLS["claude-control"].reset).toBeUndefined();
+	});
+
+	test("each outcome; an error, an unknown outcome, or nothing is a failure", () => {
+		const outcome = (value: unknown) => readCodexReset(`{"id":1,"result":{}}\n${JSON.stringify({ id: 2, result: { outcome: value } })}\n`);
+		expect(["reset", "nothingToReset", "noCredit", "alreadyRedeemed", "later", null].map(outcome)).toEqual(["reset", "nothing-to-reset", "no-credit", "already-redeemed", "failed", "failed"]);
+		expect(readCodexReset(JSON.stringify({ id: 2, error: { code: -32600, message: "authentication required" } }))).toBe("failed");
+		expect(readCodexReset("")).toBe("failed");
 	});
 });
 

@@ -9,6 +9,10 @@ export interface MockUsageControls {
 	setUsage(agent: AgentId, reading: UsageReading): void;
 	/** How often the interface has asked. */
 	usageRequests(): number;
+	/** How often it asked with `fresh`, as Refresh does. */
+	freshUsageRequests(): number;
+	/** The attempt keys the interface sent to use a reset, in order. */
+	resetAttempts(): string[];
 }
 
 
@@ -27,7 +31,10 @@ function sampleReading(agent: AgentId, now: number): UsageReading | null {
 		{ label: "5-hour", percentUsed: 84, resetsAt: at(1.2), model: null },
 		{ label: "Weekly", percentUsed: 31, resetsAt: at(5 * 24 + 2), model: null },
 		{ label: "5-hour", percentUsed: 12, resetsAt: at(3), model: "GPT-5.3-Codex-Spark" },
-	] };
+	], resets: { available: 2, credits: [
+		{ title: "Full reset (Weekly + 5 hr)", expiresAt: at(9 * 24) },
+		{ title: "Full reset (Weekly + 5 hr)", expiresAt: at(22 * 24) },
+	] } };
 	if (agent === "cursor") return { state: "read", windows: [
 		{ label: "Included", percentUsed: 37, resetsAt: at(12 * 24), model: null },
 		{ label: "Auto", percentUsed: 21, resetsAt: at(12 * 24), model: null },
@@ -35,6 +42,13 @@ function sampleReading(agent: AgentId, now: number): UsageReading | null {
 		{ label: "On-demand", percentUsed: 10, resetsAt: at(12 * 24), model: null },
 	] };
 	return null;
+}
+
+/** A reading once a reset was used: the plan's windows empty, and one reset fewer, the soonest to expire. */
+function afterReset(reading: Extract<UsageReading, { state: "read" }>): UsageReading {
+	const windows = reading.windows.map(window => window.model === null ? { ...window, percentUsed: 0 } : window);
+	const left = (reading.resets?.available ?? 1) - 1;
+	return left > 0 ? { state: "read", windows, resets: { available: left, credits: reading.resets!.credits.slice(1) } } : { state: "read", windows };
 }
 
 /** The agent and account of a row the main process would ask, or null: found, with its limits on, and an agent that gives them, run as its own executable or through a wrapper with a config folder. */
@@ -60,14 +74,17 @@ function accountKey(agent: AgentDefinition & { id: AgentId }, executable: string
  * sample shows once a Cursor row is added; without its key it reads
  * "no-key". Nothing runs, and there is no 5-minute wait.
  */
-export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls {
+export function createMockUsage(agents: () => readonly AgentSetting[], locate: () => Promise<readonly AgentLocation[]>): Pick<Engine, "agentUsage" | "useUsageReset" | "agentUsageKeys" | "setAgentUsageKey"> & MockUsageControls {
 	const set = new Map<AgentId, UsageReading>();
 	const keys = new Set<AgentId>(["cursor"]);
 	const keysNow = (problem: string | null = null): AgentUsageKeys => ({ agents: [...keys], problem });
 	let requests = 0;
+	let freshRequests = 0;
+	const attempts: string[] = [];
 	return {
-		async agentUsage() {
+		async agentUsage(request) {
 			requests += 1;
+			if (request?.fresh === true) freshRequests += 1;
 			const locations = await locate();
 			const now = Date.now();
 			const seen = new Set<string>();
@@ -81,6 +98,20 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 				return [{ setting: { ...setting }, agent: asked.agent, readAt: now, reading }];
 			});
 		},
+		/** As Codex: a reset empties the plan's windows and takes the soonest to expire; the same attempt again uses none. */
+		async useUsageReset({ name, attempt }) {
+			const repeated = attempts.includes(attempt);
+			attempts.push(attempt);
+			const setting = agents().find(row => row.name === name);
+			const asked = setting === undefined ? null : askedRow(setting, await locate());
+			if (asked === null || asked.agent !== "codex") return "failed";
+			if (repeated) return "already-redeemed";
+			const now = set.get("codex") ?? sampleReading("codex", Date.now());
+			if (now?.state !== "read") return "failed";
+			if (now.resets === undefined) return "no-credit";
+			set.set("codex", afterReset(now));
+			return "reset";
+		},
 		agentUsageKeys: async () => keysNow(),
 		async setAgentUsageKey({ agent, key }) {
 			const problem = key !== null && cleanAgentKey(key) === null ? NOT_A_KEY : null;
@@ -91,5 +122,7 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 		},
 		setUsage: (agent, reading) => void set.set(agent, reading),
 		usageRequests: () => requests,
+		freshUsageRequests: () => freshRequests,
+		resetAttempts: () => [...attempts],
 	};
 }

@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
-import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageWindow } from "../../shared/agent-usage";
-import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetText, warns } from "../agent-usage-format";
+import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageResets, type UsageWindow } from "../../shared/agent-usage";
+import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, warns } from "../agent-usage-format";
 import { agentById } from "../../shared/agent-registry";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
@@ -78,7 +78,67 @@ function modelGroups(windows: readonly UsageWindow[], now: number) {
 	));
 }
 
-function agentSection(entry: AgentUsage, now: number, reading: boolean, key: number) {
+/** How the panel lets the person use a reset: what each row's last came to, which row asks to confirm, and what to do. */
+interface ResetControls {
+	resets: AppState["usageResets"];
+	confirming: string | null;
+	setConfirming: (name: string | null) => void;
+	onUseReset: (name: string) => void;
+}
+
+/** The titles of an account's resets, once each, for the count's tooltip, or undefined when none has one. */
+function resetTitles(resets: UsageResets): string | undefined {
+	const titles = [...new Set(resets.credits.flatMap(credit => credit.title === null ? [] : [credit.title]))];
+	return titles.length === 0 ? undefined : titles.join(", ");
+}
+
+/** The question asked before a reset is used, in the button's place. Cancel comes first and has the keyboard. */
+function resetConfirm(resets: UsageResets, agent: string, name: string, controls: ResetControls) {
+	const use = () => {
+		controls.setConfirming(null);
+		controls.onUseReset(name);
+	};
+	return (
+		<div className="limits-reset-confirm" role="group" aria-label={`Use a ${agent} reset`}>
+			<p className="limits-reset-question">{resetQuestion(resets, agent)}</p>
+			<div className="limits-reset-actions">
+				<button type="button" className="text-button" autoFocus onClick={() => controls.setConfirming(null)}>Cancel</button>
+				<button type="button" className="text-button limits-reset-confirm-use" onClick={use}>Use reset</button>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * An account's free resets (Codex): how many and when the soonest expires,
+ * a button to use one, which asks first, and what the last came to. Nothing
+ * for an account with none and no reset used.
+ */
+function resetsPart(entry: AgentUsage, now: number, controls: ResetControls) {
+	const name = entry.setting.name;
+	const resets = entry.reading.state === "read" ? entry.reading.resets : undefined;
+	const used = controls.resets[name] ?? { using: false, outcome: null };
+	if (resets === undefined && !(name in controls.resets)) return null;
+	const asking = controls.confirming === name && !used.using;
+	return (
+		<div className="limits-resets">
+			{resets !== undefined && (asking ? resetConfirm(resets, agentById(entry.agent).name, name, controls) : resetCount(resets, now, used.using, () => controls.setConfirming(name)))}
+			<p className="limits-reset-outcome" role="status">{used.outcome === null ? "" : resetOutcomeText(used.outcome)}</p>
+		</div>
+	);
+}
+
+/** The count of resets and when the soonest expires, with the button to use one. */
+function resetCount(resets: UsageResets, now: number, using: boolean, ask: () => void) {
+	return (
+		<div className="limits-resets-row">
+			<span className="limits-resets-count" title={resetTitles(resets)}>{resetsText(resets, now)}</span>
+			<button type="button" className="text-button limits-reset-use" disabled={using} onClick={ask}>{using ? "Resetting..." : "Use a reset"}</button>
+		</div>
+	);
+}
+
+function agentSection(entry: AgentUsage, now: number, reading: boolean, key: number, controls: ResetControls) {
 	const name = entry.setting.name;
 	const status = readingStatus(entry.reading, name);
 	const windows = entry.reading.state === "read" ? entry.reading.windows : [];
@@ -98,12 +158,13 @@ function agentSection(entry: AgentUsage, now: number, reading: boolean, key: num
 			)}
 			{main.length > 0 && <ul className="limits-rows">{main.map((window, index) => windowRow(window, now, index))}</ul>}
 			{modelGroups(windows, now)}
+			{resetsPart(entry, now, controls)}
 		</section>
 	);
 }
 
 /** What the readout shows once open: each agent's windows and reset times, or its status. */
-export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh }: {
+export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh, resets, onUseReset }: {
 	id?: string;
 	usage: readonly AgentUsage[];
 	now: number;
@@ -111,15 +172,21 @@ export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh }: {
 	reading: boolean;
 	style?: CSSProperties | undefined;
 	onRefresh: () => void;
+	/** The resets used from the readout, by row name (`AppState.usageResets`). */
+	resets: AppState["usageResets"];
+	/** Use one of a row's resets, once the person confirmed it. */
+	onUseReset: (name: string) => void;
 }) {
+	const [confirming, setConfirming] = useState<string | null>(null);
+	const controls: ResetControls = { resets, confirming, setConfirming, onUseReset };
 	return (
 		<div id={id} className="limits-popover" role="dialog" aria-label="Plan limits" style={style}>
 			<div className="limits-head">
 				<h2 className="limits-title">Plan limits</h2>
 				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={onRefresh}>Refresh</button>
 			</div>
-			{usage.map((entry, index) => agentSection(entry, now, reading, index))}
-			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes. The app never reads an agent's sign-in. Reset times are in your local time.</p>
+			{usage.map((entry, index) => agentSection(entry, now, reading, index, controls))}
+			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes unless you refresh. The app never reads an agent's sign-in. Reset times are in your local time.</p>
 		</div>
 	);
 }
@@ -186,7 +253,7 @@ export function PlanLimits({ place }: { place: AppState["preferences"]["planLimi
 			<button ref={button} type="button" className="limits-button" aria-label={label} title="Plan limits" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popoverId : undefined} onClick={toggle}>
 				{glanced.map((entry, index) => glance(entry, index, names[index]!))}
 			</button>
-			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} style={fixed} onRefresh={() => void store.loadAgentUsage()} />}
+			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} style={fixed} onRefresh={() => void store.refreshAgentUsage()} resets={state.usageResets} onUseReset={name => void store.useUsageReset(name)} />}
 		</div>
 	);
 }

@@ -244,6 +244,7 @@
     "tests/new-worktree-agent.test.tsx": 462,
     "tests/rebase-result.test.tsx": 405,
     "tests/plan-limits.test.tsx": 404,
+    "tests/plan-limits-resets-browser.test.ts": 3000,
     "tests/new-worktree-dialog.test.tsx": 399,
     "tests/preferences.test.ts": 381,
     "tests/phone-secure-channel.test.ts": 332,
