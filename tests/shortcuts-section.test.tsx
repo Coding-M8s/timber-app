@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { handleWaitingKey } from "../src/mainview/components/WaitingShortcut";
-import { ShortcutsSectionView, TERMINAL_NOTE, fixedKeys, listedShortcuts, pressedShortcutChange, pressedShortcutProblem, resetShortcutChange } from "../src/mainview/components/settings/ShortcutsSection";
+import { CHOPS_OFF_NOTE, ShortcutsSectionView, TERMINAL_NOTE, fixedKeys, pressedShortcutChange, pressedShortcutProblem, resetShortcutChange, shortcutGroups } from "../src/mainview/components/settings/ShortcutsSection";
 import { changesButtonHint, takesChangesPanelKey } from "../src/mainview/changes-panel-format";
 import { chopsButtonHint, takesChopsPanelKey } from "../src/mainview/chops-panel-format";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -80,21 +80,47 @@ describe("Settings, Shortcuts", () => {
 		expect(markup).toContain("Cmd+C and Cmd+V");
 	});
 
-	test("does not list the chop shortcuts while Use chops is off, and says where they went", () => {
-		expect(listedShortcuts(true)).toEqual([...SHORTCUT_IDS]);
-		expect(listedShortcuts(false)).toEqual(["palette", "quick-open", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "new-worktree", "new-terminal", "new-agent-session", "settings"]);
+	test("sets the keys in groups, General, Panels, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
+		expect(shortcutGroups(true).map(group => [group.title, [...group.ids]])).toEqual([
+			["General", ["palette", "quick-open", "settings", "next-waiting", "next-working", "session-chips"]],
+			["Panels", ["files-panel", "changes-panel"]],
+			["New", ["new-worktree", "new-terminal", "new-agent-session"]],
+			["Chops", ["chops-panel", "run-chop"]],
+		]);
+		// A shortcut added later cannot go missing from Settings.
+		const grouped = shortcutGroups(true).flatMap(group => group.ids);
+		expect([...grouped].sort()).toEqual([...SHORTCUT_IDS].sort());
+		expect(new Set(grouped).size).toBe(grouped.length);
+		const markup = view({});
+		const titles = [...markup.matchAll(/class="settings-group-title">([^<]*)</g)].map(found => found[1]);
+		expect(titles).toEqual(["General", "Panels", "New", "Chops", "Fixed keys"]);
+		// Each field follows its group's heading, in the group's order.
+		const order = [...markup.matchAll(/data-shortcut="([^"]*)"/g)].map(found => found[1]);
+		expect(order).toEqual(grouped);
+		expect(markup).not.toContain("timber-block-title");
+		expect(markup).not.toContain("Keys that stay as they are");
+	});
+
+	test("does not list the chop shortcuts while Use chops is off, and says where they went in the Chops group", () => {
+		expect(shortcutGroups(false).find(group => group.title === "Chops")?.ids).toEqual([]);
 		const markup = view({}, { useChops: false });
 		expect(markup).not.toContain("Search and run a chop");
 		expect(markup).not.toContain("Show or hide the chops panel");
 		expect(markup).toContain("Open the command palette");
-		expect(markup).toContain("The chop shortcuts are listed here while Use chops is on, in Settings, Chops.");
+		expect(markup.split(CHOPS_OFF_NOTE).length - 1).toBe(1);
+		// The note is the Chops group's line, with no empty panel under it.
+		expect(markup).toMatch(new RegExp(`>Chops</h4><p [^>]*class="settings-group-text">${RegExp.escape(CHOPS_OFF_NOTE)}</p></div></div>`));
+		expect(view({})).not.toContain(CHOPS_OFF_NOTE);
 	});
 
-	test("says a shortcut is Ctrl and a letter or digit, and that each is taken from a terminal program too", () => {
+	test("says a shortcut is Ctrl and a letter or digit in two sentences, and once that each is taken from a terminal program too", () => {
 		const markup = view({});
-		expect(markup).toContain("each Ctrl and a letter or digit, with or without Shift, or Ctrl and a comma. They work anywhere in the window, a terminal included.");
-		expect(markup.split(TERMINAL_NOTE).length - 1).toBe(SHORTCUT_IDS.length - 1);
-		// The session chips' key works only from a terminal, so its field says nothing more.
+		expect(markup).toContain("each Ctrl and a letter or digit, with or without Shift, or Ctrl and a comma. To change one, focus its field and press the new key; a key that is taken is refused with the reason.");
+		expect(markup).not.toContain("a terminal included");
+		expect(markup.split(TERMINAL_NOTE).length - 1).toBe(1);
+		expect(markup).not.toContain("It works in a terminal too");
+		// The note is General's line, which the group is described by.
+		expect(markup).toMatch(new RegExp(`>General</h4><p [^>]*class="settings-group-text">${RegExp.escape(TERMINAL_NOTE)}</p>`));
 		expect(markup).toContain("The default.</span>");
 		expect(view({}, { mac: true })).toContain("each Cmd and a letter or digit, with or without Shift, or Cmd and a comma.");
 		expect(view({ "run-chop": "Ctrl+R" })).toContain('value="Ctrl+R"');
@@ -143,7 +169,9 @@ describe("Settings, Shortcuts", () => {
 
 	test("lists the keys that stay as they are, for this platform", () => {
 		expect(fixedKeys(false).map(entry => entry.keys)).toEqual(["Ctrl+PageUp and Ctrl+PageDown", "Ctrl+Shift+C and Ctrl+Shift+V", "Ctrl+=, Ctrl+-, and Ctrl+0"]);
-		expect(view({})).toContain("Keys that stay as they are");
+		const markup = view({});
+		expect(markup).toContain('<dl class="settings-rows shortcut-fixed-list">');
+		expect(markup).toContain("These follow the ways of terminals and browsers.");
 	});
 });
 

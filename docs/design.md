@@ -445,15 +445,17 @@ change them here first when they change.
   saved for another shortcut gives that shortcut its default back, as for
   Ctrl+N and Ctrl+T. The desktop window has not been checked yet.
 - Settings, Shortcuts, under Workflow after Chops, lists the app's
-  shortcuts with their keys as set: open the command palette
-  (Ctrl+Shift+P), quick open a file in the selected worktree (Ctrl+P), the next session that needs you (Ctrl+Shift+J), the next working
-  agent (Ctrl+Shift+M), the session chips from a terminal (Ctrl+Shift+S), show or hide the files
-  (Ctrl+Shift+E) and the changes (Ctrl+Shift+G), and, while "Use chops" is
-  on, the chops panel (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T),
-  then New worktree for the selected worktree's repository (Ctrl+N), a new
-  terminal session in the selected worktree (Ctrl+T), a new agent session
-  there with the default agent (no key until one is set), and Settings
-  (Ctrl+,). These are the defaults; every key this document names is one
+  shortcuts with their keys as set, in groups (issue 596): General (open
+  the command palette (Ctrl+Shift+P), quick open a file in the selected
+  worktree (Ctrl+P), Settings (Ctrl+,), the next session that needs you
+  (Ctrl+Shift+J), the next working agent (Ctrl+Shift+M), and the session
+  chips from a terminal (Ctrl+Shift+S)), Panels (show or hide the files
+  (Ctrl+Shift+E) and the changes (Ctrl+Shift+G)), New (New worktree for
+  the selected worktree's repository (Ctrl+N), a new terminal session in
+  the selected worktree (Ctrl+T), and a new agent session there with the
+  default agent (no key until one is set)), and Chops (the chops panel
+  (Ctrl+Shift+K) and the chop search (Ctrl+Shift+T), listed while "Use
+  chops" is on). These are the defaults; every key this document names is one
   of them, and each can be set to another. A key is set by pressing it in
   the field: Ctrl and a letter or a digit, with or without Shift, or Ctrl
   and a comma, such as Ctrl+T, Ctrl+5, Ctrl+Shift+K, or Ctrl+, (Cmd on
@@ -478,8 +480,9 @@ change them here first when they change.
   its default. Alt chords are left out,
   since AltGr reaches the page as Ctrl+Alt on Windows and Option types
   characters on macOS. Every shortcut works anywhere in the window, a
-  focused terminal and the text editor included, so each field says the
-  program in a terminal does not get its key. A key that a terminal, the
+  focused terminal and the text editor included, so the program in a
+  terminal does not get its key; General's line says so once, for every
+  group. A key that a terminal, the
   text editor, text fields, or zoom keep is refused with the reason, and so
   is one another shortcut has now; the key shown stays. Those kept are
   Ctrl+C, Ctrl+D, Ctrl+Z, and Ctrl+\ (stop, end, or suspend a program in a
@@ -502,9 +505,9 @@ change them here first when they change.
   settings (`shortcuts`, only the ones that differ from the default), and
   take effect at once: the window, a focused terminal, every tooltip, and
   the palette follow the key as set, and a default set aside reaches the
-  page and the program as if the app had none. Below them the section
-  lists the keys that stay as they are: moving between sessions, copy and
-  paste in a terminal, and zoom.
+  page and the program as if the app had none. Below them the Fixed keys
+  group lists the keys that stay as they are: moving between sessions,
+  copy and paste in a terminal, and zoom.
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
   "Watch and control worktrees, sessions, and agents from your phone on the
   same Wi-Fi." A "Let phones connect" checkbox (16px, in the ahead color)
@@ -2287,8 +2290,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Layout, Rendering, Tags, Terminal, and
-  Theme follow them, and each other section adopts them in its own issue:
+  of setting; Agents, Chops, Layout, Rendering, Shortcuts, Tags,
+  Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2370,6 +2373,21 @@ logins. The app never reads a tracker login and never signs in.
   shares, read-only, in a list named "Chops from the repository"). Add a
   chop sits above the cards, as the rules ask. Its description, each
   group's line, and each hint are one or two sentences.
+  Settings, Shortcuts (issue 596) has five groups, in this order:
+  "General" (open the command palette, quick open, Settings, the next
+  session that needs you, the next working agent, and the session chips),
+  "Panels" (the files and the changes), "New" (New worktree, a new
+  terminal session, a new agent session), "Chops" (the chops panel and
+  the chop search), and "Fixed keys" ("These follow the ways of terminals
+  and browsers.", then the keys that stay as they are, a row each). Each
+  shortcut is a row of its group's panel. That a shortcut works in a
+  terminal too, so the program there does not get it, is said once, as
+  General's line, not under each field. While "Use chops" is off the
+  Chops group stays, with no panel, and its line says the chop shortcuts
+  are listed there while Use chops is on; this is the one group shown
+  with nothing in it. A field keeps its width, and Reset takes the
+  field's height, so a row does not move when Reset shows beside it. Its
+  description is two sentences.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact

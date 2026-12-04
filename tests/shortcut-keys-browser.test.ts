@@ -73,7 +73,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("shortcuts
 		await page.until(`${VALUE("changes-panel")} === "Ctrl+Shift+7"`, "Ctrl+Shift+7 showed");
 		await page.press("I", "ctrl");
 		await page.until(`${ALERT("changes-panel")} === "Ctrl+I already opens the command palette. Change that one first."`, "the palette's new key was refused");
-		expect(await page.evaluate<boolean>(`${field("palette")}.textContent.includes("It works in a terminal too, so the program there does not get it.")`)).toBe(true);
+		// The terminal note is said once, as the General group's line, not under each field.
+		expect(await page.evaluate<number>(`${field("palette")}.closest("form").textContent.split("works in a terminal too, so the program there does not get it.").length - 1`)).toBe(1);
+		expect(await page.evaluate<boolean>(`${field("palette")}.textContent.includes("terminal too")`)).toBe(false);
 		await page.evaluate(`${field("palette")}.closest("form").querySelector('button[type="submit"]').click()`);
 		await page.until(`JSON.stringify(${STORE}.getState().preferences.shortcuts) === JSON.stringify({ palette: "Ctrl+I", "files-panel": "Ctrl+5", "changes-panel": "Ctrl+Shift+7" })`, "the keys were saved");
 		expect(await page.evaluate<number>(`${STORE}.getState().preferences.zoom`)).toBe(1);
