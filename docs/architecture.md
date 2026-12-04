@@ -2873,7 +2873,10 @@ key cannot be a shortcut.
   hears the keys before anything in it, so they zoom from inside a terminal
   too and never reach its program; Ctrl+Shift+minus types an underscore and
   still reaches it, for programs that read it as undo. The webview has no
-  zoom keys of its own, as a browser does.
+  zoom keys of its own, as a browser does. They zoom with Settings open
+  too: Settings, Layout keeps only the choices the person changed as its
+  draft (`useDraftSection` over a partial draft) and saves only those, so
+  its Save never puts back a zoom the keys saved.
 - **Applying.** The main process sets the page zoom of the window's webview
   (`setPageZoom`) on start and after every save of the preferences, so a
   change shows as soon as it is saved. The window keeps its size: at a

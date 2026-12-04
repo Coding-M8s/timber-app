@@ -2698,11 +2698,13 @@ pre:focus-visible {
 }
 
 /* A fieldset's legend sits in its top edge, so the row's top space goes on the legend instead. */
-.settings-section > .dialog-fields > fieldset {
+.settings-section > .dialog-fields > fieldset,
+.settings-section .settings-rows > fieldset {
 	padding-top: 0;
 }
 
-.settings-section > .dialog-fields > fieldset > legend {
+.settings-section > .dialog-fields > fieldset > legend,
+.settings-section .settings-rows > fieldset > legend {
 	padding: 14px 0 0;
 }
 

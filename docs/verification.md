@@ -10173,3 +10173,34 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - No em dashes in the changed files.
 - Not run: the desktop window, a real `timber pr` with reviewers, real
   GitHub and Bitbucket, Windows, and macOS.
+
+## Settings, Layout in Window, Plan limits, and Files (issue 589)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/app-shell.test.tsx tests/plan-limits.test.tsx
+  tests/settings-group.test.tsx tests/settings-layout-browser.test.ts
+  tests/files-panel-browser.test.ts tests/quick-open-browser.test.ts
+  tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts tests/timings.test.ts`:
+  120 passed, 0 failed, 10 files, browser tests included.
+- tests/app-shell.test.tsx checks that Layout's description is one
+  sentence, that its groups are Window, Plan limits, and Files in that
+  order, each a labelled group with its fields in a panel, and that the
+  fields come in the order Sidebar side, Zoom, Where the limits show, Show
+  ignored files, then Save. tests/settings-layout-browser.test.ts, in
+  headless Chrome over the mock engine, checks that the groups are drawn
+  top to bottom in that order, that Tab goes from Sidebar side to Zoom,
+  Where the limits show, Show ignored files, and Save, and that changing
+  the side, then zooming in with the zoom keys' store call, then Save,
+  saves the side and keeps the zoom at 110%; that a zoom chosen and put
+  back follows a zoom the keys then save, with Save still unavailable; and
+  that one Save saves a choice from each group.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x1000 in Timber Dark and Timber Light.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in 8
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

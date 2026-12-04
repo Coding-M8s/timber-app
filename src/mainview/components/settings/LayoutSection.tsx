@@ -1,101 +1,95 @@
-import { useId, useState } from "react";
-import { PLAN_LIMITS_PLACES, type PlanLimitsPlace, SIDEBAR_SIDES, type SidebarSide } from "../../../shared/preferences";
+import { useId } from "react";
+import { PLAN_LIMITS_PLACES, type PlanLimitsPlace, type Preferences, SIDEBAR_SIDES } from "../../../shared/preferences";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState } from "../../store/react";
-import { SettingsSection, useSectionSave } from "./SettingsSection";
+import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 /** The words of each place the plan limits can show. */
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
-/** Where the window's parts go, what the Files view lists, and how large they are drawn: the side of the sidebar, where the plan limits show, ignored files, and the zoom. */
+/** The preferences Layout sets. */
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "zoom">;
+
+/**
+ * Where the window's parts go, how large they are drawn, and what the Files
+ * view lists, in three groups: Window (the side of the sidebar, and the
+ * zoom), Plan limits (where they show), and Files (ignored files).
+ */
 export function LayoutSection() {
-	const { sidebarSide: savedSide, planLimitsPlace: savedPlace, showIgnoredFiles: savedIgnored, zoom: savedZoom } = useAppState().preferences;
-	// Null follows what is saved, so a choice is only ever what the person picked.
-	const [chosenSide, setChosenSide] = useState<SidebarSide | null>(null);
-	const [chosenPlace, setChosenPlace] = useState<PlanLimitsPlace | null>(null);
-	const [chosenZoom, setChosenZoom] = useState<number | null>(null);
-	const [chosenIgnored, setChosenIgnored] = useState<boolean | null>(null);
-	const side = chosenSide ?? savedSide;
-	const showIgnored = chosenIgnored ?? savedIgnored;
-	const place = chosenPlace ?? savedPlace;
-	const zoom = chosenZoom ?? savedZoom;
-	const placeHintId = useId();
-	const { save, run, reset } = useSectionSave();
+	const saved = useAppState().preferences;
+	// The draft holds only what the person changed, each over what is saved. The zoom keys
+	// save the zoom while Settings is open, so a draft of all four would put it back on Save.
+	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
+	const side = draft.sidebarSide ?? saved.sidebarSide;
+	const place = draft.planLimitsPlace ?? saved.planLimitsPlace;
+	const showIgnored = draft.showIgnoredFiles ?? saved.showIgnoredFiles;
+	const zoom = draft.zoom ?? saved.zoom;
 	const zoomId = useId();
 	const zoomHintId = useId();
-
-	const chooseSide = (next: SidebarSide) => {
-		setChosenSide(next);
-		reset();
-	};
-	const choosePlace = (next: PlanLimitsPlace) => {
-		setChosenPlace(next);
-		reset();
-	};
-	const chooseZoom = (next: number) => {
-		setChosenZoom(next);
-		reset();
-	};
-	const chooseIgnored = (next: boolean) => {
-		setChosenIgnored(next);
-		reset();
-	};
-	const onSave = async () => {
-		if (await run({ sidebarSide: side, planLimitsPlace: place, showIgnoredFiles: showIgnored, zoom })) {
-			setChosenSide(null);
-			setChosenPlace(null);
-			setChosenIgnored(null);
-			setChosenZoom(null);
-		}
-	};
+	// A choice put back to what is saved leaves the draft, so it follows what is saved again.
+	const choose = (next: Partial<LayoutChoice>) => change(current => {
+		const merged: Partial<LayoutChoice> = { ...current, ...next };
+		return Object.fromEntries(Object.entries(merged).filter(([key, value]) => value !== saved[key as keyof LayoutChoice]));
+	});
 
 	return (
 		<SettingsSection
 			title="Layout"
-			description="Where the sidebar sits in the window, where the plan limits show, whether the Files view lists ignored files, and how large everything is drawn. Each changes as soon as you save, and the app remembers them in its own settings file."
+			description="How the window is laid out, where the plan limits show, and what the Files view lists, saved in the app's settings file."
 			save={save}
-			canSave={side !== savedSide || place !== savedPlace || showIgnored !== savedIgnored || zoom !== savedZoom}
-			onSave={() => void onSave()}
+			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || zoom !== saved.zoom}
+			onSave={() => void commit(draft)}
 		>
-			<fieldset className="settings-choice">
-				<legend className="field-label">Sidebar side</legend>
-				{SIDEBAR_SIDES.map(option => (
-					<label key={option} className="check">
-						<input type="radio" name="sidebar-side" value={option} checked={side === option} onChange={() => chooseSide(option)} />
-						<span className="check-text">{SIDEBAR_SIDE_LABELS[option]}</span>
+			<SettingsGroup title="Window" description="Where the sidebar sits and how large everything is drawn.">
+				<SettingsRows>
+					<fieldset className="settings-choice">
+						<legend className="field-label">Sidebar side</legend>
+						{SIDEBAR_SIDES.map(option => (
+							<label key={option} className="check">
+								<input type="radio" name="sidebar-side" value={option} checked={side === option} onChange={() => choose({ sidebarSide: option })} />
+								<span className="check-text">{SIDEBAR_SIDE_LABELS[option]}</span>
+							</label>
+						))}
+					</fieldset>
+					<div className="field">
+						<label className="field-label" htmlFor={zoomId}>Zoom</label>
+						<select id={zoomId} className="field-input" aria-describedby={zoomHintId} value={String(zoom)} onChange={event => choose({ zoom: Number(event.target.value) })}>
+							{zoomChoices(saved.zoom).map(choice => <option key={choice} value={String(choice)}>{zoomLabel(choice)}</option>)}
+						</select>
+						<span id={zoomHintId} className="field-hint">
+							Raise it when text is too small because the app does not follow the scale of your display, as can happen on Linux under Wayland.
+						</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Plan limits" description="Where each agent's 5-hour plan limit shows. Turn an agent's limits on or off in Agents.">
+				<SettingsRows>
+					<fieldset className="settings-choice">
+						<legend className="field-label">Where the limits show</legend>
+						{PLAN_LIMITS_PLACES.map(option => (
+							<label key={option} className="check">
+								<input type="radio" name="plan-limits-place" value={option} checked={place === option} onChange={() => choose({ planLimitsPlace: option })} />
+								<span className="check-text">{PLAN_LIMITS_PLACE_LABELS[option]}</span>
+							</label>
+						))}
+					</fieldset>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Files">
+				<SettingsRows>
+					<label className="check">
+						<input type="checkbox" checked={showIgnored} onChange={event => choose({ showIgnoredFiles: event.target.checked })} />
+						<span className="check-text">
+							{FILES_IGNORED_LABEL}
+							<span className="check-hint">
+								The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
+							</span>
+						</span>
 					</label>
-				))}
-			</fieldset>
-			<fieldset className="settings-choice" aria-describedby={placeHintId}>
-				<legend className="field-label">Plan limits</legend>
-				{PLAN_LIMITS_PLACES.map(option => (
-					<label key={option} className="check">
-						<input type="radio" name="plan-limits-place" value={option} checked={place === option} onChange={() => choosePlace(option)} />
-						<span className="check-text">{PLAN_LIMITS_PLACE_LABELS[option]}</span>
-					</label>
-				))}
-				<span id={placeHintId} className="field-hint">Where each agent's 5-hour plan limit shows. Turn an agent's limits on or off in Agents.</span>
-			</fieldset>
-			<label className="check">
-				<input type="checkbox" checked={showIgnored} onChange={event => chooseIgnored(event.target.checked)} />
-				<span className="check-text">
-					{FILES_IGNORED_LABEL}
-					<span className="check-hint">
-						The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
-					</span>
-				</span>
-			</label>
-			<div className="field">
-				<label className="field-label" htmlFor={zoomId}>Zoom</label>
-				<select id={zoomId} className="field-input" aria-describedby={zoomHintId} value={String(zoom)} onChange={event => chooseZoom(Number(event.target.value))}>
-					{zoomChoices(savedZoom).map(choice => <option key={choice} value={String(choice)}>{zoomLabel(choice)}</option>)}
-				</select>
-				<span id={zoomHintId} className="field-hint">
-					Raise it when text is too small because the app does not follow the scale of your display, as can happen on Linux under Wayland.
-				</span>
-			</div>
+				</SettingsRows>
+			</SettingsGroup>
 		</SettingsSection>
 	);
 }
