@@ -130,6 +130,36 @@ Faster loads also load the lazy chunks, such as xterm.js, in milliseconds.
 A browser test that checks something right after an action must wait for
 what can still change, not rely on a slow load to check first.
 
+### What a test run leaves behind
+
+Nothing, when it runs through `bun run test` (issue 536). `scripts/test.ts`
+runs `bun test` with a temporary folder of its own, named in TMPDIR, TEMP,
+and TMP, so every `tmpdir()` of the tests and every process they start puts
+its files there, and runs it in a process group of its own. When the run
+ends, passing, failing, or stopped by SIGINT, SIGTERM, or SIGHUP, it kills
+what is left of the group and, on Linux, the processes found in `/proc` that
+work in the folder, name it, or have it as TMPDIR: a terminal's shell leads a
+session of its own, which a process group does not reach. Then it removes the
+folder. A run killed outright leaves its folder until the next run, which
+first removes the folders, and processes, of runs whose process is gone.
+
+This is done outside the tests because it cannot be done inside them: the
+workers of `bun test --parallel` are stopped without running an exit or
+signal handler, and `process.on("exit")` does not run even without
+`--parallel`.
+
+A browser's `close()` (`tests/support/browser.ts`) waits until Chrome and
+every helper that names its profile have ended before it removes the
+profile, since they write to it while they shut down, and removes the folder
+Chrome made for itself in the temporary folder, found through the profile's
+SingletonSocket link. A browser a test file left open, such as after a
+failed test, is closed after the file by the preload `tests/support/cleanup.ts`.
+
+Chrome puts a Unix socket in the temporary folder, and such a path may have
+at most 108 characters on Linux. Under `/tmp` it is about 80 with the run's
+folder; a much longer TMPDIR makes Chrome fail to start with "Socket path
+too long".
+
 ### Tests on Windows
 
 `bun run test` runs on Windows too, and the `test-windows` CI job fails the run
@@ -147,7 +177,10 @@ keep the tests the same on both systems:
 - **The temporary folder.** It can be given in its short 8.3 form, such as
   `C:\Users\RUNNER~1\...` on GitHub's runners, while Git and Timber print the
   long one. `tests/support/windows.ts`, loaded first through `bunfig.toml`,
-  puts the long form in TEMP and TMP.
+  puts the long form of the run's temporary folder in TEMP and TMP. At the
+  end of a run `scripts/test.ts` stops the tests with `taskkill /T /F` and
+  removes that folder, with the compiled stand-ins in it; neither is tried
+  on Windows yet.
 - **Stand-ins.** A stand-in Timber that runs a Bun script is compiled into a
   `timber.exe` on Windows (`bunStandIn`), like the installed one: cmd.exe
   refuses an argument with a line break for a `.cmd` file, and stopping a

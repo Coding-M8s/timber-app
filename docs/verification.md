@@ -9915,6 +9915,14 @@ could not show, and their causes:
 - A test that failed before its own `close()` left its browser running for
   the rest of the run, and a page that failed to load left the browser and
   its page server.
+- An interrupted run left processes that run in a session of their own,
+  which no process group reaches: from `tests/terminals.test.ts`, a
+  terminal's `sh -c 'trap "" HUP; sleep 301'`, and from
+  `tests/agent-sign-in.test.tsx`, a hanging `claude auth status` stand-in
+  with its `sleep 60`. Interrupting a run of the terminal and agent test
+  files after 1, 2, 3, and 5 seconds left two to eight such processes each
+  time. One `sleep 301` was still running from an earlier whole run that was
+  interrupted.
 - In `bun test --parallel` the workers are stopped without running any exit
   handler or signal handler (tried with a preload that logged them: none ran,
   for a normal end, SIGINT, SIGTERM, or SIGKILL of the coordinator; a
@@ -9932,14 +9940,21 @@ could not show, and their causes:
   It runs `bun test` in a process group of its own. When `bun test` ends, it
   kills what is left of the group and removes the folder. On SIGINT, SIGTERM,
   or SIGHUP it passes the signal to the group, kills it 5 seconds later if
-  needed, and does the same. Before a run, it removes the run folders whose
-  process is gone, which covers a run killed with SIGKILL. It never matches
-  processes by name, and it removes only run folders of dead processes.
+  needed, and does the same. On Linux it then kills the processes found in
+  `/proc` that work in the run folder, name it in their arguments, or have it
+  as TMPDIR, which reaches those in a session of their own. Before a run, it
+  removes the run folders whose process is gone, with their processes, which
+  covers a run killed with SIGKILL. It never matches processes by name, and
+  it removes only run folders of dead processes. A folder it cannot remove
+  is reported, and the run still exits as the tests did.
 - `tests/support/browser.ts`: `close()` waits for Chrome to end (SIGKILL after
   5 seconds), then until no process names the profile (`pgrep -f`; the
   profile is a new temporary folder, so nothing else names it), and only then
   removes the profile and the Chrome folder its SingletonSocket link points
-  into. A browser that fails to start or to load its first page is closed,
+  into, when that folder lies directly in the temporary folder Chrome was
+  started with. (Chromium names it `org.chromium.Chromium.*`; Google Chrome,
+  which CI's runners have, is expected to name it `com.google.Chrome.*`, so
+  the check is on where it is, not on its name.) A browser that fails to start or to load its first page is closed,
   with the page server. Every open browser is in a list (`open-browsers.ts`),
   and `tests/support/cleanup.ts`, a preload, closes the ones a test file left
   open after the file's own afterAll hooks.
@@ -9950,27 +9965,48 @@ could not show, and their causes:
 A Unix socket path may have at most 108 characters on Linux, and Chrome puts
 one in the temporary folder. Under `/tmp` the run folder makes it about 80.
 A run from a much longer TMPDIR (tried: one of 44 characters) makes Chrome
-fail to start with "Socket path too long". On macOS Chrome does not read
-TMPDIR for this (it asks the system), so the path is as long as before.
+fail to start with "Socket path too long". On macOS Chrome is expected not
+to read TMPDIR for this (it asks the system), which would leave the path as
+long as before; not verified.
 
 ### How it was checked
 
 - `bun run test tests/test-run.test.ts`: the run folder's name and the sweep
   (only folders of dead runs go), and four runs of a test file
   (`tests/fixtures/test-run/leaves-things.ts`) that leaves a folder in the
-  temporary folder and a `sleep 300` running, through `scripts/test.ts` with
-  a temporary folder of the test's own: passing (exit 0), failing (exit 1),
-  SIGTERM to the script (exit 143), and SIGINT to its whole process group, as
-  Ctrl+C sends it (exit 130). Each time the temporary folder was empty and
-  the `sleep` gone. With the group kill and the folder removal taken out of
-  the script, all four failed and four `sleep` processes were left running.
+  temporary folder and two `sleep 300` running, one in the tests' process
+  group and one in a session of its own whose only tie to the run is its
+  working folder, through `scripts/test.ts` with a temporary folder of the
+  test's own: passing (exit 0), failing (exit 1), SIGTERM to the script
+  (exit 143), and SIGINT to its whole process group, as Ctrl+C sends it
+  (exit 130). Each time the temporary folder was empty and both `sleep`s
+  gone. With the group kill and the folder removal taken out of the script,
+  all four failed and left four `sleep`s running; with only the `/proc` scan
+  taken out, all four failed and left the four in their own session. A test
+  of the scan: a process working in the folder in its own session, one
+  naming it, and one with a TMPDIR inside it are found, and one with a
+  TMPDIR that only starts with its name is not.
 - `bun run test tests/browser-cleanup-browser.test.ts`: after `close()`, and
   after `closeOpenBrowsers()` for a page left open, the temporary folder is
   empty and no process names it. Both failed with the old `browser.ts`.
+- A throwaway browser test that opened the sidebar page and failed before
+  closing it, run with plain `bun test` and an empty TMPDIR: the folder was
+  empty afterwards and no Chrome was running. With `cleanup.ts` taken out of
+  `bunfig.toml`, its profile and Chrome folder were left, with 12 Chrome
+  processes.
+- Interrupting `bun run test` on `tests/terminals.test.ts`,
+  `tests/pseudo-terminal.test.ts`, `tests/shell.test.ts`,
+  `tests/typed-watch.test.ts`, `tests/workflow-agent-session.test.ts`,
+  `tests/worktree-setup-session.test.ts`, `tests/agent-sign-in.test.tsx`, and
+  `tests/session-sleep.test.ts`, with SIGINT to its group after 1, 2, 3, and
+  5 seconds and with SIGTERM to it after 2: exit 130 and 143, nothing new in
+  `/tmp`, and no process left, where before this change each left processes
+  (see above). 3 to 15 processes of the run were up when it was stopped.
 - Three whole runs, each checked afterwards by listing `/tmp` against a list
   taken before, by `pgrep -fc 'user-data-dir=/tmp/timber-app-test-'`, and by
-  looking for any process whose environment has a TMPDIR in a run folder:
-  - Passing, `bun run test`: 7404 passed, 0 failed. Nothing new in `/tmp`, no
+  looking in `/proc` for any process that works in, names, or has as TMPDIR
+  a run folder:
+  - Passing, `bun run test`: 7406 passed, 0 failed. Nothing new in `/tmp`, no
     process.
   - Failing, `bun run test` on a throwaway test file that opened the sidebar
     page and failed before closing it, with `tests/bots-browser.test.ts` and
@@ -9981,13 +10017,18 @@ TMPDIR for this (it asks the system), so the path is as long as before.
     processes running: exit 130. Nothing new in `/tmp`, no process.
 - A folder `/tmp/timber-app-test-4194999-AbCdEf` (no such process) was
   removed by the next `bun run test tests/timings.test.ts`.
+- `bun run coverage`: 7406 passed, 0 failed. `bunx --no-install fallow
+  audit --base origin/main --coverage coverage/coverage-final.json`: no
+  issues in 16 changed files. `bun run check:fallow --coverage
+  coverage/coverage-final.json`: one function above the threshold,
+  `pruneOldBuilds` in `tests/support/test-pages.ts`, not changed here, at 0%
+  tested because the page build was already cached, so no build ran.
 - `bun run test tests/release-workflow.test.ts tests/browser-cleanup-browser.test.ts
   tests/test-run.test.ts tests/phone-bridge.test.ts tests/timings.test.ts`:
-  97 passed, 0 failed.
+  98 passed, 0 failed.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
-  `bunx --no-install fallow audit --base origin/main`: no issues in 14 changed
-  files.
 - No em dashes in the added lines.
-- Not run: Windows and macOS. On Windows the script stops the tests with
-  `taskkill /T /F`, which is not tried, and the browser's helpers are not
-  waited for.
+- Not run: Windows, macOS, and Google Chrome. On Windows the script stops
+  the tests with `taskkill /T /F`, which is not tried, and the browser's
+  helpers are not waited for. On macOS and Windows there is no `/proc` scan,
+  so a process in a session of its own is not stopped.
