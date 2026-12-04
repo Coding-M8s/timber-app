@@ -209,6 +209,19 @@ describe("discarding from the Changes view", () => {
 		expect(store.getState().files[FEATURE.id]?.result?.outcome).toBe("missing");
 	});
 
+	test("the mock puts a staged file back only once there is a commit, and a staged rename with its old path", () => {
+		const all = FILES.map(mock);
+		const rename = [change("staged", "renamed", "src/brackets.ts", "src/bands.ts")];
+		const shown = ["restore", "--staged", "--worktree", "--source=HEAD", "--", "src/bands.ts", "src/brackets.ts"];
+		expect(answerMockDiscard(all, { repository: TIMBER, worktree: FEATURE.path, files: rename, shown }).result)
+			.toEqual({ outcome: "written", command: "git restore --staged --worktree --source=HEAD -- src/bands.ts src/brackets.ts" });
+		expect(answerMockDiscard(all, { repository: TIMBER, worktree: FEATURE.path, files: rename, shown }, false).result)
+			.toEqual({ outcome: "refused", message: "src/brackets.ts is no longer a change that can be discarded in this worktree. Nothing was discarded." });
+		const outside = [change("staged", "renamed", "src/brackets.ts", "/etc/bands.ts")];
+		expect(answerMockDiscard(all, { repository: TIMBER, worktree: FEATURE.path, files: outside, shown }).result)
+			.toEqual({ outcome: "refused", message: "/etc/bands.ts is not a path inside the worktree. Nothing was discarded." });
+	});
+
 	test("the mock refuses a conflict and a command other than the one shown, as the main process does", () => {
 		const all = FILES.map(mock);
 		const conflict = [change("conflicted", "conflicted", "src/rates.ts")];

@@ -260,6 +260,21 @@ export function textToSave(original: string, edited: string): string {
 	return usesCrLf(original) ? plain.replace(/\n/g, "\r\n") : plain;
 }
 
+/** What ends a save that was refused. */
+export const NOT_SAVED = "Nothing was saved.";
+
+/**
+ * The answer when the file on disk is no longer the text the editor opened
+ * (`expected`), so saving would write over a change made elsewhere, or null
+ * when it may be saved. With `expected` null, the editor saves over whatever
+ * is there. The main process and the mock engine both ask this of what they
+ * read just before writing.
+ */
+export function changedOnDisk(path: string, expected: string | null, now: FileContent): Extract<WorktreeFileWriteResult, { outcome: "changed" }> | null {
+	if (expected === null || (now.kind === "text" && now.text === expected)) return null;
+	return { outcome: "changed", path, content: now, message: `${path} changed on disk since it was opened. ${NOT_SAVED}` };
+}
+
 /** Why a text may not be saved, or null when it may: over the limits the viewer reads. */
 export function textToSaveProblem(text: string): string | null {
 	const bytes = new TextEncoder().encode(text).length;

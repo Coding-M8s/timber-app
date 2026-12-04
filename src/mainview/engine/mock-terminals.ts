@@ -1,8 +1,8 @@
 import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
-import { type AgentSetting, agentCommand, findAgent } from "../../shared/agent";
-import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../../shared/arenas";
+import { type AgentSetting, agentCommand } from "../../shared/agent";
+import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent } from "../../shared/agent-resume";
 import type { Attention } from "../../shared/attention";
@@ -23,9 +23,10 @@ import {
 	type LiveSession, type RestoreTag, type SavedSessions, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions,
 } from "../../shared/saved-sessions";
 import { notFoundOnPath } from "../../shared/search-path";
-import { type WorkflowList, isWorkflowName } from "../../shared/workflows";
-import { worktreeSetupArguments } from "../../shared/worktree-commands";
-import { type OpenRefusal, reviewChopOf, startsOther, workflowRequestReadable } from "../../shared/open-request";
+import type { WorkflowList } from "../../shared/workflows";
+import {
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, notStartedWords, requestedAgentName, requestedAttemptOf, requestedSetupOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+} from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 
 /** The part of the engine about terminals, and how they are acted out. */
@@ -35,8 +36,6 @@ export type TerminalCapabilities = Pick<Engine,
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "moveSavedSessions" | "onSessionsSlept"
 >;
 
-/** A chop to start a session with, as the main process's `ChopInput`. */
-export type MockChopInput = { kind: "command"; name: string; text: string } | { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
 
 /** A terminal editor to start in a session: its session name and command, as the main process's editor launch. */
 export interface MockEditorLaunch {
@@ -51,7 +50,7 @@ export interface MockEditorLaunch {
  * send, and send a prompt to a running agent. Not part of the engine.
  */
 export interface ChopTerminals {
-	openChopTerminal(request: OpenTerminalRequest, chop: MockChopInput): Promise<OpenTerminalResult>;
+	openChopTerminal(request: OpenTerminalRequest, chop: ChopInput): Promise<OpenTerminalResult>;
 	/** Start the saved terminal editor in a session, as "Open in editor" does in the main process. */
 	openEditorTerminal(request: OpenTerminalRequest, editor: MockEditorLaunch): Promise<OpenTerminalResult>;
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string): PasteResult;
@@ -255,78 +254,38 @@ export interface MockAttempt {
 /** A pretend executable's full path: as given when it is one, else as found on the pretend PATH. */
 const onPath = (program: string) => program.startsWith("/") ? program : `/usr/local/bin/${program}`;
 
-/** Why a session cannot start with this editor or chop, as the main process checks first, or null when it can. */
-export function chopRequestProblem(request: OpenTerminalRequest, chop: MockChopInput | undefined, editor: MockEditorLaunch | undefined): string | null {
-	// As the main process does: an editor starts as itself, with nothing else in the request.
-	if (editor !== undefined && (chop !== undefined || request.agent !== undefined || startsOther(request)
-		|| request.review !== undefined || request.resume !== undefined || request.restore !== undefined || request.name !== undefined)) {
-		return "The editor starts on its own, not with an agent, setup, a workflow, an arena attempt, or a chop. The editor was not started.";
-	}
-	if (chop?.kind === "prompt" && (typeof request.agent !== "string" || startsOther(request))) return "A prompt goes to an agent from Settings only. Nothing was started.";
-	if (chop?.kind === "command" && (request.agent !== undefined || startsOther(request))) {
-		return "A chop runs in a shell, not with an agent, setup, a workflow, or an arena attempt. Nothing was started.";
-	}
-	return null;
-}
-
-export { reviewChopOf, workflowRequestReadable };
-
-/** The checks of a request made before anything is looked up, in the main process's order. Answers the chop to start with. */
-export function checkOpenRequest(request: OpenTerminalRequest, chop: MockChopInput | undefined, editor: MockEditorLaunch | undefined): { ok: true; chop: MockChopInput | undefined } | OpenRefusal {
-	const problem = chopRequestProblem(request, chop, editor);
-	if (problem !== null) return refusal("failed", problem);
-	const reviewed = reviewChopOf(request, chop);
-	if (!reviewed.ok) return reviewed;
-	if (!workflowRequestReadable(request)) return refusal("failed", "The request for a workflow's agent cannot be read. Nothing was started.");
-	return reviewed;
-}
-
-/** As the main process does: Timber says what an arena attempt runs, and the request never does. Null when the request asks for none. */
+/** The arena attempt a request asks for, from Timber's pretend answer, decided as the main process decides it (`requestedAttemptOf`, `attemptLaunchOf`). Null when the request asks for none. */
 export function attemptOf(
 	request: OpenTerminalRequest,
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch,
 ): { ok: true; attempt: MockAttempt | null } | OpenRefusal {
-	const wanted = request.arenaAttempt;
-	if (wanted === undefined) return { ok: true, attempt: null };
-	if (request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.workflowAgent !== undefined || !isArenaName(wanted.arena) || !isAttemptLabel(wanted.attempt)) {
-		return refusal("failed", "The request for an arena attempt cannot be read. Nothing was started.");
-	}
-	const launch = arenaLaunch(request.repository, request.worktree, wanted.arena, wanted.attempt);
-	if (launch.outcome === "failed") return refusal("failed", launch.message);
-	if (launch.outcome === "no-agent") return refusal("not-configured", `${wanted.attempt} is a manual attempt, so it has no agent to start. Open a terminal in it instead. Nothing was started.`);
-	if (launch.cwd !== request.worktree) return refusal("failed", `Timber gives ${launch.cwd} as the folder of ${wanted.attempt}, not ${request.worktree}. Nothing was started.`);
-	return { ok: true, attempt: { label: wanted.attempt, argv: launch.argv } };
+	const wanted = requestedAttemptOf(request);
+	if (!wanted.ok || wanted.attempt === null) return wanted.ok ? { ok: true, attempt: null } : wanted;
+	const { arena, attempt } = wanted.attempt;
+	const started = attemptLaunchOf(attempt, request.worktree, arenaLaunch(request.repository, request.worktree, arena, attempt));
+	return started.ok ? { ok: true, attempt: { label: attempt, argv: started.launch.argv } } : started;
 }
 
-/** The agent called `name` in Settings, Agents, or the answer that there is none. */
-function agentCalled(agents: () => readonly AgentSetting[], name: string): { ok: true; agent: AgentSetting } | OpenRefusal {
-	const agent = findAgent(agents(), name);
-	if (agent === null) return refusal("not-configured", `No agent called "${name}" is set in Settings, Agents. Nothing was started.`);
-	return { ok: true, agent };
-}
-
-/** The agent from Settings the request names, or null when it names none. */
+/** The agent from Settings the request names, or null when it names none, decided as the main process decides it (`requestedAgentName`, `savedAgentCalled`). */
 export function agentOf(request: OpenTerminalRequest, agents: () => readonly AgentSetting[]): { ok: true; agent: AgentSetting | null } | OpenRefusal {
-	if (request.agent === undefined) return { ok: true, agent: null };
-	if (typeof request.agent !== "string") return refusal("not-configured", "The request names no agent. Nothing was started.");
-	return agentCalled(agents, request.agent);
+	const asked = requestedAgentName(request);
+	if (!asked.ok || asked.name === null) return asked.ok ? { ok: true, agent: null } : asked;
+	return savedAgentCalled(agents(), asked.name);
 }
 
-/** The command of a Timber setup the request asks for, from the Timber found now, or null when it asks for none. */
+/** The command of a Timber setup the request asks for, from the Timber found now, or null when it asks for none (`requestedSetupOf`, `setupCommandOf`). */
 export function setupOf(request: OpenTerminalRequest, agent: AgentSetting | null, timber: () => TimberStatus): { ok: true; setup: string[] | null } | OpenRefusal {
-	const worktreeSetup = request.timberWorktreeSetup;
-	if (worktreeSetup === undefined) return { ok: true, setup: null };
-	if (agent !== null || typeof worktreeSetup !== "object" || worktreeSetup === null
-		|| (worktreeSetup.workflow !== undefined && !isWorkflowName(worktreeSetup.workflow))) return refusal("failed", "The request for Timber setup cannot be read. Nothing was started.");
-	const status = timber();
-	if (status.state !== "ready") return refusal("not-configured", "No usable Timber was found, so setup cannot start. Nothing was started.");
-	return { ok: true, setup: [status.path, ...worktreeSetupArguments(request.worktree, worktreeSetup.workflow)] };
+	const asked = requestedSetupOf(request, agent !== null);
+	if (!asked.ok || asked.setup === null) return asked.ok ? { ok: true, setup: null } : asked;
+	const command = setupCommandOf(timber(), request.worktree, asked.setup);
+	return command.ok ? { ok: true, setup: [command.timber, ...command.arguments] } : command;
 }
 
 /**
  * The agent a workflow's agent request starts: what the workflow sets now,
- * never what the window saw, or else the one the person picked. Answers the
- * agent from Settings to start, which is `agent` unless the pick is used.
+ * never what the window saw, or else the one the person picked, decided as
+ * the main process decides it (`workflowAgentOf`). Answers the agent from
+ * Settings to start, which is `agent` unless the pick is used.
  */
 export async function workflowLaunchOf(
 	request: OpenTerminalRequest & { workflowAgent: { workflow: string; agent?: string } },
@@ -336,32 +295,26 @@ export async function workflowLaunchOf(
 	const { workflowAgent } = request;
 	const name = workflowAgent.workflow;
 	const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${error instanceof Error ? error.message : String(error)}.` }));
-	const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
-	if (workflow?.agent.kind === "command") {
-		const launch = { name, executable: workflow.agent.command, arguments: [...workflow.agent.args], command: `The agent command of the ${name} workflow`, section: "Timber's settings" };
+	const chosen = workflowAgentOf(request, list);
+	if (!chosen.ok) return chosen;
+	if (chosen.command !== null) {
+		const launch = { name, executable: chosen.command.command, arguments: [...chosen.command.args], command: `The agent command of the ${name} workflow`, section: "Timber's settings" };
 		return { ok: true, launch, agent: null };
 	}
-	if (workflow?.agent.kind === "none") return refusal("not-configured", `The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
-	if (workflowAgent.agent !== undefined) {
-		// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
-		const picked = agentCalled(agents, workflowAgent.agent);
-		return picked.ok ? { ok: true, launch: null, agent: picked.agent } : picked;
-	}
-	if (!list.ok) return refusal("failed", `Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.`);
-	if (workflow === undefined) return refusal("not-configured", `Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.`);
-	return refusal("not-configured", `The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.`);
+	const picked = savedAgentCalled(agents(), chosen.picked);
+	return picked.ok ? { ok: true, launch: null, agent: picked.agent } : picked;
 }
 
-/** What did not start, for the answer that the worktree is not listed. */
-export function notStartedWords(
-	request: OpenTerminalRequest, chop: MockChopInput | undefined, editor: MockEditorLaunch | undefined, attempt: MockAttempt | null, agent: AgentSetting | null,
+
+/** What did not start, for the answer that the worktree is not listed, in the main process's words (`notStartedWords`). */
+export function notStartedOf(
+	request: OpenTerminalRequest,
+	started: { chop: ChopInput | undefined; editor: MockEditorLaunch | undefined; attempt: MockAttempt | null; agent: AgentSetting | null; setup: string[] | null },
 ): string {
-	if (editor) return "The editor was not started.";
-	if (attempt) return `${attempt.label} was not started.`;
-	if (agent) return `${agent.name} was not started.`;
-	if (request.workflowAgent !== undefined) return `The agent of the ${request.workflowAgent.workflow} workflow was not started.`;
-	if (request.timberWorktreeSetup) return "Setup was not started.";
-	return chop?.kind === "command" ? `${chop.name} was not started.` : "No terminal was started.";
+	const { chop, editor, attempt, agent, setup } = started;
+	return notStartedWords({
+		attempt: attempt?.label ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: editor !== undefined, setup: setup === null ? null : "Setup", chop,
+	});
 }
 
 /**
@@ -370,7 +323,7 @@ export function notStartedWords(
  * an arena attempt, or a workflow's own agent.
  */
 export function restoredNamesOf(
-	request: OpenTerminalRequest, chop: MockChopInput | undefined, agent: AgentSetting | null, setup: string[] | null, attempt: MockAttempt | null,
+	request: OpenTerminalRequest, chop: ChopInput | undefined, agent: AgentSetting | null, setup: string[] | null, attempt: MockAttempt | null,
 ): { resume: string | null; savedName: string | null; restored: RestoreTag | null } {
 	const resume = agent !== null && isConversationId(request.resume) ? request.resume : null;
 	const ownNamed = setup === null && attempt === null && (agent !== null || request.workflowAgent === undefined);
@@ -459,7 +412,7 @@ export function commandOf(launched: { shell: string; args: string[] }, setup: st
 
 /** What a new session is made from, once the request is read. */
 export interface MockSessionParts {
-	chop: MockChopInput | undefined;
+	chop: ChopInput | undefined;
 	editor: MockEditorLaunch | undefined;
 	launch: MockLaunch | null;
 	attempt: MockAttempt | null;
@@ -769,7 +722,7 @@ export function createMockTerminals(
 	}
 
 	/** Start a session as the main process would. With `chop`, a pretend shell named after the chop, with the chop's text typed in. */
-	async function open(request: OpenTerminalRequest, chop?: MockChopInput, editor?: MockEditorLaunch): Promise<OpenTerminalResult> {
+	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch): Promise<OpenTerminalResult> {
 		if (failing) return structuredClone(failing);
 		const checked = checkOpenRequest(request, chop, editor);
 		if (!checked.ok) return checked.result;
@@ -788,7 +741,7 @@ export function createMockTerminals(
 		const { setup } = setupRead;
 		const { agent } = chosen;
 		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedWords(request, chop, editor, attempt, agent)} Refresh the list.` };
+		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent, setup })} Refresh the list.` };
 		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt);
 		const launched = launchOf(editor, agent, chosen.launch);
 		if (!launched.ok) return launched.result;
@@ -825,7 +778,7 @@ export function createMockTerminals(
 	}
 
 	/** Start the chop a session was opened with. */
-	function startChop(acted: Acted, chop: MockChopInput | undefined): void {
+	function startChop(acted: Acted, chop: ChopInput | undefined): void {
 		// The pretend shell never asks for bracketed paste, so a chop is typed line by line, as into dash or PowerShell.
 		// The pretend agent is ready at once, unless held: bracketed paste is on and nothing more is printed. The prompt goes a moment later.
 		if (chop?.kind === "prompt" && !holdAgents) later(() => sendWaiting(acted));

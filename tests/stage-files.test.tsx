@@ -173,6 +173,42 @@ describe("staging and unstaging from the Changes view", () => {
 		expect(answerMockIndexWrite(all, "stage", { repository: TIMBER, worktree: FEATURE.path, files: total, shown: ["add", "--", "other.ts"] }).result.outcome).toBe("refused");
 	});
 
+	test("before the first commit the mock lists no commit, and unstages with git rm --cached, as the window shows", async () => {
+		const { engine, store } = await started();
+		engine.setNoCommit(FEATURE.path, true);
+		await store.readChanges(TIMBER, FEATURE.id);
+		expect(store.getState().changes?.hasCommit).toBe(false);
+		expect((await store.writeIndex("unstage", [file(store, "staged", "src/rules.ts")]))?.outcome).toBe("written");
+		expect(engine.indexWrites().map(write => write.command)).toEqual(["git rm --cached -f -- src/rules.ts"]);
+	});
+
+	test("the mock engine refuses a request that cannot be read, as the main process does", async () => {
+		const engine = createMockEngine();
+		const odd = { repository: TIMBER, worktree: FEATURE.path, files: [], shown: "add" } as unknown as Parameters<typeof engine.stageFiles>[0];
+		expect(await engine.stageFiles(odd)).toEqual({ outcome: "refused", message: "The request is not complete. Nothing was staged." });
+		expect(await engine.discardFiles(odd)).toEqual({ outcome: "refused", message: "The request is not complete. Nothing was discarded." });
+		expect(await engine.commitStaged({ ...odd, message: 3 } as unknown as Parameters<typeof engine.commitStaged>[0])).toEqual({ outcome: "refused", message: "The request is not complete. Nothing was committed." });
+	});
+
+	test("the mock unstages a rename with its old path, and checks the old path as the main process does", () => {
+		const all = FILES.map(mock);
+		const rename = [change("staged", "renamed", "src/brackets.ts", "src/bands.ts")];
+		expect(answerMockIndexWrite(all, "unstage", { repository: TIMBER, worktree: FEATURE.path, files: rename, shown: ["restore", "--staged", "--", "src/bands.ts", "src/brackets.ts"] }).result)
+			.toEqual({ outcome: "written", command: "git restore --staged -- src/bands.ts src/brackets.ts" });
+		const outside = [change("staged", "renamed", "src/brackets.ts", "../bands.ts")];
+		expect(answerMockIndexWrite(all, "unstage", { repository: TIMBER, worktree: FEATURE.path, files: outside, shown: [] }).result)
+			.toEqual({ outcome: "refused", message: "../bands.ts is not a path inside the worktree. Nothing was unstaged." });
+	});
+
+	test("the mock unstages with git restore once there is a commit, and with git rm --cached before it", () => {
+		const all = FILES.map(mock);
+		const rules = [change("staged", "modified", "src/rules.ts")];
+		const request = (shown: string[]) => ({ repository: TIMBER, worktree: FEATURE.path, files: rules, shown });
+		expect(answerMockIndexWrite(all, "unstage", request(["rm", "--cached", "-f", "--", "src/rules.ts"]), false).result).toEqual({ outcome: "written", command: "git rm --cached -f -- src/rules.ts" });
+		expect(answerMockIndexWrite(all, "unstage", request(["restore", "--staged", "--", "src/rules.ts"]), false).result)
+			.toEqual({ outcome: "refused", message: "The command is now git rm --cached -f -- src/rules.ts, not the one that was shown. Nothing was unstaged. Look at the list again." });
+	});
+
 	test("the diff tab of a file just staged stays open, on its staged entry", async () => {
 		const { store } = await started();
 		await store.selectChangedFile(file(store, "unstaged", "src/total.ts"));

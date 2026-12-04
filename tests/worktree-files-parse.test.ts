@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_FILE_BYTES, MAX_FILE_LINES, countLines, fileContentOf, isCompletePath, normalCompletePath, textLines, worktreeRelativePath } from "../src/shared/worktree-files";
+import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, changedOnDisk, countLines, fileContentOf, isCompletePath, normalCompletePath, textLines, worktreeRelativePath } from "../src/shared/worktree-files";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -81,5 +81,19 @@ describe("complete paths", () => {
 		expect(normalCompletePath("C:\\notes\\..\\plan.md")).toBe("C:\\plan.md");
 		expect(normalCompletePath("relative/plan.md")).toBeNull();
 		expect(normalCompletePath("/tmp/a\0b.md")).toBeNull();
+	});
+});
+
+describe("changedOnDisk", () => {
+	const text = (body: string): FileContent => ({ kind: "text", text: body, lines: 1 });
+
+	test("the text the editor opened, or no text expected, may be saved over", () => {
+		expect(changedOnDisk("a.ts", "one", text("one"))).toBeNull();
+		expect(changedOnDisk("a.ts", null, text("other"))).toBeNull();
+	});
+
+	test("other text, or no longer text, changed on disk since it was opened", () => {
+		expect(changedOnDisk("a.ts", "one", text("two"))).toEqual({ outcome: "changed", path: "a.ts", content: text("two"), message: "a.ts changed on disk since it was opened. Nothing was saved." });
+		expect(changedOnDisk("a.ts", "one", { kind: "binary" })?.outcome).toBe("changed");
 	});
 });

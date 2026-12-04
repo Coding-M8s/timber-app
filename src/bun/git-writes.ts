@@ -1,5 +1,5 @@
 import { messageOf } from "../shared/error-message";
-import { type GitCommand, type GitWriteResult, describeGitCommand, sameArguments } from "../shared/index-writes";
+import { type GitCommand, type GitWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../shared/index-writes";
 import type { Worktree } from "../shared/model";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { readGit } from "./read-git";
@@ -104,7 +104,7 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 			const { command } = planned;
 			const line = planned.line ?? describeGitCommand(command);
 			if (!sameArguments(command.args, shown)) {
-				return { outcome: "refused", message: `The command is now ${line}, not the one that was shown. ${consequence} Look at the list again.` };
+				return { outcome: "refused", message: shownChangedMessage(line, consequence) };
 			}
 			const terminal = runAs === "terminal";
 			const answer = await readGit(command.args, {

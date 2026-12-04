@@ -42,6 +42,7 @@ export async function createEngine(): Promise<Engine> {
 	// timberMock.expirePreviewsAfter(5000), timberMock.failBranchDeletion(true), and
 	// timberMock.setDoneDelay(3000) to close the dialog while a removal runs.
 	// For Open in editor: timberMock.endEditorLaunches("not-found") or ("fails").
+	// For the Changes view: timberMock.setNoCommit(path, true) acts out a worktree with no commit yet, so Unstage is git rm --cached -f.
 	// For Uninstall in About: timberMock.endUninstalls("fails"), ("keeps-settings"), or ("unavailable").
 	// For Restart now after saving a setting read at start: timberMock.endRestarts("fails") or ("unavailable"), and
 	// timberMock.restartCount() counts the restarts acted out. Nothing quits.

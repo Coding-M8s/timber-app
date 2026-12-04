@@ -7,7 +7,8 @@ import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundC
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
-import type { CommitRequest, CommitResult, GitOperation } from "../../shared/commit-staged";
+import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED } from "../../shared/commit-staged";
+import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
 import { type Layout, defaultLayout, forgetGroup, forgetRepository, readLayout } from "../../shared/layout";
 import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
 import { applyOrder } from "../../shared/repository-order";
@@ -642,6 +643,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	setCommitDelay(milliseconds: number): void;
 	/** Pretend a merge, rebase, cherry-pick, or revert is in progress in the worktree at `path`, or pass null to end it. */
 	setOperation(path: string, operation: GitOperation | null): void;
+	/** Pretend the worktree at `path` has no commit yet, as a new repository, or pass false for one with commits. A commit made in it ends this. */
+	setNoCommit(path: string, noCommit: boolean): void;
 	/** Every commit that was made, oldest first, with its message. */
 	commits(): { worktree: string; message: string; commit: string }[];
 	/**
@@ -1164,37 +1167,42 @@ export function createMockEngine(
 	};
 	let indexWriteFailure: string | null = null;
 	const indexWriteLog: { worktree: string; command: string }[] = [];
-	/** Stage or unstage on the pretend files, as the main process would, which then lists them as changed. */
-	const writeIndex = async (action: "stage" | "unstage", request: IndexWriteRequest): Promise<IndexWriteResult> => {
+	/**
+	 * A stage, unstage, or discard on the pretend files of a listed worktree,
+	 * answered by `answer` with the main process's decision, which then lists
+	 * them as changed. `ending` says what was not done.
+	 */
+	const writeChanges = async (
+		request: IndexWriteRequest,
+		ending: string,
+		answer: (files: MockFileChange[], request: IndexWriteRequest, hasCommit: boolean) => { result: IndexWriteResult; files: MockFileChange[] | null },
+	): Promise<IndexWriteResult> => {
+		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${ending}` };
 		const listed = listedForChanges(request.repository, request.worktree);
-		const ending = action === "stage" ? "Nothing was staged." : "Nothing was unstaged.";
 		if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", ending).replace("so no changes were read", `so ${ending.charAt(0).toLowerCase()}${ending.slice(1, -1)}`) };
-		const { result, files } = answerMockIndexWrite(filesOf(listed.worktree), action, structuredClone(request));
+		const { result, files } = answer(filesOf(listed.worktree), structuredClone(request), !noCommit.has(listed.worktree.path));
 		if (result.outcome !== "written" || files === null) return result;
 		indexWriteLog.push({ worktree: listed.worktree.path, command: result.command });
 		if (indexWriteFailure !== null) return { outcome: "failed", command: result.command, message: indexWriteFailure };
 		fileChangeLists.set(listed.worktree.path, files);
 		return result;
 	};
+	/** Stage or unstage on the pretend files, as the main process would. */
+	const writeIndex = (action: "stage" | "unstage", request: IndexWriteRequest) =>
+		writeChanges(request, NOT_WRITTEN[action], (files, asked, hasCommit) => answerMockIndexWrite(files, action, asked, hasCommit));
 	/** Discard on the pretend files, as the main process would. */
-	const discardFiles = async (request: DiscardRequest): Promise<DiscardResult> => {
-		const listed = listedForChanges(request.repository, request.worktree);
-		if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", "Nothing was discarded.").replace("so no changes were read", "so nothing was discarded") };
-		const { result, files } = answerMockDiscard(filesOf(listed.worktree), structuredClone(request));
-		if (result.outcome !== "written" || files === null) return result;
-		indexWriteLog.push({ worktree: listed.worktree.path, command: result.command });
-		if (indexWriteFailure !== null) return { outcome: "failed", command: result.command, message: indexWriteFailure };
-		fileChangeLists.set(listed.worktree.path, files);
-		return result;
-	};
+	const discardFiles = (request: DiscardRequest): Promise<DiscardResult> => writeChanges(request, NOT_DISCARDED, answerMockDiscard);
 	const mockGenerate = createMockGenerate();
 	let commitFailure: string | null = null;
 	let commitDelay = 0;
 	const operations = new Map<string, GitOperation>();
+	/** The worktrees with no commit yet, by path. */
+	const noCommit = new Set<string>();
 	const commitLog: { worktree: string; message: string; commit: string }[] = [];
 	/** Commit on the pretend files, as the main process would: the staged files leave the list and the branch is one more commit ahead of its upstream, or, never published, has one more commit no remote has. */
 	const commitStaged = async (request: CommitRequest): Promise<CommitResult> => {
 		if (commitDelay > 0) await new Promise(resolve => setTimeout(resolve, commitDelay));
+		if (!writeRequestReadable(request) || typeof request.message !== "string") return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_COMMITTED}` };
 		const listed = listedForChanges(request.repository, request.worktree);
 		if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", "Nothing was committed.").replace("so no changes were read", "so nothing was committed") };
 		const commit = pretendHash(`${listed.worktree.path}\0${commitLog.length}\0${request.message}`);
@@ -1202,6 +1210,7 @@ export function createMockEngine(
 		if (result.outcome !== "committed" || files === null) return result;
 		if (commitFailure !== null) return { outcome: "failed", command: result.command, message: commitFailure };
 		fileChangeLists.set(listed.worktree.path, files);
+		noCommit.delete(listed.worktree.path);
 		commitLog.push({ worktree: listed.worktree.path, message: request.message, commit });
 		const { branch } = listed.worktree;
 		if (branch !== null) {
@@ -1763,7 +1772,7 @@ export function createMockEngine(
 		async readFileChanges(request) {
 			const listed = listedForChanges(request.repository, request.worktree);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
-			return listMockFileChanges(filesOf(listed.worktree), listed.worktree, request.compare, operations.get(listed.worktree.path) ?? null);
+			return listMockFileChanges(filesOf(listed.worktree), listed.worktree, request.compare, operations.get(listed.worktree.path) ?? null, !noCommit.has(listed.worktree.path));
 		},
 		async readFileDiff(request) {
 			const listed = listedForChanges(request.repository, request.worktree);
@@ -1787,6 +1796,10 @@ export function createMockEngine(
 		setOperation(path, operation) {
 			if (operation === null) operations.delete(path);
 			else operations.set(path, operation);
+		},
+		setNoCommit(path, none) {
+			if (none) noCommit.add(path);
+			else noCommit.delete(path);
 		},
 		commits: () => structuredClone(commitLog),
 		async generateText(request) {

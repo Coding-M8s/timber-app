@@ -1,7 +1,7 @@
 import { relativePathProblem } from "../../shared/file-changes";
 import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProblem, listedEntries } from "../../shared/worktree-folders";
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
-import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
+import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, changedOnDisk, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
 
 /**
@@ -161,9 +161,8 @@ function writeFile(set: SetFiles, { path, text, expected }: Pick<WorktreeFileWri
 	const read = readFile(set, worktree, path, changes);
 	if (read.outcome !== "read") return read.outcome === "outside" ? { ...read, message: read.message.replace("The file was not read.", "Nothing was saved.") } : read;
 	const now = read.content;
-	if (expected !== null && (now.kind !== "text" || now.text !== expected)) {
-		return { outcome: "changed", path, content: now, message: `${path} changed on disk since it was opened. Nothing was saved.` };
-	}
+	const changed = changedOnDisk(path, expected, now);
+	if (changed !== null) return changed;
 	setFile(set, worktree, path, text);
 	const bytes = new TextEncoder().encode(text);
 	return { outcome: "saved", path, content: fileContentOf(bytes, bytes.length) };

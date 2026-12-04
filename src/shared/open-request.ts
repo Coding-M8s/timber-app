@@ -1,10 +1,19 @@
 /**
- * The checks of a request to open a terminal session that the main process
- * (../bun/terminals-parts.ts) and the mock engine
- * (../mainview/engine/mock-terminals.ts) make alike.
+ * The decisions of a request to open a terminal session that the main
+ * process (../bun/terminals.ts) and the mock engine
+ * (../mainview/engine/mock-terminals.ts) both make with these functions:
+ * which requests are turned down before anything is looked up, and what is
+ * started or refused from what each engine looked up: the arena attempt from
+ * Timber's answer, the agent from Settings, Timber for a worktree's setup, and
+ * a workflow's agent from Timber's list. Also what a refusal says was not
+ * started. Nothing here starts, reads, or waits for anything.
  */
-import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
-import { isWorkflowName } from "./workflows";
+import { type AgentSetting, findAgent } from "./agent";
+import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
+import type { TimberStatus } from "./model";
+import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem } from "./terminal";
+import { type WorkflowAgent, type WorkflowList, isWorkflowName } from "./workflows";
+import { worktreeSetupArguments } from "./worktree-commands";
 
 /** A request `open` turns down, with the answer it gives. */
 export type OpenRefusal = { ok: false; result: OpenTerminalResult };
@@ -37,4 +46,170 @@ export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	return typeof workflowAgent === "object" && workflowAgent !== null && isWorkflowName(workflowAgent.workflow)
 		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
 		&& request.agent === undefined && request.timberWorktreeSetup === undefined && request.arenaAttempt === undefined;
+}
+
+/**
+ * A chop to start a new session with (see `TerminalSessions.open` in
+ * ../bun/terminals.ts): a command chop typed into a new shell named after
+ * it, or a prompt chop sent to a new agent once it is ready (see
+ * ./agent-prompt.ts).
+ */
+export type ChopInput =
+	/** `name` names the session. `text` is as `pasteProblem` accepts it. */
+	| { kind: "command"; name: string; text: string }
+	/**
+	 * `text` is as `pasteProblem` accepts it. The session is named as any
+	 * agent's. With `review`, the text is a review from the window
+	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `rebase`, it
+	 * is the prompt to resolve a paused rebase (./rebase-agent.ts),
+	 * sent as any prompt is, and only the words for a prompt that was not
+	 * sent differ.
+	 */
+	| { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
+
+const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
+
+/** Whether the request asks for anything an editor does not start with. */
+function asksMoreThanEditor(request: OpenTerminalRequest, chop: ChopInput | undefined): boolean {
+	return chop !== undefined || request.agent !== undefined || startsOther(request)
+		|| request.review !== undefined || request.resume !== undefined || request.restore !== undefined || request.name !== undefined;
+}
+
+/** Why a command chop cannot start as asked, or null when it can. */
+function commandChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInput, { kind: "command" }>): string | null {
+	// A command chop runs in the person's shell only.
+	if (request.agent !== undefined || startsOther(request)) return "A chop runs in a shell, not with an agent, setup, a workflow, or an arena attempt. Nothing was started.";
+	if (cleanSessionName(chop.name) !== chop.name || pasteProblem(chop.text) !== null) return "The chop cannot be typed into a shell. Nothing was started.";
+	return null;
+}
+
+/** Why a prompt chop cannot start as asked, or null when it can. */
+function promptChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInput, { kind: "prompt" }>): string | null {
+	// A prompt goes to an agent from Settings only, never to a shell, where Enter would run it.
+	if (typeof request.agent !== "string" || startsOther(request)) return "A prompt goes to an agent from Settings only. Nothing was started.";
+	if (pasteProblem(chop.text) !== null) return "The prompt cannot be sent to an agent. Nothing was started.";
+	return null;
+}
+
+/** Why a session cannot start with this editor or chop, or null when it can. */
+export function chopRequestProblem(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): string | null {
+	// An editor starts as itself: no agent, setup, workflow, attempt, chop, review, name, or earlier session goes with it.
+	if (editor !== undefined && asksMoreThanEditor(request, chop)) {
+		return "The editor starts on its own, not with an agent, setup, a workflow, an arena attempt, or a chop. The editor was not started.";
+	}
+	if (chop?.kind === "command") return commandChopProblem(request, chop);
+	if (chop?.kind === "prompt") return promptChopProblem(request, chop);
+	return null;
+}
+
+/** The checks of a request made before anything is looked up, in order. Answers the chop to start with, a review becoming a prompt chop. */
+export function checkOpenRequest(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: unknown): { ok: true; chop: ChopInput | undefined } | OpenRefusal {
+	const problem = chopRequestProblem(request, chop, editor);
+	if (problem !== null) return failed(problem);
+	const reviewed = reviewChopOf(request, chop);
+	if (!reviewed.ok) return reviewed;
+	if (!workflowRequestReadable(request)) return failed("The request for a workflow's agent cannot be read. Nothing was started.");
+	return reviewed;
+}
+
+/** What a refusal says was not started, for the first of these the request starts. */
+export function notStartedWords(started: { attempt: string | null; agent: string | null; workflow: string | null; editor: boolean; setup: string | null; chop: ChopInput | undefined }): string {
+	if (started.attempt !== null) return `${started.attempt} was not started.`;
+	if (started.agent !== null) return `${started.agent} was not started.`;
+	if (started.workflow !== null) return `The agent of the ${started.workflow} workflow was not started.`;
+	if (started.editor) return "The editor was not started.";
+	if (started.setup !== null) return `${started.setup} was not started.`;
+	return started.chop?.kind === "command" ? `${started.chop.name} was not started.` : "No terminal was started.";
+}
+
+/** The arena attempt a request names, by names Timber is asked about. */
+export interface RequestedAttempt {
+	arena: string;
+	attempt: string;
+}
+
+/**
+ * The arena attempt a request asks for, or null when it asks for none. Only
+ * the two names are read, and only with no agent, setup, or workflow beside
+ * them: Timber says what an attempt runs, and the request never does.
+ */
+export function requestedAttemptOf(request: OpenTerminalRequest): { ok: true; attempt: RequestedAttempt | null } | OpenRefusal {
+	const wanted: unknown = request.arenaAttempt;
+	if (wanted === undefined) return { ok: true, attempt: null };
+	const { arena, attempt } = (typeof wanted === "object" && wanted !== null ? wanted : {}) as { arena?: unknown; attempt?: unknown };
+	if (!isArenaName(arena) || !isAttemptLabel(attempt) || request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.workflowAgent !== undefined) {
+		return failed("The request for an arena attempt cannot be read. Nothing was started.");
+	}
+	return { ok: true, attempt: { arena, attempt } };
+}
+
+/**
+ * What may start from Timber's answer about an attempt in `worktree`: its
+ * argv when Timber gives one for that very folder, or why nothing starts. A
+ * manual attempt has no agent, and an agent in another folder would work
+ * somewhere else.
+ */
+export function attemptLaunchOf(attempt: string, worktree: string, launch: ArenaLaunch): { ok: true; launch: Extract<ArenaLaunch, { outcome: "ready" }> } | OpenRefusal {
+	if (launch.outcome === "failed") return failed(launch.message);
+	if (launch.outcome === "no-agent") return { ok: false, result: { outcome: "not-configured", message: `${attempt} is a manual attempt, so it has no agent to start. Open a terminal in it instead. Nothing was started.` } };
+	if (launch.cwd !== worktree) return failed(`Timber gives ${launch.cwd} as the folder of ${attempt}, not ${worktree}. Nothing was started.`);
+	return { ok: true, launch };
+}
+
+/** The agent from Settings a request names, or null when it names none. A name that is not text is no agent. */
+export function requestedAgentName(request: OpenTerminalRequest): { ok: true; name: string | null } | OpenRefusal {
+	if (request.agent === undefined) return { ok: true, name: null };
+	if (typeof request.agent !== "string") return { ok: false, result: { outcome: "not-configured", message: "The request names no agent. Nothing was started." } };
+	return { ok: true, name: request.agent };
+}
+
+/** The agent called `name` among those saved in Settings, or the answer that there is none. */
+export function savedAgentCalled(saved: readonly AgentSetting[], name: string): { ok: true; agent: AgentSetting } | OpenRefusal {
+	const agent = findAgent(saved, name);
+	if (agent === null) return { ok: false, result: { outcome: "not-configured", message: `No agent called "${name}" is set in Settings, Agents. Nothing was started.` } };
+	return { ok: true, agent };
+}
+
+/**
+ * The worktree setup a request asks for, or null when it asks for none. It
+ * is readable only with no agent from Settings, and a workflow is only ever
+ * a workflow name, so it can never read as an option. Whether it exists is
+ * Timber's to say.
+ */
+export function requestedSetupOf(request: OpenTerminalRequest, agentFound: boolean): { ok: true; setup: { workflow?: string } | null } | OpenRefusal {
+	const setup: unknown = request.timberWorktreeSetup;
+	if (setup === undefined) return { ok: true, setup: null };
+	const workflow = typeof setup === "object" && setup !== null ? (setup as { workflow?: unknown }).workflow : undefined;
+	if (agentFound || typeof setup !== "object" || setup === null || (workflow !== undefined && !isWorkflowName(workflow))) {
+		return failed("The request for Timber setup cannot be read. Nothing was started.");
+	}
+	return { ok: true, setup: workflow === undefined ? {} : { workflow } };
+}
+
+/** The Timber that runs a worktree's setup, and its arguments: only the Timber found now, when it is ready. */
+export function setupCommandOf(status: TimberStatus, worktree: string, setup: { workflow?: string }): { ok: true; timber: string; arguments: string[] } | OpenRefusal {
+	if (status.state !== "ready") return { ok: false, result: { outcome: "not-configured", message: "No usable Timber was found, so setup cannot start. Nothing was started." } };
+	return { ok: true, timber: status.path, arguments: worktreeSetupArguments(worktree, setup.workflow) };
+}
+
+/**
+ * What a workflow's agent request starts, from Timber's list now, never from
+ * what the window saw: the command the workflow sets, else the agent the
+ * person picked (`picked`), which the caller finds in Settings, or why
+ * nothing starts.
+ */
+export function workflowAgentOf(
+	request: { repository: string; workflowAgent: { workflow: string; agent?: string } },
+	list: WorkflowList,
+): { ok: true; command: Extract<WorkflowAgent, { kind: "command" }>; picked: null } | { ok: true; command: null; picked: string } | OpenRefusal {
+	const name = request.workflowAgent.workflow;
+	const notConfigured = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "not-configured", message } });
+	const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
+	if (workflow?.agent.kind === "command") return { ok: true, command: workflow.agent, picked: null };
+	if (workflow?.agent.kind === "none") return notConfigured(`The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
+	// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
+	if (request.workflowAgent.agent !== undefined) return { ok: true, command: null, picked: request.workflowAgent.agent };
+	if (!list.ok) return failed(`Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.`);
+	if (workflow === undefined) return notConfigured(`Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.`);
+	return notConfigured(`The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.`);
 }

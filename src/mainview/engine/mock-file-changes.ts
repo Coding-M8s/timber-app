@@ -3,8 +3,9 @@ import {
 	baseName, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef,
 } from "../../shared/file-changes";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
-import { type DiscardRequest, type DiscardResult, discardCommand } from "../../shared/discard-files";
-import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand, sameArguments } from "../../shared/index-writes";
+import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
+import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
+import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite } from "../../shared/change-writes";
 import type { Worktree } from "../../shared/model";
 
 /**
@@ -311,8 +312,8 @@ const comparedFor = (worktree: Worktree, compare: Comparison): { compared: Compa
 	return { compared: compare === "base" && base.usable ? "base" : "uncommitted", base };
 };
 
-/** Answer a listing from the pretend files, as the main process would. `operation` is the pretend merge or rebase in progress. */
-export function listMockFileChanges(all: readonly MockFileChange[], worktree: Worktree, compare: Comparison, operation: GitOperation | null = null): FileChangesResult {
+/** Answer a listing from the pretend files, as the main process would. `operation` is the pretend merge or rebase in progress; `hasCommit` is false before the pretend first commit. */
+export function listMockFileChanges(all: readonly MockFileChange[], worktree: Worktree, compare: Comparison, operation: GitOperation | null = null, hasCommit = true): FileChangesResult {
 	const { compared, base } = comparedFor(worktree, compare);
 	const files = compareMockFiles(all, compared);
 	return {
@@ -321,7 +322,7 @@ export function listMockFileChanges(all: readonly MockFileChange[], worktree: Wo
 		more: files.length > MAX_LISTED_FILES,
 		compared,
 		base,
-		hasCommit: true,
+		hasCommit,
 		operation,
 		detached: worktree.detached,
 	};
@@ -393,55 +394,45 @@ export function unstagedEntries(file: MockFileChange, kept: MockFileChange[]): M
 	return [{ ...file, change: { ...file.change, area: "unstaged" } }];
 }
 
-/**
- * Answer a stage or unstage from the pretend files, as the main process
- * would: every file must be in the Uncommitted list now, in a group that can
- * take the action, and `shown` must be the command for them. Gives the files
- * after the write, or null when nothing changed.
- */
-export function answerMockIndexWrite(all: readonly MockFileChange[], action: IndexAction, request: IndexWriteRequest): { result: IndexWriteResult; files: MockFileChange[] | null } {
-	const ending = action === "stage" ? "Nothing was staged." : "Nothing was unstaged.";
-	const refuse = (message: string) => ({ result: { outcome: "refused" as const, message: `${message} ${ending}` }, files: null });
-	if (request.files.length === 0) return refuse("No file was named.");
+/** The pretend Uncommitted list as a write is decided against it (../../shared/change-writes.ts). */
+const mockListing = (all: readonly MockFileChange[], hasCommit: boolean): { listed: MockFileChange[]; listing: ChangeListing } => {
 	const listed = compareMockFiles(all, "uncommitted");
-	const found: MockFileChange[] = [];
-	for (const target of request.files) {
-		const problem = relativePathProblem(target.path);
-		if (problem !== null) return refuse(problem);
-		const file = listed.find(candidate => sameFileChange(candidate.change, target));
-		if (!file || !canWriteIndex(action, file.change.area)) return refuse(`${target.path} is no longer ${action === "stage" ? "a change that can be staged" : "staged"} in this worktree.`);
-		found.push(file);
-	}
-	const command = indexCommand(action, found.map(file => file.change), true);
-	const line = describeGitCommand(command);
-	if (!sameArguments(command.args, request.shown)) return refuse(`The command is now ${line}, not the one that was shown.`);
-	return { result: { outcome: "written", command: line }, files: writeMockIndex(all, action, found) };
+	return { listed, listing: { files: listed.map(file => file.change), truncated: false, hasCommit } };
+};
+
+/** The pretend files a plan names, in its order. */
+const plannedFiles = (listed: readonly MockFileChange[], files: readonly FileChange[]): MockFileChange[] =>
+	files.flatMap(change => listed.filter(file => sameFileChange(file.change, change)));
+
+/**
+ * Answer a stage or unstage from the pretend files with the main process's
+ * decision (`planIndexWrite`), from the Uncommitted list now and whether the
+ * pretend worktree has a commit, and the same refusal when `shown` is not
+ * the command. Gives the files after the write, or null when nothing changed.
+ */
+export function answerMockIndexWrite(all: readonly MockFileChange[], action: IndexAction, request: IndexWriteRequest, hasCommit = true): { result: IndexWriteResult; files: MockFileChange[] | null } {
+	const { listed, listing } = mockListing(all, hasCommit);
+	const plan = planIndexWrite(action, request, listing);
+	if (!plan.ok) return { result: { outcome: "refused", message: plan.message }, files: null };
+	const line = describeGitCommand(plan.command);
+	if (!sameArguments(plan.command.args, request.shown)) return { result: { outcome: "refused", message: shownChangedMessage(line, NOT_WRITTEN[action]) }, files: null };
+	return { result: { outcome: "written", command: line }, files: writeMockIndex(all, action, plannedFiles(listed, plan.files)) };
 }
 
 /**
- * Answer a discard from the pretend files, as the main process would: every
- * file must be in the Uncommitted list now, all in one group that can be
- * discarded, and `shown` must be the command for them. An unstaged file
- * leaves Unstaged and keeps what is staged; a staged one leaves Staged and
- * Unstaged both, as HEAD's version comes back on disk; an untracked one is
- * gone. Gives the files after the discard, or null when nothing changed.
+ * Answer a discard from the pretend files with the main process's decision
+ * (`planDiscard`), as `answerMockIndexWrite` answers a stage. An unstaged
+ * file leaves Unstaged and keeps what is staged; a staged one leaves Staged
+ * and Unstaged both, as HEAD's version comes back on disk; an untracked one
+ * is gone. Gives the files after the discard, or null when nothing changed.
  */
-export function answerMockDiscard(all: readonly MockFileChange[], request: DiscardRequest): { result: DiscardResult; files: MockFileChange[] | null } {
-	const refuse = (message: string) => ({ result: { outcome: "refused" as const, message: `${message} Nothing was discarded.` }, files: null });
-	if (request.files.length === 0) return refuse("No file was named.");
-	const listed = compareMockFiles(all, "uncommitted");
-	const found: MockFileChange[] = [];
-	for (const target of request.files) {
-		const problem = relativePathProblem(target.path);
-		if (problem !== null) return refuse(problem);
-		const file = listed.find(candidate => sameFileChange(candidate.change, target));
-		if (!file || file.change.area === "conflicted") return refuse(`${target.path} is no longer a change that can be discarded in this worktree.`);
-		found.push(file);
-	}
-	const planned = discardCommand(found.map(file => file.change), true);
-	if (!planned.ok) return refuse(planned.message);
-	const line = describeGitCommand(planned.command);
-	if (!sameArguments(planned.command.args, request.shown)) return refuse(`The command is now ${line}, not the one that was shown.`);
+export function answerMockDiscard(all: readonly MockFileChange[], request: DiscardRequest, hasCommit = true): { result: DiscardResult; files: MockFileChange[] | null } {
+	const { listed, listing } = mockListing(all, hasCommit);
+	const plan = planDiscard(request, listing);
+	if (!plan.ok) return { result: { outcome: "refused", message: plan.message }, files: null };
+	const line = describeGitCommand(plan.command);
+	if (!sameArguments(plan.command.args, request.shown)) return { result: { outcome: "refused", message: shownChangedMessage(line, NOT_DISCARDED) }, files: null };
+	const found = plannedFiles(listed, plan.files);
 	const staged = new Set(found.filter(file => file.change.area === "staged").map(file => file.change.path));
 	const gone = (file: MockFileChange) => found.some(target => sameFileChange(target.change, file.change)) || (file.change.area === "unstaged" && staged.has(file.change.path));
 	return { result: { outcome: "written", command: line }, files: all.filter(file => !gone(file)) };
@@ -458,7 +449,7 @@ export function answerMockCommit(all: readonly MockFileChange[], request: Commit
 	const staged = compareMockFiles(all, "uncommitted").filter(file => file.change.area === "staged");
 	const blocker = commitBlocker({ staged: staged.length, operation, detached: worktree.detached, message: request.message });
 	if (blocker !== null) return refuse(blocker);
-	if (!sameArguments(COMMIT_ARGUMENTS, request.shown)) return refuse(`The command is now ${COMMIT_COMMAND_LINE}, not the one that was shown.`);
+	if (!sameArguments(COMMIT_ARGUMENTS, request.shown)) return { result: { outcome: "refused", message: shownChangedMessage(COMMIT_COMMAND_LINE, NOT_COMMITTED) }, files: null };
 	const files = all.filter(file => !staged.includes(file));
 	return { result: { outcome: "committed", command: COMMIT_COMMAND_LINE, commit: hash, short: hash.slice(0, 7) }, files };
 }

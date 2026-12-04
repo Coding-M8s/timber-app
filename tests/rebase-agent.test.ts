@@ -8,7 +8,7 @@ import type { AgentSetting } from "../src/shared/agent";
 import type { AgentLookup } from "../src/shared/agent-lookup";
 import { PROMPT_WAIT_MILLISECONDS, promptNotReadyMessage } from "../src/shared/agent-prompt";
 import type { Repository } from "../src/shared/model";
-import { rebaseConflictsPrompt } from "../src/shared/rebase-agent";
+import { rebaseAgentStart, rebaseConflictsPrompt, rebaseRequestReadable } from "../src/shared/rebase-agent";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../src/shared/terminal";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
@@ -169,5 +169,28 @@ describe("resolving a paused rebase with the default agent, in the main process"
 		const message = promptNotReadyMessage("Codex", PROMPT_WAIT_MILLISECONDS, "rebase");
 		expect(message).toContain("The rebase is still paused");
 		expect(message).not.toContain("chop");
+	});
+});
+
+describe("rebaseAgentStart, which the mock engine decides with too", () => {
+	const claude: AgentSetting = { name: "Claude", command: "claude" };
+	const found = [{ name: "Claude", command: "claude", lookup: { state: "found", path: "/bin/claude" } as AgentLookup }];
+	const asked = { repository: "/repo", worktree: "/repo/w", base: "main", cols: 100, rows: 30 };
+
+	test("the default agent in the worktree, with the prompt for the files Git reports", () => {
+		expect(rebaseAgentStart(asked, "/repo/w", "main", ["a.ts"], { agents: [claude], locations: found, pick: null })).toEqual({
+			ok: true,
+			request: { repository: "/repo", worktree: "/repo/w", cols: 100, rows: 30, agent: "Claude" },
+			chop: { kind: "prompt", text: rebaseConflictsPrompt("main", ["a.ts"]), rebase: true },
+		});
+	});
+
+	test("no default agent starts nothing", () => {
+		expect(rebaseAgentStart(asked, "/repo/w", null, ["a.ts"], { agents: [], locations: [], pick: null })).toMatchObject({ ok: false, refusal: { outcome: "not-configured" } });
+	});
+
+	test("only a request with text for the repository and the worktree is read", () => {
+		expect(rebaseRequestReadable(asked)).toBe(true);
+		for (const odd of [null, "x", { repository: "/repo" }, { repository: "/repo", worktree: 3 }]) expect(rebaseRequestReadable(odd)).toBe(false);
 	});
 });
