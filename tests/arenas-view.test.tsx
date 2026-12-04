@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
+	type ArenaGroupDraft, describeAttemptSession, describeAttemptTool, offersAttemptAgent, pickFailure, pickTakesArenaName, describeAttemptComparison, describePickOutcome, firstGroupDraft, fitGroups, groupAgent, groupArenaRows, groupChoices, groupOf,
 	arenasUnavailable, describePicked, newArenaCommandFor, pickCommandFor, takesEffort, takesModel,
 } from "../src/mainview/arena-format";
 import { ArenaCompareView, type ArenaCompareViewProps, type CompareRow } from "../src/mainview/components/ArenaCompareDialog";
@@ -82,6 +82,14 @@ describe("arena words and rules", () => {
 		expect(offersAttemptAgent({ tool: "codex", branch: "demo" }, "demo", false)).toBe(false);
 		expect(offersAttemptAgent({ tool: "codex", branch: "arena/demo/codex-1" }, "demo", false)).toBe(true);
 		expect(offersAttemptAgent({ tool: "manual", branch: "arena/demo/manual-1" }, "demo", false)).toBe(false);
+	});
+
+	test("Keep gives the winner the arena's name only when the comparison says this Timber can", () => {
+		const inspected = { state: "inspected" as const, arena: "demo", base: null, winner: null, attempts: [] };
+		expect(pickTakesArenaName({ ...inspected, takesName: true })).toBe(true);
+		expect(pickTakesArenaName({ ...inspected, takesName: false })).toBe(false);
+		expect(pickTakesArenaName({ state: "failed", message: "No answer." })).toBe(false);
+		expect(pickTakesArenaName(null)).toBe(false);
 	});
 
 	test("a failed pick shows Timber's reason when the winner did not take the arena's name", () => {

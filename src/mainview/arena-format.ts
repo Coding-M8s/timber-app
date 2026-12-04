@@ -1,6 +1,6 @@
 import {
 	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type AttemptComparison, type AttemptState, type OfferedArenaTool,
-	type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
+	type ArenaInspection, type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
 } from "../shared/arenas";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
 import type { TimberFailure, Worktree } from "../shared/model";
@@ -33,6 +33,9 @@ export const describeCarried = (sessions: readonly string[]) => sessions.length 
 
 /** Whether an attempt took the arena's name in a pick: Timber starts no agent for it then, and it opens as any worktree. */
 export const tookArenaName = (attempt: { branch: string }, arena: string) => attempt.branch === arena;
+
+/** Whether Keep gives the winner the arena's name: only when this Timber's help lists `--take-name`, so the command shown is the one that runs. */
+export const pickTakesArenaName = (inspection: ArenaInspection | null | undefined) => inspection?.state === "inspected" && inspection.takesName;
 
 /** Whether Compare offers to start an attempt's agent: one Timber names, not running, for an attempt that kept its own name. */
 export const offersAttemptAgent = (attempt: { tool: string; branch: string }, arena: string, running: boolean) =>
