@@ -3086,10 +3086,11 @@ the private login stores stay Timber's.
   `src/shared/timber-config.ts`, which is pure. A read or a check that takes
   longer than 30 seconds is stopped. A save has no time limit, because
   Timber may wait on its lock.
-- **Groups, each with its own Save.** Editor, Coding assistant (program,
-  arguments as separate entries, whether Timber starts it by itself, Orca
-  terminals, wait for setup), Branch and remote and folder, Scripts (setup
-  and pre-done, each script one entry that may span lines), and Issue
+- **Groups, each with its own Save.** Editor, Coding assistant (Command,
+  the executable alone, then its arguments as separate entries, whether
+  Timber starts it by itself, Orca terminals, wait for setup), Branch and
+  remote and folder, Scripts (setup and pre-done, each script one entry
+  that may span lines), and Issue
   tracking (default tracker, Jira site and cloud ID, Jira and Linear
   logins, and where each tracker's current sprint comes from). The presets
   of `timber setup` fill the fields, which stay editable. A table can
@@ -3138,7 +3139,8 @@ the private login stores stay Timber's.
   and against the scope's other names, so a name Timber would refuse never
   leaves the form; Description; Setup commands (`post_create`, always
   written, as Timber reads a workflow without it as an empty list); and
-  Editor and Agent, each inherit (the ordinary setting), off (`false`), or
+  Editor and Agent, each inherit (the ordinary setting, "Use Timber's
+  Editor setting"), off (`false`), or
   set, with the presets and no "by itself", as a workflow's launcher has no
   `enabled`. Edit and Remove are offered for each workflow the scope sets,
   and in a repository Hide (`<name> = false`) for a machine workflow and
@@ -4762,6 +4764,20 @@ Open always pass `--no-editor` to Timber (see
   known terminal editor (`nvim`, `vim`, `vi`, `hx`, `nano`, `micro`, `emacs
   -nw`) without "Runs in a terminal" gets a warning. A command that starts
   with `zed` gets a note that `zeditor` is tried too (see Starting).
+- **Two editors, told apart (issue 339).** Settings, Editor sets the app's
+  editor, which only Open in editor starts. Timber's own `editor`, in the
+  Editor group of Settings, Machine and Repository and in the setup
+  wizard, is what `timber new` and `timber open` start when run by hand;
+  the app never starts it. Each place says which it is
+  (`EDITOR_SECTION_TEXT` in `src/mainview/editor-format.ts`,
+  `TIMBER_EDITOR_DESCRIPTION` in `src/mainview/timber-settings-format.ts`),
+  and the executable's field is called Command in all three. In Settings,
+  Editor links to Machine and Repository, and Timber's Editor group back
+  to Editor: `SettingsLinks` (`src/mainview/components/settings/SettingsLinks.tsx`)
+  asks the dialog, through `SettingsNavigationContext`, to show the other
+  section in place, so nothing typed is lost, and the focus goes to that
+  section's entry in the list. Outside Settings, as in the wizard, no link
+  is drawn.
 - **The command.** `splitCommandLine` (`src/shared/command-line.ts`) splits
   the setting without a shell: spaces, tabs, line breaks, and no-break
   spaces separate words, single or double quotes group them, a backslash is

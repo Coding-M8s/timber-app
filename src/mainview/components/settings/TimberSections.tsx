@@ -10,7 +10,7 @@ import type { AppState } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
-	type TrackingDraft, LAUNCHER_AGENT_PRESETS, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
+	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TIMBER_EDITOR_DESCRIPTION, TRACKER_CHOICES, sameValue,
 	credentialsToCheck, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
 	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
 	type JiraSprintSource,
@@ -21,6 +21,7 @@ import {
 } from "../../workflow-settings-format";
 import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./settings-saving";
+import { SettingsLinks } from "./SettingsLinks";
 import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
@@ -277,11 +278,11 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 				<>
 					<Presets presets={kind === "editor" ? EDITOR_PRESETS : LAUNCHER_AGENT_PRESETS} onPick={preset => onChange(withPreset(draft, preset))} />
 					<TextField
-						label="Program"
+						label="Command"
 						value={draft.command}
 						onChange={command => set({ command })}
 						messages={at(`${path}.command`)}
-						hint="A program name found on the PATH, or a full path."
+						hint={LAUNCHER_COMMAND_HINT}
 					/>
 					<ListField label="Argument" items={draft.args} onChange={args => set({ args })} at={at} path={`${path}.args`} multiline={false} addLabel="Add argument" empty="No arguments." />
 					{!workflow && (
@@ -589,7 +590,7 @@ function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }:
 				scope={scope}
 				machine={null}
 				messages={at(`${prefix}.editor`)}
-				workflow={{ path: `${prefix}.editor`, inheritText: "Use the Editor setting" }}
+				workflow={{ path: `${prefix}.editor`, inheritText: "Use Timber's Editor setting" }}
 			/>
 			<LauncherFields
 				kind="agent"
@@ -598,7 +599,7 @@ function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }:
 				scope={scope}
 				machine={null}
 				messages={at(`${prefix}.agent`)}
-				workflow={{ path: `${prefix}.agent`, inheritText: "Use the Coding assistant setting" }}
+				workflow={{ path: `${prefix}.agent`, inheritText: "Use Timber's Coding assistant setting" }}
 			/>
 		</>
 	);
@@ -731,6 +732,10 @@ export interface TimberGroupFormProps {
 	rest?: readonly string[];
 	/** Where the fields Timber named are marked, when no message is left over. */
 	marked?: string;
+	/** A line under the title on what the group sets, which the group is described by. */
+	description?: string;
+	/** Drawn under the description, such as links to other sections. */
+	related?: ReactNode;
 	children: ReactNode;
 }
 
@@ -768,9 +773,34 @@ export function SaveOutcomeNotes({ outcome, rest, onReadAgain, marked = "The fie
 	);
 }
 
+/** The id of a description to be described by, or undefined when there is none. */
+function useDescriptionId(description: string | undefined): string | undefined {
+	const id = useId();
+	return description === undefined ? undefined : id;
+}
+
+/** A group's title, which can take the focus, and what it says it sets, with its links. */
+function GroupHead({ group, titleId, titleRef, description, descriptionId, related }: {
+	group: SettingsGroup;
+	titleId: string;
+	titleRef: TimberGroupFormProps["titleRef"] | undefined;
+	description: string | undefined;
+	descriptionId: string | undefined;
+	related: ReactNode;
+}) {
+	return (
+		<>
+			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{SETTINGS_GROUP_TITLES[group]}</h4>
+			{description !== undefined && <p id={descriptionId} className="settings-section-text">{description}</p>}
+			{related}
+		</>
+	);
+}
+
 /** One group of Timber's settings: its fields, what came of the last save, the exact command, and its own Save. */
-export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest: givenRest, marked, children }: TimberGroupFormProps) {
+export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest: givenRest, marked, description, related, children }: TimberGroupFormProps) {
 	const titleId = useId();
+	const descriptionId = useDescriptionId(description);
 	const blockedId = useId();
 	const saving = outcome.state === "saving";
 	const held = saving || !canSave || blocked !== null;
@@ -781,8 +811,8 @@ export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editT
 	const rest = groupRest(group, outcome, givenRest);
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
-		<form className="timber-group" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit} noValidate>
-			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{SETTINGS_GROUP_TITLES[group]}</h4>
+		<form className="timber-group" aria-labelledby={titleId} aria-describedby={descriptionId} aria-busy={saving} onSubmit={submit} noValidate>
+			<GroupHead group={group} titleId={titleId} titleRef={titleRef} description={description} descriptionId={descriptionId} related={related} />
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
 			<SaveOutcomeNotes outcome={outcome} rest={rest} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
 			<div className="field">
@@ -1102,6 +1132,7 @@ function timberGroup(parts: ScopeParts, group: TimberGroup) {
 			onSave={() => void saveGroup(parts, group)}
 			onReadAgain={() => readAgainFor(parts, group)}
 			titleRef={titleRefFor(parts, group)}
+			{...(group === "editor" ? { description: TIMBER_EDITOR_DESCRIPTION, related: <SettingsLinks label="The app's editor" sections={["editor"]} /> } : {})}
 		>
 			{groupFields(parts, group)}
 		</TimberGroupForm>

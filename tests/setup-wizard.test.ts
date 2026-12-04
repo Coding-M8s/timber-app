@@ -106,6 +106,10 @@ describe("the setup wizard as data", () => {
 		]);
 		expect(JSON.stringify(words)).not.toContain("lin_secret");
 		expect(describeChoices(draftsOf({}), "machine")[0]).toEqual({ group: "editor", text: "Timber's default" });
+		// The field is called Command in every place, the review included (issue 339).
+		const noCommand = draftsOf({});
+		noCommand.editor = { ...noCommand.editor, mode: "set", command: "" };
+		expect(describeChoices(noCommand, "machine")[0]).toEqual({ group: "editor", text: "(no command)" });
 	});
 
 	test("the last step lists the sprint source, the Jira project, GitHub's project and milestone, and Linear's team", () => {

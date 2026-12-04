@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
+import { SettingsLinks, SettingsNavigationContext } from "../src/mainview/components/settings/SettingsLinks";
 import {
 	GitFields, LauncherFields, ScriptsFields, TimberGroupForm, TrackingFields, WorkflowsFields,
 } from "../src/mainview/components/settings/TimberSections";
@@ -11,7 +12,7 @@ import { MOCK_MACHINE_CONFIG, sampleMachineValues } from "../src/mainview/engine
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	type GroupOutcome, type TrackingDraft, credentialsToCheck, credentialsToSave, describeCheck, draftsOf, groupChanged, groupMessages, jiraDefault, jiraTokenProblem, loginsChange,
-	outcomeOfSave, scopePlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset, EDITOR_PRESETS, JIRA_TOKEN_PROBLEM,
+	outcomeOfSave, scopePlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset, EDITOR_PRESETS, JIRA_TOKEN_PROBLEM, LAUNCHER_COMMAND_HINT, TIMBER_EDITOR_DESCRIPTION,
 } from "../src/mainview/timber-settings-format";
 import type { TimberCredentialStates, TimberValues } from "../src/shared/timber-config";
 
@@ -213,6 +214,16 @@ describe("the fields of a group on screen", () => {
 		expect(markup).toContain("Use the machine default: Off");
 	});
 
+	test("the editor's and the assistant's executable is called Command, as in Settings, Editor, with a hint that its arguments go apart", () => {
+		for (const kind of ["editor", "agent"] as const) {
+			const draft = { ...draftsOf(READ)[kind], mode: "set" as const };
+			const markup = renderToStaticMarkup(<LauncherFields kind={kind} draft={draft} onChange={noop} scope="machine" machine={null} messages={[]} />);
+			expect(markup).toMatch(/<label class="field-label" for="[^"]*">Command<\/label>/);
+			expect(markup).not.toContain("Program");
+			expect(markup).toContain(LAUNCHER_COMMAND_HINT);
+		}
+	});
+
 	test("a repository's blank field shows what it falls back to", () => {
 		const markup = renderToStaticMarkup(<GitFields draft={draftsOf({}).git} onChange={noop} scope="repository" machine={{ remote: "upstream" }} messages={[]} />);
 		expect(markup).toContain('placeholder="upstream (machine default)"');
@@ -262,6 +273,23 @@ describe("the fields of a group on screen", () => {
 		<TimberGroupForm group="git" scope="repository" outcome={outcome} canSave blocked={blocked} editTracked={editTracked} onSave={noop} onReadAgain={noop}><span /></TimberGroupForm>,
 	);
 	const failure = { command: "timber __app-config apply", diagnostic: "Settings at /work/timber/.timber.toml changed since they were read.", output: null };
+
+	test("the Editor group says what uses it, is described by that, and links to the app's Editor inside Settings", () => {
+		expect(TIMBER_EDITOR_DESCRIPTION).toContain("timber new");
+		expect(TIMBER_EDITOR_DESCRIPTION).toContain("Open in editor");
+		const editor = (navigation: { show: () => void; saving: boolean } | null) => renderToStaticMarkup(
+			<SettingsNavigationContext value={navigation}>
+				<TimberGroupForm group="editor" scope="machine" outcome={{ state: "idle" }} canSave blocked={null} editTracked={false} onSave={noop} onReadAgain={noop} description={TIMBER_EDITOR_DESCRIPTION} related={<SettingsLinks label="The app's editor" sections={["editor"]} />}><span /></TimberGroupForm>
+			</SettingsNavigationContext>,
+		);
+		const markup = editor({ show: noop, saving: false });
+		const describedBy = markup.match(/<form class="timber-group" aria-labelledby="[^"]*" aria-describedby="([^"]*)"/)?.[1];
+		expect(describedBy).toBeDefined();
+		expect(markup).toContain(`<p id="${describedBy}" class="settings-section-text">${TIMBER_EDITOR_DESCRIPTION}</p>`);
+		expect(markup).toContain(`aria-label="The app&#x27;s editor"><span class="field-label">The app&#x27;s editor</span><button type="button" class="button quiet">Editor</button>`);
+		expect(editor(null)).not.toContain("The app&#x27;s editor");
+		expect(form({ state: "idle" })).not.toContain("aria-describedby");
+	});
 
 	test("every group shows the exact save command before it runs", () => {
 		expect(form({ state: "idle" })).toContain('aria-label="Branch, remote, and folder save command">timber __app-config apply --scope repository --input-file &lt;settings draft&gt; --result-file &lt;temporary file&gt;</pre>');
@@ -492,8 +520,8 @@ describe("the Workflows group", () => {
 		const markup = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={undefined} onChange={noop} inherited={{}} form={form} onForm={noop} messages={[]} />);
 		expect(markup).toContain("Start with a lowercase letter, then use only lowercase letters, digits, - and _.");
 		expect(markup).toMatch(/aria-disabled="true"[^>]*>Add workflow</);
-		expect(markup).toContain("Use the Coding assistant setting");
-		expect(markup).toContain("Use the Editor setting");
+		expect(markup).toContain("Use Timber&#x27;s Coding assistant setting");
+		expect(markup).toContain("Use Timber&#x27;s Editor setting");
 		expect(markup).not.toContain("Start it by itself");
 		expect(markup).not.toContain("machine default");
 	});
