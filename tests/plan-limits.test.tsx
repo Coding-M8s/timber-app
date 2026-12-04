@@ -292,7 +292,7 @@ describe("Cursor's plan limits, with a key the person gives (issue 556)", () => 
 		expect(store.getState().agentUsage?.map(usage => [usage.agent, usage.reading.state])).toEqual([["claude", "read"], ["cursor", "read"]]);
 	});
 
-	test("Settings, Agents: the Cursor row's switch asks Cursor with the key, and one key field under the rows", () => {
+	test("Settings, Agents: the Cursor row's switch asks Cursor with the key, and one key field, in the first Cursor card", () => {
 		const work: AgentSetting = { name: "Cursor work", command: "cursor-work", agent: "cursor" };
 		const rows = [CLAUDE, CURSOR, work];
 		const model = agentsDraftModel(agentDraftsOf(rows), rows);

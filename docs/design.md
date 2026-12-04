@@ -1465,13 +1465,16 @@ logins. The app never reads a tracker login and never signs in.
   while it runs. Above the box is one more button, "Create pull request",
   which opens the one-click dialog of the Pull request tab. The form itself
   is in that tab only.
-- Settings, Agents has "Generate text with" under the saved agents: First
+- Settings, Agents, "Writing text", has "Generate text with": First
   agent found that can, or one of the saved agents that can, the command it
   runs, what it keeps or can still reach, and the fixed instructions, folded.
-- Below it, "Default agent by repository" lists each repository with its
-  path and a choice of First agent found, the default, or one of the saved
-  agents. It starts wherever nobody picked or named an agent: the New
-  worktree and Start work dialogs, the `timber new` handoff, a review sent
+- Its "Per repository" group, the default agent by repository, lists every
+  repository in one table, a row each, with its name and path on the left
+  and its choice on the right: First found, the default, or one of the
+  saved agents. First found names in parentheses the saved agent that
+  starts now, "First found (Claude Code)", as last saved and looked for, or
+  reads "First agent found" while none is known. The pick starts wherever
+  nobody picked or named an agent: the New worktree and Start work dialogs, the `timber new` handoff, a review sent
   to a new agent, and a prompt chop that names none. It is saved with the
   section's Save, follows a renamed agent, and is cleared when its agent or
   its repository is removed. One that is not found is never replaced by
@@ -2113,10 +2116,11 @@ logins. The app never reads a tracker login and never signs in.
   never run: with a Config folder set it has the switch, and Claude Code's
   own `claude` is asked with that folder, the account the wrapper signs in
   to; without one it has no switch.
-  A Cursor row's switch says it asks Cursor with the API key below. Under
-  the rows, once for Cursor while any row runs it, "Cursor API key for plan
-  limits", also while a key is saved but no row runs Cursor, so it can still
-  be removed: a password field and "Save key", which saves at once, apart from
+  A Cursor row's switch says it asks Cursor with the API key below. In the
+  card of the first row that runs Cursor, under that switch, "Cursor API key
+  for plan limits"; while a key is saved but no row runs Cursor, it shows in
+  a last group, "Plan limits" ("Keys saved for agents that no row runs
+  now."), so it can still be removed: a password field and "Save key", which saves at once, apart from
   the section's Save, and empties the field; once saved, "Key saved." and
   "Remove key", which clears Cursor's reading from the readout at once. A
   key with spaces or line breaks is refused with a message, and the saved
@@ -2126,7 +2130,8 @@ logins. The app never reads a tracker login and never signs in.
   sent only to Cursor, and
   that the app never reads Cursor CLI's own sign-in. Cursor has one key,
   so all its rows share one reading, under the first row's name.
-  Settings, Agents gives each row a second line under Name and Command:
+  Settings, Agents gives each row's card a second line under Name and
+  Command:
   Agent, a picker 280px wide whose first choice, "Detect from command",
   names what it detected in parentheses, says "not recognized", or, for a
   name other programs install too such as `agent`, "known once it
@@ -2141,7 +2146,8 @@ logins. The app never reads a tracker login and never signs in.
   recognized says "Not recognized from its command, so it starts fresh
   after a restart. Pick its agent to go back to its conversation." A
   folder that is not a full path or `~/` is refused under the row: "The
-  config folder must be a full path or start with ~/." The section's hint
+  config folder must be a full path or start with ~/." "How the command is
+  read"
   adds: "Agent says which agent the command runs, for its mark and for
   going back to its conversation after a restart; Detect goes by the
   executable's name. Config folder is where that agent keeps its
@@ -2211,6 +2217,36 @@ logins. The app never reads a tracker login and never signs in.
   is for, sets its settings in one panel a row each, shows a choice of a
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
+  Settings layout rules (issue 588), for a section with more than one kind
+  of setting; Agents follows them, and each other section adopts them in
+  its own issue:
+  - Settings that belong together are a group (`SettingsGroup` in
+    `SettingsSection.tsx`): a heading in sentence case, then a short
+    description in the hint color, a line or two at most. A screen reader
+    hears it as a group named by the heading and described by that line.
+  - A group's settings sit in a panel of their own (`SettingsRows`), a row
+    each with a hairline between, as a section without groups sets its
+    settings. A section with groups stacks them 28px apart, with no panel
+    around them all.
+  - A list of things, such as agents, themes, or chops, is a card each
+    (`SettingsCard` in a `ul.settings-cards`): the item's fields on top, and
+    how it stands below a hairline on a faint fill. What is wrong with a
+    field stays with the fields. The list's Add buttons sit above the
+    first card.
+  - Hints stay short and sit under what they explain. Longer text that
+    explains how something is read goes behind a disclosure.
+  - The order on screen is the keyboard order: no group or field is moved
+    by CSS.
+  Settings, Agents has five groups, in this order: "Your agents" ("The
+  executable first, then its words, as you would type them. Nothing is
+  added to it.", then "How the command is read" folded, the Add buttons,
+  and a card per agent, with Name, Command, and Remove, then Agent and
+  Config folder, and below them the command it runs, where it was found,
+  Sign-in, its status hook, Show plan limits, and, in the first Cursor card,
+  the Cursor API key); "Sessions" (Put idle agents to sleep); "Writing text"
+  (Generate text with); "Per repository"; and "Plan limits" (only a key
+  saved for an agent no row runs). "Too many
+  agents" shows under the cards. A group with nothing to show is left out.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2608,7 +2644,8 @@ theme's snoozed color, `--snoozed`, a theme color of its own: Timber Dark
 `#33b0a6` (6.05:1), Solarized Light `#14625c` (5.85:1), Nord `#8fbcbb`,
 Gruvbox Dark `#8ec07c`, and Catppuccin Mocha `#94e2d5`, each held to 4.5:1
 on the sidebar and on every tag's tint, as merged is. A custom theme
-without one takes its terminal cyan. Settings, Agents begins with "Put idle
+without one takes its terminal cyan. Settings, Agents, "Sessions", has "Put
+idle
 agents to sleep": Never, or after 15 minutes, 30 minutes, 1 hour, or 2
 hours idle; a chip the timer put to sleep says "Put to sleep after 30
 minutes idle."

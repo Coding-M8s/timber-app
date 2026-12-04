@@ -1,4 +1,5 @@
 import type { AgentSetting } from "../../../shared/agent";
+import { type AgentLocation, defaultAgent } from "../../../shared/agent-lookup";
 import type { AgentDraft, AgentsDraftModel, GenerateOption } from "../../agent-format";
 
 /**
@@ -45,4 +46,14 @@ function generateName(key: string, generateWith: string, drafts: readonly AgentD
 	if (key === "") return "";
 	if (key === "gone") return generateWith;
 	return draftAgents[drafts.findIndex(draft => draft.key === key)]?.name ?? "";
+}
+
+/**
+ * The choice of a repository's default agent that picks none: it names the
+ * saved agent that starts now, the first one found, or says only "First
+ * agent found" while that is not known.
+ */
+export function firstFoundLabel(saved: readonly AgentSetting[], locations: readonly AgentLocation[] | null): string {
+	const name = defaultAgent(saved, locations, null)?.name;
+	return name === undefined ? "First agent found" : `First found (${name})`;
 }

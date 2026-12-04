@@ -14,6 +14,7 @@ import {
 	AGENT_LIMIT, DEFAULT_AGENTS, agentCommand, agentProblem, describeAgentCommand, findAgent, readAgentSettings, sameAgentSettings, writeAgentSettings,
 } from "../src/shared/agent";
 import type { AgentLocation } from "../src/shared/agent-lookup";
+import type { AgentSetting } from "../src/shared/agent";
 import { defaultPreferences, readPreferences } from "../src/shared/preferences";
 import { SESSION_NAME_LIMIT, defaultSessionName } from "../src/shared/terminal";
 
@@ -353,9 +354,10 @@ describe("Put idle agents to sleep (issue 533)", () => {
 	const noop = () => {};
 	const view = (value: 0 | 30, changed = false) => renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf(DEFAULT_AGENTS)} saved={DEFAULT_AGENTS} locations={null} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} idleSleep={{ value, changed, onChange: noop }} />);
 
-	test("is the section's first field, Never by default, with every choice", () => {
+	test("is in Sessions, after the agents, Never by default, with every choice", () => {
 		const markup = view(0);
-		expect(markup.indexOf("Put idle agents to sleep")).toBeLessThan(markup.indexOf("The executable first"));
+		expect(markup.indexOf(">Sessions</h4>")).toBeLessThan(markup.indexOf("Put idle agents to sleep"));
+		expect(markup.indexOf("The executable first")).toBeLessThan(markup.indexOf("Put idle agents to sleep"));
 		expect([...markup.matchAll(/<option value="(\d+)"[^>]*>([^<]*)</g)].slice(0, 5).map(match => [match[1], match[2]])).toEqual([
 			["0", "Never"], ["15", "After 15 minutes idle"], ["30", "After 30 minutes idle"], ["60", "After 1 hour idle"], ["120", "After 2 hours idle"],
 		]);
@@ -364,5 +366,100 @@ describe("Put idle agents to sleep (issue 533)", () => {
 
 	test("a changed choice can be saved", () => {
 		expect(view(30, true)).not.toMatch(/<button[^>]*disabled=""[^>]*>Save</);
+	});
+});
+
+describe("Settings, Agents in labelled groups (issue 588)", () => {
+	const noop = () => {};
+	const CURSOR: AgentSetting = { name: "Cursor CLI", command: "cursor-agent" };
+	const agents = [...DEFAULT_AGENTS, CURSOR];
+	const located: AgentLocation[] = agents.map(({ name, command }) => ({ name, command, lookup: { state: "found", path: `/usr/local/bin/${command}` } }));
+	const drafts = agentDraftsOf(agents);
+	const full = (props: Partial<Parameters<typeof AgentsSectionView>[0]> = {}) => renderToStaticMarkup(
+		<AgentsSectionView
+			drafts={drafts}
+			saved={agents}
+			locations={located}
+			save={{ state: "idle" }}
+			onAdd={noop}
+			onEdit={noop}
+			onRemove={noop}
+			onSave={noop}
+			idleSleep={{ value: 0, changed: false, onChange: noop }}
+			generateWith={{ key: "", changed: false, onChange: noop }}
+			repositoryDefaults={{ rows: [{ path: "/a", name: "app", key: "", agent: null }], changed: false, onChange: noop }}
+			usageKeys={{ keys: { agents: [], problem: null }, onSet: async () => null }}
+			{...props}
+		/>,
+	);
+	const groups = (markup: string) => [...markup.matchAll(/<div role="group" class="settings-group[^"]*" aria-labelledby="([^"]+)"[^>]*>/g)]
+		.map(match => markup.match(new RegExp(`<h4 id="${match[1]}" class="settings-group-title">([^<]*)</h4>`))?.[1]);
+
+	test("are named groups in the order Your agents, Sessions, Writing text, Per repository, Plan limits", () => {
+		expect(groups(full())).toEqual(["Your agents", "Sessions", "Writing text", "Per repository"]);
+		// A key saved for an agent no row runs keeps a group of its own, last, so it can be removed.
+		const leftover = full({ drafts: agentDraftsOf(DEFAULT_AGENTS), saved: DEFAULT_AGENTS, usageKeys: { keys: { agents: ["cursor"], problem: null }, onSet: async () => null } });
+		expect(groups(leftover)).toEqual(["Your agents", "Sessions", "Writing text", "Per repository", "Plan limits"]);
+		expect(leftover).toContain("Remove key");
+	});
+
+	test("put the Cursor API key in the Cursor card, under its plan limits switch, once", () => {
+		const twice = [...agents, { name: "Cursor work", command: "cursor-work", agent: "cursor" as const }];
+		const markup = full({ drafts: agentDraftsOf(twice), saved: twice });
+		const cards = markup.split('<li class="settings-card">').slice(1);
+		expect(cards.map(card => card.includes("Cursor API key for plan limits"))).toEqual([false, false, true, false]);
+		const [, status] = cards[2]!.split('<div class="settings-card-status">');
+		expect(status!.indexOf("Show plan limits")).toBeLessThan(status!.indexOf("Cursor API key for plan limits"));
+		expect(groups(markup)).not.toContain("Plan limits");
+	});
+
+	test("draw only the groups there is something for", () => {
+		const bare = renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf(DEFAULT_AGENTS)} saved={DEFAULT_AGENTS} locations={null} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} />);
+		expect(groups(bare)).toEqual(["Your agents"]);
+		// With no key saved for an agent no row runs, there is no Plan limits group.
+		expect(groups(full({ drafts: agentDraftsOf(DEFAULT_AGENTS), saved: DEFAULT_AGENTS }))).not.toContain("Plan limits");
+		// While the repositories' picks are unread, Per repository says why nothing can be saved.
+		const unread = renderToStaticMarkup(<AgentsSectionView drafts={drafts} saved={agents} locations={located} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} blocked="Not read yet." />);
+		expect(groups(unread)).toContain("Per repository");
+		expect(unread).toContain('<div class="settings-rows"><p class="dialog-note">Not read yet.</p></div>');
+	});
+
+	test("puts how a command is read behind a disclosure, then the Add buttons, then the cards, in keyboard order", () => {
+		const markup = full();
+		const summary = markup.indexOf("How the command is read</summary>");
+		const addAnother = markup.indexOf(">Add another agent</button>");
+		const firstName = markup.indexOf('value="Claude Code"');
+		expect(summary).toBeGreaterThan(-1);
+		expect(summary).toBeLessThan(addAnother);
+		expect(addAnother).toBeLessThan(firstName);
+		expect(markup).toContain('<ul class="settings-cards agent-cards" aria-label="Agents">');
+	});
+
+	test("each card has its fields on top and how it stands below them", () => {
+		const cards = full().split('<li class="settings-card">').slice(1);
+		expect(cards).toHaveLength(3);
+		for (const card of cards) {
+			const [fields, status] = card.split('<div class="settings-card-status">');
+			expect(fields).toContain('class="field agent-name"');
+			expect(fields).toContain('class="field agent-which"');
+			expect(fields).not.toContain("dialog-command");
+			expect(status).toContain('class="dialog-command"');
+			expect(status).toContain("Found at /usr/local/bin/");
+			expect(status).toContain("Show plan limits");
+			expect(status).not.toContain('class="field agent-name"');
+		}
+	});
+
+	test("a row with a problem says so with its fields, and its status part holds nothing", () => {
+		const broken = editAgentDraft(drafts, drafts[0]!.key, { name: "" });
+		const card = full({ drafts: broken }).split('<li class="settings-card">')[1]!;
+		const [fields, status] = card.split('<div class="settings-card-status">');
+		expect(fields).toContain('role="alert"');
+		expect(status!.startsWith("</div>")).toBe(true);
+	});
+
+	test("Per repository names the agent that starts when none is picked", () => {
+		expect(full()).toContain('<option value="" selected="">First found (Claude Code)</option>');
+		expect(full({ locations: null })).toContain('<option value="" selected="">First agent found</option>');
 	});
 });

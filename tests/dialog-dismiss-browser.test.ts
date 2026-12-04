@@ -115,7 +115,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a click o
 	test("a click outside a dialog over Settings closes that dialog only", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ agents: [{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }, { name: "Cursor CLI", command: "cursor-agent" }] })`);
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "agents" })`);
-		const line = `.agent-rows > li:nth-child(3) .agent-status`;
+		const line = `.agent-cards > li:nth-child(3) .agent-status`;
 		await page.until(`document.querySelector("${line}")?.textContent.includes("Off.") === true`, "the Cursor CLI row showed its hook");
 		await page.evaluate(`document.querySelector("${line}").scrollIntoView({ block: "center" })`);
 		await page.click(`${line} button`);

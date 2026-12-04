@@ -60,6 +60,7 @@
     "tests/app-identity.test.tsx": 56,
     "tests/color-picker.test.ts": 47,
     "tests/agent-icon.test.tsx": 44,
+    "tests/settings-group.test.tsx": 43,
     "tests/agent-worktrees-read.test.ts": 41,
     "tests/agent-worktree-rows.test.tsx": 40,
     "tests/agent-keys.test.ts": 29,
