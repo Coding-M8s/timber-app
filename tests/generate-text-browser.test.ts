@@ -153,7 +153,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an agent 
 		const pick = `${STORE}.getState().repositoryAgents["/work/timber"]`;
 		await page.until(`${choose} !== null`, "the list showed");
 		const save = () => page.evaluate(`document.querySelector(".agent-defaults").closest(".settings-section").querySelector(".settings-section-foot button[type=submit]").click()`);
-		expect(await page.evaluate<string[]>(`[...${choose}.options].map(option => option.text)`)).toEqual(["First agent found", "Claude Code", "Codex"]);
+		expect(await page.evaluate<string[]>(`[...${choose}.options].map(option => option.text)`)).toEqual(["First found (Claude Code)", "Claude Code", "Codex"]);
 		// Nothing runs past the section, whatever the length of a path.
 		expect(await page.evaluate<boolean>(`(() => { const list = document.querySelector(".agent-defaults"); return list.scrollWidth <= list.clientWidth; })()`)).toBe(true);
 		const choosing = (index: number) => page.evaluate(`(() => { const select = ${choose}; select.selectedIndex = ${index}; select.dispatchEvent(new Event("change", { bubbles: true })); })()`);
@@ -167,7 +167,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an agent 
 		await save();
 		await page.until(`${pick} === "My Codex"`, "the pick followed the rename");
 		await page.evaluate(`document.querySelectorAll(".agent-remove")[1].click()`);
-		await page.until(`${choose}.selectedOptions[0].text === "First agent found"`, "the list follows the removal");
+		// The choice that picks none names the saved agent that starts now, until a save.
+		await page.until(`${choose}.selectedOptions[0].value === ""`, "the list follows the removal");
 		await save();
 		await page.until(`${pick} === undefined`, "the pick was cleared");
 		// And cleared by hand.

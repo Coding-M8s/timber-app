@@ -102,6 +102,47 @@ interface SettingsSectionProps {
 	children: ReactNode;
 }
 
+/**
+ * A labelled group of a section's settings: a heading, a short description,
+ * then its rows or cards. A screen reader names the group by its heading and
+ * reads the description with it. A section whose settings are all in groups
+ * stacks them apart instead of setting them in one panel (docs/design.md,
+ * "Settings layout").
+ */
+export function SettingsGroup({ title, description, className, children }: { title: string; description?: string; className?: string; children: ReactNode }) {
+	const titleId = useId();
+	const textId = useId();
+	return (
+		<div role="group" className={className === undefined ? "settings-group" : `settings-group ${className}`} aria-labelledby={titleId} aria-describedby={description === undefined ? undefined : textId}>
+			<div className="settings-group-head">
+				<h4 id={titleId} className="settings-group-title">{title}</h4>
+				{description !== undefined && <p id={textId} className="settings-group-text">{description}</p>}
+			</div>
+			{children}
+		</div>
+	);
+}
+
+/** A group's settings in one panel, a row each, as a section without groups sets them. */
+export function SettingsRows({ children }: { children: ReactNode }) {
+	return <div className="settings-rows">{children}</div>;
+}
+
+/**
+ * One item of a list in a group, such as an agent, in a card: its fields on
+ * top, and how it stands below them, set apart. The status part is left out
+ * when `status` is not given, and hidden by CSS while it draws nothing. Goes
+ * in a `ul.settings-cards`.
+ */
+export function SettingsCard({ fields, status }: { fields: ReactNode; status?: ReactNode }) {
+	return (
+		<li className="settings-card">
+			<div className="settings-card-fields">{fields}</div>
+			{status !== undefined && <div className="settings-card-status">{status}</div>}
+		</li>
+	);
+}
+
 /** One section of the Settings dialog: its fields, and a Save of its own, as the design asks. */
 export function SettingsSection({ title, description, save, canSave, onSave, secondary, offerRestart = true, children }: SettingsSectionProps) {
 	const titleId = useId();

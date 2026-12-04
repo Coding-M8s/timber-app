@@ -256,7 +256,7 @@ export function generateOptions(drafts: readonly AgentDraft[], agents: readonly 
 	});
 }
 
-/** One repository of "Default agent by repository": its pick by the row's key, or "" for the first agent found, or GONE_PICK. */
+/** One repository of Settings, Agents, "Per repository": its pick by the row's key, or "" for the first agent found, or GONE_PICK. */
 export interface RepositoryDefaultRow {
 	path: string;
 	name: string;
@@ -269,7 +269,7 @@ export interface RepositoryDefaultRow {
 export const GONE_PICK = "gone";
 
 /**
- * The rows of "Default agent by repository". A saved pick is held by the key
+ * The rows of Settings, Agents, "Per repository". A saved pick is held by the key
  * of its agent's row, and one just made by `picked`, so a rename is followed
  * and a removed row clears it.
  */

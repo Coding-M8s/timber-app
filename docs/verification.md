@@ -9805,3 +9805,37 @@ Run for stopping endless animations while the window is away (issue 606), on
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: no issues.
 - Not run: the desktop app built from this branch, by hand.
+
+## Settings, Agents in labelled groups (issue 588)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/agent-row-pick.test.tsx tests/agent-sign-in.test.tsx
+  tests/agents-section-parts.test.ts tests/agents.test.tsx
+  tests/generate-store.test.tsx tests/plan-limits.test.tsx
+  tests/repository-agents.test.tsx tests/restart-prompt.test.tsx
+  tests/status-hooks-ui.test.tsx tests/button-look.test.ts
+  tests/agent-sign-in-browser.test.ts tests/status-hook-dialog-browser.test.ts
+  tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts
+  tests/dialog-dismiss-browser.test.ts tests/generate-text-browser.test.ts
+  tests/settings-group.test.tsx tests/timings.test.ts
+  tests/agent-worktree-rows.test.tsx tests/agent-worktrees-store.test.tsx`:
+  276 passed, 0 failed, 21 files, browser tests included.
+- tests/settings-group.test.tsx draws `SettingsGroup` (a group named by its
+  heading and described by its line, none without one), `SettingsRows`, and
+  `SettingsCard` with and without a status part. tests/agents.test.tsx
+  checks the five groups in order, that a group with nothing to show is left
+  out, the disclosure, Add buttons, and cards in that order, each card's
+  fields apart from its status, a row's problem with its fields, the Cursor
+  API key in the first Cursor card only, a Plan limits group only for a key
+  no row runs, and "First found (Claude Code)". tests/agents-section-parts.test.ts covers
+  `firstFoundLabel`.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x2200 and 700x900 in Timber Dark.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- No em dashes in the changed files.
+- Not run: the desktop window, light theme by eye, a screen reader, Windows,
+  and macOS.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentsSavable, generatePick, shownGenerateOption } from "../src/mainview/components/settings/agents-section-parts";
+import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "../src/mainview/components/settings/agents-section-parts";
 import type { AgentDraft, GenerateOption } from "../src/mainview/agent-format";
 import type { AgentSetting } from "../src/shared/agent";
 
@@ -67,5 +67,21 @@ describe("which row writes text", () => {
 	test("a removed row's pick goes back to the first found", () => {
 		expect(generatePick("codex", rows, [draft("a", "claude")], [agent("claude")], null)).toEqual({ key: "", name: "", changed: true });
 		expect(generatePick("", rows, [draft("a", "claude")], [agent("claude")], "b")).toEqual({ key: "", name: "", changed: false });
+	});
+});
+
+describe("the choice of no repository default agent", () => {
+	const saved = [agent("Claude Code"), agent("Codex")];
+	const at = (states: ("found" | "not-found")[]) => saved.map(({ name, command }, index) => ({ name, command, lookup: states[index] === "found" ? { state: "found" as const, path: `/bin/${command}` } : { state: "not-found" as const } }));
+
+	test("names the first saved agent found", () => {
+		expect(firstFoundLabel(saved, at(["found", "found"]))).toBe("First found (Claude Code)");
+		expect(firstFoundLabel(saved, at(["not-found", "found"]))).toBe("First found (Codex)");
+	});
+
+	test("names none while none is found or nothing was looked for", () => {
+		expect(firstFoundLabel(saved, at(["not-found", "not-found"]))).toBe("First agent found");
+		expect(firstFoundLabel(saved, null)).toBe("First agent found");
+		expect(firstFoundLabel([], [])).toBe("First agent found");
 	});
 });

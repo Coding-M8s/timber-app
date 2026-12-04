@@ -12,12 +12,12 @@ import { AgentUsageKeyField, type UsageKeyProps, keyAgentsOf } from "./AgentUsag
 import { GENERATE_INSTRUCTIONS } from "../../../shared/generate-text";
 import { useAppState, useStore } from "../../store/react";
 import type { AppStore } from "../../store/store";
-import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { type SectionSave, SettingsCard, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 import { SettingsSavingContext } from "./settings-saving";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "../../../shared/status-hooks";
 import type { HookAction } from "../../status-hook-format";
 import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";
-import { agentsSavable, generatePick, shownGenerateOption } from "./agents-section-parts";
+import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
 
 export interface AgentsSectionViewProps {
 	drafts: readonly AgentDraft[];
@@ -37,7 +37,7 @@ export interface AgentsSectionViewProps {
 	generateWith?: { key: string; changed: boolean; onChange: (key: string) => void };
 	/** "Put idle agents to sleep" (issue 533): the choice shown, whether it differs from the saved one, and how it changes. */
 	idleSleep?: { value: IdleSleepMinutes; changed: boolean; onChange: (value: IdleSleepMinutes) => void };
-	/** "Default agent by repository": a row for each listed repository, and whether any differs from what is saved. Not drawn when left out. */
+	/** "Per repository", the default agent by repository: a row for each listed repository, and whether any differs from what is saved. Not drawn when left out. */
 	repositoryDefaults?: { rows: readonly RepositoryDefaultRow[]; changed: boolean; onChange: (path: string, key: string) => void };
 	/** How each saved agent reports its status (`AppState.statusHooks`), by name. None shown when left out. */
 	hooks?: readonly StatusHookView[] | null;
@@ -85,7 +85,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 		pendingFocus.current = { kind: "removed", index: drafts.findIndex(draft => draft.key === key) };
 		onRemove(key);
 	};
-	const rows: AgentRowsContext = { saved, locations, signIns, model, idPrefix, hintId, hooks, onEdit, remove, openHook: setDialog };
+	const rows: AgentRowsContext = { saved, locations, signIns, model, idPrefix, hintId, hooks, onEdit, remove, openHook: setDialog, usageKeys, keyRows: keyRowsOf(model) };
 	return (
 		<SettingsSection
 			title="Agents"
@@ -94,15 +94,43 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 			canSave={blocked === null && agentsSavable(model, choicesChanged)}
 			onSave={onSave}
 		>
-			{idleSleep && idleSleepField(idleSleep, idPrefix)}
-			<p id={hintId} className="field-hint">
-				The executable first, found on the PATH the app was started with, or a full path. Quotes group words with spaces; nothing else is special.
-				The agent starts in the worktree's folder, and nothing is added to the command.
-				Agent says which agent the command runs, for its mark and for going back to its conversation after a restart; Detect goes by the executable's name.
-				Config folder is where that agent keeps its conversations.
-			</p>
+			{yourAgentsGroup({ drafts, model, rows, presets, add, addAnotherId, hintId })}
+			{idleSleep && <SettingsGroup title="Sessions" description="What happens to agent sessions left alone."><SettingsRows>{idleSleepField(idleSleep, idPrefix)}</SettingsRows></SettingsGroup>}
+			{generateWith && <SettingsGroup title="Writing text" description="The agent that writes commit messages and pull requests."><SettingsRows>{generateWithField(generateWith, drafts, model, idPrefix)}</SettingsRows></SettingsGroup>}
+			{(repositoryDefaults !== undefined || blocked !== null) && perRepositoryGroup(repositoryDefaults, blocked, drafts, model, firstFoundLabel(saved, locations))}
+			{usageKeys && planLimitsGroup(usageKeys, model)}
+			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
+		</SettingsSection>
+	);
+}
+
+/** What "Your agents" draws from. */
+interface YourAgentsProps {
+	drafts: readonly AgentDraft[];
+	model: AgentsDraftModel;
+	rows: AgentRowsContext;
+	presets: readonly AgentSetting[];
+	add: (preset?: AgentSetting) => void;
+	addAnotherId: string;
+	hintId: string;
+}
+
+/** "Your agents": how a command is read, folded, the Add buttons, then a card per agent. */
+function yourAgentsGroup({ drafts, model, rows, presets, add, addAnotherId, hintId }: YourAgentsProps) {
+	return (
+		<SettingsGroup title="Your agents" description="The executable first, then its words, as you would type them. Nothing is added to it.">
+			<details className="settings-more">
+				<summary className="field-hint">How the command is read</summary>
+				<p id={hintId} className="field-hint">
+					The executable first, found on the PATH the app was started with, or a full path. Quotes group words with spaces; nothing else is special.
+					The agent starts in the worktree's folder, and nothing is added to the command.
+					Agent says which agent the command runs, for its mark and for going back to its conversation after a restart; Detect goes by the executable's name.
+					Config folder is where that agent keeps its conversations.
+				</p>
+			</details>
+			{addButtons(presets, add, addAnotherId)}
 			{drafts.length === 0 && <p className="dialog-note">No agents. The + menu offers only Terminal.</p>}
-			<ul className="agent-rows" aria-label="Agents">
+			<ul className="settings-cards agent-cards" aria-label="Agents">
 				{drafts.map((draft, index) => agentRow(draft, index, rows))}
 			</ul>
 			{model.error !== null && (
@@ -111,13 +139,47 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 					<p className="sidebar-error-text">{model.error}</p>
 				</div>
 			)}
-			{usageKeys && keyAgentsOf(model.rows, usageKeys.keys?.agents).map(agent => <AgentUsageKeyField key={agent} agent={agent} {...usageKeys} />)}
-			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
-			{generateWith && generateWithField(generateWith, drafts, model, idPrefix)}
-			{blocked !== null && <p className="dialog-note">{blocked}</p>}
-			{repositoryDefaults && repositoryDefaultsField(repositoryDefaults, drafts, model, idPrefix)}
-			{addButtons(presets, add, addAnotherId)}
-		</SettingsSection>
+		</SettingsGroup>
+	);
+}
+
+/** "Per repository": every repository and its default agent, or why the picks cannot be shown. */
+function perRepositoryGroup(repositoryDefaults: AgentsSectionViewProps["repositoryDefaults"], blocked: string | null, drafts: readonly AgentDraft[], model: AgentsDraftModel, firstFound: string) {
+	return (
+		<SettingsGroup
+			title="Per repository"
+			className="agent-defaults"
+			description="The agent that starts in a repository's worktrees when none was picked or named. Kept in the app's settings, never in the repository. A picked agent that is not found is never replaced by another."
+		>
+			<SettingsRows>
+				{blocked !== null && <p className="dialog-note">{blocked}</p>}
+				{repositoryDefaults && repositoryDefaultsRows(repositoryDefaults, drafts, model, firstFound)}
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
+/**
+ * The card that holds each key field: the first row whose agent's plan
+ * limits are read with a key, such as Cursor's, by that agent.
+ */
+function keyRowsOf(model: AgentsDraftModel): ReadonlyMap<AgentId, number> {
+	const rows = new Map<AgentId, number>();
+	model.rows.forEach((row, index) => {
+		if (row.limits?.source === "key" && !rows.has(row.limits.agent)) rows.set(row.limits.agent, index);
+	});
+	return rows;
+}
+
+/** "Plan limits": the API key of an agent with a key saved but no card to hold it, so the key can still be removed. */
+function planLimitsGroup(usageKeys: UsageKeyProps, model: AgentsDraftModel) {
+	const inCards = keyRowsOf(model);
+	const agents = keyAgentsOf(model.rows, usageKeys.keys?.agents).filter(agent => !inCards.has(agent));
+	if (agents.length === 0) return null;
+	return (
+		<SettingsGroup title="Plan limits" description="Keys saved for agents that no row runs now.">
+			<SettingsRows>{agents.map(agent => <AgentUsageKeyField key={agent} agent={agent} {...usageKeys} />)}</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -208,14 +270,22 @@ interface AgentRowsContext {
 	onEdit: (key: string, change: AgentDraftChange) => void;
 	remove: (key: string) => void;
 	openHook: (dialog: HookDialogState) => void;
+	usageKeys: UsageKeyProps | undefined;
+	/** The card that holds each key field, by agent (`keyRowsOf`). */
+	keyRows: ReadonlyMap<AgentId, number>;
 }
 
-/** One agent's row: its fields, then what is wrong with it or how it stands. */
+/** One agent's card: its fields and what is wrong with them, then, set apart, how it stands. */
 function agentRow(draft: AgentDraft, index: number, context: AgentRowsContext) {
 	const row = context.model.rows[index]!;
 	const label = draft.name.trim() === "" ? `agent ${index + 1}` : draft.name.trim();
+	return <SettingsCard key={draft.key} fields={agentFields(draft, row, label, context)} status={agentStatus(draft, index, row, label, context)} />;
+}
+
+/** A card's fields, and what is wrong with them. */
+function agentFields(draft: AgentDraft, row: AgentRow, label: string, context: AgentRowsContext) {
 	return (
-		<li key={draft.key} className="agent-row">
+		<>
 			{agentCommandFields(draft, row, label, context)}
 			{agentWhichFields(draft, row, context)}
 			{/* A row just added is not wrong yet: it says what it needs without an alert. */}
@@ -223,13 +293,29 @@ function agentRow(draft: AgentDraft, index: number, context: AgentRowsContext) {
 			{row.problem !== null && !blank(draft) && (
 				<p className="field-error" role="alert">{row.problem}</p>
 			)}
+		</>
+	);
+}
+
+/** How a card's agent stands: the command it runs, then, for a row that is fine, its status lines. */
+function agentStatus(draft: AgentDraft, index: number, row: AgentRow, label: string, context: AgentRowsContext) {
+	return (
+		<>
 			{row.problem === null && row.example !== null && (
 				<pre className="dialog-command" aria-label={`Command of ${label}`}>{row.example}</pre>
 			)}
 			{row.hint !== null && <p className="field-hint">{row.hint}</p>}
 			{row.problem === null && agentStatusLines(draft, index, label, context)}
-		</li>
+			{keyField(row, index, context)}
+		</>
 	);
+}
+
+/** The API key field of the agent whose plan limits this card reads with one, in the first card that runs it. */
+function keyField(row: AgentRow, index: number, { usageKeys, keyRows }: AgentRowsContext) {
+	const agent = row.limits?.source === "key" ? row.limits.agent : null;
+	if (!usageKeys || agent === null || keyRows.get(agent) !== index) return null;
+	return <AgentUsageKeyField agent={agent} {...usageKeys} />;
 }
 
 type AgentRow = AgentsDraftModel["rows"][number];
@@ -442,30 +528,22 @@ function shownGenerateLines(shown: GenerateOption | undefined) {
 	);
 }
 
-/** "Default agent by repository": a pick for each listed repository. */
-function repositoryDefaultsField(repositoryDefaults: NonNullable<AgentsSectionViewProps["repositoryDefaults"]>, drafts: readonly AgentDraft[], model: AgentsDraftModel, idPrefix: string) {
-	return (
-		<div className="field agent-defaults" role="group" aria-labelledby={`${idPrefix}-defaults`} aria-describedby={`${idPrefix}-defaults-hint`}>
-			<p id={`${idPrefix}-defaults`} className="field-label">Default agent by repository</p>
-			<span id={`${idPrefix}-defaults-hint`} className="field-hint">
-				The agent that starts in a repository's worktrees when none was picked or named. Kept in the app's settings, never in the repository.
-				A picked agent that is not found is never replaced by another.
+/** A pick for each listed repository, a row each: its name and path, then the agent. */
+function repositoryDefaultsRows(repositoryDefaults: NonNullable<AgentsSectionViewProps["repositoryDefaults"]>, drafts: readonly AgentDraft[], model: AgentsDraftModel, firstFound: string) {
+	if (repositoryDefaults.rows.length === 0) return <p className="dialog-note">No repositories are in the app yet.</p>;
+	return repositoryDefaults.rows.map(row => (
+		<label key={row.path} className="agent-default">
+			<span className="agent-default-repository">
+				<span className="field-label">{row.name}</span>
+				<span className="field-hint">{row.path}</span>
 			</span>
-			{repositoryDefaults.rows.length === 0
-				? <p className="dialog-note">No repositories are in the app yet.</p>
-				: repositoryDefaults.rows.map(row => (
-					<label key={row.path} className="field">
-						<span className="field-label">{row.name}</span>
-						<span className="field-hint">{row.path}</span>
-						<select className="field-input" value={row.key} onChange={event => repositoryDefaults.onChange(row.path, event.target.value)}>
-							<option value="">First agent found</option>
-							{drafts.map((draft, index) => model.agents[index]!.name !== "" && <option key={draft.key} value={draft.key}>{model.agents[index]!.name}</option>)}
-							{row.key === GONE_PICK && <option value={GONE_PICK}>{`${row.agent} (not saved)`}</option>}
-						</select>
-					</label>
-				))}
-		</div>
-	);
+			<select className="field-input" value={row.key} onChange={event => repositoryDefaults.onChange(row.path, event.target.value)}>
+				<option value="">{firstFound}</option>
+				{drafts.map((draft, index) => model.agents[index]!.name !== "" && <option key={draft.key} value={draft.key}>{model.agents[index]!.name}</option>)}
+				{row.key === GONE_PICK && <option value={GONE_PICK}>{`${row.agent} (not saved)`}</option>}
+			</select>
+		</label>
+	));
 }
 
 function addButtons(presets: readonly AgentSetting[], add: (preset?: AgentSetting) => void, addAnotherId: string) {

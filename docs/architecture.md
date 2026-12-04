@@ -924,8 +924,9 @@ named by a chop, is never replaced: it starts found or not, and a missing
 one fails in its pane. An arena's agents are as Timber says, and Generate's
 agent is `generateWith`; neither uses the default agent.
 
-**A repository's default agent.** Settings, Agents, "Default agent by
-repository", lists each repository with First agent found or one of the
+**A repository's default agent.** Settings, Agents, "Per repository",
+lists each repository with First found (naming the saved agent that starts
+now, from `firstFoundLabel` in `agents-section-parts.ts`) or one of the
 saved agents. The pick is the agent's name, saved as `agent` beside the
 repository in the app's settings (`SavedRepository` in
 `src/shared/settings.ts`, the rules in `src/shared/repository-agents.ts`),

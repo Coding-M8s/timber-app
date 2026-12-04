@@ -2530,26 +2530,124 @@ pre:focus-visible {
  * A section's settings sit in one panel, a row each. Errors keep their own
  * look inside it, set in from the panel's edges.
  */
-.settings-section > .dialog-fields {
+.settings-section > .dialog-fields:not(:has(> .settings-group)),
+.settings-rows {
+	display: flex;
+	flex-direction: column;
 	gap: 0;
 	border: 1px solid var(--line-raised);
 	border-radius: 10px;
 }
 
-.settings-section > .dialog-fields > :not(.sidebar-error) {
+.settings-section > .dialog-fields:not(:has(> .settings-group)) > :not(.sidebar-error),
+.settings-rows > :not(.sidebar-error) {
 	padding: 14px 16px;
 }
 
-.settings-section > .dialog-fields > * + * {
+.settings-section > .dialog-fields:not(:has(> .settings-group)) > * + *,
+.settings-rows > * + * {
 	border-top: 1px solid var(--line);
 }
 
-.settings-section > .dialog-fields > .sidebar-error {
+.settings-section > .dialog-fields:not(:has(> .settings-group)) > .sidebar-error,
+.settings-rows > .sidebar-error {
 	margin: 12px 16px;
 }
 
-.settings-section > .dialog-fields > :empty {
+.settings-section > .dialog-fields > :empty,
+.settings-rows > :empty {
 	display: none;
+}
+
+/*
+ * Settings layout (docs/design.md): a section whose settings are in labelled
+ * groups stacks the groups apart, each a heading, a short description, then
+ * its rows in a panel of their own or its list as cards.
+ */
+.settings-section > .dialog-fields:has(> .settings-group) {
+	gap: 28px;
+}
+
+.settings-group {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.settings-group-head {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.settings-group-title {
+	margin: 0;
+	font-size: 13.5px;
+	font-weight: 600;
+}
+
+.settings-group-text {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--text-3);
+}
+
+.settings-more > summary {
+	width: fit-content;
+	cursor: pointer;
+}
+
+.settings-more[open] > summary {
+	margin-bottom: 6px;
+}
+
+.settings-more > p {
+	margin: 0;
+}
+
+/* A list in a group: an item each in a card, its fields on top and how it stands below them. */
+.settings-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.settings-card {
+	min-width: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 10px;
+}
+
+.settings-card-fields,
+.settings-card-status {
+	display: flex;
+	flex-direction: column;
+}
+
+.settings-card-fields {
+	gap: 10px;
+	padding: 14px 16px;
+}
+
+.settings-card-status {
+	gap: 8px;
+	padding: 12px 16px 14px;
+	border-top: 1px solid var(--line);
+	border-radius: 0 0 10px 10px;
+	background: var(--fill-field);
+}
+
+.settings-card-status:empty {
+	display: none;
+}
+
+.settings-card-status p {
+	margin: 0;
 }
 
 /* A fieldset's legend sits in its top edge, so the row's top space goes on the legend instead. */
@@ -2576,7 +2674,9 @@ pre:focus-visible {
 }
 
 .settings-section > .dialog-fields > .sidebar-error + *,
-.settings-section > .dialog-fields > * + .sidebar-error {
+.settings-section > .dialog-fields > * + .sidebar-error,
+.settings-rows > .sidebar-error + *,
+.settings-rows > * + .sidebar-error {
 	border-top: 0;
 }
 
@@ -3467,6 +3567,7 @@ pre:focus-visible {
 	.settings-section-head {
 		padding-inline: 16px;
 	}
+
 }
 
 /* A failed Timber command, reported the same way everywhere. */
@@ -6085,24 +6186,7 @@ pre:focus-visible {
 	margin-top: 6px;
 }
 
-/* The Agents section of Settings: one row per agent, its name and command side by side. */
-.agent-rows {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.agent-row {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--line);
-}
-
+/* The Agents section of Settings: a card per agent, its name and command side by side. */
 .agent-row-fields {
 	display: flex;
 	align-items: flex-end;
@@ -6188,7 +6272,11 @@ pre:focus-visible {
 	margin-bottom: 6px;
 }
 
-/* The API key of an agent whose plan limits are read with one, such as Cursor's (issue 556), under the rows. */
+/* The API key of an agent whose plan limits are read with one, such as Cursor's (issue 556), in the Plan limits group. */
+.agent-usage-key > p {
+	margin: 0;
+}
+
 .agent-usage-key-row {
 	display: flex;
 	align-items: center;
@@ -6208,6 +6296,32 @@ pre:focus-visible {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+}
+
+/* Settings, Agents, Per repository: a row per repository, its name and path on the left and its agent on the right. */
+.agent-default {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 220px;
+	align-items: center;
+	gap: 6px 16px;
+}
+
+.agent-default-repository {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-default > select {
+	min-width: 0;
+}
+
+@media (max-width: 720px) {
+	.agent-default {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 /* The Chops section of Settings: the person's chops row by row, then the repository's, read-only. */
@@ -9663,6 +9777,7 @@ pre:focus-visible {
 }
 
 .agent-rows {
+	gap: 12px;
 	margin-left: 8px;
 	padding-left: 6px;
 	border-left: 1px solid var(--line);

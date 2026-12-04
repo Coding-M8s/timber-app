@@ -13,7 +13,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  */
 
 const STORE = "window.timberTestStore";
-const LINE = `document.querySelector(".agent-rows > li:nth-child(3) .agent-status")`;
+const LINE = `document.querySelector(".agent-cards > li:nth-child(3) .agent-status")`;
 /** The section's Save bar stays at the bottom of Settings, so the line is brought to the middle first, as a person scrolls to it. */
 const CENTER = `${LINE}.scrollIntoView({ block: "center" })`;
 
@@ -63,10 +63,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the statu
 				await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "agents" })`);
 				await page.until(`${LINE} !== null && ${LINE}.textContent.includes("Off.")`, "the Cursor CLI row says its hook is off");
 				expect(await page.evaluate<string>(`${LINE}.textContent`)).toBe("Status hook Off. Its sessions show only running or exited.Turn on…");
-				expect(await page.evaluate<string>(`document.querySelector(".agent-rows > li:nth-child(1) .agent-status").textContent`)).toBe("Status Reports working, needs you, and done itself.");
+				expect(await page.evaluate<string>(`document.querySelector(".agent-cards > li:nth-child(1) .agent-status").textContent`)).toBe("Status Reports working, needs you, and done itself.");
 
 				await page.evaluate(CENTER);
-				await page.click(".agent-rows > li:nth-child(3) .agent-status button");
+				await page.click(".agent-cards > li:nth-child(3) .agent-status button");
 				await page.until(`document.querySelector("dialog.status-hook-dialog[open]") !== null`, "the Turn on dialog opened");
 				const look = await page.evaluate<Look>(LOOK);
 				expect(look).toMatchObject({ settingsOpen: true, hookOpen: true, title: "Turn on the Cursor CLI status hook?", sideways: 0, focused: "Cancel", scriptShown: true });
@@ -79,7 +79,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the statu
 				await page.until(`document.activeElement?.textContent === "Turn on…"`, "focus came back to Turn on");
 
 				await page.evaluate(CENTER);
-				await page.click(".agent-rows > li:nth-child(3) .agent-status button");
+				await page.click(".agent-cards > li:nth-child(3) .agent-status button");
 				await page.until(`document.querySelector("dialog.status-hook-dialog[open] .button.primary") !== null`, "the Turn on dialog opened again");
 				await page.click("dialog.status-hook-dialog[open] .button.primary");
 				await page.until(`${LINE}.textContent.startsWith("Status hook On, in ~/.cursor/hooks.json.")`, "the line says On");
@@ -97,7 +97,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the statu
 				await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "agents" })`);
 				await page.until(`${LINE} !== null && ${LINE}.textContent.includes("Off.")`, "the OpenCode row says its hook is off");
 				await page.evaluate(CENTER);
-				await page.click(".agent-rows > li:nth-child(3) .agent-status button");
+				await page.click(".agent-cards > li:nth-child(3) .agent-status button");
 				await page.until(`document.querySelector("dialog.status-hook-dialog[open]") !== null`, "the Turn on dialog opened");
 				const look = await page.evaluate<Look>(LOOK);
 				expect(look).toMatchObject({ settingsOpen: true, hookOpen: true, title: "Turn on the OpenCode status hook?", sideways: 0, focused: "Cancel", scriptShown: false });

@@ -242,7 +242,7 @@ describe("the picks in the main process", () => {
 	});
 });
 
-describe("Settings, Agents: Default agent by repository", () => {
+describe("Settings, Agents: Per repository, the default agent by repository", () => {
 	const repositories = [{ path: "/a", name: "app" }, { path: "/b", name: "api" }];
 	const drafts = agentDraftsOf(DEFAULT_AGENTS);
 	const rowsFor = (edited: typeof drafts, picked: Record<string, string> = {}, picks: Record<string, string> = { "/a": "Codex" }) =>
@@ -268,7 +268,7 @@ describe("Settings, Agents: Default agent by repository", () => {
 			<AgentsSectionView drafts={drafts} saved={DEFAULT_AGENTS} locations={null} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} repositoryDefaults={{ rows, changed: true, onChange: noop }} />,
 		);
 		const markup = draw(rowsFor(drafts, {}, { "/a": "Aider" }));
-		expect(markup).toContain("Default agent by repository");
+		expect(markup).toContain(">Per repository</h4>");
 		expect(markup).toContain("First agent found");
 		expect(markup).toContain(`<option value="${drafts[1]!.key}">Codex</option>`);
 		expect(markup).toContain("Aider (not saved)");
