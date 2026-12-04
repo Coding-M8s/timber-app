@@ -679,11 +679,8 @@ export function bunStandIn(folder: string, script: string): string {
 	}
 	let executable = compiled.get(script);
 	if (executable === undefined) {
-		if (compiledFolder === null) {
-			const made = mkdtempSync(join(tmpdir(), "timber-app-stand-ins-"));
-			compiledFolder = made;
-			process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-		}
+		// Removed with the run's temporary folder (scripts/test.ts): `bun test` runs no exit handler.
+		compiledFolder ??= mkdtempSync(join(tmpdir(), "timber-app-stand-ins-"));
 		const source = join(compiledFolder, `stand-in-${compiled.size}.cjs`);
 		executable = join(compiledFolder, `stand-in-${compiled.size}.exe`);
 		writeFileSync(source, `const folder = require("node:path").dirname(process.execPath);\n${script}`);

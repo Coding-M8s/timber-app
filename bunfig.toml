@@ -1,3 +1,4 @@
 [test]
-# Windows only: the temporary folder in its long form. See the file.
-preload = ["./tests/support/windows.ts"]
+# windows.ts: on Windows, the temporary folder in its long form. cleanup.ts:
+# close the browsers a test file left open. See each file.
+preload = ["./tests/support/windows.ts", "./tests/support/cleanup.ts"]

@@ -149,8 +149,8 @@ test("CI and the release test with the Timber the app bundles", () => {
 test("CI runs the tests in five parallel shards with Timber installed, and check passes only when every shard, the build, and Fallow did", () => {
 	const ci = workflow("ci.yml");
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-	expect(scripts.test).toBe("bun test --parallel=4 --timeout=30000 --timings tests/timings.json");
-	expect(scripts["test:serial"]).toBe("bun test --timeout=30000");
+	expect(scripts.test).toBe("bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json");
+	expect(scripts["test:serial"]).toBe("bun scripts/test.ts --timeout=30000");
 
 	const shards = ci.jobs.test!;
 	expect(shards.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4, 5] } });

@@ -9886,3 +9886,108 @@ Run on 2026-12-04, Linux x64, Bun 1.4.5:
 - No em dashes in the added lines.
 - Not run: the desktop app built from this branch, by hand, Windows, and
   macOS.
+
+## Test runs leave nothing behind (issue 536)
+
+Run on 2026-12-04, Linux x64 with Bun 1.4.5 and Chromium.
+
+### What was left, and why
+
+A full `bun run test` on main (`c80bde3`), with TMPDIR pointed at an empty
+folder so that nothing else on the machine could add to it, passed (7395
+passed, 0 failed) and left 190 entries in it:
+
+- 94 `timber-app-browser-*` Chrome profiles, about one per browser the tests
+  started. `close()` removed the profile, but straight after sending SIGTERM,
+  and Chrome and its helpers (renderers, GPU, network) wrote to it again
+  while they shut down. Waiting for the main process alone was not enough
+  under load: a helper could still write after it ended.
+- 95 `org.chromium.Chromium.*` folders, Chrome's own (its SingletonSocket),
+  which Chrome made in the temporary folder and did not remove, even when it
+  ended on SIGTERM.
+- `timber-app-phone-secret.txt`, written by `tests/phone-bridge.test.ts`
+  beside its page folder and never removed.
+
+No other folder was left, and no process: the tests on temporary
+repositories and the stand-ins remove their own. Further leaks that this run
+could not show, and their causes:
+
+- A test that failed before its own `close()` left its browser running for
+  the rest of the run, and a page that failed to load left the browser and
+  its page server.
+- In `bun test --parallel` the workers are stopped without running any exit
+  handler or signal handler (tried with a preload that logged them: none ran,
+  for a normal end, SIGINT, SIGTERM, or SIGKILL of the coordinator; a
+  `process.on("exit")` handler does not run even in `bun test` without
+  `--parallel`). So the Windows stand-ins folder in `tests/support/timber.ts`,
+  removed in such a handler, was never removed, and an interrupted run could
+  not be cleaned up from inside the tests.
+
+### What changed
+
+- `scripts/test.ts` runs `bun test` for `bun run test` and `bun run
+  test:serial`. It makes a run folder `timber-app-test-<pid>-<random>` in the
+  temporary folder and names it in TMPDIR, TEMP, and TMP, so every
+  `tmpdir()` of the tests and every process they start puts its files there.
+  It runs `bun test` in a process group of its own. When `bun test` ends, it
+  kills what is left of the group and removes the folder. On SIGINT, SIGTERM,
+  or SIGHUP it passes the signal to the group, kills it 5 seconds later if
+  needed, and does the same. Before a run, it removes the run folders whose
+  process is gone, which covers a run killed with SIGKILL. It never matches
+  processes by name, and it removes only run folders of dead processes.
+- `tests/support/browser.ts`: `close()` waits for Chrome to end (SIGKILL after
+  5 seconds), then until no process names the profile (`pgrep -f`; the
+  profile is a new temporary folder, so nothing else names it), and only then
+  removes the profile and the Chrome folder its SingletonSocket link points
+  into. A browser that fails to start or to load its first page is closed,
+  with the page server. Every open browser is in a list (`open-browsers.ts`),
+  and `tests/support/cleanup.ts`, a preload, closes the ones a test file left
+  open after the file's own afterAll hooks.
+- The phone test keeps its secret file in a folder of its own.
+- The stand-ins folder's exit handler, which never ran, is gone: the folder is
+  removed with the run folder.
+
+A Unix socket path may have at most 108 characters on Linux, and Chrome puts
+one in the temporary folder. Under `/tmp` the run folder makes it about 80.
+A run from a much longer TMPDIR (tried: one of 44 characters) makes Chrome
+fail to start with "Socket path too long". On macOS Chrome does not read
+TMPDIR for this (it asks the system), so the path is as long as before.
+
+### How it was checked
+
+- `bun run test tests/test-run.test.ts`: the run folder's name and the sweep
+  (only folders of dead runs go), and four runs of a test file
+  (`tests/fixtures/test-run/leaves-things.ts`) that leaves a folder in the
+  temporary folder and a `sleep 300` running, through `scripts/test.ts` with
+  a temporary folder of the test's own: passing (exit 0), failing (exit 1),
+  SIGTERM to the script (exit 143), and SIGINT to its whole process group, as
+  Ctrl+C sends it (exit 130). Each time the temporary folder was empty and
+  the `sleep` gone. With the group kill and the folder removal taken out of
+  the script, all four failed and four `sleep` processes were left running.
+- `bun run test tests/browser-cleanup-browser.test.ts`: after `close()`, and
+  after `closeOpenBrowsers()` for a page left open, the temporary folder is
+  empty and no process names it. Both failed with the old `browser.ts`.
+- Three whole runs, each checked afterwards by listing `/tmp` against a list
+  taken before, by `pgrep -fc 'user-data-dir=/tmp/timber-app-test-'`, and by
+  looking for any process whose environment has a TMPDIR in a run folder:
+  - Passing, `bun run test`: 7404 passed, 0 failed. Nothing new in `/tmp`, no
+    process.
+  - Failing, `bun run test` on a throwaway test file that opened the sidebar
+    page and failed before closing it, with `tests/bots-browser.test.ts` and
+    `tests/agent-marks-browser.test.ts`: 8 passed, 1 failed, exit 1. Nothing
+    new in `/tmp`, no process.
+  - Interrupted: `bun run test` started from a Bun script in a new process
+    group, and SIGINT sent to the group after 40 seconds, with 36 Chrome
+    processes running: exit 130. Nothing new in `/tmp`, no process.
+- A folder `/tmp/timber-app-test-4194999-AbCdEf` (no such process) was
+  removed by the next `bun run test tests/timings.test.ts`.
+- `bun run test tests/release-workflow.test.ts tests/browser-cleanup-browser.test.ts
+  tests/test-run.test.ts tests/phone-bridge.test.ts tests/timings.test.ts`:
+  97 passed, 0 failed.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: no issues in 14 changed
+  files.
+- No em dashes in the added lines.
+- Not run: Windows and macOS. On Windows the script stops the tests with
+  `taskkill /T /F`, which is not tried, and the browser's helpers are not
+  waited for.
