@@ -10,7 +10,10 @@ import { TerminalSectionView, type TerminalSectionViewProps } from "../src/mainv
 import { estimateTerminalSize } from "../src/mainview/components/TerminalPanel";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
-import { missingFontNote, terminalDraftModel, terminalDraftOf } from "../src/mainview/terminal-appearance-format";
+import {
+	NEW_SESSIONS_TEXT, SESSION_NAMING_HINTS, TERMINAL_APPEARANCE_TEXT, TERMINAL_CURSOR_HINTS, TERMINAL_FONT_HINT, TERMINAL_SECTION_DESCRIPTION, TERMINAL_SIZE_HINT,
+	missingFontNote, terminalDraftModel, terminalDraftOf,
+} from "../src/mainview/terminal-appearance-format";
 import { setTerminalAppearance, terminalAppearance, watchTerminalAppearance } from "../src/mainview/terminal-look";
 import { applyPreferenceChange, defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
 import {
@@ -162,12 +165,16 @@ describe("Settings, Terminal", () => {
 
 	test("can save only a change it can read, with the size clamped", () => {
 		const draft = terminalDraftOf(saved);
-		expect(terminalDraftModel(draft, saved)).toEqual({ appearance: saved, canSave: false, invalid: null, error: null });
-		expect(terminalDraftModel({ ...draft, cursor: "bar" }, saved)).toEqual({ appearance: { ...saved, cursor: "bar" }, canSave: true, invalid: null, error: null });
+		expect(terminalDraftModel(draft, saved)).toEqual({ appearance: saved, canSave: false, fontError: null, sizeError: null });
+		expect(terminalDraftModel({ ...draft, cursor: "bar" }, saved)).toEqual({ appearance: { ...saved, cursor: "bar" }, canSave: true, fontError: null, sizeError: null });
 		expect(terminalDraftModel({ ...draft, fontSize: "40" }, saved).appearance).toEqual({ ...saved, fontSize: 24 });
-		expect(terminalDraftModel({ ...draft, fontSize: "" }, saved)).toMatchObject({ canSave: false, invalid: "size" });
-		expect(terminalDraftModel({ ...draft, fontSize: "12px" }, saved)).toMatchObject({ canSave: false, invalid: "size" });
-		expect(terminalDraftModel({ ...draft, fontFamily: "Fira, serif" }, saved)).toMatchObject({ canSave: false, invalid: "font" });
+		expect(terminalDraftModel({ ...draft, fontSize: "" }, saved)).toMatchObject({ canSave: false, fontError: null, sizeError: "The text size is a number from 10 to 24." });
+		expect(terminalDraftModel({ ...draft, fontSize: "12px" }, saved)).toMatchObject({ appearance: null, canSave: false });
+		expect(terminalDraftModel({ ...draft, fontFamily: "Fira, serif" }, saved)).toMatchObject({ canSave: false, sizeError: null });
+		expect(terminalDraftModel({ ...draft, fontFamily: "Fira, serif" }, saved).fontError).toStartWith("Type one font's name");
+		// Both fields wrong: each has its own problem.
+		expect(terminalDraftModel({ ...draft, fontFamily: "Fira, serif", fontSize: "big" }, saved)).toMatchObject({ appearance: null, canSave: false, sizeError: "The text size is a number from 10 to 24." });
+		expect(terminalDraftModel({ ...draft, fontFamily: "Fira, serif", fontSize: "big" }, saved).fontError).not.toBeNull();
 	});
 
 	test("says when a font is not installed, and that Geist Mono is used instead", () => {
@@ -189,6 +196,76 @@ describe("Settings, Terminal", () => {
 		const wrong = view({ draft: { ...terminalDraftOf(saved), fontSize: "big" } });
 		expect(wrong).toContain('aria-invalid="true"');
 		expect(wrong).toContain("The text size is a number from 10 to 24.");
+	});
+
+	test("sets Appearance, then New sessions, as labelled groups, each in a panel, with the fields in that order", () => {
+		const markup = view({});
+		const groups = [...markup.matchAll(/<div role="group" class="settings-group" aria-labelledby="([^"]+)" aria-describedby="([^"]+)"><div class="settings-group-head"><h4 id="\1" class="settings-group-title">([^<]+)<\/h4><p id="\2" class="settings-group-text">([^<]+)<\/p>/g)]
+			.map(match => [match[3], match[4]]);
+		expect(groups).toEqual([["Appearance", TERMINAL_APPEARANCE_TEXT], ["New sessions", NEW_SESSIONS_TEXT]]);
+		expect(markup.match(/class="settings-rows"/g)).toHaveLength(2);
+		// The keyboard reaches the fields in the order they are drawn: no CSS moves them.
+		const at = (pattern: string) => markup.indexOf(pattern);
+		const order = [at(">Appearance</h4>"), at(">Font</label>"), at(">Text size</label>"), at('name="terminal-cursor"'), at(">New sessions</h4>"), at('name="session-naming"'), at('type="submit"')];
+		expect(order.every(index => index > -1)).toBe(true);
+		expect(order).toEqual([...order].sort((one, other) => one - other));
+	});
+
+	test("tells what is wrong with a field under that field, in place of its hint", () => {
+		const fieldOf = (markup: string, label: string) => {
+			const start = markup.indexOf(`>${label}</label>`);
+			return markup.slice(start, markup.indexOf("</div>", start));
+		};
+		const describedNote = (field: string) => {
+			const id = /aria-describedby="([^"]+)"/.exec(field)?.[1];
+			const note = new RegExp(`<span id="${id}" class="([^"]+)"( role="alert")?>([^<]*)</span>`).exec(field);
+			return note === null ? null : { className: note[1], alert: note[2] !== undefined, text: note[3] };
+		};
+		const fine = view({});
+		expect(describedNote(fieldOf(fine, "Font"))).toEqual({ className: "field-hint", alert: false, text: TERMINAL_FONT_HINT.replace("'", "&#x27;") });
+		expect(describedNote(fieldOf(fine, "Text size"))).toEqual({ className: "field-hint", alert: false, text: TERMINAL_SIZE_HINT });
+
+		const badFont = view({ draft: { ...terminalDraftOf(saved), fontFamily: "Fira, serif" } });
+		const font = fieldOf(badFont, "Font");
+		expect(font).toContain('aria-invalid="true"');
+		expect(describedNote(font)).toEqual({ className: "field-hint error", alert: true, text: "Type one font&#x27;s name, without quotes, commas, or semicolons. The app adds the fallback fonts itself." });
+		expect(font).not.toContain("Prompt icons");
+		expect(fieldOf(badFont, "Text size")).toContain('aria-invalid="false"');
+
+		const badSize = view({ draft: { ...terminalDraftOf(saved), fontSize: "big" } });
+		const size = fieldOf(badSize, "Text size");
+		expect(size).toContain('aria-invalid="true"');
+		expect(describedNote(size)).toEqual({ className: "field-hint error", alert: true, text: "The text size is a number from 10 to 24." });
+		expect(describedNote(fieldOf(badSize, "Font"))?.text).toBe(TERMINAL_FONT_HINT.replace("'", "&#x27;"));
+
+		// Both wrong at once: each is told under its own field.
+		const both = view({ draft: { ...terminalDraftOf(saved), fontFamily: "Fira, serif", fontSize: "big" } });
+		expect(describedNote(fieldOf(both, "Font"))).toMatchObject({ className: "field-hint error", alert: true });
+		expect(describedNote(fieldOf(both, "Text size"))).toEqual({ className: "field-hint error", alert: true, text: "The text size is a number from 10 to 24." });
+		expect(fieldOf(both, "Text size")).toContain('aria-invalid="true"');
+
+		// A font that is not installed is a note, not an alert, and Save still works.
+		const missing = describedNote(fieldOf(view({ draft: { ...terminalDraftOf(saved), fontFamily: "Nope" }, fontInstalled: false }), "Font"));
+		expect(missing).toMatchObject({ className: "field-hint error", alert: false });
+		expect(missing?.text).toStartWith("Nope is not installed on this computer");
+		for (const markup of [badFont, badSize]) expect(markup).not.toContain("These settings cannot be saved");
+	});
+
+	test("says each description and hint in one or two sentences", () => {
+		const draft = terminalDraftOf(saved);
+		const texts = [
+			TERMINAL_SECTION_DESCRIPTION, TERMINAL_APPEARANCE_TEXT, NEW_SESSIONS_TEXT, TERMINAL_FONT_HINT, TERMINAL_SIZE_HINT,
+			missingFontNote("Nope", false)!,
+			terminalDraftModel({ ...draft, fontFamily: "Fira, serif" }, saved).fontError!,
+			terminalDraftModel({ ...draft, fontFamily: "x".repeat(201) }, saved).fontError!,
+			terminalDraftModel({ ...draft, fontSize: "big" }, saved).sizeError!,
+			...Object.values(TERMINAL_CURSOR_HINTS), ...Object.values(SESSION_NAMING_HINTS),
+		];
+		for (const text of texts) {
+			expect(text.endsWith(".")).toBe(true);
+			expect(text.match(/[.!?](\s|$)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
+			expect(text.match(/[.!?](\s|$)/g)?.length ?? 0).toBeLessThanOrEqual(2);
+		}
 	});
 
 	test("offers the three namings for new sessions, plain checked by default, and can save a changed one alone", () => {
@@ -228,6 +305,6 @@ describe("Settings, Terminal", () => {
 		store.openDialog({ kind: "settings", section: "terminal" });
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain(">Terminal</button>");
-		expect(markup).toContain("The font, the text size, and the cursor of every terminal, and how new sessions are named.");
+		expect(markup).toContain(TERMINAL_SECTION_DESCRIPTION.replace("'", "&#x27;"));
 	});
 });
