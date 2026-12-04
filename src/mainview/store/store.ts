@@ -1,6 +1,6 @@
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
-import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS } from "../../shared/agent-usage";
+import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
@@ -364,6 +364,20 @@ export interface AppStore {
 	 * engine cannot answer, what was known stays.
 	 */
 	loadAgentUsage(maxAge?: number): Promise<void>;
+	/**
+	 * The readout's Refresh: ask for the plan limits now, and have the main
+	 * process ask every agent again whatever the 5 minutes
+	 * (`agentUsage({ fresh: true })`). Never throws, as `loadAgentUsage`.
+	 */
+	refreshAgentUsage(): Promise<void>;
+	/**
+	 * Use one of the free resets of the account the row `name` reads (Codex),
+	 * after the person confirmed it (`Engine.useUsageReset`). One at a time
+	 * for a row: a second ask while one runs does nothing. An attempt that
+	 * failed keeps its key, so trying again never uses a second reset. Once
+	 * the windows were reset, the limits are read again at once. Never throws.
+	 */
+	useUsageReset(name: string): Promise<void>;
 	/** Read which agents have an API key saved for their plan limits (`agentUsageKeys`). Never throws: what was known stays. */
 	loadAgentUsageKeys(): Promise<void>;
 	/**
@@ -2154,14 +2168,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * replaces a newer one. When the engine cannot answer, what was known
 	 * stays, and the next look asks again.
 	 */
-	function slowLook<Answer>(ask: () => Promise<Answer>, show: (answer: Answer) => void, asking?: (busy: boolean) => void): (maxAge?: number) => Promise<void> {
+	function slowLook<Answer>(ask: (fresh: boolean) => Promise<Answer>, show: (answer: Answer) => void, asking?: (busy: boolean) => void): (maxAge?: number, fresh?: boolean) => Promise<void> {
 		let last = 0;
 		let shown = 0;
 		/** When the engine was last asked, or null before that and once a look failed. */
 		let askedAt: number | null = null;
-		const look = async (ticket: number) => {
+		const look = async (ticket: number, fresh: boolean) => {
 			try {
-				const answer = await ask();
+				const answer = await ask(fresh);
 				if (ticket < shown) return;
 				shown = ticket;
 				show(answer);
@@ -2169,19 +2183,39 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				if (ticket === last) askedAt = null;
 			}
 		};
-		return async (maxAge = 0) => {
+		return async (maxAge = 0, fresh = false) => {
 			const now = Date.now();
 			if (maxAge > 0 && askedAt !== null && now >= askedAt && now - askedAt < maxAge) return;
 			const ticket = ++last;
 			askedAt = now;
 			asking?.(true);
-			await look(ticket);
+			await look(ticket, fresh);
 			if (ticket === last) asking?.(false);
 		};
 	}
 
 	const loadAgentSignIns = slowLook(() => engine.agentSignIns(), agentSignIns => update({ agentSignIns }));
-	const loadAgentUsage = slowLook(() => engine.agentUsage(), agentUsage => update({ agentUsage }), agentUsageLoading => update({ agentUsageLoading }));
+	const loadAgentUsage = slowLook(fresh => engine.agentUsage(fresh ? { fresh } : undefined), agentUsage => update({ agentUsage }), agentUsageLoading => update({ agentUsageLoading }));
+
+	/** The key of each row's attempt to use a reset, kept until it gets an answer that is not a failure. */
+	const resetAttempts = new Map<string, string>();
+
+	async function useUsageReset(name: string): Promise<void> {
+		if (state.usageResets[name]?.using === true) return;
+		const attempt = resetAttempts.get(name) ?? crypto.randomUUID();
+		resetAttempts.set(name, attempt);
+		const mark = (entry: AppState["usageResets"][string]) => update({ usageResets: { ...state.usageResets, [name]: entry } });
+		mark({ using: true, outcome: null });
+		let outcome: UsageResetOutcome;
+		try {
+			outcome = await engine.useUsageReset({ name, attempt });
+		} catch {
+			outcome = "failed";
+		}
+		if (outcome !== "failed") resetAttempts.delete(name);
+		mark({ using: false, outcome });
+		if (outcome === "reset" || outcome === "already-redeemed") await loadAgentUsage(0, true);
+	}
 
 	async function loadAgentUsageKeys(): Promise<void> {
 		try {
@@ -5613,6 +5647,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		locateAgents,
 		loadAgentSignIns,
 		loadAgentUsage,
+		refreshAgentUsage: () => loadAgentUsage(0, true),
+		useUsageReset,
 		loadAgentUsageKeys,
 		setAgentUsageKey,
 		loadStatusHooks,

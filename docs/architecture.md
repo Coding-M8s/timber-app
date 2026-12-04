@@ -7629,8 +7629,10 @@ answered and ended in about 1.6 seconds. The app keeps its input open and
 kills it once it answered, as for Codex; signed out, or with an API key, it answers
 `rate_limits_available: false`. Codex ends when its input closes, before
 it answers, so the input stays open; signed out, it answers an error that
-says authentication is required. Its answer also holds the account's id and
-its reset credits, which are dropped.
+says authentication is required. Its answer also holds the account's id,
+which is dropped, and its free resets (`rateLimitResetCredits`), of which
+only the count and each available reset's title and expiry are kept (see
+"Codex's resets" below).
 
 **Cursor** (issue 556). cursor-agent 2026.12.02-5c6ebdc shows its usage
 only in its interactive screen (`/usage`); `status` and `about --format
@@ -7723,7 +7725,11 @@ the team's pooled use, so it shows no On-demand window.
 - **The 5-minute floor.** Each account is asked at most once in 5 minutes,
   whatever came of it: an answer, a failure, a timeout, or the limits turned
   off and on. In between the last reading is answered. A read during another
-  shares its question. One exception: a new Cursor key (`UsageReader.keyChanged`)
+  shares its question. The readout's Refresh is the person's own ask: it
+  reads with `fresh` (`Engine.agentUsage({ fresh: true })`, through
+  `AppStore.refreshAgentUsage`), which asks every account at once, and the
+  5 minutes start again from it. Opening the readout, the window's focus
+  back, and a save still wait the 5 minutes. One more exception: a new Cursor key (`UsageReader.keyChanged`)
   drops the reading and stops a question under way, which then keeps
   nothing, and is asked at the next read, since it may be another account;
   the same key saved again, or a key removed, drops the reading but keeps
@@ -7736,7 +7742,7 @@ the team's pooled use, so it shows no On-demand window.
   and no part of it is in the answer.
 - **When.** The store (`agentUsage`) asks at start, when the window gets the
   focus back and it last asked 5 minutes ago or more, when the readout opens
-  (the same), on Refresh, and after a save that changed the agents or their
+  (the same), on Refresh (with `fresh`, past the 5 minutes), and after a save that changed the agents or their
   switches. Never on a timer. Saving only a switch does not look for the
   agents again or ask whether they are signed in. After a key is saved or removed
   (`setAgentUsageKey`), the agent's reading leaves the readout at once and
@@ -7749,7 +7755,43 @@ the team's pooled use, so it shows no On-demand window.
   window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
   answers sample readings for the rows that would be asked, Cursor's too:
   it starts with a Cursor key saved, has no Cursor row by default, and
-  reads `no-key` once the key is removed.
+  reads `no-key` once the key is removed. Its Codex has two resets; using
+  one empties the plan's windows, and a repeated attempt key answers
+  `already-redeemed`.
+- **Codex's resets.** Codex grants free resets of its limits, each one
+  "Full reset (Weekly + 5 hr)". `readCodexUsage` keeps them as
+  `UsageReading.resets`: `availableCount`, and for each credit whose
+  `status` is `available`, its `title` and `expiresAt`, soonest to expire
+  first. Their ids, `description`, and `grantedAt` are dropped, and an
+  answer with none gives no `resets`. A reset is used through
+  `Engine.useUsageReset({ name, attempt })`, after the person confirmed it
+  in the readout. `UsageReader.useReset` finds the account the row `name`
+  reads and runs its own `codex app-server` as a read does: no shell, a new
+  empty folder, the row's config folder, killed with its process group once
+  it answered, and `unavailable` after 20 seconds. It sends `initialize`,
+  `initialized`, and `account/rateLimitResetCredit/consume` with
+  `{ idempotencyKey: attempt }` and no `creditId`, so Codex picks which
+  reset is used (`UsageProtocol.reset` in `src/shared/agent-usage.ts`).
+  Its `outcome` is answered: `reset`, `nothingToReset`, `noCredit`, or
+  `alreadyRedeemed`; anything else, an error, or no answer is `failed`.
+  This is the only request the app sends that changes an account.
+  - One reset at a time for an account: a second ask while one runs shares
+    it.
+  - The store (`AppStore.useUsageReset`) makes the attempt key with
+    `crypto.randomUUID()` and keeps it after a failure, so trying again is
+    the same attempt and never uses a second reset. Codex answers a repeated
+    key that already reset with `alreadyRedeemed`.
+  - After `reset` or `alreadyRedeemed`, the account's 5 minutes are dropped
+    and the store reads the limits again with `fresh`.
+  - A change of key or of the limits' switch does not stop a reset under
+    way, since a reset once sent is the person's. Quitting kills it.
+  - Claude Code 2.1.337 has no resets. Its `get_usage` answer has none, and
+    no control request uses one. Cursor has none either. Neither has a
+    `reset` in its protocol, so neither shows the button.
+  - Checked against Codex CLI 0.173.0's own schema
+    (`codex app-server generate-json-schema` and `generate-ts`, where the
+    method is not marked experimental). It was not run against a real
+    account, since that would use one of the owner's resets.
 - **Platforms.** Run on Linux only. On macOS an agent's own client may read
   its login from the keychain, and the system may then show a dialog of its
   own.

@@ -4,7 +4,7 @@ import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import type { AgentSignIn } from "../../shared/agent-sign-in";
-import type { AgentUsage, AgentUsageKeys } from "../../shared/agent-usage";
+import type { AgentUsage, AgentUsageKeys, UsageResetOutcome } from "../../shared/agent-usage";
 import type { StatusHookView } from "../../shared/status-hooks";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import type { SuggestedIssue } from "../../shared/issue-search";
@@ -620,6 +620,12 @@ export interface AppState {
 	/** Whether the engine is being asked for `agentUsage`. */
 	agentUsageLoading: boolean;
 	/**
+	 * The resets the person used from the readout (Codex), by the name of
+	 * the row whose section shows it: whether one is under way, and what the
+	 * last came to, or null while it runs. Kept until the app closes.
+	 */
+	usageResets: Readonly<Record<string, { using: boolean; outcome: UsageResetOutcome | null }>>;
+	/**
 	 * Which agents have an API key saved for their plan limits, as the engine
 	 * last said (`Engine.agentUsageKeys`), never the keys. Null until read,
 	 * when Settings, Agents shows.
@@ -928,6 +934,7 @@ export const initialState: AppState = {
 	agentSignIns: null,
 	agentUsage: null,
 	agentUsageLoading: false,
+	usageResets: {},
 	agentUsageKeys: null,
 	statusHooks: null,
 	chopOrderAim: null,

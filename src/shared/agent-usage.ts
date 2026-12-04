@@ -34,9 +34,20 @@ export interface UsageWindow {
 	model: string | null;
 }
 
+/**
+ * Free resets of the limits an account holds, as Codex grants them: each
+ * resets its windows now when used. Only those that can be used, soonest to
+ * expire first; never their ids or the words Codex gives them beyond a title.
+ */
+export interface UsageResets {
+	/** How many can be used now. */
+	available: number;
+	credits: { title: string | null; expiresAt: string | null }[];
+}
+
 /** What asking an agent's client came to. */
 export type UsageReading =
-	| { state: "read"; windows: UsageWindow[] }
+	| { state: "read"; windows: UsageWindow[]; resets?: UsageResets }
 	| { state: "not-signed-in" }
 	/** An agent read with a key (./cursor-usage.ts) that has none in Settings. Nothing was asked. */
 	| { state: "no-key" }
@@ -73,6 +84,24 @@ export function cleanAgentKey(key: string): string | null {
 	return text !== "" && text.length <= 4096 && !/[\s\u0000-\u001f\u007f]/.test(text) ? text : null;
 }
 
+/**
+ * What using a reset came to: the windows were reset, there was nothing to
+ * reset yet, the account has none left, the same attempt had already reset
+ * them, or no answer could be read (it may have reset them or not).
+ */
+export type UsageResetOutcome = "reset" | "nothing-to-reset" | "no-credit" | "already-redeemed" | "failed";
+
+/** How a client is asked to use one of its resets, when it can. */
+export interface UsageResetProtocol {
+	/**
+	 * Written to its standard input, with the attempt's key: the same key
+	 * for the same attempt, so a retry never uses a second reset.
+	 */
+	input(attempt: string): string;
+	answered(out: string): boolean;
+	read(out: string): UsageResetOutcome;
+}
+
 /** How a protocol talks to a client: what it is sent, when it has answered, and how its answer is read. */
 export interface UsageProtocol {
 	/** Written to the client's standard input, as lines. */
@@ -84,6 +113,8 @@ export interface UsageProtocol {
 	 */
 	answered(out: string): boolean;
 	read(out: string): UsageReading;
+	/** How it uses a reset, for a client that has them. */
+	reset?: UsageResetProtocol;
 }
 
 export const UNAVAILABLE: UsageReading = { state: "unavailable" };
@@ -188,9 +219,30 @@ function codexSnapshotWindows(snapshot: Json, model: string | null): UsageWindow
 	];
 }
 
+/** The resets Codex can use now, soonest to expire first, or none when it gives none. */
+function codexResets(value: unknown): UsageResets | undefined {
+	if (!isRecord(value) || !Array.isArray(value.credits)) return undefined;
+	const credits = value.credits
+		.filter((credit): credit is Json => isRecord(credit) && credit.status === "available")
+		.map(credit => ({ title: typeof credit.title === "string" && credit.title.trim() !== "" ? credit.title.trim() : null, expiresAt: isoOf(credit.expiresAt) }))
+		.sort((one, other) => (one.expiresAt ?? "\uffff").localeCompare(other.expiresAt ?? "\uffff"));
+	const count = typeof value.availableCount === "number" && Number.isInteger(value.availableCount) && value.availableCount >= 0 ? value.availableCount : credits.length;
+	return count === 0 ? undefined : { available: count, credits };
+}
+
 const modelOf = (id: string, snapshot: Json): string => typeof snapshot.limitName === "string" && snapshot.limitName.trim() !== "" ? snapshot.limitName.trim() : id;
 
-/** Codex's answer: the plan's own windows, then each model's limits apart from them. */
+/** The windows of Codex's answer: the plan's own, then each model's limits apart from them. */
+function codexWindows(result: Json): UsageWindow[] {
+	const byId = isRecord(result.rateLimitsByLimitId) ? result.rateLimitsByLimitId : {};
+	const single = result.rateLimits;
+	// Older clients give no limit ids: the one snapshot is the plan's.
+	const main = isRecord(byId[CODEX_MAIN_LIMIT]) ? byId[CODEX_MAIN_LIMIT] : isRecord(single) && (single.limitId == null || single.limitId === CODEX_MAIN_LIMIT) ? single : null;
+	const models = Object.entries(byId).flatMap(([id, snapshot]) => id !== CODEX_MAIN_LIMIT && isRecord(snapshot) ? codexSnapshotWindows(snapshot, modelOf(id, snapshot)) : []);
+	return [...(main === null ? [] : codexSnapshotWindows(main, null)), ...models];
+}
+
+/** Codex's answer: its windows, and the resets it can use. */
 export function readCodexUsage(out: string): UsageReading {
 	const answer = codexAnswer(out);
 	if (answer === null) return UNAVAILABLE;
@@ -199,14 +251,27 @@ export function readCodexUsage(out: string): UsageReading {
 		return /\bauthentication required\b/i.test(message) ? { state: "not-signed-in" } : UNAVAILABLE;
 	}
 	if (!isRecord(answer.result)) return UNAVAILABLE;
-	const byId = isRecord(answer.result.rateLimitsByLimitId) ? answer.result.rateLimitsByLimitId : {};
-	const single = answer.result.rateLimits;
-	// Older clients give no limit ids: the one snapshot is the plan's.
-	const main = isRecord(byId[CODEX_MAIN_LIMIT]) ? byId[CODEX_MAIN_LIMIT] : isRecord(single) && (single.limitId == null || single.limitId === CODEX_MAIN_LIMIT) ? single : null;
-	const models = Object.entries(byId).flatMap(([id, snapshot]) => id !== CODEX_MAIN_LIMIT && isRecord(snapshot) ? codexSnapshotWindows(snapshot, modelOf(id, snapshot)) : []);
-	const windows = [...(main === null ? [] : codexSnapshotWindows(main, null)), ...models];
-	return windows.length === 0 ? UNAVAILABLE : { state: "read", windows };
+	const windows = codexWindows(answer.result);
+	if (windows.length === 0) return UNAVAILABLE;
+	const resets = codexResets(answer.result.rateLimitResetCredits);
+	return resets === undefined ? { state: "read", windows } : { state: "read", windows, resets };
 }
+
+const CODEX_OUTCOMES: Record<string, UsageResetOutcome> = { reset: "reset", nothingToReset: "nothing-to-reset", noCredit: "no-credit", alreadyRedeemed: "already-redeemed" };
+
+/** Codex's answer to `account/rateLimitResetCredit/consume`. */
+export function readCodexReset(out: string): UsageResetOutcome {
+	const answer = codexAnswer(out);
+	const outcome = answer !== null && isRecord(answer.result) ? answer.result.outcome : null;
+	return typeof outcome === "string" ? CODEX_OUTCOMES[outcome] ?? "failed" : "failed";
+}
+
+const CODEX_HELLO = [
+	{ id: 1, method: "initialize", params: { clientInfo: { name: "timber_app", title: "Timber", version: "1" } } },
+	{ method: "initialized" },
+];
+
+const jsonInput = (messages: readonly object[]): string => messages.map(message => `${JSON.stringify(message)}\n`).join("");
 
 /** Each protocol a usage recipe can name. A new agent's client adds its own here. */
 export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol> = {
@@ -216,13 +281,15 @@ export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol
 		read: readClaudeUsage,
 	},
 	"codex-app-server": {
-		input: [
-			{ id: 1, method: "initialize", params: { clientInfo: { name: "timber_app", title: "Timber", version: "1" } } },
-			{ method: "initialized" },
-			{ id: CODEX_REQUEST, method: "account/rateLimits/read" },
-		].map(message => `${JSON.stringify(message)}\n`).join(""),
+		input: jsonInput([...CODEX_HELLO, { id: CODEX_REQUEST, method: "account/rateLimits/read" }]),
 		answered: out => codexAnswer(out) !== null,
 		read: readCodexUsage,
+		// No credit id is sent: Codex picks which reset is used.
+		reset: {
+			input: attempt => jsonInput([...CODEX_HELLO, { id: CODEX_REQUEST, method: "account/rateLimitResetCredit/consume", params: { idempotencyKey: attempt } }]),
+			answered: out => codexAnswer(out) !== null,
+			read: readCodexReset,
+		},
 	},
 };
 

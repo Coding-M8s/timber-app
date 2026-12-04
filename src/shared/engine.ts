@@ -1,7 +1,7 @@
 import type { AgentLocation } from "./agent-lookup";
 import type { AgentSignIn } from "./agent-sign-in";
 import type { AgentId } from "./agent-registry";
-import type { AgentUsage, AgentUsageKeys } from "./agent-usage";
+import type { AgentUsage, AgentUsageKeys, UsageResetOutcome } from "./agent-usage";
 import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
@@ -467,11 +467,21 @@ export interface Engine {
 	 * usage service for them. Cursor: the main process asks Cursor itself
 	 * with the API key saved by `setAgentUsageKey` (./cursor-usage.ts), also
 	 * at most once in 5 minutes, and answers "no-key" without a request when
-	 * there is none. The last reading is answered in between. Only the
-	 * windows are answered, never what a client printed or Cursor sent. Safe
-	 * to call again.
+	 * there is none. The last reading is answered in between. With `fresh`,
+	 * as on the readout's Refresh, every account is asked now, whatever the 5
+	 * minutes. Only the windows are answered, never what a client printed or
+	 * Cursor sent. Safe to call again.
 	 */
-	agentUsage(): Promise<AgentUsage[]>;
+	agentUsage(request?: { fresh?: boolean }): Promise<AgentUsage[]>;
+	/**
+	 * Use one of the free resets of the account the saved row `name` reads
+	 * (Codex, `account/rateLimitResetCredit/consume`): its own executable is
+	 * run as for a read and sent `attempt`, the key of this attempt, so asking
+	 * again with the same key never uses a second reset. Answers only the
+	 * outcome. Once the windows were reset, the next `agentUsage` asks the
+	 * account at once.
+	 */
+	useUsageReset(request: { name: string; attempt: string }): Promise<UsageResetOutcome>;
 	/** Which agents have an API key saved for their plan limits. Never the keys. */
 	agentUsageKeys(): Promise<AgentUsageKeys>;
 	/**

@@ -10088,3 +10088,52 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - No em dashes in the changed files.
 - Not run: the desktop window, a real `timber arena new` from a picked issue,
   real GitHub, Jira, and Linear trackers, Windows, and macOS.
+
+## Plan limits: Refresh asks at once, and Codex's resets
+
+Run on 2026-12-04, Linux x64 with Bun 1.4.5, Codex CLI 0.173.0, Claude
+Code 2.1.337, and headless Google Chrome, against the mock engine and
+stand-in executables.
+
+- Before: Refresh in the readout changed nothing for 5 minutes after the
+  readout opened. Opening it had just asked, and the main process answered
+  the last reading until 5 minutes had passed. Now Refresh reads with
+  `fresh`. `tests/agent-usage-reader.test.ts` checks that a fresh read runs
+  the client within the 5 minutes, and that a plain read after it waits
+  them again. `tests/plan-limits.test.tsx` checks that Refresh right after
+  opening asks with `fresh`.
+- Codex's schema, from `codex app-server generate-json-schema` and
+  `generate-ts`: `account/rateLimitResetCredit/consume` takes
+  `{ idempotencyKey, creditId? }` and answers `outcome`, one of `reset`,
+  `nothingToReset`, `noCredit`, or `alreadyRedeemed`. The method is in the
+  output without `--experimental`. `account/rateLimits/read` gives
+  `rateLimitResetCredits` with `availableCount` and the credits, as in the
+  recorded fixtures.
+- Claude Code 2.1.337: none of the control request subtypes in its binary
+  reads or uses a reset, and its `get_usage` fixture has no reset credits.
+- `tests/agent-usage-parse.test.ts`: resets kept from every Codex fixture,
+  only those available, soonest first, without ids or descriptions; none
+  gives none. The consume request and each outcome. An error, an unknown
+  outcome, or no answer is `failed`.
+- `tests/agent-usage-reader.test.ts`, with a Codex stand-in: a reset sends
+  `consume` with the attempt's key after `initialize`. Two asks at once
+  share one run. The next read asks at once, the folder is removed, and
+  `nothingToReset` keeps the 5 minutes. A Claude row or a row not saved
+  runs nothing.
+- `tests/plan-limits.test.tsx`: the words, the readout's markup (count,
+  button, "Resetting...", outcome, nothing without resets), and on the mock
+  engine a reset per attempt key, a second click while one runs ignored, a
+  failure that keeps its key, a fresh read after a reset, and "no-credit"
+  once none are left.
+- `tests/plan-limits-resets-browser.test.ts`, in headless Chrome: the
+  button asks first with Cancel focused; Cancel sends nothing; Use reset
+  says "Limits reset." and shows one fewer; the readout stays open and the
+  row fits.
+- `bun run test`: 7546 passed, 19 skipped, 0 failed, across 512 files.
+  `bun run typecheck`: exit 0. `bunx fallow audit --base HEAD`: exit 0,
+  with no finding introduced by the change. `bun run check:fallow` fails on
+  `main` already (199 functions above the health threshold), and the count
+  stays 199 with the change.
+- Not run: a reset against a real Codex account, since it would use one of
+  the owner's resets. The desktop window, Windows, and macOS were not run
+  either.

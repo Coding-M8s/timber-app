@@ -101,10 +101,25 @@ change them here first when they change.
   Codex model's, sit under "<model> only" below the main windows and never
   set the button's number. An answer that cannot be read is a status in the
   section, never a dialog: "Not signed in" or "Usage unavailable", each
-  saying the app asks again in 5 minutes. Refresh asks again, still at most
-  once in 5 minutes for each agent. The foot says each agent's own command
+  saying the app asks again in 5 minutes. Refresh asks every agent again at
+  once, whatever the 5 minutes. The foot says each agent's own command
   reports its limits, Cursor answers the API key saved in Settings, and the
   app never reads an agent's sign-in.
+  A Codex account with free resets shows a line after its windows, such as
+  "2 resets available · next expires Dec 28" (the weekday within a week).
+  Hovering the line shows each reset's title, such as "Full reset (Weekly +
+  5 hr)". "Use a reset" sits at its right. A reset cannot be undone, so the
+  button first asks: the line gives way to a bordered box that says "Use one of your 2
+  Codex resets, "Full reset (Weekly + 5 hr)"? It resets the limits now and
+  cannot be undone." Cancel is focused and comes first; "Use reset" is
+  second. While it runs the button reads "Resetting..." and is disabled.
+  Then a status line says what it came to:
+  - "Limits reset.", and the limits are read again at once;
+  - "Nothing to reset yet, so no reset was used.";
+  - "No resets left.";
+  - "Could not use a reset. Trying again never uses a second one."
+  An account with no resets shows no line, only the last status.
+  Claude Code and Cursor have no resets.
   Cursor (issue 556) shows "Included" (its month's included usage), "Auto",
   "API", and "On-demand" (spend against its own limit, only when it has
   one), all resetting at the end of the billing period; its button number

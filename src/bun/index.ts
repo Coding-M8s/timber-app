@@ -776,7 +776,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Runs the saved agents' status commands from the registry. Their output can hold an email address: only the state leaves (see ./agent-sign-in.ts).
 			agentSignIns: () => signIns.read(),
 			// Runs the saved agents' own clients for their plan limits, or asks Cursor with the person's key. Their answers can hold an account's id: only the windows leave (see ./agent-usage.ts).
-			agentUsage: () => usage.read(),
+			agentUsage: request => usage.read(request ?? {}),
+			// Runs the row's own client once to use one of its resets. Only the outcome leaves (see ./agent-usage.ts).
+			useUsageReset: ({ name, attempt }) => usage.useReset(name, attempt),
 			// Which agents have a key, never the key itself (see ./agent-keys.ts).
 			agentUsageKeys: async () => ({ agents: agentKeys.agents(), problem: agentKeys.problem() }),
 			setAgentUsageKey: async ({ agent, key }) => {

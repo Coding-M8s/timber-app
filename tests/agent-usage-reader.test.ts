@@ -29,10 +29,10 @@ ${RECORD}
 read line; echo "$line" > "$OUT/stdin"
 sleep 60 & echo $! > "$OUT/child"
 cat '${fixture(answer)}'; wait`;
-const codexScript = (answer: string) => `
+const codexScript = (answer: string, outcome = "reset") => `
 if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
 ${RECORD}
-while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits*) cat '${fixture(answer)}';; esac; done
+while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits/read*) cat '${fixture(answer)}';; *rateLimitResetCredit/consume*) sleep 0.3; echo '{"id":2,"result":{"outcome":"${outcome}"}}';; esac; done
 echo ended > "$OUT/ended"`;
 
 function sample(name: string, scripts: Record<string, string>, initial: readonly AgentSetting[], { timeout }: { timeout?: number } = {}) {
@@ -111,6 +111,45 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		const later = await s.reader.read();
 		expect(s.runs("claude")).toHaveLength(2);
 		expect(later[0]?.readAt).toBe(1_000_000 + USAGE_FLOOR_MILLISECONDS);
+	}, 30_000);
+
+	test("Refresh asks again at once, whatever the 5 minutes; a read after it waits them again", async () => {
+		const s = sample("fresh", { claude: claudeScript("claude-get-usage.jsonl") }, [CLAUDE]);
+		await s.reader.read();
+		s.pass(1_000);
+		const fresh = await s.reader.read({ fresh: true });
+		expect(s.runs("claude")).toHaveLength(2);
+		expect(fresh[0]?.readAt).toBe(1_001_000);
+		s.pass(1_000);
+		expect(await s.reader.read()).toEqual(fresh);
+		expect(s.runs("claude")).toHaveLength(2);
+	}, 30_000);
+
+	test("a reset runs Codex's own client with the attempt's key; a second ask shares it; the next read asks at once", async () => {
+		const s = sample("reset", { codex: codexScript("codex-rate-limits-plus.jsonl") }, [CODEX]);
+		const before = await s.reader.read();
+		expect(before[0]?.reading).toHaveProperty("resets.available", 2);
+		const [one, other] = await Promise.all([s.reader.useReset("Codex", "attempt-1"), s.reader.useReset("Codex", "attempt-2")]);
+		expect([one, other]).toEqual(["reset", "reset"]);
+		const consumed = s.read("codex", "stdin").trim().split("\n").map(line => JSON.parse(line)).filter(message => message.method === "account/rateLimitResetCredit/consume");
+		expect(consumed).toEqual([{ id: 2, method: "account/rateLimitResetCredit/consume", params: { idempotencyKey: "attempt-1" } }]);
+		expect(s.runs("codex")).toEqual(["app-server", "app-server"]);
+		s.pass(1_000);
+		await s.reader.read();
+		expect(s.runs("codex")).toHaveLength(3);
+		expect(s.left()).toEqual([]);
+	}, 30_000);
+
+	test("a reset Codex refuses leaves the 5 minutes; a row that has no resets or is not saved runs nothing", async () => {
+		const s = sample("no-reset", { claude: claudeScript("claude-get-usage.jsonl"), codex: codexScript("codex-rate-limits-plus.jsonl", "nothingToReset") }, [CLAUDE, CODEX]);
+		await s.reader.read();
+		expect(await s.reader.useReset("Codex", "attempt-1")).toBe("nothing-to-reset");
+		s.pass(1_000);
+		await s.reader.read();
+		expect(s.runs("codex")).toHaveLength(2);
+		expect(await s.reader.useReset("Claude Code", "attempt-2")).toBe("failed");
+		expect(await s.reader.useReset("Gone", "attempt-3")).toBe("failed");
+		expect(s.runs("claude")).toHaveLength(1);
 	}, 30_000);
 
 	test("a read during another shares its question; rows of one account give one reading", async () => {

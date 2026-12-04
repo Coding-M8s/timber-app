@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { glanceDescription, glanceNames, readAgo, readingStatus, resetText, glanceWindow, warns } from "../src/mainview/agent-usage-format";
+import { glanceDescription, glanceNames, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, glanceWindow, warns } from "../src/mainview/agent-usage-format";
 import { agentDraftsOf, agentsDraftModel, agentSignInLine, editAgentDraft } from "../src/mainview/agent-format";
 import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace } from "../src/mainview/components/PlanLimits";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
@@ -106,16 +106,49 @@ describe("when the readout shows", () => {
 			entry(CLAUDE, "claude", read(["5-hour", 42], ["Weekly", 18], ["Weekly", 63, "Fable"]), 0),
 			entry(CODEX, "codex", read(["5-hour", 84], ["Weekly", 31]), 0),
 			entry({ name: "Claude work", command: "claude", configFolder: "~/work" }, "claude", { state: "not-signed-in" }, 0),
-		]} now={120_000} reading={false} onRefresh={() => {}} />);
+		]} now={120_000} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
 		expect(markup).toContain('role="dialog" aria-label="Plan limits"');
 		expect(markup).toContain("Fable only");
 		expect(markup).toContain("Read 2 min ago");
 		expect(markup).toContain('<li class="limits-row limits-row-warn"><span class="limits-label">5-hour</span>');
 		expect(markup).toContain("Not signed in");
 		expect(markup).toContain("The app never reads an agent&#x27;s sign-in.");
-		const reading = renderToStaticMarkup(<PlanLimitsPanel usage={[entry(CLAUDE, "claude", read(["5-hour", 1]))]} now={0} reading={true} onRefresh={() => {}} />);
+		const reading = renderToStaticMarkup(<PlanLimitsPanel usage={[entry(CLAUDE, "claude", read(["5-hour", 1]))]} now={0} reading={true} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
 		expect(reading).toContain("Reading...");
 		expect(reading).toContain("disabled");
+	});
+
+	test("Codex's resets: the count and the soonest expiry with a button; while one runs it waits; what it came to; none shows nothing", () => {
+		const now = new Date(2026, 11, 4, 12).getTime();
+		const resets = { available: 2, credits: [{ title: "Full reset (Weekly + 5 hr)", expiresAt: new Date(2026, 11, 28, 9).toISOString() }, { title: "Full reset (Weekly + 5 hr)", expiresAt: null }] };
+		const codex = entry(CODEX, "codex", { ...read(["5-hour", 84]), resets } as UsageReading, now);
+		const panel = (used: Parameters<typeof PlanLimitsPanel>[0]["resets"], usage = [codex]) => renderToStaticMarkup(<PlanLimitsPanel usage={usage} now={now} reading={false} onRefresh={() => {}} resets={used} onUseReset={() => {}} />);
+		const idle = panel({});
+		expect(idle).toContain(`title="Full reset (Weekly + 5 hr)">${resetsText(resets, now)}</span>`);
+		expect(idle).toContain('<button type="button" class="text-button limits-reset-use">Use a reset</button>');
+		expect(idle).not.toContain("limits-reset-confirm");
+		expect(panel({ Codex: { using: true, outcome: null } })).toContain('disabled="">Resetting...</button>');
+		expect(panel({ Codex: { using: false, outcome: "nothing-to-reset" } })).toContain(`role="status">${resetOutcomeText("nothing-to-reset")}</p>`);
+		// None left: no count and no button, but what the last came to.
+		const spent = panel({ Codex: { using: false, outcome: "reset" } }, [entry(CODEX, "codex", read(["5-hour", 0]), now)]);
+		expect(spent).not.toContain("Use a reset");
+		expect(spent).toContain("Limits reset.");
+		expect(panel({}, [entry(CODEX, "codex", read(["5-hour", 0]), now), entry(CLAUDE, "claude", read(["5-hour", 1]), now)])).not.toContain("limits-resets");
+	});
+
+	test("a reset's words: the count and expiry, the question, and each outcome", () => {
+		const now = new Date(2026, 11, 4, 12).getTime();
+		const at = (days: number) => new Date(now + days * 24 * 60 * 60_000).toISOString();
+		const credit = (expiresAt: string | null, title: string | null = "Full reset (Weekly + 5 hr)") => ({ title, expiresAt });
+		expect(resetsText({ available: 2, credits: [credit(at(24)), credit(null)] }, now, "en-US")).toBe("2 resets available · next expires Dec 28");
+		expect(resetsText({ available: 1, credits: [credit(at(2))] }, now, "en-US")).toBe(`1 reset available · expires ${new Date(at(2)).toLocaleDateString("en-US", { weekday: "short" })}`);
+		expect(resetsText({ available: 1, credits: [credit(null)] }, now, "en-US")).toBe("1 reset available");
+		expect(resetsText({ available: 3, credits: [] }, now, "en-US")).toBe("3 resets available");
+		expect(resetQuestion({ available: 2, credits: [credit(null)] }, "Codex")).toBe('Use one of your 2 Codex resets, "Full reset (Weekly + 5 hr)"? It resets the limits now and cannot be undone.');
+		expect(resetQuestion({ available: 1, credits: [credit(null, null)] }, "Codex")).toBe("Use your last Codex reset? It resets the limits now and cannot be undone.");
+		expect((["reset", "already-redeemed", "nothing-to-reset", "no-credit", "failed"] as const).map(resetOutcomeText)).toEqual([
+			"Limits reset.", "Limits reset.", "Nothing to reset yet, so no reset was used.", "No resets left.", "Could not use a reset. Trying again never uses a second one.",
+		]);
 	});
 
 	test("at the foot of the sidebar the popover is fixed above the button, toward the workspace", () => {
@@ -193,6 +226,49 @@ describe("on the mock engine", () => {
 			clock.mockRestore();
 		}
 	});
+
+	test("a reset: one attempt key a try, kept after a failure; a reset reads again at once; then none left", async () => {
+		const { engine, store } = await started();
+		const resets = () => {
+			const codex = store.getState().agentUsage?.find(usage => usage.agent === "codex")?.reading;
+			return codex?.state === "read" ? codex.resets?.available ?? 0 : null;
+		};
+		expect(resets()).toBe(2);
+		const using = store.useUsageReset("Codex");
+		expect(store.getState().usageResets.Codex).toEqual({ using: true, outcome: null });
+		// A second click while it runs does nothing.
+		await store.useUsageReset("Codex");
+		await using;
+		expect(engine.resetAttempts()).toHaveLength(1);
+		expect(store.getState().usageResets.Codex).toEqual({ using: false, outcome: "reset" });
+		expect(engine.freshUsageRequests()).toBe(1);
+		expect(resets()).toBe(1);
+		await store.useUsageReset("Codex");
+		expect(resets()).toBe(0);
+		await store.useUsageReset("Codex");
+		expect(store.getState().usageResets.Codex?.outcome).toBe("no-credit");
+		const [first, second, third] = engine.resetAttempts();
+		expect(new Set([first, second, third]).size).toBe(3);
+		// A failure keeps its key: trying again is the same attempt.
+		await store.useUsageReset("Claude Code");
+		await store.useUsageReset("Claude Code");
+		expect(store.getState().usageResets["Claude Code"]?.outcome).toBe("failed");
+		const tries = engine.resetAttempts().slice(3);
+		expect(tries).toHaveLength(2);
+		expect(tries[0]).toBe(tries[1]!);
+		expect(engine.freshUsageRequests()).toBe(2);
+	});
+
+	test("Refresh asks at once, as fresh, even right after the readout asked", async () => {
+		const { engine, store } = await started();
+		await store.loadAgentUsage(USAGE_FLOOR_MILLISECONDS);
+		const requests = engine.usageRequests();
+		await store.refreshAgentUsage();
+		expect(engine.usageRequests()).toBe(requests + 1);
+		expect(engine.freshUsageRequests()).toBe(1);
+		await store.loadAgentUsage();
+		expect(engine.freshUsageRequests()).toBe(1);
+	});
 });
 
 describe("the switch in Settings, Agents", () => {
@@ -265,7 +341,7 @@ describe("Cursor's plan limits, with a key the person gives (issue 556)", () => 
 		expect(shownUsage({ agentUsage: [noKey] })).toBeNull();
 		const both = [entry(CLAUDE, "claude", read(["5-hour", 42])), noKey];
 		expect(shownUsage({ agentUsage: both })).toEqual(both);
-		const panel = renderToStaticMarkup(<PlanLimitsPanel usage={both} now={0} reading={false} onRefresh={noop} />);
+		const panel = renderToStaticMarkup(<PlanLimitsPanel usage={both} now={0} reading={false} onRefresh={noop} resets={{}} onUseReset={noop} />);
 		expect(panel).toContain("No API key");
 		expect(panel).toContain("paste an API key in Settings, Agents");
 	});

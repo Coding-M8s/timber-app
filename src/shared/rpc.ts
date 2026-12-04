@@ -106,7 +106,8 @@ export type AppRPC = {
 			savePreferences: { params: { change: Partial<Preferences>; repositoryAgents: RepositoryAgentChange | null }; response: Answer<"savePreferences"> };
 			locateAgents: { params: {}; response: Answer<"locateAgents"> };
 			agentSignIns: { params: {}; response: Answer<"agentSignIns"> };
-			agentUsage: { params: {}; response: Answer<"agentUsage"> };
+			agentUsage: { params: { fresh?: boolean }; response: Answer<"agentUsage"> };
+			useUsageReset: { params: { name: string; attempt: string }; response: Answer<"useUsageReset"> };
 			agentUsageKeys: { params: {}; response: Answer<"agentUsageKeys"> };
 			setAgentUsageKey: { params: { agent: AgentId; key: string | null }; response: Answer<"setAgentUsageKey"> };
 			statusHooks: { params: {}; response: Answer<"statusHooks"> };
