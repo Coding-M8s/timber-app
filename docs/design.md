@@ -2671,3 +2671,12 @@ way, or the row wraps and the button takes a line of its own. In Settings,
 a label that changes while it runs, such as "Test connection" to
 "Testing", keeps the button as wide as the wider of the two, so the row
 does not move.
+
+Three things move without end: the working ring, the bar of a running
+command, and the arrow of a repository being fetched. Each stands still when
+the system asks for less motion, and also while the window is hidden or does
+not have the focus: the ring stays an open ring and the bar a full bar, so
+working still shows. Even one turning ring kept WebKit drawing every frame,
+about 3% of a core, and a ring that pulsed its opacity instead cost the same
+(issue 606). A new endless animation needs both still rules;
+`tests/endless-animations.test.ts` fails without them.

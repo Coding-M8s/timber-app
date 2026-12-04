@@ -32,3 +32,12 @@ export function followWindowState(report: (state: WindowState) => void, source: 
 		source.window.removeEventListener("blur", tell);
 	};
 }
+
+/**
+ * Mark the page away while the window is hidden or not focused, so its endless
+ * animations (the working ring, the progress bar, the fetch arrow) stand still:
+ * each kept WebKit's compositor drawing every frame (issue 606).
+ */
+export function markAway(root: Pick<Element, "toggleAttribute">, window: WindowState): void {
+	root.toggleAttribute("data-away", !window.visible || !window.focused);
+}

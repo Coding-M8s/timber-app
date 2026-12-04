@@ -7,7 +7,7 @@ import { createEngine } from "./engine";
 import { createAppStore } from "./store/store";
 import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
-import { followWindowState } from "./window-state";
+import { followWindowState, markAway } from "./window-state";
 import "./stylesheets";
 
 const root = createRoot(document.getElementById("root")!);
@@ -57,7 +57,10 @@ Promise.all([themedEngine(), sampleDialog()]).then(
 	([engine, sample]) => {
 		const store = createAppStore(engine);
 		store.start();
-		followWindowState(window => store.windowChanged(window));
+		followWindowState(window => {
+			store.windowChanged(window);
+			markAway(document.documentElement, window);
+		});
 		// Rendered at once, not when React gets to it, so the window is told it can show only once there is something to see.
 		flushSync(() =>
 			root.render(

@@ -1848,6 +1848,11 @@ pre:focus-visible {
 	}
 }
 
+/* Still too while the window is hidden or not focused, so WebKit does not draw every frame for it (issue 606). */
+:root[data-away] .status-glyph.status-working {
+	animation: none;
+}
+
 /*
  * How many of a session's tasks (subagents and background tasks) run, beside its
  * mark on the row and on its chip: the most urgent one's shape and color, and the count.
@@ -3915,6 +3920,13 @@ pre:focus-visible {
 		animation: none;
 		opacity: 0.6;
 	}
+}
+
+/* The same full bar while the window is hidden or not focused (issue 606). */
+:root[data-away] .progress::before {
+	width: 100%;
+	animation: none;
+	opacity: 0.6;
 }
 
 /* The "Existing branch" mode of the worktree dialog (issue 7): the branches to pick from, the checkbox, and the note. */
@@ -6338,6 +6350,10 @@ pre:focus-visible {
 	.group-fetch.fetching svg {
 		animation: none;
 	}
+}
+
+:root[data-away] .group-fetch.fetching svg {
+	animation: none;
 }
 
 /* Quiet: grey words beside the name, not the red of errors. Pull requests that could not be read are said the same way. */
