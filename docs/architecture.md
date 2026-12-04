@@ -6398,10 +6398,14 @@ each starts when it is shown.
   Typing, resizing, and saying what was drawn are RPC messages with no
   answer. Output comes as messages too. The data is in
   `src/shared/terminal.ts`.
-- **Output.** Gathered for 4 ms, or until 64 KiB, and sent in parts numbered
-  per session. The main process keeps the last 512 KiB (`SCROLLBACK_LIMIT`)
-  so the interface can draw a session again, for example after the window
-  reloads. The window says which parts it drew. When more than 1 MiB it has
+- **Output.** Gathered for 16 ms, one frame, or until 64 KiB, and sent in
+  parts numbered per session. The main process keeps the last 512 KiB
+  (`SCROLLBACK_LIMIT`) so the interface can draw a session again, for
+  example after the window reloads. What it keeps starts with the sequences
+  that set the terminal modes the dropped text left on, such as bracketed
+  paste, the mouse, focus reports, or the alternate screen
+  (`createModeTracker` in `src/shared/terminal-modes.ts`), so a terminal
+  that draws it from a fresh screen is in the modes the program set. The window says which parts it drew. When more than 1 MiB it has
   not drawn is on its way, the main process keeps output without sending it,
   and once the window caught up sends what it kept in one part that starts
   the screen afresh. So a program that prints without end cannot bury the
@@ -6420,9 +6424,33 @@ each starts when it is shown.
   them. The font, the text size, and the cursor come from Settings,
   Terminal (see "Terminal appearance" below). Each session's drawn terminal lives
   outside React for as long as the session does; a pane borrows it while it
-  shows, so its scrollback and screen survive switching worktrees. A pane
-  that shows for the first time draws what the main process kept, then
-  every new part once (`src/mainview/terminal-feed.ts`, pure). What was kept
+  shows, so its scrollback and screen survive switching worktrees. A drawn
+  terminal hears its session only once it first shows, and then draws what
+  the main process kept, then every new part once
+  (`src/mainview/terminal-feed.ts`, pure). Off screen it draws nothing
+  (issue 604): each part is kept and said drawn at once, so the main
+  process never holds the session back, and showing it again draws what
+  was kept in one part before the terminal fits its pane, as it was
+  printed at the old size (`createShownDraws`). Past 512 KiB kept
+  (`SCROLLBACK_LIMIT`), it drops what it kept and stops hearing the
+  session; showing it again draws what the main process kept, from a fresh
+  screen, as the first show does. A busy agent passes that in minutes, so
+  after a long time off screen its history is the main process's last 512
+  KiB, not xterm's 10000 rows, and the scroll position starts at the
+  bottom. Text drawn late may hold a program's questions to its terminal,
+  such as where the cursor is or what its colors are; xterm answers them
+  on the session's input, which now reaches whatever runs, such as a shell
+  that prints the answer at its prompt. So while text kept off screen, or
+  the session read afresh after it, is drawn, those questions go unanswered
+  (`createDrawWriter`). The first read of a session is answered as before,
+  since a program that just started may wait for the answer (`muteReplies` in
+  `src/mainview/terminal-replies.ts`): device attributes and status, mode
+  and setting requests, and color questions; a color set is still drawn.
+  A program that asks while its session is off screen gets no answer at
+  all, as one in a session never shown does. The main process still sends
+  every part, and the store still hears it, so the chip still marks a
+  session that printed off screen: only xterm's parsing and drawing stop.
+  The phone, which taps the main process's output itself, is not touched. What was kept
   can start in the middle of a full-screen program's picture, so when it
   leaves the alternate screen on, the size is changed for a moment and the
   program draws itself again. The pane's size goes to the shell after it
@@ -8192,7 +8220,7 @@ What the agent prints on screen is still never read, parsed, or answered.
   `src/shared/session-status.ts`). A change carries every child, so with
   255 children of the longest titles and ids it is about 300 KB, and about
   85 KB with plain short ones; Claude Code sends at most 32. Both go through `onTerminalChanged` in one change, at most
-  once per 4 ms output part, so a stream of progress from many children
+  once per 16 ms output part, so a stream of progress from many children
   does not flood the window. A record is compared with what it was, so a
   report repeating itself is no change and sends nothing. The exit is told
   in the same change as the status it leaves. No `Engine` or `rpc.ts`

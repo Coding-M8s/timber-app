@@ -4,6 +4,7 @@
  * interface only draws what it prints and passes on what is typed.
  */
 
+import { createModeTracker } from "./terminal-modes";
 import type { AgentId } from "./agent-registry";
 import type { ResumableAgent } from "./agent-resume";
 import type { RestoreTag } from "./saved-sessions";
@@ -438,7 +439,10 @@ export const isWebLink = (url: string): boolean => webLink(url) !== null;
 /**
  * The end of a session's output, kept within `limit` code units. Whole parts
  * are dropped from the front; a single part longer than the limit keeps its
- * end. Every part takes the next `seq`.
+ * end. Every part takes the next `seq`. A snapshot starts with the sequences
+ * that set the terminal modes the dropped text left on, such as bracketed
+ * paste, the mouse, or the alternate screen (issue 604), so a terminal that
+ * draws it from a fresh screen is in the modes the session's program set.
  */
 export interface Scrollback {
 	append(data: string): number;
@@ -447,6 +451,7 @@ export interface Scrollback {
 
 export function createScrollback(limit: number = SCROLLBACK_LIMIT): Scrollback {
 	const parts: string[] = [];
+	const dropped = createModeTracker();
 	let length = 0;
 	let seq = 0;
 	return {
@@ -455,10 +460,16 @@ export function createScrollback(limit: number = SCROLLBACK_LIMIT): Scrollback {
 			const kept = data.length > limit ? data.slice(data.length - limit) : data;
 			parts.push(kept);
 			length += kept.length;
-			while (length > limit && parts.length > 1) length -= parts.shift()!.length;
+			// Read in the order printed: the older parts first, then the head cut from this one.
+			while (length > limit && parts.length > 1) {
+				const part = parts.shift()!;
+				dropped.read(part);
+				length -= part.length;
+			}
+			if (kept !== data) dropped.read(data.slice(0, data.length - limit));
 			return seq;
 		},
-		snapshot: () => ({ data: parts.join(""), seq }),
+		snapshot: () => ({ data: dropped.restore() + parts.join(""), seq }),
 	};
 }
 

@@ -3,7 +3,10 @@ import { createQuitGuard } from "../src/bun/quit-guard";
 import {
 	SCROLLBACK_LIMIT, clampTerminalSize, createScrollback, describeQuitRequest, describeTerminalExit, isWebLink, pickShell, pickWindowsShell, webLink,
 } from "../src/shared/terminal";
-import { createTerminalFeed } from "../src/mainview/terminal-feed";
+import { Terminal } from "@xterm/xterm";
+import { type Draw, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
+import { createDrawWriter, muteReplies } from "../src/mainview/terminal-replies";
+import { createModeTracker } from "../src/shared/terminal-modes";
 import { clipboardKey, closeTerminalLabel, describeTerminalState, leftInAlternateScreen, newLineKey, opensLink, shellName } from "../src/mainview/terminal-format";
 
 const keydown = (key: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "metaKey" | "altKey", boolean>> = {}) =>
@@ -96,6 +99,232 @@ describe("the feed of one session", () => {
 		feed.receive({ seq: 10, data: "!" });
 		expect(feed.begin({ data: "ab", seq: 2 })).toEqual({ data: "kept!", seq: 10, reset: true });
 		expect(feed.receive({ seq: 20, data: "end", reset: true })).toEqual({ data: "end", seq: 20, reset: true });
+	});
+});
+
+/** A drawn terminal's draws over a pretend session: what it wrote, and the parts the test sends it (issue 604). */
+function pretendShownDraws(limit = 100) {
+	const written: { draw: Draw; replay: boolean; done: () => void }[] = [];
+	const acknowledged: number[] = [];
+	let watches = 0;
+	let stops = 0;
+	let hear: ((draw: Draw, done: () => void) => void) | null = null;
+	const draws = createShownDraws({
+		watch(draw) {
+			watches += 1;
+			hear = draw;
+			return () => {
+				stops += 1;
+				hear = null;
+			};
+		},
+		write: (draw, replay, done) => void written.push({ draw, replay, done }),
+		limit,
+	});
+	const print = (draw: Draw) => hear?.(draw, () => acknowledged.push(draw.seq));
+	return { draws, written, acknowledged, print, counts: () => ({ watches, stops }) };
+}
+
+describe("a session's terminal off screen (issue 604)", () => {
+	test("a later part is added to what was kept, and one that starts afresh replaces it", () => {
+		expect(mergeDraw(null, { data: "a", seq: 1, reset: false })).toEqual({ data: "a", seq: 1, reset: false });
+		expect(mergeDraw({ data: "a", seq: 1, reset: true }, { data: "b", seq: 2, reset: false })).toEqual({ data: "ab", seq: 2, reset: true });
+		expect(mergeDraw({ data: "a", seq: 1, reset: false }, { data: "b", seq: 2, reset: true })).toEqual({ data: "b", seq: 2, reset: true });
+	});
+
+	test("it hears its session only once it shows, and draws each part as it comes while it shows", () => {
+		const { draws, written, print, counts } = pretendShownDraws();
+		expect(counts()).toEqual({ watches: 0, stops: 0 });
+		let fitted = 0;
+		draws.show(() => fitted++);
+		expect(counts()).toEqual({ watches: 1, stops: 0 });
+		expect(fitted).toBe(1);
+		print({ data: "snapshot", seq: 3, reset: true });
+		print({ data: "x", seq: 4, reset: false });
+		// The first read is not muted: a program that just started waits for its answers.
+		expect(written.map(({ draw, replay }) => [draw.data, replay])).toEqual([["snapshot", false], ["x", false]]);
+	});
+
+	test("off screen, nothing is drawn and each part is acknowledged at once; showing again draws what was kept in one part, then fits", () => {
+		const { draws, written, acknowledged, print } = pretendShownDraws();
+		draws.show(() => {});
+		print({ data: "start", seq: 1, reset: true });
+		draws.hide();
+		print({ data: "a", seq: 2, reset: false });
+		print({ data: "b", seq: 3, reset: false });
+		expect(written).toHaveLength(1);
+		expect(acknowledged).toEqual([2, 3]);
+		let fitted = 0;
+		draws.show(() => fitted++);
+		expect(written.map(({ draw, replay }) => [draw, replay])).toEqual([[{ data: "start", seq: 1, reset: true }, false], [{ data: "ab", seq: 3, reset: false }, true]]);
+		// It fits only once what was printed at the old size is drawn.
+		expect(fitted).toBe(0);
+		written[1]!.done();
+		expect(fitted).toBe(1);
+		// Shown again with nothing kept, it fits at once and draws nothing.
+		draws.hide();
+		draws.show(() => fitted++);
+		draws.show(() => fitted++);
+		expect(fitted).toBe(3);
+		expect(written).toHaveLength(2);
+	});
+
+	test("the first read of the session, come while off screen, is drawn with its questions answered; what was printed off screen after a show is not", () => {
+		const { draws, written, print } = pretendShownDraws();
+		draws.show(() => {});
+		draws.hide();
+		print({ data: "snapshot", seq: 1, reset: true });
+		draws.show(() => {});
+		draws.hide();
+		print({ data: "later", seq: 2, reset: false });
+		draws.show(() => {});
+		expect(written.map(({ draw, replay }) => [draw.data, replay])).toEqual([["snapshot", false], ["later", true]]);
+	});
+
+	test("a part that starts the screen afresh, such as a held-back session's, replaces what was kept", () => {
+		const { draws, written, print } = pretendShownDraws();
+		draws.show(() => {});
+		draws.hide();
+		print({ data: "old", seq: 1, reset: false });
+		print({ data: "whole screen", seq: 5, reset: true });
+		print({ data: "!", seq: 6, reset: false });
+		draws.show(() => {});
+		expect(written.map(({ draw, replay }) => [draw, replay])).toEqual([[{ data: "whole screen!", seq: 6, reset: true }, false]]);
+	});
+
+	test("past the limit, it stops hearing the session and drops what it kept; showing again reads the session afresh", () => {
+		const { draws, written, acknowledged, print, counts } = pretendShownDraws(4);
+		draws.show(() => {});
+		draws.hide();
+		print({ data: "abc", seq: 1, reset: false });
+		print({ data: "de", seq: 2, reset: false });
+		expect(counts()).toEqual({ watches: 1, stops: 1 });
+		expect(acknowledged).toEqual([1, 2]);
+		print({ data: "unheard", seq: 3, reset: false });
+		let fitted = 0;
+		draws.show(() => fitted++);
+		expect(counts()).toEqual({ watches: 2, stops: 1 });
+		expect(fitted).toBe(1);
+		expect(written).toEqual([]);
+		print({ data: "snapshot", seq: 3, reset: true });
+		expect(written.map(({ draw, replay }) => [draw.data, replay])).toEqual([["snapshot", true]]);
+	});
+
+	test("stopped, it hears nothing more and draws nothing", () => {
+		const { draws, written, print, counts } = pretendShownDraws();
+		draws.show(() => {});
+		draws.hide();
+		print({ data: "a", seq: 1, reset: false });
+		draws.stop();
+		expect(counts()).toEqual({ watches: 1, stops: 1 });
+		print({ data: "b", seq: 2, reset: false });
+		expect(written).toEqual([]);
+	});
+});
+
+describe("questions in text drawn late (issue 604)", () => {
+	const drawn = (terminal: Terminal, data: string) => new Promise<void>(resolve => terminal.write(data, resolve));
+
+	test("xterm answers a program's questions, except in text a muted terminal draws, and still draws the rest", async () => {
+		const terminal = new Terminal({ allowProposedApi: true });
+		const answers: string[] = [];
+		terminal.onData(data => answers.push(data));
+		let muted = true;
+		const stop = muteReplies(terminal.parser, () => muted);
+		await drawn(terminal, "ab\x1b[6n\x1b[c\x1b[>c\x1b[?6n\x1b[?2004$p\x1b]11;?\x07\x1bP$q m\x1b\\");
+		expect(answers).toEqual([]);
+		expect(terminal.buffer.active.getLine(0)!.translateToString(true)).toBe("ab");
+		muted = false;
+		await drawn(terminal, "\x1b[6n");
+		expect(answers).toEqual(["\x1b[1;3R"]);
+		stop();
+		muted = true;
+		await drawn(terminal, "\x1b[6n");
+		expect(answers).toHaveLength(2);
+		terminal.dispose();
+	});
+
+	test("setting a color is never muted, only asking for one", async () => {
+		const terminal = new Terminal({ allowProposedApi: true });
+		const parser = { registerCsiHandler: terminal.parser.registerCsiHandler.bind(terminal.parser), registerDcsHandler: terminal.parser.registerDcsHandler.bind(terminal.parser), registerOscHandler: terminal.parser.registerOscHandler.bind(terminal.parser) };
+		const heard: string[] = [];
+		parser.registerOscHandler(11, data => {
+			heard.push(data);
+			return true;
+		});
+		muteReplies(parser, () => true);
+		await drawn(terminal, "\x1b]11;#000000\x07\x1b]11;?\x07");
+		// The setting reached the handler under the mute; the question stopped at the mute.
+		expect(heard).toEqual(["#000000"]);
+		terminal.dispose();
+	});
+});
+
+describe("drawing late text on a real xterm (issue 604)", () => {
+	test("a replayed part goes unanswered, and the live parts queued around it are answered", async () => {
+		const terminal = new Terminal({ allowProposedApi: true });
+		const answers: string[] = [];
+		terminal.onData(data => answers.push(data));
+		const writer = createDrawWriter(terminal);
+		const drawn = (draw: Draw, replay: boolean) => new Promise<void>(resolve => writer.write(draw, replay, resolve));
+		// Queued back to back, as parts arrive: only the replayed one is muted.
+		const all = Promise.all([
+			drawn({ data: "\x1b[6n", seq: 1, reset: false }, false),
+			drawn({ data: "old\x1b[6n\x1b[c", seq: 2, reset: false }, true),
+			drawn({ data: "\x1b[6n", seq: 3, reset: false }, false),
+		]);
+		await all;
+		expect(answers).toEqual(["\x1b[1;1R", "\x1b[1;4R"]);
+		await drawn({ data: "fresh", seq: 4, reset: true }, true);
+		expect(terminal.buffer.active.getLine(0)!.translateToString(true)).toBe("fresh");
+		writer.dispose();
+		terminal.dispose();
+	});
+});
+
+describe("terminal modes the dropped text left (issue 604)", () => {
+	test("each mode set is put back, a sequence cut between parts is read whole, and a full reset forgets them", () => {
+		const modes = createModeTracker();
+		expect(modes.restore()).toBe("");
+		modes.read("a\x1b[?2004h\x1b[?1049h\x1b[?1000;1006h\x1b[?25l\x1b[?12");
+		modes.read("h\x1b[?1000l\x1b");
+		modes.read("[?1004h");
+		expect(modes.restore()).toBe("\x1b[?25l\x1b[?1047h\x1b[?1004h\x1b[?1006h\x1b[?2004h");
+		modes.read("\x1bc\x1b[?1h");
+		expect(modes.restore()).toBe("\x1b[?1h");
+	});
+
+	test("turning off any mouse tracking mode turns tracking off, and a cut sequence goes on into what follows", () => {
+		const modes = createModeTracker();
+		modes.read("\x1b[?1002h\x1b[?1000l");
+		expect(modes.restore()).toBe("");
+		modes.read("\x1b[?1003h\x1b[?10");
+		expect(modes.restore()).toBe("\x1b[?1003h\x1b[?10");
+	});
+
+	test("the dropped text is read in the order printed, and a sequence cut where the kept text starts is drawn whole", () => {
+		const oversize = createScrollback(10);
+		oversize.append("\x1b[?1049h");
+		oversize.append("\x1b[?1049l01234567890123456789");
+		expect(oversize.snapshot().data).toBe("0123456789");
+		const cut = createScrollback(10);
+		cut.append("abcdefg\x1b[?10");
+		cut.append("49h1234567");
+		expect(cut.snapshot().data).toBe("\x1b[?1049h1234567");
+	});
+
+	test("a snapshot past the limit starts in the modes the dropped text left, so a fresh xterm drawing it is in them", async () => {
+		const scrollback = createScrollback(10);
+		scrollback.append("\x1b[?2004h\x1b[?1049h");
+		scrollback.append("0123456789");
+		const snapshot = scrollback.snapshot();
+		expect(snapshot.data).toBe("\x1b[?1047h\x1b[?2004h0123456789");
+		const terminal = new Terminal({ allowProposedApi: true });
+		await new Promise<void>(resolve => terminal.write(snapshot.data, resolve));
+		expect(terminal.modes.bracketedPasteMode).toBe(true);
+		expect(terminal.buffer.active.type).toBe("alternate");
+		expect(leftInAlternateScreen(snapshot.data)).toBe(true);
+		terminal.dispose();
 	});
 });
 

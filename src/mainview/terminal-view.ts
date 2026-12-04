@@ -14,6 +14,9 @@ import { NEW_LINE_INPUT, clipboardKey, leftInAlternateScreen, newLineKey, sessio
 import { terminalLinks } from "./terminal-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
+import { createShownDraws } from "./terminal-feed";
+import { createDrawWriter } from "./terminal-replies";
+import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
 
 /**
@@ -21,8 +24,11 @@ import { isMac } from "./platform";
  *
  * It lives outside React, for as long as its session does, so selecting
  * another worktree and coming back finds it with its scrollback and its
- * screen as they were. A pane lends it a place on screen with `attach` and
- * takes it back with `detach`.
+ * screen. A pane lends it a place on screen with `attach` and takes it back
+ * with `detach`. While it is off screen, what the session prints is kept,
+ * not drawn, and drawn in one go when it shows again; after a long time off
+ * screen, its screen is drawn afresh from what the engine kept
+ * (`createShownDraws` in ./terminal-feed.ts).
  */
 export interface TerminalView {
 	attach(container: HTMLElement): void;
@@ -180,7 +186,6 @@ function createView(store: AppStore, id: string): TerminalView {
 		return true;
 	});
 	let opened = false;
-	let first = true;
 	/**
 	 * The WebGL drawing, held only while the terminal is on screen, because a
 	 * window gets a limited number of WebGL contexts. It draws faster than the
@@ -221,19 +226,20 @@ function createView(store: AppStore, id: string): TerminalView {
 			view.fit();
 		});
 	});
-	const stopWatching = store.watchTerminal(id, (draw, done) => {
-		const replay = first;
-		first = false;
-		if (draw.reset) terminal.reset();
-		terminal.write(draw.data, () => {
+	// While text printed a while ago is drawn, the questions in it go unanswered: the answer would reach whatever runs now.
+	const writer = createDrawWriter(terminal);
+	const draws = createShownDraws({
+		watch: draw => store.watchTerminal(id, draw),
+		write: (draw, replay, done) => writer.write(draw, replay, () => {
 			done();
 			// What was kept starts somewhere in the middle, so a full-screen program is drawn from half a picture.
 			// Changing the size for a moment makes it draw the whole screen again.
-			if ((replay || draw.reset) && leftInAlternateScreen(draw.data)) {
+			if (draw.reset && leftInAlternateScreen(draw.data)) {
 				store.resizeTerminal(id, terminal.cols, Math.max(1, terminal.rows - 1));
 				store.resizeTerminal(id, terminal.cols, terminal.rows);
 			}
-		});
+		}),
+		limit: SCROLLBACK_LIMIT,
 	});
 
 	const view: TerminalView = {
@@ -251,9 +257,11 @@ function createView(store: AppStore, id: string): TerminalView {
 				});
 			}
 			drawWithWebgl();
-			this.fit();
+			// What was printed off screen was printed at the old size, so it is drawn before the terminal fits its place.
+			draws.show(() => view.fit());
 		},
 		detach() {
+			draws.hide();
 			drawWithElements();
 			host.remove();
 		},
@@ -274,7 +282,8 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 		dispose() {
 			disposed = true;
-			stopWatching();
+			draws.stop();
+			writer.dispose();
 			stopColors();
 			stopAppearance();
 			drawWithElements();
