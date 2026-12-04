@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentSetting } from "../src/shared/agent";
 import type { TypedMark } from "../src/shared/terminal";
 import type { ForegroundProcess } from "../src/shared/typed-agent";
 import { createTypedWatch } from "../src/bun/typed-watch";
+import { createForegroundWatch } from "../src/bun/foreground";
+import { makeFakeProc, makeProcess } from "./support/fake-proc";
 
 function program(pid: number, parent: number, argv: string[], realPath: string | null = null): ForegroundProcess {
 	return { pid, parent, argv, realPath, cwd: "/work", environment: null, startedAt: null, startTicks: null };
@@ -90,5 +94,75 @@ describe("watching Terminal chips for a typed agent", () => {
 		front.set(200, [program(201, 200, ["codex"], "/usr/bin/codex")]);
 		await Bun.sleep(30);
 		expect(marks).toHaveLength(seen);
+	});
+});
+
+/** The watch as the app wires it, over a fake /proc: two shells, 100 and 200, at their prompts. */
+describe.skipIf(process.platform === "win32")("watching Terminal chips through /proc", () => {
+	let proc: string;
+	beforeEach(() => {
+		proc = makeFakeProc();
+		for (const pid of [100, 200]) makeProcess(proc, pid, { name: "bash", group: pid, argv: ["bash"] });
+	});
+	afterEach(() => rmSync(proc, { recursive: true, force: true }));
+
+	function watchingProc() {
+		const marks: [string, string | null][] = [];
+		const watch = createTypedWatch({
+			sessions: () => [{ id: "a", pid: 100 }, { id: "b", pid: 200 }],
+			foreground: createForegroundWatch(proc),
+			agents: () => [],
+			mark: (id, typed) => marks.push([id, typed?.program ?? null]),
+		});
+		return { watch, marks };
+	}
+
+	/** Shell 100 runs `argv` in front, as group 250. */
+	function typed(argv: string[], pid = 250): void {
+		makeProcess(proc, 100, { name: "bash", group: 100, foreground: 250, argv: ["bash"] });
+		makeProcess(proc, pid, { group: 250, parent: 100, argv, exe: `/usr/bin/${argv[0]}` });
+	}
+
+	test("an agent typed is marked at the next check, and cleared at the check after it ends", () => {
+		const { watch, marks } = watchingProc();
+		watch.check();
+		typed(["claude"]);
+		watch.check();
+		expect(marks).toEqual([["a", "claude"]]);
+		makeProcess(proc, 100, { name: "bash", group: 100, argv: ["bash"] });
+		watch.check();
+		expect(marks).toEqual([["a", "claude"], ["a", null]]);
+	});
+
+	test("while nothing changes in front of a shell, its programs are taken from the last read", () => {
+		const { watch, marks } = watchingProc();
+		typed(["claude"]);
+		// Read at the first three checks, then not at the fourth.
+		for (let check = 0; check < 3; check += 1) watch.check();
+		// Its programs gone from /proc, with the shell's group unchanged: not read, so still marked.
+		rmSync(join(proc, "250"), { recursive: true });
+		watch.check();
+		expect(marks).toEqual([["a", "claude"]]);
+	});
+
+	test("an agent the shell's child becomes is marked at the check after the group came in front", () => {
+		const { watch, marks } = watchingProc();
+		typed(["bash"]);
+		watch.check();
+		expect(marks).toEqual([]);
+		typed(["codex"]);
+		watch.check();
+		expect(marks).toEqual([["a", "codex"]]);
+	});
+
+	test("a new group in front, after one that stayed, is read at once", () => {
+		const { watch, marks } = watchingProc();
+		typed(["claude"]);
+		watch.check();
+		watch.check();
+		makeProcess(proc, 100, { name: "bash", group: 100, foreground: 260, argv: ["bash"] });
+		makeProcess(proc, 260, { group: 260, parent: 100, argv: ["codex"], exe: "/usr/bin/codex" });
+		watch.check();
+		expect(marks).toEqual([["a", "claude"], ["a", "codex"]]);
 	});
 });

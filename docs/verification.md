@@ -9839,3 +9839,50 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - No em dashes in the changed files.
 - Not run: the desktop window, light theme by eye, a screen reader, Windows,
   and macOS.
+
+## Reading only the shells' stat files, and the status folder's poll (issue 605)
+
+Run on 2026-12-04, Linux x64, Bun 1.4.5:
+
+- `bun run test tests/foreground.test.ts tests/typed-watch.test.ts
+  tests/status-files.test.ts tests/status-files-split.test.ts
+  tests/terminals.test.ts tests/session-layout.test.ts
+  tests/timings.test.ts`: 263 passed, 0 failed. They cover a new group read
+  at once and at the next check (its programs not readable at first, then
+  found); a group that stays read at checks 0, 1, 2, 4, 8, 16, 26, and 36; a
+  program gone from it and one new in it not seen between reads; another
+  group in front read at once; a shell at its prompt, or left out, forgotten; two
+  shells with only the changed one read; and, through `createTypedWatch`
+  over a fake `/proc`, a typed agent marked at the next check and cleared at
+  the one after it ends, a mark kept while the group's programs are gone
+  from `/proc` and the group stays, and an agent the shell's child becomes
+  marked at the check after its group came in front. For the status folder:
+  no poll while the watch works, polling when the watch cannot be set up or
+  stops with an error, and a look 250 ms after a change the watch saw.
+- Before the settle look, with only the watch, `bun test
+  tests/status-files.test.ts -t "real session"` failed in 5 of 8 runs
+  (OpenCode's plugin and Gemini CLI's events): with a debug line on each
+  watch event, the last line OpenCode's plugin wrote had no event after the
+  read before it. With the settle look: 0 of 12 runs failed, and
+  `tests/status-files.test.ts` alone 5 times: 0 failed.
+- A real shell: `bash --norc -i` in a pseudo terminal from Python's
+  `pty.fork`, with scripts first on its PATH: `claude` (`sleep 6`), and
+  `later` (`sleep 1`, then `claude`), watched by `createTypedWatch` with
+  `createForegroundWatch` every 500 ms. Typed `claude` at 2.007 s: marked at
+  2.029 s, cleared at 8.021 s. Typed `later` at 10.015 s: marked at 11.036 s,
+  just after `claude` started inside its group, at the group's read 2
+  checks after it came in front, and cleared at 17.034 s, when the shell
+  was back at its prompt. Before the reads were spread out (a read at the
+  next check, then every 10), the same run marked `later` at 15.540 s.
+- The same watch under `strace -f -e trace=openat` for 6 s with `claude`
+  typed at 2 s, on a machine with 781 processes: the other processes' stat
+  files were opened 4 times each, in the passes over `/proc` at the check
+  the group came in front and 1, 2, and 4 checks after, and the shell's 15
+  times, once in each of the 11 checks and once in each pass. The other
+  checks opened only the shell's stat.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- No em dashes in the added lines.
+- Not run: the desktop app built from this branch, by hand, Windows, and
+  macOS.

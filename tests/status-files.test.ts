@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { type FSWatcher, appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type StatusFolder, openStatusFolder } from "../src/bun/status-files";
@@ -105,6 +106,61 @@ describe.skipIf(!posix)("the status folder", () => {
 		appendFileSync(shrunk, "a\nagent=cursor:event=sessionStart\n");
 		await folder.scan();
 		expect(lines.filter(([session]) => session === "shrunk")).toHaveLength(1);
+	});
+
+	/** Open the folder with a pretend watch that never sees a change, and look every 20 ms when the watch is gone. */
+	async function openWatched(watchFolder: (path: string, listener: () => void) => FSWatcher) {
+		lines = [];
+		const problems: string[] = [];
+		folder = await openStatusFolder({ parent, onLine: (session, line) => lines.push([session, line]), onProblem: message => problems.push(message), pollMilliseconds: 20, watchFolder });
+		return problems;
+	}
+
+	test("while the watch works, the folder is not polled", async () => {
+		await openWatched(() => Object.assign(new EventEmitter(), { close: () => {} }) as unknown as FSWatcher);
+		appendFileSync(folder.add("quiet")!, "agent=cursor:event=stop\n");
+		await Bun.sleep(150);
+		expect(lines).toEqual([]);
+		await folder.scan();
+		expect(lines).toEqual([["quiet", { agent: "cursor", event: "stop" }]]);
+	});
+
+	test("after a change the watch saw, the folder is looked at once more, for a change the watch dropped", async () => {
+		let changed = () => {};
+		await openWatched((_path, listener) => {
+			changed = listener;
+			return Object.assign(new EventEmitter(), { close: () => {} }) as unknown as FSWatcher;
+		});
+		const file = folder.add("settled")!;
+		appendFileSync(file, "agent=cursor:event=sessionStart\n");
+		changed();
+		expect(await until(() => lines.length === 1)).toBe(true);
+		// Written while that change was read, with no change of its own.
+		appendFileSync(file, "agent=cursor:event=stop\n");
+		expect(await until(() => lines.length === 2, 1000)).toBe(true);
+		expect(lines.map(([, line]) => line.event)).toEqual(["sessionStart", "stop"]);
+	});
+
+	test("a watch that cannot be set up is replaced by polling", async () => {
+		const problems = await openWatched(() => {
+			throw new Error("no watches left");
+		});
+		appendFileSync(folder.add("polled")!, "agent=cursor:event=stop\n");
+		expect(await until(() => lines.length === 1)).toBe(true);
+		expect(problems).toEqual(["Could not watch the status folder: no watches left"]);
+	});
+
+	test("a watch that stops with an error is replaced by polling", async () => {
+		const watcher = Object.assign(new EventEmitter(), { close: () => {} }) as unknown as FSWatcher;
+		const problems = await openWatched(() => watcher);
+		const file = folder.add("stopped")!;
+		await Bun.sleep(60);
+		appendFileSync(file, "agent=cursor:event=stop\n");
+		await Bun.sleep(60);
+		expect(lines).toEqual([]);
+		watcher.emit("error", new Error("gone"));
+		expect(await until(() => lines.length === 1)).toBe(true);
+		expect(problems).toEqual(["Stopped watching the status folder: gone"]);
 	});
 
 	test("a name that is not a session's gets no file, and closing removes the folder", async () => {
