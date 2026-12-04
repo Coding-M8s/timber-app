@@ -43,6 +43,16 @@ export function arenaSuggestingTracker(active: boolean, unavailable: string | nu
 	return active && unavailable === null ? suggestionTracker(trackers, null) : null;
 }
 
+/** What the dialog adds to the mode's fields. */
+interface ArenaModeExtras {
+	/** The Tag field every attempt takes, or null for none. */
+	tag?: TagChoice | null;
+	/** The issue suggestions under Name or ticket, or null for none. */
+	suggestions?: Suggestions | null;
+	/** True while the dialog's command runs: no issue can be picked. */
+	running?: boolean;
+}
+
 /**
  * The "Arena (Beta)" mode as the dialog shows it, for one state of its form:
  * the same fields and command as the New arena dialog had. `unavailable` says
@@ -55,8 +65,7 @@ export function arenaMode(
 	state: ArenaFormState,
 	repository: string,
 	unavailable: string | null = null,
-	tag: TagChoice | null = null,
-	suggestions: Suggestions | null = null,
+	{ tag = null, suggestions = null, running = false }: ArenaModeExtras = {},
 ): WorktreeDialogMode {
 	const { name, task, groups, base, tools, toolsProblem, presets, presetsProblem, models, reserved } = state;
 	const request = arenaRequest(repository, state);
@@ -73,7 +82,7 @@ export function arenaMode(
 			<NameField
 				value={name}
 				suggestions={suggestions}
-				disabled={false}
+				disabled={running}
 				label="Name or ticket"
 				placeholder={null}
 				hint={NAME_HINT}
@@ -185,5 +194,5 @@ export function useArenaMode(repository: Repository, submission: Submission, act
 	useLayoutEffect(() => {
 		if (!active) suggestions.controller.blur();
 	}, [suggestions.controller, active]);
-	return arenaMode(form, state, repository.path, unavailable, tag, suggestions);
+	return arenaMode(form, state, repository.path, unavailable, { tag, suggestions, running: submission.getState().running });
 }

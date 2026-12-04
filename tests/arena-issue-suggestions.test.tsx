@@ -44,7 +44,7 @@ async function dialog(engine: MockEngine = createMockEngine()) {
 		schedule: clock.schedule,
 	});
 	const tell = () => suggestions.type(form.getState().name, arenaSuggestingTracker(true, null, form.getState().trackers));
-	const mode = () => arenaMode(form, form.getState(), TIMBER, null, null, { controller: suggestions, state: suggestions.getState() });
+	const mode = () => arenaMode(form, form.getState(), TIMBER, null, { suggestions: { controller: suggestions, state: suggestions.getState() } });
 	const fields = () => renderToStaticMarkup(<>{mode().fields}</>);
 	const type = async (name: string) => {
 		form.setName(name);
@@ -104,6 +104,15 @@ describe("issue suggestions in the Arena mode", () => {
 		form.setTask(`${TASK_41}\n\nKeep the cache.`);
 		expect(await submission.submit(async () => (await mode().run()).outcome)).toBe(true);
 		expect(asked.map(request => [request.name, request.task])).toEqual([["GH-41", `${TASK_41}\n\nKeep the cache.`]]);
+	});
+
+	test("while the command runs, no list shows and nothing can be picked", async () => {
+		const { form, suggestions, fields, type } = await dialog();
+		await type("look up");
+		expect(fields()).toContain('role="listbox"');
+		const running = renderToStaticMarkup(<>{arenaMode(form, form.getState(), TIMBER, null, { suggestions: { controller: suggestions, state: suggestions.getState() }, running: true }).fields}</>);
+		expect(running).not.toContain('role="listbox"');
+		expect(running).toContain('aria-expanded="false"');
 	});
 
 	test("Enter with nothing highlighted is left to the form, and a typed name is used as it is", async () => {

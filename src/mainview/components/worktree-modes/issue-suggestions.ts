@@ -429,6 +429,15 @@ function pressKey(s: Suggesting, key: string): SuggestedIssue | boolean {
 	return false;
 }
 
+/** Stop waiting for any text or list: the waiting search never starts, and a running one's answer is kept but not shown. */
+function wantNothing(s: Suggesting): void {
+	stopWaiting(s);
+	s.queued = null;
+	s.wanted = null;
+	s.wantedOpening = null;
+	s.stale = false;
+}
+
 export function createIssueSuggestions(options: SuggestionsOptions): IssueSuggestions {
 	const { search, preload, kept, repository, schedule = scheduleWithTimer, debounceMs = SUGGEST_DEBOUNCE_MS } = options;
 	const s: Suggesting = {
@@ -458,16 +467,14 @@ export function createIssueSuggestions(options: SuggestionsOptions): IssueSugges
 			if (s.wantedOpening !== null && !s.state.open && s.state.issues.length > 0) update(s, { open: true, highlighted: -1 });
 		},
 		pick(issue) {
-			update(s, { ...EMPTY });
+			// The name a pick fills can be the text typed, so the field may not tell of it: nothing waits for that text any more.
+			wantNothing(s);
 			s.picked = s.pickedName(issue);
+			update(s, { ...EMPTY });
 			return s.picked;
 		},
 		pause() {
-			stopWaiting(s);
-			s.queued = null;
-			s.wanted = null;
-			s.wantedOpening = null;
-			s.stale = false;
+			wantNothing(s);
 			s.state = EMPTY;
 		},
 	};

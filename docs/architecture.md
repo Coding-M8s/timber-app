@@ -3714,7 +3714,8 @@ those issues may miss a match.
   through `preloadedList`, which keeps only issues a pick can name here
   (`listedHere`): a GitHub project's sprint can hold issues of other
   repositories, and `github:42` names issue 42 of this one. Each list is
-  read at most once per tracker for the dialog's life, a failure included,
+  read at most once per tracker and per mode for the dialog's life (each
+  mode has its own controller), a failure included,
   only while New branch is the mode shown at its form (`suggestingTracker`),
   or Arena (Beta) is shown and the Timber found makes arenas
   (`arenaSuggestingTracker`), and once the trackers are known. `preloadedIssues` in
@@ -3798,14 +3799,16 @@ those issues may miss a match.
   (`worktree-modes/arena-form.ts`): `GH-<n>` for GitHub, as Timber names a
   GitHub issue's ticket, and the key in capitals for Jira and Linear. Such a
   name reads as text, so the controller remembers what a pick filled in and
-  lists and searches nothing until it is edited. `ArenaForm.pickIssue` sets
+  lists and searches nothing until it is edited. A pick also stops what the
+  controller waited for, as a name that is the text typed, such as `TIM-88`,
+  changes nothing the field would tell it. `ArenaForm.pickIssue` sets
   the name and fills the task with the issue's title and link
   (`issueArenaTask`), unless the person wrote the task: only an empty task, or
   one the last pick filled, is replaced. The arena's fields are drawn again
   when the mode shows, and the keyboard goes to the field only when the
   switch is clicked, so `useArenaMode` tells the controller the field lost
   the keyboard while the mode is hidden, and the list waits for the field's
-  focus.
+  focus. While the command runs, nothing can be picked, as in New branch.
 - **Showing.** `NameField` in
   `src/mainview/components/worktree-modes/name-field.tsx` draws the list
   over the fields below Name. Nothing is highlighted at first, so Enter on

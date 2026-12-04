@@ -788,3 +788,24 @@ describe("keys on the list of an empty Name", () => {
 		expect(state()).toMatchObject({ open: true, highlighted: 0 });
 	});
 });
+
+describe("a pick that fills what was typed", () => {
+	test("settles at once: the waiting search never starts, and nothing opens the list again", async () => {
+		const clock = manualClock();
+		const hand = handSearch();
+		const lists = handPreload();
+		const suggestions = createIssueSuggestions({ search: hand.search, preload: lists.preload, pickedName: picked => picked.key, repository: "/work/timber", schedule: clock.schedule });
+		suggestions.type("", "jira");
+		// `open` was cut off, so typed text is searched as well as matched.
+		await lists.answerAll("jira", capped(issue("ENG-2")));
+		suggestions.type("ENG-2", "jira");
+		suggestions.key("ArrowDown");
+		const picked = suggestions.key("Enter") as SuggestedIssue;
+		// The name stays "ENG-2", so the field does not tell the suggestions again.
+		expect(suggestions.pick(picked)).toBe("ENG-2");
+		clock.advance(SUGGEST_DEBOUNCE_MS * 2);
+		await settle();
+		expect(hand.asked).toHaveLength(0);
+		expect(suggestions.getState()).toMatchObject({ open: false, issues: [], searching: false });
+	});
+});

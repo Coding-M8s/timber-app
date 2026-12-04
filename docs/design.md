@@ -1930,7 +1930,11 @@ logins. The app never reads a tracker login and never signs in.
   link, which stays editable. A task the person wrote is kept; one an
   earlier pick filled is replaced. The list shows only while the field has
   the keyboard, so reaching the mode with the arrow keys on the switch
-  leaves Task uncovered.
+  leaves Task uncovered. A ticket key makes Timber start every attempt from
+  the ticket's branch, such as `GH-42-show-header`, when one exists, as for
+  a key typed by hand: an issue marked "Has a worktree" has one. With two
+  or more such branches Timber refuses, names them, and asks for Start
+  from, and the dialog shows that as the failure.
 - **Compare (Beta):** one row per attempt, from `timber arena pick <arena>
   --inspect --json`, shown in the footer: the agent's state in this app and
   Timber's, commits, committed and uncommitted changes against the arena's
