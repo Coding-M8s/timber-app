@@ -4,7 +4,8 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 /**
  * Having an agent write, in a real browser over the mock engine: Generate
  * fills the commit box, Stop, the one-click dialog's focus, its editable text
- * and command, Cancel, a refusal that stays, and Publish. The words and the
+ * and command, its Reviewers field shared with the tab's form, Cancel, a
+ * refusal that stays, and Publish. The words and the
  * store are tested without a window in ./generate-store.test.tsx, and the
  * agent's run in ./generate-text.test.ts. Skipped where no browser is
  * installed.
@@ -17,6 +18,10 @@ const BOX = `document.querySelector(".commit-message")`;
 const DIALOG = `document.querySelector("dialog[open]")`;
 const SPIKE = "/work/timber-worktrees/spike-new-idea";
 const form = `Object.values(${STORE}.getState().pullRequestForms).find(candidate => candidate.worktree === ${JSON.stringify(SPIKE)})`;
+const REVIEWERS = `${DIALOG}.querySelector("[name=reviewers]")`;
+const COMMAND = `${DIALOG}.querySelector(".dialog-command").textContent`;
+/** Put the keyboard at the end of the dialog's Reviewers field. */
+const toReviewersEnd = `(() => { const field = ${REVIEWERS}; field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`;
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("an agent that writes, in a real browser", () => {
@@ -83,6 +88,62 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an agent 
 		await page.press("Escape");
 		await page.until(`${DIALOG} === null`, "the dialog closed");
 		expect(await page.evaluate<string>(`${form}.body`)).toBe(before);
+	}, 30_000);
+
+	test("Reviewers shows below Description and is the tab's own: typed in either shows in both, in the command, and stays after Cancel", async () => {
+		await page.click(".commit-create-pull");
+		await page.until(`${REVIEWERS} != null`, "the field showed");
+		expect(await page.evaluate<boolean>(`${REVIEWERS}.getBoundingClientRect().top > ${DIALOG}.querySelector("[name=body]").getBoundingClientRect().bottom`)).toBe(true);
+		// Typed in the tab's form, it shows in the dialog.
+		await page.evaluate(`${STORE}.editPullRequestForm(${STORE}.getState().changes.worktree, { reviewers: "alice" })`);
+		await page.until(`${REVIEWERS}.value === "alice"`, "the tab's value showed");
+		// Typed in the dialog, it goes to the tab's form, and the command follows.
+		await page.evaluate(toReviewersEnd);
+		await page.type(" bo");
+		await page.until(`${DIALOG}.querySelector(".reviewer-list") !== null`, "the suggestions showed");
+		// The list grows the dialog, which scrolls: Publish and open stays in the window.
+		expect(await page.evaluate<boolean>(`${DIALOG}.querySelector(".button.primary").getBoundingClientRect().bottom <= window.innerHeight`)).toBe(true);
+		// Enter on a marked suggestion picks it and publishes nothing.
+		await page.press("ArrowDown");
+		await page.press("Enter");
+		await page.until(`${form}.reviewers === "alice bob, "`, "the pick went to the form");
+		expect(await page.evaluate<boolean>(`${DIALOG} !== null`)).toBe(true);
+		expect(await page.evaluate<string>(COMMAND)).toContain("--reviewer alice --reviewer bob --result-file");
+		// Escape on a marked suggestion only unmarks it; the next Escape cancels, and the reviewers stay in the form.
+		await page.type("ca");
+		await page.until(`${DIALOG}.querySelector(".reviewer-list") !== null`, "the suggestions showed again");
+		await page.press("ArrowDown");
+		await page.until(`${REVIEWERS}.getAttribute("aria-activedescendant") !== null`, "a suggestion was marked");
+		await page.press("Escape");
+		await page.until(`${REVIEWERS}.getAttribute("aria-activedescendant") === null`, "the mark went away");
+		expect(await page.evaluate<boolean>(`${DIALOG} !== null`)).toBe(true);
+		await page.press("Escape");
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+		expect(await page.evaluate<string>(`${form}.reviewers`)).toBe("alice bob, ca");
+		expect(await page.evaluate<number>(`${ENGINE}.reviewerReads(${JSON.stringify(SPIKE)})`)).toBeGreaterThan(0);
+	}, 30_000);
+
+	test("a failed read of who can review leaves Reviewers plain text with a quiet line saying why, and the field is disabled while the request runs", async () => {
+		await page.evaluate(`${ENGINE}.setReviewers(${JSON.stringify(SPIKE)}, { ok: false, message: "Timber is too old to list reviewers." })`);
+		await page.click(".commit-create-pull");
+		await page.until(`${REVIEWERS} != null`, "the field showed");
+		await page.until(`${DIALOG}.textContent.includes("Timber could not say who can review") && ${DIALOG}.textContent.includes("Timber is too old to list reviewers.")`, "the note showed");
+		await page.evaluate(toReviewersEnd);
+		await page.type("zed");
+		await page.until(`${COMMAND}.includes("--reviewer zed")`, "the command followed");
+		// Held, as a slow host would, to see the field while the request runs.
+		await page.evaluate(`(() => {
+			const engine = ${ENGINE};
+			const create = engine.createPullRequest;
+			window.releaseCreate = null;
+			engine.createPullRequest = request => new Promise(resolve => { window.releaseCreate = () => resolve(create(request)); });
+		})()`);
+		await page.evaluate(`${DIALOG}.querySelector(".button.primary").click()`);
+		await page.until(`window.releaseCreate !== null`, "the request started");
+		expect(await page.evaluate<boolean>(`${REVIEWERS}.matches(":disabled")`)).toBe(true);
+		await page.evaluate(`window.releaseCreate()`);
+		await page.until(`${DIALOG} === null`, "the dialog closed");
+		expect(await page.evaluate<string>(`${form}.reviewers`)).toBe("zed");
 	}, 30_000);
 
 	test("Cancel while it writes stops the agent", async () => {

@@ -300,6 +300,12 @@ export function reviewerNotes(lookup: ReviewersLookup | null, host: PullRequestH
 	return lines;
 }
 
+/** What the Reviewers field offers and notes, the same in the Pull request tab's form and in the one-click dialog. */
+export function reviewerFieldOf(list: PullRequestList | undefined, lookup: ReviewersLookup | null): { suggestions: ReviewerSuggestion[]; host: PullRequestHost | undefined; notes: string[] } {
+	const host = reviewersHostOf(list, lookup);
+	return { suggestions: reviewerSuggestions(list, lookup), host, notes: reviewerNotes(lookup, host) };
+}
+
 /**
  * Whether an answer may read better later, so the tab reads again after a
  * while: Timber could not be run or read, it failed for a reason other than

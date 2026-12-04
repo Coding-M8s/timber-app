@@ -1362,7 +1362,18 @@ logins. The app never reads a tracker login and never signs in.
   title and description, editable, the files that are not committed, links,
   mentions, images, HTML, and closing words under "Check before you
   publish", and the `timber pr` command, with Cancel and Publish and open.
-  Nothing is published before that. Cancel leaves the form as it was.
+  Nothing is published before that. Under the text is the form's Reviewers
+  field, with the same suggestions, chips, and quiet lines as the tab's: it
+  edits the tab's form, so reviewers typed in either show in both, each is
+  its own `--reviewer` in the command shown and the one run, and they stay
+  after Cancel. It shows only once the agent has written, and is disabled
+  while the request runs. Who can review is read when the dialog opens,
+  in the background as the tab's form does, so the dialog never waits; a
+  failed read leaves the field as plain text with a quiet line saying why.
+  Enter on a marked suggestion picks it, and Escape then only unmarks it;
+  with none marked, Enter publishes and Escape cancels. Reviewers Timber could not request
+  show in the tab as they do for the form. Cancel leaves the form's title
+  and description as they were.
 - A worktree on a branch with no pull request yet gets a form in the tab,
   "Open a pull request": Title (the last commit's subject, else the
   branch; with a saved Jira or Linear link it starts with the issue's key,

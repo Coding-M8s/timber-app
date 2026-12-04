@@ -3418,8 +3418,8 @@ version gate of its own.
   says what it needs. The app checks no title, length, or base itself:
   Title is always passed, even empty, and Timber refuses it.
 - **Reviewers.** `ReviewersField` in
-  `src/mainview/components/ReviewersField.tsx`, a text field in the form for
-  ids separated by commas or spaces: GitHub logins or `org/team`, or
+  `src/mainview/components/ReviewersField.tsx`, a text field in the form,
+  and in the one-click dialog, which edits the same form, for ids separated by commas or spaces: GitHub logins or `org/team`, or
   Bitbucket account IDs (`pullRequestReviewersFromText` in
   `src/shared/timber-pr.ts` splits them and leaves out empty ones, nothing
   more). Timber trims, deduplicates, and refuses a value that is not a
@@ -5482,8 +5482,12 @@ diff with the base.
   "Generate and create", in the form, open `GeneratePullRequestDialog`: the
   agent writes, then the text shows, editable, with the exact `timber pr`
   command. The text is the dialog's: Publish and open runs
-  `createPullRequest` with it in place of the form's. A failure stays in
-  the dialog, and Cancel stops the agent and leaves the form as it was. It is disabled only for
+  `createPullRequest` with it in place of the form's. The dialog's Reviewers field is the form's: it calls
+  `editPullRequestForm` with `reviewerFieldOf` giving the same suggestions,
+  host, and notes as the tab, and `writePullRequest` starts the form, and so
+  the background reviewer read, before the agent is asked. A failure stays in
+  the dialog, and Cancel stops the agent and leaves the form's title and
+  description as they were; reviewers typed in the dialog stay. It is disabled only for
   what the window knows (no branch, a pull request there or being created,
   nothing ahead of the base, no agent); whether the branch can be published
   is Timber's to say.

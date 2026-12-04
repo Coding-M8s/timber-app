@@ -32,7 +32,7 @@ export function pullRequestWriter(choice: GeneratorChoice): { name: string; comm
 export function draftOf(result: GenerateTextResult, by: string): Draft {
 	if (result.outcome === "generated" && result.text.kind === "pull-request") {
 		const changed = result.changed.length === 0 ? "" : ` While it wrote, ${describeChanged(result.changed)} changed, so it may not fit what is there now.`;
-		return { state: "written", title: result.text.title, body: result.text.body, note: `Written by ${by}. Nothing has been published. Cancel leaves the form as it was.${describeLeftOut(result.leftOut)}${changed}` };
+		return { state: "written", title: result.text.title, body: result.text.body, note: `Written by ${by}. Nothing has been published. Cancel leaves the form's title and description as they were.${describeLeftOut(result.leftOut)}${changed}` };
 	}
 	if (result.outcome === "failed") return { state: "failed", command: result.command, message: result.message };
 	return { state: "failed", command: null, message: result.outcome === "refused" ? result.message : "It was stopped." };

@@ -10137,3 +10137,39 @@ stand-in executables.
 - Not run: a reset against a real Codex account, since it would use one of
   the owner's resets. The desktop window, Windows, and macOS were not run
   either.
+
+## Reviewers in the one-click Create pull request dialog (issue 614)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/generate-pull-request-parts.test.ts
+  tests/reviewer-suggestions.test.tsx tests/pull-request-create.test.tsx
+  tests/dialog-containers.test.tsx tests/generate-text-browser.test.ts
+  tests/reviewers-field-browser.test.ts tests/generate-store.test.tsx`: 112
+  passed, 0 failed, 7 files, browser tests included.
+- tests/generate-store.test.tsx over the mock engine: `writePullRequest`
+  reads who can review once while the agent is still writing; reviewers
+  typed in the tab's form and then in the dialog are one value; the
+  command lists `--reviewer ghost --reviewer bob --reviewer
+  example/maintainers` in that order, and the engine's `createPullRequest`
+  gets the same three; with the `created-reviewer-failed` ending, the
+  Pull request tab shows "Review could not be requested from ghost."
+- tests/reviewer-suggestions.test.tsx: `reviewerFieldOf` gives the tab's
+  suggestions, host, and notes, and a failed read gives the pull requests'
+  reviewers with the quiet line "Timber could not say who can review, so
+  only reviewers of this repository's pull requests are offered."
+- tests/generate-text-browser.test.ts in headless Chrome: the field shows
+  below Description; a value set in the tab's form shows in the dialog,
+  and text typed in the dialog goes to the form and the command; with the
+  list open, Publish and open stays in the window; Enter on a marked
+  suggestion picks it without publishing; Escape on a marked suggestion
+  only unmarks it, and the next Escape cancels with the reviewers kept in
+  the form; a failed read shows the quiet line with its reason and the
+  field still takes text; the field is disabled while a held request runs.
+  With the dialog as it was on main, both new tests failed.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
+  issues in 12 changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a real `timber pr` with reviewers, real
+  GitHub and Bitbucket, Windows, and macOS.

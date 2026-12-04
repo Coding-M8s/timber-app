@@ -1,5 +1,5 @@
-import { type MutableRefObject, useEffect, useRef, useState } from "react";
-import { CREATE_RUNNING, CREATE_SUBMIT, type PullRequestCreationFailure, pullRequestCommandFor } from "../pull-request-create-format";
+import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from "react";
+import { CREATE_RUNNING, CREATE_SUBMIT, type PullRequestCreationFailure, pullRequestCommandFor, reviewerFieldOf } from "../pull-request-create-format";
 import { GENERATE_FAILED, describeGenerating, generatorOf } from "../generate-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { DialogRequest } from "../store/state";
@@ -8,6 +8,7 @@ import type { SubmissionOutcome } from "../store/submission";
 import { type Draft, draftOf, publishOutcome, pullRequestDialogLook, pullRequestWriter, uncommittedNote, worktreeListed } from "./generate-pull-request-parts";
 import { GeneratedNotices } from "./GenerateText";
 import { OperationDialog } from "./OperationDialog";
+import { ReviewersField } from "./ReviewersField";
 
 type GenerateRequest = Extract<DialogRequest, { kind: "generate-pull-request" }>;
 type Written = Extract<Draft, { state: "written" }>;
@@ -54,8 +55,8 @@ function draftFailure(draft: Extract<Draft, { state: "failed" }>) {
 	);
 }
 
-/** The written title and description, editable, with what the person should know first. */
-function writtenFields(written: Written, uncommitted: string | null, edit: (change: Partial<{ title: string; body: string }>) => void) {
+/** The written title and description, editable, with what the person should know first, then the Reviewers field when there is a form. */
+function writtenFields(written: Written, uncommitted: string | null, edit: (change: Partial<{ title: string; body: string }>) => void, reviewers: ReactNode) {
 	return (
 		<>
 			<p className="dialog-note">{written.note}</p>
@@ -69,22 +70,26 @@ function writtenFields(written: Written, uncommitted: string | null, edit: (chan
 				<textarea className="field-input pull-create-body" name="body" rows={9} value={written.body} onChange={event => edit({ body: event.target.value })} />
 			</label>
 			<GeneratedNotices text={`${written.title}\n${written.body}`} />
+			{reviewers}
 		</>
 	);
 }
 
 /** The dialog's body: the agent writing, its failure, or the text it wrote. */
-function draftBody(draft: Draft, by: string, uncommitted: string | null, edit: (change: Partial<{ title: string; body: string }>) => void) {
+function draftBody(draft: Draft, by: string, uncommitted: string | null, edit: (change: Partial<{ title: string; body: string }>) => void, reviewers: ReactNode) {
 	if (draft.state === "writing") return writingProgress(by);
 	if (draft.state === "failed") return draftFailure(draft);
-	return writtenFields(draft, uncommitted, edit);
+	return writtenFields(draft, uncommitted, edit, reviewers);
 }
 
 /**
  * One click to a pull request: the agent writes its title and description,
  * then they show here, editable, with the exact `timber pr` command. Nothing
  * is published before the button. The text stays in the dialog until then:
- * Cancel stops the agent and leaves the Pull request tab's form as it was.
+ * Cancel stops the agent and leaves the Pull request tab's title and
+ * description as they were. The Reviewers field is the tab's own: it edits
+ * the worktree's form, so what is typed in either shows in both and stays
+ * after Cancel.
  * A failure of Timber stays in the dialog, and only a pull request that was
  * opened, or found open, closes it.
  */
@@ -120,6 +125,17 @@ export function GeneratePullRequestDialog({ request }: { request: GenerateReques
 		});
 	};
 	const failureNote = failed?.note;
+	const reviewers = form && (
+		<ReviewersField
+			value={form.reviewers}
+			{...reviewerFieldOf(state.pullRequests[request.repository], form.suggested.lookup)}
+			disabled={submissionState.running || form.running}
+			onChange={value => {
+				store.editPullRequestForm(request.worktree, { reviewers: value });
+				submission.clearFailure();
+			}}
+		/>
+	);
 
 	return (
 		<OperationDialog
@@ -137,7 +153,7 @@ export function GeneratePullRequestDialog({ request }: { request: GenerateReques
 			onSubmit={publish}
 			onClose={() => store.closeDialog()}
 		>
-			{draftBody(draft, by.name, uncommittedNote(state.changes, request.worktree), edit)}
+			{draftBody(draft, by.name, uncommittedNote(state.changes, request.worktree), edit, reviewers)}
 		</OperationDialog>
 	);
 }

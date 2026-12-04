@@ -20,7 +20,7 @@ describe("pullRequestWriter", () => {
 describe("draftOf", () => {
 	test("a written pull request shows, with what changed meanwhile", () => {
 		const draft = draftOf({ outcome: "generated", text: { kind: "pull-request", title: "T", body: "B" }, changed: [], leftOut: 0 }, "Codex");
-		expect(draft).toEqual({ state: "written", title: "T", body: "B", note: "Written by Codex. Nothing has been published. Cancel leaves the form as it was." });
+		expect(draft).toEqual({ state: "written", title: "T", body: "B", note: "Written by Codex. Nothing has been published. Cancel leaves the form's title and description as they were." });
 		const moved = draftOf({ outcome: "generated", text: { kind: "pull-request", title: "T", body: "B" }, changed: ["files"], leftOut: 0 }, "Codex");
 		expect(moved.state === "written" && moved.note).toContain(" While it wrote, ");
 	});
