@@ -38,7 +38,7 @@ describe("a button", () => {
 	});
 
 	test("rows of dialog and Settings buttons wrap rather than run past their edge", () => {
-		for (const selector of [".dialog-buttons", ".settings-section-foot", ".uninstall-buttons", ".restart-prompt-buttons", ".chops-repository-head", ".chop-add"]) {
+		for (const selector of [".dialog-buttons", ".settings-section-foot", ".uninstall-buttons", ".restart-prompt-buttons", ".chop-actions"]) {
 			expect(`${selector}: ${rule(selector).includes("flex-wrap: wrap;")}`).toBe(`${selector}: true`);
 		}
 	});

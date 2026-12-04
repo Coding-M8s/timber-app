@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { addChopDraft, chopDraftsOf, chopsDraftModel, chopsSectionChange, editChopDraft } from "../src/mainview/chop-format";
+import { CHOPS_SECTION_TEXT, addChopDraft, chopDraftsOf, chopsDraftModel, chopsSectionChange, editChopDraft } from "../src/mainview/chop-format";
 import { type ChopsRepository, ChopsSectionView } from "../src/mainview/components/settings/ChopsSection";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import { DEFAULT_AGENTS } from "../src/shared/agent";
-import type { PersonalChop } from "../src/shared/chops";
+import { CHOP_LIMIT, type PersonalChop } from "../src/shared/chops";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -106,7 +106,7 @@ describe("Settings, Chops as drawn", () => {
 			},
 		});
 		expect(markup).toContain("timber: /work/timber/.timber/chops.json");
-		expect(markup).toContain("from the repository&#x27;s main checkout, for every worktree");
+		expect(markup).toContain("The app reads them from the main checkout, for every worktree, and never changes the file.");
 		expect(markup).not.toContain(", branch ");
 		expect(markup).toContain("Dev server");
 		expect(markup).toContain("Command, From the repository");
@@ -126,6 +126,77 @@ describe("Settings, Chops as drawn", () => {
 		const missing = view([], worktree({ state: "missing" }));
 		expect(missing).toContain("Its main checkout has none.");
 		expect(missing).not.toContain("field-error");
+	});
+});
+
+describe("Settings, Chops in groups (issue 595)", () => {
+	const LISTED: ChopsRepository = {
+		repositoryName: "timber",
+		list: {
+			outcome: "listed",
+			file: { state: "read" },
+			path: "/work/timber/.timber/chops.json",
+			chops: [{ name: "Dev server", kind: "command", text: "bun run dev:web", description: "", agent: null, source: "repository-file", sound: null }],
+			overridden: [{ name: "Test", kind: "command", text: "bun test", description: "", agent: null, source: "repository-file", sound: null, by: "personal-every" }],
+		},
+	};
+	const mine = { name: "Lint", kind: "command" as const, text: "bun run lint", description: "", agent: null, repository: null, sound: null };
+	/** The markup of the group whose heading is `title`, up to the next group. */
+	const groupOf = (markup: string, title: string) => {
+		const start = markup.lastIndexOf('<div role="group"', markup.indexOf(`>${title}</h4>`));
+		const next = markup.indexOf('<div role="group"', start + 1);
+		return markup.slice(start, next === -1 ? undefined : next);
+	};
+
+	test("shows Behaviour, Your chops, then From the repository, each a labelled group with its line", () => {
+		const markup = view(chopDraftsOf([mine]), LISTED, [mine]);
+		const titles = [...markup.matchAll(/<h4 id="[^"]+" class="settings-group-title">([^<]+)<\/h4>/g)].map(found => found[1]);
+		expect(titles).toEqual(["Behaviour", "Your chops", "From the repository"]);
+		expect(markup.match(/<div role="group" class="settings-group[^"]*" aria-labelledby="[^"]+" aria-describedby="[^"]+">/g)).toHaveLength(3);
+		expect(groupOf(markup, "Behaviour")).toContain('<div class="settings-rows">');
+		expect(groupOf(markup, "Behaviour")).toContain("Use chops");
+		expect(groupOf(markup, "Behaviour")).toContain("Play each chop&#x27;s sound");
+		expect(markup).not.toContain("timber-block-title");
+		expect(markup).not.toContain("chops-repository");
+	});
+
+	test("draws personal and repository chops as the shared cards", () => {
+		const markup = view(chopDraftsOf([mine]), LISTED, [mine]);
+		const yours = groupOf(markup, "Your chops");
+		expect(yours).toContain('<ul class="settings-cards chop-cards" aria-label="Your chops"><li class="settings-card"><div class="settings-card-fields">');
+		expect(yours).toContain('value="Lint"');
+		const theirs = groupOf(markup, "From the repository");
+		expect(theirs).toContain('<ul class="settings-cards chop-cards" aria-label="Chops from the repository">');
+		expect(theirs.match(/<li class="settings-card">/g)).toHaveLength(2);
+		expect(theirs).toContain('<pre class="dialog-command">bun run dev:web</pre>');
+		expect(theirs).toContain('<pre class="dialog-command overridden">bun test</pre>');
+		// Read again, then the file's line, then the cards.
+		expect(theirs.indexOf(">Read again</button>")).toBeLessThan(theirs.indexOf("timber: /work/timber/.timber/chops.json"));
+		expect(theirs.indexOf("timber: /work/timber/.timber/chops.json")).toBeLessThan(theirs.indexOf("settings-cards"));
+	});
+
+	test("keeps the empty note and the error with the list, under Add a chop", () => {
+		const empty = groupOf(view([], null), "Your chops");
+		expect(empty.indexOf(">Add a chop</button>")).toBeLessThan(empty.indexOf("You have no chops of your own."));
+		expect(empty.indexOf("You have no chops of your own.")).toBeLessThan(empty.indexOf("settings-cards"));
+		const many = Array.from({ length: CHOP_LIMIT + 1 }, (_, index) => ({ ...mine, name: `Chop ${index}` }));
+		const full = view(chopDraftsOf(many), null, many);
+		const yours = groupOf(full, "Your chops");
+		expect(yours).toContain("Too many chops");
+		expect(yours.indexOf("</ul>")).toBeLessThan(yours.indexOf("Too many chops"));
+		expect(groupOf(full, "From the repository")).not.toContain("Too many chops");
+		// With no worktree selected, the repository's group says only that, with no Read again.
+		const none = groupOf(view([], null), "From the repository");
+		expect(none).toContain("Select a worktree to see the chops its repository shares.");
+		expect(none).not.toContain("Read again");
+	});
+
+	test("says the description, each group's line, and each hint in one or two sentences", () => {
+		for (const text of Object.values(CHOPS_SECTION_TEXT)) {
+			expect(text.endsWith(".")).toBe(true);
+			expect(text.match(/[.!?](\s|$)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
+			expect(text.match(/[.!?](\s|$)/g)?.length ?? 0).toBeLessThanOrEqual(2);
+		}
 	});
 });
 

@@ -6344,24 +6344,16 @@ pre:focus-visible {
 	}
 }
 
-/* The Chops section of Settings: the person's chops row by row, then the repository's, read-only. */
-.chop-rows,
-.chop-list {
+/*
+ * Settings, Chops (issue 595): Add a chop above a card per chop, and Read
+ * again above the repository's. In a personal chop's card, its name, kind,
+ * scope, agent, and Remove share a line that wraps.
+ */
+.chop-actions {
 	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.chop-row,
-.chop-item {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--line);
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
 .chop-row-fields {
@@ -6387,29 +6379,14 @@ pre:focus-visible {
 	margin-bottom: 6px;
 }
 
-.chop-add {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
+/* The group's and the cards' lines are spaced by their gaps, not by a paragraph's margins. */
+.chops-from-repository p,
+.chop-cards p,
+.chop-cards pre {
+	margin: 0;
 }
 
-.chops-repository {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin-top: 8px;
-	padding-top: 12px;
-	border-top: 1px solid var(--line);
-}
-
-.chops-repository-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-
+/* Shared with the chops panel's rows: a chop's name, then where it comes from. */
 .chop-item-head {
 	margin: 0;
 	font-size: 12.5px;
@@ -6429,7 +6406,7 @@ pre:focus-visible {
 	margin: 0 4px;
 }
 
-.chop-item.overridden .dialog-command {
+.chop-cards .dialog-command.overridden {
 	opacity: 0.7;
 }
 
