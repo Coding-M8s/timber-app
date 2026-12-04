@@ -3963,45 +3963,67 @@ Each repository's board lists issues that Timber reads with its own logins.
   set up since comes back; a sprint not set up is asked about once, as
   `sprint`, never as `my-sprint` too. That read contacts nothing when the
   setting is still missing. Nothing reads on a timer.
-- **Saved Jira filters (issue 538).** `listSavedFilters` on the `Engine`
-  runs `timber __app-issues filters --tracker jira` the same way
-  (`listSavedFilters` in `src/bun/issue-lists.ts`, 60 seconds for the
-  bridge), read by `readSavedFiltersRecord` in `src/shared/saved-filters.ts`:
-  each filter's ID (Timber's rule, a whole number of 1 to 18 digits not
-  starting with 0, `isFilterId`), name, owner, `starred`, and `ownedByMe`,
-  each once. A Timber without the query (0.3.0) answers a failed record
-  whose `query` is null, with no tracker; that is checked first and read as
-  `unsupported`. One filter's issues are a list of the board: `listIssues`
-  takes the filter's ID as `filter`, validated by the lister, and runs
-  `filter <id> --tracker jira`, adding `--assigned` and `--sprint` for the
-  toggles the list stands for and always `--limit 50`; it never falls back
-  to two runs as `my-sprint` does. `readIssueListRecord` then wants `query`
-  `filter` and the record's `filter` naming the same ID, a sprint exactly
-  when Current sprint is on, `none` only then, and every issue mine when
-  Assigned to me is on; the found result carries `filter`. Both readers open
-  the record with `openRecord` in `src/shared/timber-record.ts`. The
-  board keeps each filter's answers under `boardKey(tracker, list,
-  filter)`, so a late answer of another filter never shows. Under a
-  filter only the sprint can be not set up (`hiddenLists(..., true)`): the
-  filter's own list stands in for Open issues and Assigned to me, which
-  Jira can lack a setting for. Every sprint-list answer of a tracker,
-  plain or of a filter, counts for the sprint family, since they need the
-  same setting. `boardView` takes the remembered filter (the layout's
-  `issueFilters`, by repository, with its name) and applies it only on a
-  Jira board whose Timber can list filters (`shownFilter`), named as the
-  latest filters read name it. `filterPicker` says what the select shows;
-  the last filters found stay while a later read fails. The store reads
-  the filters beside the lists when the board opens, on Refresh, and when
-  a tracker is picked. Only a remembered filter not among the filters
-  found (`filterGone`, which needs the latest read to be found) is
-  forgotten, only if the layout still holds that ID, and its name is kept
-  on the board for the hint (`goneFilter`); the toggles' list is then read.
-  A filter list's `not-found` never forgets it: Timber answers that for any
-  400 or 404 on the filter, which a wrong site or board can give too. A
-  renamed filter is remembered by its new name, from either answer. The
-  filter hints (gone, none, or not read with Timber's reason) are drawn
-  apart from the lists' hints, so they never offer Issue tracking
-  settings, which cannot add a filter.
+- **Board custom filters (issue 628).** `listBoardFilters` on the `Engine`
+  runs `timber __app-issues board-filters --tracker jira` the same way
+  (`listBoardFilters` in `src/bun/issue-lists.ts`, 60 seconds for the
+  bridge), read by `readBoardFiltersRecord` in
+  `src/shared/board-filters.ts`: each filter's ID (Timber's rule, a whole
+  number of 1 to 18 digits not starting with 0, `isFilterId`), name, and
+  description (cut to 300 characters, blank as null), in board order, each
+  once. A Timber without the query (0.4.0 and before) answers a failed
+  record whose `query` is null, with no tracker; that is checked first and
+  read as `unsupported`. GitHub, Linear, and Jira without `[jira].board`
+  answer `not-configured`. The ticked filters narrow a list of the board:
+  `listIssues` takes their IDs as `boardFilters`, which the lister checks
+  with `requestedBoardFilters` (a list of valid IDs, each once, at most
+  `BOARD_FILTER_LIMIT`, 20, as Timber takes) before running anything, and
+  `issueListArguments` adds a `--board-filter <id>` per ID to the list's
+  own arguments; a narrowed `my-sprint` never falls back to two runs.
+  `readIssueListRecord` then wants a found record's `boardFilters` to name
+  exactly the IDs asked for, read in board order onto the result; without
+  filters asked for, the field is not read, since an older Timber prints
+  none. The Saved filter select of issue 538, `src/shared/saved-filters.ts`,
+  and `listSavedFilters` are gone, with Timber's `filters` and `filter
+  <id>` queries.
+  The board keeps each narrowed list's answers under `boardKey(tracker,
+  list, ids)`, the IDs sorted, so a late answer of other ticks never shows
+  and the same ticks in another order share answers. Each tick starts its
+  own read; answers land under their own keys, so rapid ticks are correct
+  without a debounce, at the cost of one kept answer per set visited.
+  Under custom filters only the sprint can be not set up
+  (`hiddenLists(..., true)`): the board stands in for the Jira project Open
+  issues needs. Every sprint-list answer of a tracker, plain or narrowed,
+  counts for the sprint family. `boardView` takes the ticked filters (the
+  layout's `issueFilters`, by repository, a list of `{ id, name }` in board
+  order) and applies them only on a Jira board once its filters were read
+  in this run, unless that read said unsupported or not set up
+  (`shownFilters`), named as the latest read names them. So a Timber
+  without `--board-filter` is never sent one, and `readBoardLists` awaits
+  the filters read before the lists when the board opens with ticks
+  remembered and no filters read yet, then skips a list that read already
+  read once the ticks applied, so it is read once. `filterMenu` says what the menu
+  offers: the filters found, else the ticked ones alone while reading or
+  after a failed read, so they can be unticked; the last filters found
+  stay while a later read fails. `toggleBoardFilter` computes the new ticks
+  in the store from the layout (`toggledFilters`: board order, at most 20),
+  never from what a render saw. Only ticked filters not among a found read
+  (`goneFilters`) are unticked, and their names are kept on the board for
+  the hint (`goneFilters`, replaced by a later read, cleared by the next
+  tick); the list is then read without them. A narrowed list's `not-found`
+  never unticks: Timber answers that for an unknown filter, a wrong board,
+  or a wrong site alike. A renamed filter is remembered by its new name,
+  from either answer. The filter hints (gone, or not read with Timber's
+  reason) are drawn apart from the lists' hints, so they never offer Issue
+  tracking settings, which cannot add a filter. The menu is
+  `CustomFiltersMenu` in `src/mainview/components/CustomFiltersMenu.tsx`:
+  a button with `aria-haspopup="dialog"` and a non-modal `role="dialog"`
+  under it with a search box, native checkboxes, and a `role="status"`
+  line from `filterMenuNote`. The layout reads `issueFilters` leniently: a
+  value that is not a list, as the single saved filter issue 538 wrote, is
+  none, and an older app reading a list skips it as an unreadable filter.
+  When `[jira].board` gives way to `sprint_jql` during a run, a narrowed
+  sprint's not-configured answer can stay the sprint family's newest until
+  Refresh, hiding Current sprint with that answer's words.
 - **Showing.** `IssuesBoard` and `IssuesRow` in
   `src/mainview/components/IssuesBoard.tsx`; `state.board` names the
   repository whose board replaces the workspace, and `select` clears it.
@@ -4135,13 +4157,14 @@ Jira board sprint; Linear has no team, so its sprint and open issues are not
 set up (`src/mainview/engine/mock-issue-lists.ts`). The lists follow the
 mock's Timber settings after inheritance: a Linear team saved in Settings
 sets up Linear's cycle and open issues, and a Jira site with neither a board
-nor sprint JQL has no sprint. Jira has five saved filters
-(`sampleSavedFilters`): three starred, one of them also owned, and two
-owned; each matches some of the sample issues, done ones included, narrowed
-by the toggles (`sampleFilterList`), and an unknown ID is not found.
-`setSavedFilters` replaces the filters' answer, for an unsupported Timber
-or an empty, failed, or renamed read; a sample filter's list takes its
-name from that answer. The GitHub sprint has
+nor sprint JQL has no sprint. Jira's board has five custom filters
+(`sampleBoardFilters`): To Do, In Progress, I am a Stakeholder, Needs my
+attention, and Bugs, each matching some sample issues
+(`sampleFilteredList`); TIM-95 is on no column of the board, so a narrowed
+list leaves it out, and an unknown ID is not found. Jira without
+`[jira].board` has none set up. `setBoardFilters` replaces the filters'
+answer, for an unsupported Timber or an empty, failed, or renamed read; a
+narrowed sample list takes its filters' names from that answer. The GitHub sprint has
 one issue with a pull request, one with two (one from a fork), one with a
 worktree and a pull request, and a done one with a pull request; Jira's
 TIM-80 has one, and two issues' links could not be read. Each tracker has

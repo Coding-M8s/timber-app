@@ -1,6 +1,6 @@
 import type { Comparison } from "./file-changes";
 import { ISSUE_LISTS, type IssueList } from "./issue-lists";
-import { FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./saved-filters";
+import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./board-filters";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -30,12 +30,12 @@ export interface Layout {
 	 */
 	issueLists: Record<string, IssueList>;
 	/**
-	 * The saved Jira filter each repository's issues board shows, by the path
-	 * of its primary checkout, with its name, so a filter that is gone can be
-	 * named. A repository not named here shows the toggles alone. The
-	 * toggles in `issueLists` narrow the filter.
+	 * The Jira board custom filters ticked on each repository's issues
+	 * board, by the path of its primary checkout, in board order, each with
+	 * its name, so a filter that is gone can be named. A repository not named
+	 * here has none ticked. They narrow the list `issueLists` names.
 	 */
-	issueFilters: Record<string, FilterRef>;
+	issueFilters: Record<string, FilterRef[]>;
 	/** The repository groups that are folded, each named by its id. */
 	collapsedGroups: string[];
 	/**
@@ -152,20 +152,36 @@ function readIssueLists(value: unknown): Record<string, IssueList> {
 const sameIssueLists = (one: Readonly<Record<string, IssueList>>, other: Readonly<Record<string, IssueList>>) =>
 	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, list]) => other[path] === list);
 
-/** The filters remembered for each repository. A path that is empty, or a filter without a valid ID and a name, is left out. */
-function readIssueFilters(value: unknown): Record<string, FilterRef> {
-	const filters: Record<string, FilterRef> = {};
+/** One remembered filter, or null without a valid ID and a name. */
+function readFilterRef(value: unknown): FilterRef | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { id, name } = value as Record<string, unknown>;
+	return isFilterId(id) && typeof name === "string" && name.trim() !== "" ? { id, name: name.trim().slice(0, FILTER_NAME_LIMIT) } : null;
+}
+
+/**
+ * The filters ticked for each repository. A path that is empty, or whose
+ * value is not a list, such as the single saved filter an older app wrote,
+ * is left out, and so is a filter without a valid ID and a name, or one
+ * listed twice. At most as many as Timber takes are kept.
+ */
+function readIssueFilters(value: unknown): Record<string, FilterRef[]> {
+	const filters: Record<string, FilterRef[]> = {};
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return filters;
-	for (const [path, filter] of Object.entries(value)) {
-		if (path === "" || typeof filter !== "object" || filter === null) continue;
-		const { id, name } = filter as Record<string, unknown>;
-		if (isFilterId(id) && typeof name === "string" && name.trim() !== "") filters[path] = { id, name: name.trim().slice(0, FILTER_NAME_LIMIT) };
+	for (const [path, ticked] of Object.entries(value)) {
+		if (path === "" || !Array.isArray(ticked)) continue;
+		const read = ticked.map(readFilterRef).filter((filter): filter is FilterRef => filter !== null);
+		const once = read.filter((filter, index) => read.findIndex(other => other.id === filter.id) === index).slice(0, BOARD_FILTER_LIMIT);
+		if (once.length > 0) filters[path] = once;
 	}
 	return filters;
 }
 
-const sameIssueFilters = (one: Readonly<Record<string, FilterRef>>, other: Readonly<Record<string, FilterRef>>) =>
-	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, filter]) => other[path]?.id === filter.id && other[path]?.name === filter.name);
+const sameFilters = (one: readonly FilterRef[], other: readonly FilterRef[] | undefined) =>
+	other !== undefined && one.length === other.length && one.every((filter, index) => other[index]?.id === filter.id && other[index]?.name === filter.name);
+
+const sameIssueFilters = (one: Readonly<Record<string, FilterRef[]>>, other: Readonly<Record<string, FilterRef[]>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, filters]) => sameFilters(filters, other[path]));
 
 /** The distinct non-empty paths (or group ids) of a list from outside. Anything else in it is left out. */
 function readPaths(value: unknown): string[] {
@@ -227,16 +243,16 @@ export function chooseIssueList(layout: Layout, repository: string, list: IssueL
 	return layout.issueLists[repository] === list ? layout : { ...layout, issueLists: { ...layout.issueLists, [repository]: list } };
 }
 
-/** The layout with this saved filter remembered for the repository's issues board, or none (null) remembered. */
-export function chooseIssueFilter(layout: Layout, repository: string, filter: FilterRef | null): Layout {
+/** The layout with these custom filters ticked on the repository's issues board; none forgets the repository's entry. */
+export function chooseIssueFilters(layout: Layout, repository: string, filters: readonly FilterRef[]): Layout {
 	const now = layout.issueFilters[repository];
-	if (filter === null) {
+	if (filters.length === 0) {
 		if (now === undefined) return layout;
 		const { [repository]: _forgotten, ...issueFilters } = layout.issueFilters;
 		return { ...layout, issueFilters };
 	}
-	if (now?.id === filter.id && now.name === filter.name) return layout;
-	return { ...layout, issueFilters: { ...layout.issueFilters, [repository]: { id: filter.id, name: filter.name } } };
+	if (now !== undefined && sameFilters(filters, now)) return layout;
+	return { ...layout, issueFilters: { ...layout.issueFilters, [repository]: filters.map(({ id, name }) => ({ id, name })) } };
 }
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */

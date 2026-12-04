@@ -10557,3 +10557,87 @@ Run on Linux with Bun 1.4.5 and the installed browser, in the mock engine.
   issues in 16 changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, `bun run dev:web` by hand, Windows, and macOS.
+
+## Issues board Custom filters menu from the Jira board (issue 628)
+
+- Recorded for the fixtures, with standard input closed and local folders
+  written `/work/...`: from Timber's main branch (a200a62, the merge of
+  Coding-M8s/timber#265, run from source with an empty home)
+  `board-filters --tracker jira` with no `[jira].board` and `open
+  --tracker jira --board-filter 77 --board-filter 78` (both not-configured,
+  exit 1), and `board-filters --tracker github` (not-configured, exit 1);
+  from the released Timber 0.4.0 `board-filters --tracker jira` (a failed
+  record whose `query` and `tracker` are null, exit 1) and `open
+  --board-filter 77` ("error: unknown option '--board-filter'", exit 1,
+  nothing on standard output). The found records in the tests take the
+  shape Timber's own tests at a200a62 expect; no real Jira site was used.
+  The saved filter fixtures of issue 538 are removed.
+- `bun run test tests/board-filters-parse.test.ts` (15 tests: the
+  arguments with a `--board-filter` per ID, Timber's ID rule, a request's
+  20-filter cap; the filters record found in board order, empty, repeated,
+  a blank or long description, a found record with issues or cut short
+  refused, unsupported from 0.4.0 and without
+  `__app-issues`, not-configured on GitHub and without a board, and
+  refused shapes; a narrowed list naming exactly the filters asked for,
+  found and empty, `none` only for a sprint, every issue mine with both
+  toggles, and a plain list not reading the field).
+- `bun run test tests/custom-filters-board.test.tsx` (26 tests: the
+  layout's `issueFilters` as lists, the old single saved filter read as
+  none, at most 20, compared in order, written only when not empty; the
+  summary, button, search, gone, and not-read words; no Done column added;
+  keys, `shownFilters`, `toggledFilters`, `filterMenu`, `filterMenuNote`,
+  and `goneFilters`; the mock's filters; and on the mock engine: the
+  button on Jira only, two ticks narrowing Open issues, the sprint, and
+  both toggles, a match of nothing, memory per repository in board order
+  applied after the filters read on opening and read once, Start work and Check out PR
+  on a narrowed list, a gone filter unticked with its hint until the next
+  tick, a list's not-found keeping the ticks, a late answer of other ticks,
+  a rename from either answer, a Timber without `board-filters` never sent
+  one, and a failed filters read with its hint).
+- `bun run test tests/custom-filters-browser.test.ts` in headless Chrome
+  (5 tests): Enter on the button opens the menu with the search box
+  focused and the five filters in board order; "zzz" says "No custom
+  filters match “zzz”."; "do" keeps To Do, and Enter there ticks nothing;
+  Tab reaches To Do and Space ticks it, the menu stays open, the button is
+  named "Custom filters, 1 ticked", the summary reads "Open issues on the
+  Jira board, matching “To Do”, 4 issues", and the layout holds it; Escape
+  closes the menu and focuses the button, a press outside closes it, and
+  Shift+Tab past the button closes it.
+- `bun run test` with the 37 files that import the changed modules or
+  touch the board (tests/board-filters-parse.test.ts,
+  tests/changes-list-parts.test.ts, tests/custom-filters-browser.test.ts,
+  tests/files-panel-browser.test.ts, tests/force-pushes.test.ts,
+  tests/issue-lists-parse.test.ts, tests/issue-lists.test.ts,
+  tests/issue-suggestions.test.ts, tests/issue-tracking-link-browser.test.ts,
+  tests/issues-board-parts.test.ts, tests/issue-suggestion-cache.test.ts,
+  tests/layout.test.ts, tests/mock-issue-lists.test.ts,
+  tests/preferences.test.ts, tests/repository-list.test.ts,
+  tests/saved-layout.test.ts, tests/settings-parse.test.ts,
+  tests/shell.test.ts, tests/sidebar-row-width-browser.test.ts,
+  tests/tab-names-browser.test.ts, tests/store.test.ts,
+  tests/window-memory.test.ts, tests/changes-panel.test.tsx,
+  tests/bots-panel.test.tsx, tests/changes-tab.test.tsx,
+  tests/check-out-pull-request.test.tsx, tests/chops-panel.test.tsx,
+  tests/commit-box.test.tsx, tests/custom-filters-board.test.tsx,
+  tests/discard-files-view.test.tsx, tests/generate-store.test.tsx,
+  tests/issue-board.test.tsx, tests/new-worktree-suggestions.test.tsx,
+  tests/set-base.test.tsx, tests/review-notes.test.tsx,
+  tests/start-work.test.tsx, tests/stage-files.test.tsx): 903 pass, 0
+  fail. The stylesheet's tests (tests/button-look.test.ts,
+  tests/diff-highlight.test.ts, tests/editor-language.test.ts,
+  tests/focus-rings.test.ts, tests/phone-appearance.test.ts,
+  tests/sidebar-look.test.ts, tests/theme.test.ts,
+  tests/worktree-tags.test.ts, tests/app-identity.test.tsx,
+  tests/changes-tab.test.tsx, tests/sessions.test.tsx): 198 pass, 0 fail.
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues (the mock's `answerOf` had grown past its base, so the
+  rename of a narrowed list's filters moved to `nameAsListed`). With
+  coverage from the board's unit tests only, the audit flags three arrows
+  in untouched store code that other test files cover; CI scores the whole
+  suite's coverage. coverage/ deleted after.
+- No em dashes in the changed files.
+- The browser test page sets no theme, so a screenshot of the open menu
+  showed its layout but not its colors; the menu uses the same theme
+  variables as the Plan limits popover. Not run: the desktop window, a
+  real Jira site, a screen reader, Windows, and macOS.

@@ -1,5 +1,5 @@
 import { isSprintList } from "../../shared/issue-lists";
-import { LIST_NOT_READ, describeFilterSummary, describeListFailure, describeListSummary } from "../issue-board-format";
+import { LIST_NOT_READ, describeListFailure, describeListSummary } from "../issue-board-format";
 import { TRACKER_NAMES } from "../issue-format";
 import type { BoardView } from "../store/issue-board";
 
@@ -16,14 +16,12 @@ export function boardWord({ good, latest, tracker }: Pick<BoardView, "good" | "l
 }
 
 /** The line under the board's title about the list shown, or null while no good list is known. */
-export function boardSummary({ good, tracker, list, filter }: Pick<BoardView, "good" | "tracker" | "list" | "filter">): string | null {
+export function boardSummary({ good, tracker, list, filters }: Pick<BoardView, "good" | "tracker" | "list" | "filters">): string | null {
 	if (good === null || tracker === null || list === null) return null;
-	if (filter !== null) {
-		const found = good.result.outcome === "found" ? good.result : null;
-		return describeFilterSummary(found?.filter?.name ?? filter.name, list, found?.sprint ?? null, found?.issues.length ?? 0, found?.truncated ?? false);
-	}
+	// Named as Timber named the filters it applied, else as ticked.
+	const names = (good.result.outcome === "found" ? good.result.boardFilters ?? filters : filters).map(filter => filter.name);
 	if (good.result.outcome === "found") {
-		return describeListSummary(list, tracker, good.result.sprint, good.result.issues.length, good.result.truncated, good.result.partial === true);
+		return describeListSummary(list, tracker, good.result.sprint, good.result.issues.length, good.result.truncated, good.result.partial === true, names);
 	}
-	return isSprintList(list) ? `No current sprint in ${TRACKER_NAMES[tracker]}` : describeListSummary(list, tracker, null, 0, false);
+	return isSprintList(list) ? `No current sprint in ${TRACKER_NAMES[tracker]}` : describeListSummary(list, tracker, null, 0, false, false, names);
 }

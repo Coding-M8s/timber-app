@@ -208,7 +208,7 @@ describe("dismissed setup prompts", () => {
 
 describe("the layout part of the settings file", () => {
 	test("round-trips beside the repositories", () => {
-		const settings = { repositories: [one, two], layout: { sidebarWidth: 340, collapsed: [two.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueFilters: { "/work/x": { id: "10010", name: "Release 3.2 blockers" } }, collapsedGroups: ["g-work"], openAgentLists: ["/work/one-worktrees/feature"], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const } };
+		const settings = { repositories: [one, two], layout: { sidebarWidth: 340, collapsed: [two.path], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, collapsedGroups: ["g-work"], openAgentLists: ["/work/one-worktrees/feature"], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const } };
 		const text = serializeSettings(settings);
 		expect(JSON.parse(text)).toEqual({ version: 1, ...settings });
 		expect(parseSettings(text)).toEqual(settings);

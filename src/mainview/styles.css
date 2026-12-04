@@ -8580,9 +8580,8 @@ pre:focus-visible {
 	flex: none;
 }
 
-/* The Tracker field, and the Saved filter select beside the toggles on a Jira board. */
-.board-tracker,
-.board-filter {
+/* The Tracker field. */
+.board-tracker {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -8590,19 +8589,100 @@ pre:focus-visible {
 	color: var(--text-2);
 }
 
-.board-tracker .field-input,
-.board-filter .field-input {
+.board-tracker .field-input {
 	width: auto;
 	height: 26px;
 }
 
-.board-filter .field-input {
-	min-width: 200px;
-	max-width: 320px;
+/* The Custom filters menu on a Jira board (issue 628): a button like the toggles, and a menu under it. */
+.board-filters {
+	position: relative;
 }
 
-.board-filter .field-input:disabled {
+.board-filters-count {
+	min-width: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background: var(--fill-strong);
+	color: var(--text);
+	font-size: 11px;
+	line-height: 16px;
+	text-align: center;
+}
+
+.board-filters-chevron {
+	flex: none;
 	color: var(--text-3);
+}
+
+.board-filters-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 50;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 300px;
+	max-width: calc(100vw - 24px);
+	padding: 10px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12.5px;
+}
+
+.board-filters-search {
+	height: 28px;
+}
+
+.board-filters-list {
+	max-height: 280px;
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.board-filters-choice {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	column-gap: 8px;
+	align-items: center;
+	padding: 5px 6px;
+	border-radius: 5px;
+	color: var(--text);
+	cursor: pointer;
+}
+
+.board-filters-choice:hover:not(.disabled) {
+	background: var(--fill-hover);
+}
+
+.board-filters-choice.disabled {
+	color: var(--text-3);
+	cursor: default;
+}
+
+.board-filters-description {
+	grid-column: 2;
+	color: var(--text-3);
+	font-size: 11.5px;
+}
+
+.board-filters-note {
+	margin: 0;
+	color: var(--text-2);
+}
+
+/* Kept in the accessibility tree while empty, so its first words are announced. */
+.board-filters-note:empty {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
 }
 
 .board-body {

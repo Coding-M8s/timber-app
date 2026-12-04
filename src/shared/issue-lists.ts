@@ -1,13 +1,14 @@
 import type { IssueTracker } from "./model";
 import { APP_ISSUES_COMMAND, type IssueSearchFailureReason, type SuggestedIssue, openIssuesRecord, readListedIssue } from "./issue-search";
-import { type FilterRef, filterName } from "./saved-filters";
+import { BOARD_FILTER_LIMIT, type FilterRef, filterName, isFilterId, readBoardFilterList } from "./board-filters";
 import { type Fields, describeExit, displayText, failureText, isFields } from "./timber-record";
 
 /**
  * Reading a list of a tracker's issues with `timber __app-issues sprint`,
- * `sprint --assigned`, `assigned`, or `open`, or one saved Jira filter's
- * issues with `filter <id>`, version 1 of Timber's issue list record
- * (docs/ide-contract.md in the Timber repository), for the issues board.
+ * `sprint --assigned`, `assigned`, or `open`, narrowed on Jira by the
+ * board's ticked custom filters with `--board-filter`, version 1 of Timber's
+ * issue list record (docs/ide-contract.md in the Timber repository), for
+ * the issues board.
  * Pure: the main process runs Timber and hands the output here (see
  * src/bun/issue-lists.ts).
  *
@@ -56,30 +57,37 @@ export const LIST_LIMIT = 50;
 
 /**
  * The list's arguments. The tracker is always named, so the board never
- * depends on a default the app did not see. With a saved filter's ID, the
- * filter's issues are listed instead, narrowed by the toggles the list
- * stands for: `--assigned` and `--sprint`. A filter list is capped at
- * `LIST_LIMIT`, also with `--sprint`.
+ * depends on a default the app did not see. Each ticked custom filter's ID
+ * adds a `--board-filter`, and Timber then lists only the board's issues
+ * that match every one; the list is otherwise read as without them.
  */
-export function issueListArguments(list: IssueList, tracker: IssueTracker, filter?: string): string[] {
-	if (filter !== undefined) {
-		const toggles = togglesOf(list);
-		return ["__app-issues", "filter", filter, "--tracker", tracker, ...(toggles.assigned ? ["--assigned"] : []), ...(toggles.sprint ? ["--sprint"] : []), "--limit", String(LIST_LIMIT)];
-	}
+export function issueListArguments(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = []): string[] {
 	const options = list === "my-sprint" ? ["--assigned"] : list === "sprint" ? [] : ["--limit", String(LIST_LIMIT)];
-	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options];
+	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options, ...boardFilters.flatMap(id => ["--board-filter", id])];
 }
 
 /**
  * What to list: a repository in the app's list, by its primary checkout, one
- * list, and one tracker. With `filter`, a saved Jira filter's ID, the list
- * is that filter's issues, narrowed by the list's toggles.
+ * list, and one tracker. With `boardFilters`, the IDs of a Jira board's
+ * ticked custom filters, only the board's issues matching all of them show.
  */
 export interface IssueListRequest {
 	repository: string;
 	list: IssueList;
 	tracker: IssueTracker;
-	filter?: string;
+	boardFilters?: string[];
+}
+
+/**
+ * The custom filter IDs a request over the bridge names, each once, or null
+ * when they are not Timber's: not a list, more than Timber takes, or an ID
+ * that is not a whole number.
+ */
+export function requestedBoardFilters(value: unknown): string[] | null {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || !value.every(isFilterId)) return null;
+	const once = [...new Set(value as string[])];
+	return once.length <= BOARD_FILTER_LIMIT ? once : null;
 }
 
 /** Where a sprint came from, as Timber names it. */
@@ -101,11 +109,12 @@ export type IssueListResult =
 	 * true when the tracker had more issues than listed. `partial` is set only
 	 * on `my-sprint` from a Timber without `--assigned`: the app kept the
 	 * sprint's issues found in the `assigned` list, which can miss some of
-	 * mine (see `intersectMySprint`). `filter` is set only on a saved
-	 * filter's list: the filter, as Timber named it.
+	 * mine (see `intersectMySprint`). `boardFilters` is set only on a list
+	 * narrowed by custom filters: those applied, as Timber named them, in
+	 * board order.
 	 */
-	| { ok: true; outcome: "found"; issues: SuggestedIssue[]; truncated: boolean; sprint: Sprint | null; partial?: true; filter?: FilterRef }
-	/** For a sprint, or a filter with Current sprint on: it is set up, but nothing is current. For the other lists: nothing in them. */
+	| { ok: true; outcome: "found"; issues: SuggestedIssue[]; truncated: boolean; sprint: Sprint | null; partial?: true; boardFilters?: FilterRef[] }
+	/** For a sprint: it is set up, but nothing is current. For the other lists: nothing in them. */
 	| { ok: true; outcome: "none" }
 	| { ok: true; outcome: "failed"; reason: IssueListFailureReason; diagnostic: string }
 	/** The Timber found has no `__app-issues`. */
@@ -146,16 +155,26 @@ function readSprint(value: unknown): Sprint | null {
 	return { name: shown === "" ? null : shown, source: value.source };
 }
 
-/** Null when the value is not the filter asked about. */
-function readFilterRef(value: unknown, id: string): FilterRef | null {
-	if (!isFields(value) || value.id !== id || typeof value.name !== "string") return null;
-	return { id, name: filterName(value.name, id) };
+/** Null when the value is not one applied custom filter. */
+function readFilterRef(value: unknown): FilterRef | null {
+	if (!isFields(value) || !isFilterId(value.id) || typeof value.name !== "string") return null;
+	return { id: value.id, name: filterName(value.name, value.id) };
 }
 
 /**
- * Read what one run of `timber __app-issues <list> --tracker <tracker>`, or
- * of `filter <id>` when `filter` names a saved filter's ID, printed.
- * `exitCode` is that process's, or null when it did not exit by itself.
+ * The custom filters a found record says it applied, when they are exactly
+ * those asked for, or null.
+ */
+function readAppliedFilters(value: unknown, asked: readonly string[]): FilterRef[] | null {
+	const applied = readBoardFilterList(value, readFilterRef);
+	if (applied === null || applied.length !== new Set(asked).size || !applied.every(filter => asked.includes(filter.id))) return null;
+	return applied;
+}
+
+/**
+ * Read what one run of `timber __app-issues <list> --tracker <tracker>`,
+ * with a `--board-filter` per ID in `boardFilters`, printed. `exitCode` is
+ * that process's, or null when it did not exit by itself.
  *
  * Timber exits with 0 for found or none and with 1 for failed, printing its
  * record either way. An answer is accepted only when it is one version 1
@@ -163,26 +182,26 @@ function readFilterRef(value: unknown, id: string): FilterRef | null {
  * code agree, with every issue readable. Anything else is a failure, never a
  * guess.
  */
-export function readIssueListRecord(stdout: string, stderr: string, exitCode: number | null, list: IssueList, tracker: IssueTracker, filter?: string): IssueListResult {
+export function readIssueListRecord(stdout: string, stderr: string, exitCode: number | null, list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = []): IssueListResult {
 	const opened = openIssuesRecord(stdout, stderr, exitCode, UNSUPPORTED_LIST_MESSAGE);
 	if (!opened.ok) return opened;
 	const { record } = opened;
 	const { query, issues, truncated } = record;
-	if (query !== (filter === undefined ? queryOf(list) : "filter")) return unreadable("it is about another list");
+	if (query !== queryOf(list)) return unreadable("it is about another list");
 	if (record.tracker !== tracker) return unreadable("it is about another tracker");
 	if (!Array.isArray(issues) || typeof truncated !== "boolean") return unreadable("its issues cannot be read");
-	return readListOutcome(record, issues, truncated, exitCode, list, filter);
+	return readListOutcome(record, issues, truncated, exitCode, list, boardFilters);
 }
 
 /** A list record of the list and tracker asked about, read by its outcome. */
-function readListOutcome(record: Fields, issues: unknown[], truncated: boolean, exitCode: number | null, list: IssueList, filter: string | undefined): IssueListResult {
+function readListOutcome(record: Fields, issues: unknown[], truncated: boolean, exitCode: number | null, list: IssueList, boardFilters: readonly string[]): IssueListResult {
 	const { outcome, reason, diagnostic } = record;
 	if (!oneOf(OUTCOMES, outcome)) return unreadable("its outcome is not one this app knows");
 	if (exitCode !== (outcome === "failed" ? 1 : 0)) return unreadable(`it ${describeExit(exitCode)}, which does not match its outcome`);
 	if (outcome === "failed") return readFailedList(record, issues);
 	if (reason !== null || diagnostic !== null) return unreadable("its fields do not match its outcome");
-	if (outcome === "none") return readEmptyList(record, issues, list, filter);
-	return readFoundList(record, issues, truncated, list, filter);
+	if (outcome === "none") return readEmptyList(record, issues);
+	return readFoundList(record, issues, truncated, list, boardFilters);
 }
 
 /** A failed list's reason and diagnostic, once its exit code matched. */
@@ -192,15 +211,14 @@ function readFailedList(record: Fields, issues: unknown[]): IssueListResult {
 	return { ok: true, outcome: "failed", reason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }
 
-/** A list with nothing in it, checked against the list and the filter asked about. */
-function readEmptyList(record: Fields, issues: unknown[], list: IssueList, filter: string | undefined): IssueListResult {
-	// A filter's list is none only when its sprint toggle asked for a sprint and none is current.
-	if (issues.length !== 0 || record.sprint !== null || (filter !== undefined && !isSprintList(list))) return unreadable("its fields do not match its outcome");
+/** A list with nothing in it. */
+function readEmptyList(record: Fields, issues: unknown[]): IssueListResult {
+	if (issues.length !== 0 || record.sprint !== null) return unreadable("its fields do not match its outcome");
 	return { ok: true, outcome: "none" };
 }
 
-/** A found list's sprint, filter, and issues, checked against the list and the filter asked about. */
-function readFoundList(record: Fields, issues: unknown[], truncated: boolean, list: IssueList, filter: string | undefined): IssueListResult {
+/** A found list's sprint, custom filters, and issues, checked against the list and the filters asked about. */
+function readFoundList(record: Fields, issues: unknown[], truncated: boolean, list: IssueList, boardFilters: readonly string[]): IssueListResult {
 	let read: Sprint | null = null;
 	if (isSprintList(list)) {
 		read = readSprint(record.sprint);
@@ -208,15 +226,15 @@ function readFoundList(record: Fields, issues: unknown[], truncated: boolean, li
 	} else if (record.sprint !== null) {
 		return unreadable("its fields do not match its outcome");
 	}
-	const named = filter === undefined ? null : readFilterRef(record.filter, filter);
-	if (filter !== undefined && named === null) return unreadable("it is about another filter");
+	// A Timber before custom filters has no such field, so it is read only when filters were asked for.
+	const applied = boardFilters.length === 0 ? null : readAppliedFilters(record.boardFilters, boardFilters);
+	if (boardFilters.length > 0 && applied === null) return unreadable("it applied other custom filters");
 	const listed = issues.map(readListedIssue);
 	if (listed.some(issue => issue === null)) return unreadable("an issue in it cannot be read");
-	// The record of `sprint --assigned` is shaped as `sprint`'s, so only this shows the filter was applied: Timber marks every issue in it as mine. The same holds for `filter --assigned`.
-	const assignedOnly = list === "my-sprint" || (filter !== undefined && togglesOf(list).assigned);
-	if (assignedOnly && listed.some(issue => issue!.assignedToMe !== true)) return unreadable("an issue in it is not assigned to you");
+	// The record of `sprint --assigned` is shaped as `sprint`'s, so only this shows the filter was applied: Timber marks every issue in it as mine.
+	if (list === "my-sprint" && listed.some(issue => issue!.assignedToMe !== true)) return unreadable("an issue in it is not assigned to you");
 	const found: IssueListResult = { ok: true, outcome: "found", issues: listed as SuggestedIssue[], truncated, sprint: read };
-	return named === null ? found : { ...found, filter: named };
+	return applied === null ? found : { ...found, boardFilters: applied };
 }
 
 /**
