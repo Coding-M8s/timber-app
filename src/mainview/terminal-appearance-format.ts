@@ -9,6 +9,19 @@ import type { SessionNaming } from "../shared/terminal";
  * Everything here is pure.
  */
 
+/** What Settings, Terminal changes and where it is kept. */
+export const TERMINAL_SECTION_DESCRIPTION = "How every terminal looks and how new sessions are named, saved in the app's settings file.";
+
+/** The line under the Appearance group's heading. */
+export const TERMINAL_APPEARANCE_TEXT = "Open terminals change their look as soon as you save.";
+
+/** The line under the New sessions group's heading. */
+export const NEW_SESSIONS_TEXT = "Open sessions keep their names; any session can still be renamed.";
+
+export const TERMINAL_FONT_HINT = `One installed font's name, or leave it empty for ${DEFAULT_TERMINAL_FONT}, which is built in. Prompt icons the font lacks come from a Nerd Font symbols font when one is installed.`;
+
+export const TERMINAL_SIZE_HINT = `In pixels, from ${MIN_TERMINAL_FONT_SIZE} to ${MAX_TERMINAL_FONT_SIZE}. A size outside these is saved as the nearest one.`;
+
 export const TERMINAL_CURSOR_LABELS: Record<TerminalCursor, string> = {
 	block: "Block",
 	bar: "Bar",
@@ -46,27 +59,23 @@ export interface TerminalDraftModel {
 	/** What Save writes, or null while a field cannot be saved. A size outside the limits is clamped. */
 	appearance: TerminalAppearance | null;
 	canSave: boolean;
-	/** Which field cannot be saved, or null. */
-	invalid: "font" | "size" | null;
-	/** Why that field cannot be saved, or null. */
-	error: string | null;
+	/** Why the font cannot be saved, or null. */
+	fontError: string | null;
+	/** Why the size cannot be saved, or null. Told apart from the font's, so each shows under its own field. */
+	sizeError: string | null;
 }
 
 export function terminalDraftModel(draft: TerminalDraft, saved: TerminalAppearance): TerminalDraftModel {
 	const fontFamily = readTerminalFont(draft.fontFamily);
-	if (fontFamily === undefined) {
-		const error = draft.fontFamily.trim().length > MAX_TERMINAL_FONT_LENGTH
-			? `A font name has at most ${MAX_TERMINAL_FONT_LENGTH} characters.`
-			: "Type one font's name, without quotes, commas, or semicolons. The app adds the fallback fonts itself.";
-		return { appearance: null, canSave: false, invalid: "font", error };
-	}
+	const fontError = fontFamily !== undefined ? null : draft.fontFamily.trim().length > MAX_TERMINAL_FONT_LENGTH
+		? `A font name has at most ${MAX_TERMINAL_FONT_LENGTH} characters.`
+		: "Type one font's name, without quotes, commas, or semicolons. The app adds the fallback fonts itself.";
 	const text = draft.fontSize.trim();
 	const fontSize = /^\d+(\.\d+)?$/.test(text) ? readTerminalFontSize(Number(text)) : undefined;
-	if (fontSize === undefined) {
-		return { appearance: null, canSave: false, invalid: "size", error: `The text size is a number from ${MIN_TERMINAL_FONT_SIZE} to ${MAX_TERMINAL_FONT_SIZE}.` };
-	}
+	const sizeError = fontSize === undefined ? `The text size is a number from ${MIN_TERMINAL_FONT_SIZE} to ${MAX_TERMINAL_FONT_SIZE}.` : null;
+	if (fontFamily === undefined || fontSize === undefined) return { appearance: null, canSave: false, fontError, sizeError };
 	const appearance = { fontFamily, fontSize, cursor: draft.cursor };
-	return { appearance, canSave: !sameTerminalAppearance(appearance, saved), invalid: null, error: null };
+	return { appearance, canSave: !sameTerminalAppearance(appearance, saved), fontError: null, sizeError: null };
 }
 
 /** The note under the font field when the family is not on this computer, or null. */

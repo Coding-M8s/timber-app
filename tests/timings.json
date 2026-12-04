@@ -334,6 +334,7 @@
     "tests/setup-state.test.ts": 2775,
     "tests/settings-set-up-timber-browser.test.ts": 2749,
     "tests/settings-layout-browser.test.ts": 1920,
+    "tests/settings-terminal-browser.test.ts": 1500,
     "tests/reviewers-field-browser.test.ts": 2628,
     "tests/sidebar-tags.test.ts": 2601,
     "tests/setup-prompt-browser.test.ts": 2575,

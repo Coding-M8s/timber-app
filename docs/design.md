@@ -2310,6 +2310,13 @@ logins. The app never reads a tracker login and never signs in.
   (the level, then the check), and "Colors" (one row per color group).
   The maker's groups sit in its fields column beside the previews, so a
   section counts as grouped when a group is anywhere in its fields.
+  Settings, Terminal (issue 592) has two groups: "Appearance" (Font, Text
+  size, then Cursor; open terminals change their look as soon as you save)
+  and "New sessions" (Name new sessions after; open sessions keep their
+  names). Its description is one sentence. A font or a size that cannot be
+  saved is told under its own field, in place of the field's hint, each at
+  once when both are wrong, and holds Save. Text size stays a field to type
+  in, as before.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2398,8 +2405,10 @@ logins. The app never reads a tracker login and never signs in.
   edited first.
 - **Terminal:** a Settings section for the terminal's font, as a name to
   type with Geist Mono as the default, its text size, and the cursor, a
-  block or a thin bar. A font that is not installed gets a note under the
-  field that terminals use Geist Mono. "Name new sessions after" chooses
+  block or a thin bar, in the Appearance group. A font that is not
+  installed gets a note under the field that terminals use Geist Mono, and
+  a font or size that cannot be saved is told there too. "Name new
+  sessions after", in the New sessions group, chooses
   how new terminal and agent sessions are named: "Terminal or the agent"
   (the default), "Branch" (`feature-login`, `Codex: feature-login`), or
   "Issue key" (`GH-122`, `Codex: GH-122`, `#122` for a branch that starts

@@ -10275,3 +10275,42 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   in 9 changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Terminal in Appearance and New sessions (issue 592)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/terminal-appearance.test.tsx tests/app-shell.test.tsx
+  tests/settings-group.test.tsx tests/settings-terminal-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts tests/timings.test.ts
+  tests/theme-maker.test.tsx tests/theme-section-parts.test.ts`, after
+  the rebase onto issue 591: 113 passed, 0 failed, 11 files, browser tests
+  included.
+- tests/terminal-appearance.test.tsx checks that the groups are Appearance
+  then New sessions, each a labelled group with its line and its fields in
+  a panel, in the order Font, Text size, Cursor, Name new sessions after,
+  then Save; that a font or a size that cannot be saved is told in the
+  field's own line, in place of its hint, as an alert the field is
+  described by, both at once when both are wrong, and that "These settings
+  cannot be saved" is gone; and that the description, both group lines,
+  every hint, the missing font note, and each problem are one or two
+  sentences. Against the view as it was, the group, field problem, and
+  dialog tests fail.
+- tests/settings-terminal-browser.test.ts, in headless Chrome over the
+  mock engine, checks that the groups are drawn top to bottom, that Text
+  size and Cursor each have a hairline along their top with the label
+  14px below it, as Font's is, and that "big" in Text size is told between
+  the field and Cursor, describes the field, holds Save, and goes away once
+  the size is 13. With Cursor's fieldset straight in the panel, as Layout
+  sets its fieldsets, the hairline test fails: a fieldset's top border is
+  drawn through the middle of its legend, so the line sits lower than the
+  others and the label closer to it. Cursor sits in a row of its own.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x800 in Timber Dark, with and without a size that cannot be saved.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.
