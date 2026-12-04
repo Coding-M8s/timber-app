@@ -6,6 +6,12 @@ export const DMABUF_CHOICE_LABELS: Record<DmabufChoice, string> = {
 	off: "Off",
 };
 
+/** Settings, Rendering's description, one sentence. */
+export const RENDERING_SECTION_DESCRIPTION = "How the window is drawn on Linux.";
+
+/** The line under the Renderer group's heading. */
+export const RENDERER_GROUP_TEXT = "Try another choice when scrolling or typing feels choppy.";
+
 /**
  * The line under the choice: what this run uses and why, and when a change
  * takes effect. `saved` is the choice saved now, which may differ from the

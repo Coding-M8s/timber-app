@@ -1,11 +1,14 @@
 import { useId, useState } from "react";
 import { DMABUF_CHOICES, type DmabufChoice } from "../../../shared/rendering";
-import { DMABUF_CHOICE_LABELS, describeRendering, restartChangesRendering } from "../../rendering-format";
+import { DMABUF_CHOICE_LABELS, RENDERER_GROUP_TEXT, RENDERING_SECTION_DESCRIPTION, describeRendering, restartChangesRendering } from "../../rendering-format";
 import { useAppState } from "../../store/react";
-import { ModeSwitch } from "../worktree-modes/ModeSwitch";
-import { SettingsSection, useSectionSave } from "./SettingsSection";
+import { SettingsGroup, SettingsRows, SettingsSection, useSectionSave } from "./SettingsSection";
 
-/** How WebKitGTK draws the window on Linux. Read once at start, so a saved change waits for the next start. */
+/**
+ * How WebKitGTK draws the window on Linux, in one group, Renderer: the
+ * DMA-BUF renderer's choice, and under it what this run uses and why. Read
+ * once at start, so a saved change waits for the next start.
+ */
 export function RenderingSection() {
 	const { preferences, rendering } = useAppState();
 	const saved = preferences.dmabuf;
@@ -26,26 +29,29 @@ export function RenderingSection() {
 	return (
 		<SettingsSection
 			title="Rendering"
-			description="How the window is drawn on Linux. Try another choice when scrolling or typing feels choppy. The app reads it when it starts."
+			description={RENDERING_SECTION_DESCRIPTION}
 			save={save}
 			canSave={choice !== saved}
 			onSave={() => void onSave()}
 			offerRestart={rendering === null || restartChangesRendering(rendering)}
 		>
-			<div className="settings-row">
-				<div className="settings-row-text">
-					<span className="field-label">DMA-BUF renderer</span>
-					<span id={hintId} className="field-hint">{describeRendering(rendering, saved)}</span>
-				</div>
-				<ModeSwitch
-					label="DMA-BUF renderer"
-					describedBy={hintId}
-					labels={DMABUF_CHOICES.map(option => DMABUF_CHOICE_LABELS[option])}
-					selected={DMABUF_CHOICES.indexOf(choice)}
-					disabled={false}
-					onSelect={index => choose(DMABUF_CHOICES[index]!)}
-				/>
-			</div>
+			<SettingsGroup title="Renderer" description={RENDERER_GROUP_TEXT}>
+				<SettingsRows>
+					{/* The status goes under the choices, not beside them: the fieldset sets its choices in a row. */}
+					<div className="field">
+						<fieldset className="settings-choice" aria-describedby={hintId}>
+							<legend className="field-label">DMA-BUF renderer</legend>
+							{DMABUF_CHOICES.map(option => (
+								<label key={option} className="check">
+									<input type="radio" name="dmabuf" value={option} checked={choice === option} onChange={() => choose(option)} />
+									<span className="check-text">{DMABUF_CHOICE_LABELS[option]}</span>
+								</label>
+							))}
+						</fieldset>
+						<span id={hintId} className="field-hint">{describeRendering(rendering, saved)}</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
 		</SettingsSection>
 	);
 }
