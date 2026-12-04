@@ -1,0 +1,371 @@
+import { describe, expect, test } from "bun:test";
+import type { TerminalChange, TerminalSession } from "../src/shared/terminal";
+import type { Worktree, WorktreeCommandResult } from "../src/shared/model";
+import type { CreatePullRequestResult } from "../src/shared/timber-pr";
+import type { RebaseResult } from "../src/shared/timber-rebase";
+import { STARTS_BESIDE, type SetupWait } from "../src/shared/setup-wait";
+import { sampleRepositories } from "../src/mainview/engine/mock";
+import { type NewBranchFields, shownCommand } from "../src/mainview/components/worktree-modes/new-branch-model";
+import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
+import { pullRequestCommandFor } from "../src/mainview/pull-request-create-format";
+import { REBASE_DIRTY_NOTE, REBASE_FOLDER_MISSING, REBASE_REWRITES } from "../src/mainview/rebase-format";
+import { describeAgentHeldBack } from "../src/mainview/setup-format";
+import {
+	PULL_REQUEST_TOO_LARGE, actionRows, hasName, defaultStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
+	pullRequestRequest, rebaseLabel, rebaseSheet, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+} from "../src/phone/action-plan";
+
+const repository = sampleRepositories[0]!;
+const linked = repository.worktrees.find(worktree => !worktree.primary)!;
+const assigned: Worktree = { ...linked, base: { kind: "assigned", ref: "refs/remotes/origin/main" }, pathExists: true };
+const failure = { command: "timber x", diagnostic: "Timber said no.", output: { text: "more words", truncated: false } };
+
+describe("the commands come from the desktop's builders", () => {
+	test("timber new equals the desktop's shown command for the same name, and follows the name", () => {
+		for (const name of ["fix login", "  padded name  ", ""]) {
+			const fields: NewBranchFields = { name, base: "", workflow: null, tracker: null };
+			expect(newWorktreeCommand(repository.path, name)).toBe(shownCommand(repository.path, { fields, step: { kind: "form" } }));
+		}
+		expect(phoneWorktreeRequest(repository.path, "  a b ")).toEqual({ repository: repository.path, name: "a b", base: null });
+	});
+
+	test("setup's command is the desktop's, with a placeholder before the worktree exists and no workflow", () => {
+		expect(setupCommandFor(null)).toBe(desktopSetupCommand(null));
+		expect(setupCommandFor("/work/x")).toBe(desktopSetupCommand("/work/x"));
+		expect(setupCommandFor("/work/x")).toContain("--setup");
+		expect(setupCommandFor(null)).toContain("<worktree>");
+	});
+
+	test("the pull request command equals the desktop form's for the same fields", () => {
+		const request = pullRequestRequest(repository.path, assigned, { title: "Fix: it", body: "Why", draft: true });
+		expect(pullRequestCommand(request)).toBe(pullRequestCommandFor(assigned.path, { title: "Fix: it", body: "Why", base: "origin/main", draft: true, reviewers: "" }));
+		expect(request).toEqual({ repository: repository.path, worktree: assigned.path, title: "Fix: it", body: "Why", base: "origin/main", draft: true, reviewers: [] });
+	});
+});
+
+describe("the Start chips and the Name field", () => {
+	test("each agent, then Shell and None, with the first agent chosen, else Shell", () => {
+		expect(startChoices(["Claude Code", "Codex"]).map(startLabel)).toEqual(["Claude Code", "Codex", "Shell", "None"]);
+		expect(startKey(defaultStart(["Claude Code"]))).toBe("agent:Claude Code");
+		expect(defaultStart([])).toEqual({ kind: "shell" });
+		expect(startChoices([]).map(startKey)).toEqual(["shell", "none"]);
+	});
+
+	test("Create is off without a name, and the note says what starts", () => {
+		expect(hasName("  ")).toBe(false);
+		expect(hasName("fix")).toBe(true);
+		expect(startNote({ kind: "none" }, true)).toBeNull();
+		expect(startNote({ kind: "shell" }, true)).toBe("Then starts a shell in the new worktree.");
+		expect(startNote({ kind: "agent", name: "Codex" }, false)).toBe("Then starts Codex in the new worktree.");
+		expect(startNote({ kind: "agent", name: "Codex" }, true)).toContain("wait_for_setup");
+	});
+});
+
+const made = { id: "w", path: "/work/timber-worktrees/new", branch: "new" };
+const succeeded = (rest: Partial<Extract<WorktreeCommandResult, { outcome: "succeeded" }>> = {}): WorktreeCommandResult => ({ outcome: "succeeded", worktree: made, created: true, setupSkipped: true, ...rest });
+
+const session = (id: string, state: TerminalSession["state"] = { kind: "running" }) => ({ id, state } as unknown as TerminalSession);
+
+/** A fake desktop that records each call, and lets a test end the setup session. */
+function fake(result: WorktreeCommandResult | Error, options: { rule?: SetupWait | null; tag?: "saved" | "unknown"; opened?: (request: Record<string, unknown>) => unknown } = {}) {
+	const calls: string[] = [];
+	const listeners = new Set<(change: TerminalChange) => void>();
+	/** The desktop's list of sessions, as it stands: opened ones join, and a change updates or removes one. */
+	const listed = new Map<string, TerminalSession>();
+	const engine = {
+		async listTerminals() {
+			return [...listed.values()];
+		},
+		async newWorktree() {
+			calls.push("new");
+			if (result instanceof Error) throw result;
+			return result;
+		},
+		async setWorktreeTag(request: { tag: string }) {
+			calls.push(`tag:${request.tag}`);
+			return options.tag === "unknown" ? { outcome: "unknown" as const } : { outcome: "saved" as const, tags: {} as never };
+		},
+		async openTerminal(request: Record<string, unknown>) {
+			const kind = request.timberWorktreeSetup !== undefined ? "setup" : typeof request.agent === "string" ? `agent:${request.agent}` : "shell";
+			calls.push(kind);
+			const answer = options.opened?.(request) ?? { outcome: "opened" as const, session: session(kind) };
+			if ((answer as { session?: TerminalSession }).session) listed.set(kind, (answer as { session: TerminalSession }).session);
+			return answer;
+		},
+		async readSetupWait() {
+			calls.push("rule");
+			return options.rule === undefined ? STARTS_BESIDE : options.rule;
+		},
+		onTerminalChanged(listener: (change: TerminalChange) => void) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+	};
+	const emit = (change: TerminalChange) => {
+		if (change.session === null) listed.delete(change.id);
+		else listed.set(change.id, change.session);
+		[...listeners].forEach(listener => listener(change));
+	};
+	/** A change the desktop's list has but no listener heard, as one that happened before the listener was attached. */
+	const quietly = (change: TerminalChange) => {
+		if (change.session === null) listed.delete(change.id);
+		else listed.set(change.id, change.session);
+	};
+	return { engine: engine as never, calls, emit, quietly, listeners };
+}
+
+const input = { repository: repository.path, name: "x", tag: "review", start: { kind: "agent", name: "Codex" } as const, setup: true };
+const waits: SetupWait = { agent: true, workflows: {} };
+
+describe("Create worktree", () => {
+	test("tags, runs setup beside an agent that does not wait, and starts the agent", async () => {
+		const { engine, calls } = fake(succeeded());
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null });
+		expect(calls).toEqual(["new", "tag:review", "setup", "rule", "agent:Codex"]);
+	});
+
+	test("an agent that waits for setup is handed back, not waited for: the run ends at once with the wait", async () => {
+		const { engine, calls, listeners } = fake(succeeded(), { rule: waits });
+		const steps: string[] = [];
+		const run = await runNewWorktree(engine, input, step => steps.push(step));
+		expect(calls).toEqual(["new", "tag:review", "setup", "rule"]);
+		expect(run).toMatchObject({ problem: null, changed: true, notes: [], waiting: { agent: "Codex", repository: repository.path, worktree: made.path, label: "new" } });
+		expect(steps).toEqual(["creating", "tagging", "setup"]);
+		expect(listeners.size).toBe(0);
+	});
+
+	test("an agent that waits and has no setup session starts at once", async () => {
+		const refused = fake(succeeded(), { rule: waits, opened: request => request.timberWorktreeSetup !== undefined ? { outcome: "failed", message: "no terminal" } : undefined });
+		const run = await runNewWorktree(refused.engine, input);
+		expect(run.notes).toEqual(["Setup did not start: no terminal"]);
+		expect(run.waiting).toBeNull();
+		expect(refused.calls).toContain("agent:Codex");
+	});
+
+	test("setup off starts no setup, a shell starts without reading the rule, Work sets no tag, None starts nothing", async () => {
+		const off = fake(succeeded());
+		await runNewWorktree(off.engine, { ...input, setup: false, tag: "work" });
+		expect(off.calls).toEqual(["new", "agent:Codex"]);
+		const shell = fake(succeeded());
+		await runNewWorktree(shell.engine, { ...input, start: { kind: "shell" } });
+		expect(shell.calls).toEqual(["new", "tag:review", "setup", "shell"]);
+		const none = fake(succeeded());
+		await runNewWorktree(none.engine, { ...input, start: { kind: "none" } });
+		expect(none.calls).toEqual(["new", "tag:review", "setup"]);
+	});
+
+	test("a worktree that was already there gets no tag, agent, or shell", async () => {
+		const { engine, calls } = fake(succeeded({ created: false, setupSkipped: false }));
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: null, changed: true, notes: [], waiting: null });
+		expect(calls).toEqual(["new"]);
+	});
+
+	test("a tag that was not saved is a note, and the agent still starts", async () => {
+		const { engine, calls } = fake(succeeded({ setupSkipped: false }), { tag: "unknown" });
+		const run = await runNewWorktree(engine, input);
+		expect(run.problem).toBeNull();
+		expect(run.notes[0]).toContain("Could not set the tag");
+		expect(calls.at(-1)).toBe("agent:Codex");
+	});
+
+	test("a refusal shows Timber's words and changes nothing", async () => {
+		const { engine, calls } = fake({ outcome: "failed", failure, worktree: null, created: false, setupSkipped: false });
+		expect(await runNewWorktree(engine, input)).toEqual({ problem: "Timber said no.\nmore words", changed: false, notes: [], waiting: null });
+		expect(calls).toEqual(["new"]);
+		const cancelled = fake({ outcome: "cancelled" });
+		expect((await runNewWorktree(cancelled.engine, input)).problem).toContain("cancelled");
+	});
+
+	test("a failure after the worktree was made tags it, starts nothing, and says so", async () => {
+		const { engine, calls } = fake({ outcome: "failed", failure, worktree: made, created: true, setupSkipped: true });
+		const run = await runNewWorktree(engine, input);
+		expect(run.problem).toBe("Timber said no.\nmore words");
+		expect(run.changed).toBe(true);
+		expect(run.notes.at(-1)).toContain("The worktree was created");
+		expect(calls).toEqual(["new", "tag:review"]);
+	});
+
+	test("no answer says what did not run, and reads the lists again", async () => {
+		const { engine, calls } = fake(new Error("Timber did not say how it ended, so it may still have run on the desktop: closed"));
+		const run = await runNewWorktree(engine, input);
+		expect(run.problem).toContain("may still have run");
+		expect(run.changed).toBe(true);
+		expect(run.notes).toEqual(["Nothing was started or tagged after it."]);
+		expect(calls).toEqual(["new"]);
+	});
+});
+
+describe("watching a session and following setup", () => {
+	const waitingFor = async (rule = waits) => {
+		const desktop = fake(succeeded(), { rule });
+		const run = await runNewWorktree(desktop.engine, input);
+		const lines: string[][] = [];
+		const drop = followSetup(desktop.engine, run.waiting!, said => lines.push(said));
+		return { ...desktop, run, lines, drop };
+	};
+	const waitingWith = async () => {
+		const desktop = fake(succeeded(), { rule: waits });
+		const run = await runNewWorktree(desktop.engine, input);
+		return { ...desktop, run, lines: [] as string[][] };
+	};
+	const exited = (code: number | null) => session("setup", { kind: "exited", exitCode: code, signal: null });
+
+	test("an exited session answers at once, a closed one is null, and each ending stops listening", () => {
+		const { engine, emit, listeners } = fake(succeeded());
+		const ends: (number | null)[] = [];
+		watchSession(engine, session("a", { kind: "exited", exitCode: 0, signal: null }), code => ends.push(code));
+		watchSession(engine, session("b"), code => ends.push(code));
+		emit({ id: "other", session: null });
+		emit({ id: "b", session: session("b") });
+		expect(listeners.size).toBe(1);
+		emit({ id: "b", session: session("b", { kind: "exited", exitCode: null, signal: "SIGTERM" }) });
+		expect(ends).toEqual([0, null]);
+		expect(listeners.size).toBe(0);
+	});
+
+	test("the notice says the agent starts once setup succeeds, only while the page stays open and connected", async () => {
+		const { run, lines } = await waitingFor();
+		expect(lines[0]![0]).toBe(waitingNotice(run.waiting!));
+		expect(lines[0]![0]).toContain("starts in new once setup succeeds");
+		expect(lines[0]![0]).toContain("only while this page stays open and connected");
+	});
+
+	test("setup exiting 0 opens the agent and clears the notice", async () => {
+		const { calls, emit, lines, listeners } = await waitingFor();
+		emit({ id: "setup", session: exited(0) });
+		await Bun.sleep(5);
+		expect(calls.at(-1)).toBe("agent:Codex");
+		expect(lines.at(-1)).toEqual([]);
+		expect(listeners.size).toBe(0);
+	});
+
+	test("setup exiting 1 or closed holds the agent back with the desktop's words", async () => {
+		for (const [end, reason] of [[1, "setup ended with exit code 1"], [null, "setup was closed or stopped before it finished"]] as const) {
+			const { calls, emit, lines, listeners } = await waitingFor();
+			emit(end === null ? { id: "setup", session: null } : { id: "setup", session: exited(end) });
+			expect(lines.at(-1)).toEqual([describeAgentHeldBack("Codex", "new", reason)]);
+			expect(calls).not.toContain("agent:Codex");
+			expect(listeners.size).toBe(0);
+		}
+	});
+
+	test("a wait dropped, as when the engine is replaced, starts nothing, says so, stops listening, and ignores a later exit", async () => {
+		const { run, calls, emit, lines, listeners, drop } = await waitingFor();
+		drop();
+		expect(lines.at(-1)).toEqual([waitDropped(run.waiting!)]);
+		expect(lines.at(-1)![0]).toContain("connection to the desktop closed");
+		expect(listeners.size).toBe(0);
+		emit({ id: "setup", session: exited(0) });
+		drop();
+		expect(calls).not.toContain("agent:Codex");
+		expect(lines).toHaveLength(2);
+	});
+
+	test("a setup that ended before the listener was attached still starts the agent after exit 0, and holds it back otherwise", async () => {
+		for (const [code, starts] of [[0, true], [2, false]] as const) {
+			const { engine, calls, quietly, lines, run } = await waitingWith();
+			quietly({ id: "setup", session: exited(code) });
+			followSetup(engine, run.waiting!, said => lines.push(said));
+			await Bun.sleep(5);
+			expect(calls.includes("agent:Codex")).toBe(starts);
+			expect(lines.at(-1)).toEqual(starts ? [] : [describeAgentHeldBack("Codex", "new", `setup ended with exit code ${code}`)]);
+		}
+		const gone = await waitingWith();
+		gone.quietly({ id: "setup", session: null });
+		followSetup(gone.engine, gone.run.waiting!, said => gone.lines.push(said));
+		await Bun.sleep(5);
+		expect(gone.lines.at(-1)![0]).toContain("closed or stopped");
+		expect(gone.listeners.size).toBe(0);
+	});
+
+	test("an agent that did not open says why", async () => {
+		const desktop = fake(succeeded(), { rule: waits, opened: request => typeof request.agent === "string" ? { outcome: "failed", message: "not found" } : undefined });
+		const run = await runNewWorktree(desktop.engine, input);
+		const lines: string[][] = [];
+		followSetup(desktop.engine, run.waiting!, said => lines.push(said));
+		desktop.emit({ id: "setup", session: exited(0) });
+		await Bun.sleep(5);
+		expect(lines.at(-1)).toEqual(["Codex did not start in new: not found"]);
+	});
+});
+
+describe("the Actions tab", () => {
+	test("the rows, with Rebase naming the saved base, and the folder's reasons when it is missing", () => {
+		expect(actionRows(assigned).map(row => [row.label, row.blocker])).toEqual([
+			["New worktree…", null], ["Open a shell", null], ["Run setup", null], ["Rebase onto origin/main", null], ["Open pull request…", null],
+		]);
+		expect(rebaseLabel({ ...assigned, base: { kind: "unassigned" } })).toBe("Rebase…");
+		const gone = actionRows({ ...assigned, pathExists: false });
+		expect(gone.map(row => row.blocker !== null)).toEqual([false, true, true, true, true]);
+		expect(gone[3]!.blocker).toBe(REBASE_FOLDER_MISSING);
+	});
+
+	test("Run setup shows its command and is off without the folder", () => {
+		expect(setupSheet(assigned)).toMatchObject({ command: setupCommandFor(assigned.path), blocker: null });
+		expect(setupSheet({ ...assigned, pathExists: false }).blocker).not.toBeNull();
+	});
+});
+
+describe("the Rebase sheet", () => {
+	test("names the base, warns of the rewrite, and the dirty note only with local changes", () => {
+		const clean = { ...assigned, changes: { kind: "known", modified: [], untracked: [] } } as unknown as Worktree;
+		const dirty = { ...assigned, changes: { kind: "known", modified: ["a"], untracked: [] } } as unknown as Worktree;
+		expect(rebaseSheet(repository.path, clean)).toMatchObject({ title: expect.stringMatching(/^Rebase .* onto origin\/main$/), notes: [REBASE_REWRITES], blocker: null });
+		expect(rebaseSheet(repository.path, dirty).notes).toEqual([REBASE_REWRITES, REBASE_DIRTY_NOTE]);
+		expect(rebaseSheet(repository.path, { ...clean, base: { kind: "unassigned" } }).title).not.toContain(" onto ");
+		expect(rebaseSheet(repository.path, clean).request).toEqual({ repository: repository.path, worktree: clean.path, onto: null });
+		expect(rebaseSheet(repository.path, clean).command).toContain(`rebase --result-file <temporary file> -- ${clean.path}`);
+		expect(rebaseSheet(repository.path, { ...clean, pathExists: false }).blocker).toBe(REBASE_FOLDER_MISSING);
+	});
+
+	const run = (result: RebaseResult | Error) => runRebase({ rebaseWorktree: async () => { if (result instanceof Error) throw result; return result; } }, assigned, { repository: repository.path, worktree: assigned.path, onto: null });
+
+	test("rebased and up to date say so", async () => {
+		expect(await run({ outcome: "rebased", base: "refs/remotes/origin/main", baseCommit: null, originalTip: null, baseSaved: true })).toMatchObject({ tone: "done", text: expect.stringContaining("Rebased") });
+		expect(await run({ outcome: "up-to-date", base: null, baseCommit: null, baseSaved: true })).toMatchObject({ tone: "done", text: expect.stringContaining("up to date") });
+	});
+
+	test("conflicts say so, list the files, and offer a shell", async () => {
+		const told = await run({ outcome: "conflicts", base: "refs/remotes/origin/main", baseCommit: null, originalTip: null, baseSaved: true, conflicts: ["a.ts", "b.ts"], failure });
+		expect(told).toMatchObject({ tone: "failed", files: ["a.ts", "b.ts"], shell: true, title: expect.stringContaining("stopped on conflicts") });
+		expect(told.text).toContain("origin/main");
+	});
+
+	test("a refusal, a failure, a run that never started, and no answer each say their own words", async () => {
+		expect(await run({ outcome: "refused", failure })).toMatchObject({ tone: "refused", title: "Timber refused the rebase", text: expect.stringContaining("Timber said no.") });
+		expect(await run({ outcome: "failed", ran: true, failure })).toMatchObject({ tone: "failed", title: "The rebase failed" });
+		expect(await run({ outcome: "failed", ran: false, failure })).toMatchObject({ tone: "failed", title: "The rebase did not run" });
+		expect(await run(new Error("closed"))).toMatchObject({ tone: "failed", text: "closed" });
+	});
+});
+
+describe("the pull request sheet", () => {
+	test("the title starts as the last commit's subject, else the branch, and the base only when saved as a remote branch", () => {
+		expect(initialTitle("Fix the thing", assigned)).toBe("Fix the thing");
+		expect(initialTitle(null, assigned)).toBe(assigned.branch ?? "");
+		expect(pullRequestBase(assigned)).toBe("origin/main");
+		expect(pullRequestBase({ ...assigned, base: { kind: "unassigned" } })).toBeNull();
+	});
+
+	test("Run is off when the request would not fit in one message, and without the folder", () => {
+		const small = pullRequestRequest(repository.path, assigned, { title: "t", body: "b", draft: false });
+		expect(pullRequestBlocker(assigned, small)).toBeNull();
+		expect(pullRequestBlocker(assigned, { ...small, body: "x".repeat(2_000_000) })).toBe(PULL_REQUEST_TOO_LARGE);
+		expect(pullRequestBlocker({ ...assigned, pathExists: false }, small)).not.toBeNull();
+	});
+
+	const request = pullRequestRequest(repository.path, assigned, { title: "t", body: "", draft: false });
+	const run = (result: CreatePullRequestResult | Error) => runPullRequest({ createPullRequest: async () => { if (result instanceof Error) throw result; return result; } }, request);
+	const reported = { number: 7, url: "https://github.com/o/r/pull/7", base: "main", published: true, reviewers: [] };
+
+	test("created and already open link to the pull request", async () => {
+		expect(await run({ outcome: "created", ...reported })).toMatchObject({ tone: "done", text: "Pull request #7 opened", link: { href: reported.url, label: "Open pull request #7" } });
+		expect(await run({ outcome: "exists", ...reported })).toMatchObject({ tone: "done", link: { href: reported.url }, text: expect.stringContaining("already open") });
+	});
+
+	test("a refusal, a failure, and no answer say their own words", async () => {
+		expect(await run({ outcome: "refused", failure })).toMatchObject({ tone: "refused", title: "Timber did not open the pull request", text: expect.stringContaining("Nothing was pushed") });
+		expect(await run({ outcome: "failed", ran: true, published: false, failure })).toMatchObject({ tone: "failed", text: expect.stringContaining("Timber said no.") });
+		expect(await run(new Error("closed"))).toMatchObject({ tone: "failed", text: "closed" });
+	});
+});

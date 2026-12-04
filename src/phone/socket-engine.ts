@@ -311,6 +311,14 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		unstageFiles: request => write("unstageFiles", request) as ReturnType<PhoneEngine["unstageFiles"]>,
 		commitStaged: request => write("commitStaged", request) as ReturnType<PhoneEngine["commitStaged"]>,
 		runSyncAction: request => write("runSyncAction", request) as ReturnType<PhoneEngine["runSyncAction"]>,
+		listStartableAgents: () => call("listStartableAgents") as ReturnType<PhoneEngine["listStartableAgents"]>,
+		readSetupWait: repository => call("readSetupWait", repository) as ReturnType<PhoneEngine["readSetupWait"]>,
+		readHeadSubject: request => call("readHeadSubject", request, readTimeoutMs) as ReturnType<PhoneEngine["readHeadSubject"]>,
+		newWorktree: request => write("newWorktree", request) as ReturnType<PhoneEngine["newWorktree"]>,
+		setWorktreeTag: request => write("setWorktreeTag", request) as ReturnType<PhoneEngine["setWorktreeTag"]>,
+		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
+		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
+		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
 	};
 }
 

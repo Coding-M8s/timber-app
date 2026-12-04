@@ -9,7 +9,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -22,6 +22,14 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	unstageFiles: async () => ({ outcome: "refused", message: "not used" }),
 	commitStaged: async () => ({ outcome: "refused", message: "not used" }),
 	runSyncAction: async () => ({ outcome: "failed", action: "pull", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
+	listStartableAgents: async () => [],
+	readSetupWait: async () => null,
+	readHeadSubject: async () => null,
+	newWorktree: async () => ({ outcome: "cancelled" }),
+	setWorktreeTag: async () => ({ outcome: "unknown" }),
+	openTerminal: async () => ({ outcome: "not-listed", message: "not used" }),
+	rebaseWorktree: async () => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
+	createPullRequest: async () => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "not used", output: null } }),
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
@@ -34,10 +42,26 @@ export const noFileChanges: Pick<FileChanges, "read" | "diff" | "stage" | "unsta
 };
 
 /** A stand-in for the terminal sessions, for a test that never opens a terminal: none to read, and typing goes nowhere. */
-export const noTerminals: Pick<TerminalSessions, "read" | "write"> = {
+export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open"> = {
 	read: () => null,
 	write: () => undefined,
+	open: async () => ({ outcome: "not-listed", message: "not used" }),
 };
 
-/** Stand-ins for the window's Pull, Push, and Pull setting, for a test that never uses them. */
-export const noSyncSources = { runSyncAction: otherReads.runSyncAction, readPullSetting: async () => defaultPullConfirmSetting() };
+/**
+ * Stand-ins for the window's Pull, Push, Pull setting, new worktree, rebase, pull request, head subject, tag,
+ * startable agents, and setup wait, for a test that never uses them.
+ */
+export const noSyncSources = {
+	runSyncAction: otherReads.runSyncAction,
+	readPullSetting: async () => defaultPullConfirmSetting(),
+	listStartableAgents: async (): Promise<string[]> => [],
+	readSetupWait: async (_repository: string): Promise<null> => null,
+	worktrees: {
+		create: async (request: unknown) => otherReads.newWorktree(request as never),
+		rebase: async (request: unknown) => otherReads.rebaseWorktree(request as never),
+		pullRequest: async (request: unknown) => otherReads.createPullRequest(request as never),
+		headSubject: async (request: unknown) => otherReads.readHeadSubject(request as never),
+	},
+	sidebarTags: { setWorktreeTag: async (request: unknown) => otherReads.setWorktreeTag(request as never) },
+};

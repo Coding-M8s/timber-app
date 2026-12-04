@@ -1,11 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGitRunner } from "../src/bun/fetch-git";
 import { createFetcher } from "../src/bun/fetcher";
 import { createFileChanges } from "../src/bun/file-changes";
 import { readBranchSync } from "../src/bun/git-engine";
+import { createSidebarTags } from "../src/bun/sidebar-tags";
+import { createSettingsHolder, writeSettings } from "../src/bun/settings";
+import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { createGitWrites } from "../src/bun/git-writes";
 import { type PhoneHandlers } from "../src/bun/phone-bridge";
 import { phoneHandlers } from "../src/bun/phone-handlers";
@@ -20,10 +23,10 @@ import { describeGitCommand } from "../src/shared/index-writes";
 import type { Repository, Worktree } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
 import { type SyncActionKind, actionTargetOf, describeSyncStep, syncActionSteps } from "../src/shared/sync-actions";
-import { noSyncSources, noTerminals, otherReads } from "./support/phone";
+import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { windows } from "./support/runtime";
-import { git, isolatedEnvironment, ready, realTimber, REAL_TIMBER_TIMEOUT_MS } from "./support/timber";
-import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+import { git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, REAL_TIMBER_TIMEOUT_MS } from "./support/timber";
+import { DEFAULT_TAGS, REVIEW_TAG_ID, emptySidebarTags, worktreeTagId } from "../src/shared/worktree-tags";
 
 /*
  * The phone's writes (issue 454) against real temporary repositories. Each request is built by the phone's own
@@ -383,4 +386,59 @@ describe.skipIf(windows)("the phone pulls and pushes as the window does", () => 
 		expect(answer).toMatchObject({ outcome: expect.stringMatching(/refused|failed/) });
 		expect(refs(remote)).toBe(remoteBefore);
 	});
+});
+
+describe.skipIf(windows || realTimber === null)("the phone makes a worktree and tags it as the window does, with the installed Timber", () => {
+	let folder: string;
+
+	beforeEach(() => {
+		folder = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-actions-")));
+	});
+	afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+	test("newWorktree creates a worktree through the handler table, setWorktreeTag tags it, and the window's reads show both", async () => {
+		const primary = makeRepository(folder, "shop");
+		const environment = isolatedEnvironment(folder);
+		const settingsFile = join(folder, "config", "timber-app", "settings.json");
+		await writeSettings(settingsFile, { repositories: [{ path: primary, commonDir: join(primary, ".git") }] });
+		const holder = createSettingsHolder(settingsFile, () => {});
+		const scratch = join(folder, "temporary");
+		mkdirSync(scratch);
+		const worktrees = createWorktreeCommands({
+			timber: async () => ready(realTimber!),
+			findRepository: async () => null,
+			isListed: async path => path === primary,
+			environment,
+			temporaryRoot: scratch,
+		});
+		const sidebarTags = createSidebarTags(holder, {});
+		const handlers = phoneHandlers({
+			listRepositories: async () => [],
+			listTerminals: () => [],
+			listSidebarTags: () => sidebarTags.list(),
+			listTags: async () => [...DEFAULT_TAGS],
+			includes: async path => path === primary,
+			loadRepository: async () => null,
+			fileChanges: noFileChanges,
+			terminals: noTerminals,
+			...noSyncSources,
+			worktrees,
+			sidebarTags,
+		});
+
+		const made = await send(handlers, "newWorktree", { repository: primary, name: "phone idea", base: null }) as Awaited<ReturnType<typeof worktrees.create>>;
+		if (made.outcome !== "succeeded") throw new Error(`Timber did not create it: ${JSON.stringify(made)}`);
+		expect(made.created).toBe(true);
+		expect(listedWorktrees(primary)).toContain(made.worktree.path);
+		expect(git(made.worktree.path, "branch", "--show-current").trim()).toBe(made.worktree.branch!);
+
+		expect(worktreeTagId(await send(handlers, "listSidebarTags", undefined) as never, primary, made.worktree.path)).toBe("work");
+		const tagged = await send(handlers, "setWorktreeTag", { repository: primary, worktree: made.worktree.path, tag: REVIEW_TAG_ID });
+		expect(tagged).toMatchObject({ outcome: "saved" });
+		expect(worktreeTagId(await send(handlers, "listSidebarTags", undefined) as never, primary, made.worktree.path)).toBe(REVIEW_TAG_ID);
+		// A repository outside the list is never tagged, and nothing is written for it.
+		expect(await send(handlers, "setWorktreeTag", { repository: join(folder, "elsewhere"), worktree: made.worktree.path, tag: REVIEW_TAG_ID })).toEqual({ outcome: "unknown" });
+		// A request that reaches past the phone's shape is refused before the table is called.
+		expect(send(handlers, "newWorktree", { repository: primary, name: "x", base: "main" })).rejects.toThrow("refuse");
+	}, REAL_TIMBER_TIMEOUT_MS);
 });

@@ -129,6 +129,8 @@ export function createDesktopEngine(): Engine {
 		loadPreferences: () => rpc.request.loadPreferences({}),
 		savePreferences: (change, repositoryAgents) => rpc.request.savePreferences({ change, repositoryAgents: repositoryAgents ?? null }),
 		locateAgents: () => rpc.request.locateAgents({}),
+		listStartableAgents: () => rpc.request.listStartableAgents({}),
+		readSetupWait: repository => rpc.request.readSetupWait({ repository }),
 		// The main process gives each status command a few seconds; this leaves it time to end them.
 		agentSignIns: () => rpc.request.agentSignIns({}, { maxRequestTime: 30_000 }),
 		// Each client may take 20 seconds, after its status command.

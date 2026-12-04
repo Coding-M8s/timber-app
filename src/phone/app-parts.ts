@@ -68,6 +68,9 @@ export function connectedScreen<T extends { name: string }>(before: T, fromConfi
 	return before.name === "welcome" || (before.name === "confirm" && fromConfirm) ? { name: "workspace" } : before;
 }
 
+/** Whether a connection change ends the setup waits: a socket that was lost or revoked will not hear the setup session end. */
+export const endsSetupWaits = (state: Connection["state"]): boolean => state === "lost" || state === "revoked";
+
 /**
  * What a page back at the front does: nothing without a saved desktop, while
  * it connects, or on Confirm (the saved desktop is not the one being paired,

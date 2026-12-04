@@ -9435,6 +9435,27 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   Unstaged row is ticked, since `git add` stages it whole, and turns Commit
   off with `TOO_LARGE` when a request would not fit in one message
   (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
+- **Actions (issue 455).** `listStartableAgents`, `readSetupWait`, and
+  `readHeadSubject` are reads; `newWorktree`, `setWorktreeTag`, `openTerminal`,
+  `rebaseWorktree`, and `createPullRequest` are writes. Their `params` are
+  the readers of `src/shared/phone/action-params.ts`, which accept exactly one
+  shape of each request: every field a phone never fills is fixed (`base`,
+  `onto`, `reviewers`, a terminal's size), and a key not named there is
+  refused, so a field added to a request later is refused until it is read.
+  `openTerminal` takes a shell, `agent`, or `timberWorktreeSetup: {}`, and
+  never `arenaAttempt`, `workflowAgent`, or a workflow. `phoneHandlers` passes
+  each call to the window's own function, and refuses `setWorktreeTag` for a
+  repository not listed. `listStartableAgents` and `readSetupWait` share one
+  implementation with the window's handlers, and answer names and a boolean
+  rule, never a command, a path, or a setting. The page's pure plan is
+  `src/phone/action-plan.ts` (`runNewWorktree`, `runRebase`, `runPullRequest`),
+  which imports the desktop's builders and words but never the store or the
+  worktree modes. An agent that waits for setup is returned by
+  `runNewWorktree` as `waiting`, and the App keeps the wait with
+  `followSetup` (`watchSession` on the terminal changes) on the engine then
+  current: exit 0 opens the agent, any other end says why, and closing or
+  replacing the engine, or leaving the demo, drops it with a notice. tests/phone-action-screens.test.tsx draws the screens with
+  `renderToStaticMarkup` so Fallow measures them.
 - **Messages.** `src/shared/phone/protocol.ts`: a request is
   `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`; an
   event is `{ event, data }`. The parsers are pure and shared by both ends.

@@ -28,6 +28,7 @@ import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agent
 import type { RepositoryGroups } from "./repository-groups";
 import type { PortAddressResult, PortAddresses } from "./port-addresses";
 import type { IconChoice, IconTarget, RemoteIconSource, SidebarIconResult, SidebarIcons } from "./sidebar-icons";
+import type { SetupWait } from "./setup-wait";
 import type { HeaderTarget, SetWorktreeTagRequest, SidebarTags, SidebarTagsResult, Tag, TagColor } from "./worktree-tags";
 import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
@@ -451,6 +452,21 @@ export interface Engine {
 	 * starts. Safe to call again, as after installing an agent.
 	 */
 	locateAgents(): Promise<AgentLocation[]>;
+	/**
+	 * The names of the agents saved in Settings, Agents, in the order saved,
+	 * whose executable `locateAgents` found. No command and no path leave. The
+	 * phone reads this instead of `locateAgents` and `loadPreferences`, which
+	 * carry commands (least exposure, as `listTags` and `readPullSetting`).
+	 */
+	listStartableAgents(): Promise<string[]>;
+	/**
+	 * What Timber's settings for a repository in the list say about
+	 * `wait_for_setup` (`setupWaitOf` in ./setup-wait.ts, of the settings that
+	 * apply to the repository), read through Timber as the window reads it.
+	 * Null when the settings cannot be read or the repository is not listed.
+	 * Only the rule leaves, never the settings values, which can hold logins.
+	 */
+	readSetupWait(repository: string): Promise<SetupWait | null>;
 	/**
 	 * Whether each agent saved in Settings, Agents is signed in, for those the
 	 * registry knows and whose executable was found: signed in, signed out, or

@@ -80,7 +80,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("the worktree opens on its sessions", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");

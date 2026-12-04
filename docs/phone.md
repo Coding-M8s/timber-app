@@ -276,6 +276,9 @@ The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
 450), and `readPullSetting` (issue 454). It also holds the writes
 `writeTerminal` (issue 450), and `stageFiles`, `unstageFiles`,
 `commitStaged`, and `runSyncAction` (issue 454), each marked `writes: true`.
+Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
+`readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
+`openTerminal`, `rebaseWorktree`, and `createPullRequest`.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -446,6 +449,88 @@ first.
   and `git commit -m`, and a separate Publish button. The real commit is
   `git commit -F -`. Publish is what Push does on an unpublished branch. Rows
   are one per entry of the Changes list, not one per path.
+
+## Issue 455: new worktree, shell, setup, rebase and pull request
+
+The Actions tab can now be tapped. It lists "New worktree…", "Open a shell",
+"Run setup", "Rebase onto <base>" (the worktree's saved base, or "Rebase…"
+when none is saved), and "Open pull request…", each a row at least 44px high.
+Everything runs through Timber with the desktop's own handlers, and every
+action that runs a Timber command shows it first, from the shared builders
+(`describeTimberCommand` with `newWorktreeArguments`,
+`worktreeSetupArguments`, `rebaseResultArguments`, and `prResultArguments`).
+No command text is written in `src/phone/`. The pure plan is
+`src/phone/action-plan.ts`.
+
+- **What a phone may send.** `src/shared/phone/action-params.ts` accepts
+  exactly one shape for each call and refuses any other key with a reason,
+  before the handler runs. `newWorktree` is the repository, a name of at most
+  1000 characters, and `base: null`: no workflow, branch, issue assignment, or
+  closed issue. `openTerminal` is the repository and worktree at 80x24 with
+  either nothing (a shell), `agent` (the name of an agent saved in Settings),
+  or `timberWorktreeSetup: {}` (setup with no workflow). Every other key of
+  the desktop's `OpenTerminalRequest`, among them `arenaAttempt`,
+  `workflowAgent`, `resume`, `restore`, `review`, and a setup with a
+  workflow, is refused, and so is `agent` together with
+  `timberWorktreeSetup`. `rebaseWorktree` is onto the saved base only
+  (`onto: null`). `createPullRequest` has no reviewers, a title of at most
+  1000 characters and a description of at most 16,000.
+  `tests/phone-action-params.test.ts` goes through every other key.
+- **What the phone learns.** `listStartableAgents` answers the names of the
+  saved agents whose executable was found, and nothing else: the phone never
+  gets `loadPreferences` or `locateAgents`, which carry commands.
+  `readSetupWait` answers only the `wait_for_setup` rule of the repository's
+  Timber settings, never a setting's value.
+- **New worktree.** "New worktree in <repository>" in 18px semibold, a Name
+  field in mono, Tag chips (40px, radius 10, `bgRaised` with a 1px `line`; the
+  every chip has a 10px dot in its tag color, and the chosen one a 2px border in it), Start chips (each saved agent
+  that was found, Shell, and None; the chosen one has a 2px `text` border;
+  the first agent, else Shell, starts chosen), and a "Run setup scripts"
+  switch, on. "Runs on the desktop" shows the `timber new` command as the
+  window would, following the name, and, with setup on, the setup command
+  under it. Create worktree runs `timber new`, sets the tag with
+  `setWorktreeTag` (Work is the default and sets nothing), runs setup in a
+  terminal whenever Timber left setup scripts to run, as the desktop does,
+  even for a worktree that was already there, and starts the agent or shell,
+  and sets the tag, only in a worktree this run made. Then the page goes back to Workspace and reads the
+  repository again.
+- **Agents that wait for setup.** When Timber's settings say `wait_for_setup`
+  (`readSetupWait` with `waitsForSetup`), Create worktree does not wait: it
+  starts setup, goes back to Workspace at once, and hands the wait to the page
+  (`followSetup` in `src/phone/action-plan.ts`). Workspace says, in the
+  desktop's words (`describeAgentWaiting`), that the agent starts once setup
+  succeeds, and that this happens only while the page stays open and
+  connected. Each worktree has its own wait, so a later New worktree never
+  ends another's, and their lines show together with the latest run's notes.
+  The wait also reads the desktop's list of sessions once it listens, so a
+  setup that ended in between still starts the agent (exit 0) or holds it
+  back. The page follows the setup session in the desktop's terminal
+  changes on the engine it has then. Setup that exits with code 0 opens the
+  agent and clears the line. Any other end shows `describeAgentHeldBack`. If
+  the engine is closed, replaced, or lost (or revoked), or the demo is left, the wait is dropped
+  and the line says the agent did not start because the connection to the
+  desktop closed, and to start it from the desktop. Every ending stops the
+  listener. A failed tag, setup, agent, or shell is a note on Workspace; the
+  worktree stays.
+- **Errors.** A bad name or a refusal shows Timber's words under the Name
+  field. A failure after the worktree was made tags it, starts nothing, and
+  says the worktree was created. A call with no answer says it may still have
+  run, and the repository is read again.
+- **Open a shell** opens a shell at 80x24 and goes to its terminal. **Run
+  setup** shows its command and note, as the desktop's dialog does, and Run
+  opens the setup terminal.
+- **Rebase** opens a sheet titled "Rebase <worktree> onto <base>" with the
+  desktop's notes (the rewrite warning, and the one for local changes), the
+  command, and Run, then how it ended in the desktop's words. A rebase stopped
+  on a conflict says so, lists the files, and offers "Open a shell" to finish
+  it there.
+- **Open pull request** opens a sheet with Title (the last commit's subject
+  from `readHeadSubject`, else the branch), Description, and a Draft switch,
+  the saved base when it is a remote branch, the command, and Run. The new
+  pull request's link opens in a new tab (`rel="noopener noreferrer"`). Run is
+  off when the request would not fit in one message.
+- **The demo** answers all of this on the mock engine, and follows its
+  terminal changes, so a started session shows in the lists.
 
 ## Timber Light and agent marks
 
@@ -724,8 +809,8 @@ tailnet.
 
 ## Not yet
 
-New worktrees and actions (455), and Done and discard (458). Watching and
-typing in terminals (450), committing (454), Timber Light and agent marks
-(457) are above. Scanning the QR code with a real iPhone and Android phone
+Done and discard (458). Watching and typing in terminals (450),
+committing (454), new worktrees and actions (455), Timber Light and agent
+marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in
 [what has been verified](verification.md) when it is done.

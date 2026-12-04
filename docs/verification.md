@@ -11552,3 +11552,62 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   fallow audit --base origin/main`: each exit 0. Coverage over the unit
   files with `fallow --skip dupes`: no changed function scores CRAP 30 or
   more.
+
+## Phone: new worktree, shell, setup, rebase and pull request (issue 455)
+
+Run on Linux x64 with Bun 1.4.5, with Chrome for the browser tests:
+
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0.
+- `bun run test` with tests/phone-action-plan.test.ts,
+  tests/phone-action-screens.test.tsx, tests/phone-actions-browser.test.ts,
+  tests/phone-action-params.test.ts, tests/phone-appearance.test.ts,
+  tests/phone-commit-screens.test.tsx, tests/phone-app-parts.test.ts,
+  tests/phone-commit-plan.test.ts, tests/phone-handlers.test.ts,
+  tests/phone-bridge.test.ts, tests/phone-writes.test.ts,
+  tests/phone-page-browser.test.ts, tests/phone-commit-browser.test.ts,
+  tests/phone-live-browser.test.ts, tests/phone-demo-engine.test.ts,
+  tests/phone-mock.test.ts, tests/phone-terminal-browser.test.ts,
+  tests/phone-format.test.ts, tests/phone-socket-engine.test.ts,
+  tests/setup-wait.test.ts, and tests/timings.test.ts, 21 files: 300
+  passed, 0 failed.
+- tests/phone-action-plan.test.ts: `timber new` equals the desktop's
+  `shownCommand` for the same name (empty, padded, and typed), the setup
+  command equals `setupCommand` of the Run setup dialog, and the pull request
+  command equals `pullRequestCommandFor`; the Rebase sheet's title, notes
+  (the rewrite note, and the local-changes note only with local changes),
+  command, and folder reason; Create worktree through a fake desktop: tag,
+  setup beside an agent that does not wait; an agent that waits for setup
+  returned as a wait while the run ends at once; `followSetup` opening the
+  agent after exit 0 and clearing the notice, holding it back with the
+  desktop's words after exit code 1 or a closed session, and dropping it with
+  a notice when the engine is replaced, each stopping its listener; an agent
+  with no setup session starting at once; Work setting no tag, no
+  agent or shell in a worktree that was already there, a refusal, a failure
+  after the worktree was made, and a call with no answer; each ending of
+  `timber rebase` (rebased, up to date, conflicts with their files and a
+  shell, refused, failed, did not run, no answer) and of `timber pr` (created
+  and already open with their link, refused, failed, no answer).
+- tests/phone-setup-waits.test.ts: a run with no wait never ends another
+  worktree's wait, notes and live lines show together, `dropAll` ends every
+  wait and leaves no listener, an engine no longer the page's is not waited
+  on, and `seen` keeps the lines of waits still on. tests/phone-action-plan.test.ts
+  also checks a setup that ended before the listener was attached (exit 0
+  starts the agent, exit 2 or a closed session holds it back).
+- tests/phone-action-params.test.ts: `openTerminal` refuses every key of the
+  desktop's `OpenTerminalRequest` other than a shell, an agent, or setup with
+  no workflow.
+- tests/phone-actions-browser.test.ts, in the demo in headless Chrome at a
+  phone's size: the Actions rows; Open a shell goes to a terminal; New
+  worktree shows the 18px title, a 44px Name field, 40px chips with radius
+  10, the chosen chip's 2px border, the setup switch on, the command
+  following the name; Create worktree with the Review tag shows the new row
+  with its tag on Workspace; with a shell it opens the setup and shell
+  sessions in the new worktree; Rebase, Run setup, and Open pull request show
+  the desktop's command, run, and the pull request's link has
+  `target="_blank"` and `rel="noopener noreferrer"`.
+- The changes also hold the desktop-side handlers: tests/phone-handlers.test.ts
+  and tests/phone-writes.test.ts (see issue 455, Part A).
+- Not run: a real phone against a real desktop, an agent that waits for setup
+  in the real app (it is run through a fake desktop and the mock), and
+  Windows and macOS.

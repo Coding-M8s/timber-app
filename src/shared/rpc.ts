@@ -108,6 +108,8 @@ export type AppRPC = {
 			loadPreferences: { params: {}; response: Answer<"loadPreferences"> };
 			savePreferences: { params: { change: Partial<Preferences>; repositoryAgents: RepositoryAgentChange | null }; response: Answer<"savePreferences"> };
 			locateAgents: { params: {}; response: Answer<"locateAgents"> };
+			listStartableAgents: { params: {}; response: Answer<"listStartableAgents"> };
+			readSetupWait: { params: { repository: string }; response: Answer<"readSetupWait"> };
 			agentSignIns: { params: {}; response: Answer<"agentSignIns"> };
 			agentUsage: { params: { fresh?: boolean }; response: Answer<"agentUsage"> };
 			useUsageReset: { params: { name: string; attempt: string }; response: Answer<"useUsageReset"> };

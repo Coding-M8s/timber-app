@@ -165,6 +165,19 @@ const PAIRS: readonly Pair[] = [
 	{ what: "why Commit may not run", color: "text2", on: "bgApp", kind: "text" },
 	{ what: "what Git said, in the sheet", color: "error", on: "bgRaised", kind: "text" },
 	{ what: "Run and Commit labels on their fill", color: "surface", on: "text", kind: "text" },
+	// Actions and New worktree (issue 455): rows on the surface, chips and the sheet's fields on bgRaised, notes on bgApp.
+	{ what: "an action row's label", color: "text", on: "surface", kind: "text" },
+	{ what: "why an action row is off", color: "text2", on: "surface", kind: "text" },
+	{ what: "the chevron of an action row", color: "text3", on: "surface", kind: "meaning" },
+	{ what: "a chip's label, and the Name and Title fields", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "the chosen Start chip's border", color: "text", on: "bgRaised", kind: "meaning" },
+	{ what: "the box of Run setup scripts and Draft", color: "ahead", on: "bgRaised", kind: "meaning" },
+	{ what: "the Name field's placeholder and the notes under the commands", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "why the worktree was not made", color: "error", on: "bgApp", kind: "text" },
+	{ what: "the sheet's notes", color: "text2", on: "bgRaised", kind: "text" },
+	{ what: "the sheet's heading for how it ended, its link, and a refusal", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "the sheet's conflicted files", color: "text", on: "bgRaised", kind: "text" },
+	{ what: "what did not start, on Workspace", color: "text2", on: "bgApp", kind: "text" },
 ];
 
 const resolveGround = (theme: Theme, ground: Ground): string => theme.ui[ground === "surface" ? phoneSurface(theme) : ground];

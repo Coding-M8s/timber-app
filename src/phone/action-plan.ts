@@ -1,0 +1,457 @@
+import { messageOf } from "../shared/error-message";
+import type { CapturedOutput, NewWorktreeRequest, ReportedWorktree, TimberFailure, Worktree } from "../shared/model";
+import type { PhoneEngine } from "../shared/phone/methods";
+import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
+import { waitsForSetup } from "../shared/setup-wait";
+import type { TerminalSession } from "../shared/terminal";
+import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
+import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
+import { type RebaseRequest, rebaseResultArguments, shortBase } from "../shared/timber-rebase";
+import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
+import { newWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
+import { worktreeLabel } from "../mainview/format";
+import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
+import { REBASE_DIRTY_NOTE, REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, REBASE_REWRITES, describeConflictsAdvice, describeConflictsTitle, hasLocalChanges, presentRebase } from "../mainview/rebase-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle, setupWaitReason } from "../mainview/setup-format";
+import { fitsOneMessage } from "./commit-plan";
+
+/**
+ * The phone's actions of issue 455 (New worktree, Open a shell, Run setup,
+ * Rebase, and Open pull request) as pure functions and small runners over the
+ * phone's engine. Every command shown comes from the desktop's own builders
+ * (`newWorktreeArguments`, `worktreeSetupArguments`, `rebaseResultArguments`,
+ * `prResultArguments`) through `describeTimberCommand`: no command text is
+ * written here. Nothing here imports the window's store or its modes, so the
+ * page stays light.
+ */
+
+/** What starts in the new worktree: a saved agent by name, a shell, or nothing. */
+export type StartChoice = { kind: "agent"; name: string } | { kind: "shell" } | { kind: "none" };
+
+/** The Start chips: each startable agent, then Shell and None. */
+export function startChoices(agents: readonly string[]): StartChoice[] {
+	return [...agents.map((name): StartChoice => ({ kind: "agent", name })), { kind: "shell" }, { kind: "none" }];
+}
+
+/** The first startable agent, else a shell. */
+export const defaultStart = (agents: readonly string[]): StartChoice => agents[0] === undefined ? { kind: "shell" } : { kind: "agent", name: agents[0] };
+
+/** A chip's key, for choosing and for the page's own markers. */
+export const startKey = (choice: StartChoice): string => choice.kind === "agent" ? `agent:${choice.name}` : choice.kind;
+
+/** A chip's label. */
+export const startLabel = (choice: StartChoice): string => choice.kind === "agent" ? choice.name : choice.kind === "shell" ? "Shell" : "None";
+
+/** The request the Name field makes: the name without the spaces around it, and Timber's configured base. */
+export function phoneWorktreeRequest(repository: string, name: string): NewWorktreeRequest {
+	return { repository, name: name.trim(), base: null };
+}
+
+/** The `timber new` command for what is typed, as the desktop shows it. */
+export function newWorktreeCommand(repository: string, name: string): string {
+	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name), RESULT_FILE_PLACEHOLDER));
+}
+
+/** Setup's command: `timber open --setup` for the worktree, or a placeholder while it is not made yet. With no workflow, as a phone never sends one. */
+export function setupCommandFor(worktree: string | null): string {
+	return describeTimberCommand(worktreeSetupArguments(worktree ?? WORKTREE_PLACEHOLDER));
+}
+
+/** Above the setup command on the New worktree screen. */
+export const SETUP_NOTE = "Then, if Timber left setup scripts to run, runs them in a terminal in the worktree:";
+
+/** False while there is no name. Timber judges everything else about it. */
+export const hasName = (name: string): boolean => name.trim() !== "";
+
+/** What the screen says starts after the worktree, from the chip, as a note with no command: the desktop reads the agent's command itself. */
+export function startNote(choice: StartChoice, setup: boolean): string | null {
+	if (choice.kind === "none") return null;
+	const what = choice.kind === "agent" ? choice.name : "a shell";
+	return setup && choice.kind === "agent" ? `Then starts ${what} in the new worktree, once setup succeeds if Timber's agent settings say wait_for_setup.` : `Then starts ${what} in the new worktree.`;
+}
+
+/** Where the phone's terminals start: the size it always asks for. */
+const where = (repository: string, worktree: string) => ({ repository, worktree, cols: PHONE_COLS, rows: PHONE_ROWS });
+
+/** A shell, or why none opened. */
+export type ShellResult = { outcome: "opened"; session: TerminalSession } | { outcome: "not-opened"; message: string };
+
+/** Opens a shell in a worktree at the phone's size. An error, such as no answer, is a message in its own words. */
+export const openShell = (engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> => openTerminalIn(engine, repository, worktree, null);
+
+/** Starts setup (`timber open --setup`, no workflow) in a terminal in the worktree, as `openShell` does a shell. */
+export async function openSetup(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string): Promise<ShellResult> {
+	try {
+		const result = await engine.openTerminal({ ...where(repository, worktree), timberWorktreeSetup: {} });
+		return result.outcome === "opened" ? { outcome: "opened", session: result.session } : { outcome: "not-opened", message: result.message };
+	} catch (error) {
+		return { outcome: "not-opened", message: messageOf(error) };
+	}
+}
+
+/**
+ * Hears how a session ends: `ended` gets its exit code, or null when a signal
+ * stopped it or it was closed (gone from the list), once. The listener is
+ * attached first, then the session's state is read again, from the snapshot
+ * it was opened with and from the desktop's list, so a session that ended
+ * before the listener was attached still ends the wait. Returns a function
+ * that stops listening, which every ending calls too, so no listener is left
+ * on the engine.
+ */
+export function watchSession(engine: Pick<PhoneEngine, "onTerminalChanged" | "listTerminals">, session: TerminalSession, ended: (code: number | null) => void): () => void {
+	let over = false;
+	const finish = (code: number | null) => {
+		if (over) return;
+		over = true;
+		stop();
+		ended(code);
+	};
+	const settled = (code: number | null | undefined) => {
+		if (code !== undefined) finish(code);
+	};
+	const stop = engine.onTerminalChanged(change => {
+		if (change.id !== session.id) return;
+		if (change.session === null) finish(null);
+		else if (change.session.state.kind === "exited") finish(change.session.state.exitCode);
+	});
+	if (session.state.kind === "exited") finish(session.state.exitCode);
+	else void engine.listTerminals().then(listed => settled(exitOf(listed.find(each => each.id === session.id))), () => undefined);
+	return stop;
+}
+
+/** How a session in the desktop's list stands: null for one gone (closed), the exit code for one that ended, and undefined while it runs. */
+function exitOf(session: TerminalSession | undefined): number | null | undefined {
+	if (session === undefined) return null;
+	return session.state.kind === "exited" ? session.state.exitCode : undefined;
+}
+
+/** An agent that waits for the setup session of its new worktree, to start once setup succeeds. */
+export interface WaitingAgent {
+	agent: string;
+	repository: string;
+	/** The worktree's path. */
+	worktree: string;
+	/** What to call the worktree in words. */
+	label: string;
+	setup: TerminalSession;
+}
+
+/** What Workspace says while an agent waits: the desktop's words, and that this page must stay open. */
+export function waitingNotice(waiting: WaitingAgent): string {
+	return `${describeAgentWaiting(waiting.agent, waiting.label)} This happens only while this page stays open and connected.`;
+}
+
+/** What Workspace says when the wait was dropped because the connection to the desktop closed. */
+export const waitDropped = (waiting: WaitingAgent): string =>
+	`${waiting.agent} did not start in ${waiting.label}: the connection to the desktop closed while it waited for setup. Start it from the desktop.`;
+
+/**
+ * Keeps an agent's wait for setup in the background: `say` gets the notice
+ * lines now, and again when the wait ends. Setup that exits 0 opens the agent
+ * and clears the notice; any other end says why it did not start
+ * (`describeAgentHeldBack`). The returned `drop` ends the wait without
+ * starting anything, as when the engine is closed or replaced, and says so.
+ * Every ending stops the listener.
+ */
+export function followSetup(engine: Pick<PhoneEngine, "onTerminalChanged" | "listTerminals" | "openTerminal">, waiting: WaitingAgent, say: (lines: string[], live: boolean) => void): () => void {
+	say([waitingNotice(waiting)], true);
+	let over = false;
+	const stop = watchSession(engine, waiting.setup, code => {
+		if (over) return;
+		over = true;
+		const reason = setupWaitReason(code);
+		if (reason !== null) return say([describeAgentHeldBack(waiting.agent, waiting.label, reason)], false);
+		void openTerminalIn(engine, waiting.repository, waiting.worktree, waiting.agent).then(opened => say(opened.outcome === "opened" ? [] : [`${waiting.agent} did not start in ${waiting.label}: ${opened.message}`], false));
+	});
+	return () => {
+		stop();
+		if (over) return;
+		over = true;
+		say([waitDropped(waiting)], false);
+	};
+}
+
+/** The words a Run setup sheet shows, from the desktop's own. */
+export interface SetupSheet {
+	title: string;
+	note: string;
+	command: string;
+	/** Why Run is off, or null. */
+	blocker: string | null;
+}
+
+/** The Run setup sheet of a worktree. */
+export function setupSheet(worktree: Worktree): SetupSheet {
+	return {
+		title: describeRunSetupTitle(worktreeLabel(worktree)),
+		note: RUN_SETUP_NOTE,
+		command: setupCommandFor(worktree.path),
+		blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING,
+	};
+}
+
+/** What a new worktree asks of the runner: what was typed and chosen. */
+export interface NewWorktreeInput {
+	repository: string;
+	name: string;
+	tag: string;
+	start: StartChoice;
+	setup: boolean;
+}
+
+/** What the runner reports as it goes, for the button's words. */
+export type NewWorktreeProgress = "creating" | "tagging" | "setup" | "starting";
+
+/**
+ * How the Create worktree button ended. `problem` is why it stopped (under the
+ * Name field), null when it came to its end. `changed` is whether the
+ * desktop's worktrees may have changed, so the page reads them again.
+ * `notes` say what did not start or save.
+ */
+export interface NewWorktreeRun {
+	problem: string | null;
+	changed: boolean;
+	notes: string[];
+	/** An agent that waits for setup: the page keeps the wait on, with `followSetup`. Null otherwise. */
+	waiting: WaitingAgent | null;
+}
+
+/** What Timber said of a failure, as the sheets show it: its diagnostic, then what it printed. */
+export function failureText(failure: TimberFailure): string {
+	const output: CapturedOutput | null = failure.output;
+	return [failure.diagnostic, output?.text].filter((part): part is string => part !== undefined && part !== null && part !== "").join("\n");
+}
+
+const NOT_TAGGED = "Nothing was started or tagged after it.";
+
+/** Sets a new worktree's tag, as the desktop does: Work is every worktree's default and is not set. Returns a note when it was not saved. */
+async function tagWorktree(engine: Pick<PhoneEngine, "setWorktreeTag">, input: NewWorktreeInput, made: ReportedWorktree, say: (step: NewWorktreeProgress) => void): Promise<string | null> {
+	say("tagging");
+	if (input.tag === WORK_TAG_ID) return null;
+	try {
+		const result = await engine.setWorktreeTag({ repository: input.repository, worktree: made.path, tag: input.tag });
+		return result.outcome === "saved" ? null : describeTagsProblem(result, "the tag");
+	} catch (error) {
+		return `Could not set the tag: ${messageOf(error)}`;
+	}
+}
+
+type Engine455 = Pick<PhoneEngine, "newWorktree" | "setWorktreeTag" | "openTerminal" | "readSetupWait" | "onTerminalChanged">;
+
+/**
+ * Runs Create worktree on the desktop. `timber new` first; when it made the
+ * worktree, its tag; then setup if it is on and Timber left it to run; then
+ * the agent or the shell, only in a worktree this run made. An agent that
+ * waits for setup (`wait_for_setup`, read with `readSetupWait`) starts once the
+ * setup session has ended with exit code 0, and otherwise does not start, and
+ * a note says why. `say` hears the step it is on.
+ */
+export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput, say: (step: NewWorktreeProgress) => void = () => {}): Promise<NewWorktreeRun> {
+	say("creating");
+	try {
+		const result = await engine.newWorktree(phoneWorktreeRequest(input.repository, input.name));
+		if (result.outcome === "cancelled") return { problem: "timber new was cancelled before anything was changed.", changed: false, notes: [], waiting: null };
+		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
+		return await afterNew(engine, input, result, say);
+	} catch (error) {
+		// A write sent with no answer may still have run, so the lists are read again.
+		return { problem: messageOf(error), changed: true, notes: [NOT_TAGGED], waiting: null };
+	}
+}
+
+async function afterFailedNew(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "failed" }>, say: (step: NewWorktreeProgress) => void): Promise<NewWorktreeRun> {
+	const problem = failureText(result.failure);
+	if (!result.created || result.worktree === null) return { problem, changed: false, notes: [], waiting: null };
+	const notes = ["The worktree was created, but Timber stopped before it was done. No setup, agent, or shell was started."];
+	const tagged = await tagWorktree(engine, input, result.worktree, say);
+	return { problem, changed: true, notes: tagged === null ? notes : [tagged, ...notes], waiting: null };
+}
+
+async function afterNew(engine: Engine455, input: NewWorktreeInput, result: Extract<Awaited<ReturnType<PhoneEngine["newWorktree"]>>, { outcome: "succeeded" }>, say: (step: NewWorktreeProgress) => void): Promise<NewWorktreeRun> {
+	const made = result.worktree;
+	const notes: string[] = [];
+	if (result.created) notes.push(...noteOf(await tagWorktree(engine, input, made, say)));
+	const setup = input.setup && result.setupSkipped ? await startSetup(engine, input, made, say) : null;
+	notes.push(...noteOf(setup?.note ?? null));
+	// An agent or a shell starts only in a worktree this run made, as on the desktop.
+	const started = result.created && input.start.kind !== "none" ? await startAfter(engine, input, made, setup?.session ?? null, say) : { note: null, waiting: null };
+	notes.push(...noteOf(started.note));
+	return { problem: null, changed: true, notes, waiting: started.waiting };
+}
+
+/** A note as a list of none or one, to add to the notes. */
+const noteOf = (note: string | null): string[] => note === null ? [] : [note];
+
+/** Starts setup in the worktree: its session, or a note for why it did not start. */
+async function startSetup(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, say: (step: NewWorktreeProgress) => void): Promise<{ session: TerminalSession | null; note: string | null }> {
+	say("setup");
+	const opened = await openSetup(engine, input.repository, made.path);
+	return opened.outcome === "opened" ? { session: opened.session, note: null } : { session: null, note: `Setup did not start: ${opened.message}` };
+}
+
+/** Starts the chosen agent or shell. A note when it did not start. An agent that waits for setup is handed back to wait, not started. */
+async function startAfter(engine: Engine455, input: NewWorktreeInput, made: ReportedWorktree, setup: TerminalSession | null, say: (step: NewWorktreeProgress) => void): Promise<{ note: string | null; waiting: WaitingAgent | null }> {
+	const { start } = input;
+	if (start.kind === "agent" && setup !== null && await agentWaits(engine, input.repository)) {
+		return { note: null, waiting: { agent: start.name, repository: input.repository, worktree: made.path, label: made.branch ?? made.path, setup } };
+	}
+	say("starting");
+	const name = start.kind === "agent" ? start.name : "The shell";
+	const opened = await openTerminalIn(engine, input.repository, made.path, start.kind === "agent" ? start.name : null);
+	return { note: opened.outcome === "opened" ? null : `${name} did not start: ${opened.message}`, waiting: null };
+}
+
+/** Opens a shell, or the named agent, in a worktree. An error, such as no answer, is a message in its own words. */
+async function openTerminalIn(engine: Pick<PhoneEngine, "openTerminal">, repository: string, worktree: string, agent: string | null): Promise<ShellResult> {
+	try {
+		const result = await engine.openTerminal({ ...where(repository, worktree), ...(agent === null ? {} : { agent }) });
+		return result.outcome === "opened" ? { outcome: "opened", session: result.session } : { outcome: "not-opened", message: result.message };
+	} catch (error) {
+		return { outcome: "not-opened", message: messageOf(error) };
+	}
+}
+
+/** Whether Timber's settings for the repository make an agent wait for setup. Unreadable settings say no, as the desktop does. */
+async function agentWaits(engine: Pick<PhoneEngine, "readSetupWait">, repository: string): Promise<boolean> {
+	try {
+		const rule = await engine.readSetupWait(repository);
+		return rule !== null && waitsForSetup(rule);
+	} catch {
+		return false;
+	}
+}
+
+/** The Actions tab's rows for a worktree, in order. */
+export interface ActionRow {
+	id: "new-worktree" | "shell" | "setup" | "rebase" | "pull-request";
+	label: string;
+	/** Why the row does nothing, or null. */
+	blocker: string | null;
+}
+
+/** The label of the Rebase row: onto the worktree's saved base when there is one. */
+export function rebaseLabel(worktree: Worktree): string {
+	return worktree.base?.kind === "assigned" ? `Rebase onto ${shortBase(worktree.base.ref)}` : "Rebase…";
+}
+
+/** The Actions tab's rows. Rows that need the folder are off with the desktop's reason when it is missing. */
+export function actionRows(worktree: Worktree): ActionRow[] {
+	const folder = worktree.pathExists ? null : REBASE_FOLDER_MISSING;
+	return [
+		{ id: "new-worktree", label: "New worktree…", blocker: null },
+		{ id: "shell", label: "Open a shell", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
+		{ id: "setup", label: "Run setup", blocker: worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING },
+		{ id: "rebase", label: rebaseLabel(worktree), blocker: folder },
+		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
+	];
+}
+
+/** How a sheet's action ended, as the sheet draws it. */
+export interface ActionOutcome {
+	tone: "done" | "refused" | "failed";
+	/** A heading above the text, such as that a rebase stopped on conflicts. */
+	title: string | null;
+	text: string;
+	/** Conflicted files, when a rebase stopped on them. */
+	files: string[];
+	/** A pull request's link. */
+	link: { href: string; label: string } | null;
+	/** Offer to open a shell in the worktree to finish what the action left. */
+	shell: boolean;
+}
+
+const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<ActionOutcome> = {}): ActionOutcome => ({ tone, title: null, text, files: [], link: null, shell: false, ...rest });
+
+/** A rebase's sheet: its title, notes, command, why Run is off, and the request. */
+export interface RebaseSheet {
+	title: string;
+	notes: string[];
+	command: string;
+	blocker: string | null;
+	request: RebaseRequest;
+}
+
+/** The Rebase sheet of a worktree, onto its saved base. */
+export function rebaseSheet(repository: string, worktree: Worktree): RebaseSheet {
+	const label = worktreeLabel(worktree);
+	const request: RebaseRequest = { repository, worktree: worktree.path, onto: null };
+	return {
+		title: worktree.base?.kind === "assigned" ? `Rebase ${label} onto ${shortBase(worktree.base.ref)}` : `Rebase ${label}`,
+		notes: [REBASE_REWRITES, ...(hasLocalChanges(worktree) ? [REBASE_DIRTY_NOTE] : [])],
+		command: describeTimberCommand(rebaseResultArguments(request, RESULT_FILE_PLACEHOLDER)),
+		blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING,
+		request,
+	};
+}
+
+/** Runs a rebase and tells how it ended, in the desktop's words. An error, such as no answer, is a failure in its own words. */
+export async function runRebase(engine: Pick<PhoneEngine, "rebaseWorktree">, worktree: Worktree, request: RebaseRequest): Promise<ActionOutcome> {
+	const label = worktreeLabel(worktree);
+	try {
+		const result = await engine.rebaseWorktree(request);
+		const shown = presentRebase(label, result);
+		if (shown.outcome.ok) return outcome("done", shown.outcome.toast);
+		const said = failureText(shown.outcome.failure);
+		if (shown.conflicts !== null) {
+			return outcome("failed", [describeConflictsAdvice(shown.conflicts.base), said].filter(part => part !== "").join("\n"), { title: describeConflictsTitle(label), files: shown.conflicts.conflicts, shell: true });
+		}
+		if (shown.failureKind === "refused") return outcome("refused", `${said}\n${REBASE_REFUSED_NOTE}`, { title: REBASE_REFUSED_TITLE });
+		if (shown.failureKind === "not-run") return outcome("failed", said, { title: REBASE_NOT_RUN_TITLE });
+		return outcome("failed", `${said}\n${REBASE_FAILED_NOTE}`, { title: REBASE_FAILED_TITLE });
+	} catch (error) {
+		return outcome("failed", messageOf(error), { title: REBASE_FAILED_TITLE });
+	}
+}
+
+/** What is typed in the pull request sheet. */
+export interface PullRequestText {
+	title: string;
+	body: string;
+	draft: boolean;
+}
+
+/** The title the sheet starts with: the last commit's subject, else the branch, else nothing. A phone never reads the issue link. */
+export const initialTitle = (subject: string | null, worktree: Worktree): string => defaultPullRequestTitle(subject, worktree.branch, null);
+
+/** The base the request names: the saved base as `<remote>/<branch>`, or null for the base Timber saved. */
+export function pullRequestBase(worktree: Worktree): string | null {
+	const base = initialPullRequestBase(worktree.base).trim();
+	return base === "" ? null : base;
+}
+
+/** The request for what is typed. A phone asks for no reviewers. */
+export function pullRequestRequest(repository: string, worktree: Worktree, fields: PullRequestText): CreatePullRequestRequest {
+	return { repository, worktree: worktree.path, title: fields.title, body: fields.body, base: pullRequestBase(worktree), draft: fields.draft, reviewers: [] };
+}
+
+/** The `timber pr` command for what is typed, as the desktop shows it. */
+export function pullRequestCommand(request: CreatePullRequestRequest): string {
+	return describeTimberCommand(prResultArguments(request, RESULT_FILE_PLACEHOLDER));
+}
+
+/** Why Run is off: the request would not fit in one message to the desktop. */
+export const PULL_REQUEST_TOO_LARGE = "The title and description are too long to send in one request. Shorten them, or open the pull request on the desktop.";
+
+/** Why the sheet's Run is off, or null. */
+export function pullRequestBlocker(worktree: Worktree, request: CreatePullRequestRequest): string | null {
+	if (!worktree.pathExists) return "The worktree's folder is missing.";
+	return fitsOneMessage(request) ? null : PULL_REQUEST_TOO_LARGE;
+}
+
+/** Runs the pull request and tells how it ended, in the desktop's words. An error, such as no answer, is a failure in its own words. */
+export async function runPullRequest(engine: Pick<PhoneEngine, "createPullRequest">, request: CreatePullRequestRequest): Promise<ActionOutcome> {
+	try {
+		const result = await engine.createPullRequest(request);
+		const shown = presentPullRequestCreation(result);
+		if (shown.reported !== null) {
+			const text = shown.reported.note ?? shown.toast ?? "";
+			return outcome("done", text, { link: { href: shown.reported.url, label: `Open pull request #${shown.reported.number}` } });
+		}
+		const { failure } = shown;
+		if (failure === null) return outcome("failed", "Timber did not say how it ended.");
+		const said = [failure.note, failureText(failure.failure)].filter((part): part is string => part !== null && part !== "").join("\n");
+		return outcome(result.outcome === "refused" ? "refused" : "failed", said, { title: failure.title });
+	} catch (error) {
+		return outcome("failed", messageOf(error), { title: "The pull request was not opened" });
+	}
+}

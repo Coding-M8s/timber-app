@@ -7,7 +7,7 @@ import { build } from "vite";
 import { type FileChanges, createFileChanges } from "../src/bun/file-changes";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
-import { noSyncSources, otherReads } from "./support/phone";
+import { noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { createRecentListings } from "../src/bun/recent-listings";
@@ -141,7 +141,7 @@ const realHandlers = () => phoneHandlers({
 	includes: async path => (await repositories.list()).some(repository => repository.path === path),
 	loadRepository: async () => null,
 	fileChanges,
-	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data) },
+	terminals: { read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: noTerminals.open },
 	...noSyncSources,
 });
 
@@ -285,7 +285,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 			id: session.id, name: session.name, kind: session.kind === "agent" ? "Running" : "Shell",
 		})));
 		expect(shownSessions.map(session => session.kind).sort()).toEqual(["Running", "Shell"]);
-		expect(await phone.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Actions", true]]);
+		expect(await phone.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => [tab.textContent, tab.disabled])`)).toEqual([["Sessions", false], ["Changes", false], ["Actions", false]]);
 		// Each session row can be tapped and has a chevron (issue 450); the note that it could not is gone.
 		expect(await phone.evaluate(`[...document.querySelectorAll("[data-session]")].every(row => row.tagName === "BUTTON" && row.querySelector(".chevron"))`)).toBe(true);
 		expect(await phone.evaluate(`document.querySelector(".note")`)).toBeNull();
