@@ -1,7 +1,7 @@
 import {
-	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_GROUP_TOOLS, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
+	ARENA_LIST_ARGUMENTS, ARENA_LIST_COMMAND, ARENA_GROUP_TOOLS, ARENA_PICK_HELP_ARGUMENTS, ARENA_PICK_HELP_COMMAND, ARENA_TOOLS_ARGUMENTS, ARENA_TOOLS_COMMAND, type ArenaInspection, type ArenaModelList, type ArenaLaunch, type ArenaList, type ArenaPresetList, type ArenaToolList, type NewArenaRequest, type NewArenaResult,
 	type PickArenaRequest, type PickArenaResult, TASK_FILE_PLACEHOLDER, arenaInspectArguments, arenaInspectCommand, arenaLaunchArguments, arenaModelsArguments, arenaModelsCommand, arenaNewArguments, arenaOf,
-	arenaPickArguments, isArenaName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult,
+	arenaPickArguments, isArenaName, pickTakesName, isAttemptLabel, newArenaProblem, readArenaInspection, readArenaLaunch, readArenaList, readArenaModels, readArenaPresets, readArenaTools, readNewArenaResult,
 	readPickArenaResult,
 } from "../shared/arenas";
 import type { TimberStatus } from "../shared/model";
@@ -28,6 +28,13 @@ export interface ArenaCommandsOptions {
 	 * from removing a worktree under a running agent.
 	 */
 	endSessionsIn: (paths: readonly string[]) => Promise<string[]>;
+	/**
+	 * The names of the app's sessions still running in these folders. Before
+	 * the winner takes the arena's name, the window puts its sessions to
+	 * sleep, to start them again in the new folder: one still running there
+	 * stops the pick, since Timber cannot see it and moves the folder.
+	 */
+	runningIn: (paths: readonly string[]) => Promise<string[]>;
 	/** The turns shared with the other commands that change a repository (see ./repository-turns.ts). */
 	turns?: RepositoryTurns;
 	environment?: Record<string, string | undefined>;
@@ -51,14 +58,16 @@ export interface ArenaCommands {
 	tools(repository: string): Promise<ArenaToolList>;
 	/** `timber __app-arena models <tool>`, run in the repository, for one of the registry's arena tools. Read-only. */
 	models(request: { repository: string; tool: string }): Promise<ArenaModelList>;
-	/** `timber arena pick <arena> --inspect --json`. Read-only. */
+	/** `timber arena pick <arena> --inspect --json`, and `timber arena pick --help` for whether it has `--take-name`. Read-only. */
 	inspect(request: { repository: string; arena: string }): Promise<ArenaInspection>;
 	/** `timber arena new ... --no-editor --no-agent --result-file`, in the repository's turn. */
 	create(request: NewArenaRequest): Promise<NewArenaResult>;
 	/**
 	 * `timber arena pick <arena> --winner <label> --result-file`, in the
 	 * repository's turn, after ending the app's sessions in the other
-	 * attempts. The winner's sessions keep running.
+	 * attempts. The winner's sessions keep running. With `takeName`, adds
+	 * `--take-name`, only when this Timber's help lists it and none of the
+	 * app's sessions runs in the winner.
 	 */
 	pick(request: PickArenaRequest): Promise<PickArenaResult>;
 	/** `timber __app-arena launch`, run in the attempt's worktree. Read-only: it runs nothing. */
@@ -73,7 +82,7 @@ function notRun(diagnostic: string) {
 }
 
 export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommands {
-	const { timber, isListed, endSessionsIn, environment = process.env, timeoutMs = READ_ARENAS_TIMEOUT_MS, temporaryRoot } = options;
+	const { timber, isListed, endSessionsIn, runningIn, environment = process.env, timeoutMs = READ_ARENAS_TIMEOUT_MS, temporaryRoot } = options;
 	const turns = options.turns ?? createRepositoryTurns();
 
 	const record = (executable: string, args: readonly string[], folder: string, command: string, tooLong: string) => runTimberRecord({
@@ -84,6 +93,22 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 		const output = await record(executable, ARENA_LIST_ARGUMENTS, repository, ARENA_LIST_COMMAND, "an arena list holds. The arenas were not read.");
 		if (!output.ok) return { state: "failed", message: output.message };
 		return readArenaList(output.record, output.diagnostic, output.exitCode);
+	}
+
+	/** Whether this Timber's pick has `--take-name`, from its help. False when the help cannot be read. */
+	async function takesName(executable: string, repository: string): Promise<boolean> {
+		const output = await record(executable, ARENA_PICK_HELP_ARGUMENTS, repository, ARENA_PICK_HELP_COMMAND, "a help text holds.");
+		return output.ok && pickTakesName(output.record, output.exitCode);
+	}
+
+	/**
+	 * Why the winner cannot take the arena's name now, or null: this Timber's help lacks `--take-name`, or a
+	 * session of the app still runs in it. Timber moves its folder and cannot see them: the window put them to sleep.
+	 */
+	async function renameRefusal(executable: string, repository: string, winner: string, path: string): Promise<string | null> {
+		if (!await takesName(executable, repository)) return `The Timber found cannot give ${winner} the arena's name. Update Timber, then keep ${winner} again.`;
+		const running = await runningIn([path]);
+		return running.length > 0 ? `These sessions in ${winner} still run: ${running.join(", ")}. Close them, then keep ${winner} again.` : null;
 	}
 
 	const where = (executable: string, repository: string) => ({
@@ -154,9 +179,13 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 				timber, isListed, repository, couldNot: `compare the attempts of ${arena}`,
 				fail: message => ({ state: "failed", message }),
 				run: async executable => {
-					const output = await record(executable, arenaInspectArguments(arena), repository, arenaInspectCommand(arena), "a comparison holds. The attempts were not compared.");
+					const [output, takes] = await Promise.all([
+						record(executable, arenaInspectArguments(arena), repository, arenaInspectCommand(arena), "a comparison holds. The attempts were not compared."),
+						takesName(executable, repository),
+					]);
 					if (!output.ok) return { state: "failed", message: output.message };
-					return readArenaInspection(output.record, output.diagnostic, output.exitCode, arena);
+					const inspection = readArenaInspection(output.record, output.diagnostic, output.exitCode, arena);
+					return inspection.state === "inspected" ? { ...inspection, takesName: takes } : inspection;
 				},
 			});
 		},
@@ -182,9 +211,10 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 		},
 
 		async pick(request) {
-			const { repository, arena, winner } = (request ?? {}) as Partial<PickArenaRequest>;
+			const { repository, arena, winner, takeName } = (request ?? {}) as Partial<PickArenaRequest>;
 			const refused = (diagnostic: string): PickArenaResult => ({ ...notRun(diagnostic), pick: null });
-			if (!isFilled(repository) || !isArenaName(arena) || !isAttemptLabel(winner)) return refused("The request for timber arena pick is not complete.");
+			if (!isFilled(repository) || !isArenaName(arena) || !isAttemptLabel(winner) || (takeName !== undefined && typeof takeName !== "boolean")) return refused("The request for timber arena pick is not complete.");
+			const renaming = takeName === true;
 			return turns.inTurn(repository, () => withReadyTimber<PickArenaResult>({
 				timber, isListed, repository, couldNot: "start timber arena pick", fail: refused,
 				run: async executable => {
@@ -194,7 +224,10 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					const listed = arenaOf(list, arena);
 					if (listed === null) return refused(`Timber lists no arena called ${arena}.`);
 					if (listed.outcome !== "read") return refused(`Timber could not read the arena ${arena}: ${listed.diagnostic}`);
-					if (!listed.attempts.some(attempt => attempt.label === winner)) return refused(`Timber lists no attempt ${winner} in arena ${arena}.`);
+					const chosen = listed.attempts.find(attempt => attempt.label === winner);
+					if (chosen === undefined) return refused(`Timber lists no attempt ${winner} in arena ${arena}.`);
+					const unready = renaming ? await renameRefusal(executable, repository, winner, chosen.path) : null;
+					if (unready !== null) return refused(unready);
 					// Pick removes the other attempts' worktrees, so their sessions end first. Timber never knows about
 					// the app's sessions. The winner's keep running.
 					const others = listed.attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path);
@@ -205,8 +238,8 @@ export function createArenaCommands(options: ArenaCommandsOptions): ArenaCommand
 					return readPickArenaResult(await runTimberWithResultFile({
 						...where(executable, repository),
 						command: "arena-pick",
-						arguments: resultFile => arenaPickArguments({ arena, winner }, resultFile),
-					}), { arena, winner });
+						arguments: resultFile => arenaPickArguments({ arena, winner, takeName: renaming }, resultFile),
+					}), { arena, winner, takeName: renaming });
 				},
 			}));
 		},

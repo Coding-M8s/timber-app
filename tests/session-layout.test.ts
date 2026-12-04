@@ -8,6 +8,7 @@ import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, t
 import type { RunningSession } from "../src/bun/terminals";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Attention } from "../src/shared/attention";
+import { SLEEP_REFUSALS } from "../src/shared/sleep";
 import type { ForegroundProcess } from "../src/shared/typed-agent";
 
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
@@ -47,7 +48,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 }
 
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
@@ -886,6 +887,39 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			expect(next.take()).not.toBeNull();
 			expect(next.typedAt({ worktree: "w1", index: 0 })).toEqual(entry);
 			expect(layout().typedAt({ worktree: "w1", index: 0 })).toBeNull();
+		});
+	});
+
+	describe("an arena attempt's agent, before its winner takes the arena's name (issue 530)", () => {
+		/** The agent Timber started for an attempt: the session's own process, with Timber's arguments and the task after `--`. */
+		const attempt = (id: string, pid: number, program: "claude" | "codex") => session(id, "w1", {
+			kind: "agent", agent: null, pid, attempt: true, program, resumable: null, conversationFolder: `${HOME}/.${program}`,
+		});
+
+		test("sleeps only when asked to, as its agent typed into a Terminal chip, in the conversation of its own process", () => {
+			live = [attempt("a", 300, "claude")];
+			const processes = { 300: [program(300, ["claude", "--model", "opus", "--", "the task"])] };
+			expect(typedLayout(processes, { byProcess: () => CLAUDE }).sleepable(["a"])).toEqual({ a: SLEEP_REFUSALS.conversation });
+			const outcomes = typedLayout(processes, { byProcess: () => CLAUDE }).sleep(["a"], { snooze: "w1", attempts: true });
+			expect(outcomes).toEqual([{ id: "a", outcome: "asleep", tag: { worktree: "w1", index: 0 }, saved: { ...typed("claude", CLAUDE), asleep: true } }]);
+			// Its own process is read alone, as a typed agent the app started is.
+			expect(seen.at(-1)).toEqual({ leaders: [], self: [300] });
+		});
+
+		test("Timber starts it in a new conversation, so the task among its arguments does not stop the search", () => {
+			live = [attempt("a", 300, "codex")];
+			const outcomes = typedLayout({ 300: [program(300, ["codex", "--model", "gpt-5", "--", "the task"])] }, {
+				findTyped: (store, options) => (found.push({ store, cwd: options.cwd, since: options.since, taken: [...options.taken], unique: options.unique, folder: options.folder }), FOUND),
+			}).sleep(["a"], { attempts: true });
+			expect(outcomes).toMatchObject([{ id: "a", outcome: "asleep", saved: { ...typed("codex", FOUND), asleep: true } }]);
+			expect(found).toMatchObject([{ store: "codex-sessions", cwd: "/r/w1", folder: `${HOME}/.codex` }]);
+		});
+
+		test("one whose process is not the agent Timber named, or runs elsewhere, stays awake", () => {
+			live = [attempt("a", 300, "codex")];
+			expect(typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["a"], { attempts: true })).toEqual([{ id: "a", outcome: "kept", reason: SLEEP_REFUSALS.conversation }]);
+			live = [attempt("b", 301, "claude")];
+			expect(typedLayout({ 301: [program(301, ["claude"], { cwd: "/elsewhere" })] }, { byProcess: () => CLAUDE }).sleep(["b"], { attempts: true })).toEqual([{ id: "b", outcome: "kept", reason: SLEEP_REFUSALS.conversation }]);
 		});
 	});
 });

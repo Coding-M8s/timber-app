@@ -1,9 +1,9 @@
 import {
-	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type AttemptComparison, type AttemptState, type OfferedArenaTool,
-	type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
+	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaList, type ArenaPreset, type ArenaRename, type AttemptComparison, type AttemptState, type OfferedArenaTool,
+	type PickArenaResult, type PickedAttempt, offeredArenaTools, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaPickArguments,
 } from "../shared/arenas";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
-import type { Worktree } from "../shared/model";
+import type { TimberFailure, Worktree } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../shared/timber-result";
 
@@ -21,6 +21,35 @@ export const NEW_ARENA_NOTE = "Timber makes one worktree per attempt, all from t
 export const AGENTS_FOLLOW_UP = "Then, for each attempt, the app asks Timber what its agent runs, as below, and starts that in the attempt's own session. A manual attempt gets none.";
 export const LAUNCH_COMMAND = "timber __app-arena launch <arena> --attempt <label>";
 export const PICK_NOTE = "Pick keeps this attempt and removes the others. The app first ends its sessions in the others, and keeps this one's open. Timber saves the work of any attempt it removes under a refs/timber/arena ref first.";
+
+/** What Keep does with a Timber whose pick takes the arena's name (issue 530). */
+export const pickRenameNote = (arena: string) =>
+	`Pick keeps this attempt, removes the others, and gives it the arena's name: its branch becomes ${arena}, and its folder moves to the one timber new ${arena} would use. The app first ends its sessions in the others. Timber saves the work of any attempt it removes under a refs/timber/arena ref first.`;
+
+/** What becomes of the winner's sessions when its folder moves. */
+export const describeCarried = (sessions: readonly string[]) => sessions.length === 0
+	? "No session of the app is open in it."
+	: `Stops these sessions first and starts them again in the new folder: ${sessions.join(", ")}. Agents go back to their conversations; the agent Timber started for the attempt starts again by its own name, without the attempt's model or other options.`;
+
+/** Whether an attempt took the arena's name in a pick: Timber starts no agent for it then, and it opens as any worktree. */
+export const tookArenaName = (attempt: { branch: string }, arena: string) => attempt.branch === arena;
+
+/** Whether Compare offers to start an attempt's agent: one Timber names, not running, for an attempt that kept its own name. */
+export const offersAttemptAgent = (attempt: { tool: string; branch: string }, arena: string, running: boolean) =>
+	attempt.tool !== "manual" && !running && !tookArenaName(attempt, arena);
+
+/** The failure a pick shows, with Timber's reason when the winner did not take the arena's name. */
+export function pickFailure(result: Extract<PickArenaResult, { outcome: "failed" }>): TimberFailure {
+	const reason = result.pick?.renameReason ?? null;
+	return reason === null ? result.failure : { ...result.failure, diagnostic: `${result.failure.diagnostic} ${reason}` };
+}
+
+/** What Keep says while it runs: first the chosen attempt's sessions stop, when they start again in its new folder. */
+export const pickRunningLabel = (winner: string, stopsWinner: boolean) =>
+	`${stopsWinner ? `Stopping ${winner}'s sessions and ending` : "Ending"} the other attempts' sessions, then keeping ${winner}`;
+
+/** With a Timber whose pick cannot take the arena's name, such as the released 0.3.0. */
+export const PICK_NO_RENAME_NOTE = "The Timber found cannot give the kept attempt the arena's name, so it stays on its attempt branch and folder. Update Timber for that.";
 
 /** Why New arena cannot be offered for a repository, or null when it can: only a Timber with no arenas for apps rules it out. */
 export function arenasUnavailable(list: ArenaList | undefined): string | null {
@@ -118,9 +147,9 @@ export function newArenaCommandFor(name: string, groups: readonly ArenaGroupDraf
 	return describeTimberCommand(arenaNewArguments({ name: name.trim(), groups: groups.map(groupOf), base: baseOf(base) }, TASK_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER));
 }
 
-/** The exact command Keep runs, as the Compare dialog shows it before it runs. */
-export function pickCommandFor(arena: string, winner: string): string {
-	return describeTimberCommand(arenaPickArguments({ arena, winner }, RESULT_FILE_PLACEHOLDER));
+/** The exact command Keep runs, as the Compare dialog shows it before it runs: with `--take-name` when this Timber has it. */
+export function pickCommandFor(arena: string, winner: string, takeName = false): string {
+	return describeTimberCommand(arenaPickArguments({ arena, winner, takeName }, RESULT_FILE_PLACEHOLDER));
 }
 
 /** What an attempt runs, in a few words: "codex, gpt-5, high effort", "stub preset (wrapper)", or "manual". */
@@ -201,8 +230,10 @@ export function describePickOutcome(attempt: PickedAttempt): string {
 	}
 }
 
-/** The toast after a pick that worked. */
-export const describePicked = (winner: string) => `Kept ${winner}; the other attempts were removed`;
+/** The toast after a pick that worked, and where the winner went when it took the arena's name. */
+export const describePicked = (winner: string, rename: ArenaRename | null = null) => rename === null
+	? `Kept ${winner}; the other attempts were removed`
+	: `Kept ${winner} as ${rename.toBranch} in ${rename.toPath}; the other attempts were removed`;
 
 /** The toast after a create that worked. */
 export const describeArenaCreated = (name: string, count: number) => `Arena ${name} created with ${plural(count, "attempt")}`;
@@ -219,7 +250,8 @@ export interface ArenaRows {
  * belong to, in Timber's order of each. A worktree is an attempt only by
  * its path, and only while Timber says Git still has it as it was created:
  * never by its branch or folder name. An arena with no such worktree left,
- * as after a pick, keeps its row only for its winner.
+ * as after a pick, keeps its row only for its winner. A winner that took the
+ * arena's name (issue 530) is a plain worktree again.
  */
 export function groupArenaRows(worktrees: readonly Worktree[], list: ArenaList | undefined): { plain: Worktree[]; arenas: ArenaRows[] } {
 	if (list?.state !== "listed") return { plain: [...worktrees], arenas: [] };
@@ -228,7 +260,7 @@ export function groupArenaRows(worktrees: readonly Worktree[], list: ArenaList |
 	for (const arena of list.arenas) {
 		if (arena.outcome !== "read") continue;
 		const rows = arena.attempts.flatMap(attempt => {
-			if (attempt.git !== "ok") return [];
+			if (attempt.git !== "ok" || tookArenaName(attempt, arena.name)) return [];
 			const worktree = worktrees.find(candidate => candidate.path === attempt.path && !candidate.primary);
 			if (!worktree || taken.has(worktree.path)) return [];
 			taken.add(worktree.path);

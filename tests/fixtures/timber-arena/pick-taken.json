@@ -1,0 +1,1 @@
+{"schemaVersion":1,"command":"arena-pick","outcome":"failed","exitCode":1,"repository":{"commonGitDir":"/work/sample/.git","primaryWorktreeRoot":"/work/sample","currentWorktreeRoot":"/work/sample"},"worktree":null,"materialized":false,"diagnostic":"Branch demo already exists. Use timber open instead. The winner cannot take the arena's name. Nothing was changed."}

@@ -542,7 +542,13 @@ change them here first when they change.
   instead of the branch, and its agent's state as any row does. A worktree
   belongs to an arena only when Timber lists it at that path and Git still
   has it as Timber created it, never because of its branch or folder name.
-  Clicking the header opens Compare.
+  Clicking the header opens Compare. With a Timber that has `--take-name`,
+  Keep gives the winner the arena's name (issue 530): the confirm step shows
+  that command, says the branch becomes the arena's name and the folder
+  moves, and lists the winner's sessions, which stop first and start again
+  in the new folder, its agents in their conversations. After the pick the
+  arena is one worktree, named as the arena was. With an older Timber, Keep
+  says the winner keeps its attempt branch and to update Timber for that.
 - An agent worktree, which a Claude Code session made for a subagent with
   a worktree of its own, is not a row of its own at the top (issue 503).
   Right under the row of the worktree the session ran in, one step in,

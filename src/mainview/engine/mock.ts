@@ -1405,6 +1405,8 @@ export function createMockEngine(
 			await Promise.all((await inThem()).map(session => terminals.closeTerminal(session.id)));
 			return (await inThem()).filter(session => session.state.kind === "running").map(session => session.name);
 		},
+		runningIn: async paths => (await terminals.listTerminals()).filter(session => paths.includes(session.path) && session.state.kind === "running").map(session => session.name),
+		hasBranch: (repositoryPath, branch) => current.some(repository => repository.path === repositoryPath && repository.worktrees.some(worktree => worktree.branch === branch)),
 		delay: () => options.commandMilliseconds ?? 0,
 	});
 	const bots = createMockBots({

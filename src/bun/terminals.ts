@@ -310,6 +310,8 @@ export interface RunningSession {
 	pid: number;
 	/** The saved typed agent it runs, when it was started as one; null otherwise. */
 	typed: TypedRun | null;
+	/** It runs the agent of an arena attempt, as Timber started it (`OpenTerminalRequest.arenaAttempt`), which begins a new conversation. */
+	attempt: boolean;
 }
 
 /** A typed agent the app started again: which agent, the row it started from, and the name it was typed as. */
@@ -385,6 +387,8 @@ interface Live {
 	restored: RestoreTag | null;
 	/** The saved typed agent it runs, until it ends. */
 	typed: TypedRun | null;
+	/** It runs an arena attempt's agent, until it ends. */
+	attempt: boolean;
 	/**
 	 * A prompt chop's text, or a review, still to send to a new agent, with
 	 * what tells when it is ready: whether it probed, and when it last
@@ -1144,6 +1148,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.conversation = null;
 		live.conversationFolder = null;
 		live.typed = null;
+		live.attempt = false;
 		// The note goes after what the agent printed and is kept with it, so drawing the session again shows it too.
 		live.pending += agentEndedNote(live.launchName, endedAgent, live.session.path);
 		flush(live);
@@ -1331,6 +1336,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			environment: baseEnvironment, cols, rows, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
+			attempt: plan.attempt !== null && start.kind === "agent",
 		};
 		keep(live, plan, start.missing, start.shellInstead === true);
 		return { outcome: "opened", session: { ...session } };
@@ -1547,7 +1553,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).
 				resumable: live.typed === null ? live.resumable : null, program: live.typed === null ? live.program : null,
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed ? session.name : null, restored: live.restored,
-				pid: live.process.pid, typed: live.typed,
+				pid: live.process.pid, typed: live.typed, attempt: live.attempt,
 			}];
 		}),
 		activity: () => [...sessions.values()].flatMap(live => {

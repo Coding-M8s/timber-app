@@ -750,6 +750,11 @@ export interface Engine {
 	 * keep running. When one does not end, nothing is picked. The answer says what pick did to
 	 * each attempt, with Timber's reason for any it kept. Runs once and is
 	 * never retried here. Read the list and the arenas after every outcome.
+	 *
+	 * With `takeName` (issue 530), `--take-name` is added, only when this
+	 * Timber's help lists it, and only when none of the app's sessions runs
+	 * in the winner: the window puts them to sleep first, since Timber moves
+	 * the winner's folder. The answer's `rename` says where it went.
 	 */
 	pickArena(request: PickArenaRequest): Promise<PickArenaResult>;
 	/**
@@ -1151,6 +1156,14 @@ export interface Engine {
 	sleepSessions(request: SleepRequest): Promise<SleepOutcome[]>;
 	/** Snooze a worktree, or wake it, for the save at quit. Starts and closes nothing. */
 	setSnoozed(worktree: string, snoozed: boolean): Promise<void>;
+	/**
+	 * The worktree `from` (`Worktree.id`) is now `to`, as after an arena's
+	 * winner took its name and Timber moved its folder (issue 530): its
+	 * sleeping and saved sessions go with it, each with the same index, so a
+	 * sleeping chip's tag names `to` from now on. False, and nothing moves,
+	 * when `to` already has some. Starts and closes nothing.
+	 */
+	moveSavedSessions(from: string, to: string): Promise<boolean>;
 	/**
 	 * Sessions put to sleep, by the person or after a while idle (Settings,
 	 * Agents), told before they close, so each chip turns into its sleeping

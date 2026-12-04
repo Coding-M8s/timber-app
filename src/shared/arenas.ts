@@ -361,9 +361,13 @@ export interface InspectedAttempt {
 	reason: string | null;
 }
 
-/** An arena's attempts as Timber compared them, or why there is no comparison. */
+/**
+ * An arena's attempts as Timber compared them, or why there is no comparison.
+ * `takesName` says whether this Timber's pick can give the winner the arena's
+ * name (`--take-name`), as its help says, so Keep shows the command it runs.
+ */
 export type ArenaInspection =
-	| { state: "inspected"; arena: string; base: ArenaBase | null; winner: string | null; attempts: InspectedAttempt[] }
+	| { state: "inspected"; arena: string; base: ArenaBase | null; winner: string | null; attempts: InspectedAttempt[]; takesName: boolean }
 	| { state: "unsupported" }
 	| { state: "failed"; message: string };
 
@@ -413,7 +417,19 @@ export function readArenaInspection(stdout: string, stderr: string, exitCode: nu
 	if (record.base !== null && base === null) return unreadable("its base cannot be read");
 	const attempts = readAll(record.attempts, readInspectedAttempt);
 	if (attempts === null) return unreadable("an attempt in it cannot be read");
-	return { state: "inspected", arena, base, winner: record.winner, attempts };
+	return { state: "inspected", arena, base, winner: record.winner, attempts, takesName: false };
+}
+
+export const ARENA_PICK_HELP_ARGUMENTS = ["arena", "pick", "--help"] as const;
+export const ARENA_PICK_HELP_COMMAND = `timber ${ARENA_PICK_HELP_ARGUMENTS.join(" ")}`;
+
+/**
+ * Whether `timber arena pick --help` lists `--take-name` among its options.
+ * Timber 0.3.0 has no such option, and a Timber built since may still say
+ * 0.3.0, so the help is what tells. Read-only, and false for anything else.
+ */
+export function pickTakesName(stdout: string, exitCode: number | null): boolean {
+	return exitCode === 0 && /^[ \t]+--take-name[ \t]/m.test(stdout);
 }
 
 export const ARENA_TOOLS_ARGUMENTS = ["__app-arena", "tools"] as const;
@@ -731,11 +747,18 @@ export interface PickArenaRequest {
 	repository: string;
 	arena: string;
 	winner: string;
+	/**
+	 * With `--take-name`: once the others are removed, Timber renames the
+	 * winner's branch to the arena's name and moves its folder to the one
+	 * `timber new <arena>` would use (issue 530). Only for a Timber whose help
+	 * lists it (`ArenaInspection.takesName`).
+	 */
+	takeName?: boolean;
 }
 
 /** Everything after `timber` for a pick. Both names are checked first, so neither reads as an option. */
-export function arenaPickArguments(request: Pick<PickArenaRequest, "arena" | "winner">, resultFile: string): string[] {
-	return ["arena", "pick", request.arena, "--winner", request.winner, "--result-file", resultFile];
+export function arenaPickArguments(request: Pick<PickArenaRequest, "arena" | "winner" | "takeName">, resultFile: string): string[] {
+	return ["arena", "pick", request.arena, "--winner", request.winner, ...(request.takeName === true ? ["--take-name"] : []), "--result-file", resultFile];
 }
 
 export const PICK_OUTCOMES = ["winner", "removed", "archived", "kept", "partly-removed", "already-removed"] as const;
@@ -750,10 +773,22 @@ export interface PickedAttempt {
 	reason: string | null;
 }
 
+/** Where the winner was and is now, once it took the arena's name. */
+export interface ArenaRename {
+	fromBranch: string;
+	toBranch: string;
+	fromPath: string;
+	toPath: string;
+}
+
 export interface ArenaPick {
 	name: string;
 	winner: string;
 	attempts: PickedAttempt[];
+	/** Set once the winner took the arena's name, also when a rerun found it done. Null when not asked for, or not done. */
+	rename: ArenaRename | null;
+	/** Timber's reason, when the rename was asked for and not done. */
+	renameReason: string | null;
 }
 
 /** How `timber arena pick` ended. */
@@ -774,26 +809,54 @@ function readPickedAttempt(value: unknown): PickedAttempt | null {
 	return { label: value.label, outcome: value.outcome, archiveRef, reason: reason === null ? null : displayText(reason, 300) };
 }
 
+/** A rename as Timber reports it, or null when any part of it is not a full path or a branch name. An older Timber reports none. */
+function readRename(value: unknown, arena: string): ArenaRename | null | "unreadable" {
+	if (value === undefined || value === null) return null;
+	if (!isFields(value)) return "unreadable";
+	const { fromBranch, toBranch, fromPath, toPath } = value;
+	if (!isFilled(fromBranch) || toBranch !== arena || !isFullPath(fromPath) || !isFullPath(toPath)) return "unreadable";
+	return { fromBranch, toBranch, fromPath, toPath };
+}
+
+const isFullPath = (value: unknown): value is string => isFilled(value) && (value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\"));
+
 /** What one run of `timber arena pick --winner --result-file` came to, for the arena and winner that were asked for. */
-export function readPickArenaResult(run: TimberRun, request: Pick<PickArenaRequest, "arena" | "winner">): PickArenaResult {
+export function readPickArenaResult(run: TimberRun, request: Pick<PickArenaRequest, "arena" | "winner" | "takeName">): PickArenaResult {
 	const name = "timber arena pick";
 	const { result } = run;
 	const unknown = (detail: string): PickArenaResult => ({ outcome: "failed", ran: true, pick: null, failure: unknownRun(run, name, detail) });
 	if (result.record === null) return { outcome: "failed", ran: true, pick: null, failure: failureOf(run)! };
 	if (result.outcome === "cancelled") return unknown("it says it was cancelled, which this command never is");
 	const fields = result.record.fields.arenaPick;
-	let pick: ArenaPick | null = null;
-	if (fields !== undefined) {
-		const attempts = isFields(fields) ? readAll(fields.attempts, readPickedAttempt) : null;
-		if (!isFields(fields) || attempts === null || fields.name !== request.arena || fields.winner !== request.winner) return unknown("its arenaPick object cannot be read, or is about another arena or winner");
-		pick = { name: request.arena, winner: request.winner, attempts };
-	}
-	if (result.outcome === "succeeded") {
-		if (pick === null) return unknown("it says it succeeded but names no winner");
-		if (pick.attempts.some(attempt => attempt.outcome === "kept" || attempt.outcome === "partly-removed")) return unknown("it says it succeeded but kept an attempt");
-		return { outcome: "picked", pick };
-	}
-	return { outcome: "failed", ran: true, pick, failure: failureOf(run)! };
+	const pick = fields === undefined ? null : readArenaPick(fields, request);
+	if (typeof pick === "string") return unknown(pick);
+	if (result.outcome !== "succeeded") return { outcome: "failed", ran: true, pick, failure: failureOf(run)! };
+	const unsure = pick === null ? "it says it succeeded but names no winner" : unsurePick(pick, request.takeName === true);
+	return unsure === null ? { outcome: "picked", pick: pick! } : unknown(unsure);
+}
+
+/** The `arenaPick` object of a pick's record, for the arena and winner asked for, or why it cannot be used. */
+function readArenaPick(fields: unknown, request: Pick<PickArenaRequest, "arena" | "winner">): ArenaPick | string {
+	const attempts = isFields(fields) ? readAll(fields.attempts, readPickedAttempt) : null;
+	if (!isFields(fields) || attempts === null || fields.name !== request.arena || fields.winner !== request.winner) return "its arenaPick object cannot be read, or is about another arena or winner";
+	const renaming = readRenaming(fields, request.arena);
+	if (renaming === null) return "the winner's rename in it cannot be read";
+	return { name: request.arena, winner: request.winner, attempts, ...renaming };
+}
+
+/** The rename of a pick's record and Timber's reason when it was not done, or null when either cannot be read. */
+function readRenaming(fields: Fields, arena: string): Pick<ArenaPick, "rename" | "renameReason"> | null {
+	const rename = readRename(fields.rename, arena);
+	const renameReason = fields.renameReason ?? null;
+	if (rename === "unreadable" || !isTextOrNull(renameReason)) return null;
+	return { rename, renameReason: renameReason === null ? null : displayText(renameReason, 300) };
+}
+
+/** Why a pick that says it succeeded cannot be trusted, or null. */
+function unsurePick(pick: ArenaPick, takeName: boolean): string | null {
+	if (pick.attempts.some(attempt => attempt.outcome === "kept" || attempt.outcome === "partly-removed")) return "it says it succeeded but kept an attempt";
+	if (takeName && pick.rename === null) return "it says it succeeded but the winner did not take the arena's name";
+	return null;
 }
 
 /** A saved arena preset of a repository: its name, and the tool Timber says it runs. Its command and arguments stay with Timber. */

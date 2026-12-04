@@ -1,6 +1,6 @@
 import {
 	type Arena, type ArenaAttempt, type ArenaGroup, type ArenaLaunch, type ArenaList, type ArenaModelList, type ArenaPreset, type ArenaToolList, OLDER_ARENA_TOOLS, type InspectedAttempt, TASK_FILE_PLACEHOLDER, arenaNewArguments, arenaOf, arenaPickArguments,
-	type NewArenaRequest, type PickArenaRequest, isArenaName, isAttemptLabel, newArenaProblem, readNewArenaResult, readPickArenaResult,
+	type NewArenaRequest, type PickArenaRequest, type PickArenaResult, isArenaName, isAttemptLabel, newArenaProblem, readNewArenaResult, readPickArenaResult,
 } from "../../shared/arenas";
 import { AGENTS } from "../../shared/agent-registry";
 import type { Engine } from "../../shared/engine";
@@ -29,6 +29,8 @@ export interface ArenaControls {
 	setArenaModels(tool: string, list: ArenaModelList | null): void;
 	/** Decide how creates and picks end from now on. "works" at the start. */
 	endArenaCommands(ending: ArenaEnding): void;
+	/** Act a Timber whose pick has `--take-name` (true at the start), or the released 0.3.0, which has none. */
+	setArenaTakesName(takes: boolean): void;
 	/** What the last create was asked, for tests: the command shown, and the task as Timber would get it in its file. */
 	lastArenaTask(): { command: string; task: string } | null;
 	/** What Timber would say an attempt's agent runs, as `__app-arena launch` (see ./mock-terminals.ts). */
@@ -50,6 +52,10 @@ interface MockArenaOptions {
 	removeWorktree: (repository: string, path: string) => void;
 	/** End the app's sessions in these folders, as the main process does before a pick, and answer the names of those still running. */
 	endSessionsIn: (paths: readonly string[]) => Promise<string[]>;
+	/** The names of the app's sessions still running in these folders. */
+	runningIn: (paths: readonly string[]) => Promise<string[]>;
+	/** Whether a branch of this name is in the repository, as a winner taking the arena's name must not find. */
+	hasBranch: (repository: string, branch: string) => boolean;
 	/** How long a create or pick takes. */
 	delay: () => number;
 }
@@ -116,6 +122,7 @@ interface ArenaState {
 	tools: ArenaToolList;
 	models: Map<string, ArenaModelList>;
 	lastTask: { command: string; task: string } | null;
+	takesName: boolean;
 }
 
 type ArenaAnswer<K extends keyof ArenaCapabilities> = ReturnType<ArenaCapabilities[K]>;
@@ -298,7 +305,7 @@ async function inspectArena(state: ArenaState, { repository, arena }: Parameters
 	if (list.state === "unsupported") return { state: "unsupported" };
 	const found = arenaOf(list, arena);
 	if (found === null || found.outcome !== "read") return { state: "failed", message: `timber arena pick ${arena} --inspect --json could not compare the attempts: Arena ${arena} was not found.` };
-	return { state: "inspected", arena, base: found.base, winner: found.winner, attempts: found.attempts.map(inspectedAttempt) };
+	return { state: "inspected", arena, base: found.base, winner: found.winner, attempts: found.attempts.map(inspectedAttempt), takesName: state.takesName };
 }
 
 async function newArena(state: ArenaState, request: NewArenaRequest): ArenaAnswer<"newArena"> {
@@ -328,30 +335,89 @@ async function newArena(state: ArenaState, request: NewArenaRequest): ArenaAnswe
 	return newArenaEnded(command, repository, failing ? "Command returned a nonzero exit status; reconcile the worktree inventory before retrying." : null, { arenaNew: report });
 }
 
-async function pickArena(state: ArenaState, request: PickArenaRequest): ArenaAnswer<"pickArena"> {
-	const { repository, arena, winner } = request;
-	if (!isArenaName(arena) || !isAttemptLabel(winner)) return { ...notRun("The request for timber arena pick is not complete."), pick: null };
+/** The folder `timber new <arena>` would plan beside an attempt's: the arena's name in the same folder of worktrees. */
+const namedPath = (attemptPath: string, arena: string) => `${attemptPath.slice(0, attemptPath.lastIndexOf("/"))}/${arena}`;
+
+/** Before a pick that takes the arena's name changes anything, as the main process and Timber check: why it cannot, or null. */
+async function renameProblem(state: ArenaState, found: ReadArena, winner: string): Promise<string | null> {
+	if (!state.takesName) return `The Timber found cannot give ${winner} the arena's name. Update Timber, then keep ${winner} again.`;
+	const chosen = found.attempts.find(attempt => attempt.label === winner)!;
+	const running = await state.options.runningIn([chosen.path]);
+	if (running.length > 0) return `These sessions in ${winner} still run: ${running.join(", ")}. Close them, then keep ${winner} again.`;
+	return null;
+}
+
+/** Move the winner to the arena's name, as `--take-name` does once the others are gone, and say where it went. */
+function takeName(state: ArenaState, repository: string, found: ReadArena, arena: string, winner: string) {
+	const chosen = found.attempts.find(attempt => attempt.label === winner)!;
+	if (chosen.branch === arena) return { fromBranch: arena, toBranch: arena, fromPath: chosen.path, toPath: chosen.path };
+	const rename = { fromBranch: chosen.branch, toBranch: arena, fromPath: chosen.path, toPath: namedPath(chosen.path, arena) };
+	state.options.removeWorktree(repository, chosen.path);
+	state.options.addWorktree(repository, rename.toPath, arena);
+	chosen.branch = arena;
+	chosen.path = rename.toPath;
+	return rename;
+}
+
+/** The arena a pick names, read as the main process reads the list, or why there is none to pick in. */
+function arenaToPick(state: ArenaState, { repository, arena, winner }: PickArenaRequest): ReadArena | string {
+	if (!isArenaName(arena) || !isAttemptLabel(winner)) return "The request for timber arena pick is not complete.";
 	const problem = problemOf(state, repository);
-	if (problem) return { ...notRun(problem), pick: null };
+	if (problem) return problem;
 	const found = arenaOf(listOf(state, repository), arena);
-	if (found === null || found.outcome !== "read") return { ...notRun(`Timber lists no arena called ${arena}.`), pick: null };
-	if (!found.attempts.some(attempt => attempt.label === winner)) return { ...notRun(`Timber lists no attempt ${winner} in arena ${arena}.`), pick: null };
+	if (found === null || found.outcome !== "read") return `Timber lists no arena called ${arena}.`;
+	return found.attempts.some(attempt => attempt.label === winner) ? found : `Timber lists no attempt ${winner} in arena ${arena}.`;
+}
+
+/** What the main process checks before a pick runs: the arena it names, and every session in the others ended. Why not, or the arena. */
+async function checkPick(state: ArenaState, request: PickArenaRequest): Promise<{ refused: string } | { found: ReadArena }> {
+	const { winner } = request;
+	const found = arenaToPick(state, request);
+	if (typeof found === "string") return { refused: found };
+	const renaming = request.takeName === true ? await renameProblem(state, found, winner) : null;
+	if (renaming !== null) return { refused: renaming };
 	const running = await state.options.endSessionsIn(found.attempts.filter(attempt => attempt.label !== winner).map(attempt => attempt.path));
-	if (running.length > 0) return { ...notRun(`These sessions in the other attempts did not end: ${running.join(", ")}. Close them, then keep ${winner} again.`), pick: null };
-	await wait(state);
-	const command = describeTimberCommand(arenaPickArguments({ arena, winner }, RESULT_FILE_PLACEHOLDER));
+	if (running.length > 0) return { refused: `These sessions in the other attempts did not end: ${running.join(", ")}. Close them, then keep ${winner} again.` };
+	return { found };
+}
+
+/** Whether a branch other than the winner's own already has the arena's name. */
+function nameTaken(state: ArenaState, { repository, arena, winner }: PickArenaRequest, found: ReadArena): boolean {
+	return found.attempts.find(attempt => attempt.label === winner)!.branch !== arena && state.options.hasBranch(repository, arena);
+}
+
+/** The winner takes the arena's name only once every other attempt is gone; else why not. */
+function renamed(state: ArenaState, { repository, arena, winner }: PickArenaRequest, found: ReadArena, kept: ArenaAttempt | undefined) {
+	if (kept) return { rename: null, renameReason: `${kept.label} was kept, so ${winner} keeps its name. Fix the reason and keep ${winner} again.` };
+	return { rename: takeName(state, repository, found, arena, winner), renameReason: null };
+}
+
+/** What pick does to the arena and the pretend disk, as Timber would, and the record it writes. */
+function pickFound(state: ArenaState, request: PickArenaRequest, found: ReadArena): PickArenaResult {
+	const { repository, arena, winner } = request;
+	const renaming = request.takeName === true;
+	const command = describeTimberCommand(arenaPickArguments({ arena, winner, takeName: renaming }, RESULT_FILE_PLACEHOLDER));
+	const read = (text: string, exitCode: number) => readPickArenaResult({ command, result: readTimberResult("arena-pick", text, exitCode), output: { text: "", truncated: false } }, { arena, winner, takeName: renaming });
+	// A taken name stops the whole pick before anything changes, as Timber checks first.
+	if (renaming && nameTaken(state, request, found)) {
+		return read(envelope("arena-pick", repository, `Branch ${arena} already exists. Use timber open instead. The winner cannot take the arena's name. Nothing was changed.`, {}), 1);
+	}
 	const losers = found.attempts.filter(attempt => attempt.label !== winner && attempt.git === "ok");
 	const kept = state.ending === "keeps" ? losers.at(-1) : undefined;
 	const outcomes = pickOutcomes(found, winner, kept, arena);
-	if (!found.attempts.some(attempt => attempt.label === winner)) {
-		const diagnostic = `No attempt "${winner}" in arena ${arena}.`;
-		return readPickArenaResult({ command, result: readTimberResult("arena-pick", envelope("arena-pick", repository, diagnostic, {}), 1), output: { text: "", truncated: false } }, { arena, winner });
-	}
 	applyPick(state, repository, found, outcomes);
 	found.winner = winner;
+	const { rename, renameReason } = renaming ? renamed(state, request, found, kept) : { rename: null, renameReason: null };
 	const diagnostic = kept ? "Command returned a nonzero exit status; reconcile the worktree inventory before retrying." : null;
-	const text = envelope("arena-pick", repository, diagnostic, { arenaPick: { name: arena, winner, attempts: outcomes } });
-	return readPickArenaResult({ command, result: readTimberResult("arena-pick", text, diagnostic === null ? 0 : 1), output: { text: "", truncated: false } }, { arena, winner });
+	const text = envelope("arena-pick", repository, diagnostic, { arenaPick: { name: arena, winner, attempts: outcomes, rename, renameReason } });
+	return read(text, diagnostic === null ? 0 : 1);
+}
+
+async function pickArena(state: ArenaState, request: PickArenaRequest): ArenaAnswer<"pickArena"> {
+	const checked = await checkPick(state, request);
+	if ("refused" in checked) return { ...notRun(checked.refused), pick: null };
+	await wait(state);
+	return pickFound(state, request, checked.found);
 }
 
 /** What Timber would say an attempt's agent runs, as `__app-arena launch`. */
@@ -360,6 +426,8 @@ export function arenaLaunchOf(list: ArenaList | undefined, repository: string, w
 	const entry = found?.outcome === "read" ? found.attempts.find(candidate => candidate.label === attempt) : undefined;
 	if (!entry) return { outcome: "failed", message: `No attempt "${attempt}" in arena ${arena}; use an exact label from __app-arena list. Nothing was started.` };
 	if (entry.tool === "manual") return { outcome: "no-agent" };
+	// As Timber does: a winner that took the arena's name opens as any worktree.
+	if (entry.branch === arena) return { outcome: "failed", message: `Attempt ${attempt} took the arena's name ${arena}; open it like any other worktree. Nothing was started.` };
 	const program = PROGRAMS[entry.tool] ?? entry.tool;
 	const environment = { TIMBER_TASK_FILE: `${repository}/.git/timber/arenas/${arena}/task.txt`, TIMBER_ARENA: arena, TIMBER_ATTEMPT: attempt, TIMBER_REPO: repository, TIMBER_WORKTREE: worktree, TIMBER_BRANCH: entry.branch };
 	return { outcome: "ready", argv: [program, ...(entry.model ? ["--model", entry.model] : []), environment.TIMBER_TASK_FILE], cwd: entry.path, environment, unset: ["TIMBER_TASK_ID", "TIMBER_WORKFLOW"] };
@@ -373,7 +441,7 @@ export function arenaLaunchOf(list: ArenaList | undefined, repository: string, w
  * one. The task is kept only for `lastArenaTask`, never in a record.
  */
 export function createMockArenas(options: MockArenaOptions): ArenaCapabilities & ArenaControls {
-	const state: ArenaState = { options, lists: new Map(), presets: new Map(), ending: "works", tools: sampleArenaTools, models: new Map(), lastTask: null };
+	const state: ArenaState = { options, lists: new Map(), presets: new Map(), ending: "works", tools: sampleArenaTools, models: new Map(), lastTask: null, takesName: true };
 	return {
 		listArenas: repository => listArenas(state, repository),
 		listArenaPresets: repository => listArenaPresets(state, repository),
@@ -398,6 +466,9 @@ export function createMockArenas(options: MockArenaOptions): ArenaCapabilities &
 		},
 		endArenaCommands(next) {
 			state.ending = next;
+		},
+		setArenaTakesName(takes) {
+			state.takesName = takes;
 		},
 		lastArenaTask: () => state.lastTask,
 		arenaLaunch: (repository, worktree, arena, attempt) => arenaLaunchOf(state.lists.get(repository), repository, worktree, arena, attempt),

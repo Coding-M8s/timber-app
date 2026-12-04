@@ -50,7 +50,7 @@ export function createSessionSleep(dependencies: SessionSleepDependencies): Sess
 	/** Idle sessions the timer could not put to sleep, with when they were last active then: not tried again until they are active again. */
 	const refused = new Map<string, number>();
 
-	async function sleepNow(ids: string[], options: { snooze?: string; idle?: number }): Promise<SleepOutcome[]> {
+	async function sleepNow(ids: string[], options: { snooze?: string; idle?: number; attempts?: boolean }): Promise<SleepOutcome[]> {
 		const outcomes = layout.sleep(ids, options);
 		const slept = outcomes.flatMap(outcome => outcome.outcome === "asleep" ? [{ id: outcome.id, tag: outcome.tag, saved: outcome.saved }] : []);
 		const snoozed = options.snooze !== undefined && outcomes.every(outcome => outcome.outcome === "asleep") ? options.snooze : null;
@@ -76,7 +76,8 @@ export function createSessionSleep(dependencies: SessionSleepDependencies): Sess
 		sleep(request) {
 			const asked = (typeof request === "object" && request !== null ? request : {}) as Partial<SleepRequest>;
 			const snooze = typeof asked.snooze === "string" && asked.snooze !== "" ? asked.snooze : undefined;
-			return inTurn(() => sleepNow(idsOf(asked.sessions), snooze === undefined ? {} : { snooze }));
+			const attempts = asked.attempts === true ? { attempts: true } : {};
+			return inTurn(() => sleepNow(idsOf(asked.sessions), snooze === undefined ? attempts : { snooze, ...attempts }));
 		},
 		tick() {
 			return inTurn(async () => {

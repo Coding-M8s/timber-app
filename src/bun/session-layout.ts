@@ -145,12 +145,20 @@ export interface SessionLayout {
 	/** Why each of these sessions could not be put to sleep now, or null for one that could. Read-only. */
 	sleepable(ids: readonly string[]): Record<string, string | null>;
 	/**
+	 * The worktree `from` is now `to` (issue 530): its sleeping and saved
+	 * sessions go with it. False, and nothing moves, when `to` already has
+	 * some. Read-only for every agent's files.
+	 */
+	move(from: string, to: string): boolean;
+	/**
 	 * Keep these sessions as asleep, to come back when their chips start
 	 * (issue 533). The caller then closes those that are asleep. With
 	 * `snooze`, none is kept unless all can be, and the worktree is snoozed
 	 * then. `idle`: the minutes they sat idle, when the timer asks.
+	 * `attempts`: an arena attempt's agent, which Timber started, may sleep
+	 * too, as its agent typed into a Terminal chip (see `SleepRequest`).
 	 */
-	sleep(ids: readonly string[], options?: { snooze?: string; idle?: number }): SleepOutcome[];
+	sleep(ids: readonly string[], options?: { snooze?: string; idle?: number; attempts?: boolean }): SleepOutcome[];
 	/** Snooze a worktree, or wake it. */
 	snooze(worktree: string, snoozed: boolean): void;
 }
@@ -202,6 +210,8 @@ export function searchSince(session: RunningSession, ended: ReadonlyMap<string, 
 	if (rival !== undefined && rival >= since) return null;
 	return since;
 }
+
+const isFilledText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
 export function createSessionLayout(dependencies: SessionLayoutDependencies): SessionLayout {
 	const { file, running, find, endedAgents = () => new Map<string, number>(), exists = () => true, warn = console.warn, now = Date.now } = dependencies;
@@ -257,6 +267,11 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return startsAsTyped(args, recipe) || args.includes(recipe.resume[0]!);
 	}
 
+	/** Whether a typed agent's arguments pick its conversation. Timber starts an attempt's agent in a new one, so the task among its arguments does not count. */
+	function typedPicks(agent: Typed): boolean {
+		return !agent.attempt && picksConversation(agent.program, agent.process.argv);
+	}
+
 	/** A conversation id among a program's arguments, after the words of its recipe that pick or give one. */
 	function idInArguments(agent: AgentId, argv: readonly string[]): string | null {
 		const recipe = agentById(agent).resume;
@@ -270,17 +285,20 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return ids.size === 1 ? [...ids][0]! : null;
 	}
 
-	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string }
+	/** `attempt`: an arena attempt's agent, which Timber started in a new conversation with arguments of its own. */
+	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean }
 
 	/**
 	 * The agent typed into each terminal, and each agent the app started from
 	 * a saved typed one, by session id, when it can come back: it has a way
 	 * back to a conversation, and the folder it uses is the one it would use
-	 * when started again.
+	 * when started again. With `attempts`, also each arena attempt's agent,
+	 * read as if typed by its own name.
 	 */
-	function typedAgents(live: RunningSession[], fronted?: Set<string>): Map<string, Typed> {
+	function typedAgents(live: RunningSession[], fronted?: Set<string>, attempts = false): Map<string, Typed> {
+		const isAttempt = (session: RunningSession) => attempts && session.attempt && session.kind === "agent" && session.program !== null;
 		const leaders = live.filter(session => session.kind === "terminal" && session.typed === null).map(session => session.pid);
-		const self = live.filter(session => session.typed !== null).map(session => session.pid);
+		const self = live.filter(session => session.typed !== null || isAttempt(session)).map(session => session.pid);
 		const typed = new Map<string, Typed>();
 		if (leaders.length === 0 && self.length === 0) return typed;
 		const programs = foreground(leaders, self, FOLDER_VARIABLES);
@@ -290,23 +308,31 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		for (const session of live) {
 			const processes = programs.get(session.pid);
 			if (processes === undefined || processes.length === 0) continue;
-			const found = typedOf(session, processes, rows);
+			const found = typedOf(session, processes, rows, isAttempt(session));
 			if (found !== null) typed.set(session.id, found);
 		}
 		return typed;
 	}
 
-	/** The agent typed into one session, or the saved typed one it runs, with the folder it uses, when it can come back; else null. */
-	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[]): Typed | null {
-		let found: Omit<Typed, "folder"> | null = null;
-		if (session.typed !== null) found = { ...session.typed, process: processes[0]! };
-		else if (session.kind === "terminal") found = typedAgent(processes, rows, { process: processFolder, row: rowFolder });
+	/** The agent typed into one session, the saved typed one it runs, or an arena attempt's agent, with the folder it uses, when it can come back; else null. */
+	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], attempt: boolean): Typed | null {
+		const found = typedFound(session, processes, rows, attempt);
 		if (found === null || agentById(found.program).resume === null) return null;
 		// It must run in the chip's worktree: started again, it starts there.
 		if (found.process.cwd === null || realFolder(found.process.cwd) !== realFolder(session.path)) return null;
 		const folder = processFolder(found.program, found.process);
 		if (folder === null || !startsAgainIn(found, folder, rows)) return null;
 		return { ...found, folder };
+	}
+
+	/** The agent a session runs as typed, before it is checked: the saved one, the one typed into a terminal, or an attempt's, which must be the agent Timber named. */
+	function typedFound(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], attempt: boolean): Omit<Typed, "folder"> | null {
+		if (session.typed !== null) return { ...session.typed, process: processes[0]!, attempt: false };
+		if (session.kind !== "terminal" && !attempt) return null;
+		// An attempt's agent is read as typed by its name, never as a row in Settings: Timber gave its command.
+		const typed = typedAgent(processes, attempt ? [] : rows, { process: processFolder, row: rowFolder });
+		if (typed === null || (attempt && typed.program !== session.program)) return null;
+		return { ...typed, attempt };
 	}
 
 	/** Whether a typed agent, started again, would use `folder`: from its row, which must still run it with nothing after its executable, or by its own name. */
@@ -322,8 +348,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. `fronted` gets the Terminal chips with a program in front. */
-	function withConversations(all: RunningSession[], fronted?: Set<string>): RunningSession[] {
-		const typed = typedAgents(all, fronted);
+	function withConversations(all: RunningSession[], fronted?: Set<string>, attempts = false): RunningSession[] {
+		const typed = typedAgents(all, fronted, attempts);
 		// A typed agent counts as a session of its agent, in its folder, so no other session takes its conversation; it is never searched for as a launched one.
 		const live = all.map(session => {
 			const found = typed.get(session.id);
@@ -385,7 +411,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		const since = program.startedAt === null ? null : program.startedAt - START_SLACK_MILLISECONDS;
 		// Another session of the same agent ran here meanwhile and ended: its conversation could be the one found.
 		const rival = context.ended.get(endedKey(agent.program, session.worktree));
-		if (id === null && context.alone && budget > 0 && since !== null && program.cwd !== null && !picksConversation(agent.program, program.argv) && (rival === undefined || rival < since)) {
+		if (id === null && context.alone && budget > 0 && since !== null && program.cwd !== null && !typedPicks(agent) && (rival === undefined || rival < since)) {
 			// Only a conversation begun as the program started: one begun later may be a rival's that ended unseen.
 			id = findTyped(store, { folder: agent.folder, cwd: program.cwd, since, until: program.startedAt! + TYPED_START_MILLISECONDS, taken: context.taken, budget, unique: true });
 		}
@@ -445,10 +471,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * Every session is read, so the rules that tell conversations apart see
 	 * all of them, as at quit.
 	 */
-	function inspect(ids: readonly string[]): Inspected[] {
+	function inspect(ids: readonly string[], attempts = false): Inspected[] {
 		const all = running();
 		const fronted = new Set<string>();
-		const live = withConversations(all, fronted);
+		const live = withConversations(all, fronted, attempts);
 		return ids.map(id => {
 			const before = all.find(session => session.id === id);
 			const after = live.find(session => session.id === id);
@@ -459,16 +485,21 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	/** Why a session, as it runs (`before`) and as it would be saved (`after`), could not come back whole, or null. */
 	function sleepRefusal(before: RunningSession, after: RunningSession, fronted: boolean): string | null {
-		if (before.kind === "agent") {
-			if (after.agent === null) return SLEEP_REFUSALS.conversation;
-			if (after.conversation !== null) return null;
-			// An id the app gave that the agent never wrote: it had no conversation yet, so nothing is lost.
-			const recipe = before.resumable === null ? null : agentById(before.resumable).resume;
-			return recipe !== null && recipe.fresh !== null && before.conversation !== null ? null : SLEEP_REFUSALS.conversation;
-		}
-		// A typed agent that comes back in its conversation is whole; anything else in front of the shell would be lost.
-		if (after.typed != null && after.conversation !== null) return null;
+		// A typed agent that comes back in its conversation is whole, and so is an arena attempt's agent read as one.
+		const typedWhole = after.typed != null && after.conversation !== null;
+		if (before.kind === "agent" && !(before.attempt && typedWhole)) return agentSleepRefusal(before, after);
+		if (typedWhole) return null;
+		// Anything else in front of the shell would be lost.
 		return fronted || before.typed !== null ? SLEEP_REFUSALS.program : null;
+	}
+
+	/** Why an agent the app started, as it runs and as it would be saved, could not come back whole, or null. */
+	function agentSleepRefusal(before: RunningSession, after: RunningSession): string | null {
+		if (after.agent === null) return SLEEP_REFUSALS.conversation;
+		if (after.conversation !== null) return null;
+		// An id the app gave that the agent never wrote: it had no conversation yet, so nothing is lost.
+		const recipe = before.resumable === null ? null : agentById(before.resumable).resume;
+		return recipe !== null && recipe.fresh !== null && before.conversation !== null ? null : SLEEP_REFUSALS.conversation;
 	}
 
 	/** A snooze puts none to sleep unless all can, and the worktree has room for all: then every one is kept, with why. Null when all can. */
@@ -487,6 +518,21 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		// A typed agent slept again is handed out again when its chip starts.
 		typedTaken.delete(`${tag.index}\0${tag.worktree}`);
 		return { id, outcome: "asleep", tag, saved };
+	}
+
+	/** After `move`: a typed agent handed out, the chip that showed, and the selection go along. */
+	function movedAlong(from: string, to: string): void {
+		for (const key of [...typedTaken]) {
+			const at = key.indexOf("\0");
+			if (key.slice(at + 1) !== from) continue;
+			typedTaken.delete(key);
+			typedTaken.add(`${key.slice(0, at)}\0${to}`);
+		}
+		if (Object.hasOwn(shown, from)) {
+			shown[to] = shown[from]!;
+			delete shown[from];
+		}
+		if (selected === from) selected = to;
 	}
 
 	/** The file's text, or null when it is too large to be one the app wrote. */
@@ -603,7 +649,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			return Object.fromEntries(inspect(ids).map(({ id, refusal }) => [id, refusal]));
 		},
 		sleep(ids, options = {}) {
-			const inspected = inspect(ids);
+			const inspected = inspect(ids, options.attempts === true);
 			// The timer puts only agents to sleep, never a shell: one an agent was typed into counts only while it runs with its conversation.
 			if (options.idle !== undefined) for (const item of inspected) if (item.refusal === null && isShell(item.session)) item.refusal = SLEEP_REFUSALS.shell;
 			const refused = options.snooze === undefined ? null : refuseSnooze(options.snooze, inspected);
@@ -614,6 +660,11 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		},
 		snooze(worktree, on) {
 			carry.snooze(worktree, on);
+		},
+		move(from, to) {
+			if (!isFilledText(from) || !isFilledText(to) || !carry.move(from, to)) return false;
+			movedAlong(from, to);
+			return true;
 		},
 		discard() {
 			discarded = true;

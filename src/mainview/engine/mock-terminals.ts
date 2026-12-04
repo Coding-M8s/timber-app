@@ -30,7 +30,7 @@ import { type MockSessionStorage, memorySessionStorage } from "./mock-session-st
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
 	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
-	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "onSessionsSlept"
+	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "moveSavedSessions" | "onSessionsSlept"
 >;
 
 /** A chop to start a session with, as the main process's `ChopInput`. */
@@ -178,6 +178,8 @@ interface Acted {
 	prompts: string[];
 	/** The prompt or review this agent was started with, while it waits to be ready. */
 	waiting: { text: string; review: boolean } | null;
+	/** It runs an arena attempt's agent, as Timber started it. */
+	attempt: boolean;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -527,6 +529,7 @@ export function actedOf(
 		agent: parts.agent?.name ?? null, launchName: attempt ? attempt.label : launch ? launch.name : "", resumable: started.resumable, conversation: started.conversation,
 		renamed: parts.savedName !== null, terminalBase, restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
+		attempt: attempt != null && session.kind === "agent",
 	};
 }
 
@@ -579,10 +582,22 @@ export function createMockTerminals(
 		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
 	}
 
+	/**
+	 * A session as it would sleep. With `attempts`, an arena attempt's agent sleeps as its agent typed into a Terminal
+	 * chip, in a conversation the pretend agent began, as the main process finds it in the agent's own files.
+	 */
+	function sleepingOf(acted: Acted, attempts: boolean): LiveSession | null {
+		const live = liveOf(acted);
+		const program = acted.session.program ?? null;
+		if (live === null || !attempts || !acted.attempt || program === null) return live;
+		acted.conversation ??= conversationId();
+		return { ...live, kind: "terminal", agent: null, conversation: acted.conversation, typed: { program, row: null, executable: program } };
+	}
+
 	/** Why a session could not be put to sleep now, as the main process tells it: an agent must know its conversation. */
-	function sleepRefusal(id: string): string | null {
+	function sleepRefusal(id: string, attempts = false): string | null {
 		const acted = sessions.get(id);
-		const live = acted === undefined ? null : liveOf(acted);
+		const live = acted === undefined ? null : sleepingOf(acted, attempts);
 		if (live === null) return SLEEP_REFUSALS.notRunning;
 		return live.kind === "agent" && live.conversation === null ? SLEEP_REFUSALS.conversation : null;
 	}
@@ -821,7 +836,8 @@ export function createMockTerminals(
 			return Object.fromEntries(ids.map(id => [id, sleepRefusal(id)]));
 		},
 		async sleepSessions(request) {
-			const refusals = request.sessions.map(id => ({ id, refusal: sleepRefusal(id) }));
+			const attempts = request.attempts === true;
+			const refusals = request.sessions.map(id => ({ id, refusal: sleepRefusal(id, attempts) }));
 			if (request.snooze !== undefined) {
 				const full = !carry.room(request.snooze, request.sessions.map(id => sessions.get(id)?.restored ?? null));
 				if (full || refusals.some(item => item.refusal !== null)) {
@@ -829,7 +845,7 @@ export function createMockTerminals(
 				}
 			}
 			const outcomes: SleepOutcome[] = refusals.map(({ id, refusal }) => {
-				const live = refusal === null ? liveOf(sessions.get(id)!) : null;
+				const live = refusal === null ? sleepingOf(sessions.get(id)!, attempts) : null;
 				if (live === null) return { id, outcome: "kept", reason: refusal ?? SLEEP_REFUSALS.notRunning };
 				const saved = { ...savedSessionOf(live), asleep: true as const };
 				const tag = carry.put(live.worktree, saved, live.restored ?? null);
@@ -849,6 +865,9 @@ export function createMockTerminals(
 		},
 		async setSnoozed(worktree, snoozed) {
 			carry.snooze(worktree, snoozed);
+		},
+		async moveSavedSessions(from, to) {
+			return carry.move(from, to);
 		},
 		onSessionsSlept(listener) {
 			sleepListeners.add(listener);

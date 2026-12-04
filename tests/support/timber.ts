@@ -314,6 +314,15 @@ const arenaFixture = (name: string) => readFileSync(join(import.meta.dir, "..", 
  *   then `my-team-model` from a saved preset of the repository (a preset
  *   naming `gpt-6-sol`, which Codex lists, adds nothing); Claude's aliases
  *   with its warning; and Grok Build, which Timber has no discovery for.
+ * - From Timber's main branch at 024e283 (2026-12-04, which still calls
+ *   itself 0.3.0), with `--take-name` (Coding-M8s/timber#262), in an arena
+ *   `demo` of two manual attempts: `pickTaken` refused before anything
+ *   changed, as a local branch `demo` existed (exit 1, no arenaPick);
+ *   `pickRenamed` kept `manual-1` with an untracked file, archived
+ *   `manual-2` with a commit, and moved the winner to branch `demo` in
+ *   `/work/sample-worktrees/demo`; `listAfterRename` is the list then.
+ *   `pickHelpTakeName` is `arena pick --help` from that Timber, and
+ *   `pickHelpOlder` from the released 0.3.0, which has no `--take-name`.
  */
 export const recordedArena = {
 	newSucceeded: arenaFixture("new-succeeded.json"),
@@ -331,6 +340,11 @@ export const recordedArena = {
 	inspectFailed: arenaFixture("inspect-failed.json"),
 	pickSucceeded: arenaFixture("pick-succeeded.json"),
 	pickKept: arenaFixture("pick-kept.json"),
+	pickTaken: arenaFixture("pick-taken.json"),
+	pickRenamed: arenaFixture("pick-renamed.json"),
+	listAfterRename: arenaFixture("list-after-rename.json"),
+	pickHelpTakeName: arenaFixture("pick-help-take-name.txt"),
+	pickHelpOlder: arenaFixture("pick-help-0.3.0.txt"),
 	appConfig: arenaFixture("app-config-presets.json"),
 	unknownCommand: arenaFixture("unknown-command-0.1.3.stderr"),
 	tools: arenaFixture("tools.json"),

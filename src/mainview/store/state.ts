@@ -1294,6 +1294,23 @@ export function withSleptSessions(state: Pick<AppState, "terminals" | "savedChip
 }
 
 /**
+ * The worktree `from` is now `to`, at `path`, as after an arena's winner took
+ * its name and Timber moved its folder (issue 530): its sleeping chips, the
+ * chip chosen in it, its snooze, and the selection go along. The engine's
+ * saved sessions are moved with `moveSavedSessions`, so each chip's tag
+ * names `to` too.
+ */
+export function withWorktreeMoved(state: Pick<AppState, "savedChips" | "settledChips" | "shownSessions" | "snoozed" | "selection">, from: string, to: string, path: string): Pick<AppState, "savedChips" | "shownSessions" | "snoozed" | "selection"> {
+	const { [from]: shown, ...shownSessions } = state.shownSessions;
+	return {
+		savedChips: state.savedChips.map(chip => chip.worktree === from && !state.settledChips.includes(chip.id) ? { ...chip, worktree: to, path } : chip),
+		shownSessions: shown === undefined ? state.shownSessions : { ...shownSessions, [to]: shown },
+		snoozed: state.snoozed.map(id => id === from ? to : id),
+		selection: state.selection?.worktree === from ? { ...state.selection, worktree: to } : state.selection,
+	};
+}
+
+/**
  * The chip chosen in a worktree: the one chosen last, or the first when that
  * one is gone or none was chosen. A chip chosen while it slept is the session
  * it started as. Null when the worktree has no chip.

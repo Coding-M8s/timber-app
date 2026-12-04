@@ -287,6 +287,13 @@ export interface SavedCarry {
 	miss(tag: RestoreTag): void;
 	/** The window found these saved worktrees gone, so nothing of them is carried. */
 	forget(worktrees: readonly string[]): void;
+	/**
+	 * The worktree `from` is now `to`, as after the winner of an arena took
+	 * its name and Timber moved its folder (issue 530): everything carried of
+	 * it goes along, each session at the same index. False, and nothing
+	 * moves, when `to` already has sessions carried or is `from`.
+	 */
+	move(from: string, to: string): boolean;
 	/** The saved sessions to carry, by worktree id, each with its index, in order. */
 	pending(): Map<string, { index: number; session: SavedSession }[]>;
 }
@@ -372,6 +379,31 @@ function carryForget(state: CarryState, worktrees: readonly string[]): void {
 	}
 }
 
+/** A key of `carryKey` with its worktree changed from `from` to `to`, or itself for another worktree. */
+function movedKey(key: string, from: string, to: string): string {
+	const at = key.indexOf("\0");
+	return key.slice(at + 1) === from ? `${key.slice(0, at)}\0${to}` : key;
+}
+
+/** `SavedCarry.move` on a carry's state. */
+function carryMove(state: CarryState, from: string, to: string): boolean {
+	const { previous } = state;
+	if (from === to || (previous !== null && Object.hasOwn(previous.worktrees, to))) return false;
+	if (previous !== null && Object.hasOwn(previous.worktrees, from)) {
+		previous.worktrees[to] = previous.worktrees[from]!;
+		delete previous.worktrees[from];
+		if (previous.selected === from) previous.selected = to;
+	}
+	state.settled = new Set([...state.settled].map(key => movedKey(key, from, to)));
+	state.misses = new Map([...state.misses].map(([key, misses]) => [movedKey(key, from, to), misses]));
+	const freed = state.freed.get(from);
+	state.freed.delete(from);
+	if (freed !== undefined) state.freed.set(to, freed);
+	if (state.snoozed.delete(from)) state.snoozed.add(to);
+	state.forgotten.delete(to);
+	return true;
+}
+
 /** `SavedCarry.pending` on a carry's state. */
 function carryPending(state: CarryState): Map<string, { index: number; session: SavedSession }[]> {
 	const carried = new Map<string, { index: number; session: SavedSession }[]>();
@@ -417,6 +449,7 @@ export function createSavedCarry(read: SavedSessions | null): SavedCarry {
 		},
 		miss: tag => carryMiss(state, tag),
 		forget: worktrees => carryForget(state, worktrees),
+		move: (from, to) => carryMove(state, from, to),
 		pending: () => carryPending(state),
 	};
 }

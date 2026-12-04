@@ -3,7 +3,7 @@ import { type ArenaInspection, type InspectedAttempt, type PickArenaResult, type
 import type { TimberFailure, Worktree } from "../../shared/model";
 import type { TerminalSession } from "../../shared/terminal";
 import {
-	ARENA_BETA_NOTE, BETA, PICK_NOTE, describeAttemptSession, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
+	ARENA_BETA_NOTE, BETA, PICK_NOTE, PICK_NO_RENAME_NOTE, describeAttemptSession, describeCarried, pickFailure, pickRenameNote, pickRunningLabel, offersAttemptAgent, describeAttemptState, describeAttemptTool, describeAttemptComparison, describePickOutcome, describePicked, pickCommandFor,
 } from "../arena-format";
 import { useAppState, useStore } from "../store/react";
 import { sessionsOf } from "../store/state";
@@ -27,7 +27,7 @@ export interface ArenaCompareViewProps {
 	choosing: string | null;
 	/** The app's sessions in the other attempts than the one chosen, by name, which the pick ends first. */
 	ending: readonly string[];
-	/** The app's sessions in the chosen attempt, by name, which keep running. */
+	/** The app's sessions in the chosen attempt, by name: they keep running, or, when it takes the arena's name, stop and start again in its new folder. */
 	keeping: readonly string[];
 	submission: { running: boolean; failure: TimberFailure | null };
 	onChoose: (label: string | null) => void;
@@ -42,14 +42,16 @@ export interface ArenaCompareViewProps {
 export function ArenaCompareView(props: ArenaCompareViewProps) {
 	const { arena, inspection, rows, choosing, ending, keeping, submission, onChoose, onCompare, onPick, onOpenChanges, onStartAgent, onClose } = props;
 	const confirming = choosing !== null;
+	// Only a Timber whose help lists --take-name is asked to give the winner the arena's name (issue 530).
+	const takesName = inspection?.state === "inspected" && inspection.takesName;
 	const others = rows.filter(row => row.attempt.label !== choosing && !row.attempt.removed).map(row => row.attempt.label);
 	return (
 		<OperationDialog
 			title={confirming ? `Keep ${choosing} of arena ${arena}? (${BETA})` : `Compare attempts of arena ${arena} (${BETA})`}
-			command={confirming ? pickCommandFor(arena, choosing) : arenaInspectCommand(arena)}
+			command={confirming ? pickCommandFor(arena, choosing, takesName) : arenaInspectCommand(arena)}
 			submission={submission}
 			submitLabel={confirming ? `Keep ${choosing}` : "Compare again"}
-			runningLabel={confirming ? `Ending the other attempts' sessions, then keeping ${choosing}` : "Comparing the attempts"}
+			runningLabel={confirming ? pickRunningLabel(choosing, takesName && keeping.length > 0) : "Comparing the attempts"}
 			failureTitle={confirming ? "Timber did not finish the pick" : "Could not compare the attempts"}
 			destructive={confirming}
 			cancelLabel="Close"
@@ -104,7 +106,7 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 									)}
 									<td className="arena-actions">
 										{usable && <button type="button" className="text-button" onClick={() => onOpenChanges(worktree)}>Open in Changes</button>}
-										{usable && attempt.tool !== "manual" && !session.running && (
+										{usable && offersAttemptAgent(attempt, arena, session.running) && (
 											<button type="button" className="text-button" onClick={() => onStartAgent(row)}>Start agent</button>
 										)}
 										{usable && !confirming && inspection?.state === "inspected" && inspection.winner === null && (
@@ -118,15 +120,25 @@ export function ArenaCompareView(props: ArenaCompareViewProps) {
 				</table>
 			)}
 			{confirming && (
-				<div className="arena-confirm">
-					<p className="dialog-note">{PICK_NOTE}</p>
-					<p className="dialog-note">{others.length > 0 ? `Removed: ${others.join(", ")}.` : "No other attempt is left to remove."}</p>
-					<p className="dialog-note">{ending.length > 0 ? `Ends these sessions first: ${ending.join(", ")}.` : "No session of the app is open in the other attempts."}</p>
-					{keeping.length > 0 && <p className="dialog-note">{`Keeps open: ${keeping.join(", ")}.`}</p>}
-					<button type="button" className="text-button" disabled={submission.running} onClick={() => onChoose(null)}>Back to the comparison</button>
-				</div>
+				<PickConfirm arena={arena} others={others} ending={ending} keeping={keeping} takesName={takesName} inspected={inspection?.state === "inspected"} running={submission.running} onBack={() => onChoose(null)} />
 			)}
 		</OperationDialog>
+	);
+}
+
+/** What Keep is about to do, before it runs: what it removes and ends, and what becomes of the chosen attempt and its sessions. */
+function PickConfirm(props: { arena: string; others: readonly string[]; ending: readonly string[]; keeping: readonly string[]; takesName: boolean; inspected: boolean; running: boolean; onBack: () => void }) {
+	const { arena, others, ending, keeping, takesName, inspected, running, onBack } = props;
+	return (
+		<div className="arena-confirm">
+			<p className="dialog-note">{takesName ? pickRenameNote(arena) : PICK_NOTE}</p>
+			<p className="dialog-note">{others.length > 0 ? `Removed: ${others.join(", ")}.` : "No other attempt is left to remove."}</p>
+			<p className="dialog-note">{ending.length > 0 ? `Ends these sessions first: ${ending.join(", ")}.` : "No session of the app is open in the other attempts."}</p>
+			{takesName && <p className="dialog-note">{describeCarried(keeping)}</p>}
+			{!takesName && keeping.length > 0 && <p className="dialog-note">{`Keeps open: ${keeping.join(", ")}.`}</p>}
+			{!takesName && inspected && <p className="dialog-note">{PICK_NO_RENAME_NOTE}</p>}
+			<button type="button" className="text-button" disabled={running} onClick={onBack}>Back to the comparison</button>
+		</div>
 	);
 }
 
@@ -178,17 +190,19 @@ export function ArenaCompareDialog({ request }: { request: { repository: string;
 		if (result.outcome === "picked") {
 			setOutcomes(result.pick.attempts);
 			setSubmission({ running: false, failure: null });
-			store.showToast(describePicked(winner));
+			store.showToast(describePicked(winner, result.pick.rename));
 		} else {
 			setOutcomes(result.pick?.attempts ?? []);
-			setSubmission({ running: false, failure: result.failure });
+			setSubmission({ running: false, failure: pickFailure(result) });
 		}
 	};
 	const pick = async () => {
 		if (choosing === null || submission.running) return;
 		const winner = choosing;
 		setSubmission({ running: true, failure: null });
-		const result = await store.pickArena({ repository, arena, winner });
+		// The command shown is the one that runs: --take-name only when this Timber's help lists it.
+		const takeName = inspection?.state === "inspected" && inspection.takesName;
+		const result = await store.pickArena({ repository, arena, winner, takeName });
 		setChoosing(null);
 		settlePick(result, winner);
 		void compare();
