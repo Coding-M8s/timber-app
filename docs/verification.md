@@ -10468,3 +10468,60 @@ Run on Linux x64 with Bun 1.4.5, over the mock engine:
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Timber Light, Windows, and
   macOS.
+
+## The mock engine calls the main process's decisions (issue 471)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/change-writes.test.ts tests/open-request.test.ts
+  tests/stage-files.test.tsx tests/discard-files-view.test.tsx
+  tests/index-writes.test.ts tests/discard-files.test.ts
+  tests/commit-staged.test.ts tests/mock-file-changes.test.ts
+  tests/review-helpers.test.tsx tests/file-changes.test.ts
+  tests/changes-view.test.ts tests/mock-terminals.test.ts
+  tests/terminals-parts.test.ts tests/terminals.test.ts
+  tests/session-naming.test.ts tests/rebase-agent.test.ts
+  tests/mock-rebase.test.ts tests/chops.test.ts tests/mock-chops.test.ts
+  tests/chop-run.test.tsx tests/terminals-windows.test.ts
+  tests/discard-files-browser.test.ts tests/store.test.ts
+  tests/terminal-store.test.tsx tests/worktree-files-parse.test.ts
+  tests/worktree-files-write.test.ts tests/worktree-files.test.ts
+  tests/mock-worktree-files.test.ts tests/file-viewer.test.tsx
+  tests/rebase.test.ts tests/worktree-rebase.test.ts
+  tests/rebase-dialog.test.tsx`: 648 passed, 0 failed, 15 skipped (the
+  Windows ConPTY tests), 32 files. The main-process tests on real temporary
+  repositories (tests/index-writes.test.ts, tests/discard-files.test.ts,
+  tests/commit-staged.test.ts, tests/file-changes.test.ts,
+  tests/worktree-files-write.test.ts, tests/rebase-agent.test.ts) pass
+  with their assertions unchanged.
+- tests/change-writes.test.ts runs `planIndexWrite`, `planDiscard`, and
+  `writeRequestReadable` with no repository: unstaging is `git restore
+  --staged` with a commit and `git rm --cached -f` before the first; a
+  staged rename is found by its old path too, both paths are named, and an
+  old path outside the worktree is refused; a staged file cannot be
+  discarded before the first commit; files that are not a list, a status
+  not read whole, and a request without text for its repository, worktree,
+  or command are refused.
+- tests/stage-files.test.tsx over the mock engine: with `setNoCommit`, the
+  list says there is no commit, and Unstage runs `git rm --cached -f --
+  src/rules.ts`, the command the window built; an unreadable request is
+  "The request is not complete." for a stage, a discard, and a commit.
+  tests/discard-files-view.test.tsx: the mock refuses to put a staged file
+  back with no commit, and checks a rename's old path.
+- tests/open-request.test.ts runs the open decisions both engines call: the
+  checks before anything is looked up, the arena attempt, the agent from
+  Settings, Timber for setup, and a workflow's agent.
+  tests/mock-terminals.test.ts over the mock: a command chop named " Build "
+  or holding a carriage return, a blank prompt, and an arena attempt of
+  `null` start nothing. The mock's own checks, deleted here, had no such
+  refusals.
+- tests/rebase-agent.test.ts runs `rebaseAgentStart` and
+  `rebaseRequestReadable`; tests/mock-rebase.test.ts shows the mock refusing
+  a request it cannot read. tests/worktree-files-parse.test.ts runs
+  `changedOnDisk`.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, nothing worse
+  than on main in 28 changed files; the complexity and clone warnings it
+  lists are in code this change does not touch or were there before.
+- No em dashes in the changed files.
+- Not run: the desktop window, `bun run dev:web`, Windows, and macOS.

@@ -1,9 +1,9 @@
 import type { AgentSetting } from "../../shared/agent";
-import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
+import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import { isCommitHash } from "../../shared/file-changes";
-import { type ResolveRebaseConflictsRequest, isPromptBase, paneSizeOr, rebaseConflictsPrompt } from "../../shared/rebase-agent";
-import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../../shared/terminal";
-import type { MockChopInput } from "./mock-terminals";
+import { REBASE_AGENT_NOT_STARTED, type ResolveRebaseConflictsRequest, isPromptBase, rebaseAgentStart, rebaseRequestReadable } from "../../shared/rebase-agent";
+import type { OpenTerminalRequest, OpenTerminalResult } from "../../shared/terminal";
+import type { ChopInput } from "../../shared/open-request";
 import type { Repository, Worktree } from "../../shared/model";
 import { type RebaseRequest, type RebaseResult, readRebaseResult, rebaseResultArguments } from "../../shared/timber-rebase";
 import { hasLocalChanges } from "../rebase-format";
@@ -109,8 +109,8 @@ export function actOutRebase(repository: Repository, worktree: Worktree, request
 }
 
 /**
- * What the pretend main process starts for `resolveRebaseConflicts`, as
- * ../../bun/rebase-agent.ts decides it: the worktree as the list has it, or
+ * What the pretend main process starts for `resolveRebaseConflicts`, decided
+ * with the main process's `rebaseAgentStart` (../../shared/rebase-agent.ts): the worktree as the list has it, or
  * null when it is not listed with its folder there; the files of its paused
  * rebase, or null when none is paused; and the saved agents, where they were
  * found, and the repository's pick. The prompt is built from those files,
@@ -121,19 +121,10 @@ export function actOutRebase(repository: Repository, worktree: Worktree, request
 export function resolveRebaseStart(
 	request: ResolveRebaseConflictsRequest, worktree: Worktree | null, conflicts: readonly string[] | null,
 	choice: { agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick },
-): { ok: true; request: OpenTerminalRequest; chop: MockChopInput } | { ok: false; refusal: OpenTerminalResult } {
-	const nothing = "No agent was started.";
-	const refuse = (outcome: "failed" | "not-listed" | "not-configured", message: string) => ({ ok: false as const, refusal: { outcome, message } });
-	if (worktree === null) return refuse("not-listed", `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${nothing} Refresh the list.`);
-	if (conflicts === null) return refuse("failed", `No rebase is paused in ${worktree.path} now. ${nothing}`);
-	const agent = defaultAgent(choice.agents, choice.locations, choice.pick);
-	if (agent === null) return refuse("not-configured", `${describeNoDefaultAgent(whyNoDefaultAgent(choice.agents, choice.locations, choice.pick))} ${nothing}`);
-	const text = rebaseConflictsPrompt(isPromptBase(request.base) ? request.base : null, conflicts);
-	const problem = pasteProblem(text);
-	if (problem !== null) return refuse("failed", `The prompt cannot be sent to an agent: ${problem} ${nothing}`);
-	return {
-		ok: true,
-		request: { repository: request.repository, worktree: worktree.path, cols: paneSizeOr(request.cols, 80), rows: paneSizeOr(request.rows, 24), agent: agent.name },
-		chop: { kind: "prompt", text, rebase: true },
-	};
+): { ok: true; request: OpenTerminalRequest; chop: ChopInput } | { ok: false; refusal: OpenTerminalResult } {
+	const refuse = (outcome: "failed" | "not-listed", message: string) => ({ ok: false as const, refusal: { outcome, message } });
+	if (!rebaseRequestReadable(request)) return refuse("failed", `The request to resolve a rebase is not complete. ${REBASE_AGENT_NOT_STARTED}`);
+	if (worktree === null) return refuse("not-listed", `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${REBASE_AGENT_NOT_STARTED} Refresh the list.`);
+	if (conflicts === null) return refuse("failed", `No rebase is paused in ${worktree.path} now. ${REBASE_AGENT_NOT_STARTED}`);
+	return rebaseAgentStart(request, worktree.path, isPromptBase(request.base) ? request.base : null, conflicts, choice);
 }

@@ -1,4 +1,8 @@
+import type { AgentSetting } from "./agent";
+import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "./agent-lookup";
+import type { ChopInput } from "./open-request";
 import { cleanLine } from "./safe-text";
+import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
 import { shortBase } from "./timber-rebase";
 
 /**
@@ -73,4 +77,42 @@ export function rebaseConflictsPrompt(base: string | null, conflicts: readonly s
 		"If the intent of a conflict is unclear, stop and ask me before you change it, rather than guess.",
 		"Never run `git rebase --abort`, `git rebase --skip`, or `git reset` on your own: going back or dropping a commit is my decision.",
 	].join("\n");
+}
+
+/** What ends a refusal to start the agent that resolves a rebase. */
+export const REBASE_AGENT_NOT_STARTED = "No agent was started.";
+
+/** Whether the request has the shape the window sends: only its strings are read. */
+export function rebaseRequestReadable(request: unknown): request is ResolveRebaseConflictsRequest {
+	if (typeof request !== "object" || request === null) return false;
+	const { repository, worktree } = request as Partial<ResolveRebaseConflictsRequest>;
+	return typeof repository === "string" && typeof worktree === "string";
+}
+
+/**
+ * What starts to resolve a paused rebase, once each engine has read the
+ * rebase and the agents: the repository's default agent in `worktree` with
+ * the prompt for `conflicts`, the files Git reports, never the request's, and
+ * `base` named when it is worth naming. Or why no agent starts. The main
+ * process (../bun/rebase-agent.ts) and the mock engine both decide with it.
+ */
+export function rebaseAgentStart(
+	request: ResolveRebaseConflictsRequest,
+	worktree: string,
+	base: string | null,
+	conflicts: readonly string[],
+	choice: { agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick },
+): { ok: true; request: OpenTerminalRequest; chop: ChopInput } | { ok: false; refusal: OpenTerminalResult } {
+	const agent = defaultAgent(choice.agents, choice.locations, choice.pick);
+	if (agent === null) {
+		return { ok: false, refusal: { outcome: "not-configured", message: `${describeNoDefaultAgent(whyNoDefaultAgent(choice.agents, choice.locations, choice.pick))} ${REBASE_AGENT_NOT_STARTED}` } };
+	}
+	const text = rebaseConflictsPrompt(base, conflicts);
+	const problem = pasteProblem(text);
+	if (problem !== null) return { ok: false, refusal: { outcome: "failed", message: `The prompt cannot be sent to an agent: ${problem} ${REBASE_AGENT_NOT_STARTED}` } };
+	return {
+		ok: true,
+		request: { repository: request.repository, worktree, cols: paneSizeOr(request.cols, 80), rows: paneSizeOr(request.rows, 24), agent: agent.name },
+		chop: { kind: "prompt", text, rebase: true },
+	};
 }

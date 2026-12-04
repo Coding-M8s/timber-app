@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { AgentSetting } from "../shared/agent";
-import { type AgentLookup, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
+import type { AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
 import { isCommitHash } from "../shared/file-changes";
-import { type ResolveRebaseConflictsRequest, conflictedPathsOf, isPromptBase, paneSizeOr, rebaseConflictsPrompt } from "../shared/rebase-agent";
-import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../shared/terminal";
+import { REBASE_AGENT_NOT_STARTED, type ResolveRebaseConflictsRequest, conflictedPathsOf, isPromptBase, rebaseAgentStart, rebaseRequestReadable } from "../shared/rebase-agent";
+import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { type ReadGitRun, readGit as runGit } from "./read-git";
 import { readAgentChoice } from "./saved-agents";
@@ -32,16 +32,9 @@ export interface RebaseAgentOptions {
 	readGit?: (args: readonly string[], cwd: string) => Promise<ReadGitRun>;
 }
 
-const NOTHING_STARTED = "No agent was started.";
+const NOTHING_STARTED = REBASE_AGENT_NOT_STARTED;
 const GIT_TIMEOUT_MS = 10_000;
 const GIT_LIMIT_BYTES = 1_000_000;
-
-/** Whether the request has the shape the window sends: only its strings are read. */
-function readableRequest(request: unknown): request is ResolveRebaseConflictsRequest {
-	if (typeof request !== "object" || request === null) return false;
-	const { repository, worktree } = request as Partial<ResolveRebaseConflictsRequest>;
-	return typeof repository === "string" && typeof worktree === "string";
-}
 
 /** What a paused rebase is waiting on: its conflicted files, and the commit it goes onto, or null when Git does not say. */
 type PausedRebase = { ok: true; paths: string[]; onto: string | null } | { ok: false; message: string };
@@ -92,7 +85,7 @@ export function createRebaseAgent(options: RebaseAgentOptions): (request: Resolv
 	}
 
 	return async request => {
-		if (!readableRequest(request)) return failed(`The request to resolve a rebase is not complete. ${NOTHING_STARTED}`);
+		if (!rebaseRequestReadable(request)) return failed(`The request to resolve a rebase is not complete. ${NOTHING_STARTED}`);
 		const { repository, worktree } = request;
 		const listed = await findListedWorktree(findRepository, repository, worktree, NOTHING_STARTED);
 		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
@@ -100,11 +93,7 @@ export function createRebaseAgent(options: RebaseAgentOptions): (request: Resolv
 		if (!paused.ok) return failed(paused.message);
 		const choice = await readAgentChoice(agents, repositoryAgent, locate, repository);
 		if (!choice.ok) return failed(choice.message);
-		const agent = defaultAgent(choice.saved, choice.locations, choice.pick);
-		if (agent === null) return { outcome: "not-configured", message: `${describeNoDefaultAgent(whyNoDefaultAgent(choice.saved, choice.locations, choice.pick))} ${NOTHING_STARTED}` };
-		const text = rebaseConflictsPrompt(await baseName(worktree, request.base, paused.onto), paused.paths);
-		const problem = pasteProblem(text);
-		if (problem !== null) return failed(`The prompt cannot be sent to an agent: ${problem} ${NOTHING_STARTED}`);
-		return openTerminal({ repository, worktree, cols: paneSizeOr(request.cols, 80), rows: paneSizeOr(request.rows, 24), agent: agent.name }, { kind: "prompt", text, rebase: true });
+		const start = rebaseAgentStart(request, worktree, await baseName(worktree, request.base, paused.onto), paused.paths, { agents: choice.saved, locations: choice.locations, pick: choice.pick });
+		return start.ok ? openTerminal(start.request, start.chop) : start.refusal;
 	};
 }

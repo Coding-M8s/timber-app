@@ -111,3 +111,6 @@ export function describeGitCommand(command: GitCommand): string {
 
 /** Whether two argument lists are the same, word for word. */
 export const sameArguments = (one: readonly string[], other: readonly string[]) => one.length === other.length && one.every((word, index) => word === other[index]);
+
+/** Why a write is refused when the command it would run now is not the one the window showed, ended by `consequence`, such as "Nothing was staged." */
+export const shownChangedMessage = (line: string, consequence: string) => `The command is now ${line}, not the one that was shown. ${consequence} Look at the list again.`;

@@ -1,6 +1,6 @@
 import type { IdleCandidate } from "../shared/idle-sleep";
 import { accessSync, constants, realpathSync } from "node:fs";
-import { type ArenaLaunch, isArenaName, isAttemptLabel } from "../shared/arenas";
+import type { ArenaLaunch } from "../shared/arenas";
 import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, findAgent, rowAgent } from "../shared/agent";
 import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
@@ -21,7 +21,6 @@ import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/stat
 import { asWin32KeyEvents } from "../shared/win32-input";
 import type { RestoreTag, SavedTyped } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
-import { worktreeSetupArguments } from "../shared/worktree-commands";
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { endedKey } from "./session-layout";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
@@ -29,8 +28,10 @@ import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { killProcessTree, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { messageOf } from "../shared/error-message";
-import type { OpenRefusal } from "../shared/open-request";
-import { type ChopInput, batchRefusal, checkOpenRequest, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, notStartedWords, savedPartsOf, sessionBaseOf, setupRequestReadable } from "./terminals-parts";
+import {
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, notStartedWords, requestedAgentName, requestedAttemptOf, requestedSetupOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+} from "../shared/open-request";
+import { batchRefusal, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, savedPartsOf, sessionBaseOf } from "./terminals-parts";
 
 /** How long a closed session's processes get to end after a hang-up, before they are killed. */
 const CLOSE_MILLISECONDS = 2000;
@@ -1032,26 +1033,21 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		worktree: Worktree;
 	}
 
-	/** Ask Timber what the attempt runs. Null with a result when nothing may start. */
+	/** Ask Timber what the attempt runs, decided as in the mock (`requestedAttemptOf`, `attemptLaunchOf`). Null with a result when nothing may start. */
 	async function attemptOf(request: OpenTerminalRequest): Promise<{ launch: AgentLaunch | null; refused: OpenTerminalResult | null }> {
-		const wanted = request.arenaAttempt;
-		if (wanted === undefined) return { launch: null, refused: null };
-		if (request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.workflowAgent !== undefined || typeof wanted !== "object" || wanted === null || !isArenaName(wanted.arena) || !isAttemptLabel(wanted.attempt)) {
-			return { launch: null, refused: { outcome: "failed", message: "The request for an arena attempt cannot be read. Nothing was started." } };
-		}
-		let launch: ArenaLaunch;
+		const wanted = requestedAttemptOf(request);
+		if (!wanted.ok) return { launch: null, refused: wanted.result };
+		if (wanted.attempt === null) return { launch: null, refused: null };
+		const { arena, attempt } = wanted.attempt;
+		let answer: ArenaLaunch;
 		try {
-			launch = await arenaLaunch({ repository: request.repository, worktree: request.worktree, arena: wanted.arena, attempt: wanted.attempt });
+			answer = await arenaLaunch({ repository: request.repository, worktree: request.worktree, arena, attempt });
 		} catch (error) {
-			return { launch: null, refused: { outcome: "failed", message: `Could not ask Timber how to start ${wanted.attempt}: ${messageOf(error)}. Nothing was started.` } };
+			return { launch: null, refused: { outcome: "failed", message: `Could not ask Timber how to start ${attempt}: ${messageOf(error)}. Nothing was started.` } };
 		}
-		if (launch.outcome === "failed") return { launch: null, refused: { outcome: "failed", message: launch.message } };
-		if (launch.outcome === "no-agent") return { launch: null, refused: { outcome: "not-configured", message: `${wanted.attempt} is a manual attempt, so it has no agent to start. Open a terminal in it instead. Nothing was started.` } };
-		// Timber names the folder; it must be the worktree the request is for, or the agent would work somewhere else.
-		if (launch.cwd !== request.worktree) {
-			return { launch: null, refused: { outcome: "failed", message: `Timber gives ${launch.cwd} as the folder of ${wanted.attempt}, not ${request.worktree}. Nothing was started.` } };
-		}
-		return { launch: launchOfAttempt(wanted.attempt, launch.argv, launch.environment, launch.unset), refused: null };
+		const started = attemptLaunchOf(attempt, request.worktree, answer);
+		if (!started.ok) return { launch: null, refused: started.result };
+		return { launch: launchOfAttempt(attempt, started.launch.argv, started.launch.environment, started.launch.unset), refused: null };
 	}
 
 	/** An agent saved in Settings, by name. */
@@ -1062,9 +1058,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		} catch (error) {
 			return { ok: false, result: { outcome: "failed", message: `Could not read the agents in Settings: ${messageOf(error)}. Nothing was started.` } };
 		}
-		const agent = findAgent(saved, name);
-		if (agent === null) return { ok: false, result: { outcome: "not-configured", message: `No agent called "${name}" is set in Settings, Agents. Nothing was started.` } };
-		return { ok: true, agent };
+		return savedAgentCalled(saved, name);
 	}
 
 	/** A program started in a pseudo terminal, and the promise of its end having been taken care of. */
@@ -1228,25 +1222,24 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
 	async function requestedAgent(request: OpenTerminalRequest): Promise<{ ok: true; agent: AgentSetting | null } | OpenRefusal> {
-		if (request.agent === undefined) return { ok: true, agent: null };
-		if (typeof request.agent !== "string") return refused("not-configured", "The request names no agent. Nothing was started.");
-		return savedAgent(request.agent);
+		const asked = requestedAgentName(request);
+		if (!asked.ok || asked.name === null) return asked.ok ? { ok: true, agent: null } : asked;
+		return savedAgent(asked.name);
 	}
 
 	/** A worktree's setup runs the Timber the app found, and only that one. Null when the request asks for no setup. */
 	async function setupRunOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; run: TimberRun | null } | OpenRefusal> {
-		const worktreeSetup = request.timberWorktreeSetup;
-		if (worktreeSetup === undefined) return { ok: true, run: null };
-		// A workflow is only ever a workflow name, so it can never read as an option. Whether it exists is Timber's to say.
-		if (!setupRequestReadable(worktreeSetup, agent !== null)) return refused("failed", "The request for Timber setup cannot be read. Nothing was started.");
+		const asked = requestedSetupOf(request, agent !== null);
+		if (!asked.ok || asked.setup === null) return asked.ok ? { ok: true, run: null } : asked;
 		let status: TimberStatus;
 		try {
 			status = await timber();
 		} catch (error) {
 			return refused("failed", `Could not find Timber: ${messageOf(error)}. Nothing was started.`);
 		}
-		if (status.state !== "ready") return refused("not-configured", "No usable Timber was found, so setup cannot start. Nothing was started.");
-		return { ok: true, run: { timber: status.path, arguments: worktreeSetupArguments(request.worktree, worktreeSetup.workflow), name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" } };
+		const command = setupCommandOf(status, request.worktree, asked.setup);
+		if (!command.ok) return command;
+		return { ok: true, run: { timber: command.timber, arguments: command.arguments, name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" } };
 	}
 
 	/**
@@ -1258,19 +1251,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	async function workflowOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; launch: AgentLaunch | null; agent: AgentSetting | null } | OpenRefusal> {
 		const workflowAgent = request.workflowAgent;
 		if (workflowAgent === undefined) return { ok: true, launch: null, agent };
-		const name = workflowAgent.workflow;
 		const list = await workflows(request.repository).catch((error): WorkflowList => ({ ok: false, message: `${messageOf(error)}.` }));
-		const workflow = list.ok ? list.workflows.find(candidate => candidate.name === name) : undefined;
-		if (workflow?.agent.kind === "command") return { ok: true, launch: launchOfWorkflow(name, workflow.agent), agent };
-		if (workflow?.agent.kind === "none") return refused("not-configured", `The ${name} workflow now starts no agent (agent = false). Nothing was started.`);
-		if (workflowAgent.agent !== undefined) {
-			// Timber does not say the workflow sets an agent: the one the person picked starts, as the dialog showed it.
-			const found = await savedAgent(workflowAgent.agent);
-			return found.ok ? { ok: true, launch: null, agent: found.agent } : found;
-		}
-		if (!list.ok) return refused("failed", `Could not read the agent of the ${name} workflow: ${list.message} Nothing was started.`);
-		if (workflow === undefined) return refused("not-configured", `Timber lists no workflow called "${name}" for ${request.repository} now. Nothing was started.`);
-		return refused("not-configured", `The ${name} workflow no longer sets an agent. Nothing was started. Start one from the "+" menu.`);
+		const chosen = workflowAgentOf({ repository: request.repository, workflowAgent }, list);
+		if (!chosen.ok) return chosen;
+		if (chosen.command !== null) return { ok: true, launch: launchOfWorkflow(workflowAgent.workflow, chosen.command), agent };
+		const found = await savedAgent(chosen.picked);
+		return found.ok ? { ok: true, launch: null, agent: found.agent } : found;
 	}
 
 	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */

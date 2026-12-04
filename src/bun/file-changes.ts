@@ -2,13 +2,14 @@ import { lstat, readlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, OPERATION_MARKERS, commitBlocker, emptyMessage, operationOf } from "../shared/commit-staged";
 import {
-	type BaseComparison, type FileChange, type FileChangeTarget, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
+	type BaseComparison, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
-	parseStatus, baseName, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
+	parseStatus, baseName, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
 } from "../shared/file-changes";
-import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, canWriteIndex, indexCommand } from "../shared/index-writes";
+import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
+import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
 import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMITS_AHEAD, commitGenerateBlocker, cutDiff } from "../shared/generate-text";
-import { type DiscardRequest, type DiscardResult, canDiscard, discardCommand } from "../shared/discard-files";
+import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import type { Worktree } from "../shared/model";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
@@ -25,10 +26,6 @@ const NOT_READ = "No changes were read.";
 
 /** A commit runs the person's hooks, which may run a whole test suite: Git is stopped only after this long. */
 export const COMMIT_MILLISECONDS = 10 * 60_000;
-
-const NOT_WRITTEN: Record<IndexAction, string> = { stage: "Nothing was staged.", unstage: "Nothing was unstaged." };
-
-const NOT_DISCARDED = "Nothing was discarded.";
 
 export interface FileChangesDependencies {
 	/** The repository in the app's list, read again (see ./listed-worktree.ts). */
@@ -152,57 +149,6 @@ async function withVersions(worktree: string, files: readonly FileChange[], comm
 }
 
 /**
- * Why the files a request names cannot be written, or null when there is at
- * least one and each is complete, with paths inside the worktree.
- */
-export function requestedFilesProblem(files: readonly FileChangeTarget[]): string | null {
-	if (files.length === 0) return "No file was named.";
-	for (const file of files) {
-		if (typeof file?.path !== "string" || (file.previousPath !== null && typeof file.previousPath !== "string")) return "A file in the request is not complete.";
-		for (const path of [file.path, file.previousPath]) {
-			const problem = path === null ? null : relativePathProblem(path);
-			if (problem !== null) return problem;
-		}
-	}
-	return null;
-}
-
-/**
- * The listed change for each requested file, in the request's order, or the
- * first problem `problemOf` finds with a file and its listed change, which
- * is undefined when the file is not listed.
- */
-export function listedChanges(
-	files: readonly FileChangeTarget[],
-	listed: readonly FileChange[],
-	problemOf: (file: FileChangeTarget, current: FileChange | undefined) => string | null,
-): { ok: true; files: FileChange[] } | { ok: false; message: string } {
-	const found: FileChange[] = [];
-	for (const file of files) {
-		const current = listed.find(candidate => sameFileChange(candidate, file));
-		const problem = problemOf(file, current);
-		if (problem !== null) return { ok: false, message: problem };
-		// problemOf always finds a problem with a file that is not listed; this only narrows the type.
-		if (!current) return { ok: false, message: `${file.path} is not listed in this worktree.` };
-		found.push(current);
-	}
-	return { ok: true, files: found };
-}
-
-/** Why a requested file cannot be staged or unstaged, given its listed change, or null when it can. */
-export function indexWriteProblem(action: IndexAction, file: FileChangeTarget, current: FileChange | undefined): string | null {
-	if (!current || !canWriteIndex(action, current.area)) return `${file.path} is no longer ${action === "stage" ? "a change that can be staged" : "staged"} in this worktree.`;
-	return null;
-}
-
-/** Why a requested file cannot be discarded, given its listed change, or null when it can. */
-export function discardProblem(file: FileChangeTarget, current: FileChange | undefined, hasCommit: boolean): string | null {
-	if (!current || !canDiscard(current.area, hasCommit)) return `${file.path} is no longer a change that can be discarded in this worktree.`;
-	if (current.area === "untracked" && current.path.endsWith("/")) return `${current.path} is a folder, which is never deleted from here.`;
-	return null;
-}
-
-/**
  * The changed files of a worktree and the diff of one, from Git.
  *
  * - Only a worktree that Timber lists, in a repository in the app's list, and
@@ -226,10 +172,10 @@ export function discardProblem(file: FileChangeTarget, current: FileChange | und
  *   reason, never a failure.
  * - Staging and unstaging are writes through `writes`, and only to the
  *   index: the paths come from the status read again, never from the
- *   window (see `planIndexWrite`).
+ *   window (see `planIndexWrite` in ../shared/change-writes.ts).
  * - Discarding is a write through `writes` too, and the only one that
  *   changes files on disk: only the files named, as the status read again
- *   lists them in one group (see `planDiscard`).
+ *   lists them in one group (see `planDiscard` in ../shared/change-writes.ts).
  * - Committing is the other write: one commit of what is staged on the
  *   current branch, refused unless Git says now that something is staged,
  *   HEAD is on a branch, and no operation is in progress (see `planCommit`).
@@ -360,11 +306,9 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	}
 
 	async function commit(request: CommitRequest): Promise<CommitResult> {
-		const { repository, worktree, message, shown } = (request ?? {}) as Partial<CommitRequest>;
 		// Only text reaches Git: the request comes over the bridge.
-		if (typeof repository !== "string" || typeof worktree !== "string" || typeof message !== "string" || !Array.isArray(shown) || shown.some(word => typeof word !== "string")) {
-			return { outcome: "refused", message: `The request is not complete. ${NOT_COMMITTED}` };
-		}
+		if (!writeRequestReadable(request) || typeof request.message !== "string") return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_COMMITTED}` };
+		const { repository, worktree, message, shown } = request;
 		if (emptyMessage(message)) return { outcome: "refused", message: `Write a commit message first. ${NOT_COMMITTED}` };
 		if (!writes) return { outcome: "refused", message: `This app cannot commit. ${NOT_COMMITTED}` };
 		const before: { commit: string | null } = { commit: null };
@@ -431,65 +375,44 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	}
 
 	/**
-	 * The command that stages or unstages the files the window named, built
-	 * from the status Git reports now: every file must be listed there, in a
-	 * group that can take the action, or nothing runs.
+	 * The listing a stage, unstage, or discard is decided against
+	 * (../shared/change-writes.ts): the status Git reports now and whether
+	 * HEAD has a commit. Null with why it could not be read.
 	 */
-	async function planIndexWrite(action: IndexAction, request: IndexWriteRequest, worktree: string): Promise<GitWritePlan> {
-		const refuse = (message: string): GitWritePlan => ({ ok: false, message: `${message} ${NOT_WRITTEN[action]}` });
-		const files = Array.isArray(request.files) ? request.files : [];
-		const problem = requestedFilesProblem(files);
-		if (problem !== null) return refuse(problem);
+	async function changeListing(worktree: string): Promise<{ ok: true; listing: ChangeListing } | { ok: false; message: string }> {
 		const read = await statusOnly(worktree);
-		if (!read.ok) return refuse(read.message);
-		if (read.truncated) return refuse("The status of this worktree is too long to read whole.");
-		const found = listedChanges(files, read.files, (file, current) => indexWriteProblem(action, file, current));
-		if (!found.ok) return refuse(found.message);
+		if (!read.ok) return read;
 		const head = await commitOf(worktree, "HEAD");
-		if (!head.ok) return refuse(`Git could not read this worktree's HEAD: ${head.message}`);
-		return { ok: true, command: indexCommand(action, found.files, head.commit !== null) };
+		if (!head.ok) return { ok: false, message: `Git could not read this worktree's HEAD: ${head.message}` };
+		return { ok: true, listing: { files: read.files, truncated: read.truncated, hasCommit: head.commit !== null } };
 	}
 
-	/**
-	 * The command that discards the files the window named, built from the
-	 * status Git reports now: every file must be listed there, all in one
-	 * group that can be discarded, or nothing runs. An untracked folder, as
-	 * Git lists a nested repository, is never deleted.
-	 */
-	async function planDiscard(request: DiscardRequest, worktree: string): Promise<GitWritePlan> {
-		const refuse = (message: string): GitWritePlan => ({ ok: false, message: `${message} ${NOT_DISCARDED}` });
-		const files = Array.isArray(request.files) ? request.files : [];
-		const problem = requestedFilesProblem(files);
-		if (problem !== null) return refuse(problem);
-		const read = await statusOnly(worktree);
-		if (!read.ok) return refuse(read.message);
-		if (read.truncated) return refuse("The status of this worktree is too long to read whole.");
-		const head = await commitOf(worktree, "HEAD");
-		if (!head.ok) return refuse(`Git could not read this worktree's HEAD: ${head.message}`);
-		const found = listedChanges(files, read.files, (file, current) => discardProblem(file, current, head.commit !== null));
-		if (!found.ok) return refuse(found.message);
-		const planned = discardCommand(found.files, head.commit !== null);
-		return planned.ok ? planned : refuse(planned.message);
+	/** The command that stages or unstages the files the window named, decided from what Git reports now (`planIndexWrite`). */
+	async function indexWritePlan(action: IndexAction, request: IndexWriteRequest, worktree: string): Promise<GitWritePlan> {
+		const read = await changeListing(worktree);
+		if (!read.ok) return { ok: false, message: `${read.message} ${NOT_WRITTEN[action]}` };
+		return planIndexWrite(action, request, read.listing);
+	}
+
+	/** The command that discards the files the window named, decided from what Git reports now (`planDiscard`). */
+	async function discardPlan(request: DiscardRequest, worktree: string): Promise<GitWritePlan> {
+		const read = await changeListing(worktree);
+		if (!read.ok) return { ok: false, message: `${read.message} ${NOT_DISCARDED}` };
+		return planDiscard(request, read.listing);
 	}
 
 	async function discard(request: DiscardRequest): Promise<DiscardResult> {
-		const { repository, worktree, shown } = (request ?? {}) as Partial<DiscardRequest>;
-		// Only text becomes an argument: the request comes over the bridge.
-		if (typeof repository !== "string" || typeof worktree !== "string" || !Array.isArray(shown) || shown.some(word => typeof word !== "string")) {
-			return { outcome: "refused", message: `The request is not complete. ${NOT_DISCARDED}` };
-		}
+		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_DISCARDED}` };
+		const { repository, worktree, shown } = request;
 		if (!writes) return { outcome: "refused", message: `This app cannot discard changes. ${NOT_DISCARDED}` };
-		return writes.write({ repository, worktree, shown, consequence: NOT_DISCARDED, plan: listed => planDiscard(request, listed.path) });
+		return writes.write({ repository, worktree, shown, consequence: NOT_DISCARDED, plan: listed => discardPlan(request, listed.path) });
 	}
 
 	async function writeIndex(action: IndexAction, request: IndexWriteRequest): Promise<IndexWriteResult> {
-		const { repository, worktree, shown } = (request ?? {}) as Partial<IndexWriteRequest>;
-		// Only text becomes an argument: the request comes over the bridge.
-		if (typeof repository !== "string" || typeof worktree !== "string" || !Array.isArray(shown) || shown.some(word => typeof word !== "string")) {
-			return { outcome: "refused", message: `The request is not complete. ${NOT_WRITTEN[action]}` };
-		}
+		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_WRITTEN[action]}` };
+		const { repository, worktree, shown } = request;
 		if (!writes) return { outcome: "refused", message: `This app cannot write the index. ${NOT_WRITTEN[action]}` };
-		return writes.write({ repository, worktree, shown, consequence: NOT_WRITTEN[action], plan: listed => planIndexWrite(action, request, listed.path) });
+		return writes.write({ repository, worktree, shown, consequence: NOT_WRITTEN[action], plan: listed => indexWritePlan(action, request, listed.path) });
 	}
 
 	/** The branch point to describe a pull request from: the form's base, a branch on the remote, or the saved base. */

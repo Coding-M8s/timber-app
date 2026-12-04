@@ -33,6 +33,36 @@ src/phone      the phone page, a second Vite build served by the phone bridge
 `bun run dev:web` runs the interface alone in a browser against the mock
 engine. That loop needs no desktop toolchain and is the default for UI work.
 
+Where the mock engine answers a request the way the main process does, it
+calls the same decision in `src/shared` rather than a copy, so a test on the
+mock exercises the real rule. Each decision takes the request and what is
+known now, and answers a refusal or a plan; the main process reads Git,
+Timber, and Settings for what is known, the mock its pretend data. These are
+shared:
+
+- Staging, unstaging, and discarding files, and committing:
+  `writeRequestReadable`, `planIndexWrite`, and `planDiscard` in
+  `src/shared/change-writes.ts`, and the refusal when the command is not
+  the one shown (`shownChangedMessage` in `src/shared/index-writes.ts`).
+- Opening a terminal session, in `src/shared/open-request.ts`: the checks
+  before anything is looked up (`checkOpenRequest`), the arena attempt
+  (`requestedAttemptOf`, `attemptLaunchOf`), the agent from Settings
+  (`requestedAgentName`, `savedAgentCalled`), Timber for a worktree's setup
+  (`requestedSetupOf`, `setupCommandOf`), a workflow's agent
+  (`workflowAgentOf`), and the words for what did not start
+  (`notStartedWords`).
+- Starting an agent to resolve a paused rebase: `rebaseRequestReadable` and
+  `rebaseAgentStart` in `src/shared/rebase-agent.ts`.
+- Saving a file from the editor over one changed on disk: `changedOnDisk`
+  in `src/shared/worktree-files.ts`.
+
+Of the checks the mock says it makes as the main process does, two are
+still written twice, each side with words of its own, since the main
+process makes them while reading: that a worktree is listed with its folder
+there (`findListedWorktree` in `src/bun/listed-worktree.ts`, which reads the
+repository again and looks at the disk), and that a repository is in the
+list and Timber is ready (`src/mainview/engine/mock-timber-ready.ts`).
+
 ### Desktop development commands
 
 Three commands run the desktop app from source. They differ in what is left
@@ -5232,10 +5262,14 @@ time. Base is review only and offers neither.
   - More than 8,000 characters of paths go on standard input instead
     (`--pathspec-from-file=- --pathspec-file-nul`), as a Windows command
     line holds only about 32,000; the tooltip then says how many paths.
-- **Paths from Git, never the window.** `planIndexWrite` in
-  `src/bun/file-changes.ts` reads `git status` again and finds each named
-  file there, in a group that takes the action, or refuses the whole
-  request with nothing run. The paths of the command are the status's.
+- **Paths from Git, never the window.** `src/bun/file-changes.ts` reads
+  `git status` and HEAD again, and `planIndexWrite` in
+  `src/shared/change-writes.ts` finds each named file there, in a group
+  that takes the action, or refuses the whole request with nothing run. A
+  rename's old path is checked as its new one is. The paths of the command
+  are the status's, and `git rm --cached -f` unstages before the first
+  commit. The mock engine decides with the same function, from its pretend
+  list and whether its pretend worktree has a commit (`setNoCommit`).
   When the command is not word for word the one shown, as when the first
   commit was made since, nothing runs and the answer says so.
 - **One helper for the app's own Git writes.** `createGitWrites` in
@@ -5306,10 +5340,11 @@ as untracked), or a folder entry such as an untracked nested repository
     input, as staging does. `git clean` cannot, so more than 30,000
     characters of untracked paths are refused (`TOO_MANY_TO_DELETE`), and
     the tooltip and the dialog say to filter the list to fewer.
-- **Paths from Git, never the window.** `planDiscard` in
-  `src/bun/file-changes.ts` reads `git status` and HEAD again, finds each
-  named file there in a group that can be discarded, refuses a folder
-  entry, and builds the command from what Git lists. Then `createGitWrites`
+- **Paths from Git, never the window.** `src/bun/file-changes.ts` reads
+  `git status` and HEAD again, and `planDiscard` in
+  `src/shared/change-writes.ts` finds each named file there in a group that
+  can be discarded, refuses a folder entry, and builds the command from
+  what Git lists. The mock engine decides with the same function. Then `createGitWrites`
   runs it, as for staging: in the repository's turn, in a listed worktree,
   only when it is word for word the command shown, once, with
   `GIT_LITERAL_PATHSPECS=1`.

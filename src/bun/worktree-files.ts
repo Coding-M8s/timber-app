@@ -4,11 +4,10 @@ import { isAbsolute, relative, sep } from "node:path";
 import { relativePathProblem } from "../shared/file-changes";
 import { messageOf } from "../shared/error-message";
 import { MAX_IMAGE_BYTES } from "../shared/image-files";
-import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, readAnswer, textToSaveProblem } from "../shared/worktree-files";
+import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, NOT_SAVED, changedOnDisk, readAnswer, textToSaveProblem } from "../shared/worktree-files";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 
 const NOT_READ = "The file was not read.";
-const NOT_SAVED = "Nothing was saved.";
 
 export interface WorktreeFilesDependencies {
 	/** The repository in the app's list, read again (see ./listed-worktree.ts). */
@@ -293,9 +292,8 @@ export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): Wo
 					if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not saved.` };
 					const before = await readStart(handle);
 					const now: FileContent = fileContentOf(before, Math.max(opened.size, before.length));
-					if (expected !== null && (now.kind !== "text" || now.text !== expected)) {
-						return { outcome: "changed", path, content: now, message: `${path} changed on disk since it was opened. ${NOT_SAVED}` };
-					}
+					const changed = changedOnDisk(path, expected, now);
+					if (changed !== null) return changed;
 					const encoded = new TextEncoder().encode(text);
 					const bytes = startsWithBom(before) ? new Uint8Array([...BOM, ...encoded]) : encoded;
 					await handle.truncate(0);

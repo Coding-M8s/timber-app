@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-	type MockLaunch, type MockSessionParts, actedOf, agentOf, agentStartOf, attemptOf, checkOpenRequest, chopRequestProblem, commandOf, greetingOf, launchOf, launchWhat,
-	launchedShell, notStartedWords, restoredNamesOf, resumeNoteOf, reviewChopOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf, workflowRequestReadable,
+	type MockLaunch, type MockSessionParts, actedOf, agentOf, agentStartOf, attemptOf, commandOf, greetingOf, launchOf, launchWhat,
+	createMockTerminals, launchedShell, notStartedOf, restoredNamesOf, resumeNoteOf, sessionBaseNameOf, sessionKindOf, sessionOf, setupOf, workflowLaunchOf,
 } from "../src/mainview/engine/mock-terminals";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { AgentSetting } from "../src/shared/agent";
@@ -23,73 +23,6 @@ const parts = (extra: Partial<MockSessionParts> = {}): MockSessionParts => ({
 	chop: undefined, editor: undefined, launch: null, attempt: null, agent: null, setup: null, savedName: null, shell: "/bin/mock-shell", args: [], ...extra,
 });
 const failedWith = (answer: { ok: true } | { ok: false; result: OpenTerminalResult }) => (answer.ok || !("message" in answer.result) ? null : answer.result.message);
-
-describe("chopRequestProblem", () => {
-	test("an editor starts with nothing else in the request", () => {
-		expect(chopRequestProblem(base, undefined, editor)).toBeNull();
-		for (const extra of [{ agent: "Claude" }, { review: "r" }, { resume: CONVERSATION }, { name: "n" }, { timberWorktreeSetup: {} }] as Partial<OpenTerminalRequest>[]) {
-			expect(chopRequestProblem(asked(extra), undefined, editor)).toStartWith("The editor starts on its own");
-		}
-		expect(chopRequestProblem(base, command, editor)).toStartWith("The editor starts on its own");
-	});
-
-	test("a prompt goes to an agent from Settings only", () => {
-		expect(chopRequestProblem(base, promptChop, undefined)).toStartWith("A prompt goes");
-		expect(chopRequestProblem(asked({ agent: "Claude", arenaAttempt: { arena: "a", attempt: "a1" } }), promptChop, undefined)).toStartWith("A prompt goes");
-		expect(chopRequestProblem(asked({ agent: "Claude" }), promptChop, undefined)).toBeNull();
-	});
-
-	test("a command chop runs in a shell", () => {
-		expect(chopRequestProblem(asked({ agent: "Claude" }), command, undefined)).toStartWith("A chop runs in a shell");
-		expect(chopRequestProblem(asked({ workflowAgent: { workflow: "w" } }), command, undefined)).toStartWith("A chop runs in a shell");
-		expect(chopRequestProblem(base, command, undefined)).toBeNull();
-	});
-});
-
-describe("reviewChopOf", () => {
-	test("no review keeps the chop", () => {
-		expect(reviewChopOf(base, command)).toEqual({ ok: true, chop: command });
-	});
-
-	test("a review becomes a prompt with no Enter for a fresh agent", () => {
-		expect(reviewChopOf(asked({ agent: "Claude", review: "look" }), undefined)).toEqual({ ok: true, chop: { kind: "prompt", text: "look", review: true } });
-	});
-
-	test("a review for anything else is refused", () => {
-		const refused = "A review goes to a new agent from Settings only. Nothing was started.";
-		for (const extra of [{ resume: CONVERSATION }, { workflowAgent: { workflow: "w" } }, { restore: { worktree: "w", index: 0 } }] as Partial<OpenTerminalRequest>[]) {
-			expect(failedWith(reviewChopOf(asked({ agent: "Claude", review: "look", ...extra }), undefined))).toBe(refused);
-		}
-		expect(failedWith(reviewChopOf(asked({ review: "look" }), undefined))).toBe("A review goes to a new agent from Settings only. Nothing was started.");
-		expect(failedWith(reviewChopOf(asked({ agent: "Claude", review: "look" }), command))).toBe("A review goes to a new agent from Settings only. Nothing was started.");
-	});
-
-	test("a review that cannot be pasted is refused", () => {
-		expect(failedWith(reviewChopOf(asked({ agent: "Claude", review: "a\x1b[201~b" }), undefined))).toStartWith("The review cannot be pasted:");
-	});
-});
-
-describe("workflowRequestReadable", () => {
-	test("only names are read", () => {
-		expect(workflowRequestReadable(base)).toBe(true);
-		expect(workflowRequestReadable(asked({ workflowAgent: { workflow: "review" } }))).toBe(true);
-		expect(workflowRequestReadable(asked({ workflowAgent: { workflow: "review", agent: "Claude" } }))).toBe(true);
-		expect(workflowRequestReadable(asked({ workflowAgent: null as never }))).toBe(false);
-		expect(workflowRequestReadable(asked({ workflowAgent: { workflow: "review", agent: 3 as never } }))).toBe(false);
-		expect(workflowRequestReadable(asked({ workflowAgent: { workflow: "review" }, agent: "Claude" }))).toBe(false);
-		expect(workflowRequestReadable(asked({ workflowAgent: { workflow: "review" }, timberWorktreeSetup: {} }))).toBe(false);
-	});
-});
-
-describe("checkOpenRequest", () => {
-	test("the checks go in order", () => {
-		expect(failedWith(checkOpenRequest(asked({ agent: "Claude" }), undefined, editor))).toStartWith("The editor starts on its own");
-		expect(failedWith(checkOpenRequest(asked({ review: "r" }), undefined, undefined))).toStartWith("A review goes");
-		expect(failedWith(checkOpenRequest(asked({ workflowAgent: { workflow: "w" }, agent: "Claude" }), undefined, undefined)))
-			.toBe("The request for a workflow's agent cannot be read. Nothing was started.");
-		expect(checkOpenRequest(asked({ agent: "Claude", review: "r" }), undefined, undefined)).toEqual({ ok: true, chop: { kind: "prompt", text: "r", review: true } });
-	});
-});
 
 describe("attemptOf", () => {
 	const ready: ArenaLaunch = { outcome: "ready", argv: ["codex", "go"], cwd: worktree.path, environment: {}, unset: [] };
@@ -113,6 +46,37 @@ describe("attemptOf", () => {
 		expect(attemptOf(asked(wanted), arena({ outcome: "failed", message: "no arena" }))).toEqual({ ok: false, result: { outcome: "failed", message: "no arena" } });
 		expect(attemptOf(asked(wanted), arena({ outcome: "no-agent" }))).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
 		expect(failedWith(attemptOf(asked(wanted), arena({ ...ready, cwd: "/elsewhere" })))).toBe(`Timber gives /elsewhere as the folder of a1, not ${worktree.path}. Nothing was started.`);
+	});
+});
+
+describe("the mock's open decides as the main process", () => {
+	const terminals = () => createMockTerminals((_repository, path) => (path === worktree.path ? worktree : null), agents);
+
+	test("a command chop whose name or text cannot be typed into a shell starts nothing", async () => {
+		const mock = terminals();
+		const cannot = { outcome: "failed", message: "The chop cannot be typed into a shell. Nothing was started." } as const;
+		expect(await mock.openChopTerminal(base, { ...command, name: " Build " })).toEqual(cannot);
+		expect(await mock.openChopTerminal(base, { ...command, text: "a\rb" })).toEqual(cannot);
+		expect(await mock.openChopTerminal(asked({ agent: "Claude" }), { kind: "prompt", text: "  " })).toEqual({ outcome: "failed", message: "The prompt cannot be sent to an agent. Nothing was started." });
+		expect(await mock.listTerminals()).toEqual([]);
+	});
+
+	test("an arena attempt that is no record cannot be read, rather than failing to read it", async () => {
+		expect(await terminals().openTerminal(asked({ arenaAttempt: null as never }))).toEqual({ outcome: "failed", message: "The request for an arena attempt cannot be read. Nothing was started." });
+	});
+});
+
+describe("notStartedOf", () => {
+	const none = { chop: undefined, editor: undefined, attempt: null, agent: null, setup: null };
+
+	test("names what did not start in the main process's words", () => {
+		expect(notStartedOf(base, { ...none, editor })).toBe("The editor was not started.");
+		expect(notStartedOf(base, { ...none, attempt: { label: "a1", argv: [] } })).toBe("a1 was not started.");
+		expect(notStartedOf(base, { ...none, agent: claude })).toBe("Claude was not started.");
+		expect(notStartedOf(asked({ workflowAgent: { workflow: "review" } }), none)).toBe("The agent of the review workflow was not started.");
+		expect(notStartedOf(asked({ timberWorktreeSetup: {} }), { ...none, setup: ["setup"] })).toBe("Setup was not started.");
+		expect(notStartedOf(base, { ...none, chop: command })).toBe("Build was not started.");
+		expect(notStartedOf(base, none)).toBe("No terminal was started.");
 	});
 });
 
@@ -170,18 +134,6 @@ describe("workflowLaunchOf", () => {
 		expect(failedWith(await workflowLaunchOf(of(), agents, async () => { throw "odd"; }))).toBe("Could not read the agent of the review workflow: odd. Nothing was started.");
 		expect(failedWith(await workflowLaunchOf(of(), agents, listing({ ok: true, workflows: [] })))).toBe(`Timber lists no workflow called "review" for /work/timber now. Nothing was started.`);
 		expect(failedWith(await workflowLaunchOf(of(), agents, listing(workflow({ kind: "not-set" }))))).toStartWith("The review workflow no longer sets an agent.");
-	});
-});
-
-describe("notStartedWords", () => {
-	test("names what did not start", () => {
-		expect(notStartedWords(base, undefined, editor, null, null)).toBe("The editor was not started.");
-		expect(notStartedWords(base, undefined, undefined, { label: "a1", argv: [] }, null)).toBe("a1 was not started.");
-		expect(notStartedWords(base, undefined, undefined, null, claude)).toBe("Claude was not started.");
-		expect(notStartedWords(asked({ workflowAgent: { workflow: "review" } }), undefined, undefined, null, null)).toBe("The agent of the review workflow was not started.");
-		expect(notStartedWords(asked({ timberWorktreeSetup: {} }), undefined, undefined, null, null)).toBe("Setup was not started.");
-		expect(notStartedWords(base, command, undefined, null, null)).toBe("Build was not started.");
-		expect(notStartedWords(base, undefined, undefined, null, null)).toBe("No terminal was started.");
 	});
 });
 
