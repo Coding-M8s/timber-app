@@ -17,6 +17,8 @@ import { Chevron, ConnectionStatus, Marks, SessionIcon, type Status } from "./pa
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
+	/** A session of the worktree to open on the Terminal screen at once: its mark on the Workspace list was pressed. */
+	openSession?: string | undefined;
 	repository: Repository;
 	worktree: Worktree;
 	sessions: readonly TerminalSession[];
@@ -42,33 +44,20 @@ type Tab = "sessions" | "changes" | "actions";
  * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
+export function WorktreeScreen({ engine, openSession, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
 	const [tab, setTab] = useState<Tab>("sessions");
-	const { shownSession, closedNote, open, close } = useOpenSession(sessions);
+	const { shownSession, closedNote, open, close } = useOpenSession(sessions, openSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
-	const { request, opened, setOpened } = changes;
+	const { setOpened } = changes;
 	const commit = useCommit(changes.read.result);
 	const started = (session: TerminalSession) => {
 		onSession(session);
 		open(session.id);
 	};
 
-	if (shownSession !== null) {
-		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
-	}
-
-	if (onChanges && commit.shown !== null) {
-		const changed = () => {
-			changes.load();
-			onReload();
-		};
-		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
-	}
-
-	if (opened !== null) {
-		return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
-	}
+	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, onReload, shownSession, close, changes, commit: onChanges ? commit : null });
+	if (over !== null) return over;
 
 	// Only the chosen tab's panel is drawn.
 	const panels: Record<Tab, ReactNode> = {
@@ -83,6 +72,37 @@ export function WorktreeScreen({ engine, repository, worktree, sessions, status,
 			{panels[tab]}
 		</main>
 	);
+}
+
+/** What a session, a commit, or a diff puts over the worktree's tabs, or null when the tabs show. */
+function screenOver(view: {
+	engine: PhoneEngine;
+	repository: Repository;
+	worktree: Worktree;
+	status: Status;
+	reloadTick: number;
+	appearance: PhoneAppearance;
+	onReload: () => void;
+	shownSession: TerminalSession | null;
+	close: () => void;
+	changes: ReturnType<typeof useChanges>;
+	/** The commit, only while the Changes tab is open. */
+	commit: ReturnType<typeof useCommit> | null;
+}): ReactNode {
+	const { engine, repository, worktree, status, reloadTick, appearance, onReload, shownSession, close, changes, commit } = view;
+	if (shownSession !== null) {
+		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} onBack={close} />;
+	}
+	if (commit !== null && commit.shown !== null) {
+		const changed = () => {
+			changes.load();
+			onReload();
+		};
+		return <CommitScreen engine={engine} repository={repository} worktree={worktree} read={commit.shown} status={status} onBack={commit.cancel} onCommitted={commit.committed} onChanged={changed} />;
+	}
+	const { request, opened, setOpened } = changes;
+	if (opened === null) return null;
+	return <DiffScreen key={`${opened.area}\0${opened.path}`} engine={engine} request={request} target={opened} onBack={() => setOpened(null)} onGone={changes.goneFromDiff} status={status} reloadTick={reloadTick} />;
 }
 
 /**
@@ -150,8 +170,8 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
  * The session open on the Terminal screen, if any, from the desktop's list as it is now. Once the open session is
  * gone from the list, closed on the desktop, the screen goes back to the list and says so.
  */
-function useOpenSession(sessions: readonly TerminalSession[]) {
-	const [openId, setOpenId] = useState<string | null>(null);
+function useOpenSession(sessions: readonly TerminalSession[], initial: string | undefined) {
+	const [openId, setOpenId] = useState<string | null>(initial ?? null);
 	const [closedNote, setClosedNote] = useState(false);
 	const shownSession = openId === null ? null : sessions.find(session => session.id === openId) ?? null;
 	useEffect(() => {

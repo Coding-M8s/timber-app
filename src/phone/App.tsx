@@ -12,7 +12,7 @@ import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, 
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
 import { TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
-import { EMPTY, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
+import { EMPTY, type FetchAnswer, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import type { Status } from "./screens/parts";
@@ -86,7 +86,8 @@ type Screen =
 	| { name: "welcome"; reason: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
-	| { name: "worktree"; id: string }
+	/** `session` opens that session's Terminal screen at once (a mark on the Workspace list). */
+	| { name: "worktree"; id: string; session?: string }
 	/** New worktree in a repository, by path, opened from the worktree `from`. */
 	| { name: "new-worktree"; repository: string; from: string };
 
@@ -99,14 +100,14 @@ export interface AppProps {
 
 export function App({ platform, build, startInDemo = false }: AppProps) {
 	const phone = usePhoneState();
-	const { load, reload, connect } = useConnection(phone, platform, build);
+	const { load, reload, connect, readPulls, fetchNow } = useConnection(phone, platform, build);
 	const openLink = useLink(phone);
 	const startDemo = useDemo(phone, load);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
 	// Welcome and Confirm have no header.
 	const appearance = useAppearance(platform, phone.screen.name === "workspace" || phone.screen.name === "worktree" || phone.screen.name === "new-worktree");
-	return screenOf({ phone, platform, load, reload, connect, openLink, startDemo, appearance });
+	return screenOf({ phone, platform, load, reload, readPulls, fetchNow, connect, openLink, startDemo, appearance });
 }
 
 /**
@@ -193,7 +194,7 @@ function useWorkspaceReads(phone: PhoneState) {
 /** Reading the workspace, and connecting to the saved desktop. */
 function useConnection(phone: PhoneState, platform: PhonePlatform, build: string) {
 	const { setScreen, setBusy, engine } = phone;
-	const { load, reload } = useWorkspaceReads(phone);
+	const { load, reload, readPulls, fetchChanged, fetchNow } = useWorkspaceReads(phone);
 
 	/** What to do with how a connection went. Answers whether it is connected. */
 	const settle = useCallback((result: Connection, saved: SavedDesktop, pairing: Offered | null): boolean => {
@@ -225,6 +226,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		next.onRepositoryChanged(path => {
 			if (engine.current === next) void reload(next, path);
 		});
+		next.onFetchChanged(status => fetchChanged(next, status));
 		setBusy(true);
 		const result = await next.connect();
 		setBusy(false);
@@ -234,7 +236,7 @@ function useConnection(phone: PhoneState, platform: PhonePlatform, build: string
 		await load();
 	}, [build, load, platform, settle]);
 
-	return { load, reload, connect };
+	return { load, reload, connect, readPulls, fetchNow };
 }
 
 /** Follows the engine's connection, and forgets the desktop when it says in an encrypted frame that this phone was removed. */
@@ -436,6 +438,8 @@ interface ScreenView {
 	platform: PhonePlatform;
 	load: () => Promise<void>;
 	reload: (current: PhoneEngine, path: string) => Promise<void>;
+	readPulls: (current: PhoneEngine, path: string) => Promise<void>;
+	fetchNow: (current: PhoneEngine, path: string) => Promise<FetchAnswer | null>;
 	connect: Connect;
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
@@ -460,13 +464,20 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 	return worktreeScreen(view, screen);
 }
 
+/** The worktree the page is on, with the session to open in it, or null when the page is not on one or its worktree is not in the list. */
+function shownWorktree(repositories: Workspace["repositories"], screen: Screen) {
+	if (screen.name !== "worktree") return null;
+	const found = findWorktree(repositories, screen.id);
+	return found && { ...found, session: screen.session };
+}
+
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
 function worktreeScreen({ phone, appearance, reload }: ScreenView, screen: Screen) {
-	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
+	const found = shownWorktree(phone.workspace.repositories, screen);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.worktree.id} engine={engine} openSession={found.session} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -543,15 +554,20 @@ function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, connect, appearance }: ScreenView) {
+function workspaceScreen({ phone, platform, load, reload, readPulls, fetchNow, connect, appearance }: ScreenView) {
 	const { workspace, connection, setScreen } = phone;
 	const status = statusOf(phone);
+	const engine = engineOf(phone);
 	return (
 		<WorkspaceScreen
 			repositories={workspace.repositories}
 			sessions={workspace.sessions}
 			tags={workspace.tags}
 			sidebarTags={workspace.sidebarTags}
+			pullRequests={workspace.pullRequests}
+			fetches={workspace.fetches}
+			groups={workspace.groups}
+			engine={engine}
 			waitingOrder={phone.waitingOrder}
 			problem={workspaceProblem(workspace.problem, connection)}
 			status={status}
@@ -564,9 +580,16 @@ function workspaceScreen({ phone, platform, load, connect, appearance }: ScreenV
 				}
 			}}
 			notice={phone.notice}
-			onOpen={id => {
+			onOpen={(id, session) => {
 				phone.setupWaits.seen();
-				setScreen({ name: "worktree", id });
+				setScreen(session === undefined ? { name: "worktree", id } : { name: "worktree", id, session });
+			}}
+			onFetch={path => engine === null ? Promise.resolve(null) : fetchNow(engine, path)}
+			// A Push moved the branch and its remote-tracking ref: the repository and its pull requests are read again, as the window does after a sync action.
+			onSynced={path => {
+				if (engine === null) return;
+				void reload(engine, path);
+				void readPulls(engine, path);
 			}}
 			onDisconnect={() => disconnect(phone, platform)}
 			appearance={appearance.appearance}

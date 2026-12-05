@@ -2,6 +2,7 @@ import type { FileChanges } from "../../src/bun/file-changes";
 import type { TerminalSessions } from "../../src/bun/terminals";
 import type { PhoneHandlers } from "../../src/bun/phone-bridge";
 import { defaultPullConfirmSetting } from "../../src/shared/pull-confirm-setting";
+import { emptyGroups } from "../../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
 
 /**
@@ -9,7 +10,7 @@ import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
  * read again, Changes reads that fail, no terminal to read, typing that goes nowhere, and Commit, Pull, and Push
  * that are never used.
  */
-export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest"> = {
+export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "loadRepository" | "readFileChanges" | "readFileDiff" | "readTerminal" | "writeTerminal" | "readPullSetting" | "stageFiles" | "unstageFiles" | "commitStaged" | "runSyncAction" | "listStartableAgents" | "readSetupWait" | "readHeadSubject" | "newWorktree" | "setWorktreeTag" | "openTerminal" | "rebaseWorktree" | "createPullRequest" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> = {
 	listSidebarTags: async () => emptySidebarTags(),
 	listTags: async () => [...DEFAULT_TAGS],
 	loadRepository: async () => null,
@@ -30,6 +31,10 @@ export const otherReads: Pick<PhoneHandlers, "listSidebarTags" | "listTags" | "l
 	openTerminal: async () => ({ outcome: "not-listed", message: "not used" }),
 	rebaseWorktree: async () => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: "not used", output: null } }),
 	createPullRequest: async () => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: "not used", output: null } }),
+	listRepositoryGroups: async () => emptyGroups(),
+	readPullRequests: async () => ({ ok: false, message: "not used" }),
+	fetchStatuses: async () => [],
+	fetchNow: async () => ({ outcome: "not-listed", message: "not used" }),
 };
 
 /** A stand-in for the window's Changes reads, for a test that never opens the Changes tab. */
@@ -50,7 +55,7 @@ export const noTerminals: Pick<TerminalSessions, "read" | "write" | "open"> = {
 
 /**
  * Stand-ins for the window's Pull, Push, Pull setting, new worktree, rebase, pull request, head subject, tag,
- * startable agents, and setup wait, for a test that never uses them.
+ * startable agents, setup wait, pull requests, groups, and fetching, for a test that never uses them.
  */
 export const noSyncSources = {
 	runSyncAction: otherReads.runSyncAction,
@@ -64,4 +69,8 @@ export const noSyncSources = {
 		headSubject: async (request: unknown) => otherReads.readHeadSubject(request as never),
 	},
 	sidebarTags: { setWorktreeTag: async (request: unknown) => otherReads.setWorktreeTag(request as never) },
+	listRepositoryGroups: async () => emptyGroups(),
+	readPullRequests: otherReads.readPullRequests,
+	fetchStatuses: async () => [],
+	fetchNow: otherReads.fetchNow,
 };

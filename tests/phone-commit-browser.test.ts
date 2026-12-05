@@ -172,3 +172,51 @@ test.skipIf(browserPath === null)("a branch never published offers Publish, and 
 	await screen("worktree");
 	expect(await phone!.evaluate(`document.querySelector(".tab[aria-selected=true]").textContent`)).toBe("Changes");
 });
+
+/** The demo's Workspace list, with the sample worktrees loaded. */
+async function openWorkspace(): Promise<PhonePage> {
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
+		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
+	});
+	const page = await openPhonePage(`http://127.0.0.1:${bridge.port}/`);
+	phone = page;
+	await screen("welcome");
+	await page.tap(".button-second");
+	await screen("workspace");
+	await page.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
+	return page;
+}
+
+test.skipIf(browserPath === null)("the Push box on the Workspace list opens the Push sheet over it, and Run says how it went in a line (issue 464)", async () => {
+	const page = await openWorkspace();
+	const box = `[data-worktree-path="${worktreeAt("feat/github-issue-lookup").path}"] .row-sync-button`;
+	expect(await text(box)).toBe("2");
+	await page.tap(box);
+	await page.until(`document.querySelector("[data-sheet=sync]")`, "the sheet opened over the list");
+	expect(await text(".sheet-title")).toMatch(/^Push /);
+	expect(await commands("sheet")).toBe(`timber publish --result-file <temporary file> -- ${worktreeAt("feat/github-issue-lookup").path}`);
+	expect(await phone!.evaluate(`document.querySelector("[data-screen=workspace]") !== null`)).toBe(true);
+	await page.tap("[data-action=cancel]");
+	await page.until(`!document.querySelector("[data-sheet=sync]")`, "Cancel closed the sheet");
+	expect(await phone!.evaluate(`document.querySelector("[data-outcome]")`)).toBeNull();
+	await page.tap(box);
+	await page.until(`document.querySelector("[data-sheet=sync]")`, "the sheet opened again");
+	await page.tap("[data-action=run]");
+	await page.until(`!document.querySelector("[data-sheet=sync]") && document.querySelector("[data-outcome=done]")`, "Run finished, and the list says so");
+	expect(await text("[data-outcome=done]")).toMatch(/^Pushed .* to origin\/feat\/github-issue-lookup\.\s*Dismiss$/);
+	await page.tap("[data-action=dismiss]");
+	await page.until(`!document.querySelector("[data-outcome]")`, "the line was dismissed");
+});
+
+test.skipIf(browserPath === null)("Fetch runs Fetch now for its repository and the pull requests show on the rows (issue 464)", async () => {
+	const page = await openWorkspace();
+	// The repository header: the sample's name, its worktree count, and Fetch.
+	expect(await text(".repository-head .group-count")).toBe(String(timber.worktrees.length));
+	expect(await phone!.evaluate(`document.querySelector("[data-fetch]").getAttribute("aria-label")`)).toMatch(/^Fetch .* now\./);
+	// The sample's pull requests are read after the list, so a row leads with "PR #n", which opens in a new tab.
+	await page.until(`document.querySelector(".row-lead-link")`, "a pull request showed on a row");
+	expect(await phone!.evaluate(`document.querySelector(".row-lead-link").target`)).toBe("_blank");
+	await page.tap(`[data-fetch="${timber.path}"]`);
+	await page.until(`/^Fetch .* now\\. Last fetched/.test(document.querySelector("[data-fetch]").getAttribute("aria-label"))`, "the fetch status showed on the header");
+});

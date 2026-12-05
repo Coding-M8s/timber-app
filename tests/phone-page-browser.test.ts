@@ -20,7 +20,7 @@ import { AGENTS } from "../src/shared/agent-registry";
 import type { TerminalSession } from "../src/shared/terminal";
 import { serializeSettings } from "../src/shared/settings";
 import { AREA_TITLES, KIND_LETTERS, groupFileChanges } from "../src/mainview/changes-format";
-import { MORE_CHANGED_NOTE, changeCounts, changedLabel, groupLabel } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, changeCounts, changedLabel, areaLabel } from "../src/phone/phone-format";
 import { NO_LONGER_CHANGED_MS } from "../src/phone/screens/DiffScreen";
 import { NO_OFFER_REASON } from "../src/phone/app-parts";
 import { BUSY_REASON, REMOVED_REASON, STALE_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/App";
@@ -170,16 +170,26 @@ function startBridge(options: { handlers?: PhoneHandlers; build?: string; port?:
 	return { bridge, pairing, origin, port: bridge.port, link };
 }
 
-interface ShownRow { id: string; name: string; tag: string; branch: string; ahead: string; behind: string }
+/** A worktree's item as the Workspace list draws it (issue 464): its name and tag, the ahead count, in the Push box or beside the name when the branch is also behind, the behind marker's, and the kind or pull request leading its second line. */
+interface ShownRow { id: string; name: string; tag: string; ahead: string; behind: string; lead: string }
 
-const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorAll("[data-screen=workspace] button[data-worktree]")].map(row => ({
-	id: row.dataset.worktree,
-	name: row.querySelector(".row-name").textContent,
-	tag: row.querySelector(".tag-name").textContent,
-	branch: row.querySelector(".branch").textContent,
-	ahead: row.querySelector(".ahead")?.textContent ?? "",
-	behind: row.querySelector(".behind")?.textContent ?? "",
-}))`);
+const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorAll("[data-screen=workspace] button[data-worktree]")].map(row => {
+	const item = row.closest(".worktree-item");
+	return {
+		id: row.dataset.worktree,
+		name: row.querySelector(".row-name").textContent,
+		tag: row.dataset.tag,
+		ahead: item.querySelector(".sync.ahead")?.textContent ?? "",
+		behind: item.querySelector(".sync.behind")?.textContent ?? "",
+		lead: item.querySelector(".row-sub").textContent,
+	};
+})`);
+
+/** A whole worktree: the rows are the desktop's, which read every field of it. */
+const sampleWorktree: Worktree = {
+	id: "w1", path: "/work/sample", canonicalPath: "/work/sample", branch: "main", head: "abc1234", primary: true, detached: false, locked: false, prunable: false, pathExists: true,
+	changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+};
 
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 const connectionShown = () => phone!.evaluate<string>(`document.querySelector("[data-connection]").textContent`);
@@ -266,10 +276,11 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		const rows = await shownRows();
 		expect(rows.map(row => row.id)).toEqual(listed[0]!.worktrees.map(worktree => worktree.id));
 		const byName = Object.fromEntries(rows.map(row => [row.name, row]));
-		expect(Object.keys(byName).sort()).toEqual(["feat-x", "look", "sample"]);
-		expect(byName.sample).toMatchObject({ tag: "Work", branch: "main", ahead: "", behind: "" });
-		expect(byName["feat-x"]).toMatchObject({ branch: "feat/x", ahead: "↑2", behind: "↓1" });
-		expect(byName.look).toMatchObject({ branch: "detached", ahead: "", behind: "" });
+		expect(Object.keys(byName).sort()).toEqual(["detached at eda18d9".replace(/eda18d9/, listed[0]!.worktrees[2]!.head!.slice(0, 7)), "feat/x", "main"].sort());
+		expect(byName.main).toMatchObject({ tag: "work", lead: "Primary checkout", ahead: "", behind: "" });
+		// Ahead and behind at once: Git cannot push it, so the count stays a marker and no Push box shows.
+		expect(byName["feat/x"]).toMatchObject({ lead: "Worktree", ahead: "2", behind: "1" });
+		expect(await phone.evaluate(`document.querySelectorAll(".row-sync-button").length`)).toBe(0);
 
 		// A worktree's sessions are the ones listTerminals answers for it.
 		const sessions = terminals.list();
@@ -305,7 +316,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		// Pull down to read the list again: a worktree made since shows.
 		git(primary, "worktree", "add", "-q", "-b", "feat/y", join(root, "sample-worktrees", "feat-y"));
 		await phone.pullDown(".scroller", 300);
-		await phone.until(`[...document.querySelectorAll(".row-name")].some(name => name.textContent === "feat-y")`, "the new worktree showed after a pull");
+		await phone.until(`[...document.querySelectorAll(".row-name")].some(name => name.textContent === "feat/y")`, "the new worktree showed after a pull");
 
 		// Reloading the page connects again from the saved desktop, with no link.
 		await phone.open(`${origin}/`);
@@ -746,9 +757,9 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		expect(await phone.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(sampleRepositories.map(repository => repository.name));
 		expect((await shownRows()).map(row => row.id)).toEqual(sampleRepositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const rows = Object.fromEntries((await shownRows()).map(row => [row.branch, row]));
-		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "↑2", behind: "" });
-		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "↑3", behind: "↓3" });
+		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
+		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });
+		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "3", behind: "3" });
 		expect(await phone.evaluate(`[document.querySelector("[data-connection]").dataset.connection, document.querySelector("[data-connection]").textContent]`)).toEqual(["demo", "Demo"]);
 		const behind = await phone.evaluate<string>(`(() => {
 			const probe = document.createElement("span");
@@ -1123,7 +1134,7 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 		const before = [fingerprint(primary), fingerprint(worktree)];
 		await openChanges(worktree);
 		const groups = await shownGroups();
-		expect(groups[0]).toMatchObject({ area: "conflicted", label: groupLabel("Merge conflicts", 1) });
+		expect(groups[0]).toMatchObject({ area: "conflicted", label: areaLabel("Merge conflicts", 1) });
 		expect(groups[0]!.rows.map(row => [row.path, row.letter])).toEqual([["clash.txt", "!"]]);
 		expect(groups.map(group => group.area)).toEqual(["conflicted", "unstaged"]);
 
@@ -1181,7 +1192,7 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 	});
 
 	test("Timber Light: System follows the phone as it changes, the sun button steps through System, Light, and Dark, and the choice is remembered", async () => {
-		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: { kind: "tracking", ahead: 1, behind: 2 } } as unknown as Worktree;
+		const worktree = { ...sampleWorktree, sync: { kind: "tracking", upstream: "origin/main", remote: "origin", upstreamRef: "refs/remotes/origin/main", ahead: 1, behind: 2 } } as Worktree;
 		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
 		const { link, origin } = startBridge({ handlers: { listRepositories: async () => [sample], listTerminals: async () => [], ...otherReads } });
 		await pairWith(link());
@@ -1269,7 +1280,7 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 	});
 
 	test("each agent session shows its agent's mark as the desktop draws it, and shells and unknown agents keep their icons", async () => {
-		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: null } as unknown as Worktree;
+		const worktree = sampleWorktree;
 		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
 		const base = { repository: "/work/sample", worktree: "w1", path: "/work/sample", command: "", state: { kind: "running" }, status: null, children: [] };
 		const sessions = [
