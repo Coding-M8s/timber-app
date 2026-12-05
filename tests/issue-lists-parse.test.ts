@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SuggestedIssue } from "../src/shared/issue-search";
-import { type IssueListResult, ISSUE_LISTS, intersectMySprint, isAssignedOptionUnknown, issueListArguments, listOf, readIssueListRecord, togglesOf } from "../src/shared/issue-lists";
+import { type IssueListResult, ISSUE_LISTS, canAskForLabel, intersectMySprint, isAssignedOptionUnknown, isLabelName, isLabelOptionUnknown, issueListArguments, listOf, readIssueListRecord, togglesOf } from "../src/shared/issue-lists";
 
 /**
  * Recorded on Linux from `timber __app-issues <list> --tracker <tracker>` of
@@ -24,6 +24,9 @@ import { type IssueListResult, ISSUE_LISTS, intersectMySprint, isAssignedOptionU
  * - `offline`: GitHub `open` with HTTPS_PROXY pointing at a closed port (exit code 1).
  * - `unknown-command-0.1.3.stderr`: the standard error of Timber 0.1.3, which has no `__app-issues` (exit code 1, nothing on stdout).
  * - `unknown-option-0.1.4.stderr`: the standard error of Timber 0.1.4 for `sprint --assigned`, an option it does not have (exit code 1, nothing on stdout).
+ * - `open-label`: GitHub, `open --limit 2 "--label=area: agents"` from the installed Timber 0.4.0, in this repository's primary checkout (exit code 0, cut off).
+ * - `open-label-none`: GitHub, `open --label=zz-no-such-label` from the same Timber (exit code 0).
+ * - `unknown-label-option-0.2.0.stderr`: the standard error of Timber 0.2.0 (v0.2.0 run from source with Bun) for `open --label=bug`, an option it does not have (exit code 1, nothing on stdout).
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-issue-lists", name), "utf8");
 
@@ -355,5 +358,43 @@ describe("the open pull requests the tracker links to each issue", () => {
 	test("a head branch is kept exactly, even one that looks like an option", () => {
 		const odd = { ...good, branch: "--force" };
 		expect(issuesOf(withLinks([odd]))[0]!.pullRequests).toEqual([odd]);
+	});
+});
+
+describe("open issues with a label", () => {
+	test("only Open issues take a label, as one argument with the option, before any custom filter", () => {
+		expect(issueListArguments("open", "github", [], "bug")).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50", "--label=bug"]);
+		expect(issueListArguments("open", "jira", ["77"], "-x y")).toEqual(["__app-issues", "open", "--tracker", "jira", "--limit", "50", "--label=-x y", "--board-filter", "77"]);
+		for (const list of ["sprint", "my-sprint", "assigned"] as const) expect(issueListArguments(list, "github", [], "bug").some(argument => argument.startsWith("--label"))).toBe(false);
+		expect(issueListArguments("open", "github")).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50"]);
+	});
+
+	test("a label name follows Timber's rules: 1 to 100 code points, not only spaces, no control characters or line breaks, never trimmed", () => {
+		for (const name of ["bug", " area: agents ", "x".repeat(100), "😀".repeat(100), "priority:high", "\"quoted\" OR 1=1"]) expect(isLabelName(name)).toBe(true);
+		for (const name of ["", "   ", "x".repeat(101), "a\nb", "a\tb", "a\u0000", "a\u2028b", "a\u2029b", "a\u007fb", 7, null, undefined]) expect(isLabelName(name)).toBe(false);
+	});
+
+	test("GitHub is not asked for a label with a comma, which it reads as several labels", () => {
+		expect(canAskForLabel("github", "a,b")).toBe(false);
+		expect(canAskForLabel("jira", "a,b")).toBe(true);
+		expect(canAskForLabel("linear", "a,b")).toBe(true);
+		expect(canAskForLabel("github", "")).toBe(false);
+	});
+
+	test("reads a labelled list as an open list, cut off or empty", () => {
+		const found = readIssueListRecord(fixture("open-label.json"), "", 0, "open", "github");
+		expect(found).toMatchObject({ ok: true, outcome: "found", truncated: true });
+		expect(found.ok && found.outcome === "found" && found.issues.every(issue => issue.labels?.includes("area: agents"))).toBe(true);
+		expect(readIssueListRecord(fixture("open-label-none.json"), "", 0, "open", "github")).toEqual({ ok: true, outcome: "none" });
+	});
+
+	test("tells a Timber without --label by its error, and nothing else", () => {
+		const stderr = fixture("unknown-label-option-0.2.0.stderr");
+		expect(isLabelOptionUnknown("", stderr, 1)).toBe(true);
+		expect(isLabelOptionUnknown("", "error: unknown option '--label'", 1)).toBe(true);
+		expect(isLabelOptionUnknown("{}", stderr, 1)).toBe(false);
+		expect(isLabelOptionUnknown("", stderr, 2)).toBe(false);
+		expect(isLabelOptionUnknown("", fixture("unknown-option-0.1.4.stderr"), 1)).toBe(false);
+		expect(isLabelOptionUnknown("", "error: unknown option '--labels'", 1)).toBe(false);
 	});
 });

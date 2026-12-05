@@ -301,6 +301,8 @@ function writeLayout(layout: Layout) {
 		...recordWhenAny("issueFilters", layout.issueFilters),
 		// Written only once Board or List was chosen, so an older file stays as it was.
 		...recordWhenAny("issueViews", layout.issueViews),
+		// Written only once a quick filter was set, so an older file stays as it was.
+		...recordWhenAny("quickFilters", layout.quickFilters),
 		// Written only once a group is folded, so a file without groups stays as it was.
 		...listWhenAny("collapsedGroups", layout.collapsedGroups),
 		// Written only once a list of agent worktrees was opened, so an older file stays as it was.

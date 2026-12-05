@@ -648,8 +648,12 @@ export interface Engine {
 	 * sprint with the sprint's name), none (no current sprint), failed with a reason as for a
 	 * search (`not-configured` when the list is not set up), or a failure with
 	 * a message, marked unsupported when the Timber found has no
-	 * `__app-issues`. Titles are text from the tracker: show them as text
-	 * only. Read-only: no file, ref, or issue changes. Safe to call again.
+	 * `__app-issues`. With `label`, only on `open`, the open issues carrying
+	 * that label are read with `--label`, for a board whose Open issues were
+	 * cut off; a Timber without that option answers unsupported with
+	 * `UNSUPPORTED_LABEL_MESSAGE`. Titles are text from the tracker: show
+	 * them as text only. Read-only: no file, ref, or issue changes. Safe to
+	 * call again.
 	 */
 	listIssues(request: IssueListRequest): Promise<IssueListResult>;
 	/**

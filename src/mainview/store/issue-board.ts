@@ -1,4 +1,6 @@
-import { ISSUE_LISTS, type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
+import { ISSUE_LISTS, type IssueList, type IssueListResult, canAskForLabel, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
+import type { SuggestedIssue } from "../../shared/issue-search";
+import { type QuickFilters, filterIssues } from "../../shared/quick-filters";
 import type { IssueTrackers } from "../../shared/issue-trackers";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
 import type { IssueTracker } from "../../shared/model";
@@ -304,4 +306,64 @@ export function listsToRead(board: IssueBoard, remembered: IssueList | undefined
 		if (list !== "my-sprint" && !reads.some(read => read.list === list && read.filters.length === 0)) reads.push({ list, filters: [] });
 	}
 	return reads;
+}
+
+/** The reading key of the open issues carrying a label, under the ticked custom filters, apart from the list's own. */
+export const labelKey = (tracker: IssueTracker, filters: readonly string[], label: string) => `${boardKey(tracker, "open", filters)} label:${label}`;
+
+/** The read of the open issues carrying the chosen label, as the board holds it. */
+export interface LabelRead {
+	label: string;
+	key: string;
+	latest: BoardRead | null;
+	good: GoodRead | null;
+	reading: boolean;
+}
+
+/**
+ * The label the tracker is asked about with `open --label`: the chosen
+ * one, when Open issues were read and cut off, so the label's issues may
+ * not all be among them. Every other list is matched in the app: a sprint
+ * is read whole, and Timber takes `--label` only on `open`. Null too for a
+ * name Timber would refuse, such as a GitHub label with a comma.
+ */
+export function askedLabel(view: BoardView, quick: QuickFilters): string | null {
+	if (view.tracker === null || view.list !== "open" || quick.label === null) return null;
+	if (view.good?.result.outcome !== "found" || !view.good.result.truncated) return null;
+	return canAskForLabel(view.tracker, quick.label) ? quick.label : null;
+}
+
+/** The read of the label asked about, or null when none is. */
+export function labelRead(board: IssueBoard, view: BoardView, quick: QuickFilters): LabelRead | null {
+	const label = askedLabel(view, quick);
+	if (label === null || view.tracker === null) return null;
+	const key = labelKey(view.tracker, filterIds(view.filters), label);
+	return { label, key, latest: board.latest[key] ?? null, good: board.good[key] ?? null, reading: board.reading.includes(key) };
+}
+
+/** The issues the board shows under the quick filters, and how many the list holds before them. */
+export interface ShownIssues {
+	issues: SuggestedIssue[];
+	/** The issues of the list read, before the quick filters. */
+	total: number;
+	/** Whether the tracker had more than were read: of the label's read when it answered, else of the list. */
+	truncated: boolean;
+}
+
+/**
+ * The list's issues that match the quick filters. When the label's own
+ * read answered, its issues stand in for the list's, so a label is found
+ * past where the list was cut off; until then, or when it could not be
+ * read, the label is matched among the issues read.
+ */
+export function shownIssues(good: GoodRead, label: LabelRead | null, quick: QuickFilters): ShownIssues {
+	const listed = good.result.outcome === "found" ? good.result : null;
+	const total = listed?.issues.length ?? 0;
+	const answered = label?.good?.result ?? null;
+	if (answered !== null) {
+		return answered.outcome === "found"
+			? { issues: filterIssues(answered.issues, quick), total, truncated: answered.truncated }
+			: { issues: [], total, truncated: false };
+	}
+	return { issues: filterIssues(listed?.issues ?? [], quick), total, truncated: listed?.truncated ?? false };
 }

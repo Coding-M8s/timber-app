@@ -9,7 +9,8 @@ import { projectIssueKey } from "../issue-view-format";
 import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { IssueTracker } from "../../shared/model";
-import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, filterIds, goneFilters, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, filterIds, goneFilters, labelRead, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
+import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
@@ -39,7 +40,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type IssueView, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chooseIssueView, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chooseIssueView, chooseQuickFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -274,6 +275,13 @@ export interface AppStore {
 	toggleBoardFilter(repository: string, filter: FilterRef): Promise<void>;
 	/** Show the board's issues as a Board of columns or a List of rows, and remember it for the repository. Reads nothing. */
 	pickBoardView(repository: string, view: IssueView): void;
+	/**
+	 * Narrow the board's issues by search, Label, Blocked, and people, and
+	 * remember them for the repository. They filter the list already read;
+	 * only a label chosen while Open issues are cut off asks Timber for
+	 * that label's open issues.
+	 */
+	setQuickFilters(repository: string, filters: QuickFilters): Promise<void>;
 	/**
 	 * Say briefly that an operation worked, or with `problem` that one failed
 	 * where the details are kept. The toast disappears on its own.
@@ -3993,6 +4001,22 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		await readShownWhenChanged(repository, tracker, before);
 		await statusesOnBoard(repository);
+		await labelOnBoard(repository);
+	}
+
+	/**
+	 * Read the open issues carrying the chosen label onto the board, when
+	 * the board asks the tracker about it (`labelRead`) and it was never
+	 * read, or `again`, as on Refresh.
+	 */
+	async function labelOnBoard(repository: string, again = false): Promise<void> {
+		const view = boardNow(repository);
+		const read = labelRead(boardOf(repository), view, state.layout.quickFilters[repository] ?? noQuickFilters());
+		if (read === null || view.tracker === null || read.reading || (read.latest !== null && !again)) return;
+		const filters = filterIds(view.filters);
+		changeBoard(repository, board => withReading(board, read.key));
+		const result = await listIssues({ repository, list: "open", tracker: view.tracker, label: read.label, ...(filters.length === 0 ? {} : { boardFilters: filters }) });
+		changeBoard(repository, board => withRead(board, read.key, { result, at: Date.now() }));
 	}
 
 	/**
@@ -4071,6 +4095,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const readSince = (read: { list: IssueList; filters: string[] }) => (boardOf(repository).latest[boardKey(tracker, read.list, read.filters)]?.at ?? -Infinity) >= started;
 		const reads = listsToRead(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository]).filter(read => !first || !readSince(read));
 		await Promise.all([filters, ...reads.map(read => listOnBoard(repository, tracker, read.list, null, read.filters))]);
+		await labelOnBoard(repository, true);
 	}
 
 	async function refreshBoard(repository: string): Promise<void> {
@@ -5609,6 +5634,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (layout === state.layout) return;
 			changeLayout(layout);
 			void saveLayout("layout");
+		},
+		async setQuickFilters(repository, filters) {
+			const layout = chooseQuickFilters(state.layout, repository, filters);
+			if (layout === state.layout) return;
+			changeLayout(layout);
+			void saveLayout("layout");
+			await labelOnBoard(repository);
 		},
 		async toggleBoardFilter(repository, filter) {
 			const filters = toggledFilters(boardOf(repository), state.layout.issueFilters[repository] ?? [], filter);

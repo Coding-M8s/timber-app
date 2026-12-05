@@ -1,7 +1,7 @@
 import { ISSUE_TRACKERS } from "../shared/issue-trackers";
 import { APP_ISSUES_COMMAND } from "../shared/issue-search";
 import { type BoardFiltersRequest, type BoardFiltersResult, boardFiltersArguments, readBoardFiltersRecord } from "../shared/board-filters";
-import { ISSUE_LISTS, type IssueList, type IssueListRequest, type IssueListResult, intersectMySprint, isAssignedOptionUnknown, issueListArguments, readIssueListRecord, requestedBoardFilters } from "../shared/issue-lists";
+import { ISSUE_LISTS, type IssueList, type IssueListRequest, type IssueListResult, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint, isAssignedOptionUnknown, isLabelName, isLabelOptionUnknown, issueListArguments, readIssueListRecord, requestedBoardFilters } from "../shared/issue-lists";
 import type { IssueTracker, TimberStatus } from "../shared/model";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
 
@@ -42,6 +42,11 @@ export interface IssueLister {
  * each adds a `--board-filter`, and only the board's issues matching all of
  * them are listed.
  *
+ * With `label`, only on `open`, only the open issues carrying it are
+ * listed. A Timber older than `--label` says so and prints nothing, and
+ * the answer is then unsupported with `UNSUPPORTED_LABEL_MESSAGE`, so the
+ * board matches the label among the issues it read.
+ *
  * `my-sprint` runs `sprint --assigned`. A Timber older than that option
  * says so and prints nothing, and then `sprint` and `assigned` are read
  * instead and joined in the app (see `intersectMySprint`).
@@ -56,12 +61,14 @@ export async function listIssues(
 	environment: Record<string, string | undefined> = process.env,
 	timeoutMs: number = LIST_ISSUES_TIMEOUT_MS,
 	boardFilters: readonly string[] = [],
+	label: string | null = null,
 ): Promise<IssueListResult> {
 	const output = await runTimberRecord({
-		executable, arguments: issueListArguments(list, tracker, boardFilters), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		executable, arguments: issueListArguments(list, tracker, boardFilters, label), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
 		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of issues holds. Nothing was listed.",
 	});
 	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
+	if (label !== null && isLabelOptionUnknown(output.record, output.diagnostic, output.exitCode)) return { ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE };
 	// A Timber with custom filters has `--assigned`, so a narrowed list never falls back.
 	if (boardFilters.length === 0 && list === "my-sprint" && isAssignedOptionUnknown(output.record, output.diagnostic, output.exitCode)) {
 		const sprint = await listIssues(executable, folder, "sprint", tracker, environment, timeoutMs);
@@ -94,24 +101,36 @@ export async function listBoardFilters(
 	return readBoardFiltersRecord(output.record, output.diagnostic, output.exitCode, tracker);
 }
 
+const knownTracker = (tracker: unknown): tracker is IssueTracker => typeof tracker === "string" && (ISSUE_TRACKERS as readonly string[]).includes(tracker);
+
+/** A list request as it came over the bridge, its shape checked and not assumed, or what is wrong with it. */
+function checkedListRequest(request: unknown):
+	| { ok: true; repository: string; list: IssueList; tracker: IssueTracker; filters: string[]; label: string | null }
+	| { ok: false; message: string } {
+	const { repository, list, tracker, boardFilters, label } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
+	const problem = (message: string) => ({ ok: false as const, message });
+	if (typeof repository !== "string" || repository === "") return problem("The issue list names no repository.");
+	if (typeof list !== "string" || !(ISSUE_LISTS as readonly string[]).includes(list)) return problem("The issue list names no list this app knows.");
+	if (!knownTracker(tracker)) return problem("The issue list names no tracker this app knows.");
+	const filters = requestedBoardFilters(boardFilters);
+	if (filters === null) return problem("The issue list names custom filters Timber cannot take: each ID is a whole number, and at most 20 apply.");
+	if (label !== undefined && (list !== "open" || !isLabelName(label))) return problem("The issue list names a label Timber cannot take: only Open issues take one, of 1 to 100 characters, not only spaces, with no control characters or line breaks.");
+	return { ok: true, repository, list, tracker, filters, label: label ?? null };
+}
+
 /** Listing only for a repository in the app's list, only a list and a tracker the app knows, and only while Timber is ready. */
 export function createIssueLister(options: IssueListerOptions): IssueLister {
 	const { timber, isListed, environment, timeoutMs } = options;
 	const fail = (message: string): IssueListResult => ({ ok: false, unsupported: false, message });
 	const failFilters = (message: string): BoardFiltersResult => ({ ok: false, unsupported: false, message });
-	const knownTracker = (tracker: unknown): tracker is IssueTracker => typeof tracker === "string" && (ISSUE_TRACKERS as readonly string[]).includes(tracker);
 	return {
 		async list(request) {
-			// The request comes over the bridge, so its shape is checked and not assumed.
-			const { repository, list, tracker, boardFilters } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
-			if (typeof repository !== "string" || repository === "") return fail("The issue list names no repository.");
-			if (typeof list !== "string" || !(ISSUE_LISTS as readonly string[]).includes(list)) return fail("The issue list names no list this app knows.");
-			if (!knownTracker(tracker)) return fail("The issue list names no tracker this app knows.");
-			const filters = requestedBoardFilters(boardFilters);
-			if (filters === null) return fail("The issue list names custom filters Timber cannot take: each ID is a whole number, and at most 20 apply.");
+			const checked = checkedListRequest(request);
+			if (!checked.ok) return fail(checked.message);
+			const { repository, list, tracker, filters, label } = checked;
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the issues of ${repository}`, fail,
-				run: executable => listIssues(executable, repository, list as IssueList, tracker, environment ?? process.env, timeoutMs, filters),
+				run: executable => listIssues(executable, repository, list, tracker, environment ?? process.env, timeoutMs, filters, label),
 			});
 		},
 		async boardFilters(request) {

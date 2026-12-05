@@ -13,7 +13,10 @@ import {
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
+import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
+import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
+import { QuickFiltersBar } from "./QuickFiltersBar";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -104,14 +107,19 @@ interface BoardParts {
 	githubRepository: string | null;
 	/** Board or List, as chosen for the repository or as the board decides. */
 	issueView: IssueView;
+	/** The quick filters set for the repository, and the read of the label asked of the tracker, if any. */
+	quick: QuickFilters;
+	label: LabelRead | null;
 	openTrackingSettings: () => void;
 }
 
 function boardParts(store: AppStore, state: AppState, repository: string, view: BoardView, now: number): BoardParts {
 	const board = state.issueBoards[repository] ?? emptyBoard();
 	const trackers = board.trackers;
+	const quick = state.layout.quickFilters[repository] ?? noQuickFilters();
 	return {
-		store, state, repository, view, board, now,
+		store, state, repository, view, board, now, quick,
+		label: labelRead(board, view, quick),
 		listed: state.repositories.find(candidate => candidate.path === repository),
 		githubRepository: trackers?.ok ? trackers.githubRepository : null,
 		issueView: shownIssueView(state.layout.issueViews[repository], view.tracker, trackers),
@@ -177,21 +185,30 @@ function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: I
 		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
 		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
 	}
-	const { issues, truncated } = good.result;
+	return issuesBody(parts, good, list, tracker);
+}
+
+/** The issues of a list that found some, under the quick filters, as a Board or a List. */
+function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
+	const shown = shownIssues(good, parts.label, parts.quick);
+	if (shown.issues.length === 0) return <Quiet title={QUICK_FILTERS_TEXT.noMatch.title} text={QUICK_FILTERS_TEXT.noMatch.text} />;
+	const { issues, truncated } = shown;
+	const listed = good.result.outcome === "found" ? good.result : null;
 	const actions: IssueActions = {
 		onOpen: issue => void parts.store.openLink(issue.url),
 		onJump: issue => jumpTo(parts, issue),
 		onCheckOut: issue => checkOut(parts, issue),
 		onStart: issue => startWork(parts, issue),
 	};
-	const statuses = tracker === "github" ? projectStatusesFor(issues, parts.board.foundStatuses) : null;
+	// The columns are of the whole list, so a filter never takes a Project's Status column away.
+	const statuses = tracker === "github" ? projectStatusesFor(listed?.issues ?? [], parts.board.foundStatuses) : null;
 	return (
 		<>
 			{parts.issueView === "list"
 				? <IssueTable issues={issues} options={statuses} actions={actions} />
 				: <IssueColumns columns={statuses !== null ? projectColumns(issues, statuses) : boardColumns(issues, list, tracker)} byProject={statuses !== null} actions={actions} />}
 			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
-			{good.result.partial === true && <p className="board-foot">{describePartial(tracker)}</p>}
+			{listed?.partial === true && <p className="board-foot">{describePartial(tracker)}</p>}
 		</>
 	);
 }
@@ -341,6 +358,21 @@ function statusesHint({ board, view, issueView }: BoardParts): string | null {
 	return describeStatusesNotRead(board.statuses);
 }
 
+/** The quick filters, once a list was read: their choices are its issues, and those of the label's own read, which can go past where the list was cut off. */
+function quickFiltersBar({ store, repository, view, quick, label }: BoardParts) {
+	if (view.good === null) return null;
+	const listed = view.good.result.outcome === "found" ? view.good.result.issues : [];
+	const labelled = label?.good?.result.outcome === "found" ? label.good.result.issues.filter(one => !listed.some(other => other.url === one.url)) : [];
+	const issues = [...listed, ...labelled];
+	return <QuickFiltersBar filters={quick} issues={issues} onChange={filters => void store.setQuickFilters(repository, filters)} />;
+}
+
+/** "Showing N of M" beside the summary while a quick filter is set. */
+function shownWords({ view, label, quick }: BoardParts): string | null {
+	if (!hasQuickFilters(quick) || view.good?.result.outcome !== "found" || view.good.result.issues.length === 0) return null;
+	return describeShown(shownIssues(view.good, label, quick));
+}
+
 /** The issues board of one repository, in place of the workspace. */
 export function IssuesBoard({ repository }: { repository: string }) {
 	const store = useStore();
@@ -350,30 +382,51 @@ export function IssuesBoard({ repository }: { repository: string }) {
 	const parts = boardParts(store, state, repository, view, now);
 	const { body, bodyLinks } = boardBody(parts);
 	const hints = boardHints(parts);
-	const filterHint = boardFilterHint(parts);
-	const summary = boardSummary(view);
-	const progress = sprintBar(parts);
-	const statusHint = statusesHint(parts);
 	return (
 		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
 			<header className="board-header">
 				{boardTitleLine(parts)}
-				{(summary !== null || progress !== null) && (
-					<div className="board-summary-line">
-						{summary !== null && <p className="board-summary">{summary}</p>}
-						{progress}
-					</div>
-				)}
+				{summaryLine(parts)}
 				{view.tracker !== null && boardPickers(parts, hints, view.tracker)}
-				{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
-				{filterHint !== null && <p className="board-hint">{filterHint}</p>}
-				{statusHint !== null && <p className="board-hint">{statusHint}</p>}
-				{hints.length > 0 && !bodyLinks && (
-					<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
-				)}
+				{view.tracker !== null && quickFiltersBar(parts)}
+				{headerHints(parts, hints, bodyLinks)}
 			</header>
 			<div className="board-body">{body}</div>
 		</main>
+	);
+}
+
+/** The line under the title: the summary, how many show under the quick filters, and a sprint's progress. */
+function summaryLine(parts: BoardParts) {
+	const summary = boardSummary(parts.view);
+	const progress = sprintBar(parts);
+	const shown = shownWords(parts);
+	if (summary === null && progress === null) return null;
+	return (
+		<div className="board-summary-line">
+			{summary !== null && <p className="board-summary">{summary}</p>}
+			{shown !== null && <span className="board-shown">{shown}</span>}
+			{progress}
+		</div>
+	);
+}
+
+/** The lines under the pickers: the label asked of the tracker, the lists not set up, the custom filters, and the Project's statuses. */
+function headerHints(parts: BoardParts, hints: readonly BoardHint[], bodyLinks: boolean) {
+	const { view } = parts;
+	const filterHint = boardFilterHint(parts);
+	const statusHint = statusesHint(parts);
+	const labelHint = view.tracker === null || view.good?.result.outcome !== "found" ? null : describeLabelRead(parts.label, view.tracker, view.good.result.issues.length);
+	return (
+		<>
+			{labelHint !== null && <p className="board-hint" role="status">{labelHint}</p>}
+			{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
+			{filterHint !== null && <p className="board-hint">{filterHint}</p>}
+			{statusHint !== null && <p className="board-hint">{statusHint}</p>}
+			{hints.length > 0 && !bodyLinks && (
+				<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
+			)}
+		</>
 	);
 }
 

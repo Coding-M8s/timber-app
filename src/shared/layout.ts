@@ -1,6 +1,7 @@
 import type { Comparison } from "./file-changes";
 import { ISSUE_LISTS, type IssueList } from "./issue-lists";
 import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./board-filters";
+import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -43,6 +44,13 @@ export interface Layout {
 	 * for GitHub without a Project, else a Board.
 	 */
 	issueViews: Record<string, IssueView>;
+	/**
+	 * The quick filters set on each repository's issues board (search,
+	 * Label, Blocked, and people), by the path of its primary checkout. A
+	 * repository not named here has none set. They narrow the list shown, in
+	 * the app.
+	 */
+	quickFilters: Record<string, QuickFilters>;
 	/** The repository groups that are folded, each named by its id. */
 	collapsedGroups: string[];
 	/**
@@ -102,6 +110,7 @@ export function defaultLayout(): Layout {
 		issueLists: {},
 		issueFilters: {},
 		issueViews: {},
+		quickFilters: {},
 		collapsedGroups: [],
 		openAgentLists: [],
 		chopsOpen: false,
@@ -135,7 +144,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, issueViews, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -147,6 +156,7 @@ export function readLayout(value: unknown): Layout {
 	layout.issueLists = readIssueLists(issueLists);
 	layout.issueFilters = readIssueFilters(issueFilters);
 	layout.issueViews = readIssueViews(issueViews);
+	layout.quickFilters = readQuickFiltersByPath(quickFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
 	layout.openAgentLists = readPaths(openAgentLists);
 	return layout;
@@ -171,6 +181,20 @@ function readIssueViews(value: unknown): Record<string, IssueView> {
 	}
 	return views;
 }
+
+/** The quick filters remembered for each repository. A path that is empty, or filters with nothing set, are left out. */
+function readQuickFiltersByPath(value: unknown): Record<string, QuickFilters> {
+	const read: Record<string, QuickFilters> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return read;
+	for (const [path, filters] of Object.entries(value)) {
+		const one = path === "" ? null : readQuickFilters(filters);
+		if (one !== null) read[path] = one;
+	}
+	return read;
+}
+
+const sameQuickFiltersByPath = (one: Readonly<Record<string, QuickFilters>>, other: Readonly<Record<string, QuickFilters>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, filters]) => other[path] !== undefined && sameQuickFilters(filters, other[path]!));
 
 /** Whether two records of plain values by path hold the same. */
 const sameByPath = <Value>(one: Readonly<Record<string, Value>>, other: Readonly<Record<string, Value>>) =>
@@ -228,6 +252,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
 		&& sameByPath(one.issueViews, other.issueViews)
+		&& sameQuickFiltersByPath(one.quickFilters, other.quickFilters)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
 		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& one.chopsOpen === other.chopsOpen
@@ -285,13 +310,26 @@ export function chooseIssueFilters(layout: Layout, repository: string, filters: 
 	return { ...layout, issueFilters: { ...layout.issueFilters, [repository]: filters.map(({ id, name }) => ({ id, name })) } };
 }
 
+/** The layout with these quick filters set on the repository's issues board; none set forgets the repository's entry. */
+export function chooseQuickFilters(layout: Layout, repository: string, filters: QuickFilters): Layout {
+	const now = layout.quickFilters[repository];
+	if (!hasQuickFilters(filters)) {
+		if (now === undefined) return layout;
+		const { [repository]: _forgotten, ...quickFilters } = layout.quickFilters;
+		return { ...layout, quickFilters };
+	}
+	if (now !== undefined && sameQuickFilters(filters, now)) return layout;
+	return { ...layout, quickFilters: { ...layout.quickFilters, [repository]: { ...filters, people: [...filters.people] } } };
+}
+
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.issueViews;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.issueViews || repository in layout.quickFilters;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
 	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
+	const { [repository]: _forgottenQuick, ...quickFilters } = layout.quickFilters;
 	return {
 		...layout,
 		collapsed: layout.collapsed.filter(path => path !== repository),
@@ -299,6 +337,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 		issueLists,
 		issueFilters,
 		issueViews,
+		quickFilters,
 	};
 }
 

@@ -59,12 +59,38 @@ export const LIST_LIMIT = 50;
  * The list's arguments. The tracker is always named, so the board never
  * depends on a default the app did not see. Each ticked custom filter's ID
  * adds a `--board-filter`, and Timber then lists only the board's issues
- * that match every one; the list is otherwise read as without them.
+ * that match every one; the list is otherwise read as without them. A
+ * label limits `open` to the issues carrying it. It is one argument with
+ * the option, `--label=<name>`, so a name that starts with `-` is never
+ * read as an option, and only `open` takes it.
  */
-export function issueListArguments(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = []): string[] {
+export function issueListArguments(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = [], label: string | null = null): string[] {
 	const options = list === "my-sprint" ? ["--assigned"] : list === "sprint" ? [] : ["--limit", String(LIST_LIMIT)];
-	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options, ...boardFilters.flatMap(id => ["--board-filter", id])];
+	const labelled = label !== null && list === "open" ? [`--label=${label}`] : [];
+	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options, ...labelled, ...boardFilters.flatMap(id => ["--board-filter", id])];
 }
+
+/** Timber takes a label name of at most this many characters (Unicode code points). */
+export const LABEL_NAME_LIMIT = 100;
+const NOT_IN_A_NAME = /[\p{Cc}\u2028\u2029]/u;
+
+/**
+ * Whether Timber takes a text as `--label`: 1 to 100 code points, not only
+ * spaces, with no control characters or line and paragraph separators.
+ * It is passed as given, never trimmed.
+ */
+export function isLabelName(value: unknown): value is string {
+	if (typeof value !== "string") return false;
+	const length = Array.from(value).length;
+	return length > 0 && length <= LABEL_NAME_LIMIT && value.trim() !== "" && !NOT_IN_A_NAME.test(value);
+}
+
+/**
+ * Whether the tracker can be asked for a label's open issues with this
+ * name. GitHub reads a comma as several labels that must all be present,
+ * so Timber refuses a name with one there.
+ */
+export const canAskForLabel = (tracker: IssueTracker, label: string) => isLabelName(label) && !(tracker === "github" && label.includes(","));
 
 /**
  * What to list: a repository in the app's list, by its primary checkout, one
@@ -76,6 +102,8 @@ export interface IssueListRequest {
 	list: IssueList;
 	tracker: IssueTracker;
 	boardFilters?: string[];
+	/** Only on `open`: the issues carrying this label, as the tracker matches it, without case (see `isLabelName`). */
+	label?: string;
 }
 
 /**
@@ -129,6 +157,8 @@ const DIAGNOSTIC_LIMIT = 300;
 const SPRINT_NAME_LIMIT = 100;
 /** A Timber older than `sprint --assigned` rejects the option as one without the command rejects that (see `openIssuesRecord`). */
 const ASSIGNED_UNKNOWN_TO_TIMBER = /^error: unknown option '--assigned'/m;
+/** A Timber older than `open --label`, such as 0.2.0, rejects it the same way, naming the option with its value. */
+const LABEL_UNKNOWN_TO_TIMBER = /^error: unknown option '--label[=']/m;
 
 /**
  * Whether a run of `sprint --assigned` came from a Timber without the
@@ -138,6 +168,17 @@ const ASSIGNED_UNKNOWN_TO_TIMBER = /^error: unknown option '--assigned'/m;
 export function isAssignedOptionUnknown(stdout: string, stderr: string, exitCode: number | null): boolean {
 	return exitCode === 1 && stdout.trim() === "" && ASSIGNED_UNKNOWN_TO_TIMBER.test(stderr);
 }
+
+/**
+ * Whether a run of `open --label=<name>` came from a Timber without the
+ * option: exit 1, nothing printed, and Commander's words on standard error.
+ */
+export function isLabelOptionUnknown(stdout: string, stderr: string, exitCode: number | null): boolean {
+	return exitCode === 1 && stdout.trim() === "" && LABEL_UNKNOWN_TO_TIMBER.test(stderr);
+}
+
+/** What a Timber without `open --label` is told by: the board then matches the label only among the issues it read. */
+export const UNSUPPORTED_LABEL_MESSAGE = "This Timber cannot ask the tracker for a label's open issues. Timber 0.3.0 or newer can.";
 
 export const UNSUPPORTED_LIST_MESSAGE = `This Timber has no ${APP_ISSUES_COMMAND}. The issues board needs a Timber built from its main branch.`;
 
