@@ -1,0 +1,286 @@
+import { wordsOf } from "../shared/issue-search";
+import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
+import { SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
+import type { SettingsSection } from "./store/state";
+import { SETTINGS_GROUP_TITLES, TIMBER_GROUP_TITLES } from "./timber-settings-format";
+
+/**
+ * The search at the top of the Settings list (issue 660): what it can find,
+ * how typed text matches, and its keys. Pure, so it can be tested without a
+ * window. The dialog finds each result on screen with ./settings-search-target.ts.
+ */
+
+/**
+ * One thing the search can find in a section: a setting's label as the
+ * section shows it, or the heading of a group of settings. `group` is the
+ * heading of the group it sits in, when it sits in one.
+ */
+export interface SearchItem {
+	label: string;
+	group?: string;
+}
+
+const inGroup = (group: string, labels: readonly string[]): SearchItem[] => [{ label: group }, ...labels.map(label => ({ label, group }))];
+
+/** What Timber's Machine and Repository sections show in each of their groups. Repository adds a few of its own. */
+function timberItems(scope: "machine" | "repository"): SearchItem[] {
+	const repository = scope === "repository";
+	return [
+		...inGroup("File", repository ? ["Change the tracked file with the next save"] : []),
+		...inGroup(TIMBER_GROUP_TITLES.editor, ["Command", "Argument", ...repository ? ["Open it by itself when opening a workspace", "Orca terminals"] : []]),
+		...inGroup(TIMBER_GROUP_TITLES.agent, ["Command", "Argument", "Start it by itself when opening a workspace", "Wait for setup scripts first"]),
+		...inGroup(TIMBER_GROUP_TITLES.git, ["Starting branch", "Git remote", "Worktree folder"]),
+		...inGroup(TIMBER_GROUP_TITLES.scripts, ["Setup script", "Pre-done script"]),
+		...inGroup(TIMBER_GROUP_TITLES.tracking, [
+			"Default issue tracker", "Project", "Milestone", "Jira site", "Site address", "Cloud ID", "Current sprint from", "Board ID", "Sprint JQL",
+			"Jira project", "Jira email", "Jira API token", "Remove the saved Jira login", "Team", "Linear API key", "Remove the saved Linear key",
+		]),
+		{ label: SETTINGS_GROUP_TITLES.workflows },
+	];
+}
+
+/**
+ * Everything the search finds in each section, top to bottom as the
+ * section shows it. A new setting adds its label here, under its group's
+ * heading; the browser test in tests/settings-search-browser.test.ts fails
+ * on a group heading, label, or switch a section shows that is not listed.
+ * A label shown only in some states, such as Jira's fields, is listed
+ * too: picking it while it is hidden shows its group instead.
+ */
+export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly SearchItem[]>> = {
+	layout: [
+		...inGroup("Window", ["Sidebar side", "Zoom"]),
+		...inGroup("Plan limits", ["Where the limits show"]),
+		...inGroup("Files", ["Show ignored files"]),
+	],
+	tags: [{ label: "Tags" }, ...inGroup("Merged worktrees", ["Merged worktree name"])],
+	theme: [
+		...inGroup("Appearance", ["Use", "Theme", "When the system is light", "When the system is dark"]),
+		...inGroup("Your themes", ["Start from"]),
+	],
+	terminal: [
+		...inGroup("Appearance", ["Font", "Text size", "Cursor"]),
+		...inGroup("New sessions", ["Name new sessions after"]),
+	],
+	rendering: inGroup("Renderer", ["DMA-BUF renderer"]),
+	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }],
+	agents: [
+		...inGroup("Your agents", ["Show plan limits"]),
+		...inGroup("Sessions", ["Put idle agents to sleep"]),
+		...inGroup("Writing text", ["Generate text with"]),
+		{ label: "Per repository" },
+		...inGroup("Plan limits", ["Cursor API key for plan limits"]),
+	],
+	chops: [
+		...inGroup("Behaviour", ["Use chops", "Play each chop's sound"]),
+		{ label: "Your chops" },
+		{ label: "From the repository" },
+	],
+	shortcuts: [
+		...shortcutGroups(true).flatMap(group => inGroup(group.title, group.ids.map(id => SHORTCUT_LABELS[id]))),
+		{ label: "Fixed keys" },
+	],
+	phone: [{ label: "Let phones connect" }, { label: "Pair a phone" }, { label: "Paired phones" }],
+	notifications: [
+		{ label: "Status hooks" },
+		...inGroup("Desktop notifications", ["Show desktop notifications"]),
+		...inGroup("Per state", ["When an agent"]),
+	],
+	fetch: inGroup("Background fetching", ["Fetch in the background", "Minutes between fetches"]),
+	pull: [...inGroup("Confirmation", ["Ask before pulling"]), { label: "Skip for these repositories" }],
+	about: [{ label: "Version" }, { label: "Updates" }, { label: "Licenses" }, { label: "Uninstall" }],
+	executable: [{ label: "In use" }, ...inGroup("Which Timber", ["Path"])],
+	machine: timberItems("machine"),
+	repository: timberItems("repository"),
+};
+
+/** Where a result is, as its second line says it: the list's group, the section, and the group in the section, those it has. */
+export type SearchPlace = readonly string[];
+
+/** One row of the search's results: a section, or a setting or group heading in one. */
+export interface SettingsSearchResult {
+	/** Unique among the results, for the row's id. */
+	key: string;
+	section: SettingsSection;
+	kind: "section" | "setting";
+	label: string;
+	/** The group in the section it sits in, or null. */
+	group: string | null;
+	place: SearchPlace;
+	/** Where the typed words are in `label`, as [start, end) ranges in order, none overlapping. */
+	marks: readonly (readonly [number, number])[];
+}
+
+/** The list's group of each section; About, at the foot, has none. */
+function navGroupOf(section: SettingsSection): string | null {
+	return SETTINGS_NAV_GROUPS.find(group => group.sections.includes(section))?.label ?? null;
+}
+
+/** The sections in the order the list shows them. */
+const LISTED_SECTIONS: readonly SettingsSection[] = [...SETTINGS_NAV_GROUPS.flatMap(group => group.sections), SETTINGS_NAV_FOOT];
+
+/** Each word's places in `label`, case ignored, merged where they touch or overlap. */
+export function wordMarks(label: string, words: readonly string[]): [number, number][] {
+	const lower = label.toLowerCase();
+	const ranges: [number, number][] = [];
+	for (const word of words) {
+		for (let at = lower.indexOf(word); at !== -1; at = lower.indexOf(word, at + 1)) ranges.push([at, at + word.length]);
+	}
+	ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const merged: [number, number][] = [];
+	for (const range of ranges) {
+		const last = merged.at(-1);
+		if (last !== undefined && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+		else merged.push([range[0], range[1]]);
+	}
+	return merged;
+}
+
+const holdsAll = (text: string, words: readonly string[]) => {
+	const lower = text.toLowerCase();
+	return words.every(word => lower.includes(word));
+};
+const holdsAny = (text: string, words: readonly string[]) => {
+	const lower = text.toLowerCase();
+	return words.some(word => lower.includes(word));
+};
+
+/**
+ * What the search finds for `text`, or null when nothing is typed, so the
+ * full list shows. Case is ignored and every typed word must be found, as
+ * in the app's other filters. A section matches by its name and its group's
+ * name. A setting or group heading matches when at least one word is in its
+ * own label and every word is in its label, its group, its section, or the
+ * list's group, so "timber" finds Timber's sections without every setting
+ * in them. Sections come first, then the rest, each in the list's order.
+ */
+export function settingsSearch(text: string): SettingsSearchResult[] | null {
+	const words = wordsOf(text);
+	if (words.length === 0) return null;
+	const sections = LISTED_SECTIONS.flatMap(section => sectionMatch(section, words));
+	const settings = LISTED_SECTIONS.flatMap(section => itemMatches(section, words));
+	return [...sections, ...settings];
+}
+
+/** Where a section is in the list: its group's name, when it has one, then its own. */
+function sectionPlace(section: SettingsSection): string[] {
+	const navGroup = navGroupOf(section);
+	const name = SETTINGS_SECTION_LABELS[section];
+	return navGroup === null ? [name] : [navGroup, name];
+}
+
+/** The section as a result, when every word is in its name or its group's. */
+function sectionMatch(section: SettingsSection, words: readonly string[]): SettingsSearchResult[] {
+	const around = sectionPlace(section);
+	if (!holdsAll(around.join(" "), words)) return [];
+	const name = SETTINGS_SECTION_LABELS[section];
+	return [{ key: section, section, kind: "section", label: name, group: null, place: around.slice(0, -1), marks: wordMarks(name, words) }];
+}
+
+/** The section's settings and group headings that match, by the rule `settingsSearch` gives. */
+function itemMatches(section: SettingsSection, words: readonly string[]): SettingsSearchResult[] {
+	const around = sectionPlace(section);
+	return SETTINGS_SEARCH_ITEMS[section].flatMap((item, index) => {
+		const group = item.group ?? null;
+		const place = group === null ? around : [...around, group];
+		if (!holdsAny(item.label, words) || !holdsAll([item.label, ...place].join(" "), words)) return [];
+		return [{ key: `${section}-${index}`, section, kind: "setting" as const, label: item.label, group, place, marks: wordMarks(item.label, words) }];
+	});
+}
+
+/** A result's label in pieces, each marked or not, to draw the typed words in it. */
+export function markedParts(label: string, marks: SettingsSearchResult["marks"]): { text: string; marked: boolean }[] {
+	const parts: { text: string; marked: boolean }[] = [];
+	let at = 0;
+	for (const [start, end] of marks) {
+		if (start > at) parts.push({ text: label.slice(at, start), marked: false });
+		parts.push({ text: label.slice(start, end), marked: true });
+		at = end;
+	}
+	if (at < label.length) parts.push({ text: label.slice(at), marked: false });
+	return parts;
+}
+
+/** The line above the results: how many there are, or that there are none. */
+export function resultCountWords(count: number): string {
+	if (count === 0) return "No settings match";
+	return count === 1 ? "1 result" : `${count} results`;
+}
+
+/** The second line of a result: where it is, such as "Activity › Fetching". */
+export function placeWords(place: SearchPlace): string {
+	return place.join(" › ");
+}
+
+/** The key hint at the end of the field: what focuses it while empty, what clears it once something is typed. */
+export function searchKeyHint(text: string, mac: boolean): string {
+	if (text !== "") return "Esc";
+	return mac ? "⌘F" : "Ctrl F";
+}
+
+/** What a key in the search field does: move the active result, pick it, clear the text, or nothing of the search's. */
+export type SearchKeyAction = { kind: "move"; active: number } | { kind: "pick" } | { kind: "clear" } | null;
+
+/**
+ * A key in the search field, with `count` results and `active` the one
+ * that is active: Down and Up step and stop at the ends, Home and End are
+ * left to the text, Enter picks the active result, and Escape clears the
+ * text when there is some. Escape with nothing typed is the dialog's, which
+ * closes it.
+ */
+export function settingsSearchKey(key: string, text: string, active: number, count: number): SearchKeyAction {
+	switch (key) {
+		case "ArrowDown":
+			return count === 0 ? null : { kind: "move", active: Math.min(active + 1, count - 1) };
+		case "ArrowUp":
+			return count === 0 ? null : { kind: "move", active: Math.max(active - 1, 0) };
+		case "Enter":
+			return count === 0 ? null : { kind: "pick" };
+		case "Escape":
+			return text === "" ? null : { kind: "clear" };
+		default:
+			return null;
+	}
+}
+
+/**
+ * Do what a key in the search field asks (`settingsSearchKey`), through the
+ * field's handlers. Answers whether the key was the search's, so the field
+ * keeps it from the dialog.
+ */
+export function applySearchKey(
+	key: string,
+	state: { text: string; active: number; count: number },
+	handlers: { move(active: number): void; clear(): void; pick(): void },
+): boolean {
+	const action = settingsSearchKey(key, state.text, state.active, state.count);
+	if (action === null) return false;
+	if (action.kind === "move") handlers.move(action.active);
+	else if (action.kind === "clear") handlers.clear();
+	else handlers.pick();
+	return true;
+}
+
+/** Why a result in another section does nothing while a section saves, as its tooltip says. */
+export const SEARCH_BLOCKED_WORDS = "Another section is saving";
+
+/** The parts of a key press `takesSearchFocusKey` reads, so it can be tested without a window. */
+export interface SearchFocusKey {
+	key: string;
+	ctrlKey: boolean;
+	metaKey: boolean;
+	altKey: boolean;
+	shiftKey: boolean;
+}
+
+/**
+ * Whether a key press anywhere in Settings focuses the search: Ctrl+F, or
+ * Cmd+F on macOS, with no other modifier. Not in a field of Settings,
+ * Shortcuts, where the key is being set (Ctrl+F is a reserved chord there,
+ * which the field says), and not in a dialog shown over Settings.
+ */
+export function takesSearchFocusKey(event: SearchFocusKey, mac: boolean, where: { shortcutField: boolean; otherDialog: boolean }): boolean {
+	if (event.key.toLowerCase() !== "f" || event.altKey || event.shiftKey) return false;
+	if (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return false;
+	return !where.shortcutField && !where.otherDialog;
+}

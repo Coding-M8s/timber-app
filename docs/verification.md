@@ -11611,3 +11611,58 @@ Run on Linux x64 with Bun 1.4.5, with Chrome for the browser tests:
 - Not run: a real phone against a real desktop, an agent that waits for setup
   in the real app (it is run through a fake desktop and the mock), and
   Windows and macOS.
+
+## Settings: clearer groups in the list, and a search (issue 660)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
+
+- The approved mock was drawn in the app over the mock engine, dark theme,
+  and the built list and search were compared with it by eye at 1100 by
+  760 and at 400 by 760 (the narrow layout: the search on its own row, the
+  sections in a wrapping row without headings, indent, or rule).
+- `bun run test tests/settings-search-format.test.ts
+  tests/settings-search-target.test.ts tests/settings-search-view.test.tsx
+  tests/settings-search-browser.test.ts tests/settings-nav.test.ts
+  tests/shortcuts-section.test.tsx tests/shortcuts.test.ts
+  tests/app-shell.test.tsx tests/agents.test.tsx tests/chops-section.test.tsx
+  tests/open-in-editor.test.tsx tests/issue-tracking-link-browser.test.ts
+  tests/issue-search.test.ts tests/issue-search-parse.test.ts
+  tests/shared-issue-search-split.test.ts tests/timings.test.ts` and every
+  `tests/settings-*-browser.test.ts`, with the other tests that import the
+  changed modules (51 files): every test passed, browser tests included.
+- tests/settings-search-format.test.ts checks matching (nothing typed,
+  case, every word in any order, words on the group, section, and list's
+  group with one in the label, sections first, About with no place,
+  Timber's Machine and Repository, shortcuts, no match, unique keys), the
+  marks and their pieces, the count words, the key hint, the field's keys
+  and applying them, Ctrl+F and Cmd+F with each
+  modifier and place, and that every section lists something, each label
+  once in its group, under its group's heading.
+  tests/settings-search-target.test.ts finds a result in a stand-in panel:
+  a label two groups share, a switch with a hint, a choice's chosen option,
+  a group heading, a hidden setting's group, a disabled control skipped,
+  scrolling and focus, the list's entry when nothing takes the keyboard,
+  waiting for a setting to be drawn and stopping, and where Ctrl+F was
+  pressed. tests/settings-search-view.test.tsx checks the field's combobox
+  attributes, status, and key hint, and the results' rows, marks, places,
+  and a blocked row.
+- tests/settings-search-browser.test.ts, in headless Chrome over the mock
+  engine: Ctrl+F focuses the search; "fetch" lists four results with their
+  places and marks; Enter on a result clears the search, shows Fetching,
+  and focuses the interval in view; "jira token" picks Repository's field
+  low in the section, in view, with the list's entry in sight; a click
+  picks; "zebra" says "No settings match" and Enter does nothing; Escape
+  clears, and a second Escape closes Settings; while a save is held, a
+  result in another section is disabled and does nothing, and works once
+  the save ends; Down keeps the active result in sight; a section link
+  while results show brings the list back with the keyboard on the entry;
+  Ctrl+F in a shortcut field stays there; and the list of what the search
+  finds matches every group heading, label, and switch each section shows,
+  both ways, apart from those named as shown only in another state.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: no introduced
+  issues (one inherited finding in src/shared/issue-search.ts,
+  readLinkedPullRequest, excluded by the gate).
+- Not run: the Electrobun window on any platform, where Escape's default
+  in the webview may differ from Chrome's, and Windows and macOS (Cmd+F is checked only as pure logic
+  and markup).
