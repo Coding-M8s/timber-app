@@ -8591,12 +8591,41 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   any case, on Windows). Only the agents of the registry with a `resume`
   go back. With Detect, anything
   else, a wrapper script included, starts exactly as typed and fresh after
-  a restart. So when an agent's command now runs another program, it gets
+  a restart, except `env` running an agent, read as below. So when an agent's command now runs another program, it gets
   no resume flag, and one agent never gets another's id. A wrapper such as
   `claude-personal` goes back once its row picks Claude Code: it gets
   `--session-id <uuid>` on a fresh start and `--resume <uuid>` after a
   restart, ahead of its own arguments, and the rules below still read
   those arguments.
+- **A command of a row in Settings that starts with `env`** (issue 659),
+  such as `env CLAUDE_CONFIG_DIR=<folder> claude`, is read through it
+  (`readEnvCommand` in `src/shared/env-command.ts`, which names no agent):
+  the `NAME=value` words are what `env` sets, the next word is the program,
+  and the words after it are the program's own. When that program is an
+  agent, by the row's picked agent or by its name (the file it leads to
+  looked up on the PATH `env` sets, else the app's), the rules here read
+  the program and its arguments, and the app's words go right after the
+  program, not after `env`: `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>
+  claude --resume <uuid> --model opus`. The program is passed to `env` as
+  typed, so `env` finds it as before, and the command shown is what runs.
+  The session's `shell` is the program as found, so its chip and mark name
+  the agent, and the status hook files, the sleeping chip, and Settings'
+  Detect read the same program. Its conversation folder is read with
+  `env`'s variables on top of the app's, so `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, `HOME`, or `XDG_CONFIG_HOME` set there count, and the
+  folder variable wins over the row's Config folder, as `env` sets it
+  after the app does. An option of `env` before the program (`-i`, `-u`,
+  `-S`, `-C`, `--`), no program, or a program that is no agent leaves the
+  command exactly as typed, and an `env` command that is not read through
+  never gets the app's words, even with an agent picked. A workflow's own
+  agent and an arena attempt run as Timber gives them and are not read
+  through `env`. Asking an agent for its sign-in, plan limits, or text
+  runs the executable without `env`'s variables, so such a row is a
+  wrapper there with its agent picked, and no agent with Detect. A
+  relative folder (`env CLAUDE_CONFIG_DIR=.claude-x claude`) is not taken,
+  as for the other variables: the app looks in the default folder and the
+  agent starts fresh, with the note. Settings' line of where the row was
+  found names `env`, not the program.
 - **A command that already picks a conversation, or runs without one,** is
   started exactly as typed, fresh, with no id saved: for Claude Code
   `--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--from-pr`,

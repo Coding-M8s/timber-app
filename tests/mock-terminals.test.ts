@@ -215,6 +215,26 @@ describe("agentStartOf", () => {
 	});
 });
 
+describe("an agent from Settings whose command starts with env (issue 659)", () => {
+	const envClaude: AgentSetting = { name: "Personal", command: "env CLAUDE_CONFIG_DIR=/x claude -c" };
+	const envLaunch = launch({ name: "Personal", executable: "env", arguments: ["CLAUDE_CONFIG_DIR=/x", "claude", "--model", "m"] });
+
+	test("its words go right after the program, and the session's shell is the agent", () => {
+		const started = agentStartOf(envClaude, envLaunch, envLaunch.arguments, CONVERSATION, []);
+		expect(started).toEqual({ resumable: "claude", conversation: CONVERSATION, args: ["CLAUDE_CONFIG_DIR=/x", "claude", "--resume", CONVERSATION, "--model", "m"] });
+		const session = sessionOf("t", base, worktree, parts({ launch: envLaunch, agent: envClaude, shell: "/usr/local/bin/env", args: started.args }), [], () => "plain");
+		expect(session).toMatchObject({ shell: "/usr/local/bin/claude", program: "claude", command: `/usr/local/bin/env CLAUDE_CONFIG_DIR=/x claude --resume ${CONVERSATION} --model m` });
+	});
+
+	test("another program, or an env option, starts as typed", () => {
+		const plain = launch({ executable: "env", arguments: ["A=1", "sh"] });
+		expect(agentStartOf({ name: "Plain", command: "env A=1 sh" }, plain, plain.arguments, CONVERSATION, [])).toEqual({ resumable: null, conversation: null, args: ["A=1", "sh"] });
+		const optioned = launch({ executable: "env", arguments: ["-i", "claude"] });
+		expect(agentStartOf({ name: "Opt", command: "env -i claude", agent: "claude" }, optioned, optioned.arguments, CONVERSATION, [])).toEqual({ resumable: null, conversation: null, args: ["-i", "claude"] });
+		expect(sessionOf("t", base, worktree, parts({ launch: plain, agent: { name: "Plain", command: "env A=1 sh" }, shell: "/usr/local/bin/env", args: ["A=1", "sh"] }), [], () => "plain").shell).toBe("/usr/local/bin/env");
+	});
+});
+
 describe("commandOf", () => {
 	const launched = { shell: "/usr/local/bin/claude", args: ["-c"] };
 

@@ -2551,6 +2551,24 @@ logins. The app never reads a tracker login and never signs in.
   going back to its conversation after a restart; Detect goes by the
   executable's name. Config folder is where that agent keeps its
   conversations."
+  A command that starts with `env` and its variables, such as
+  `env CLAUDE_CONFIG_DIR=/home/me/.claude-personal claude`, is read as the
+  agent it runs (issue 659): Detect names that agent, the hint says it goes
+  back to its conversation, and its chip's executable is `claude`, not
+  `env`. The command shown before it runs is what runs, with the app's
+  words right after the agent's executable:
+  `/usr/bin/env CLAUDE_CONFIG_DIR=/home/me/.claude-personal claude
+  --session-id <uuid>`. Its conversation is looked for in the folder its
+  variable names, which wins over the row's Config folder, as `env` sets it
+  last; a row whose Config folder differs says "Its command sets
+  CLAUDE_CONFIG_DIR with env, which wins over this folder." No shell runs,
+  so a value such as `~/.claude-personal`, or a relative one, is passed as
+  typed; the app looks in the default folder and the agent starts fresh.
+  Such a row with Detect gets no plan limits, sign-in, or text, which ask
+  the executable, `env`, without its variables. An
+  `env` option before the program, such as `env -i claude`, or a program
+  that is not an agent, runs exactly as typed and starts fresh after a
+  restart, as before.
   Under the line that says where it was found, a saved row whose agent is
   known and found gets a Sign-in line (issue 347), in the status line's look:
   "Sign-in  Signed in, says claude auth status --json.", with the command
