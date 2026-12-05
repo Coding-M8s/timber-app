@@ -19,7 +19,7 @@ import {
 	type Chop, type PersonalChop, chopDigestInput, mergeChops, parseChopsFile, readPersonalChops, salvagePersonalChops, samePersonalChops, writePersonalChops,
 } from "../src/shared/chops";
 import { defaultPreferences, readPreferences, writePreferences } from "../src/shared/preferences";
-import type { SoundChoice } from "../src/shared/sound-setting";
+import { BUNDLED_SOUNDS, BUNDLED_SOUND_LABELS, type SoundChoice } from "../src/shared/sound-setting";
 import type { Repository } from "../src/shared/model";
 import type { OpenTerminalResult, TerminalSession } from "../src/shared/terminal";
 import { windows } from "./support/runtime";
@@ -381,6 +381,8 @@ describe("choosing a chop's sound", () => {
 		const props = { idBase: "v", chop, path: "/r/.timber/chops.json", saving: false, blocked: null, soundProblem: null, customSoundPath: undefined, onClose: () => {}, onPickSound: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {} };
 		const markup = renderToStaticMarkup(<FileChopView {...props} />);
 		expect(markup).toContain('<option value="bundled:ping" selected="">Ping</option>');
+		// Every sound that comes with the app is offered, in order.
+		expect([...markup.matchAll(/<option value="bundled:([a-z]+)"[^>]*>([^<]+)<\/option>/g)].map(match => [match[1], match[2]])).toEqual(BUNDLED_SOUNDS.map(name => [name, BUNDLED_SOUND_LABELS[name]]));
 		expect(markup).toContain("Kept in the app&#x27;s settings, never in the file.");
 		expect(markup).not.toContain("<input");
 		expect(markup).not.toContain("<textarea");

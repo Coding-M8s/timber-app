@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { NOTIFICATIONS_TEXT, NotificationsSectionView } from "../src/mainview/components/settings/NotificationsSection";
 import { describeSoundOutcome, notificationsDraftOf, sameNotificationsDraft, pickSound, soundOptionOf, toggleState, withStateSound } from "../src/mainview/notifications-format";
-import { defaultStateSounds } from "../src/shared/sound-setting";
+import { BUNDLED_SOUNDS, BUNDLED_SOUND_LABELS, defaultStateSounds } from "../src/shared/sound-setting";
 import { defaultPreferences } from "../src/shared/preferences";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sessionsOf } from "../src/mainview/store/state";
@@ -391,6 +391,9 @@ describe("the Notifications section of Settings", () => {
 		}
 		expect(markup.match(/<option value="none" selected="">None<\/option>/g)).toHaveLength(4);
 		expect(markup).toContain('<option value="bundled:chime">Chime</option>');
+		// Every sound that comes with the app, in order, in each state's picker.
+		const bundled = BUNDLED_SOUNDS.map(name => `<option value="bundled:${name}">${BUNDLED_SOUND_LABELS[name]}</option>`).join("");
+		expect(markup.split(bundled)).toHaveLength(5);
 		expect(markup).toContain('<option value="system">System sound</option>');
 		expect(markup).toContain(">Your own file...</option>");
 		expect(markup).toContain("none until you choose one.");
@@ -449,6 +452,7 @@ describe("the Notifications section of Settings", () => {
 		const bell = "/home/me/sounds/bell.ogg";
 		expect(pickSound("none", undefined)).toEqual({ kind: "set", sound: null });
 		expect(pickSound("bundled:ping", undefined)).toEqual({ kind: "set", sound: { kind: "bundled", name: "ping" } });
+		for (const name of BUNDLED_SOUNDS) expect(pickSound(`bundled:${name}`, undefined)).toEqual({ kind: "set", sound: { kind: "bundled", name } });
 		expect(pickSound("system", bell)).toEqual({ kind: "set", sound: { kind: "system" } });
 		expect(pickSound("custom", bell)).toEqual({ kind: "set", sound: { kind: "custom", path: bell } });
 		expect(pickSound("custom", undefined)).toEqual({ kind: "choose-file" });
@@ -485,7 +489,8 @@ describe("the Notifications section of Settings", () => {
 		engine.pickSoundFile(null);
 		expect(await store.chooseSoundFile()).toEqual({ outcome: "cancelled" });
 		expect(await store.playSound({ kind: "system" })).toEqual({ outcome: "played" });
-		expect(engine.previewSounds()).toEqual([{ kind: "system" }]);
+		for (const name of BUNDLED_SOUNDS) expect(await store.playSound({ kind: "bundled", name })).toEqual({ outcome: "played" });
+		expect(engine.previewSounds()).toEqual([{ kind: "system" }, ...BUNDLED_SOUNDS.map(name => ({ kind: "bundled" as const, name }))]);
 		const sounds = { ...defaultStateSounds(), crashed: { kind: "custom" as const, path: "/home/me/sounds/bell.ogg" } };
 		expect((await store.savePreferences({ sounds })).outcome).toBe("saved");
 		expect((await engine.loadPreferences()).sounds).toEqual(sounds);
