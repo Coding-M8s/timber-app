@@ -99,8 +99,15 @@ describe("issueSelector", () => {
 
 describe("issueTrackersOf", () => {
 	test("lists GitHub when the repository has a GitHub remote", () => {
-		expect(issueTrackersOf(settings(), "a/b")).toEqual({ ok: true, defaultTracker: null, available: ["github"], githubRepository: "a/b" });
-		expect(issueTrackersOf(settings(), null)).toEqual({ ok: true, defaultTracker: null, available: [], githubRepository: null });
+		expect(issueTrackersOf(settings(), "a/b")).toEqual({ ok: true, defaultTracker: null, available: ["github"], githubRepository: "a/b", githubProject: null });
+		expect(issueTrackersOf(settings(), null)).toEqual({ ok: true, defaultTracker: null, available: [], githubRepository: null, githubProject: null });
+	});
+
+	test("names the GitHub Project the sprint is read from, only when [github].project is set", () => {
+		expect(issueTrackersOf(settings({ effective: { github: { project: "example/5" } } }), "a/b")).toMatchObject({ githubProject: "example/5" });
+		expect(issueTrackersOf(settings({ effective: { github: { milestone: "v1" } } }), "a/b")).toMatchObject({ githubProject: null });
+		expect(issueTrackersOf(settings({ effective: { github: false } }), "a/b")).toMatchObject({ githubProject: null });
+		expect(issueTrackersOf(settings({ effective: { github: { project: " " } } }), "a/b")).toMatchObject({ githubProject: null });
 	});
 
 	test("lists Jira only when a site and a login apply", () => {

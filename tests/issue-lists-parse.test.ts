@@ -100,7 +100,7 @@ describe("readIssueListRecord for my issues in the sprint", () => {
 describe("intersectMySprint, for a Timber without --assigned", () => {
 	const issue = (key: string, assignedToMe: boolean | null, category: "open" | "closed" = "open", repository = "timber"): SuggestedIssue => ({
 		tracker: "github", key, url: `https://github.com/example/${repository}/issues/${key}`, title: `Issue ${key}`,
-		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false,
+		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false, labels: [], projectStatus: null,
 	});
 	const sprint = (issues: SuggestedIssue[], truncated = false): IssueListResult => ({ ok: true, outcome: "found", issues, truncated, sprint: { name: "v0.3", source: "github-milestone" } });
 	const assigned = (issues: SuggestedIssue[]): IssueListResult => ({ ok: true, outcome: "found", issues, truncated: false, sprint: null });
@@ -176,6 +176,43 @@ describe("readIssueListRecord, on what Timber printed", () => {
 		// A record from a Timber older than the fields reads them as unknown.
 		const older = readIssueListRecord(fixture("assigned.json"), "", 0, "assigned", "github");
 		expect(older.ok && older.outcome === "found" && older.issues.every(issue => issue.blocked === null && issue.blockedBy === null)).toBe(true);
+	});
+
+	test("labels and the Project status are read as Timber listed them, and unknown from an older Timber", () => {
+		const result = readIssueListRecord(fixture("open-labels.json"), "", 0, "open", "github");
+		if (!result.ok || result.outcome !== "found") throw new Error("not found");
+		expect(result.issues.map(issue => issue.labels)).toEqual([["enhancement", "area: sessions", "area: agents"], ["enhancement", "blocked", "area: issues"], ["enhancement", "blocked", "area: issues"]]);
+		expect(result.issues.every(issue => issue.projectStatus === null)).toBe(true);
+		const older = readIssueListRecord(fixture("assigned.json"), "", 0, "assigned", "github");
+		expect(older.ok && older.outcome === "found" && older.issues.every(issue => issue.labels === null && issue.projectStatus === null)).toBe(true);
+	});
+
+	test("a Project status on a sprint read from an iteration is kept as the project spells it", () => {
+		const record = altered(change => { change.issues[0].projectStatus = "In review"; change.issues[1].projectStatus = null; }, "sprint-iteration.json");
+		const result = readIssueListRecord(record, "", 0, "sprint", "github");
+		if (!result.ok || result.outcome !== "found") throw new Error("not found");
+		expect(result.issues.slice(0, 2).map(issue => issue.projectStatus)).toEqual(["In review", null]);
+	});
+
+	test("labels or a Project status that cannot be read are unknown for that issue only, never a failed list", () => {
+		for (const labels of ["bug", [7], ["bug", null], {}]) {
+			const result = readIssueListRecord(altered(record => { record.issues[0].labels = labels; }, "open-labels.json"), "", 0, "open", "github");
+			if (!result.ok || result.outcome !== "found") throw new Error("not found");
+			expect(result.issues[0]!.labels).toBeNull();
+			expect(result.issues[1]!.labels).toEqual(["enhancement", "blocked", "area: issues"]);
+		}
+		for (const projectStatus of [7, {}, ["Done"]]) {
+			const result = readIssueListRecord(altered(record => { record.issues[0].projectStatus = projectStatus; }, "open-labels.json"), "", 0, "open", "github");
+			expect(result.ok && result.outcome === "found" && result.issues[0]!.projectStatus).toBeNull();
+		}
+	});
+
+	test("label and status names are tracker text, made safe to show", () => {
+		const record = altered(change => { change.issues[0].labels = ["a\u001b[31mred", "x".repeat(150)]; change.issues[0].projectStatus = "In\nreview"; }, "open-labels.json");
+		const result = readIssueListRecord(record, "", 0, "open", "github");
+		if (!result.ok || result.outcome !== "found") throw new Error("not found");
+		expect(result.issues[0]!.labels).toEqual(["a�[31mred", `${"x".repeat(99)}…`]);
+		expect(result.issues[0]!.projectStatus).toBe("In�review");
 	});
 
 	test("truncated is passed on", () => {

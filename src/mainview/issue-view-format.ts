@@ -1,0 +1,150 @@
+import type { SuggestedIssue } from "../shared/issue-search";
+import type { AllowedStatus, IssueStatusesResult } from "../shared/issue-statuses";
+import type { IssueTrackers } from "../shared/issue-trackers";
+import type { IssueView } from "../shared/layout";
+import type { IssueTracker } from "../shared/model";
+import type { ThemeTagColor } from "../shared/worktree-tags";
+
+/**
+ * The shape and words of the issues board's two views, a Board of columns
+ * and a List of rows, and of the parts an issue shows in both: its labels,
+ * its assignee's initials, and its status. Pure. The label chip and the
+ * initials are made to be used again by an issue's details and its menus.
+ */
+
+export const VIEW_LABELS: Record<IssueView, string> = { board: "Board", list: "List" };
+
+/**
+ * The view the board shows: the one chosen for the repository, else a List
+ * for GitHub without a Project, whose issues are only open or closed, so
+ * columns add little, and a Board for everything else.
+ */
+export function shownIssueView(remembered: IssueView | undefined, tracker: IssueTracker | null, trackers: IssueTrackers | undefined): IssueView {
+	if (remembered !== undefined) return remembered;
+	return tracker === "github" && trackers?.ok === true && trackers.githubProject === null ? "list" : "board";
+}
+
+/** One column of the Board: its words, the tracker's status names in it, and its issues. */
+export interface ShownColumn {
+	id: string;
+	label: string;
+	/** The tracker's own status names in this column, shown beside it. None for a Project's column, which is one status. */
+	statuses: string[];
+	issues: SuggestedIssue[];
+}
+
+export const NO_STATUS = "No status";
+
+/**
+ * The columns of a list read from a GitHub Project: one per option of its
+ * Status field, in board order, each with the issues whose Project Status
+ * it is, compared without case. Empty columns show too, as on GitHub. An
+ * issue with no Status, or one the Project no longer has, goes in No status,
+ * first, as GitHub puts it, so nothing Timber listed is left out.
+ */
+export function projectColumns(issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[]): ShownColumn[] {
+	const columns = statuses.map((status, index): ShownColumn => ({ id: `status-${index}`, label: status.name, statuses: [], issues: [] }));
+	const none: ShownColumn = { id: "no-status", label: NO_STATUS, statuses: [], issues: [] };
+	const byName = new Map(statuses.map((status, index) => [status.name.toLowerCase(), columns[index]!] as const));
+	for (const issue of issues) {
+		const column = issue.projectStatus === null ? undefined : byName.get(issue.projectStatus.toLowerCase());
+		(column ?? none).issues.push(issue);
+	}
+	return none.issues.length > 0 ? [none, ...columns] : columns;
+}
+
+/**
+ * The issue whose details give the Project's Status options: the first one
+ * on the Project (it has a Project Status) that is of this repository,
+ * since Timber looks a number up in the selected remote's repository, and
+ * a Project can hold issues of others. Null when there is none.
+ */
+export function projectIssueKey(issues: readonly SuggestedIssue[], githubRepository: string | null): string | null {
+	if (githubRepository === null) return null;
+	const prefix = `https://github.com/${githubRepository}/issues/`.toLowerCase();
+	return issues.find(issue => issue.projectStatus !== null && issue.url.toLowerCase().startsWith(prefix))?.key ?? null;
+}
+
+/** The Project's Status options to lay the Board out by, when the statuses read found them and the list carries Project statuses. */
+export function projectStatusesFor(issues: readonly SuggestedIssue[], found: readonly AllowedStatus[] | null): readonly AllowedStatus[] | null {
+	return found !== null && found.length > 0 && issues.some(issue => issue.projectStatus !== null) ? found : null;
+}
+
+/**
+ * The line under the pickers when the Project's Status options could not
+ * be read, so the Board shows Open and Done. Null when they were, or were
+ * not asked for.
+ */
+export function describeStatusesNotRead(result: IssueStatusesResult | undefined): string | null {
+	if (result === undefined || (result.ok && result.outcome === "found")) return null;
+	if (!result.ok && result.unsupported) return "Columns by the Project's Status need a Timber built from its main branch, with timber __app-issue --details. The board shows Open and Done.";
+	const why = result.ok ? result.diagnostic : result.message;
+	return `Timber could not read the Project's Status options, so the board shows Open and Done. ${why}`.trim();
+}
+
+/**
+ * The status an issue shows: its Project Status when it has one, else the
+ * tracker's status. A Project Status takes the category of the Project's
+ * option of that name, so one in progress is blue as on Jira; without the
+ * options, or for a Status the Project no longer has, it keeps the issue's
+ * own open or closed.
+ */
+export function issueStatusShown(issue: Pick<SuggestedIssue, "projectStatus" | "status">, options: readonly AllowedStatus[] | null): AllowedStatus {
+	if (issue.projectStatus === null) return issue.status;
+	return { name: issue.projectStatus, category: optionNamed(options, issue.projectStatus)?.category ?? issue.status.category };
+}
+
+/** How many labels a card shows before "+N". The List shows them all. */
+export const CARD_LABEL_LIMIT = 3;
+
+/** The labels a card shows, and how many more it has. Unknown labels show none. */
+export function shownLabels(labels: readonly string[] | null, limit = CARD_LABEL_LIMIT): { shown: string[]; more: number } {
+	const all = labels ?? [];
+	return { shown: all.slice(0, limit), more: Math.max(0, all.length - limit) };
+}
+
+/**
+ * The theme tag color a label is shown with. Timber sends label names only,
+ * so a name always gets the same one of the five, whatever its case: a
+ * small hash of its characters.
+ */
+export function labelColor(name: string): ThemeTagColor {
+	let hash = 0;
+	for (const character of name.toLowerCase()) hash = (hash * 31 + character.codePointAt(0)!) >>> 0;
+	return (hash % 5 + 1) as ThemeTagColor;
+}
+
+/**
+ * The initials an assignee is shown with: the first letters of the first
+ * two words of the name, or the first two letters of a one-word name such
+ * as a login, in capitals. "?" when the name has no letter or digit.
+ */
+export function initialsOf(name: string): string {
+	const words = name.split(/[^\p{L}\p{N}]+/u).filter(word => word !== "");
+	if (words.length === 0) return "?";
+	const letters = words.length >= 2 ? [Array.from(words[0]!)[0]!, Array.from(words[1]!)[0]!] : Array.from(words[0]!).slice(0, 2);
+	return letters.join("").toUpperCase();
+}
+
+/**
+ * How much of a sprint's listed issues are done. Laid out by a Project's
+ * options, done is the Status in a closed option, as the last column says;
+ * otherwise the tracker's closed.
+ */
+export function sprintProgress(issues: readonly Pick<SuggestedIssue, "projectStatus" | "status">[], options: readonly AllowedStatus[] | null): { done: number; total: number } {
+	const category = (issue: Pick<SuggestedIssue, "projectStatus" | "status">) => options === null ? issue.status.category : projectCategory(issue, options);
+	return { done: issues.filter(issue => category(issue) === "closed").length, total: issues.length };
+}
+
+/** On a Project's Board an issue is in its option's column, and one with no Status in No status, which is not done. */
+function projectCategory(issue: Pick<SuggestedIssue, "projectStatus" | "status">, options: readonly AllowedStatus[]) {
+	return issue.projectStatus === null ? "open" : optionNamed(options, issue.projectStatus)?.category ?? "open";
+}
+
+/** The Project's option of this name, compared without case, as the columns match it. */
+const optionNamed = (options: readonly AllowedStatus[] | null, name: string) => options?.find(one => one.name.toLowerCase() === name.toLowerCase());
+
+/** The progress in words, beside its bar. A sprint cut off says "+", as its count does. */
+export function describeSprintProgress({ done, total }: { done: number; total: number }, truncated: boolean): string {
+	return `${done} of ${total}${truncated ? "+" : ""} done`;
+}

@@ -45,6 +45,7 @@ import { createSavedLayout } from "./layout";
 import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
+import { createIssueStatusReader } from "./issue-statuses";
 import { createIssueReader } from "./issues";
 import { createReviewerReader } from "./reviewers";
 import { createPullRequestReader } from "./pull-requests";
@@ -423,6 +424,7 @@ const issues = createIssueReader({ timber: () => timber.current(), isListed: pat
 const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // A terminal editor starts in a session of its own, so it reaches the terminals, which are made below.
 const editor = createEditorLauncher({
 	preferences: () => preferences.load(),
@@ -821,6 +823,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listIssues: request => issueLists.list(request),
 			// Read-only, as listIssues: the custom filters of the repository's Jira board (see ./issue-lists.ts).
 			listBoardFilters: request => issueLists.boardFilters(request),
+			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
+			readIssueStatuses: request => issueStatuses.read(request),
 			readBackups: ({ repository }) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: request => backups.restore(request),

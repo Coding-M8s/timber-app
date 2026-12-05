@@ -10713,3 +10713,68 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Issues board: labels, initials, a List view, and a GitHub Project's Status columns (issue 629)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- Fixtures recorded from real runs, with standard input closed:
+  `tests/fixtures/timber-app-issue-lists/open-labels.json` is Timber
+  0.4.0's `timber __app-issues open --limit 3 --tracker github` of this
+  repository, paths and logins replaced, with each issue's `labels` and a
+  null `projectStatus`. `tests/fixtures/timber-app-issue-details/` holds
+  Timber main 47c3ba2's `timber __app-issue <key> --details --tracker
+  github`: issue 267 of a clone of the Timber repository whose
+  `.timber.toml` sets `[github].project`, with six Status options in board
+  order (exit 0); issue 629 here, with no Project, Open and Closed (exit
+  0); issue 99999, not found (exit 1); and Timber 0.4.0's "error: unknown
+  option '--details'" (exit 1, nothing on stdout).
+- `bun run test tests/issue-board-views.test.tsx
+  tests/issues-board-views-browser.test.ts tests/issue-statuses-parse.test.ts
+  tests/issue-statuses.test.ts tests/issue-lists-parse.test.ts
+  tests/mock-issue-lists.test.ts tests/issue-trackers.test.ts
+  tests/issue-board.test.tsx tests/check-out-pull-request.test.tsx
+  tests/custom-filters-board.test.tsx tests/custom-filters-browser.test.ts
+  tests/layout.test.ts tests/preferences.test.ts tests/saved-layout.test.ts
+  tests/window-memory.test.ts tests/settings-parse.test.ts
+  tests/start-work.test.tsx tests/store.test.ts
+  tests/issue-trackers-reader.test.ts tests/timings.test.ts
+  tests/chops-panel.test.tsx tests/issues-board-parts.test.ts
+  tests/issue-tracking-link-browser.test.ts tests/button-look.test.ts`: 507
+  passed, 0 failed, 24 files, browser tests included.
+- tests/issue-statuses-parse.test.ts reads the recorded details: the
+  Project's options in order, Open and Closed without one, Timber's reason
+  for a failure, and `unsupported` for 0.4.0; and refuses a record about
+  another issue or tracker, with an unknown outcome, a mismatched exit
+  code, or a status that cannot be read. tests/issue-statuses.test.ts runs
+  the reader against a stand-in Timber, checks that it refuses a key that
+  could read as an option and a repository not in the list, and runs the
+  real Timber's `--details` read in a temporary repository, which leaves
+  its files and refs as they were.
+- tests/issue-board-views.test.tsx checks the view remembered per
+  repository and written only once chosen, a List for GitHub without a
+  Project and a Board otherwise, the Project's columns in order with "No
+  status" first, the issue whose details are read, label colors and
+  initials, a Project Status colored by its option's category, and the
+  sprint's progress, counted by the Project's done column when laid out by
+  it; and, rendered over the mock engine,
+  the List's rows with labels, initials, the Blocked mark, and each
+  issue's actions, a Jira Board with label chips, the sprint bar and its
+  words, a GitHub Project's columns read once until Refresh, and the line
+  shown for a Timber without `--details` and for a read that failed.
+- tests/issues-board-views-browser.test.ts, in headless Chrome over the
+  mock engine, checks that a GitHub repository opens as a List whose
+  labels sit on one line with a tag color's dot, whose head stays put
+  while it scrolls, and whose initials are round; that Board is
+  remembered; and that a Project's five columns sit side by side with a
+  progress bar a quarter full, "1 of 4 done".
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no function
+  worse than on main; the clone groups it lists in mock.ts and store.ts
+  are main's lines, none added here.
+- Timber main's `__app-issues sprint --tracker github` in the clone with
+  `[github].project` answered found, "Iteration 2", with no issues, so the
+  match of real Project Status names to the `--details` options is left to
+  the hand test.
+- Not yet done: trying it by hand on real GitHub (with and without a
+  Project), Jira, and Linear.

@@ -4,10 +4,12 @@ import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome }
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
+import type { IssueStatusesResult } from "../../shared/issue-statuses";
+import { projectIssueKey } from "../issue-view-format";
 import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { IssueTracker } from "../../shared/model";
-import { FILTERS_KEY, type IssueBoard, boardKey, boardView, emptyBoard, filterIds, goneFilters, listsToRead, toggledFilters, withFilters, withRead, withReading } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, filterIds, goneFilters, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
 import { type Attention, sameAttention } from "../../shared/attention";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
@@ -37,7 +39,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chooseIssueView, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -270,6 +272,8 @@ export interface AppStore {
 	 * list is read.
 	 */
 	toggleBoardFilter(repository: string, filter: FilterRef): Promise<void>;
+	/** Show the board's issues as a Board of columns or a List of rows, and remember it for the repository. Reads nothing. */
+	pickBoardView(repository: string, view: IssueView): void;
 	/**
 	 * Say briefly that an operation worked, or with `problem` that one failed
 	 * where the details are kept. The toast disappears on its own.
@@ -3986,6 +3990,32 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			after = boardNow(repository);
 		}
 		await readShownWhenChanged(repository, tracker, before);
+		await statusesOnBoard(repository);
+	}
+
+	/**
+	 * Read the GitHub Project's Status options onto the board, once per
+	 * Refresh, when the list shown carries Project statuses: they are the
+	 * Board's columns. They are read from the details of an issue of this
+	 * repository on the Project (`projectIssueKey`); with none, nothing is
+	 * read and the Board shows Open and Done.
+	 */
+	async function statusesOnBoard(repository: string): Promise<void> {
+		const board = boardOf(repository);
+		const { tracker, good } = boardNow(repository);
+		const trackers = board.trackers;
+		if (tracker !== "github" || !trackers?.ok || trackers.githubProject === null || good?.result.outcome !== "found") return;
+		if ((board.statusesFresh && board.statuses !== undefined) || board.reading.includes(STATUSES_KEY)) return;
+		const key = projectIssueKey(good.result.issues, trackers.githubRepository);
+		if (key === null) return;
+		changeBoard(repository, current => withReading(current, STATUSES_KEY));
+		let result: IssueStatusesResult;
+		try {
+			result = await engine.readIssueStatuses({ repository, tracker, key });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard("the Project's statuses", error) };
+		}
+		changeBoard(repository, current => withStatuses(current, result));
 	}
 
 	/**
@@ -4050,8 +4080,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		} catch (error) {
 			trackers = { ok: false, message: unheard("the issue trackers", error) };
 		}
-		// A read that failed keeps the trackers read before, so the last list stays on screen.
-		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, reading: board.reading.filter(key => key !== "trackers") }));
+		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
+		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
 		await readBoardLists(repository);
 	}
 
@@ -5571,6 +5601,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		async pickBoardTracker(repository, tracker) {
 			changeBoard(repository, board => ({ ...board, picked: tracker }));
 			await readBoardLists(repository);
+		},
+		pickBoardView(repository, view) {
+			const layout = chooseIssueView(state.layout, repository, view);
+			if (layout === state.layout) return;
+			changeLayout(layout);
+			void saveLayout("layout");
 		},
 		async toggleBoardFilter(repository, filter) {
 			const filters = toggledFilters(boardOf(repository), state.layout.issueFilters[repository] ?? [], filter);

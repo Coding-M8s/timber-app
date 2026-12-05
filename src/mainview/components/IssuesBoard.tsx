@@ -2,21 +2,24 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
-import { CHECK_OUT_LABEL, allRefused, checkOutChoice } from "../check-out-format";
+import { allRefused, checkOutChoice } from "../check-out-format";
 import { describeAgo } from "../fetch-format";
-import { TRACKER_NAMES, describeOpenIssue, issueKeyLabel } from "../issue-format";
+import { TRACKER_NAMES } from "../issue-format";
 import {
 	EMPTY_FILTERED, ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeHiddenList, describeListFailure,
 	describeFiltersNotRead, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
-import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock, startWorkChoice } from "../start-work-format";
+import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress } from "../issue-view-format";
+import { startWorkChoice } from "../start-work-format";
+import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
 import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic } from "../store/issue-board";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
+import { type CardAction, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
 import { boardSummary, boardWord } from "./issues-board-parts";
 
 /** The view of one repository's board, as the store holds it now. */
@@ -63,66 +66,6 @@ function useNow(every = 30_000): number {
 	return now;
 }
 
-/** A card's action: what it does, or why it cannot, as its tooltip. */
-interface CardAction {
-	open: (() => void) | null;
-	title: string;
-}
-
-function IssueCard({ issue, onOpen, onJump, onCheckOut, onStart }: {
-	issue: SuggestedIssue;
-	onOpen: () => void;
-	onJump: (() => void) | null;
-	onCheckOut: CardAction | null;
-	onStart: CardAction | null;
-}) {
-	const unassigned = issue.assignee === null;
-	const block = describeBlock(issue);
-	return (
-		<li className="issue-card">
-			<div className="issue-card-line">
-				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
-				{block !== null && <span className="issue-card-blocked" title={block.mark}>{BLOCKED_MARK}</span>}
-				<span className={`issue-card-status ${issue.status.category}`}>{issue.status.name}</span>
-				<button type="button" className="icon-button issue-card-open" aria-label={describeOpenIssue(issue.tracker, issue.key)} title={describeOpenIssue(issue.tracker, issue.key)} onClick={onOpen}>
-					<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-						<path d="M6.5 1.5h3v3M9.5 1.5L5 6M8 6.5v2.5a.5.5 0 0 1-.5.5h-6a.5.5 0 0 1-.5-.5v-6a.5.5 0 0 1 .5-.5H4" />
-					</svg>
-				</button>
-			</div>
-			<p className="issue-card-title">{issue.title}</p>
-			<div className="issue-card-line issue-card-actions">
-				<span className={unassigned ? "issue-card-assignee unassigned" : "issue-card-assignee"}>{issue.assignee ?? "Unassigned"}</span>
-				{issue.worktree !== null ? (
-					<button
-						type="button"
-						className="issue-card-worktree"
-						disabled={onJump === null}
-						title={onJump === null ? `The worktree ${issue.worktree.path} is not in the list.` : `Open the worktree ${issue.worktree.branch ?? issue.worktree.path}`}
-						onClick={onJump ?? undefined}
-					>
-						<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2">
-							<circle cx="2.5" cy="2" r="1.2" /><circle cx="2.5" cy="8" r="1.2" /><circle cx="7.5" cy="3.5" r="1.2" />
-							<path d="M2.5 3.2v3.6M7.5 4.7c0 2-5 1.3-5 2.1" />
-						</svg>
-						<span className="issue-card-label">{OPEN_WORKTREE_LABEL}</span>
-					</button>
-				) : (
-					<>
-						{onCheckOut !== null && (
-							// The issue has an open pull request and no worktree here: it can be checked out for review.
-							<button type="button" className="issue-card-start issue-card-check-out" title={onCheckOut.title} onClick={onCheckOut.open ?? undefined}>{CHECK_OUT_LABEL}</button>
-						)}
-						{onStart !== null && (
-							<button type="button" className="issue-card-start issue-card-start-work" disabled={onStart.open === null} title={onStart.title} onClick={onStart.open ?? undefined}>+ {START_WORK_LABEL}</button>
-						)}
-					</>
-				)}
-			</div>
-		</li>
-	);
-}
-
 function Quiet({ title, text, detail, command, onSettings }: {
 	title: string;
 	text?: string | undefined;
@@ -149,40 +92,6 @@ function Quiet({ title, text, detail, command, onSettings }: {
 	);
 }
 
-function Columns({ issues, list, tracker, truncated, partial, onOpen, onJump, onCheckOut, onStart }: {
-	issues: readonly SuggestedIssue[];
-	list: IssueList;
-	tracker: IssueTracker;
-	truncated: boolean;
-	partial: boolean;
-	onOpen: (issue: SuggestedIssue) => void;
-	onJump: (issue: SuggestedIssue) => (() => void) | null;
-	onCheckOut: (issue: SuggestedIssue) => CardAction | null;
-	onStart: (issue: SuggestedIssue) => CardAction | null;
-}) {
-	const columns = boardColumns(issues, list, tracker);
-	return (
-		<>
-			<div className="board-columns" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
-				{columns.map(column => (
-					<section key={column.id} className="board-column" aria-label={`${column.label}, ${column.issues.length}`}>
-						<header className="board-column-head">
-							<span className="board-column-name">{column.label}</span>
-							<span className="board-column-count">{column.issues.length}</span>
-							<span className="board-column-statuses" title={column.statuses.join(", ")}>{column.statuses.join(", ")}</span>
-						</header>
-						<ul className="board-cards">
-							{column.issues.map(issue => <IssueCard key={issue.url} issue={issue} onOpen={() => onOpen(issue)} onJump={onJump(issue)} onCheckOut={onCheckOut(issue)} onStart={onStart(issue)} />)}
-						</ul>
-					</section>
-				))}
-			</div>
-			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
-			{partial && <p className="board-foot">{describePartial(tracker)}</p>}
-		</>
-	);
-}
-
 /** What the board's parts are drawn from. */
 interface BoardParts {
 	store: AppStore;
@@ -193,6 +102,8 @@ interface BoardParts {
 	now: number;
 	listed: Repository | undefined;
 	githubRepository: string | null;
+	/** Board or List, as chosen for the repository or as the board decides. */
+	issueView: IssueView;
 	openTrackingSettings: () => void;
 }
 
@@ -203,6 +114,7 @@ function boardParts(store: AppStore, state: AppState, repository: string, view: 
 		store, state, repository, view, board, now,
 		listed: state.repositories.find(candidate => candidate.path === repository),
 		githubRepository: trackers?.ok ? trackers.githubRepository : null,
+		issueView: shownIssueView(state.layout.issueViews[repository], view.tracker, trackers),
 		openTrackingSettings: () => store.openDialog({ kind: "settings", section: "repository", repository, group: "tracking" }),
 	};
 }
@@ -265,14 +177,22 @@ function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: I
 		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
 		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
 	}
+	const { issues, truncated } = good.result;
+	const actions: IssueActions = {
+		onOpen: issue => void parts.store.openLink(issue.url),
+		onJump: issue => jumpTo(parts, issue),
+		onCheckOut: issue => checkOut(parts, issue),
+		onStart: issue => startWork(parts, issue),
+	};
+	const statuses = tracker === "github" ? projectStatusesFor(issues, parts.board.foundStatuses) : null;
 	return (
-		<Columns
-			issues={good.result.issues} list={list} tracker={tracker} truncated={good.result.truncated} partial={good.result.partial === true}
-			onOpen={issue => void parts.store.openLink(issue.url)}
-			onJump={issue => jumpTo(parts, issue)}
-			onCheckOut={issue => checkOut(parts, issue)}
-			onStart={issue => startWork(parts, issue)}
-		/>
+		<>
+			{parts.issueView === "list"
+				? <IssueTable issues={issues} options={statuses} actions={actions} />
+				: <IssueColumns columns={statuses !== null ? projectColumns(issues, statuses) : boardColumns(issues, list, tracker)} byProject={statuses !== null} actions={actions} />}
+			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
+			{good.result.partial === true && <p className="board-foot">{describePartial(tracker)}</p>}
+		</>
 	);
 }
 
@@ -371,6 +291,7 @@ function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: I
 	const choices = boardTrackerChoices(board.trackers);
 	return (
 		<div className="board-pickers">
+			{viewSwitch(parts)}
 			<div className="board-toggles" role="group" aria-label="Filter">
 				{(["sprint", "assigned"] as const).map(which => boardToggle(parts, hints, tracker, toggles[which], which))}
 			</div>
@@ -387,6 +308,39 @@ function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: I
 	);
 }
 
+/** Board or List, as two buttons of which one is pressed. Choosing one is remembered for the repository. */
+function viewSwitch({ store, repository, issueView }: BoardParts) {
+	return (
+		<div className="board-view-switch" role="group" aria-label="View">
+			{ISSUE_VIEWS.map(one => (
+				<button key={one} type="button" className="board-view-choice" aria-pressed={issueView === one} onClick={() => store.pickBoardView(repository, one)}>{VIEW_LABELS[one]}</button>
+			))}
+		</div>
+	);
+}
+
+/** How much of the sprint is done, as a bar and in words, beside the summary. Only on a sprint list that found its sprint. */
+function sprintBar({ view, board }: BoardParts) {
+	const { list, good, tracker } = view;
+	if (list === null || !isSprintList(list) || good?.result.outcome !== "found" || good.result.sprint === null || good.result.issues.length === 0) return null;
+	const progress = sprintProgress(good.result.issues, tracker === "github" ? projectStatusesFor(good.result.issues, board.foundStatuses) : null);
+	const words = describeSprintProgress(progress, good.result.truncated);
+	return (
+		<span className="board-progress">
+			<span className="board-progress-bar" role="progressbar" aria-label="Sprint progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-valuetext={words}>
+				<span className="board-progress-done" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+			</span>
+			<span className="board-progress-words">{words}</span>
+		</span>
+	);
+}
+
+/** The line under the pickers when the Project's Status options were asked for and could not be read, on a Board laid out by them. */
+function statusesHint({ board, view, issueView }: BoardParts): string | null {
+	if (issueView !== "board" || view.tracker !== "github" || board.foundStatuses !== null) return null;
+	return describeStatusesNotRead(board.statuses);
+}
+
 /** The issues board of one repository, in place of the workspace. */
 export function IssuesBoard({ repository }: { repository: string }) {
 	const store = useStore();
@@ -398,14 +352,22 @@ export function IssuesBoard({ repository }: { repository: string }) {
 	const hints = boardHints(parts);
 	const filterHint = boardFilterHint(parts);
 	const summary = boardSummary(view);
+	const progress = sprintBar(parts);
+	const statusHint = statusesHint(parts);
 	return (
 		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
 			<header className="board-header">
 				{boardTitleLine(parts)}
-				{summary !== null && <p className="board-summary">{summary}</p>}
+				{(summary !== null || progress !== null) && (
+					<div className="board-summary-line">
+						{summary !== null && <p className="board-summary">{summary}</p>}
+						{progress}
+					</div>
+				)}
 				{view.tracker !== null && boardPickers(parts, hints, view.tracker)}
 				{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
 				{filterHint !== null && <p className="board-hint">{filterHint}</p>}
+				{statusHint !== null && <p className="board-hint">{statusHint}</p>}
 				{hints.length > 0 && !bodyLinks && (
 					<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>
 				)}

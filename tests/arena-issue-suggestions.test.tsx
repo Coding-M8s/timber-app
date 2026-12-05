@@ -141,7 +141,7 @@ describe("issue suggestions in the Arena mode", () => {
 
 	test("with Jira as Timber's default, a pick fills its key", async () => {
 		const engine = createMockEngine();
-		engine.readIssueTrackers = async () => ({ ok: true, defaultTracker: "jira", available: ["github", "jira"], githubRepository: "example/timber" });
+		engine.readIssueTrackers = async () => ({ ok: true, defaultTracker: "jira", available: ["github", "jira"], githubRepository: "example/timber", githubProject: null });
 		const { form, suggestions, mode, type, pick } = await dialog(engine);
 		await type("macos");
 		suggestions.key("ArrowDown");
@@ -151,7 +151,7 @@ describe("issue suggestions in the Arena mode", () => {
 	});
 
 	test("nothing is suggested while the mode is not shown, the Timber found has no arenas, or the trackers are not read", () => {
-		const trackers = { ok: true as const, defaultTracker: "github" as const, available: ["github" as const], githubRepository: "example/timber" };
+		const trackers = { ok: true as const, defaultTracker: "github" as const, available: ["github" as const], githubRepository: "example/timber", githubProject: null };
 		expect(arenaSuggestingTracker(true, null, trackers)).toBe("github");
 		expect(arenaSuggestingTracker(false, null, trackers)).toBeNull();
 		expect(arenaSuggestingTracker(true, "This Timber has no arenas.", trackers)).toBeNull();

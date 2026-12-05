@@ -2,7 +2,7 @@ import type { Engine } from "../../shared/engine";
 import { type IssueSearchRequest, type IssueSearchResult, type SuggestedIssue, issueMatch } from "../../shared/issue-search";
 import type { Issue, IssueFailureReason, IssueLookup } from "../../shared/issues";
 import type { IssueLink, Repository, TimberStatus } from "../../shared/model";
-import { sampleAssignedToMe, sampleBlocks, sampleLinks } from "./mock-issue-lists";
+import { sampleAssignedToMe, sampleBlocks, sampleLabels, sampleLinks } from "./mock-issue-lists";
 import { timberNotReady, worktreeReadRefusal } from "./mock-timber-ready";
 
 /** The part of the engine about linked issues. */
@@ -110,7 +110,7 @@ export function createMockIssues(listed: (path: string) => Repository | undefine
 			if (searchAnswer) return structuredClone(searchAnswer);
 			const issues: SuggestedIssue[] = sampleIssueSearch(tracker, text).slice(0, 10).map(issue => {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
-				return { ...issue, worktree: tree ? { path: tree.path, branch: tree.branch } : null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue) };
+				return { ...issue, worktree: tree ? { path: tree.path, branch: tree.branch } : null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue), labels: sampleLabels(issue), projectStatus: null };
 			});
 			return { ok: true, outcome: "found", issues, truncated: false };
 		},

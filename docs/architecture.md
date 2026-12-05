@@ -3941,6 +3941,51 @@ Each repository's board lists issues that Timber reads with its own logins.
   flag that is not true, false, or null) makes the whole field null, never
   a partial list. A blocker needs a key that is not empty, a title that is
   text, and an `https` address. The head branch is kept exactly as the tracker gave it.
+  `labels` (issue 629) are read the same way: a list of names that are
+  text and not blank, each made safe with `displayText` and cut at 100
+  characters, else null. `projectStatus` is a name read so, else null:
+  Timber sets it only on a GitHub sprint read from a Project iteration.
+- **Board or List (issue 629).** The layout's `issueViews` keeps the
+  view chosen per repository (`chooseIssueView`, written to the settings
+  file only once one is chosen). `shownIssueView` in
+  `src/mainview/issue-view-format.ts` gives it, else a List for GitHub
+  without a Project and a Board for the rest. `IssueTrackers` carries
+  `githubProject`, the effective `[github].project` (`issueTrackersOf`, so
+  the main process and the mock agree); `[github]` turned off is none.
+  `src/mainview/components/IssueViews.tsx` draws both views with the same
+  per-issue actions; `IssueParts.tsx` holds the label chip (`labelColor`,
+  a hash of the lowercased name into the five theme tag colors) and the
+  initials (`initialsOf`), with nothing of the board, for later use in an
+  issue's details. `issueStatusShown` colors a Project Status by its option's
+  category once the options are read, else by the issue's open or
+  closed. The sprint bar counts closed issues of those listed
+  (`sprintProgress`), by their option's category when laid out by a
+  Project, so it agrees with the columns; Timber's record has no sprint
+  dates.
+- **A Project's Status columns (issue 629).** `readIssueStatuses` on the
+  `Engine`, answered by `src/bun/issue-statuses.ts` (60 seconds for the
+  bridge), runs `timber __app-issue <key> --details --tracker <tracker>`
+  the same way as a list: argument array, standard input closed, thirty
+  seconds, read only, never the repository's turn, for a repository in
+  the list while Timber is ready. The key must have the whole shape of
+  the tracker's issue (`isIssueKeyOf`), so it never reads as an option.
+  `readIssueStatusesRecord` in `src/shared/issue-statuses.ts` keeps only
+  `allowedStatuses` of a version 1 record of that key (a Jira or Linear
+  key compared in upper case, as Timber checks it) and tracker whose
+  outcome, fields, and exit code agree; at most 100, each a name that is
+  not blank and a known category. A Timber without `--details` (0.4.0)
+  exits 1 with "unknown option '--details'" and no record: `unsupported`.
+  The store reads them after a list is read (`statusesOnBoard`), only for
+  GitHub with `githubProject` set, a found list, and an issue of the
+  selected remote's repository with a Project Status (`projectIssueKey`,
+  since Timber looks a number up there); once, until a Refresh marks them
+  stale (`statusesFresh`). `withStatuses` keeps the last options found
+  across a failed read. `projectStatusesFor` lays a list out by them only
+  when some issue has a Project Status, and `projectColumns` makes a
+  column per option in order, empty ones too, with "No status" first for
+  the rest, matched without case. Otherwise `boardColumns` applies, and
+  `describeStatusesNotRead` says why on a Board. The rest of the details
+  record (description, comments, priority) is left for the details panel.
 - **Holding.** `src/mainview/store/issue-board.ts` keeps each answer by
   tracker and list, and the latest good one apart, so an answer that comes
   late lands on its own list and a failed read leaves the last good list on
@@ -4164,7 +4209,16 @@ attention, and Bugs, each matching some sample issues
 list leaves it out, and an unknown ID is not found. Jira without
 `[jira].board` has none set up. `setBoardFilters` replaces the filters'
 answer, for an unsupported Timber or an empty, failed, or renamed read; a
-narrowed sample list takes its filters' names from that answer. The GitHub sprint has
+narrowed sample list takes its filters' names from that answer. Each sample issue has labels (`sampleLabels`,
+`blocked` on those labeled so); a `[github].project` saved in Settings
+makes the GitHub sprint a Project iteration, "Iteration 3", whose issues
+carry a Project Status, and `readIssueStatuses` answers the sample
+Project's options, Todo, In progress, In review, and Done
+(`src/mainview/engine/mock-issue-statuses.ts`), or Open and Closed
+without one. `setIssueStatuses` replaces that answer, and
+`setDetailsOption(false)` acts out a Timber without `--details`; an
+older Timber's lists (`setAssignedOption(false)`) have no labels or
+Project status. The GitHub sprint has
 one issue with a pull request, one with two (one from a fork), one with a
 worktree and a pull request, and a done one with a pull request; Jira's
 TIM-80 has one, and two issues' links could not be read. Each tracker has
@@ -8506,7 +8560,7 @@ What the agent prints on screen is still never read, parsed, or answered.
     told each time the root moves away and back.
     A task error after the root said Done is not told, so a stale error
     cannot swallow every later Done.
-- **States as shown** (`shownStatus` in `src/shared/session-status.ts`).
+- **States as shown** (`issueStatusShown` in `src/shared/session-status.ts`).
   The process exit is the source of truth: an exited session is Stopped
   (code 0) or crashed (another code, or a signal, named), whatever its last
   report said. A running one is Working (with its progress), Needs you (with

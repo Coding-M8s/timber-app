@@ -4,10 +4,10 @@ import type { IssueTrackers } from "../src/shared/issue-trackers";
 import { SUGGESTIONS_STALE_MS, createIssueSuggestionCache } from "../src/mainview/store/issue-suggestion-cache";
 
 const TIMBER = "/work/timber";
-const GITHUB: IssueTrackers = { ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber" };
+const GITHUB: IssueTrackers = { ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber", githubProject: null };
 const found = (title: string): IssueListResult => ({
 	ok: true, outcome: "found", truncated: false, sprint: null,
-	issues: [{ tracker: "github", key: "41", url: "https://github.com/example/timber/issues/41", title, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false }],
+	issues: [{ tracker: "github", key: "41", url: "https://github.com/example/timber/issues/41", title, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null }],
 });
 const offline: IssueListResult = { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" };
 
@@ -70,7 +70,7 @@ describe("the issue suggestions read ahead", () => {
 
 	test("no default tracker, or trackers that cannot be read: no list is read", async () => {
 		const { cache, listReads, answerTrackers } = setUp();
-		answerTrackers({ ok: true, defaultTracker: null, available: ["github", "jira"], githubRepository: null });
+		answerTrackers({ ok: true, defaultTracker: null, available: ["github", "jira"], githubRepository: null, githubProject: null });
 		await cache.prefetch(TIMBER);
 		answerTrackers({ ok: false, message: "Timber is not ready." });
 		await cache.prefetch("/work/other");
