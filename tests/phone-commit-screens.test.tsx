@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
 import type { Worktree } from "../src/shared/model";
+import type { TerminalSession } from "../src/shared/terminal";
 import type { PhoneEngine } from "../src/shared/phone/methods";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type ReadChanges, TOO_LARGE, commitPlan, commitRows } from "../src/phone/commit-plan";
@@ -84,5 +85,31 @@ describe("the Changes tab and the worktree", () => {
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");
+	});
+
+	test("with an initial session, as a tapped notification asks, it opens that session's Terminal screen", () => {
+		const session: TerminalSession = {
+			id: "tapped", kind: "agent", name: "Codex", repository: repository.path, worktree: worktree.id, path: worktree.path, shell: "/usr/local/bin/codex", command: "codex",
+			state: { kind: "running" }, status: null, children: [],
+		};
+		const open = (initialSession: string | undefined, sessions: TerminalSession[]) =>
+			renderToStaticMarkup(
+				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} initialSession={initialSession} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
+			);
+		// The Terminal screen asks the browser for its reduced-motion setting while it draws.
+		const target = globalThis as { matchMedia?: unknown };
+		const kept = target.matchMedia;
+		target.matchMedia = () => ({ matches: false, addEventListener: ignore, removeEventListener: ignore });
+		let markup: string;
+		try {
+			markup = open("tapped", [session]);
+		} finally {
+			target.matchMedia = kept;
+		}
+		expect(markup).toContain('data-screen="terminal"');
+		expect(markup).toContain('data-session="tapped"');
+		expect(markup).not.toContain('data-screen="worktree"');
+		expect(open("other", [session])).toContain('data-screen="worktree"');
+		expect(open(undefined, [session])).toContain('data-screen="worktree"');
 	});
 });

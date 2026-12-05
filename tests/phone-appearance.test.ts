@@ -124,6 +124,12 @@ const PAIRS: readonly Pair[] = [
 	{ what: "row chevron", color: "text3", on: "surface", kind: "meaning" },
 	{ what: "footer text", color: "text3", on: "surface", kind: "text" },
 	{ what: "Disconnect", color: "text2", on: "surface", kind: "text" },
+	// Notify this phone (issue 460): a row on the surface, its switch drawn in theme colors.
+	{ what: "Notify this phone", color: "text", on: "surface", kind: "text" },
+	{ what: "why it cannot be on", color: "text2", on: "surface", kind: "text" },
+	{ what: "why turning it on or off failed", color: "error", on: "surface", kind: "text" },
+	{ what: "the switch's knob when on, on its filled track", color: "surface", on: "text", kind: "meaning" },
+	{ what: "the switch's knob when off", color: "text3", on: "surface", kind: "meaning" },
 	// Worktree: header and tabs on the surface, sessions in rows.
 	{ what: "back chevron", color: "text", on: "surface", kind: "meaning" },
 	{ what: "repository and sync in the header", color: "text2", on: "surface", kind: "text" },

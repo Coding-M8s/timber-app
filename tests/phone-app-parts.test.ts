@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { codeOfToken, publicOffer } from "../src/shared/phone/offer";
@@ -158,5 +158,95 @@ describe("a typed code", () => {
 
 	test("says there is no code on offer when the desktop answered nothing it made", () => {
 		for (const answer of [null, {}, "x", { ...published, v: 2 }, { ...published, publicKeyB64: "AA==" }]) expect(codeStepOffer("ABCDEFGH", origin, answer)).toEqual({ reason: NO_OFFER_REASON });
+	});
+});
+
+describe("where a tapped notification goes", () => {
+	const repositories = [{ path: "/work/a", name: "a", worktrees: [{ id: "w1" }, { id: "w2" }] }] as unknown as Repository[];
+	const sessions = [{ id: "s1", worktree: "w2" }, { id: "s2", worktree: "gone" }];
+
+	test("waits until the workspace has been read", () => {
+		expect(openedSessionStep(null, sessions, "s1", true)).toBe("wait");
+	});
+
+	test("waits for a read that started after the tap, even when the stale lists have the session or not", () => {
+		expect(openedSessionStep(repositories, sessions, "s1", false)).toBe("wait");
+		expect(openedSessionStep(repositories, sessions, "nope", false)).toBe("wait");
+	});
+
+	test("goes to the worktree the session is in", () => {
+		expect(openedSessionStep(repositories, sessions, "s1", true)).toEqual({ worktree: "w2" });
+	});
+
+	test("is none for a session that is not there, or whose worktree is not listed", () => {
+		expect(openedSessionStep(repositories, sessions, "nope", true)).toBe("none");
+		expect(openedSessionStep(repositories, sessions, "s2", true)).toBe("none");
+	});
+
+	test("the effect's step: idle, drop, wait, read first, then decide", () => {
+		const state = { pending: "s1", read: null, away: false, connected: true, repositories, sessions };
+		expect(openedEffectStep({ ...state, pending: null })).toBe("idle");
+		expect(openedEffectStep({ ...state, away: true })).toBe("drop");
+		expect(openedEffectStep({ ...state, connected: false })).toBe("wait");
+		expect(openedEffectStep(state)).toBe("read");
+		expect(openedEffectStep({ ...state, read: { id: "other", done: true } })).toBe("read");
+		expect(openedEffectStep({ ...state, read: { id: "s1", done: false } })).toBe("wait");
+		expect(openedEffectStep({ ...state, read: { id: "s1", done: true } })).toEqual({ worktree: "w2" });
+	});
+
+	test("a read made before the connection dropped is forgotten, so a fresh one follows the reconnect", () => {
+		const state = { pending: "s1", read: { id: "s1", done: true }, away: false, connected: false, repositories, sessions: [] };
+		expect(openedEffectStep(state)).toBe("forget");
+		expect(openedEffectStep({ ...state, read: null })).toBe("wait");
+		expect(openedEffectStep({ ...state, read: null, connected: true })).toBe("read");
+	});
+});
+
+describe("the tapped notification's effect", () => {
+	const repositories = [{ path: "/work/a", name: "a", worktrees: [{ id: "w1" }, { id: "w2" }] }] as unknown as Repository[];
+	const sessions = [{ id: "s1", worktree: "w2" }];
+	const state = { pending: "s1", read: null, away: false, connected: true, repositories, sessions };
+
+	test("is away on the demo, Welcome, and Confirm only", () => {
+		expect(openedAway(true, "workspace")).toBe(true);
+		expect(openedAway(false, "welcome")).toBe(true);
+		expect(openedAway(false, "confirm")).toBe(true);
+		expect(openedAway(false, "workspace")).toBe(false);
+		expect(openedAway(false, "worktree")).toBe(false);
+	});
+
+	test("the plan: clear, wait, read, drop, workspace, or the session's worktree", () => {
+		expect(openedEffectPlan({ ...state, pending: null })).toEqual({ act: "clear" });
+		expect(openedEffectPlan({ ...state, read: { id: "s1", done: true }, connected: false })).toEqual({ act: "clear" });
+		expect(openedEffectPlan({ ...state, connected: false })).toEqual({ act: "wait" });
+		expect(openedEffectPlan(state)).toEqual({ act: "read" });
+		expect(openedEffectPlan({ ...state, away: true })).toEqual({ act: "open", screen: null });
+		expect(openedEffectPlan({ ...state, read: { id: "s1", done: true }, sessions: [] })).toEqual({ act: "open", screen: { name: "workspace" } });
+		expect(openedEffectPlan({ ...state, read: { id: "s1", done: true } })).toEqual({ act: "open", screen: { name: "worktree", id: "w2", session: "s1" } });
+	});
+
+	test("a socket is held when it is still the page's and connected, and is asked only when there is one", () => {
+		const socket = {};
+		expect(socketHeld(socket, socket, () => true)).toBe(true);
+		expect(socketHeld(socket, socket, () => false)).toBe(false);
+		expect(socketHeld(socket, {}, () => true)).toBe(false);
+		expect(socketHeld(null, null, () => { throw new Error("asked"); })).toBe(false);
+	});
+
+	test("a finished read is done when held, forgotten when not, and another id's read is left alone", () => {
+		expect(settledRead({ id: "s1", done: false }, "s1", true)).toEqual({ id: "s1", done: true });
+		expect(settledRead({ id: "s1", done: false }, "s1", false)).toBeNull();
+		expect(settledRead({ id: "s2", done: false }, "s1", true)).toEqual({ id: "s2", done: false });
+		expect(settledRead(null, "s1", true)).toBeNull();
+	});
+
+	test("the worktree screen's worktree, its session, and its key", () => {
+		const shown = shownWorktree(repositories, { name: "worktree", id: "w2", session: "s1" });
+		expect(shown?.worktree.id).toBe("w2");
+		expect(shown?.session).toBe("s1");
+		expect(shown?.key).toBe("w2\0s1");
+		expect(shownWorktree(repositories, { name: "worktree", id: "w1" })?.key).toBe("w1\0");
+		expect(shownWorktree(repositories, { name: "worktree", id: "gone" })).toBeNull();
+		expect(shownWorktree(repositories, { name: "workspace" })).toBeNull();
 	});
 });

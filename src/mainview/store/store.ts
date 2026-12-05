@@ -20,7 +20,7 @@ import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, assignKey, peopleKey, withA
 import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
-import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
+import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { UninstallPlan, UninstallRequest, UninstallResult } from "../../shared/uninstall";
 import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
@@ -147,8 +147,9 @@ export type BotApproveResult = { ok: true; changed: boolean } | { ok: false; mes
  * The single holder of what the interface shows: Timber's status, the
  * repositories and their worktrees, the selection, and operations in progress.
  * Components read it and call its actions. Nothing else keeps a copy.
+ * The phone calls that only pass through (a failed one throws, with the reason) are the Engine's own, documented there.
  */
-export interface AppStore {
+export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNotify" | "newPhoneOffer" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -1179,16 +1180,8 @@ export interface AppStore {
 	phoneBridgeStatus(): Promise<PhoneBridgeStatus>;
 	/** Let phones connect or not, at once. Answers with the status after. A failure to ask says why in `problem`. */
 	setPhoneBridge(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
-	/** A new one-time pairing link. Throws when the bridge is not running. */
-	newPhoneOffer(): Promise<PhoneOffer>;
 	/** The paired phones. A failed read answers none. */
 	listPhones(): Promise<PairedPhone[]>;
-	/** Remove a phone. Answers with the phones left. */
-	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
-	/** Hear the paired phones each time they change. Returns a function that stops listening. */
-	onPhonesChanged(listener: (phones: PairedPhone[]) => void): () => void;
-	/** Hear the phone bridge's status each time it changes without being asked. Returns a function that stops listening. */
-	onPhoneStatusChanged(listener: (status: PhoneBridgeStatus) => void): () => void;
 	/** Remove the app from this computer. The app quits right after a good answer, unless the answer has something to tell. */
 	uninstall(request: UninstallRequest): Promise<UninstallResult>;
 	/** Whether this copy of the app can restart itself. A failed read says why in `reason`. Never throws. */
@@ -6374,16 +6367,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			try {
 				return await engine.phoneBridgeStatus();
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null };
+				return { enabled: false, running: false, address: null, problem: `Could not ask about the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
 			}
 		},
 		async setPhoneBridge(request) {
 			try {
 				return await engine.setPhoneBridge(request);
 			} catch (error) {
-				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null };
+				return { enabled: false, running: false, address: null, problem: `Could not change the phone bridge: ${messageOf(error)}`, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
 			}
 		},
+		// A failure is thrown, not made into a status: Settings keeps the status it shows (the bridge may be running) and says why.
+		setPhoneNotify: request => engine.setPhoneNotify(request),
+		testPhoneNotify: request => engine.testPhoneNotify(request),
 		newPhoneOffer: () => engine.newPhoneOffer(),
 		async listPhones() {
 			try {

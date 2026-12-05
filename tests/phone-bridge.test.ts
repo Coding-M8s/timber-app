@@ -8,11 +8,12 @@ import { type PhoneBridge, type PhoneHandlers, bridgeStatus, checkHandlers, phon
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { spawnSync } from "node:child_process";
+import { createECDH } from "node:crypto";
 import { MAX_TYPED_LENGTH, PHONE_METHODS } from "../src/shared/phone/methods";
 import { codeToken, readCode, readOffer, readPublicOffer } from "../src/shared/phone/offer";
 import { noFileChanges, noSyncSources, noTerminals, otherReads } from "./support/phone";
 import { MAX_MESSAGE_BYTES, MAX_READS_IN_FLIGHT, PHONE_CLOSE } from "../src/shared/phone/protocol";
-import { type Channel, type SessionKeys, b64, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
+import { type Channel, type SessionKeys, b64, b64url, createChannel, makeHello, openWelcome } from "../src/shared/phone/secure-channel";
 
 /*
  * The bridge on a real socket: a real Bun.serve on 127.0.0.1 at a free port, a real page folder, a real pairing store
@@ -33,6 +34,7 @@ beforeAll(() => {
 	writeFileSync(join(pageFolder, "index.html"), "<!doctype html><title>Timber</title>");
 	writeFileSync(join(pageFolder, "assets", "index.js"), "console.log(1)");
 	writeFileSync(join(pageFolder, "manifest.webmanifest"), JSON.stringify({ name: "Timber" }));
+	writeFileSync(join(pageFolder, "sw.js"), "self.addEventListener('push', () => {});");
 	writeFileSync(join(pageFolder, "phone-build.json"), JSON.stringify({ build: "page-1" }));
 	writeFileSync(join(pageRoot, "timber-app-phone-secret.txt"), "outside");
 });
@@ -245,7 +247,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setPush", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -723,11 +725,11 @@ describe("removing a phone", () => {
 
 
 describe("the bridge's status and start", () => {
-	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA" });
+	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false });
 
 	test("a running bridge says where it listens and its key", () => {
 		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: null }, "old")).toEqual({
-			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null,
+			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false,
 		});
 	});
 
@@ -742,7 +744,7 @@ describe("the bridge's status and start", () => {
 	});
 
 	test("an off bridge says why: the file's problem first, else the start's", () => {
-		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null });
+		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false });
 		expect(bridgeStatus(store(null), null, "start").problem).toBe("start");
 		expect(bridgeStatus(store(null), null, null).problem).toBeNull();
 	});
@@ -911,6 +913,66 @@ describe("terminals on a phone (issue 450)", () => {
 			{ event: "terminalOutput", data: { id: "s1", seq: 3, data: "world" } },
 			{ event: "terminalOutput", data: { id: "s1", seq: 4, data: "!" } },
 		]);
+	});
+
+	test("readPush answers the desktop's key, whether it notifies, and whether this phone is subscribed", async () => {
+		const started = start();
+		started.pairing.setEnabled(true);
+		const client = await connect(started.socketUrl, scan(started));
+		const key = started.pairing.vapidKeys().publicKey;
+		expect(await client.ask("readPush")).toEqual({ id: 1, result: { key, enabled: false, subscribed: false } });
+		started.pairing.setNotify(true);
+		expect(await client.ask("readPush")).toEqual({ id: 2, result: { key, enabled: true, subscribed: false } });
+		started.pairing.setEnabled(false);
+		expect(await client.ask("readPush")).toEqual({ id: 3, result: { key, enabled: false, subscribed: false } });
+	});
+
+	test("setPush keeps this phone's subscription, tells the window, and null stops it", async () => {
+		const started = start();
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const pair = createECDH("prime256v1");
+		pair.generateKeys();
+		const subscription = { endpoint: "https://push.example/abc", p256dh: b64url(new Uint8Array(pair.getPublicKey())), auth: b64url(new Uint8Array(16).fill(3)) };
+		const before = started.changes.length;
+		expect(await client.ask("setPush", subscription)).toEqual({ id: 1, result: null });
+		expect(started.changes.length).toBeGreaterThan(before);
+		expect(started.pairing.pushTargets()).toEqual([{ id: held.deviceId, subscription }]);
+		expect(await client.ask("readPush")).toMatchObject({ result: { subscribed: true } });
+		expect(await client.ask("setPush", null)).toEqual({ id: 3, result: null });
+		expect(started.pairing.pushTargets()).toEqual([]);
+	});
+
+	test("the same subscription again saves nothing and does not tell the window", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		const pair = createECDH("prime256v1");
+		pair.generateKeys();
+		const subscription = { endpoint: "https://push.example/abc", p256dh: b64url(new Uint8Array(pair.getPublicKey())), auth: b64url(new Uint8Array(16).fill(3)) };
+		expect(await client.ask("setPush", subscription)).toMatchObject({ result: null });
+		const told = started.changes.length;
+		expect(await client.ask("setPush", { ...subscription })).toMatchObject({ result: null });
+		expect(started.changes.length).toBe(told);
+		expect(await client.ask("setPush", { ...subscription, endpoint: "https://push.example/rotated" })).toMatchObject({ result: null });
+		expect(started.changes.length).toBeGreaterThan(told);
+		expect(started.pairing.pushTargets()[0]!.subscription.endpoint).toBe("https://push.example/rotated");
+	});
+
+	test("a bad subscription is answered with the reason and keeps nothing", async () => {
+		const started = start();
+		const client = await connect(started.socketUrl, scan(started));
+		expect(await client.ask("setPush", { endpoint: "http://push.example/abc", p256dh: "x", auth: "y" })).toMatchObject({ error: expect.stringContaining("https") });
+		expect(await client.ask("setPush", { endpoint: "https://push.example/abc", p256dh: "x", auth: "y" })).toMatchObject({ error: expect.stringContaining("p256dh") });
+		expect(started.pairing.pushTargets()).toEqual([]);
+	});
+
+	test("the service worker is never cached", async () => {
+		const started = start();
+		const answer = await fetch(`${started.origin}/sw.js`);
+		expect(answer.status).toBe(200);
+		expect(answer.headers.get("cache-control")).toBe("no-store");
+		expect(answer.headers.get("content-type")).toContain("text/javascript");
+		expect((await fetch(`${started.origin}/assets/index.js`)).headers.get("cache-control")).toBeNull();
 	});
 
 	test("a session that is not there, or terminals that cannot run here, answer so", async () => {
@@ -1299,13 +1361,13 @@ describe("the https listener", () => {
 	secureTest("a bridge with no Wi-Fi address listens over https only, and stop closes both", async () => {
 		const started = start({ host: null });
 		expect(() => started.bridge.newOffer()).toThrow("no address");
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A" }, started.bridge, null).running).toBe(false);
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false }, started.bridge, null).running).toBe(false);
 		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
 		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
 		const offer = started.bridge.newOffer();
 		expect(offer.wifiLink).toBeNull();
 		expect(offer.link.startsWith(`https://desk.ts.net:${securePort}/#`)).toBe(true);
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A" }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
 		started.bridge.stop();
 		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
 	});

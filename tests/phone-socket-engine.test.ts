@@ -49,6 +49,7 @@ const answers: Record<string, unknown> = {
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
 	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
 	runSyncAction: { outcome: "done", action: "pull", moved: true, fetchFailure: null },
+	readPush: { key: "K1", enabled: true, subscribed: false }, setPush: null,
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -172,6 +173,21 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.readFileChanges(list)).toEqual(listed);
 		expect(await engine.readFileDiff({ ...list, file })).toEqual(diffed);
 		expect(asked).toEqual([list, { ...list, file }]);
+		engine.close();
+	});
+
+	test("this phone's push state is read, and a subscription or null is sent as a write (issue 460)", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		methodsAsked.length = 0;
+		const subscription = { endpoint: "https://push.example/a", p256dh: "p", auth: "a" };
+		expect(await engine.readPush()).toEqual({ key: "K1", enabled: true, subscribed: false });
+		await engine.setPush(subscription);
+		await engine.setPush(null);
+		expect(methodsAsked).toEqual(["readPush", "setPush", "setPush"]);
+		expect(asked).toEqual([undefined, subscription, null]);
 		engine.close();
 	});
 

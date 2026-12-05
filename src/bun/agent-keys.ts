@@ -60,14 +60,19 @@ function parseFile(text: string): Map<AgentId, string> | null {
 	return read;
 }
 
+/** A file only its owner may read, as text: a looser mode is tightened first (not on Windows, which has no such modes). */
+export function readPrivateFile(file: string): string {
+	if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+	return readFileSync(file, "utf8");
+}
+
 export function createAgentKeys(file: string): AgentKeys {
 	let keys = new Map<AgentId, string>();
 	let problem: string | null = null;
 
 	if (existsSync(file)) {
 		try {
-			if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
-			const read = parseFile(readFileSync(file, "utf8"));
+			const read = parseFile(readPrivateFile(file));
 			if (read === null) problem = `${AGENT_KEYS_FILE} is not one this version of Timber can read. Saving or removing a key replaces it.`;
 			else keys = read;
 		} catch (error) {

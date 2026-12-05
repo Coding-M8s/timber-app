@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { OFFER_PATH, type OfferData } from "../shared/phone/offer";
@@ -7,11 +7,14 @@ import { withWaitingOrder } from "../mainview/waiting";
 import { THEME_STYLE_ID } from "../shared/theme";
 import { type PhoneAppearance, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
 import type { PhonePlatform } from "./platform";
+import type { PushView } from "./push-state";
 import { phoneName } from "./phone-format";
 import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type Connection, type SocketEngine, createSocketEngine } from "./socket-engine";
-import { TAKEN_OVER_REASON, answersWithin, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, findWorktree, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
+import { TAKEN_OVER_REASON, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, codeStepOffer, comeBackStep, connectedScreen, endsSetupWaits, forgetReload, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, typedCode, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
+import { usePush } from "./use-push";
+import { stopPush } from "./push-sync";
 import { EMPTY, type Workspace, createWorkspaceReads, withTerminalChange } from "./workspace-reads";
 import { createDemoEngine } from "./demo-engine";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
@@ -44,6 +47,8 @@ export const STALE_REASON = "This page is older than Timber on your desktop. Clo
 export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
 /** How long a phone back at the front waits for an answer before it takes the socket for dead. */
 const PROBE_MS = 3000;
+/** How long Disconnect waits for the desktop to forget this phone's notifications. */
+const STOP_PUSH_MS = 1500;
 const unreachableReason = (origin: string) => {
 	const { host, protocol } = new URL(origin);
 	const where = protocol === "https:" ? "has Tailscale on" : "is on the same Wi-Fi";
@@ -86,7 +91,8 @@ type Screen =
 	| { name: "welcome"; reason: string | null }
 	| ({ name: "confirm"; reason: string | null } & Offered)
 	| { name: "workspace" }
-	| { name: "worktree"; id: string }
+	/** `session` is one to have open, as a tapped notification asks. */
+	| { name: "worktree"; id: string; session?: string | undefined }
 	/** New worktree in a repository, by path, opened from the worktree `from`. */
 	| { name: "new-worktree"; repository: string; from: string };
 
@@ -104,9 +110,11 @@ export function App({ platform, build, startInDemo = false }: AppProps) {
 	const startDemo = useDemo(phone, load);
 	useOpening(phone, platform, connect, openLink, startInDemo ? startDemo : null);
 	useComeBack(phone, platform, connect, load);
+	useOpenedSession(phone, platform, load);
+	const push = usePush(platform, () => engineOf(phone), phone.connection.state === "connected", phone.demoActive);
 	// Welcome and Confirm have no header.
 	const appearance = useAppearance(platform, phone.screen.name === "workspace" || phone.screen.name === "worktree" || phone.screen.name === "new-worktree");
-	return screenOf({ phone, platform, load, reload, connect, openLink, startDemo, appearance });
+	return screenOf({ phone, platform, load, reload, connect, openLink, startDemo, appearance, push });
 }
 
 /**
@@ -155,13 +163,13 @@ function usePhoneState() {
 	const engine = useRef<SocketEngine | null>(null);
 	const demo = useRef<PhoneEngine | null>(null);
 	const generation = useRef(0);
+	/** Disconnect is running, so a second tap does nothing. */
+	const disconnecting = useRef(false);
 	const screenName = useRef(screen.name);
 	screenName.current = screen.name;
 	useEffect(() => setWaitingOrder(order => withWaitingOrder(order, workspace.sessions)), [workspace.sessions]);
-	/** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
-	const [reloadTick, setReloadTick] = useState(0);
-	useEffect(() => setReloadTick(tick => tick + 1), [workspace.repositories]);
-	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, screenName };
+	const reloadTick = useReloadTick(workspace.repositories);
+	return { screen, setScreen, connection, setConnection, workspace, setWorkspace, busy, setBusy, waitingOrder, setWaitingOrder, notice, setupWaits, reloadTick, startingDemo, setStartingDemo, demoActive, setDemoActive, engine, demo, generation, disconnecting, screenName };
 }
 
 /** What did not start after the last New worktree, shown on Workspace until the person acts, and the agents still waiting for setup (src/phone/setup-waits.ts). */
@@ -169,6 +177,13 @@ function useSetupWaits() {
 	const [notice, setNotice] = useState<string[]>([]);
 	const [setupWaits] = useState(() => createSetupWaits(setNotice));
 	return { notice, setupWaits };
+}
+
+/** Goes up each time the workspace's repositories are read again, by a pull or live, so an open worktree reads its changes again. */
+function useReloadTick(repositories: Workspace["repositories"]) {
+	const [reloadTick, setReloadTick] = useState(0);
+	useEffect(() => setReloadTick(tick => tick + 1), [repositories]);
+	return reloadTick;
 }
 
 type PhoneState = ReturnType<typeof usePhoneState>;
@@ -260,6 +275,8 @@ function dropEngine(phone: PhoneState) {
 
 /** Forget the saved desktop and go to Welcome, saying why. */
 function forgetDesktop(phone: PhoneState, platform: PhonePlatform, reason: string | null) {
+	// A removed phone's subscription is the desktop's to forget already; this phone drops its own too.
+	if (reason === REMOVED_REASON) void platform.push.disable().catch(() => undefined);
 	platform.secret.clear();
 	dropEngine(phone);
 	phone.setScreen({ name: "welcome", reason });
@@ -431,6 +448,67 @@ function useComeBack({ engine, demo, screenName }: PhoneState, platform: PhonePl
 	}, [connect, load, platform]);
 }
 
+/**
+ * A tapped notification opens its session (issue 460): the worker saves the session id where the page reads it, and
+ * the page takes it on load, when it comes to the front, and when the worker says so. Once the workspace has been
+ * read from the connected desktop it goes to the session's worktree with the session open, or stays on Workspace
+ * when the session is not there. The id is kept only until it is used.
+ */
+function useOpenedSession(phone: PhoneState, platform: PhonePlatform, load: () => Promise<void>) {
+	const { screen, setScreen, connection, workspace, demoActive } = phone;
+	const [pending, setPending] = useState<string | null>(null);
+	/** The id a read was started for once connected, and whether that read has finished. */
+	const [read, setRead] = useState<OpenedRead | null>(null);
+	useEffect(() => {
+		const take = async () => {
+			if (savedDesktop(platform) === null) return;
+			const id = await platform.push.takeOpenedSession();
+			if (id !== null) setPending(id);
+		};
+		void take();
+		const visible = () => void (document.visibilityState === "visible" && take());
+		document.addEventListener("visibilitychange", visible);
+		const stop = platform.push.onOpenSession(id => {
+			setPending(id);
+			// The worker saved it too: take that copy, so it does not open again later.
+			void platform.push.takeOpenedSession();
+		});
+		return () => {
+			document.removeEventListener("visibilitychange", visible);
+			stop();
+		};
+	}, [platform]);
+	useEffect(() => {
+		const away = openedAway(demoActive, screen.name);
+		const plan = openedEffectPlan({ pending, read, away, connected: connection.state === "connected", repositories: workspace.repositories, sessions: workspace.sessions });
+		if (plan.act === "clear") return void setRead(null);
+		if (plan.act === "read") return startOpenedRead(pending!, phone, load, setRead);
+		if (plan.act === "open") finishOpened(plan.screen, setPending, setScreen);
+	}, [pending, read, connection.state, workspace.repositories, workspace.sessions, screen.name, demoActive]);
+}
+
+/** The tap is done: forget its id, and go to `screen` unless it was dropped. */
+function finishOpened(screen: OpenedScreen | null, setPending: (id: string | null) => void, setScreen: (screen: Screen) => void) {
+	setPending(null);
+	if (screen !== null) setScreen(screen);
+}
+
+/** The id a read was started for, and whether it has finished. */
+type OpenedRead = { id: string; done: boolean };
+
+/**
+ * Read the workspace again for a tapped id, and note when that read has finished. A read on a socket that died meanwhile
+ * (a resumed page's often is) counts for nothing: the read is forgotten, and one is made again after the reconnect.
+ */
+function startOpenedRead(id: string, phone: PhoneState, load: () => Promise<void>, setRead: Dispatch<SetStateAction<OpenedRead | null>>) {
+	const started = phone.engine.current;
+	setRead(() => ({ id, done: false }));
+	void load().finally(() => {
+		const held = socketHeld(started, phone.engine.current, () => started?.connection().state === "connected") || phone.demo.current !== null;
+		setRead(now => settledRead(now, id, held));
+	});
+}
+
 interface ScreenView {
 	phone: PhoneState;
 	platform: PhonePlatform;
@@ -440,6 +518,7 @@ interface ScreenView {
 	openLink: OpenLink;
 	startDemo: () => Promise<void>;
 	appearance: { appearance: PhoneAppearance; change: () => void };
+	push: PushView | null;
 }
 
 /** What the screens show for the connection. */
@@ -462,11 +541,12 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 
 /** The worktree screen, or null when the page is not on one or its worktree is not in the list. */
 function worktreeScreen({ phone, appearance, reload }: ScreenView, screen: Screen) {
-	const found = screen.name === "worktree" ? findWorktree(phone.workspace.repositories, screen.id) : null;
+	const found = shownWorktree(phone.workspace.repositories, screen);
 	const engine = engineOf(phone);
 	if (found === null || engine === null) return null;
 	const { workspace, setScreen, reloadTick } = phone;
-	return <WorktreeScreen key={found.worktree.id} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+	return <WorktreeScreen key={found.key} initialSession={found.session} engine={engine} reloadTick={reloadTick} repository={found.repository} worktree={found.worktree} sessions={workspace.sessions} status={statusOf(phone)} appearance={appearance.appearance} onBack={() => setScreen({ name: "workspace" })} onReload={() => void reload(engine, found.repository.path)} onSession={session => applySession(phone, session)} onNewWorktree={() => setScreen({ name: "new-worktree", repository: found.repository.path, from: found.worktree.id })} />;
+
 }
 
 /** A session the page started: put in the list at once, as the desktop's own change will do again. */
@@ -536,14 +616,23 @@ function cancelPairing(phone: PhoneState, platform: PhonePlatform, offer: OfferD
 /** Disconnect: the demo has nothing saved to forget, so it leaves the demo and keeps any saved desktop as it is. */
 function disconnect(phone: PhoneState, platform: PhonePlatform) {
 	if (phone.demo.current === null) {
+		// A second tap while the first runs would stop and forget twice.
+		if (phone.disconnecting.current) return;
+		phone.disconnecting.current = true;
 		phone.generation.current += 1;
-		return forgetDesktop(phone, platform, null);
+		// Best effort, so the desktop stops notifying this phone, then the saved desktop goes as before.
+		const connected = phone.connection.state === "connected" ? phone.engine.current : null;
+		void stopPush(connected, platform.push, STOP_PUSH_MS).then(() => {
+			phone.disconnecting.current = false;
+			forgetDesktop(phone, platform, null);
+		});
+		return;
 	}
 	leaveDemo(phone);
 	phone.setScreen({ name: "welcome", reason: null });
 }
 
-function workspaceScreen({ phone, platform, load, connect, appearance }: ScreenView) {
+function workspaceScreen({ phone, platform, load, connect, appearance, push }: ScreenView) {
 	const { workspace, connection, setScreen } = phone;
 	const status = statusOf(phone);
 	return (
@@ -571,6 +660,7 @@ function workspaceScreen({ phone, platform, load, connect, appearance }: ScreenV
 			onDisconnect={() => disconnect(phone, platform)}
 			appearance={appearance.appearance}
 			onChangeAppearance={appearance.change}
+			push={push}
 		/>
 	);
 }

@@ -144,7 +144,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	}
 
 	/** A write: one that was sent and got no answer says it may still have run, since the desktop runs on without the phone. */
-	function write(method: PhoneEngineMethod, params: unknown): Promise<unknown> {
+	function write(method: PhoneEngineMethod | PhoneSocketMethod, params: unknown): Promise<unknown> {
 		return call(method, params, writeTimeoutMs).catch((error: unknown) => {
 			throw error instanceof TimedOut || error instanceof Lost ? new Error(writeUnknown(error.message)) : error;
 		});
@@ -319,6 +319,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
 		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
 		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
+		readPush: () => call("readPush") as ReturnType<PhoneEngine["readPush"]>,
+		setPush: subscription => write("setPush", subscription) as ReturnType<PhoneEngine["setPush"]>,
 	};
 }
 
