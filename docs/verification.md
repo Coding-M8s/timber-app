@@ -10792,3 +10792,40 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Pull in Confirmation and Skip for these repositories, cards disabled while Ask is off (issue 600)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/pull-section.test.tsx tests/settings-pull-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/settings-nav.test.ts
+  tests/timings.test.ts tests/sync-action-ui.test.tsx
+  tests/sync-action-browser.test.ts tests/pull-confirm-setting.test.ts`:
+  88 passed, 0 failed, 8 files, browser tests included.
+- tests/pull-section.test.tsx checks the two groups in order,
+  "Confirmation" with its line and "Skip for these repositories";
+  "Ask before pulling" as a switch named by its text alone and described
+  by its hint under it; a `li.settings-card` per repository in a list named
+  "Repositories", each switch with the name and path; every card's switch
+  disabled, keeping what it is set to, and the group's line saying why
+  while Ask is off, with Save still offered for the change; the section's
+  description one sentence, repeating no hint, and "Push always shows its
+  dialog." said once; and with no repositories, Ask on or off, the note in
+  place of the list and no line about the repositories. The store
+  test for saving is unchanged and passes.
+- tests/settings-pull-browser.test.ts, in headless Chrome over the mock
+  engine, checks the group titles top to bottom, the Ask switch's name,
+  a card per repository of the mock, each card and its path inside the
+  panel at the default window and at 360px wide, also with a path of 166
+  characters and nothing to break at (without the `.pull-cards
+  .check-text` wrap rule that check fails: the path spills out on the
+  left of its card); that clicking Ask off
+  disables every card's switch and dims its name and path to 0.55, and on
+  enables them at full strength; and that Save with Ask off saves
+  `{ ask: false, skip: [<first repository>] }`, with the first card still
+  on and disabled.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

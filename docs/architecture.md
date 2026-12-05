@@ -2533,7 +2533,7 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   for a repository that left the list stay, within the limits, as its
   order does. Fetching: whether the app fetches in
   the background and how often (see [fetching](#fetching)). Pull: "Ask
-  before pulling" and each repository's "Skip pull confirmation" (see
+  before pulling", then a card per repository to skip its dialog in, disabled while Ask is off (see
   [sync actions](#sync-actions)). Under a
   "Timber" heading, Executable picks which Timber the app runs (see
   [finding Timber](#finding-timber)), and Machine and Repository edit
