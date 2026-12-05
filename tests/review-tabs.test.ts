@@ -39,12 +39,14 @@ function setUp() {
 	let state: AppState = initialState;
 	const toasts: string[] = [];
 	const logins: [string, string][] = [];
+	const shown: string[] = [];
 	const { engine, calls } = heldEngine();
 	const tabs = createReviewTabs({
 		engine: engine as never, state: () => state, update: patch => { state = { ...state, ...patch }; },
 		rememberLogin: (repository, login) => logins.push([repository, login]), showToast: text => toasts.push(text), now: () => 1_000,
+		showTab: worktreeId => shown.push(worktreeId),
 	});
-	return { tabs, calls, toasts, logins, state: () => state };
+	return { tabs, calls, toasts, logins, shown, state: () => state };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -167,5 +169,92 @@ describe("the Review tab's store", () => {
 		await sync;
 		expect(state().reviewTabs[ID]!.record!.decisions).toEqual([]);
 		expect(state().reviewTabs[ID]!.syncing).toBe(false);
+	});
+});
+
+/** A record of a review with two rounds, the second the latest. */
+const twoRounds = (): ReviewRecord => ({ ...found(), commit: "1".repeat(40), round: 2, rounds: [1, 2] });
+
+describe("opening a review from a review link (issue 676)", () => {
+	test("reads, then syncs out loud, showing the tab and the round asked for as soon as the local read has them", async () => {
+		const { tabs, calls, shown, state } = setUp();
+		const open = tabs.open(REPOSITORY, ID, WORKTREE, "feature/login", 1);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["read"]);
+		calls.shift()!.answer({ ok: true, record: twoRounds() });
+		await settle();
+		expect(shown).toEqual([ID]);
+		expect(state().reviewTabs[ID]!.round?.round).toBe(1);
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...twoRounds(), outcome: "synced" } });
+		expect(await open).toEqual([1, 2]);
+		// The sync's answer keeps the round shown.
+		expect(state().reviewTabs[ID]!.round?.round).toBe(1);
+	});
+
+	test("once shown, a later answer does not pull the person back to the link's round or tab", async () => {
+		const { tabs, calls, shown, state } = setUp();
+		const open = tabs.open(REPOSITORY, ID, WORKTREE, "feature/login", 1);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: twoRounds() });
+		await settle();
+		expect(state().reviewTabs[ID]!.round?.round).toBe(1);
+		// The person goes back to the latest round while the sync runs.
+		await tabs.showRound(ID, 2);
+		expect(state().reviewTabs[ID]!.round).toBeNull();
+		calls.shift()!.answer({ ok: true, record: { ...twoRounds(), outcome: "synced" } });
+		await open;
+		expect(state().reviewTabs[ID]!.round).toBeNull();
+		expect(shown).toEqual([ID]);
+	});
+
+	test("a sync already running is waited for, not started again, and a round it brings shows", async () => {
+		const { tabs, calls, shown, state } = setUp();
+		const look = tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", true);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: { ...found(), round: null, rounds: [], review: null } });
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		const open = tabs.open(REPOSITORY, ID, WORKTREE, "feature/login", 2);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		expect(shown).toEqual([]);
+		// The round arrives only with the sync, which was running before the link was opened; a read follows it.
+		calls.shift()!.answer({ ok: true, record: { ...twoRounds(), outcome: "synced" } });
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["read"]);
+		calls.shift()!.answer({ ok: true, record: twoRounds() });
+		expect(await open).toEqual([1, 2]);
+		await look;
+		expect(calls).toEqual([]);
+		// Shown by the sync's answer, and again by the read after it.
+		expect(new Set(shown)).toEqual(new Set([ID]));
+		expect(state().reviewTabs[ID]!.round).toBeNull();
+	});
+
+	test("offline, the local copy still shows, and the failed sync says why", async () => {
+		const { tabs, calls, shown, toasts } = setUp();
+		const open = tabs.open(REPOSITORY, ID, WORKTREE, "feature/login", 1);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: found() });
+		await settle();
+		calls.shift()!.answer({ ok: false, reason: "offline", message: "The remote could not be reached." });
+		await settle();
+		// The read again after a failed sync.
+		calls.shift()?.answer({ ok: true, record: found() });
+		expect(await open).toEqual([1]);
+		expect(shown).toContain(ID);
+		expect(toasts).toEqual(["The review was not synced: The remote could not be reached."]);
+	});
+
+	test("with no review on the branch, nothing shows and the answer says so", async () => {
+		const { tabs, calls, shown } = setUp();
+		const open = tabs.open(REPOSITORY, ID, WORKTREE, "feature/login", 1);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: { ...found(), round: null, rounds: [], review: null } });
+		await settle();
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced", round: null, rounds: [], review: null } });
+		expect(await open).toBeNull();
+		expect(shown).toEqual([]);
 	});
 });

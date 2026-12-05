@@ -193,7 +193,7 @@ export function openingMode(asked: NewWorktreeMode, arenas: string | null): numb
  * mode brings its fields, its command, and what running it means. Add a mode
  * by adding its hook to `modes`.
  */
-export function NewWorktreeDialog({ repository, initialMode = "new" }: { repository: Repository; initialMode?: NewWorktreeMode }) {
+export function NewWorktreeDialog({ repository, initialMode = "new", selector = "" }: { repository: Repository; initialMode?: NewWorktreeMode; selector?: string }) {
 	const store = useStore();
 	const { submission, state } = useSubmission(() => store.closeDialog());
 	const [controller] = useState(() =>
@@ -213,7 +213,7 @@ export function NewWorktreeDialog({ repository, initialMode = "new" }: { reposit
 	}, [controller]);
 	const modes = [
 		useNewBranchMode(repository, submission, workflows, selected === MODE_INDEX.new, tagChoice),
-		useExistingBranchMode(repository, submission, workflows, tagChoice),
+		useExistingBranchMode(repository, submission, workflows, tagChoice, selector),
 		useArenaMode(repository, submission, selected === MODE_INDEX.arena, tagChoice),
 	];
 	const app = useAppState();

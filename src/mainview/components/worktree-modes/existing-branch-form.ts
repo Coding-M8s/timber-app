@@ -86,13 +86,18 @@ export function describeOpened(worktree: ReportedWorktree, created: boolean): st
 	return created ? `Created worktree ${label}` : `Opened ${label}. Its worktree was already there.`;
 }
 
-/** `repository` is the path of the primary checkout. An edit puts away the failure of `submission`. */
+/**
+ * `repository` is the path of the primary checkout. An edit puts away the
+ * failure of `submission`. `selector` fills in the field to start with, as a
+ * review link's branch does (issue 676).
+ */
 export function createExistingBranchForm(
 	store: Pick<AppStore, "openWorktree" | "listBranches">,
 	repository: string,
 	submission: Pick<Submission, "clearFailure">,
+	selector = "",
 ): ExistingBranchForm {
-	let state: ExistingBranchFormState = { selector: "", workflow: null, branches: undefined, kept: null };
+	let state: ExistingBranchFormState = { selector, workflow: null, branches: undefined, kept: null };
 	const listeners = new Set<() => void>();
 	let latestRead = 0;
 	/** Counts edits, so a run can tell whether the fields changed while it ran. */

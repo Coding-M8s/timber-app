@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import { type ReviewDocument, type ReviewRecord, describeReviewCommand } from "../../shared/review-artifact";
+import { COPY_LINK_LABEL } from "../review-link-format";
 import {
 	REQUIREMENT_LABELS, VERDICT_LABELS, VERIFICATION_LABELS, actSummary, buildDecisionsMessage, diffSize, findingsToAct, reviewHeading, reviewersText,
 	noReviewText, roundLabel, safeLink, splitDecisions, syncLook,
@@ -228,7 +229,7 @@ function BelowFindings({ parts }: { parts: PanelParts }) {
 	);
 }
 
-/** How many findings the person decided to act on, and Copy and Send to agent, which give them to the worktree's agent. */
+/** How many findings the person decided to act on; Copy link, for a teammate; and Copy and Send to agent, which give the findings to the worktree's agent. */
 function Footer({ parts }: { parts: PanelParts }) {
 	const store = useStore();
 	const { record, context, worktree } = parts;
@@ -239,7 +240,8 @@ function Footer({ parts }: { parts: PanelParts }) {
 	return (
 		<footer className="report-footer">
 			<p className="report-footer-text">{actSummary(count, parts.loginKnown || Object.keys(context.pending).length > 0)}</p>
-			<button type="button" className="button quiet" disabled={message === null} onClick={() => {
+			<button type="button" className="button quiet" title="Copies a link to this round of the review, for a teammate to open with Open review link…" onClick={() => void store.copyReviewLink(worktree.id)}>{COPY_LINK_LABEL}</button>
+			<button type="button" className="button quiet" title="Copies the findings to act on as one message" disabled={message === null} onClick={() => {
 				if (message !== null) void store.copyDecisions(message);
 			}}>
 				Copy

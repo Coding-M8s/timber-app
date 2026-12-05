@@ -78,6 +78,7 @@ import { type BotControls, createMockBots } from "./mock-bots";
 import { type SlackControls, createMockSlack } from "./mock-slack";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
 import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar-icons";
+import { type RemoteControls, createMockRemotes } from "./mock-remotes";
 import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
@@ -459,7 +460,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -926,6 +927,7 @@ export function createMockEngine(
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 		savedTags: () => preferences.tags,
 	});
+	const remotes = createMockRemotes({ knows: path => current.some(repository => repository.path === path) });
 	const { forgetIcon, ...sidebarIcons } = createMockSidebarIcons({
 		knows: target => (target.kind === "repository" ? current.some(repository => repository.path === target.path) : groups.some(group => group.id === target.id)),
 	});
@@ -1507,6 +1509,7 @@ export function createMockEngine(
 		...timberConfig,
 		...createMockThemeFiles(),
 		...sidebarIcons,
+		...remotes,
 		...sidebarTagEngine,
 		...portAddresses,
 		listTags: async () => structuredClone(preferences.tags),

@@ -3503,6 +3503,54 @@ its Bitbucket pull requests.
   holding, and scrolls to. The mock engine acts out a review with two
   rounds, other viewers, and failed pushes in
   `src/mainview/engine/mock-review-artifacts.ts`.
+- **Review links (issue 676).** `src/shared/review-link.ts` builds and
+  reads `timber://review?remote=&branch=&round=` and matches remotes, all
+  pure: `parseReviewLink` reads the text by hand rather than as a URL, as
+  engines differ on a scheme they do not know, and refuses anything but
+  the three parameters once each, a remote with a leading dash or a query,
+  and any space, control, or format character (`\p{Cf}`, such as a
+  right-to-left override) in the remote or the branch; `withoutCredentials`
+  drops an http(s) URL's user and password, an ssh URL's password, and any
+  URL's query and `#` part; `remoteKey` makes `host/path` from the
+  scp-like (with a relative or absolute path), ssh, git, and http(s)
+  forms, with the host in lower case, no port, and no `.git`, the path in
+  lower case only on github.com, gitlab.com, and bitbucket.org, and is
+  null for a folder or `file://`, so those match nothing. `listRemotes` on the `Engine` runs
+  `git -C <repository> remote -v` (`src/bun/remotes.ts`, only for a listed
+  repository, read-only) and `parseRemoteList` keeps one fetch URL per
+  name with credentials taken out before the answer leaves the main
+  process. Copy link takes the URL of `ReviewRecord.remote`. Where a link
+  leads is `resolveReviewLink` in `src/mainview/review-link-format.ts`,
+  each place naming the remotes that matched, and `openedText` compares
+  them with the remote Timber named once the review is read;
+  the store's part is `createReviewLinks` in
+  `src/mainview/store/review-links.ts`, which keeps each repository's
+  remotes for 30 seconds while links are worked out, and opening is
+  `ReviewTabs.open`, which shows the tab once and picks the round asked
+  for once, from whichever answer first has them (through the `showTab`
+  dependency, only while the worktree is still selected), so later answers
+  leave the person where they went; it waits for a sync already running
+  rather than starting another, says its failure, and reads after it, and
+  answers the rounds for the toast, which tells no review apart from a
+  read that failed. `revealWorktree` in the store
+  shares `layoutRevealing` with `revealSession`.
+  - On macOS, `urlSchemes: ["timber"]` in `electrobun.config.ts` registers
+    the scheme, and Electrobun reports a click as `open-url`, which
+    `src/bun/index.ts` listens for right after its imports, as a click
+    that starts the app can arrive before anything else is set up.
+    `createReviewLinkInbox` (`src/bun/review-link-inbox.ts`) keeps the
+    newest link `parseReviewLink` reads, dropping anything else, such as a
+    file Finder opened, and nudges the window with the payload-free
+    `reviewLinkArrived` message once the bridge exists, bringing a shown
+    window forward. The window takes the link with `takeReviewLink`, once,
+    when nudged and once after its first listing, so a link from before the
+    window loaded, or across a reload, is not lost. Linux and Windows have
+    no click-to-open, as Electrobun registers schemes on macOS only.
+  - The `open-review-link` dialog request carries the link; with none, the
+    store fills in a link that arrived while another dialog showed. The
+    `new-worktree` request's `selector` fills in Existing branch's field.
+    The mock engine's remotes, with `setRemotes` and `arriveReviewLink`,
+    are in `src/mainview/engine/mock-remotes.ts`.
 
 In `bun run dev:web`, timber has an approved pull request and one with
 failing checks and requested changes, api-server a merged one, and billing

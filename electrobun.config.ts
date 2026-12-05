@@ -45,6 +45,9 @@ export default {
 		// Written once, in package.json.
 		version: APP_VERSION,
 		description: APP_DESCRIPTION,
+		// timber://review links open the app on a branch's review (issue 676; src/bun/review-link-inbox.ts).
+		// Electrobun registers URL schemes on macOS only, and only for an app in /Applications.
+		urlSchemes: ["timber"],
 	},
 	build: {
 		mainProcess: "bun",

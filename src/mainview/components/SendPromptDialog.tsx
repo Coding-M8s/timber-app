@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type ListedChop, findListedChop, listedChops } from "../../shared/chops";
 import type { TerminalSession } from "../../shared/terminal";
 import { runningAgents, waitsOnPerson } from "../agent-sessions";
@@ -9,7 +9,7 @@ import type { AppStore } from "../store/store";
 import { AgentChoices } from "./AgentChoices";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { type NewPromptAgent, newPromptAgent } from "./send-prompt-dialog-parts";
-import { useDialogDismiss } from "./dialog-dismiss";
+import { useDialogDismiss, useShownModal } from "./dialog-dismiss";
 
 /** The radio value of the "new agent" choice; session ids never take this form. */
 const NEW_AGENT = "\0new";
@@ -76,29 +76,6 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 }
 
 type SendPromptRequest = { repository: string; worktree: string; chop: string; text?: string };
-
-/** Opens the dialog as a modal, and on closing gives the keyboard back to what opened it, when that is still there. */
-function useShownModal(dialog: RefObject<HTMLDialogElement | null>): void {
-	useEffect(() => {
-		const element = dialog.current;
-		const opener = document.activeElement;
-		if (element && !element.open) element.showModal();
-		return () => {
-			element?.close();
-			giveFocusBack(opener);
-		};
-	}, []);
-}
-
-/** Whether the keyboard is on nothing: no element, or the page itself. */
-function focusLost(): boolean {
-	return document.activeElement === null || document.activeElement === document.body;
-}
-
-/** Focuses what opened the dialog when the keyboard is on nothing and that is still on the page. */
-function giveFocusBack(opener: Element | null): void {
-	if (focusLost() && opener instanceof HTMLElement && opener.isConnected) opener.focus();
-}
 
 /** Closes the dialog and runs the chop for the picked session or a new agent. Nothing while none is picked. */
 function sendPrompt(store: AppStore, request: SendPromptRequest, picked: string | null): void {

@@ -153,7 +153,7 @@ describe("palette entries", () => {
 		const labels = entries.filter(entry => entry.kind === "action").map(entry => entry.label);
 		expect(labels).toEqual([
 			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Open in editor", "Set tag...", "Done", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
-			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Settings", "Add repository",
+			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Settings", "Add repository", "Open review link…",
 		]);
 	});
 

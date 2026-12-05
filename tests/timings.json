@@ -585,6 +585,10 @@
     "tests/review-artifact-parse.test.ts": 27,
     "tests/review-artifact-format.test.ts": 24,
     "tests/review-tabs.test.ts": 84,
-    "tests/review-tab-view.test.tsx": 434
+    "tests/review-tab-view.test.tsx": 434,
+    "tests/review-link-browser.test.ts": 2812,
+    "tests/review-link-store.test.tsx": 259,
+    "tests/remotes.test.ts": 135,
+    "tests/review-link.test.ts": 10
   }
 }

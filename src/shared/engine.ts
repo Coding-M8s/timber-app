@@ -72,6 +72,12 @@ import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "./phone/setting
  * from the Bun main process; the browser build answers it from sample data.
  * Grow it one capability at a time, and keep every method safe to call again.
  */
+/** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
+export interface RepositoryRemote {
+	name: string;
+	url: string;
+}
+
 export interface Engine {
 	/** What the app says about itself: its version, for About, and how WebKitGTK draws in this run, for Settings. */
 	appInfo(): Promise<AppInfo>;
@@ -193,6 +199,15 @@ export interface Engine {
 	 * query; nothing is fetched.
 	 */
 	readRemoteIconSource(path: string): Promise<RemoteIconSource | null>;
+	/**
+	 * Every remote of a repository in the list, with the URL its fetches use
+	 * (`git remote -v`, after any `insteadOf`), credentials taken out before
+	 * the answer leaves the main process (`withoutCredentials`). Empty for a
+	 * repository not in the list, or when Git fails. One read-only Git query;
+	 * nothing is fetched. Copy link names a review's remote by it, and a
+	 * review link finds its repository by it (issue 676).
+	 */
+	listRemotes(path: string): Promise<RepositoryRemote[]>;
 	/**
 	 * Set the icon of a repository or a group, or with null remove it. A
 	 * bundled icon is set at once. `file` opens the native file picker and
@@ -1451,6 +1466,16 @@ export interface Engine {
 	 * that stops listening.
 	 */
 	onShowSession(listener: (id: string) => void): () => void;
+	/**
+	 * The review link the operating system handed the app (a `timber://`
+	 * link clicked on macOS, issue 676), once: the main process forgets it
+	 * when it is taken. Null when none is waiting. Only a link
+	 * `parseReviewLink` reads is kept; nothing it names runs before the
+	 * person agrees in the "Open review link" dialog.
+	 */
+	takeReviewLink(): Promise<string | null>;
+	/** Hear that a review link is waiting, to take with `takeReviewLink`. Returns a function that stops listening. */
+	onReviewLinkArrived(listener: () => void): () => void;
 	/**
 	 * Hear when `timber new` or `timber open`, typed in one of the app's
 	 * terminals, created a worktree and handed it to the app instead of

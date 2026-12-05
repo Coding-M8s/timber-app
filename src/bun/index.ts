@@ -113,9 +113,16 @@ import type { PhoneBroadcast, PhoneEvents } from "../shared/phone/methods";
 import { phoneHandlers } from "./phone-handlers";
 import { createWatching } from "./watching";
 import { messageOf } from "../shared/error-message";
+import { createReviewLinkInbox } from "./review-link-inbox";
+import { listRemotes } from "./remotes";
 
 // A handoff folder inherited from the terminal the app was started in belongs to another run: no command the app runs gets it.
 forgetInheritedHandoff(process.env);
+
+// A clicked timber:// review link (issue 676; Electrobun hands these over on macOS only) can arrive as the app starts,
+// so it is heard before anything else, and waits until the window takes it (see ./review-link-inbox.ts).
+const reviewLinks = createReviewLinkInbox();
+Electrobun.events.on("open-url", event => void reviewLinks.receive((event as { data?: { url?: unknown } }).data?.url as string));
 
 const DEV_SERVER_URL = "http://localhost:5173";
 
@@ -779,6 +786,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listRepositoryAgents: () => repositories.listAgents(),
 			listSidebarIcons: () => sidebarIcons.list(),
 			readRemoteIconSource: ({ path }) => sidebarIcons.remoteSource(path),
+			// Read-only; the URLs lose their credentials before they leave this process and are never logged.
+			listRemotes: ({ path }) => listRemotes(path, candidate => repositories.includes(candidate)),
+			takeReviewLink: () => reviewLinks.take(),
 			setSidebarIcon: ({ target, choice }) => sidebarIcons.set(target, choice),
 			// Tags and header colors only change the settings file too, never Timber's metadata.
 			listSidebarTags: () => sidebarTags.list(),
@@ -1241,6 +1251,17 @@ const windowReveal = createWindowReveal(by => {
 	// still counting as maximized, so the first click on the maximize button did nothing visible.
 	if (savedWindow?.maximized) mainWindow.maximize();
 	if (by === "fallback") console.warn("The interface did not say it was drawn, so the window was shown anyway.");
+});
+// A review link that arrives brings the window forward, once it shows, and the interface takes it.
+reviewLinks.connect(() => {
+	if (windowReveal.shownBy() !== null) {
+		try {
+			mainWindow.activate();
+		} catch {
+			// The link still waits for the window.
+		}
+	}
+	tell("a review link", () => rpc.send.reviewLinkArrived({}));
 });
 mainWindow.on("resize", () => windowMemory.changed());
 mainWindow.on("move", () => windowMemory.changed());

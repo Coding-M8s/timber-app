@@ -1,4 +1,5 @@
 import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
+import { OPEN_REVIEW_LINK_LABEL } from "./review-link-format";
 import { type Fuzzy, fuzzy } from "./fuzzy";
 import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
 import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
@@ -454,6 +455,8 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"], "", shortcutKeys(state.preferences.shortcuts, "settings", mac)),
 		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 			{ kind: "add-repository" }, ["folder", "project"]),
+		actionEntry(inApp("search"), "open-review-link", OPEN_REVIEW_LINK_LABEL, "Opens a review link a teammate shared on its worktree's Review tab, after showing where it leads.", null,
+			{ kind: "dialog", request: { kind: "open-review-link" } }, ["review", "link", "url", "paste", "timber://"]),
 	];
 }
 

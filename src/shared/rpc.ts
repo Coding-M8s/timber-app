@@ -82,6 +82,8 @@ export type AppRPC = {
 			listRepositoryAgents: { params: {}; response: Answer<"listRepositoryAgents"> };
 			listSidebarIcons: { params: {}; response: Answer<"listSidebarIcons"> };
 			readRemoteIconSource: { params: { path: string }; response: Answer<"readRemoteIconSource"> };
+			listRemotes: { params: { path: string }; response: Answer<"listRemotes"> };
+			takeReviewLink: { params: {}; response: Answer<"takeReviewLink"> };
 			/** Answers only when the file picker closes or the fetch ends, so the caller must not time it out. */
 			setSidebarIcon: { params: { target: IconTarget; choice: IconChoice | null }; response: Answer<"setSidebarIcon"> };
 			listSidebarTags: { params: {}; response: Answer<"listSidebarTags"> };
@@ -306,6 +308,8 @@ export type AppRPC = {
 			fetchChanged: RepositoryFetch;
 			/** The Timber status changed without being asked, for example a newer release came out. Ask `timberStatus` for it. */
 			timberChanged: {};
+			/** A review link from the operating system waits: take it with `takeReviewLink`. */
+			reviewLinkArrived: {};
 			/** Where updating the app stands changed. */
 			appUpdateChanged: AppUpdateState;
 			/** A phone paired, connected, disconnected, or was removed. */

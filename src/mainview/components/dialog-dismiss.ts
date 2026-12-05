@@ -1,4 +1,4 @@
-import { type MouseEvent, type PointerEvent, type SyntheticEvent, useRef } from "react";
+import { type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent, useEffect, useRef } from "react";
 
 /** Where a press or a click landed, as a mouse event says it. */
 interface Landing {
@@ -67,4 +67,27 @@ export function useDialogDismiss(dismiss: () => void, options: { busy?: boolean 
 			if (backdropDismisses({ pressed: started, released, busy: options.busy ?? false })) dismiss();
 		},
 	};
+}
+
+/** Opens the dialog as a modal, and on closing gives the keyboard back to what opened it, when that is still there. */
+export function useShownModal(dialog: RefObject<HTMLDialogElement | null>): void {
+	useEffect(() => {
+		const element = dialog.current;
+		const opener = document.activeElement;
+		if (element && !element.open) element.showModal();
+		return () => {
+			element?.close();
+			giveFocusBack(opener);
+		};
+	}, []);
+}
+
+/** Whether the keyboard is on nothing: no element, or the page itself. */
+function focusLost(): boolean {
+	return document.activeElement === null || document.activeElement === document.body;
+}
+
+/** Focuses what opened the dialog when the keyboard is on nothing and that is still on the page. */
+function giveFocusBack(opener: Element | null): void {
+	if (focusLost() && opener instanceof HTMLElement && opener.isConnected) opener.focus();
 }
