@@ -88,6 +88,8 @@ interface SettingsSectionProps {
 	title: string;
 	/** One or two sentences on what the section changes and where it is kept. */
 	description: string;
+	/** Shown under the description, such as links to other sections it names. */
+	related?: ReactNode;
 	save: SectionSave;
 	/** False while nothing differs from what is saved, or while what is chosen cannot be saved. */
 	canSave: boolean;
@@ -156,7 +158,7 @@ export function SettingsCard({ fields, status }: { fields: ReactNode; status?: R
 }
 
 /** One section of the Settings dialog: its fields, and a Save of its own, as the design asks. */
-export function SettingsSection({ title, description, save, canSave, onSave, secondary, offerRestart = true, children }: SettingsSectionProps) {
+export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, children }: SettingsSectionProps) {
 	const titleId = useId();
 	const form = useRef<HTMLFormElement>(null);
 	const saveButton = useRef<HTMLButtonElement>(null);
@@ -182,6 +184,7 @@ export function SettingsSection({ title, description, save, canSave, onSave, sec
 			<header className="settings-section-head">
 				<h3 id={titleId} className="settings-section-title">{title}</h3>
 				<p className="settings-section-text">{description}</p>
+				{related}
 			</header>
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
 			{save.state === "failed" && (

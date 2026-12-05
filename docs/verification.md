@@ -10742,3 +10742,53 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Notifications in Desktop notifications and Per state (issue 598)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/agent-status.test.tsx tests/status-hooks-ui.test.tsx
+  tests/restart-prompt.test.tsx tests/settings-group.test.tsx
+  tests/settings-notifications-browser.test.ts
+  tests/dialog-dismiss-browser.test.ts tests/settings-layout-browser.test.ts
+  tests/settings-buttons-browser.test.ts
+  tests/settings-editor-links-browser.test.ts tests/button-look.test.ts
+  tests/focus-rings.test.ts tests/sidebar-look.test.ts tests/theme.test.ts
+  tests/app-shell.test.tsx tests/timings.test.ts
+  tests/settings-chops-browser.test.ts tests/open-in-editor.test.tsx
+  tests/settings-editor-browser.test.ts tests/terminal-appearance.test.tsx
+  tests/settings-terminal-browser.test.ts tests/fetch-store.test.tsx
+  tests/settings-fetch-browser.test.ts`: 293 passed, 0 failed, 22 files,
+  browser tests included, after rebasing onto issues 594 and 599, which
+  also changed `SettingsSection.tsx` and the stylesheet.
+- tests/agent-status.test.tsx checks the groups, Desktop notifications
+  then Per state; that the description is the two new sentences and names
+  no agents; that the sound rules are the Per state group's line, before
+  the grid; that the main box is a switch described by its two-sentence
+  hint; that with notifications off the Notify boxes are disabled, the
+  sounds are not, and the grid ends with the line on why sounds still
+  play, which describes it then and only then; and that a problem is a
+  `field-error`, under the grid. tests/status-hooks-ui.test.tsx checks the
+  hook sentence and the Agents button, drawn only inside Settings.
+- tests/settings-notifications-browser.test.ts, in headless Chrome over
+  the mock engine, checks the groups top to bottom with the sound rules
+  above the grid, and that Agents shows that section and gives the focus
+  to its entry in the list. With a file of the person's own on Crashed, so
+  Choose file shows, at 1100, 800, 740, 600, and 360px wide, it checks
+  that turning the switch off moves no state's name, box, sound, or
+  button and changes none of their widths, puts the line after the last
+  row, describes the switch by it, and that the grid fits its panel with
+  no sideways scroll.
+- At 360px the grid was 387px wide in a 296px panel before this change,
+  as on main. A first version put Play and Choose file under the sound
+  only in a window 560px wide or less, and let the off line's width size
+  the columns; the final review measured the sounds narrowing by 65px and
+  the panel scrolling sideways at 800px when the line showed. The rule is
+  now a container query on the grid's panel (560px or less), and the line
+  has `contain: inline-size`. Screenshots at 1100x900 and 360x800 were
+  looked at.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.
