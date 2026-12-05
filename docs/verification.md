@@ -10980,3 +10980,67 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Machine and Repository: File first, provider cards, shared group style (issue 603)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test` on tests/timber-settings.test.tsx,
+  tests/timber-settings-format.test.ts, tests/timber-sections-parts.test.ts,
+  tests/setup-wizard-fields.test.tsx, tests/setup-wizard.test.ts,
+  tests/setup-wizard-dialog-parts.test.ts, tests/repository-menu.test.tsx,
+  tests/repository-menu-format.test.ts, tests/app.test.tsx,
+  tests/repository-groups-sidebar.test.tsx, tests/settings-timber-browser.test.ts,
+  tests/jira-token-browser.test.ts, tests/issue-tracking-link-browser.test.ts,
+  tests/workflow-settings-browser.test.ts,
+  tests/settings-editor-links-browser.test.ts,
+  tests/menu-tooltips-browser.test.ts, tests/sidebar-icons-browser.test.ts,
+  tests/timings.test.ts, and every other test file that imports
+  `TimberSections`, `SettingsDialog`, `repository-menu-format`,
+  `sidebar-groups`, or `timber-settings-format`: all passed, browser tests
+  included. As Settings now gives the keyboard back to what opened it,
+  every tests/*settings*browser*, tests/*focus*, and
+  tests/*dialog*browser* file was run too: 158 passed, 0 failed, 28 files.
+- CI's first run failed one test this list missed:
+  tests/repository-groups-browser.test.ts lists a grouped repository's
+  menu, now with Settings... before Remove from the list. With it, and
+  tests/done-dialog.test.tsx, tests/tag-color-picker-browser.test.ts,
+  tests/workspace-actions.test.ts, tests/worktree-tags-ui.test.tsx,
+  tests/clean-up-merged.test.tsx, and
+  tests/repository-groups-sidebar.test.tsx, every test file that names the
+  repository menu was run: all passed.
+- tests/setup-wizard-fields.test.tsx pins the markup of `LauncherFields`,
+  `GitFields`, `ScriptsFields`, and `TrackingFields` as the setup wizard
+  draws them, recorded from main before this change
+  (tests/fixtures/setup-wizard-fields/markup.json); the only difference
+  allowed is the provider headings' class, `wizard-subtitle` in place of
+  `timber-subtitle`, and React's generated ids are compared by order.
+  Workflow cards use `workflow-card-text` and `workflow-card-actions`.
+- tests/timber-settings.test.tsx checks a Timber group drawn as a settings
+  group (heading, line, fields, then Save runs and Save), the Editor line
+  describing it, Branch, remote, and folder's and Scripts' lines said once,
+  Issue tracking's panel and three cards with the login below, the Jira
+  site's hint describing the choice, New workflow above a card per
+  workflow, a refused card marked, the setup command list's own hint, and
+  no repeat of the Workflows line. tests/timber-settings-format.test.ts
+  checks the page texts and that styles.css has none of the old
+  `timber-block-title`, `timber-subtitle`, `timber-head`, or workflow row
+  rules.
+- tests/settings-timber-browser.test.ts, in headless Chrome over the mock
+  engine, checks Machine's header, File first with its line said once and
+  Set up Timber and Read again, the seven groups top to bottom, six Saves,
+  everything inside the section at the default width and at 360px, also
+  with the tracked-file box, the Jira site set here, and the workflow form
+  open (above the cards, its Name with the keyboard), File alone with one
+  Read again when Timber cannot read the file, Issue tracking's cards, a
+  Branch, remote, and folder save through Timber, and
+  Settings... in a repository's menu, from its More button and its
+  right-click, opening Repository on it with the picker in the header,
+  with Escape and the Close button giving the keyboard back to its header.
+- The Repository page was looked at in headless Chrome over the mock
+  engine at 1280x1000, top to bottom.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0; the three
+  complexity warnings it lists are main's.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

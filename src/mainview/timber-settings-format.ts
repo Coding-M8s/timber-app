@@ -3,7 +3,7 @@ import { describeCommandLine } from "../shared/command-line";
 import type { TimberFailure } from "../shared/model";
 import {
 	type ConnectionCheck, type Integration, type TimberConfigScope, type TimberConnectionCheckResult, type TimberCredentialStates, type TimberCredentialsDraft,
-	type TimberSettingsSaveResult, type TimberValues, type Tracker, invalidFieldsAt,
+	type TimberSettingsSaveResult, type TimberValues, type Tracker, REPOSITORY_CONFIG_FILE, invalidFieldsAt,
 } from "../shared/timber-config";
 
 /**
@@ -51,6 +51,36 @@ export const LAUNCHER_COMMAND_HINT = "The executable only: a name found on the P
 export const SETTINGS_GROUPS = [...TIMBER_GROUPS, "workflows"] as const;
 export type SettingsGroup = typeof SETTINGS_GROUPS[number];
 export const SETTINGS_GROUP_TITLES: Record<SettingsGroup, string> = { ...TIMBER_GROUP_TITLES, workflows: "Workflows" };
+
+/** What Scripts' commands are, said once: the Scripts group's line in Settings, and in the setup wizard above the scripts. */
+export const SCRIPTS_HINT = "Trusted shell commands, run with your permissions. Each entry is one command, and may span lines.";
+/** What a blank field of Branch, remote, and folder does: the group's line in Settings, and in the setup wizard part of the folder's hint. */
+export const GIT_BLANK_HINT = "Leave a field blank to use what is shown in it.";
+/** The Worktree folder's own hint. */
+export const WORKTREE_FOLDER_HINT = "A relative folder is taken from the repository's primary checkout.";
+/** Where GitHub's login comes from, as Timber stores none. */
+export const GITHUB_LOGIN_HINT = "Timber uses the GitHub CLI login, or GH_TOKEN or GITHUB_TOKEN. It stores no GitHub token. Sign in with gh auth login.";
+/** Why the Jira sprint and project do not show while the site is inherited or off. */
+export const JIRA_SITE_HINT = "The sprint board or JQL and the project are set with the site: choose \"This site\" to set them.";
+
+/**
+ * The words of Settings, Machine and Repository (issue 603): each page's
+ * description, the File group's line, which says once for both pages that
+ * each group saves on its own, and the line of each group that has one.
+ */
+export const TIMBER_SCOPE_TEXT = {
+	machine: "Timber's defaults for every repository on this machine. A repository's own settings take their place where it sets them.",
+	repository: `Timber's settings for one repository, from ${REPOSITORY_CONFIG_FILE} in its primary checkout. What it does not set comes from the machine defaults.`,
+	file: "Timber checks and saves every change. Each group below saves on its own.",
+	noRepository: "Add a repository to change its settings.",
+	groups: {
+		editor: TIMBER_EDITOR_DESCRIPTION,
+		git: GIT_BLANK_HINT,
+		scripts: SCRIPTS_HINT,
+		tracking: "The tracker the Issues board opens on, then what it reads from GitHub, Jira, and Linear.",
+		workflows: "New worktree offers each one in its Workflow field. Arena presets are not edited here: saving keeps them as they are.",
+	} satisfies Partial<Record<SettingsGroup, string>>,
+} as const;
 
 /** Where a table's value comes from: inherited, switched off here, or set here. */
 export type Mode = "inherit" | "off" | "set";

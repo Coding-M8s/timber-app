@@ -21,6 +21,8 @@ export type RepositoryMenuChoice =
 	| { kind: "color"; color: TagColor | null }
 	/** Open the header's color dialog, to pick a color of one's own (issue 531). */
 	| { kind: "custom-color" }
+	/** Open Settings, Repository, on this repository (issue 603). */
+	| { kind: "settings" }
 	| { kind: "remove" };
 
 export interface RepositoryMenuItem {
@@ -69,7 +71,8 @@ export function colorMenuItem<Choice>(name: string, current: TagColor | null, ch
  * sidebar gives it (see `cleanUpMenuItems` in worktree-menu-format.ts),
  * then one per group it can go to, in the order shown, each named with the
  * groups around it ("Work › Client A"), then New group..., Take out of its
- * group when it is in one, Icon..., and Remove from the list last.
+ * group when it is in one, Icon..., Color when given, Settings..., which
+ * opens Settings, Repository, on it, and Remove from the list last.
  */
 export function repositoryMenuItems(groups: RepositoryGroups, repository: string, cleanUp?: WorktreeMenuItem, color?: { name: string; current: TagColor | null }): RepositoryMenuItem[] {
 	const own = groups.groups.find(group => Object.hasOwn(groups.membership, repository) && group.id === groups.membership[repository]) ?? null;
@@ -83,6 +86,7 @@ export function repositoryMenuItems(groups: RepositoryGroups, repository: string
 		...(own ? [{ id: "take-out", label: `Take out of ${own.name}`, choice: { kind: "take-out" } } satisfies RepositoryMenuItem] : []),
 		{ id: "icon", label: "Icon...", description: "Set, change, or remove the icon before its name", choice: { kind: "icon" } },
 		...(color ? [colorMenuItem<RepositoryMenuChoice>(color.name, color.current, picked => ({ kind: "color", color: picked }), { kind: "custom-color" })] : []),
+		{ id: "settings", label: "Settings...", description: REPOSITORY_SETTINGS_HINT, choice: { kind: "settings" } },
 		{ id: "remove", label: "Remove from the list", description: REMOVE_REPOSITORY_HINT, choice: { kind: "remove" } },
 	];
 }
@@ -138,6 +142,9 @@ export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, c
 		{ id: "delete", label: "Delete group", description: DELETE_GROUP_HINT, choice: { kind: "delete" } },
 	];
 }
+
+/** What Settings... in a repository's menu does, for assistive technology. */
+export const REPOSITORY_SETTINGS_HINT = "Opens Settings, Repository, with the settings Timber keeps for this repository.";
 
 /** The name of a repository's menu, for assistive technology. */
 export const describeRepositoryMenu = (name: string) => `Actions for ${name}`;

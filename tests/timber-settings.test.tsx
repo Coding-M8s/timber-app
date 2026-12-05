@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { SettingsLinks, SettingsNavigationContext } from "../src/mainview/components/settings/SettingsLinks";
 import {
-	GitFields, LauncherFields, ScriptsFields, TimberGroupForm, TrackingFields, WorkflowsFields,
+	GitFields, LauncherFields, ScriptsFields, TimberGroupForm, TrackingCards, TrackingFields, WorkflowsFields,
 } from "../src/mainview/components/settings/TimberSections";
 import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
 import { newWorkflowFields, valuesWithWorkflows, withHidden, withWorkflow, workflowFieldsOf } from "../src/mainview/workflow-settings-format";
@@ -12,7 +12,8 @@ import { MOCK_MACHINE_CONFIG, sampleMachineValues } from "../src/mainview/engine
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	type GroupOutcome, type TrackingDraft, credentialsToCheck, credentialsToSave, describeCheck, draftsOf, groupChanged, groupMessages, jiraDefault, jiraTokenProblem, loginsChange,
-	outcomeOfSave, scopePlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset, EDITOR_PRESETS, JIRA_TOKEN_PROBLEM, LAUNCHER_COMMAND_HINT, TIMBER_EDITOR_DESCRIPTION,
+	outcomeOfSave, scopePlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset, EDITOR_PRESETS, GIT_BLANK_HINT, GITHUB_LOGIN_HINT, JIRA_SITE_HINT, JIRA_TOKEN_PROBLEM,
+	LAUNCHER_COMMAND_HINT, SCRIPTS_HINT, TIMBER_EDITOR_DESCRIPTION, TIMBER_SCOPE_TEXT, WORKTREE_FOLDER_HINT,
 } from "../src/mainview/timber-settings-format";
 import type { TimberCredentialStates, TimberValues } from "../src/shared/timber-config";
 
@@ -283,12 +284,19 @@ describe("the fields of a group on screen", () => {
 			</SettingsNavigationContext>,
 		);
 		const markup = editor({ show: noop, saving: false });
-		const describedBy = markup.match(/<form class="timber-group" aria-labelledby="[^"]*" aria-describedby="([^"]*)"/)?.[1];
+		const describedBy = markup.match(/<form class="settings-group timber-group" aria-labelledby="[^"]*" aria-describedby="([^"]*)"/)?.[1];
 		expect(describedBy).toBeDefined();
-		expect(markup).toContain(`<p id="${describedBy}" class="settings-section-text">${TIMBER_EDITOR_DESCRIPTION}</p>`);
+		expect(markup).toContain(`<p id="${describedBy}" class="settings-group-text">${TIMBER_EDITOR_DESCRIPTION}</p>`);
 		expect(markup).toContain(`aria-label="The app&#x27;s editor"><span class="field-label">The app&#x27;s editor</span><button type="button" class="button quiet">Editor</button>`);
 		expect(editor(null)).not.toContain("The app&#x27;s editor");
 		expect(form({ state: "idle" })).not.toContain("aria-describedby");
+	});
+
+	test("a group is drawn as every group of Settings, its heading and line on top, then its fields, its command, and its own Save (issue 603)", () => {
+		const markup = form({ state: "idle" });
+		expect(markup).toMatch(/^<form class="settings-group timber-group" aria-labelledby="([^"]*)" aria-busy="false" noValidate=""><div class="settings-group-head"><h4 id="\1" class="settings-group-title">Branch, remote, and folder<\/h4><\/div><fieldset class="timber-group-fields"><span><\/span><\/fieldset>/);
+		expect(markup).not.toContain("timber-block-title");
+		expect(markup.indexOf("Save runs")).toBeLessThan(markup.indexOf(">Save</button>"));
 	});
 
 	test("every group shows the exact save command before it runs", () => {
@@ -496,6 +504,59 @@ describe("Timber's settings through the store and the mock engine", () => {
 	});
 });
 
+describe("Settings, Machine and Repository in groups (issue 603)", () => {
+	const tracking = (draft: TrackingDraft) => renderToStaticMarkup(
+		<TrackingCards draft={draft} onChange={noop} scope="repository" machine={sampleMachineValues} messages={[]} values={{}} credentials={CREDENTIALS} checks={{}} onCheck={noop} busy={false} />,
+	);
+
+	test("Branch, remote, and folder says once, as its line, what a blank field does; the folder's hint is its own", () => {
+		const draft = draftsOf({}).git;
+		const grouped = renderToStaticMarkup(<GitFields draft={draft} onChange={noop} scope="repository" machine={null} messages={[]} grouped />);
+		expect(grouped).toContain(`class="field-hint">${WORKTREE_FOLDER_HINT.replace("'", "&#x27;")}</span>`);
+		expect(grouped).not.toContain(GIT_BLANK_HINT);
+		expect(TIMBER_SCOPE_TEXT.groups.git).toBe(GIT_BLANK_HINT);
+		// The setup wizard, with no group, keeps both under the folder.
+		expect(renderToStaticMarkup(<GitFields draft={draft} onChange={noop} scope="repository" machine={null} messages={[]} />)).toContain(`${WORKTREE_FOLDER_HINT} ${GIT_BLANK_HINT}`.replace("'", "&#x27;"));
+	});
+
+	test("Scripts says what its commands are as its line, not between the fields", () => {
+		const draft = { ...draftsOf(READ).scripts, mode: "set" as const };
+		expect(renderToStaticMarkup(<ScriptsFields draft={draft} onChange={noop} scope="machine" machine={null} messages={[]} grouped />)).not.toContain(SCRIPTS_HINT);
+		expect(renderToStaticMarkup(<ScriptsFields draft={draft} onChange={noop} scope="machine" machine={null} messages={[]} />)).toContain(SCRIPTS_HINT);
+		expect(TIMBER_SCOPE_TEXT.groups.scripts).toBe(SCRIPTS_HINT);
+	});
+
+	test("Issue tracking shows the default tracker in a panel, then a card for GitHub, Jira, and Linear, with the login and its check below", () => {
+		const markup = tracking(draftsOf({}).tracking);
+		expect(markup).toMatch(/^<div class="settings-rows"><div class="field"><label[^>]*>Default issue tracker<\/label>.*?<\/div><\/div><ul class="settings-cards tracker-cards" aria-label="Issue trackers">/);
+		expect([...markup.matchAll(/<h5 class="settings-card-title">([^<]*)<\/h5>/g)].map(match => match[1])).toEqual(["GitHub", "Jira", "Linear"]);
+		const cards = markup.split('<li class="settings-card">').slice(1);
+		expect(cards).toHaveLength(3);
+		const [github, jira, linear] = cards.map(card => card.split('<div class="settings-card-status">')) as [[string, string], [string, string], [string, string]];
+		// What names the sprint on top; the login and Test connection below.
+		expect(github[0]).toContain(">Project</label>");
+		expect(github[1]).toContain(GITHUB_LOGIN_HINT);
+		expect(jira[0]).toContain(">Jira site</legend>");
+		expect(jira[0]).not.toContain(">Jira email<");
+		expect(jira[1]).toContain(">Jira email</label>");
+		expect(jira[1]).toContain(">Jira API token</label>");
+		expect(linear[0]).toContain(">Team</label>");
+		expect(linear[1]).toContain(">Linear API key</label>");
+		for (const [, status] of [github, jira, linear]) expect(status).toContain(">Test connection</button>");
+		expect(markup).not.toContain("timber-subtitle");
+		expect(markup).not.toContain("wizard-subtitle");
+	});
+
+	test("while the Jira site is inherited, why the sprint and project are missing is the site choice's hint, which describes it", () => {
+		const markup = tracking(draftsOf({}).tracking);
+		const [, hintId] = /<fieldset class="settings-choice" aria-describedby="([^"]+)"><legend class="field-label">Jira site<\/legend>/.exec(markup)!;
+		expect(markup).toContain(`<p id="${hintId}" class="field-hint">${JIRA_SITE_HINT.replaceAll('"', "&quot;")}</p></fieldset>`);
+		const set = tracking({ ...draftsOf({}).tracking, jiraMode: "set" });
+		expect(set).toMatch(/<fieldset class="settings-choice"><legend class="field-label">Jira site<\/legend>/);
+		expect(set).not.toContain("choose &quot;This site&quot;");
+	});
+});
+
 describe("the Workflows group", () => {
 	const OWN = {
 		review: { description: "Review a pull request", post_create: ["gh pr checkout"], agent: { command: "claude", args: ["--permission-mode", "plan"] } },
@@ -513,6 +574,27 @@ describe("the Workflows group", () => {
 		expect(markup).toContain(">Hidden here<");
 		expect(markup).toContain(">From the machine<");
 		expect(markup).toContain(">New workflow</button>");
+	});
+
+	test("New workflow sits above a card per workflow, and a card Timber refused is marked (issue 603)", () => {
+		const markup = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={OWN} onChange={noop} inherited={{}} form={null} onForm={noop} messages={["workflows.review.agent.command is invalid"]} />);
+		expect(markup.indexOf(">New workflow</button>")).toBeLessThan(markup.indexOf('<ul class="settings-cards workflow-cards" aria-label="Named workflows">'));
+		expect(markup).toContain('<li class="settings-card refused"><div class="settings-card-fields"><div class="workflow-card-line"><div class="workflow-card-text"><span class="workflow-name mono">review</span>');
+		expect(markup).toContain('<li class="settings-card"><div class="settings-card-fields"><div class="workflow-card-line"><div class="workflow-card-text"><span class="workflow-name mono">shared</span>');
+		expect(markup).not.toContain("workflow-row");
+		// The form opens where New workflow was, above the cards, and takes the keyboard in its Name.
+		const open = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={OWN} onChange={noop} inherited={{}} form={{ original: null, fields: newWorkflowFields() }} onForm={noop} messages={[]} />);
+		expect(open.indexOf('<fieldset class="workflow-form">')).toBeLessThan(open.indexOf("workflow-cards"));
+	});
+
+	test("the setup commands' hint is the list's own, and the empty list does not repeat the group's line", () => {
+		const open = renderToStaticMarkup(<WorkflowsFields scope="machine" draft={undefined} onChange={noop} inherited={{}} form={{ original: null, fields: newWorkflowFields() }} onForm={noop} messages={[]} />);
+		const [, hintId] = /<fieldset class="list-field" aria-describedby="([^"]+)"><legend class="field-label">Setup command<\/legend>/.exec(open)!;
+		expect(open).toContain(`<p id="${hintId}" class="field-hint">Trusted shell commands, run with your permissions in place of the setup scripts`);
+		expect(open).toContain("<p class=\"dialog-note\">No named workflows.</p>");
+		expect(open).not.toContain("New worktree offers each one");
+		expect(TIMBER_SCOPE_TEXT.groups.workflows).toContain("New worktree offers each one in its Workflow field.");
+		expect(TIMBER_SCOPE_TEXT.groups.workflows).toContain("Arena presets are not edited here");
 	});
 
 	test("the form checks the name as it is typed, and a workflow's agent inherits the ordinary setting and has no start-by-itself", () => {

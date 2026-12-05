@@ -9,12 +9,13 @@ const labels = (items: { label: string }[]) => items.map(item => item.label);
 describe("repositoryMenuItems", () => {
 	test("a loose repository can be added to each group", () => {
 		const items = repositoryMenuItems({ groups: [personal, work], membership: {} }, "/work/timber");
-		expect(labels(items)).toEqual(["Add to Personal", "Add to Work", "New group...", "Icon...", "Remove from the list"]);
+		expect(labels(items)).toEqual(["Add to Personal", "Add to Work", "New group...", "Icon...", "Settings...", "Remove from the list"]);
 		expect(items.map(item => item.choice)).toEqual([
 			{ kind: "place", group: "g1" },
 			{ kind: "place", group: "g2" },
 			{ kind: "new-group" },
 			{ kind: "icon" },
+			{ kind: "settings" },
 			{ kind: "remove" },
 		]);
 		expect(items.at(-1)!.description).toBe(REMOVE_REPOSITORY_HINT);
@@ -23,24 +24,24 @@ describe("repositoryMenuItems", () => {
 
 	test("a grouped repository can move to another group, or be taken out", () => {
 		const items = repositoryMenuItems({ groups: [personal, work], membership: { "/work/timber": "g1" } }, "/work/timber");
-		expect(labels(items)).toEqual(["Move to Work", "New group...", "Take out of Personal", "Icon...", "Remove from the list"]);
-		expect(items.map(item => item.choice)).toEqual([{ kind: "place", group: "g2" }, { kind: "new-group" }, { kind: "take-out" }, { kind: "icon" }, { kind: "remove" }]);
+		expect(labels(items)).toEqual(["Move to Work", "New group...", "Take out of Personal", "Icon...", "Settings...", "Remove from the list"]);
+		expect(items.map(item => item.choice)).toEqual([{ kind: "place", group: "g2" }, { kind: "new-group" }, { kind: "take-out" }, { kind: "icon" }, { kind: "settings" }, { kind: "remove" }]);
 	});
 
 	test("Clean up merged comes first when the sidebar gives it, disabled with its reason when there is nothing to clean up", () => {
 		const cleanUp = { id: "clean-up-merged" as const, label: "Clean up merged", disabled: true, note: "No merged worktrees.", description: null };
 		const items = repositoryMenuItems({ groups: [work], membership: {} }, "/work/timber", cleanUp);
-		expect(labels(items)).toEqual(["Clean up merged", "Add to Work", "New group...", "Icon...", "Remove from the list"]);
+		expect(labels(items)).toEqual(["Clean up merged", "Add to Work", "New group...", "Icon...", "Settings...", "Remove from the list"]);
 		expect(items[0]).toEqual({ id: "clean-up-merged", label: "Clean up merged", description: null, disabled: true, note: "No merged worktrees.", choice: { kind: "clean-up-merged" } });
 		expect(repositoryMenuItems({ groups: [], membership: {} }, "/work/timber", { ...cleanUp, disabled: false, note: null })[0]!.disabled).toBe(false);
 	});
 
 	test("with no groups, offers a new group and removing", () => {
-		expect(labels(repositoryMenuItems({ groups: [], membership: {} }, "/work/timber"))).toEqual(["New group...", "Icon...", "Remove from the list"]);
+		expect(labels(repositoryMenuItems({ groups: [], membership: {} }, "/work/timber"))).toEqual(["New group...", "Icon...", "Settings...", "Remove from the list"]);
 	});
 
 	test("a membership that names no group counts as loose", () => {
-		expect(labels(repositoryMenuItems({ groups: [work], membership: { "/work/timber": "gone" } }, "/work/timber"))).toEqual(["Add to Work", "New group...", "Icon...", "Remove from the list"]);
+		expect(labels(repositoryMenuItems({ groups: [work], membership: { "/work/timber": "gone" } }, "/work/timber"))).toEqual(["Add to Work", "New group...", "Icon...", "Settings...", "Remove from the list"]);
 	});
 });
 
@@ -94,6 +95,6 @@ describe("groupMenuItems", () => {
 describe("repositoryMenuItems with nested groups", () => {
 	test("names each group with the groups around it, in the order shown", () => {
 		const nested = { groups: [work, personal, { id: "client", name: "Client", parent: "g2" }], membership: {} };
-		expect(labels(repositoryMenuItems(nested, "/work/timber"))).toEqual(["Add to Work", "Add to Work \u203a Client", "Add to Personal", "New group...", "Icon...", "Remove from the list"]);
+		expect(labels(repositoryMenuItems(nested, "/work/timber"))).toEqual(["Add to Work", "Add to Work \u203a Client", "Add to Personal", "New group...", "Icon...", "Settings...", "Remove from the list"]);
 	});
 });

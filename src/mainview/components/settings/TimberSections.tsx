@@ -10,7 +10,8 @@ import type { AppState } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
-	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TIMBER_EDITOR_DESCRIPTION, TRACKER_CHOICES, sameValue,
+	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
+	GIT_BLANK_HINT, GITHUB_LOGIN_HINT, JIRA_SITE_HINT, SCRIPTS_HINT, TIMBER_SCOPE_TEXT, WORKTREE_FOLDER_HINT,
 	credentialsToCheck, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
 	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
 	type JiraSprintSource,
@@ -22,6 +23,7 @@ import {
 import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./settings-saving";
 import { SettingsLinks } from "./SettingsLinks";
+import { SettingsCard, SettingsGroup as SettingsGroupView, SettingsGroupHead, SettingsPage, SettingsRows } from "./SettingsSection";
 import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
@@ -109,10 +111,12 @@ interface FieldProps {
 	problem?: string | null;
 	/** The keyboard a touch screen shows, such as "numeric" for a board number. */
 	inputMode?: "numeric" | "text";
+	/** Takes the keyboard when it first shows, such as a form's first field. */
+	autoFocus?: boolean;
 }
 
 /** One text field, with Timber's words about it beside it. */
-function TextField({ label, value, onChange, messages, placeholder, hint, mono = true, kind = "text", problem = null, inputMode }: FieldProps) {
+function TextField({ label, value, onChange, messages, placeholder, hint, mono = true, kind = "text", problem = null, inputMode, autoFocus }: FieldProps) {
 	const id = useId();
 	const hintId = useId();
 	const errorId = useId();
@@ -128,6 +132,7 @@ function TextField({ label, value, onChange, messages, placeholder, hint, mono =
 				autoComplete={look.autoComplete}
 				placeholder={placeholder}
 				inputMode={inputMode}
+				autoFocus={autoFocus}
 				aria-invalid={look.invalid}
 				aria-describedby={look.described}
 				value={value}
@@ -148,8 +153,10 @@ function FieldMessages({ id, messages, problem = null }: { id?: string; messages
  * A list of free-form entries, such as arguments or script commands, each
  * edited on its own, so an entry can hold spaces, quotes, or several lines.
  */
-function ListField({ label, items, onChange, at, path, multiline, addLabel, empty }: {
+function ListField({ label, items, onChange, at, path, multiline, addLabel, empty, hint }: {
 	label: string;
+	/** A line under the label on what every entry is, which the list is described by. */
+	hint?: string;
 	items: readonly string[];
 	onChange: (items: string[]) => void;
 	at: (path: string) => string[];
@@ -159,11 +166,13 @@ function ListField({ label, items, onChange, at, path, multiline, addLabel, empt
 	empty: string;
 }) {
 	const idPrefix = useId();
+	const hintId = useId();
 	// Messages about the whole list, such as "editor.args is invalid". Those about one entry show at it.
 	const own = at(path).filter(message => invalidFieldPath(message) === path);
 	return (
-		<fieldset className="list-field">
+		<fieldset className="list-field" aria-describedby={hint === undefined ? undefined : hintId}>
 			<legend className="field-label">{label}</legend>
+			{hint !== undefined && <p id={hintId} className="field-hint">{hint}</p>}
 			{items.length === 0 && <p className="dialog-note">{empty}</p>}
 			{items.map((item, index) => {
 				const id = `${idPrefix}-${index}`;
@@ -197,7 +206,7 @@ function ListField({ label, items, onChange, at, path, multiline, addLabel, empt
 }
 
 /** Inherit, off, or set here. */
-function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheritText }: {
+function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheritText, hint = null }: {
 	legend: string;
 	mode: Mode;
 	onChange: (mode: Mode) => void;
@@ -207,8 +216,11 @@ function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheri
 	inherited: string | null;
 	/** The inherit choice's own words, in place of the scope's. */
 	inheritText?: string;
+	/** A line under the choices, which the choice is described by. */
+	hint?: string | null;
 }) {
 	const name = useId();
+	const hintId = useId();
 	const inheritWords = inheritText ?? inheritLabel(scope);
 	const options: { value: Mode; label: string }[] = [
 		{ value: "inherit", label: inherited !== null ? `${inheritWords}: ${inherited}` : inheritWords },
@@ -216,7 +228,7 @@ function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheri
 		{ value: "set", label: setLabel },
 	];
 	return (
-		<fieldset className="settings-choice">
+		<fieldset className="settings-choice" aria-describedby={hint === null ? undefined : hintId}>
 			<legend className="field-label">{legend}</legend>
 			{options.map(option => (
 				<label key={option.value} className="check">
@@ -224,6 +236,7 @@ function ModeChoice({ legend, mode, onChange, scope, setLabel, inherited, inheri
 					<span className="check-text">{option.label}</span>
 				</label>
 			))}
+			{hint !== null && <p id={hintId} className="field-hint">{hint}</p>}
 		</fieldset>
 	);
 }
@@ -245,6 +258,15 @@ export interface GroupViewProps<Draft> {
 	machine: TimberValues | null;
 	/** Timber's messages about this group's fields. */
 	messages: readonly string[];
+}
+
+/**
+ * Whether the fields are drawn in a group of Settings, whose line says what
+ * holds for all of them, so they leave it out. The setup wizard draws them
+ * without a group, with that line among them.
+ */
+interface Grouped {
+	grouped?: boolean;
 }
 
 /** What a workflow's editor or agent changes: the path Timber names its fields under, and what inheriting it is called. */
@@ -320,7 +342,7 @@ export function LauncherFields({ kind, draft, onChange, scope, machine, messages
 }
 
 /** The starting branch, the remote, and where worktrees go. Blank inherits. */
-export function GitFields({ draft, onChange, scope, machine, messages }: GroupViewProps<GitDraft>) {
+export function GitFields({ draft, onChange, scope, machine, messages, grouped = false }: GroupViewProps<GitDraft> & Grouped) {
 	const { at } = groupMessages(messages, []);
 	return (
 		<>
@@ -332,21 +354,21 @@ export function GitFields({ draft, onChange, scope, machine, messages }: GroupVi
 				onChange={worktree_dir => onChange({ ...draft, worktree_dir })}
 				messages={at("worktree_dir")}
 				placeholder={placeholderFor("worktree_dir", scope, machine)}
-				hint="A relative folder is taken from the repository's primary checkout. Leave a field blank to use what is shown in it."
+				hint={grouped ? WORKTREE_FOLDER_HINT : `${WORKTREE_FOLDER_HINT} ${GIT_BLANK_HINT}`}
 			/>
 		</>
 	);
 }
 
 /** Setup scripts and pre-done scripts: trusted shell commands, each one an entry. */
-export function ScriptsFields({ draft, onChange, scope, machine, messages }: GroupViewProps<ScriptsDraft>) {
+export function ScriptsFields({ draft, onChange, scope, machine, messages, grouped = false }: GroupViewProps<ScriptsDraft> & Grouped) {
 	const { at } = groupMessages(messages, []);
 	return (
 		<>
 			<ModeChoice legend="Scripts" mode={draft.mode} onChange={mode => onChange({ ...draft, mode })} scope={scope} setLabel="These scripts" inherited={machine === null ? null : machineDefault("scripts", machine)} />
 			{draft.mode === "set" && (
 				<>
-					<p className="field-hint">Trusted shell commands, run with your permissions. Each entry is one command, and may span lines.</p>
+					{!grouped && <p className="field-hint">{SCRIPTS_HINT}</p>}
 					<ListField label="Setup script" items={draft.setup} onChange={setup => onChange({ ...draft, setup })} at={at} path="hooks.post_create" multiline addLabel="Add setup script" empty="No setup scripts. They run when a workspace is first created." />
 					<ListField label="Pre-done script" items={draft.preDone} onChange={preDone => onChange({ ...draft, preDone })} at={at} path="hooks.pre_delete" multiline addLabel="Add pre-done script" empty="No pre-done scripts. They run before a workspace is removed; a failure stops the removal." />
 				</>
@@ -439,10 +461,10 @@ function trackerField({ draft, scope, machine, at, set }: TrackingParts, tracker
 	);
 }
 
-function githubFields({ draft, scope, machine, values, checks, onCheck, busy, at, set }: TrackingParts) {
+/** GitHub's Project and Milestone, which name its sprint. */
+function githubScope({ draft, scope, machine, values, at, set }: TrackingParts) {
 	return (
 		<>
-			<h5 className="timber-subtitle">GitHub</h5>
 			<TextField
 				label="Project"
 				value={draft.githubProject}
@@ -460,17 +482,26 @@ function githubFields({ draft, scope, machine, values, checks, onCheck, busy, at
 				mono={false}
 				hint={scope === "repository" ? "A milestone's title. Setting either field here replaces both of the machine's." : "A milestone's title."}
 			/>
-			<p className="field-hint">Timber uses the GitHub CLI login, or GH_TOKEN or GITHUB_TOKEN. It stores no GitHub token. Sign in with gh auth login.</p>
+		</>
+	);
+}
+
+/** Where GitHub's login comes from, and its check. */
+function githubLogin({ scope, checks, onCheck, busy }: TrackingParts) {
+	return (
+		<>
+			<p className="field-hint">{GITHUB_LOGIN_HINT}</p>
 			<ConnectionTest integration="github" scope={scope} outcome={checks.github} onCheck={() => onCheck("github")} busy={busy} />
 		</>
 	);
 }
 
-function jiraFields({ draft, onChange, scope, machine, credentials, checks, onCheck, busy, at, set, tokenProblem }: TrackingParts) {
+/** The Jira site, inherited, off, or set here, and with it the sprint and the project. `hinted` puts why they are missing as the choice's hint, not a line after it. */
+function jiraSite({ draft, onChange, scope, machine, at, set }: TrackingParts, hinted: boolean) {
+	const unset = draft.jiraMode !== "set";
 	return (
 		<>
-			<h5 className="timber-subtitle">Jira</h5>
-			<ModeChoice legend="Jira site" mode={draft.jiraMode} onChange={jiraMode => onChange(withJiraMode(draft, jiraMode, scope, machine))} scope={scope} setLabel="This site" inherited={jiraDefault(scope, machine)} />
+			<ModeChoice legend="Jira site" mode={draft.jiraMode} onChange={jiraMode => onChange(withJiraMode(draft, jiraMode, scope, machine))} scope={scope} setLabel="This site" inherited={jiraDefault(scope, machine)} hint={hinted && unset ? JIRA_SITE_HINT : null} />
 			{draft.jiraMode === "set" && (
 				<>
 					<TextField label="Site address" value={draft.siteUrl} onChange={siteUrl => set({ siteUrl })} messages={at("jira.site_url")} placeholder="https://your-team.atlassian.net" />
@@ -478,7 +509,15 @@ function jiraFields({ draft, onChange, scope, machine, credentials, checks, onCh
 					<JiraSprintFields draft={draft} set={set} at={at} />
 				</>
 			)}
-			{draft.jiraMode !== "set" && <p className="field-hint">The sprint board or JQL and the project are set with the site: choose "This site" to set them.</p>}
+			{!hinted && unset && <p className="field-hint">{JIRA_SITE_HINT}</p>}
+		</>
+	);
+}
+
+/** Whether a Jira login is saved, the email and token to save one, removing it, and its check. */
+function jiraLogin({ draft, scope, credentials, checks, onCheck, busy, at, set, tokenProblem }: TrackingParts) {
+	return (
+		<>
 			<p className="dialog-note">{describeJiraLogin(credentials)}</p>
 			<TextField label="Jira email" value={draft.jiraEmail} onChange={jiraEmail => set({ jiraEmail, removeJira: false })} messages={[]} mono={false} kind="email" hint="Kept by Timber in its private store, for this site, on this machine." />
 			<TextField label="Jira API token" value={draft.jiraToken} onChange={jiraToken => set({ jiraToken, removeJira: false })} messages={at("credentials.jira")} kind="secret" problem={tokenProblem} />
@@ -493,18 +532,24 @@ function jiraFields({ draft, onChange, scope, machine, credentials, checks, onCh
 	);
 }
 
-function linearFields({ draft, scope, machine, values, credentials, checks, onCheck, busy, at, set }: TrackingParts) {
+/** Linear's team, which names its sprint. */
+function linearScope({ draft, scope, machine, values, at, set }: TrackingParts) {
+	return (
+		<TextField
+			label="Team"
+			value={draft.linearTeam}
+			onChange={linearTeam => set({ linearTeam })}
+			messages={at("linear.team")}
+			placeholder={scopePlaceholder("linear", "team", draft, scope, machine, values)}
+			hint="A team key, such as ENG: up to 7 letters and digits. Its current cycle is the sprint."
+		/>
+	);
+}
+
+/** Whether a Linear key is saved, the key to save one, removing it, and its check. */
+function linearLogin({ draft, scope, credentials, checks, onCheck, busy, at, set }: TrackingParts) {
 	return (
 		<>
-			<h5 className="timber-subtitle">Linear</h5>
-			<TextField
-				label="Team"
-				value={draft.linearTeam}
-				onChange={linearTeam => set({ linearTeam })}
-				messages={at("linear.team")}
-				placeholder={scopePlaceholder("linear", "team", draft, scope, machine, values)}
-				hint="A team key, such as ENG: up to 7 letters and digits. Its current cycle is the sprint."
-			/>
 			<p className="dialog-note">{describeLinearLogin(credentials)}</p>
 			<TextField label="Linear API key" value={draft.linearKey} onChange={linearKey => set({ linearKey, removeLinear: false })} messages={at("credentials.linear")} kind="secret" hint="Kept by Timber in its private store, for every repository on this machine." />
 			{credentials.linear.state === "saved" && (
@@ -518,27 +563,66 @@ function linearFields({ draft, scope, machine, values, credentials, checks, onCh
 	);
 }
 
-/** The default tracker, the Jira site and sprint, GitHub's and Linear's scope, the logins, and their checks. A login is typed only to save or check it. */
-export function TrackingFields(props: TrackingFieldsProps) {
+/** The tracking group's pieces, from its props. */
+function useTrackingParts(props: TrackingFieldsProps): TrackingParts {
 	const { draft, onChange, machine, messages } = props;
 	const { at } = groupMessages(messages, []);
-	const trackerId = useId();
-	const tokenProblem = jiraTokenProblem(draft, machine);
 	const set = (change: Partial<TrackingDraft>) => onChange({ ...draft, ...change });
-	const parts: TrackingParts = { ...props, at, set, tokenProblem };
+	return { ...props, at, set, tokenProblem: jiraTokenProblem(draft, machine) };
+}
+
+/**
+ * The default tracker, the Jira site and sprint, GitHub's and Linear's
+ * scope, the logins, and their checks, one after another under a heading
+ * per tracker, as the setup wizard draws them. A login is typed only to
+ * save or check it.
+ */
+export function TrackingFields(props: TrackingFieldsProps) {
+	const parts = useTrackingParts(props);
+	const trackerId = useId();
 	return (
 		<>
 			{trackerField(parts, trackerId)}
 
-			{githubFields(parts)}
+			<h5 className="wizard-subtitle">GitHub</h5>
+			{githubScope(parts)}
+			{githubLogin(parts)}
 
-			{jiraFields(parts)}
+			<h5 className="wizard-subtitle">Jira</h5>
+			{jiraSite(parts, false)}
+			{jiraLogin(parts)}
 
-			{linearFields(parts)}
+			<h5 className="wizard-subtitle">Linear</h5>
+			{linearScope(parts)}
+			{linearLogin(parts)}
 		</>
 	);
 }
 
+/** One tracker's card: its name and what names its sprint on top, and its login and check below. */
+function TrackerCard({ name, scope, login }: { name: string; scope: ReactNode; login: ReactNode }) {
+	return <SettingsCard fields={<><h5 className="settings-card-title">{name}</h5>{scope}</>} status={login} />;
+}
+
+/**
+ * The tracking group in Settings (issue 603): the default tracker in a panel
+ * of its own, then a card each for GitHub, Jira, and Linear, with what
+ * names the sprint on top and the login and its check below.
+ */
+export function TrackingCards(props: TrackingFieldsProps) {
+	const parts = useTrackingParts(props);
+	const trackerId = useId();
+	return (
+		<>
+			<SettingsRows>{trackerField(parts, trackerId)}</SettingsRows>
+			<ul className="settings-cards tracker-cards" aria-label="Issue trackers">
+				<TrackerCard name="GitHub" scope={githubScope(parts)} login={githubLogin(parts)} />
+				<TrackerCard name="Jira" scope={jiraSite(parts, true)} login={jiraLogin(parts)} />
+				<TrackerCard name="Linear" scope={linearScope(parts)} login={linearLogin(parts)} />
+			</ul>
+		</>
+	);
+}
 
 /** The workflow form as open: the name of the workflow it edits, null for a new one, and its fields as typed. */
 export interface WorkflowForm {
@@ -579,10 +663,20 @@ function WorkflowFormFields({ scope, draft, inherited, form, onForm, messages }:
 				messages={at(prefix).filter(message => invalidFieldPath(message) === prefix)}
 				problem={problem}
 				hint={note ?? "Lowercase letters, digits, - and _, starting with a letter. New worktree offers it by this name."}
+				autoFocus
 			/>
 			<TextField label="Description" value={fields.description} onChange={description => set({ description })} messages={at(`${prefix}.description`)} mono={false} placeholder="Not set" />
-			<p className="field-hint">Setup commands are trusted shell commands, run with your permissions in place of the setup scripts when a worktree is made with this workflow.</p>
-			<ListField label="Setup command" items={fields.setup} onChange={setup => set({ setup })} at={at} path={`${prefix}.post_create`} multiline addLabel="Add setup command" empty="No setup commands." />
+			<ListField
+				label="Setup command"
+				hint="Trusted shell commands, run with your permissions in place of the setup scripts when a worktree is made with this workflow."
+				items={fields.setup}
+				onChange={setup => set({ setup })}
+				at={at}
+				path={`${prefix}.post_create`}
+				multiline
+				addLabel="Add setup command"
+				empty="No setup commands."
+			/>
 			<LauncherFields
 				kind="editor"
 				draft={fields.editor}
@@ -614,10 +708,10 @@ interface WorkflowsParts extends WorkflowsFieldsProps {
 }
 
 /** What a workflow's row says about it: where it comes from, what it does, and whether Timber refused it. */
-function workflowRowText(row: WorkflowRow, refused: boolean) {
+function workflowCardText(row: WorkflowRow, refused: boolean) {
 	const described = row.kind === "own" || row.kind === "inherited";
 	return (
-		<div className="workflow-row-text">
+		<div className="workflow-card-text">
 			<span className="workflow-name mono">{row.name}</span>
 			{row.kind === "inherited" && <span className="workflow-tag">From the machine</span>}
 			{row.kind === "hidden" && <span className="workflow-tag">Hidden here</span>}
@@ -631,9 +725,9 @@ function workflowRowText(row: WorkflowRow, refused: boolean) {
 }
 
 /** A workflow row's buttons: edit or remove one of the scope's own, hide an inherited one, or show a hidden one again. */
-function workflowRowActions(row: WorkflowRow, { draft, onChange, onForm, open }: WorkflowsParts) {
+function workflowCardActions(row: WorkflowRow, { draft, onChange, onForm, open }: WorkflowsParts) {
 	return (
-		<div className="workflow-row-actions">
+		<div className="workflow-card-actions">
 			{row.kind === "own" && row.editable && (
 				<button type="button" className="button quiet" aria-label={`Edit ${row.name}`} disabled={open} onClick={() => onForm({ original: row.name, fields: workflowFieldsOf(row.name, (draft as Record<string, unknown>)[row.name]) })}>Edit</button>
 			)}
@@ -650,13 +744,15 @@ function workflowRowActions(row: WorkflowRow, { draft, onChange, onForm, open }:
 	);
 }
 
-function workflowRowItem(row: WorkflowRow, parts: WorkflowsParts) {
+/** A workflow's card: what it says about the workflow beside its buttons, edged in the error color when Timber refused it. */
+function workflowCard(row: WorkflowRow, parts: WorkflowsParts) {
 	const refused = parts.of(row.name).length > 0;
 	return (
-		<li key={row.name} className={refused ? "workflow-row refused" : "workflow-row"}>
-			{workflowRowText(row, refused)}
-			{workflowRowActions(row, parts)}
-		</li>
+		<SettingsCard
+			key={row.name}
+			{...(refused ? { className: "refused" } : {})}
+			fields={<div className="workflow-card-line">{workflowCardText(row, refused)}{workflowCardActions(row, parts)}</div>}
+		/>
 	);
 }
 
@@ -687,8 +783,8 @@ function workflowFormBox(parts: WorkflowsParts, allHidden: boolean) {
 }
 
 /**
- * The named workflows of one scope: the list, with what each does, and the
- * form for a new one or one being edited. Every change goes into the group's
+ * The named workflows of one scope: New workflow, or the form for a new one
+ * or one being edited, then a card per workflow, with what each does. Every change goes into the group's
  * draft, saved with the group's Save. In a repository, a machine workflow is
  * listed as inherited and can be hidden here.
  */
@@ -705,13 +801,13 @@ export function WorkflowsFields(props: WorkflowsFieldsProps) {
 					<div><button type="button" className="button quiet" disabled={parts.open} onClick={() => onChange({})}>Show the machine's workflows again</button></div>
 				</div>
 			)}
-			{rows.length === 0 && !allHidden && <p className="dialog-note">No named workflows{scope === "repository" ? " here or on this machine" : ""}. New worktree offers each one in its Workflow field.</p>}
+			{rows.length === 0 && !allHidden && <p className="dialog-note">No named workflows{scope === "repository" ? " here or on this machine" : ""}.</p>}
+			{workflowFormBox(parts, allHidden)}
 			{rows.length > 0 && (
-				<ul className="workflow-list" aria-label="Named workflows">
-					{rows.map(row => workflowRowItem(row, parts))}
+				<ul className="settings-cards workflow-cards" aria-label="Named workflows">
+					{rows.map(row => workflowCard(row, parts))}
 				</ul>
 			)}
-			{workflowFormBox(parts, allHidden)}
 		</>
 	);
 }
@@ -773,54 +869,48 @@ export function SaveOutcomeNotes({ outcome, rest, onReadAgain, marked = "The fie
 	);
 }
 
-/** The id of a description to be described by, or undefined when there is none. */
-function useDescriptionId(description: string | undefined): string | undefined {
-	const id = useId();
-	return description === undefined ? undefined : id;
-}
-
-/** A group's title, which can take the focus, and what it says it sets, with its links. */
-function GroupHead({ group, titleId, titleRef, description, descriptionId, related }: {
-	group: SettingsGroup;
-	titleId: string;
-	titleRef: TimberGroupFormProps["titleRef"] | undefined;
-	description: string | undefined;
-	descriptionId: string | undefined;
-	related: ReactNode;
-}) {
-	return (
-		<>
-			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="timber-block-title">{SETTINGS_GROUP_TITLES[group]}</h4>
-			{description !== undefined && <p id={descriptionId} className="settings-section-text">{description}</p>}
-			{related}
-		</>
-	);
-}
-
-/** One group of Timber's settings: its fields, what came of the last save, the exact command, and its own Save. */
-export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest: givenRest, marked, description, related, children }: TimberGroupFormProps) {
+/**
+ * One group of Timber's settings, drawn as every group of Settings is
+ * (docs/design.md, "Settings layout"): its heading and line, its fields,
+ * what came of the last save, the exact command, and its own Save, which
+ * Timber needs, as each group saves on its own.
+ */
+export function TimberGroupForm({ group, scope, outcome, canSave, blocked, editTracked, onSave, onReadAgain, titleRef, rest, marked, description, related, children }: TimberGroupFormProps) {
 	const titleId = useId();
-	const descriptionId = useDescriptionId(description);
-	const blockedId = useId();
+	const textId = useId();
 	const saving = outcome.state === "saving";
 	const held = saving || !canSave || blocked !== null;
 	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (!held) onSave();
 	};
-	const rest = groupRest(group, outcome, givenRest);
 	return (
 		// Timber decides what is valid, an email included, so the webview's own checks never hold a save back.
-		<form className="timber-group" aria-labelledby={titleId} aria-describedby={descriptionId} aria-busy={saving} onSubmit={submit} noValidate>
-			<GroupHead group={group} titleId={titleId} titleRef={titleRef} description={description} descriptionId={descriptionId} related={related} />
-			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
-			<SaveOutcomeNotes outcome={outcome} rest={rest} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
+		<form className="settings-group timber-group" aria-labelledby={titleId} aria-describedby={description === undefined ? undefined : textId} aria-busy={saving} onSubmit={submit} noValidate>
+			<SettingsGroupHead titleId={titleId} title={SETTINGS_GROUP_TITLES[group]} textId={textId} description={description} titleRef={titleRef} />
+			{related}
+			<fieldset className="timber-group-fields" disabled={saving}>{children}</fieldset>
+			<GroupSave group={group} scope={scope} outcome={outcome} held={held} blocked={blocked} editTracked={editTracked} onReadAgain={onReadAgain} rest={rest} marked={marked} />
+		</form>
+	);
+}
+
+/** Under a group's fields: what came of the last save, the exact command, why Save is held back, and Save. */
+function GroupSave({ group, scope, outcome, held, blocked, editTracked, onReadAgain, rest: givenRest, marked }: Pick<TimberGroupFormProps, "group" | "scope" | "outcome" | "blocked" | "editTracked" | "onReadAgain"> & {
+	held: boolean;
+	rest: TimberGroupFormProps["rest"] | undefined;
+	marked: TimberGroupFormProps["marked"] | undefined;
+}) {
+	const blockedId = useId();
+	return (
+		<>
+			<SaveOutcomeNotes outcome={outcome} rest={groupRest(group, outcome, givenRest)} onReadAgain={onReadAgain} {...(marked === undefined ? {} : { marked })} />
 			<div className="field">
 				<span className="field-label">Save runs</span>
 				<pre className="dialog-command" aria-label={`${SETTINGS_GROUP_TITLES[group]} save command`}>{describeTimberCommand(shownApplyArguments(scope, editTracked))}</pre>
 			</div>
 			{saveFoot(outcome, held, blocked, blockedId)}
-		</form>
+		</>
 	);
 }
 
@@ -843,8 +933,8 @@ function saveFoot(outcome: GroupOutcome, held: boolean, blocked: string | null, 
 /** Where the scope's file is, as Timber said. */
 function FileNote({ settings }: { settings: TimberSettingsSnapshot }) {
 	return settings.exists
-		? <p className="settings-section-text">From <span className="mono">{settings.path}</span></p>
-		: <p className="settings-section-text">No file yet. Saving creates <span className="mono">{settings.path}</span>.</p>;
+		? <p className="timber-file-path">From <span className="mono">{settings.path}</span></p>
+		: <p className="timber-file-path">No file yet. Saving creates <span className="mono">{settings.path}</span>.</p>;
 }
 
 /** The named workflows as edited, and the read the edits started from. */
@@ -898,13 +988,23 @@ function useFocusGroupOnce(focusGroup: TimberGroup | null, readOk: boolean) {
 	return groupTitles;
 }
 
+/** The File group, first on the page: while Timber reads the file, when it could not, and once it did, with `description` and the rows given. */
+function FileGroup({ description, children }: { description?: string; children: ReactNode }) {
+	return (
+		<SettingsGroupView title="File" {...(description === undefined ? {} : { description })}>
+			<SettingsRows>{children}</SettingsRows>
+		</SettingsGroupView>
+	);
+}
+
+/** The File group when Timber could not read the file: why, and one Read again. No other group shows. */
 function readFailure(failure: TimberFailure, reading: boolean, readAgain: () => Promise<void>) {
 	return (
-		<>
+		<FileGroup>
 			<TimberFailureDetails title="Could not read these settings" failure={failure} />
 			<p className="dialog-note">Nothing can be changed here until Timber can read them. A file Timber cannot read is fixed in an editor.</p>
-			<div><button type="button" className="button quiet" data-reserve="Read again" disabled={reading} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button></div>
-		</>
+			<div className="button-row"><button type="button" className="button quiet" data-reserve="Read again" disabled={reading} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button></div>
+		</FileGroup>
 	);
 }
 
@@ -942,17 +1042,11 @@ export function SetUpTimberButton({ scope, wizard, saving, onOpen }: { scope: Ti
 	return <button type="button" className="button quiet" disabled={saving} title={SET_UP_TIMBER_TITLE} onClick={() => onOpen(wizard)}>Set up Timber</button>;
 }
 
-/** Where the file is, Set up Timber, Read again, and the say-so a file that Git tracks needs. */
-function scopeHead({ store, scope, settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts, wizard: string | null) {
+/** The File group once read: where the file is, the say-so a file that Git tracks needs, Set up Timber, and Read again. Its line says each group saves on its own. */
+function fileGroup({ store, scope, settings, reading, anySaving, readAgain, trackedId, editTracked, setEditTracked }: ScopeParts, wizard: string | null) {
 	return (
-		<>
-			<div className="timber-head">
-				<FileNote settings={settings} />
-				<div className="timber-head-actions">
-					<SetUpTimberButton scope={scope} wizard={wizard} saving={anySaving} onOpen={repository => store.openDialog({ kind: "set-up-timber", repository, scope })} />
-					<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
-				</div>
-			</div>
+		<FileGroup description={TIMBER_SCOPE_TEXT.file}>
+			<FileNote settings={settings} />
 			{settings.tracked && (
 				<div className="sidebar-error info" role="status">
 					<p className="sidebar-error-title">Git tracks this {REPOSITORY_CONFIG_FILE}</p>
@@ -965,7 +1059,11 @@ function scopeHead({ store, scope, settings, reading, anySaving, readAgain, trac
 					</label>
 				</div>
 			)}
-		</>
+			<div className="button-row">
+				<SetUpTimberButton scope={scope} wizard={wizard} saving={anySaving} onOpen={repository => store.openDialog({ kind: "set-up-timber", repository, scope })} />
+				<button type="button" className="button quiet" data-reserve="Read again" disabled={reading || anySaving} onClick={() => void readAgain()}>{reading ? "Reading" : "Read again"}</button>
+			</div>
+		</FileGroup>
 	);
 }
 
@@ -1081,6 +1179,7 @@ function workflowsGroup(parts: ScopeParts) {
 			rest={workflowMessages(messages, names).rest}
 			marked="The workflows it named are marked in the list."
 			titleRef={titleRefFor(parts, group)}
+			description={TIMBER_SCOPE_TEXT.groups.workflows}
 		>
 			<WorkflowsFields
 				scope={scope}
@@ -1098,22 +1197,31 @@ function workflowsGroup(parts: ScopeParts) {
 function trackingFields(parts: ScopeParts) {
 	const { scope, repository, settings, machine, drafts, drafting: { checks, check } } = parts;
 	return (
-		<TrackingFields {...groupProps(parts, "tracking")} values={settings.values} credentials={settings.credentials} checks={checks} onCheck={integration => void check(integration, { scope, repository, tracking: drafts.tracking, values: settings.values, machine })} busy={parts.anySaving} />
+		<TrackingCards {...groupProps(parts, "tracking")} values={settings.values} credentials={settings.credentials} checks={checks} onCheck={integration => void check(integration, { scope, repository, tracking: drafts.tracking, values: settings.values, machine })} busy={parts.anySaving} />
 	);
 }
 
 /** The fields of each of Timber's own groups, by group. */
 const GROUP_FIELDS: Record<TimberGroup, (parts: ScopeParts) => ReactNode> = {
-	editor: parts => <LauncherFields kind="editor" {...groupProps(parts, "editor")} />,
-	agent: parts => <LauncherFields kind="agent" {...groupProps(parts, "agent")} />,
-	git: parts => <GitFields {...groupProps(parts, "git")} />,
-	scripts: parts => <ScriptsFields {...groupProps(parts, "scripts")} />,
+	editor: parts => <SettingsRows><LauncherFields kind="editor" {...groupProps(parts, "editor")} /></SettingsRows>,
+	agent: parts => <SettingsRows><LauncherFields kind="agent" {...groupProps(parts, "agent")} /></SettingsRows>,
+	git: parts => <SettingsRows><GitFields {...groupProps(parts, "git")} grouped /></SettingsRows>,
+	scripts: parts => <SettingsRows><ScriptsFields {...groupProps(parts, "scripts")} grouped /></SettingsRows>,
 	tracking: trackingFields,
 };
 
 /** The fields of one of Timber's own groups. */
 function groupFields(parts: ScopeParts, group: TimberGroup) {
 	return GROUP_FIELDS[group](parts);
+}
+
+/** A group's line, when it has one, and for Editor the link to the app's own editor. */
+function groupLine(group: TimberGroup): { description?: string; related?: ReactNode } {
+	const description = (TIMBER_SCOPE_TEXT.groups as Partial<Record<TimberGroup, string>>)[group];
+	return {
+		...(description === undefined ? {} : { description }),
+		...(group === "editor" ? { related: <SettingsLinks label="The app's editor" sections={["editor"]} /> } : {}),
+	};
 }
 
 function timberGroup(parts: ScopeParts, group: TimberGroup) {
@@ -1132,7 +1240,7 @@ function timberGroup(parts: ScopeParts, group: TimberGroup) {
 			onSave={() => void saveGroup(parts, group)}
 			onReadAgain={() => readAgainFor(parts, group)}
 			titleRef={titleRefFor(parts, group)}
-			{...(group === "editor" ? { description: TIMBER_EDITOR_DESCRIPTION, related: <SettingsLinks label="The app's editor" sections={["editor"]} /> } : {})}
+			{...groupLine(group)}
 		>
 			{groupFields(parts, group)}
 		</TimberGroupForm>
@@ -1196,43 +1304,45 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	const editing = useScopeEditing(focusGroup, read.result?.outcome === "read");
 
 	const result = read.result;
-	if (result === null) return <p className="settings-section-text" role="status">Reading</p>;
+	if (result === null) return <FileGroup><p className="timber-file-path" role="status">Reading</p></FileGroup>;
 	if (result.outcome === "failed") return readFailure(result.failure, read.reading, readAgain);
 	const parts = scopeParts({ store, scope, repository, settings: result.settings, reading: read.reading, readAgain, reportSaving }, machineRead.result, editing);
 
 	return (
 		<>
-			{scopeHead(parts, wizardRepository(state, scope, repository))}
+			{fileGroup(parts, wizardRepository(state, scope, repository))}
 			{SETTINGS_GROUPS.map(group => group === "workflows" ? workflowsGroup(parts) : timberGroup(parts, group))}
-			<p className="dialog-note">Arena presets are not edited here. Saving keeps them as they are.</p>
 		</>
 	);
 }
 
 /** Timber's defaults for every repository on this machine, read and saved through Timber. */
 export function MachineSection() {
-	const titleId = useId();
 	return (
-		<section className="settings-section" aria-labelledby={titleId}>
-			<header className="settings-section-head">
-				<h3 id={titleId} className="settings-section-title">Machine</h3>
-				<p className="settings-section-text">
-					Timber's defaults for every repository on this machine. A repository's own settings take their place where it sets them.
-					Timber checks and saves every change; each group saves on its own.
-				</p>
-			</header>
+		<SettingsPage title="Machine" description={TIMBER_SCOPE_TEXT.machine}>
 			<TimberScopeSettings scope="machine" repository={null} />
-		</section>
+		</SettingsPage>
+	);
+}
+
+/** The repository whose settings show, chosen in the page's header, where it stays while the groups under it are drawn anew for another. */
+function RepositoryPicker({ repositories, repository, onChoose }: { repositories: AppState["repositories"]; repository: string; onChoose: (path: string) => void }) {
+	const pickerId = useId();
+	return (
+		<div className="field settings-scope-picker">
+			<label className="field-label" htmlFor={pickerId}>Repository</label>
+			<select id={pickerId} className="field-input" value={repository} onChange={event => onChoose(event.target.value)}>
+				{repositories.map(candidate => <option key={candidate.path} value={candidate.path}>{candidate.name}</option>)}
+			</select>
+		</div>
 	);
 }
 
 /** One repository's Timber settings, read and saved through Timber, with the repository chosen here. */
 export function RepositorySection() {
 	const state = useAppState();
-	const pickerId = useId();
-	const titleId = useId();
 	const { repositories } = state;
-	// Opened at a repository, such as from its Issues board: that one, until another is chosen.
+	// Opened at a repository, such as from its Issues board or its menu: that one, until another is chosen.
 	const asked = state.dialog?.kind === "settings" ? state.dialog : null;
 	const [chosen, setChosen] = useState<string | null>(asked?.repository ?? null);
 	// The group asked for takes the focus once: coming back to the repository later leaves the focus on the picker.
@@ -1241,32 +1351,20 @@ export function RepositorySection() {
 	const fallback = state.selection?.repository ?? repositories[0]?.path ?? null;
 	const repository = chosen !== null && repositories.some(candidate => candidate.path === chosen) ? chosen : fallback;
 	const focusGroup = askedShown && asked?.repository !== undefined && asked.repository === repository ? asked.group ?? null : null;
+	const choose = (path: string) => {
+		setChosen(path);
+		setAskedShown(false);
+	};
 	return (
-		<section className="settings-section" aria-labelledby={titleId}>
-			<header className="settings-section-head">
-				<h3 id={titleId} className="settings-section-title">Repository</h3>
-				<p className="settings-section-text">
-					Timber's settings for one repository, from {REPOSITORY_CONFIG_FILE} in its primary checkout. What it does not set comes from the machine defaults.
-					Timber checks and saves every change; each group saves on its own.
-				</p>
-			</header>
-			{repository === null ? (
-				<p className="dialog-note">Add a repository to change its settings.</p>
-			) : (
-				<>
-					<div className="field">
-						<label className="field-label" htmlFor={pickerId}>Repository</label>
-						<select id={pickerId} className="field-input" value={repository} onChange={event => {
-								setChosen(event.target.value);
-								setAskedShown(false);
-							}}>
-							{repositories.map(candidate => <option key={candidate.path} value={candidate.path}>{candidate.name}</option>)}
-						</select>
-					</div>
-					{/* A new repository starts afresh: nothing typed for another one carries over. */}
-					<TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} />
-				</>
-			)}
-		</section>
+		<SettingsPage
+			title="Repository"
+			description={TIMBER_SCOPE_TEXT.repository}
+			related={repository === null ? undefined : <RepositoryPicker repositories={repositories} repository={repository} onChoose={choose} />}
+		>
+			{repository === null
+				? <p className="dialog-note">{TIMBER_SCOPE_TEXT.noRepository}</p>
+				// A new repository starts afresh: nothing typed for another one carries over.
+				: <TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} />}
+		</SettingsPage>
 	);
 }

@@ -3539,31 +3539,10 @@ pre:focus-visible {
 	overflow-wrap: anywhere;
 }
 
-/* Timber's own settings, shown read-only. */
-.timber-head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-}
-
-.timber-head-actions {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 8px;
-}
-
 .settings-section .mono {
 	font-family: var(--font-mono);
 	font-size: 12px;
 	overflow-wrap: anywhere;
-}
-
-.timber-block-title {
-	margin: 0;
-	font-size: 12.5px;
-	font-weight: 600;
 }
 
 .settings-section-status {
@@ -6582,31 +6561,56 @@ pre:focus-visible {
 	color: var(--behind);
 }
 
-/* Timber's own settings, edited in groups that each save through Timber. */
-.timber-group {
+/*
+ * Settings, Machine and Repository (issue 603): Timber's groups, each its
+ * own form with its own Save, drawn as every other group, its fields in a
+ * panel or cards, then the save command and Save under them.
+ */
+.settings-section .timber-group-fields {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
-	padding: 16px;
-	border: 1px solid var(--line-raised);
-	border-radius: 10px;
-}
-
-.timber-group .timber-block-title {
-	font-size: 13.5px;
-}
-
-.timber-group .dialog-fields {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
+	gap: 10px;
+	min-width: 0;
 	margin: 0;
 	padding: 0;
 	border: 0;
-	min-width: 0;
 }
 
-.timber-subtitle {
+.settings-section .timber-group-fields:disabled {
+	opacity: 0.55;
+}
+
+.settings-section .timber-file-path {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.settings-section-head > .settings-scope-picker {
+	max-width: 360px;
+	margin-top: 12px;
+}
+
+.settings-section .settings-card-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+/* A workflow's name, tags, and what it does beside its buttons; a card Timber refused is edged in the error color. */
+.settings-section .workflow-card-line {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.settings-section .workflow-cards > .settings-card.refused {
+	border-color: var(--error);
+}
+
+/* The setup wizard's issue tracking step: a heading per tracker. */
+.wizard-subtitle {
 	margin: 6px 0 0;
 	font-size: 12px;
 	font-weight: 600;
@@ -6654,30 +6658,8 @@ pre:focus-visible {
 	resize: vertical;
 }
 
-/* Settings, Workflows: one row per named workflow, then the form for a new or edited one. */
-.workflow-list {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.workflow-row {
-	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-	padding: 6px 8px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-}
-
-.workflow-row.refused {
-	border-color: var(--error);
-}
-
-.workflow-row-text {
+/* Settings, Workflows: New workflow or the form for a new or edited one, then a card per named workflow. */
+.workflow-card-text {
 	display: flex;
 	flex: 1 1 auto;
 	flex-wrap: wrap;
@@ -6699,12 +6681,12 @@ pre:focus-visible {
 
 .workflow-description,
 .workflow-details,
-.workflow-row-text .field-error {
+.workflow-card-text .field-error {
 	flex-basis: 100%;
 	overflow-wrap: anywhere;
 }
 
-.workflow-row-actions {
+.workflow-card-actions {
 	display: flex;
 	flex: 0 0 auto;
 	gap: 6px;

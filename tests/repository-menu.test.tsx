@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { repositoryMenuEntries } from "../src/mainview/components/RepositoryMenu";
 import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { DELETE_GROUP_HINT, REMOVE_REPOSITORY_HINT } from "../src/mainview/format";
-import { describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../src/mainview/repository-menu-format";
+import { REPOSITORY_SETTINGS_HINT, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../src/mainview/repository-menu-format";
 import { worktreeMenuKeyAction } from "../src/mainview/worktree-menu-format";
 
 const groups = { groups: [{ id: "g1", name: "Personal" }, { id: "g2", name: "Work" }], membership: { "/work/timber": "g1" } };
@@ -15,13 +15,15 @@ describe("a repository's menu", () => {
 
 	test("is a menu named after the repository, with every entry a menu item", () => {
 		expect(markup).toContain('role="menu" aria-label="Actions for timber"');
-		expect(markup.match(/role="menuitem"/g)?.length).toBe(5);
+		expect(markup.match(/role="menuitem"/g)?.length).toBe(6);
 		expect(markup).toContain('<span class="session-menu-label">Move to Work</span>');
 		expect(markup).toContain('<span class="session-menu-label">New group...</span>');
 		expect(markup).toContain('<span class="session-menu-label">Take out of Personal</span>');
 		expect(markup).toContain('<span class="session-menu-label">Icon...</span>');
-		expect(markup).toContain('aria-describedby="m-description-4"><span class="session-menu-label">Remove from the list</span>');
-		expect(markup).toContain(`<span id="m-description-4" hidden="">${REMOVE_REPOSITORY_HINT}</span>`);
+		expect(markup).toContain('aria-describedby="m-description-4"><span class="session-menu-label">Settings...</span>');
+		expect(markup).toContain(`<span id="m-description-4" hidden="">${REPOSITORY_SETTINGS_HINT}</span>`);
+		expect(markup).toContain('aria-describedby="m-description-5"><span class="session-menu-label">Remove from the list</span>');
+		expect(markup).toContain(`<span id="m-description-5" hidden="">${REMOVE_REPOSITORY_HINT}</span>`);
 		// An entry with nothing more to say than its label has no description.
 		expect(markup).toMatch(/tabindex="-1"><span class="session-menu-label">New group...<\/span>/);
 		expect(markup).not.toContain("title=");

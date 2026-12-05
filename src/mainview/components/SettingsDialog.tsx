@@ -22,6 +22,7 @@ import { TerminalSection } from "./settings/TerminalSection";
 import { TimberExecutableSection } from "./settings/TimberExecutableSection";
 import { ThemeSection } from "./settings/ThemeSection";
 import { useDialogDismiss } from "./dialog-dismiss";
+import { returnFocusToOpener } from "./OperationDialog";
 
 /**
  * What each section of the Settings dialog draws. A new section is an entry
@@ -102,11 +103,17 @@ export function SettingsDialog({ initialSection }: { initialSection: SettingsSec
 	const navigation = useSettingsNavigation(section, setSection, saving, savingCount, current);
 
 	// Opened as a modal, so the rest of the window is inert and focus stays inside. Focus starts on the section that shows.
+	// Closing gives the keyboard back to what opened it, such as a repository's header after Settings... in its menu (issue 603).
+	// The dialog is already out of the page when this runs, so the browser cannot do it and would leave it nowhere.
 	useEffect(() => {
 		const element = dialog.current;
+		const opener = document.activeElement;
 		if (element && !element.open) element.showModal();
 		current.current?.focus();
-		return () => element?.close();
+		return () => {
+			element?.close();
+			if (opener instanceof HTMLElement) returnFocusToOpener(opener, document);
+		};
 	}, []);
 
 	const navId = (candidate: SettingsSection) => `${idPrefix}-nav-${candidate}`;

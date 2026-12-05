@@ -116,11 +116,29 @@ export function SettingsGroup({ title, description, className, children }: { tit
 	const textId = useId();
 	return (
 		<div role="group" className={className === undefined ? "settings-group" : `settings-group ${className}`} aria-labelledby={titleId} aria-describedby={description === undefined ? undefined : textId}>
-			<div className="settings-group-head">
-				<h4 id={titleId} className="settings-group-title">{title}</h4>
-				{description !== undefined && <p id={textId} className="settings-group-text">{description}</p>}
-			</div>
+			<SettingsGroupHead titleId={titleId} title={title} textId={textId} description={description} />
 			{children}
+		</div>
+	);
+}
+
+/**
+ * A group's heading and its short description, as `SettingsGroup` draws
+ * them, for a group that is its own form, such as one of Timber's, which
+ * names itself by `titleId` and is described by `textId`. `titleRef` lets
+ * the heading take the focus.
+ */
+export function SettingsGroupHead({ titleId, title, textId, description, titleRef }: {
+	titleId: string;
+	title: string;
+	textId: string;
+	description: string | undefined;
+	titleRef?: ((element: HTMLHeadingElement | null) => void) | undefined;
+}) {
+	return (
+		<div className="settings-group-head">
+			<h4 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="settings-group-title">{title}</h4>
+			{description !== undefined && <p id={textId} className="settings-group-text">{description}</p>}
 		</div>
 	);
 }
@@ -148,9 +166,9 @@ export function SettingsRows({ children }: { children: ReactNode }) {
  * when `status` is not given, and hidden by CSS while it draws nothing. Goes
  * in a `ul.settings-cards`.
  */
-export function SettingsCard({ fields, status }: { fields: ReactNode; status?: ReactNode }) {
+export function SettingsCard({ fields, status, className }: { fields: ReactNode; status?: ReactNode; className?: string }) {
 	return (
-		<li className="settings-card">
+		<li className={className === undefined ? "settings-card" : `settings-card ${className}`}>
 			<div className="settings-card-fields">{fields}</div>
 			{status !== undefined && <div className="settings-card-status">{status}</div>}
 		</li>
@@ -169,15 +187,16 @@ function SettingsSectionHead({ titleId, title, description, related }: { titleId
 }
 
 /**
- * A section with nothing to save, such as About: the same title and
+ * A section with nothing to save, such as About, or whose groups each save
+ * on their own, such as Machine and Repository: the same title and
  * description as a section with a Save, then its groups, with no form,
- * no foot, and no Save.
+ * no foot, and no Save of its own.
  */
-export function SettingsPage({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+export function SettingsPage({ title, description, related, children }: { title: string; description: string; related?: ReactNode; children: ReactNode }) {
 	const titleId = useId();
 	return (
 		<section className="settings-section" aria-labelledby={titleId}>
-			<SettingsSectionHead titleId={titleId} title={title} description={description} />
+			<SettingsSectionHead titleId={titleId} title={title} description={description} related={related} />
 			<div className="dialog-fields">{children}</div>
 		</section>
 	);
