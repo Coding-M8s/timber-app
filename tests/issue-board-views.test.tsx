@@ -137,6 +137,8 @@ async function startedStore(engine = createMockEngine()) {
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
 /** The text of each of the Board's columns as drawn, by its accessible name. */
 const columnsIn = (markup: string) => [...markup.matchAll(/<section class="board-column" aria-label="([^"]*)"/g)].map(match => match[1]);
+/** Each column's status dot, by its accessible name: the category it stands for. */
+const dotsIn = (markup: string) => [...markup.matchAll(/<section class="board-column" aria-label="([^"]*)"><header class="board-column-head"><span class="board-column-dot ([a-z-]+)" aria-hidden="true"><\/span>/g)].map(match => `${match[1]}: ${match[2]}`);
 const pressed = (markup: string) => /<button type="button" class="board-view-choice" aria-pressed="true">([^<]*)<\/button>/.exec(markup)?.[1] ?? null;
 
 describe("the board's two views in the window", () => {
@@ -154,7 +156,7 @@ describe("the board's two views in the window", () => {
 		expect(row).toContain("Look up GitHub issues by number");
 		expect(row).toContain('<span class="label-chip-name">enhancement</span>');
 		expect(row).toContain('<span class="label-chip-name">area: issues</span>');
-		expect(row).toContain('<span class="person-initials" title="octo-sam" aria-hidden="true">OS</span>');
+		expect(row).toContain(`<span class="person-initials" title="octo-sam" style="--initials-tag:var(--tag-${labelColor("octo-sam")})" aria-hidden="true">OS</span>`);
 		expect(row).toContain('<span class="issue-assignee-name">octo-sam</span>');
 		expect(row).toContain("issue-card-worktree");
 		// A row without a worktree has Start work, as a card does; a blocked one says why.
@@ -180,8 +182,9 @@ describe("the board's two views in the window", () => {
 		const markup = render(store);
 		expect(pressed(markup)).toBe("Board");
 		expect(columnsIn(markup)).toEqual(["Open, 3", "In progress, 2", "Done, 2"]);
+		expect(dotsIn(markup)).toEqual(["Open, 3: open", "In progress, 2: in-progress", "Done, 2: closed"]);
 		expect(markup).toContain('<span class="label-chips" aria-label="Labels: proxy, bug">');
-		expect(markup).toContain('<span class="person-initials" title="Alex Doe" aria-hidden="true">AD</span>');
+		expect(markup).toContain(`<span class="person-initials" title="Alex Doe" style="--initials-tag:var(--tag-${labelColor("Alex Doe")})" aria-hidden="true">AD</span>`);
 	});
 
 	test("a sprint shows how much of it is done, as a bar and in words", async () => {
@@ -211,6 +214,8 @@ describe("the board's two views in the window", () => {
 		expect(markup).toContain("Iteration 3, GitHub project iteration");
 		// 42 has no Status on the Project.
 		expect(columnsIn(markup)).toEqual(["No status, 1", "Todo, 0", "In progress, 1", "In review, 1", "Done, 1"]);
+		// Each column's dot follows its option's category; No status has none.
+		expect(dotsIn(markup)).toEqual(["No status, 1: none", "Todo, 0: open", "In progress, 1: in-progress", "In review, 1: in-progress", "Done, 1: closed"]);
 		expect(engine.issueStatusReads()).toEqual([{ repository: TIMBER, tracker: "github", key: "41" }]);
 		// The List shows each issue's Project Status.
 		store.pickBoardView(TIMBER, "list");

@@ -133,15 +133,17 @@ function IssueCard({ issue, actions, showStatus }: { issue: SuggestedIssue; acti
 }
 
 /**
- * The Board: one column per status group, or per Project Status option.
+ * The Board: one column per status group, or per Project Status option,
+ * each at least 240px wide; more than fit scroll sideways.
  * A Project's column is one status, so its cards leave the status out.
  */
 export function IssueColumns({ columns, byProject, actions }: { columns: readonly ShownColumn[]; byProject: boolean; actions: IssueActions }) {
 	return (
-		<div className="board-columns" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(${byProject ? 200 : 0}px, 1fr))` }}>
+		<div className="board-columns" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(240px, 1fr))` }}>
 			{columns.map(column => (
 				<section key={column.id} className="board-column" aria-label={`${column.label}, ${column.issues.length}`}>
 					<header className="board-column-head">
+						<span className={`board-column-dot ${column.category ?? "none"}`} aria-hidden="true" />
 						<span className="board-column-name">{column.label}</span>
 						<span className="board-column-count">{column.issues.length}</span>
 						<span className="board-column-statuses" title={column.statuses.join(", ")}>{column.statuses.join(", ")}</span>

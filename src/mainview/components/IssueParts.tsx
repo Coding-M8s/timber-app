@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { initialsOf, labelColor, shownLabels } from "../issue-view-format";
 
 /**
@@ -30,9 +31,14 @@ export function LabelChips({ labels, limit }: { labels: readonly string[] | null
 	);
 }
 
-/** A person's initials in a small circle, with the whole name as its tooltip. Hidden from screen readers, which read the name beside it. */
+/**
+ * A person's initials in a small circle tinted with one of the theme's tag
+ * colors, the same for a name every time, with the whole name as its
+ * tooltip. Hidden from screen readers, which read the name beside it.
+ */
 export function Initials({ name }: { name: string }) {
-	return <span className="person-initials" title={name} aria-hidden="true">{initialsOf(name)}</span>;
+	const tint = { "--initials-tag": `var(--tag-${labelColor(name)})` } as CSSProperties;
+	return <span className="person-initials" title={name} style={tint} aria-hidden="true">{initialsOf(name)}</span>;
 }
 
 /** An assignee: the initials, then the name, or "Unassigned". */

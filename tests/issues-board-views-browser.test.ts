@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { defaultThemeChoice, themeStyleSheet } from "../src/shared/theme";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
@@ -72,5 +73,34 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the issue
 			};
 		})()`);
 		expect(board).toEqual({ names: ["No status", "Todo", "In progress", "In review", "Done"], sideBySide: true, progress: 25, words: "1 of 4 done" });
+	}, 30_000);
+	test("a Jira Board's columns are shaded panels with a status dot, at least 240px wide, and its cards are boxes apart from each other", async () => {
+		// The test page applies no theme: the default one is added, as the app does before drawing.
+		await page.evaluate(`(() => { const style = document.createElement("style"); style.textContent = ${JSON.stringify(themeStyleSheet(defaultThemeChoice()))}; document.head.append(style); })()`);
+		await page.evaluate(`${STORE}.pickBoardView(${TIMBER}, "board")`);
+		await page.evaluate(`${STORE}.pickBoardTracker(${TIMBER}, "jira")`);
+		// The test before set this repository's Timber settings to GitHub alone.
+		await page.evaluate(`${ENGINE}.setTimberConfig(${TIMBER}, { default_tracker: "jira", jira: { site_url: "https://example.atlassian.net", board: 14 } })`);
+		await page.evaluate(`${STORE}.pickBoardList(${TIMBER}, "sprint")`);
+		await page.evaluate(`${STORE}.refreshBoard(${TIMBER})`);
+		await page.until(`[...${BOARD}.querySelectorAll(".board-column-name")].map(name => name.textContent).join() === "Open,In progress,Done"`, "Jira's columns showed");
+		const look = await page.evaluate<{ shaded: boolean; rounded: string; narrowest: number; dots: number; cardsBoxed: boolean; cardGap: number; initialsTinted: boolean }>(`(() => {
+			const columns = [...${BOARD}.querySelectorAll(".board-column")];
+			const behind = getComputedStyle(document.querySelector(".issues-board")).backgroundColor;
+			const cards = [...columns[0].querySelectorAll(".issue-card")];
+			const first = cards[0].getBoundingClientRect(), second = cards[1].getBoundingClientRect();
+			const initials = getComputedStyle(${BOARD}.querySelector(".issue-card .person-initials")).backgroundColor;
+			return {
+				shaded: columns.every(column => getComputedStyle(column).backgroundColor !== behind && getComputedStyle(column).backgroundColor !== "rgba(0, 0, 0, 0)"),
+				rounded: getComputedStyle(columns[0]).borderTopLeftRadius,
+				narrowest: Math.round(Math.min(...columns.map(column => column.getBoundingClientRect().width))),
+				dots: new Set(columns.map(column => getComputedStyle(column.querySelector(".board-column-dot")).backgroundColor)).size,
+				cardsBoxed: cards.every(card => getComputedStyle(card).borderTopLeftRadius === "8px" && getComputedStyle(card).borderTopStyle === "solid"),
+				cardGap: Math.round(second.top - first.bottom),
+				initialsTinted: initials !== getComputedStyle(${BOARD}.querySelector(".issue-card")).backgroundColor,
+			};
+		})()`);
+		expect(look).toEqual({ shaded: true, rounded: "10px", narrowest: Math.max(240, look.narrowest), dots: 3, cardsBoxed: true, cardGap: 8, initialsTinted: true });
+		expect(look.narrowest).toBeGreaterThanOrEqual(240);
 	}, 30_000);
 });

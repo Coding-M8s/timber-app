@@ -10884,7 +10884,7 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   tests/start-work.test.tsx tests/store.test.ts
   tests/issue-trackers-reader.test.ts tests/timings.test.ts
   tests/chops-panel.test.tsx tests/issues-board-parts.test.ts
-  tests/issue-tracking-link-browser.test.ts tests/button-look.test.ts`: 507
+  tests/issue-tracking-link-browser.test.ts tests/button-look.test.ts`: 508
   passed, 0 failed, 24 files, browser tests included.
 - tests/issue-statuses-parse.test.ts reads the recorded details: the
   Project's options in order, Open and Closed without one, Timber's reason
@@ -10910,8 +10910,14 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   mock engine, checks that a GitHub repository opens as a List whose
   labels sit on one line with a tag color's dot, whose head stays put
   while it scrolls, and whose initials are round; that Board is
-  remembered; and that a Project's five columns sit side by side with a
-  progress bar a quarter full, "1 of 4 done".
+  remembered; that a Project's five columns sit side by side with a
+  progress bar a quarter full, "1 of 4 done"; and, with the default theme
+  applied, that a Jira Board's columns are shaded panels with rounded
+  corners, at least 240px wide, whose dots show three colors, and whose
+  cards are boxes with a border, 8px apart, with tinted initials.
+- Screenshots of the Jira Board in the default dark and light themes were
+  compared with the issue's mock by eye: panels, boxed cards, label pills,
+  and tinted initials read alike in both.
 - `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
   `bunx --no-install fallow audit --base origin/main`: exit 0, no function
   worse than on main; the clone groups it lists in mock.ts and store.ts
