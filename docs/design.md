@@ -102,7 +102,19 @@ change them here first when they change.
   set the button's number. An answer that cannot be read is a status in the
   section, never a dialog: "Not signed in" or "Usage unavailable", each
   saying the app asks again in 5 minutes. Refresh asks every agent again at
-  once, whatever the 5 minutes. The foot says each agent's own command
+  once, whatever the 5 minutes. With two sections or more, each has its own
+  Refresh, a small circular-arrow button right of its heading ("Refresh
+  <row name>" as its name and tooltip), which asks only that account again
+  at once: only its section says "Reading...", and every Refresh waits
+  while it is asked. A section with no key has none, nor does a lone
+  section, which the readout's Refresh covers. When is the time of the
+  numbers, which Claude Code gives (issue 677): when it could not ask for
+  newer limits it answers its last, and the section says how old they are,
+  such as "Read 17 min ago", with a line under the heading, "Claude Code
+  could not ask for newer limits; these are its last ones.", in the muted
+  text color, whose tooltip says "A running Claude Code session can show
+  newer numbers." The line shows when the numbers were 5 minutes old or
+  more when read, and not while the section is read again. The foot says each agent's own command
   reports its limits, Cursor answers the API key saved in Settings, and the
   app never reads an agent's sign-in.
   A Codex account with free resets shows a line after its windows, such as

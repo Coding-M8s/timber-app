@@ -11959,3 +11959,43 @@ Run on 2026-12-05, Linux x64, Bun 1.4.5, Google Chrome, the installed Timber:
 - No em dashes in the changed files.
 - Not run: the whole suite locally (CI runs it), Windows beyond CI's job,
   and macOS.
+
+## Plan limits: Claude Code's last numbers read as old as they are, and a Refresh for each section (issue 677)
+
+Run on 2026-12-05, Linux x64 with Bun 1.4.5 and Claude Code 2.1.337.
+
+- The real client: `claude` with the recipe's arguments, sent `get_usage`
+  with `skip_behaviors: true`, answered one `control_response` line with
+  `"behaviors": null` and the windows as before. Run twice a few minutes
+  apart, its answers were fresh, with `seven_day_breakdown.as_of` 15 and
+  about 40 seconds before the answer, so a fresh reading is not taken for
+  stale. The first answer, which holds no ids, is
+  `tests/fixtures/agent-usage/claude-get-usage-skip-behaviors.jsonl`.
+- A 429 from Claude Code's usage request, after which it answers the last
+  numbers it kept, could not be made to happen on purpose.
+  `claude-get-usage-cached.jsonl` is the recorded answer with its `as_of`
+  moved to 17 minutes before 21:08:25 UTC, the shape the issue describes.
+  The real fallback's answer was not recorded, so its shape is not checked
+  beyond what the issue says of it.
+- `bun run test tests/agent-keys.test.ts tests/agent-usage-key.test.ts
+  tests/agent-usage-parse.test.ts tests/agent-usage-reader.test.ts
+  tests/no-agent-credentials.test.ts tests/plan-limits-resets-browser.test.ts
+  tests/plan-limits.test.tsx tests/store.test.ts`: 194 passed, 0 failed,
+  headless Chrome included.
+  They cover `as_of` read as the reading's time (17 minutes old: "Read 17
+  min ago" and the stale line with its tooltip; seconds old: not stale;
+  missing, unreadable, not an ISO date and time, later, or the same
+  moment: ignored), the 5-minute
+  floor and Refresh as before with a stale reading, `skip_behaviors` sent
+  and a 2.1.334 answer still read, a section's own Refresh asking only its
+  account and a name no account has asking none, the button only with two
+  sections or more and never on one with no key, 22 pixels square beside
+  the heading in a real browser and asking for its account alone when
+  clicked, a used Codex reset asking only its own account again, only that section saying
+  "Reading...", and on the mock engine `agentUsageRefreshing` while it is
+  asked and a stale reading from `setUsage` with `asOf`.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, with no
+  finding introduced in the changed files. No em dashes in the change.
+- Not run: the desktop window by hand, Windows, and macOS. The rest of the
+  suite was left to CI.

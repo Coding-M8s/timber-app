@@ -1,7 +1,7 @@
 import { type AgentSetting, agentCommand, rowAgent } from "../../shared/agent";
 import { type AgentLocation, lookupOf } from "../../shared/agent-lookup";
 import { type AgentDefinition, type AgentId, agentByExecutable, agentById } from "../../shared/agent-registry";
-import { type AgentUsage, type AgentUsageKeys, NOT_A_KEY, type UsageReading, cleanAgentKey, usageSetting } from "../../shared/agent-usage";
+import { type AgentUsage, type AgentUsageKeys, NOT_A_KEY, type UsageReading, cleanAgentKey, usageSetting, usageTime } from "../../shared/agent-usage";
 import type { Engine } from "../../shared/engine";
 
 export interface MockUsageControls {
@@ -11,6 +11,8 @@ export interface MockUsageControls {
 	usageRequests(): number;
 	/** How often it asked with `fresh`, as Refresh does. */
 	freshUsageRequests(): number;
+	/** The row names it asked `fresh` for alone, as a section's own Refresh does, in order. */
+	freshUsageNames(): string[];
 	/** The attempt keys the interface sent to use a reset, in order. */
 	resetAttempts(): string[];
 }
@@ -80,11 +82,13 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 	const keysNow = (problem: string | null = null): AgentUsageKeys => ({ agents: [...keys], problem });
 	let requests = 0;
 	let freshRequests = 0;
+	const freshNames: string[] = [];
 	const attempts: string[] = [];
 	return {
 		async agentUsage(request) {
 			requests += 1;
 			if (request?.fresh === true) freshRequests += 1;
+			if (request?.fresh === true && request.name !== undefined) freshNames.push(request.name);
 			const locations = await locate();
 			const now = Date.now();
 			const seen = new Set<string>();
@@ -95,7 +99,9 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 				const reading: UsageReading | null = keyed && !keys.has(asked.agent) ? { state: "no-key" } : set.get(asked.agent) ?? sampleReading(asked.agent, now);
 				if (seen.has(asked.key) || reading === null) return [];
 				seen.add(asked.key);
-				return [{ setting: { ...setting }, agent: asked.agent, readAt: now, reading }];
+				// A reading set with `asOf` reads as the main process reads it: from then, and stale when 5 minutes old.
+				const { readAt, stale } = usageTime(reading, now);
+				return [{ setting: { ...setting }, agent: asked.agent, readAt, reading, ...(stale ? { stale } : {}) }];
 			});
 		},
 		/** As Codex: a reset empties the plan's windows and takes the soonest to expire; the same attempt again uses none. */
@@ -123,6 +129,7 @@ export function createMockUsage(agents: () => readonly AgentSetting[], locate: (
 		setUsage: (agent, reading) => void set.set(agent, reading),
 		usageRequests: () => requests,
 		freshUsageRequests: () => freshRequests,
+		freshUsageNames: () => [...freshNames],
 		resetAttempts: () => [...attempts],
 	};
 }

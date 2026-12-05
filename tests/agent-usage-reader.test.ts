@@ -35,7 +35,7 @@ ${RECORD}
 while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits/read*) cat '${fixture(answer)}';; *rateLimitResetCredit/consume*) sleep 0.3; echo '{"id":2,"result":{"outcome":"${outcome}"}}';; esac; done
 echo ended > "$OUT/ended"`;
 
-function sample(name: string, scripts: Record<string, string>, initial: readonly AgentSetting[], { timeout }: { timeout?: number } = {}) {
+function sample(name: string, scripts: Record<string, string>, initial: readonly AgentSetting[], { timeout, start = 1_000_000 }: { timeout?: number; start?: number } = {}) {
 	const folder = join(root, name);
 	const bin = join(folder, "bin");
 	const temporaryRoot = join(folder, "tmp");
@@ -47,7 +47,7 @@ function sample(name: string, scripts: Record<string, string>, initial: readonly
 		chmodSync(join(bin, executable), 0o755);
 	}
 	let agents = initial;
-	let time = 1_000_000;
+	let time = start;
 	const locate = (agent: AgentSetting) => locateAgent(agent, bin, false);
 	const environment = { ...process.env, HOME: "/home/sam", [HANDOFF_VARIABLE]: "/handoff", [STATUS_VARIABLE]: "/status" };
 	const signIns = createSignInReader({ agents: async () => agents, locate, environment, temporaryRoot });
@@ -88,7 +88,9 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		expect(Date.now() - start).toBeLessThan(10_000);
 		expect(usage.map(entry => [entry.setting.name, entry.agent, entry.readAt, entry.reading.state])).toEqual([["Claude Code", "claude", 1_000_000, "read"], ["Codex", "codex", 1_000_000, "read"]]);
 		expect(s.runs("claude")).toEqual(["-p --tools  --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose"]);
-		expect(JSON.parse(s.read("claude", "stdin"))).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage" } });
+		expect(JSON.parse(s.read("claude", "stdin"))).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage", skip_behaviors: true } });
+		// Its as_of, of 2026, is after the stand-in's clock: ignored, so it reads from when it was read.
+		expect(usage[0]?.stale).toBeUndefined();
 		expect(s.runs("codex")).toEqual(["app-server"]);
 		expect(s.read("codex", "stdin").trim().split("\n").map(line => JSON.parse(line).method)).toEqual(["initialize", "initialized", "account/rateLimits/read"]);
 		// Stopped once it answered, with what it started.
@@ -123,6 +125,39 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		s.pass(1_000);
 		expect(await s.reader.read()).toEqual(fresh);
 		expect(s.runs("claude")).toHaveLength(2);
+	}, 30_000);
+
+	test("Claude Code's last numbers, 17 minutes old: read from its as_of and stale; the 5 minutes still count from the question", async () => {
+		const s = sample("cached", { claude: claudeScript("claude-get-usage-cached.jsonl") }, [CLAUDE], { start: Date.parse("2026-12-05T21:08:25Z") });
+		const first = await s.reader.read();
+		expect(first.map(entry => [entry.readAt, entry.stale])).toEqual([[Date.parse("2026-12-05T20:51:25Z"), true]]);
+		s.pass(USAGE_FLOOR_MILLISECONDS - 1);
+		expect(await s.reader.read()).toEqual(first);
+		expect(s.runs("claude")).toHaveLength(1);
+		s.pass(1);
+		await s.reader.read();
+		expect(s.runs("claude")).toHaveLength(2);
+		// Refresh asks at once, as before.
+		await s.reader.read({ fresh: true });
+		expect(s.runs("claude")).toHaveLength(3);
+	}, 30_000);
+
+	test("numbers a few seconds old read from their as_of and are not stale", async () => {
+		const asOf = Date.parse("2026-12-05T22:54:44.917Z");
+		const s = sample("recent", { claude: claudeScript("claude-get-usage-skip-behaviors.jsonl") }, [CLAUDE], { start: asOf + 14_000 });
+		const usage = await s.reader.read();
+		expect(usage.map(entry => [entry.readAt, entry.stale])).toEqual([[asOf, undefined]]);
+	}, 30_000);
+
+	test("a section's own Refresh asks only its account at once; a name no account has asks none", async () => {
+		const s = sample("one", { claude: claudeScript("claude-get-usage.jsonl"), codex: codexScript("codex-rate-limits-plus.jsonl") }, [CLAUDE, CODEX]);
+		await s.reader.read();
+		s.pass(1_000);
+		const usage = await s.reader.read({ fresh: true, name: "Codex" });
+		expect([s.runs("claude").length, s.runs("codex").length]).toEqual([1, 2]);
+		expect(usage.map(entry => [entry.setting.name, entry.readAt])).toEqual([["Claude Code", 1_000_000], ["Codex", 1_001_000]]);
+		await s.reader.read({ fresh: true, name: "Renamed" });
+		expect([s.runs("claude").length, s.runs("codex").length]).toEqual([1, 2]);
 	}, 30_000);
 
 	test("a reset runs Codex's own client with the attempt's key; a second ask shares it; the next read asks at once", async () => {

@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { type AgentUsage, USAGE_FLOOR_MILLISECONDS, type UsageResets, type UsageWindow } from "../../shared/agent-usage";
-import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, warns } from "../agent-usage-format";
+import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, staleHint, staleText, warns } from "../agent-usage-format";
 import { agentById } from "../../shared/agent-registry";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
@@ -138,18 +138,63 @@ function resetCount(resets: UsageResets, now: number, using: boolean, ask: () =>
 	);
 }
 
-function agentSection(entry: AgentUsage, now: number, reading: boolean, key: number, controls: ResetControls) {
+function RefreshMark() {
+	return (
+		<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+			<path d="M13.6 2.2v3.1h-3.1" />
+		</svg>
+	);
+}
+
+/** How the panel reads again: whether the engine is asked, for which section alone, and whether a section gets its own Refresh. */
+interface ReadControls {
+	reading: boolean;
+	/** The row name of the section whose own Refresh asked, or null while every section is read. */
+	refreshing: string | null;
+	/** Each section gets its own Refresh only when there are two or more. */
+	ownRefresh: boolean;
+	onRefresh: (name?: string) => void;
+}
+
+/**
+ * A section's heading, with when it was read, its own Refresh beside it (not
+ * in it, so the heading's name stays the row's), and the line that says the
+ * numbers are the client's last, when they are.
+ */
+function sectionHead(entry: AgentUsage, now: number, read: ReadControls) {
+	const name = entry.setting.name;
+	const agent = agentById(entry.agent).name;
+	const asked = read.reading && (read.refreshing === null || read.refreshing === name);
+	// With no key nothing is asked, so it gets no Refresh of its own.
+	const own = read.ownRefresh && entry.reading.state !== "no-key";
+	return (
+		<>
+			<div className="limits-agent-head">
+				<h3 className="limits-agent-name">
+					<AgentIcon brand={entry.agent} size={13} />
+					{name}
+					<span className="limits-read">{asked ? "Reading..." : readAgo(entry.readAt, now)}</span>
+				</h3>
+				{own && (
+					<button type="button" className="icon-button limits-agent-refresh" aria-label={`Refresh ${name}`} title={`Refresh ${name}`} disabled={read.reading} onClick={() => read.onRefresh(name)}>
+						<RefreshMark />
+					</button>
+				)}
+			</div>
+			{entry.stale === true && !asked && <p className="limits-stale" title={staleHint(agent)}>{staleText(agent)}</p>}
+		</>
+	);
+}
+
+function agentSection(entry: AgentUsage, now: number, key: number, read: ReadControls, controls: ResetControls) {
 	const name = entry.setting.name;
 	const status = readingStatus(entry.reading, name);
 	const windows = entry.reading.state === "read" ? entry.reading.windows : [];
 	const main = windows.filter(window => window.model === null);
 	return (
 		<section key={key} className="limits-agent" aria-label={name}>
-			<h3 className="limits-agent-name">
-				<AgentIcon brand={entry.agent} size={13} />
-				{name}
-				<span className="limits-read">{reading ? "Reading..." : readAgo(entry.readAt, now)}</span>
-			</h3>
+			{sectionHead(entry, now, read)}
 			{status !== null && (
 				<>
 					<p className="limits-status">{status.title}</p>
@@ -164,14 +209,17 @@ function agentSection(entry: AgentUsage, now: number, reading: boolean, key: num
 }
 
 /** What the readout shows once open: each agent's windows and reset times, or its status. */
-export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh, resets, onUseReset }: {
+export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, style, onRefresh, resets, onUseReset }: {
 	id?: string;
 	usage: readonly AgentUsage[];
 	now: number;
-	/** Whether the engine is being asked: the read times say so, and Refresh waits. */
+	/** Whether the engine is being asked: the read times say so, and every Refresh waits. */
 	reading: boolean;
+	/** While `reading`, the row name of the one section whose own Refresh asked, or null when every section is read. */
+	refreshing?: string | null;
 	style?: CSSProperties | undefined;
-	onRefresh: () => void;
+	/** Read again now: every agent, or with `name`, the account of that section alone. */
+	onRefresh: (name?: string) => void;
 	/** The resets used from the readout, by row name (`AppState.usageResets`). */
 	resets: AppState["usageResets"];
 	/** Use one of a row's resets, once the person confirmed it. */
@@ -179,13 +227,14 @@ export function PlanLimitsPanel({ id, usage, now, reading, style, onRefresh, res
 }) {
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const controls: ResetControls = { resets, confirming, setConfirming, onUseReset };
+	const read: ReadControls = { reading, refreshing, ownRefresh: usage.length > 1, onRefresh };
 	return (
 		<div id={id} className="limits-popover" role="dialog" aria-label="Plan limits" style={style}>
 			<div className="limits-head">
 				<h2 className="limits-title">Plan limits</h2>
-				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={onRefresh}>Refresh</button>
+				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={() => onRefresh()}>Refresh</button>
 			</div>
-			{usage.map((entry, index) => agentSection(entry, now, reading, index, controls))}
+			{usage.map((entry, index) => agentSection(entry, now, index, read, controls))}
 			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes unless you refresh. The app never reads an agent's sign-in. Reset times are in your local time.</p>
 		</div>
 	);
@@ -253,7 +302,7 @@ export function PlanLimits({ place }: { place: AppState["preferences"]["planLimi
 			<button ref={button} type="button" className="limits-button" aria-label={label} title="Plan limits" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popoverId : undefined} onClick={toggle}>
 				{glanced.map((entry, index) => glance(entry, index, names[index]!))}
 			</button>
-			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} style={fixed} onRefresh={() => void store.refreshAgentUsage()} resets={state.usageResets} onUseReset={name => void store.useUsageReset(name)} />}
+			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} refreshing={state.agentUsageRefreshing} style={fixed} onRefresh={name => void store.refreshAgentUsage(name)} resets={state.usageResets} onUseReset={name => void store.useUsageReset(name)} />}
 		</div>
 	);
 }

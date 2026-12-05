@@ -317,13 +317,34 @@ pre:focus-visible {
 	border-top: 0;
 }
 
-.limits-agent-name {
+.limits-agent-head {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	margin: 0 0 8px;
+}
+
+.limits-agent-name {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
 	font-size: 12px;
 	font-weight: 600;
+}
+
+.limits-agent-head .limits-agent-refresh {
+	width: 22px;
+	height: 22px;
+	border-radius: 5px;
+}
+
+.limits-stale {
+	margin: -4px 0 8px;
+	color: var(--text-3);
+	font-size: 12px;
 }
 
 .limits-read {

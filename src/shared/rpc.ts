@@ -113,7 +113,7 @@ export type AppRPC = {
 			listStartableAgents: { params: {}; response: Answer<"listStartableAgents"> };
 			readSetupWait: { params: { repository: string }; response: Answer<"readSetupWait"> };
 			agentSignIns: { params: {}; response: Answer<"agentSignIns"> };
-			agentUsage: { params: { fresh?: boolean }; response: Answer<"agentUsage"> };
+			agentUsage: { params: { fresh?: boolean; name?: string }; response: Answer<"agentUsage"> };
 			useUsageReset: { params: { name: string; attempt: string }; response: Answer<"useUsageReset"> };
 			agentUsageKeys: { params: {}; response: Answer<"agentUsageKeys"> };
 			setAgentUsageKey: { params: { agent: AgentId; key: string | null }; response: Answer<"setAgentUsageKey"> };

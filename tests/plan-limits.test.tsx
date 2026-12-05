@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { glanceDescription, glanceNames, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, glanceWindow, warns } from "../src/mainview/agent-usage-format";
+import { glanceDescription, glanceNames, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, glanceWindow, staleHint, staleText, warns } from "../src/mainview/agent-usage-format";
 import { agentDraftsOf, agentsDraftModel, agentSignInLine, editAgentDraft } from "../src/mainview/agent-format";
 import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace } from "../src/mainview/components/PlanLimits";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
@@ -116,6 +116,40 @@ describe("when the readout shows", () => {
 		const reading = renderToStaticMarkup(<PlanLimitsPanel usage={[entry(CLAUDE, "claude", read(["5-hour", 1]))]} now={0} reading={true} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
 		expect(reading).toContain("Reading...");
 		expect(reading).toContain("disabled");
+	});
+
+	test("a client's last numbers: read from their own time, with a line that says so and a tooltip; gone while asked", () => {
+		expect(staleText("Claude Code")).toBe("Claude Code could not ask for newer limits; these are its last ones.");
+		expect(staleHint("Claude Code")).toBe("A running Claude Code session can show newer numbers.");
+		const now = Date.parse("2026-12-05T21:08:25Z");
+		const stale = { ...entry({ name: "Claude Personal", command: "claude-personal", configFolder: "~/p" }, "claude", read(["5-hour", 86]), Date.parse("2026-12-05T20:51:25Z")), stale: true };
+		const markup = renderToStaticMarkup(<PlanLimitsPanel usage={[stale]} now={now} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
+		expect(markup).toContain("Read 17 min ago");
+		expect(markup).toContain('<p class="limits-stale" title="A running Claude Code session can show newer numbers.">Claude Code could not ask for newer limits; these are its last ones.</p>');
+		// Not stale, or being asked again: no line.
+		const { stale: _, ...fresh } = stale;
+		expect(renderToStaticMarkup(<PlanLimitsPanel usage={[fresh]} now={now} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />)).not.toContain("limits-stale");
+		expect(renderToStaticMarkup(<PlanLimitsPanel usage={[stale]} now={now} reading={true} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />)).not.toContain("limits-stale");
+	});
+
+	test("each section has its own Refresh when there are two or more, but not one with no key; while one is asked only it reads", () => {
+		const usage = [
+			entry(CLAUDE, "claude", read(["5-hour", 42]), 0),
+			entry(CODEX, "codex", read(["5-hour", 84]), 0),
+			entry({ name: "Cursor", command: "cursor-agent" }, "cursor", { state: "no-key" }, 0),
+		];
+		const markup = renderToStaticMarkup(<PlanLimitsPanel usage={usage} now={120_000} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
+		expect(markup).toContain('aria-label="Refresh Claude Code"');
+		expect(markup).toContain('aria-label="Refresh Codex"');
+		expect(markup).not.toContain('aria-label="Refresh Cursor"');
+		// The button sits beside the heading, so the heading's name stays the row's.
+		expect(markup).not.toMatch(/<h3[^>]*>(?:(?!<\/h3>).)*Refresh/);
+		expect(renderToStaticMarkup(<PlanLimitsPanel usage={usage.slice(0, 1)} now={120_000} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />)).not.toContain("limits-agent-refresh");
+		const one = renderToStaticMarkup(<PlanLimitsPanel usage={usage} now={120_000} reading={true} refreshing="Codex" onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
+		expect(one.match(/Reading\.\.\./g)).toHaveLength(1);
+		expect(one).toContain('aria-label="Codex"');
+		expect(one.slice(one.indexOf('aria-label="Codex"')).indexOf("Reading...")).toBeLessThan(one.slice(one.indexOf('aria-label="Codex"')).indexOf("</section>"));
+		expect(one.match(/<button[^>]*disabled=""[^>]*aria-label="Refresh|aria-label="Refresh [^"]*"[^>]*disabled=""/g)).toHaveLength(2);
 	});
 
 	test("Codex's resets: the count and the soonest expiry with a button; while one runs it waits; what it came to; none shows nothing", () => {
@@ -242,6 +276,8 @@ describe("on the mock engine", () => {
 		expect(engine.resetAttempts()).toHaveLength(1);
 		expect(store.getState().usageResets.Codex).toEqual({ using: false, outcome: "reset" });
 		expect(engine.freshUsageRequests()).toBe(1);
+		// Only the account reset is asked again.
+		expect(engine.freshUsageNames()).toEqual(["Codex"]);
 		expect(resets()).toBe(1);
 		await store.useUsageReset("Codex");
 		expect(resets()).toBe(0);
@@ -268,6 +304,31 @@ describe("on the mock engine", () => {
 		expect(engine.freshUsageRequests()).toBe(1);
 		await store.loadAgentUsage();
 		expect(engine.freshUsageRequests()).toBe(1);
+	});
+
+	test("a section's Refresh asks fresh for its row alone, and says which while it is asked", async () => {
+		const { engine, store } = await started();
+		await store.loadAgentUsage();
+		const asking = store.refreshAgentUsage("Codex");
+		expect([store.getState().agentUsageLoading, store.getState().agentUsageRefreshing]).toEqual([true, "Codex"]);
+		await asking;
+		expect([store.getState().agentUsageLoading, store.getState().agentUsageRefreshing]).toEqual([false, null]);
+		expect(engine.freshUsageNames()).toEqual(["Codex"]);
+		await store.refreshAgentUsage();
+		expect(engine.freshUsageNames()).toEqual(["Codex"]);
+		expect(engine.freshUsageRequests()).toBe(2);
+	});
+
+	test("a reading the client says is from 17 minutes ago reads as the main process reads it: from then, and stale", async () => {
+		const { engine, store } = await started();
+		const asOf = Date.now() - 17 * 60_000;
+		engine.setUsage("claude", { state: "read", windows: [{ label: "5-hour", percentUsed: 86, resetsAt: null, model: null }], asOf });
+		await store.refreshAgentUsage();
+		const claude = store.getState().agentUsage?.find(entry => entry.agent === "claude");
+		expect(claude).toMatchObject({ readAt: asOf, stale: true });
+		engine.setUsage("claude", read(["5-hour", 86]));
+		await store.refreshAgentUsage();
+		expect(store.getState().agentUsage?.find(entry => entry.agent === "claude")?.stale).toBeUndefined();
 	});
 });
 
