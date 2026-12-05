@@ -10,7 +10,7 @@ import {
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeHiddenList, describeListFailure,
 	describeFiltersNotRead, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
-import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress } from "../issue-view-format";
+import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
 import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
@@ -224,7 +224,7 @@ function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker:
 		<>
 			{parts.issueView === "list"
 				? <IssueTable issues={issues} options={statuses} actions={actions} />
-				: <IssueColumns columns={statuses !== null ? projectColumns(issues, statuses) : boardColumns(issues, list, tracker)} byProject={statuses !== null} actions={actions} />}
+				: <IssueColumns columns={statuses !== null ? projectColumns(issues, statuses) : statusGroupColumns(boardColumns(issues, list, tracker))} byProject={statuses !== null} actions={actions} />}
 			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
 			{listed?.partial === true && <p className="board-foot">{describePartial(tracker)}</p>}
 		</>

@@ -3993,7 +3993,9 @@ Each repository's board lists issues that Timber reads with its own logins.
   across a failed read. `projectStatusesFor` lays a list out by them only
   when some issue has a Project Status, and `projectColumns` makes a
   column per option in order, empty ones too, with "No status" first for
-  the rest, matched without case. Otherwise `boardColumns` applies, and
+  the rest, matched without case. Otherwise `boardColumns` applies,
+  through `statusGroupColumns`, so every column carries the category its
+  dot shows (none for No status), and
   `describeStatusesNotRead` says why on a Board. The whole record is read
   for the details panel (issue 632, next).
 - **An issue's details (issue 632).** `readIssueDetails` on the `Engine`,

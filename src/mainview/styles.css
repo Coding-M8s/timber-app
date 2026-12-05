@@ -8899,7 +8899,7 @@ pre:focus-visible {
 	min-height: 0;
 	display: grid;
 	gap: 12px;
-	/* A Project with many Status options scrolls sideways rather than squeezing its columns. */
+	/* More columns than fit, as a Project with many Status options, scroll sideways rather than squeeze. */
 	overflow-x: auto;
 }
 
@@ -8967,20 +8967,47 @@ pre:focus-visible {
 }
 
 /* Each column scrolls on its own. */
+/* Each column is a shaded panel (issue 629), so the eye finds a status at a glance. */
 .board-column {
 	min-height: 0;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-pane);
 }
 
 .board-column-head {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 7px;
-	padding: 4px 4px 8px;
-	border-bottom: 1px solid var(--line);
+	padding: 2px 4px;
 	min-width: 0;
+}
+
+/* The column's category, beside its name, which carries it. No status has a hollow ring. */
+.board-column-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--text-3);
+}
+
+.board-column-dot.in-progress {
+	background: var(--ahead);
+}
+
+.board-column-dot.closed {
+	background: var(--untracked);
+}
+
+.board-column-dot.none {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--text-3);
 }
 
 .board-column-name {
@@ -9012,17 +9039,23 @@ pre:focus-visible {
 	padding: 0;
 	list-style: none;
 	overflow-y: auto;
-}
-
-/* A long sprint draws only the cards in view. */
-.issue-card {
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
-	padding: 9px 4px 10px;
-	border-bottom: 1px solid var(--line);
+	gap: 8px;
+}
+
+/* Each card a box of its own on the column's panel. A long sprint draws only the cards in view. */
+.issue-card {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding: 10px 10px 9px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
 	content-visibility: auto;
-	contain-intrinsic-size: auto 86px;
+	contain-intrinsic-size: auto 96px;
 }
 
 .issue-card-line {
@@ -9368,7 +9401,8 @@ pre:focus-visible {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
-	background: var(--fill-selected);
+	/* The person's tag color, mixed down so the letters keep their contrast in every theme. */
+	background: color-mix(in srgb, var(--initials-tag, var(--text-3)) 38%, var(--bg-raised));
 	color: var(--text);
 	font-size: 9.5px;
 	font-weight: 600;
@@ -9390,7 +9424,7 @@ pre:focus-visible {
 	max-width: 160px;
 	height: 18px;
 	padding: 0 7px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-raised);
 	border-radius: 9px;
 	font-size: 11px;
 	color: var(--text-2);

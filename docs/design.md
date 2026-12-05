@@ -1091,7 +1091,14 @@ logins. The app never reads a tracker login and never signs in.
   a login without the `read:project` scope. Open issues and Assigned to me
   on GitHub read the repository, not the Project, so they keep Open.
 - Otherwise columns are Open, In progress, and Done, each with the tracker's own
-  status names beside it. GitHub issues are only open or closed, so a
+  status names beside it.
+- Each column is a shaded panel with rounded corners, at least 240px wide
+  (more than fit scroll sideways), headed by a dot of its category (gray
+  open, blue in progress, green done, a hollow ring for No status), its
+  name, and its count. Each card is a box of its own on that panel, 8px
+  apart, as in the board's mock. An assignee's initials sit in a circle
+  tinted with one of the theme's tag colors, the same for a name every
+  time, mixed down so the letters keep their contrast. GitHub issues are only open or closed, so a
   GitHub board has Open and Done. Done shows only with Current sprint on:
   Assigned to me alone and Open issues hold only issues that are not done,
   with custom filters ticked too. An issue whose

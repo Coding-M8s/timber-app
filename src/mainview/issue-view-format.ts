@@ -2,7 +2,9 @@ import type { SuggestedIssue } from "../shared/issue-search";
 import type { AllowedStatus, IssueStatusesResult } from "../shared/issue-statuses";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { IssueView } from "../shared/layout";
+import type { IssueStatusCategory } from "../shared/issues";
 import type { IssueTracker } from "../shared/model";
+import type { BoardColumn, BoardColumnId } from "./issue-board-format";
 import type { ThemeTagColor } from "../shared/worktree-tags";
 
 /**
@@ -30,8 +32,15 @@ export interface ShownColumn {
 	label: string;
 	/** The tracker's own status names in this column, shown beside it. None for a Project's column, which is one status. */
 	statuses: string[];
+	/** The category its dot shows, or none for No status. */
+	category: IssueStatusCategory | null;
 	issues: SuggestedIssue[];
 }
+
+const CATEGORY_OF_COLUMN: Record<BoardColumnId, IssueStatusCategory> = { "open": "open", "in-progress": "in-progress", "done": "closed" };
+
+/** The Open, In progress, and Done columns, each with the category its dot shows. */
+export const statusGroupColumns = (columns: readonly BoardColumn[]): ShownColumn[] => columns.map(column => ({ ...column, category: CATEGORY_OF_COLUMN[column.id] }));
 
 export const NO_STATUS = "No status";
 
@@ -43,8 +52,8 @@ export const NO_STATUS = "No status";
  * first, as GitHub puts it, so nothing Timber listed is left out.
  */
 export function projectColumns(issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[]): ShownColumn[] {
-	const columns = statuses.map((status, index): ShownColumn => ({ id: `status-${index}`, label: status.name, statuses: [], issues: [] }));
-	const none: ShownColumn = { id: "no-status", label: NO_STATUS, statuses: [], issues: [] };
+	const columns = statuses.map((status, index): ShownColumn => ({ id: `status-${index}`, label: status.name, statuses: [], category: status.category, issues: [] }));
+	const none: ShownColumn = { id: "no-status", label: NO_STATUS, statuses: [], category: null, issues: [] };
 	const byName = new Map(statuses.map((status, index) => [status.name.toLowerCase(), columns[index]!] as const));
 	for (const issue of issues) {
 		const column = issue.projectStatus === null ? undefined : byName.get(issue.projectStatus.toLowerCase());
