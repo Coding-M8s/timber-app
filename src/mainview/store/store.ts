@@ -72,7 +72,7 @@ import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, n
 import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
 } from "../review-format";
-import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
+import type { CredentialChanges, TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
 import type { DoneApplyRequest, DoneApplyResult, DonePreview, DonePreviewRequest, DonePreviewResult } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
@@ -1916,6 +1916,33 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const changed = settled.some(([id, form]) => form !== state.pullRequestForms[id]);
 		update({ pullRequests: { ...state.pullRequests, [path]: answer }, ...(changed ? { pullRequestForms: Object.fromEntries(settled) } : {}) });
 	}));
+
+	/**
+	 * Nothing watches Timber's files, so read again what a save may have set up: one repository,
+	 * or with machine defaults every one. The setup prompt then goes without waiting for the window's focus.
+	 */
+	async function readAgainAfterTimberSave(request: TimberSettingsSaveRequest, credentials: CredentialChanges): Promise<void> {
+		// What the suggestions kept was read with the settings before; read them again on the next look.
+		suggestionCache.forget(request.scope === "repository" ? request.repository : null);
+		prefetchSuggestionsSettled();
+		if (request.scope === "repository" && request.repository !== null) await reloadOne(request.repository);
+		else await reloadAll("all");
+		// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.
+		// A read already running when the save landed is not repeated: Refresh reads again.
+		const shown = state.board;
+		if (shown !== null && (request.scope === "machine" || shown === request.repository)) void refreshBoard(shown);
+		// A Bitbucket login saved or removed is the one every repository's pull requests are read with (issue 661): read them again.
+		if (credentials.bitbucket !== "unchanged") refreshEveryPullRequestList();
+	}
+
+	/** Read the pull requests of every available repository again, as after the Bitbucket login changed, except those known to be on GitHub. */
+	function refreshEveryPullRequestList(): void {
+		const onGithub = (path: string) => {
+			const list = state.pullRequests[path];
+			return list?.ok === true && list.host === "github";
+		};
+		for (const repository of state.repositories.filter(candidate => candidate.available && !onGithub(candidate.path))) void refreshPullRequests(repository.path);
+	}
 
 	/** Read the pull requests of every repository that has none yet, and forget those of one no longer listed. */
 	function catchUpPullRequests(): void {
@@ -6211,19 +6238,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				return { outcome: "failed", failure: notHeardFailure("back, so whether the settings were saved is unknown", error, ". Read them again before saving.") };
 			}
-			// Nothing watches Timber's files, so read again what the save may have set up: one repository,
-			// or with machine defaults every one. The setup prompt then goes without waiting for the window's focus.
-			if (result.outcome === "saved") {
-				// What the suggestions kept was read with the settings before; read them again on the next look.
-				suggestionCache.forget(request.scope === "repository" ? request.repository : null);
-				prefetchSuggestionsSettled();
-				if (request.scope === "repository" && request.repository !== null) await reloadOne(request.repository);
-				else await reloadAll("all");
-				// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.
-				// A read already running when the save landed is not repeated: Refresh reads again.
-				const shown = state.board;
-				if (shown !== null && (request.scope === "machine" || shown === request.repository)) void refreshBoard(shown);
-			}
+			if (result.outcome === "saved") await readAgainAfterTimberSave(request, result.credentials);
 			return result;
 		},
 		async checkTimberConnection(request) {

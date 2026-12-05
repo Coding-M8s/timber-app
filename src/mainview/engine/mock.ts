@@ -1387,7 +1387,7 @@ export function createMockEngine(
 	terminals.onTerminalChanged(change => alerts.changed(change));
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
-	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
+	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), () => timberConfig.bitbucketLoginSaved());
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));

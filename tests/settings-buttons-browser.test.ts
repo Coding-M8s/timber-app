@@ -45,8 +45,8 @@ describeSettingsButtons(DEFAULT_LIGHT_THEME, page => {
 			test(`in ${section === "machine" ? "Global" : "Repository"}, at ${width} px wide, each Test connection sits beside its command`, async () => {
 				await page().resize(width, 800);
 				await show(page(), section);
-				// GitHub, Jira, and Linear.
-				expect(await page().evaluate<boolean[]>(BESIDE)).toEqual([true, true, true]);
+				// GitHub, Jira, and Linear, and in Global the Bitbucket login (issue 661).
+				expect(await page().evaluate<boolean[]>(BESIDE)).toEqual(section === "machine" ? [true, true, true, true] : [true, true, true]);
 			}, 30_000);
 		}
 	}

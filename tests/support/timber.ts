@@ -137,6 +137,19 @@ const configFixture = (name: string) => readFileSync(join(import.meta.dir, "..",
  *   the old revision), and `refused` (the file is tracked by Git).
  * - `checks`: standard output of `check`: GitHub accepted through the GitHub
  *   CLI, Jira with no site anywhere, and Linear with a made-up key.
+ *
+ * Timber 0.1.2 knew no Bitbucket login, so these leave it out. `bitbucket`
+ * holds what Timber's main branch at commit 78d8952 printed and wrote for
+ * it, recorded the same way with a private HOME and XDG_CONFIG_HOME at
+ * `/work/home` and `/work/xdg`, for the machine scope:
+ * - `reads`: `read` with no login saved (`none`), after one was saved
+ *   (`saved`), and with BITBUCKET_EMAIL and BITBUCKET_API_TOKEN set
+ *   (`environment`).
+ * - `results`: result files of `apply` saving a made-up email and token
+ *   (`saved`), a token with a space (`invalid`), and `null` (`removed`).
+ * - `checks`: standard output of `check bitbucket` with no login anywhere
+ *   (`missing`), and with a made-up draft login, which Bitbucket refused
+ *   (`rejected`).
  */
 export const recordedConfig = {
 	reads: { machine: configFixture("read-machine.json"), repository: configFixture("read-repository.json") },
@@ -150,6 +163,22 @@ export const recordedConfig = {
 		github: configFixture("check-github-accepted.json"),
 		jiraNoSite: configFixture("check-jira-no-site.json"),
 		linearRejected: configFixture("check-linear-rejected.json"),
+	},
+	bitbucket: {
+		reads: {
+			none: configFixture("read-machine-bitbucket-none.json"),
+			saved: configFixture("read-machine-bitbucket-saved.json"),
+			environment: configFixture("read-machine-bitbucket-environment.json"),
+		},
+		results: {
+			saved: configFixture("result-bitbucket-saved.json"),
+			invalid: configFixture("result-bitbucket-invalid.json"),
+			removed: configFixture("result-bitbucket-removed.json"),
+		},
+		checks: {
+			missing: configFixture("check-bitbucket-missing.json"),
+			rejected: configFixture("check-bitbucket-rejected.json"),
+		},
 	},
 };
 

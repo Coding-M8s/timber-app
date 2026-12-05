@@ -85,10 +85,15 @@ export function describeOpenPullRequest(pull: PullRequest, host?: PullRequestHos
 	return `Open pull request #${pull.number} on ${pullRequestHostName(host)} in the browser`;
 }
 
+/** What "PRs need Bitbucket sign-in" adds to its tooltip, as a button that opens Settings at the Bitbucket login (issue 661). */
+export const OPEN_BITBUCKET_LOGIN = "Opens Settings, Machine, Bitbucket login.";
+
 /** The quiet word when pull requests could not be read, with its sentences for the tooltip. */
 export interface PullRequestProblem {
 	text: string;
 	tooltip: string;
+	/** Timber has no Bitbucket login, or Bitbucket refused it: Settings, Machine, Bitbucket login saves one. */
+	bitbucketLogin: boolean;
 }
 
 /** The quiet word for a reason. Bitbucket's sign-in is named, so it is never taken for GitHub's. */
@@ -106,7 +111,7 @@ export function pullRequestFailureSentence(reason: PullRequestFailureReason, hos
 	switch (reason) {
 		case "offline": return `Pull requests could not be read: ${pullRequestHostName(host)} could not be reached. The app tries again after the next fetch.`;
 		case "sign-in-needed": return host === "bitbucket"
-			? "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks: sign in once with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN."
+			? "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks for it: save one in Settings, Machine, Bitbucket login, or with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN."
 			: "Pull requests could not be read: Timber has no GitHub login, or GitHub refused it. The app never asks: sign in once with gh auth login in a terminal, or set GH_TOKEN.";
 		case "not-github": return "Pull requests are read from github.com or bitbucket.org only, and this repository's remote is on neither.";
 		case "failed": return "Pull requests could not be read. The app tries again after the next fetch.";
@@ -114,11 +119,15 @@ export function pullRequestFailureSentence(reason: PullRequestFailureReason, hos
 }
 
 function failureProblem(entry: Extract<PullRequestEntry, { outcome: "failed" }>, host: PullRequestHost | undefined): PullRequestProblem {
-	return { text: failureWord(entry.reason, host), tooltip: `${pullRequestFailureSentence(entry.reason, host)} Timber says: ${asSentence(entry.diagnostic)}` };
+	return {
+		text: failureWord(entry.reason, host),
+		tooltip: `${pullRequestFailureSentence(entry.reason, host)} Timber says: ${asSentence(entry.diagnostic)}`,
+		bitbucketLogin: entry.reason === "sign-in-needed" && host === "bitbucket",
+	};
 }
 
 function unknownProblem(message: string): PullRequestProblem {
-	return { text: "PRs unknown", tooltip: `Pull requests could not be read with ${APP_PR_COMMAND}. ${asSentence(message)}` };
+	return { text: "PRs unknown", tooltip: `Pull requests could not be read with ${APP_PR_COMMAND}. ${asSentence(message)}`, bitbucketLogin: false };
 }
 
 /**

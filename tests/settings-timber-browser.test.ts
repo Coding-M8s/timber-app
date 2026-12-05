@@ -15,6 +15,9 @@ const ENGINE = "window.timberTestEngine";
 const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
 const TITLES = `[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`;
 const GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Workflows"];
+/** The machine has one more: its Bitbucket login, after Issue tracking (issue 661). */
+const MACHINE_GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Bitbucket login", "Workflows"];
+const formsOf = (section: "machine" | "repository") => section === "machine" ? 7 : 6;
 const groupForm = (title: string) => `[...${PANEL}.querySelectorAll("form.timber-group")].find(form => form.querySelector(".settings-group-title").textContent === ${JSON.stringify(title)})`;
 const header = (name: string) => `section.group[aria-label="${name}"] .group-header`;
 const DIALOG_OPEN = `document.querySelector("dialog.settings-dialog")?.open === true`;
@@ -51,19 +54,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 
 	const open = async (section: "machine" | "repository", repository?: string) => {
 		await page.evaluate(`${STORE}.openDialog(${JSON.stringify({ kind: "settings", section, ...(repository === undefined ? {} : { repository }) })})`);
-		await page.until(`${PANEL}?.querySelectorAll("form.timber-group").length === 6`, `${section} was read`);
+		await page.until(`${PANEL}?.querySelectorAll("form.timber-group").length === ${formsOf(section)}`, `${section} was read`);
 	};
 
 	test("Machine opens with the shared header, File first with the line said once, then Timber's groups, inside the panel at the default width and at 360px", async () => {
 		await open("machine");
 		expect(await page.evaluate<string>(`${PANEL}.querySelector(".settings-section-head .settings-section-title").textContent`)).toBe("Machine");
 		expect(await page.evaluate<string>(`${PANEL}.querySelector(".settings-section-head .settings-section-text").textContent`)).not.toContain("saves on its own");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(GROUPS);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(MACHINE_GROUPS);
 		expect(await page.evaluate<string>(`${PANEL}.querySelector(".settings-group-text").textContent`)).toBe("Timber checks and saves every change. Each group below saves on its own.");
 		expect(await page.evaluate<number>(`${PANEL}.textContent.split("saves on its own").length - 1`)).toBe(1);
 		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelector(".settings-group .settings-rows").querySelectorAll("button")].map(button => button.textContent)`)).toEqual(["Set up Timber", "Read again"]);
 		// Every Timber group keeps its own Save.
-		expect(await page.evaluate<number>(`[...${PANEL}.querySelectorAll("form.timber-group")].filter(form => [...form.querySelectorAll("button")].some(button => button.textContent === "Save")).length`)).toBe(6);
+		expect(await page.evaluate<number>(`[...${PANEL}.querySelectorAll("form.timber-group")].filter(form => [...form.querySelectorAll("button")].some(button => button.textContent === "Save")).length`)).toBe(7);
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".timber-block-title, .timber-subtitle, .timber-head").length`)).toBe(0);
 		expect(await page.evaluate<Record<string, boolean>>(PLACE)).toEqual({ inOrder: true, fits: true });
 		await page.resize(360, 800);
@@ -93,8 +96,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".settings-group-text").length`)).toBe(0);
 		await page.evaluate(`${ENGINE}.breakTimberConfig("machine", null)`);
 		await page.click(".settings-panel:not([hidden]) .settings-group .button-row button");
-		await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 6`, "the groups showed once read");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(GROUPS);
+		await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 7`, "the groups showed once read");
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(MACHINE_GROUPS);
 	}, 30_000);
 
 	test("with the tracked-file box, the Jira site set here, and the workflow form open, everything stays inside at 360px, and the form's Name has the keyboard", async () => {
@@ -127,6 +130,77 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${git}.querySelector(".settings-section-status").textContent === "Saved"`, "the group was saved");
 		const remote = await page.evaluate<string | undefined>(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => read.settings.values.remote)`);
 		expect(remote).toBe("upstream");
+	}, 30_000);
+
+	const bitbucket = groupForm("Bitbucket login");
+	const typeInto = (form: string, label: string, value: string) => page.evaluate(`(() => {
+		const input = [...${form}.querySelectorAll(".field")].find(field => field.querySelector("label")?.textContent === ${JSON.stringify(label)}).querySelector("input");
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	})()`);
+	const saveButton = `[...${bitbucket}.querySelectorAll("button")].find(button => button.textContent === "Save" || button.textContent === "Saving")`;
+	const bitbucketLogin = () => page.evaluate<unknown>(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => read.settings.credentials.bitbucket)`);
+
+	test("the Bitbucket login says only whether one is saved, and saves and removes it through Timber (issue 661)", async () => {
+		await open("machine");
+		expect(await page.evaluate<string>(`${bitbucket}.querySelector(".dialog-note").textContent`)).toBe("A login is saved.");
+		// Never filled in from what is saved: the token is hidden and nothing is in either field.
+		expect(await page.evaluate<string[]>(`[...${bitbucket}.querySelectorAll("input:not([type=checkbox])")].map(input => input.type + ":" + input.value)`)).toEqual(["email:", "password:"]);
+		expect(await page.evaluate<string>(`${bitbucket}.querySelector('[aria-label="Bitbucket check command"]').textContent`)).toBe("timber __app-config check bitbucket --scope global --input-file <settings draft>");
+		// Both fields empty changes nothing.
+		expect(await page.evaluate<string | null>(`${saveButton}.getAttribute("aria-disabled")`)).toBe("true");
+
+		await typeInto(bitbucket, "Bitbucket email", "sam@example.invalid");
+		await typeInto(bitbucket, "Bitbucket API token", "ATATTnotReal123");
+		await page.until(`${saveButton}.getAttribute("aria-disabled") === "false"`, "Save could be pressed");
+		await page.evaluate(`${saveButton}.click()`);
+		await page.until(`${bitbucket}.querySelector(".settings-section-status").textContent === "Saved"`, "the login was saved");
+		// What was typed is never shown again.
+		expect(await page.evaluate<string[]>(`[...${bitbucket}.querySelectorAll("input:not([type=checkbox])")].map(input => input.value)`)).toEqual(["", ""]);
+		expect(await bitbucketLogin()).toEqual({ state: "saved", environmentOverride: false });
+
+		await page.evaluate(`[...${bitbucket}.querySelectorAll("label.check")].find(label => label.textContent === "Remove the saved Bitbucket login").querySelector("input").click()`);
+		await page.until(`${saveButton}.getAttribute("aria-disabled") === "false"`, "Save could be pressed to remove");
+		await page.evaluate(`${saveButton}.click()`);
+		await page.until(`${bitbucket}.querySelector(".dialog-note").textContent === "No login is saved."`, "the login was removed");
+		expect(await bitbucketLogin()).toEqual({ state: "none", environmentOverride: false });
+	}, 30_000);
+
+	test("Test connection with nothing typed checks the saved login, and says Timber's answer", async () => {
+		await page.evaluate(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => ${STORE}.saveTimberSettings({ scope: "machine", repository: null, revision: read.settings.revision, values: read.settings.values, credentials: { bitbucket: null }, editTracked: false }))`);
+		await open("machine");
+		await page.evaluate(`[...${bitbucket}.querySelectorAll("button")].find(button => button.textContent === "Test connection").click()`);
+		await page.until(`${bitbucket}.querySelector(".connection-result")?.textContent.includes("Bitbucket login is missing") === true`, "the check answered");
+		expect(await page.evaluate<string>(`${bitbucket}.querySelector(".connection-result").textContent`)).toStartWith("Bitbucket did not accept with the saved login:");
+	}, 30_000);
+
+	test("PRs need Bitbucket sign-in in a worktree's header opens Settings at the Bitbucket login, which takes the keyboard", async () => {
+		const diagnostic = "No usable Bitbucket login. Run timber setup to save an Atlassian email and Bitbucket API token, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.";
+		await page.evaluate(`(() => {
+			const timber = ${STORE}.getState().repositories.find(repository => repository.path === "/work/timber");
+			${ENGINE}.setPullRequests("/work/timber", { ok: true, host: "bitbucket", worktrees: timber.worktrees.map(worktree => ({ path: worktree.path, branch: worktree.branch, outcome: "failed", reason: "sign-in-needed", diagnostic: ${JSON.stringify(diagnostic)} })) });
+			${STORE}.select(timber.worktrees.find(worktree => !worktree.primary).id);
+			return ${STORE}.fetchNow("/work/timber");
+		})()`);
+		const word = `document.querySelector(".workspace-meta button.pull-problem")`;
+		await page.until(`${word}?.textContent === "PRs need Bitbucket sign-in"`, "the header said Bitbucket sign-in is needed");
+		await page.evaluate(`${word}.click()`);
+		await page.until(`${DIALOG_OPEN} && document.activeElement?.textContent === "Bitbucket login"`, "the Bitbucket login took the keyboard");
+		expect(await page.evaluate<string>(`${PANEL}.querySelector(".settings-section-title").textContent`)).toBe("Machine");
+	}, 30_000);
+
+	test("a Timber that says nothing of a Bitbucket login gets a note in place of the group", async () => {
+		await page.evaluate(`${ENGINE}.setBitbucketLoginUnknown(true)`);
+		try {
+			await open("repository", "/work/api-server");
+			expect(await page.evaluate<string[]>(TITLES)).toEqual(GROUPS);
+			await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "machine" })`);
+			await page.until(`${PANEL}?.querySelector(".settings-section-title")?.textContent === "Machine" && ${PANEL}.querySelectorAll("form.timber-group").length === 6`, "machine was read");
+			expect(await page.evaluate<string[]>(TITLES)).toEqual(MACHINE_GROUPS);
+			expect(await page.evaluate<string>(`[...${PANEL}.querySelectorAll(".settings-group")].find(group => group.querySelector(".settings-group-title").textContent === "Bitbucket login").textContent`)).toContain("This Timber does not say whether a Bitbucket login is saved");
+		} finally {
+			await page.evaluate(`${ENGINE}.setBitbucketLoginUnknown(false)`);
+		}
 	}, 30_000);
 
 	for (const [how, close] of [["Escape", "Escape"], ["the Close button", "Close"]] as const) {

@@ -118,6 +118,7 @@ describe("pull requests that could not be read", () => {
 		expect(describeRepositoryPullRequestProblem(list(failed("offline")))).toEqual({
 			text: "PRs offline",
 			tooltip: "Pull requests could not be read: GitHub could not be reached. The app tries again after the next fetch. Timber says: Timber's words.",
+			bitbucketLogin: false,
 		});
 		expect(describeRepositoryPullRequestProblem(list(failed("sign-in-needed")))!.text).toBe("PRs need sign-in");
 		expect(describeRepositoryPullRequestProblem(list(failed("sign-in-needed")))!.tooltip).toContain("The app never asks");
@@ -126,13 +127,17 @@ describe("pull requests that could not be read", () => {
 		expect(describeRepositoryPullRequestProblem(list(failed("failed")))!.text).toBe("PRs failed");
 	});
 
-	test("on Bitbucket, name Bitbucket and how to sign in through Timber", () => {
+	test("on Bitbucket, name Bitbucket and where to save its login: Settings, Machine, or timber setup (issue 661)", () => {
 		const bitbucket = (entry: PullRequestEntry): PullRequestList => ({ ok: true, host: "bitbucket", worktrees: [entry] });
 		expect(describeRepositoryPullRequestProblem(bitbucket(failed("sign-in-needed")))).toEqual({
 			text: "PRs need Bitbucket sign-in",
-			tooltip: "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks: sign in once with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN. Timber says: Timber's words.",
+			tooltip: "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks for it: save one in Settings, Machine, Bitbucket login, or with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN. Timber says: Timber's words.",
+			bitbucketLogin: true,
 		});
-		expect(describeWorktreePullRequestProblem(bitbucket(failed("sign-in-needed")), failed("sign-in-needed"))!.text).toBe("PRs need Bitbucket sign-in");
+		expect(describeWorktreePullRequestProblem(bitbucket(failed("sign-in-needed")), failed("sign-in-needed"))).toMatchObject({ text: "PRs need Bitbucket sign-in", bitbucketLogin: true });
+		// Only Bitbucket's sign-in leads to its login: GitHub's is gh auth login, and an offline Bitbucket needs no login.
+		expect(describeWorktreePullRequestProblem(list(failed("sign-in-needed")), failed("sign-in-needed"))!.bitbucketLogin).toBe(false);
+		expect(describeWorktreePullRequestProblem(bitbucket(failed("offline")), failed("offline"))!.bitbucketLogin).toBe(false);
 		expect(describeRepositoryPullRequestProblem(bitbucket(failed("offline")))!.tooltip).toStartWith("Pull requests could not be read: Bitbucket could not be reached.");
 		// A remote on neither host has no host, and says both.
 		expect(describeRepositoryPullRequestProblem(list(failed("not-github")))!.tooltip).toStartWith("Pull requests are read from github.com or bitbucket.org only, and this repository's remote is on neither.");
@@ -142,6 +147,7 @@ describe("pull requests that could not be read", () => {
 		expect(describeRepositoryPullRequestProblem({ ok: false, message: "timber __app-pr exited with code 1: unknown command '__app-pr'" })).toEqual({
 			text: "PRs unknown",
 			tooltip: "Pull requests could not be read with timber __app-pr. timber __app-pr exited with code 1: unknown command '__app-pr'.",
+			bitbucketLogin: false,
 		});
 		expect(describeWorktreePullRequestProblem({ ok: false, message: "no" }, null)!.text).toBe("PRs unknown");
 		expect(describeWorktreePullRequestProblem(list(failed("offline")), failed("offline"))!.text).toBe("PRs offline");
@@ -246,10 +252,13 @@ describe("the store and the window", () => {
 		const lookup = store.getState().repositories[0]!.worktrees.find(worktree => worktree.path === LOOKUP)!;
 		store.select(lookup.id);
 		const markup = render(store);
-		expect(markup).toContain(">PRs need Bitbucket sign-in</span>");
+		// The sidebar's word sits inside the repository's button, so it stays a word; the header's opens Settings at the Bitbucket login (issue 661).
+		expect(markup).toContain('<span class="group-flag pulls-failed" title="Pull requests could not be read: Timber has no Bitbucket login');
+		expect(markup).toMatch(/<button type="button" class="issue-link pull-problem" title="[^"]*Opens Settings, Machine, Bitbucket login\."[^>]*>PRs need Bitbucket sign-in<\/button>/);
 		expect(markup).not.toContain(">PRs need sign-in</span>");
 		expect(markup).not.toContain("gh auth login");
-		expect(markup).toContain("Timber has no Bitbucket login, or Bitbucket refused it. The app never asks: sign in once with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.");
+		expect(markup).toContain("Timber has no Bitbucket login, or Bitbucket refused it. The app never asks for it: save one in Settings, Machine, Bitbucket login, or with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.");
+		// Never a dialog by itself.
 		expect(store.getState().dialog).toBeNull();
 	});
 

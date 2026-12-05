@@ -22,6 +22,14 @@ export interface TimberConfigControls {
 	setTimberConfig(file: "machine" | string, values: TimberValues | null): void;
 	/** Make reading one file fail with this diagnostic, as Timber does for a malformed file. Null to read it again. */
 	breakTimberConfig(file: "machine" | string, diagnostic: string | null): void;
+	/**
+	 * Act out a Timber older than 0.1.4, whose settings reads leave the
+	 * Bitbucket login out, so Settings says it needs a newer Timber. False
+	 * goes back to a Timber that says it.
+	 */
+	setBitbucketLoginUnknown(unknown: boolean): void;
+	/** Whether the mock's Timber has a Bitbucket login saved, so the mock's pull requests on bitbucket.org follow it. */
+	bitbucketLoginSaved(): boolean;
 	/** Decide what checking a login answers from now on: whether it works, or null for the sample answers. */
 	setConnection(ok: boolean | null): void;
 	/** What applies to a repository after inheritance, as Timber would resolve it, so the mock's issue lists follow saved settings. */
@@ -180,12 +188,13 @@ export function preservedFields(sent: Record<string, unknown>, saved: TimberValu
 	return PRESERVED_KEYS.filter(kept => carried.includes(kept) && kept in sent && !same(sent[kept], saved[kept])).map(kept => `${kept} cannot be changed here`);
 }
 
-/** What is wrong with the logins sent: a Jira login needs a Jira site, and neither may be blank. */
+/** What is wrong with the logins sent: a Jira login needs a Jira site, none may be blank, and a Bitbucket token has no whitespace. */
 export function credentialProblems(credentials: TimberCredentialsDraft | undefined, site: string | null): string[] {
 	const fields: string[] = [];
 	if (credentials?.jira && site === null) fields.push("credentials.jira needs a configured Jira site");
 	if (credentials?.jira && (credentials.jira.email.trim() === "" || credentials.jira.token.trim() === "")) fields.push("credentials.jira is invalid");
 	if (credentials?.linear && credentials.linear.token.trim() === "") fields.push("credentials.linear is invalid");
+	if (credentials?.bitbucket && (credentials.bitbucket.email.trim() === "" || !/^\S+$/.test(credentials.bitbucket.token))) fields.push("credentials.bitbucket is invalid");
 	return fields;
 }
 
@@ -227,11 +236,15 @@ export function normalizedValues(draft: TimberValues, saved: TimberValues, carri
 
 /** Where a check's login comes from: the GitHub CLI, a login typed for this check, or the saved one. */
 export function connectionSource(integration: Integration, credentials: TimberCredentialsDraft | undefined): ConnectionCheck["source"] {
-	const typed = integration === "jira" ? credentials?.jira : integration === "linear" ? credentials?.linear : undefined;
-	return integration === "github" ? "github-cli" : typed ? "draft" : "saved";
+	if (integration === "github") return "github-cli";
+	return credentials?.[integration] ? "draft" : "saved";
 }
 
-const integrationName = (integration: Integration) => integration === "jira" ? "Jira" : integration === "linear" ? "Linear" : "GitHub";
+const INTEGRATION_NAMES: Record<Integration, string> = { github: "GitHub", jira: "Jira", linear: "Linear", bitbucket: "Bitbucket" };
+const integrationName = (integration: Integration) => INTEGRATION_NAMES[integration];
+
+/** What Timber's check answers with no Bitbucket login saved and none typed. */
+export const BITBUCKET_LOGIN_MISSING = "Bitbucket login is missing. Run timber setup to save an Atlassian email and Bitbucket API token, or supply BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.";
 
 /** What a login check that ran answers: GitHub's account when it works, or why it failed. */
 export function connectionCheck(integration: Integration, ok: boolean, source: ConnectionCheck["source"]): ConnectionCheck {
@@ -246,7 +259,9 @@ interface ConfigState {
 	onSaved: (scope: TimberConfigScope, repository: string | null) => void;
 	files: Map<string, { values: TimberValues | null; version: number }>;
 	broken: Map<string, string | null>;
-	credentials: { jira: CredentialState; linear: CredentialState };
+	credentials: { jira: CredentialState; linear: CredentialState; bitbucket: CredentialState };
+	/** Act out a Timber older than 0.1.4, which knows no Bitbucket login. */
+	bitbucketUnknown: boolean;
 	connection: boolean | null;
 }
 
@@ -325,6 +340,7 @@ async function readTimberSettings(state: ConfigState, request: TimberSettingsReq
 		credentials: {
 			jira: { configured: jiraSite(effective) !== null, state: jiraSite(effective) === null ? "none" : state.credentials.jira, environmentOverride: false },
 			linear: { state: state.credentials.linear, environmentOverride: false },
+			bitbucket: state.bitbucketUnknown ? null : { state: state.credentials.bitbucket, environmentOverride: false },
 		},
 	};
 	return { outcome: "read", command, settings };
@@ -348,9 +364,10 @@ async function saveTimberSettings(state: ConfigState, request: TimberSettingsSav
 	}
 	const refusal = saveRefusal(command, pathOf(key), request.revision !== revisionOf(state, key), isTracked(request.scope, key, file.values) && !request.editTracked);
 	if (refusal !== null) return refusal;
-	const changes = { jira: credentialChange(request.credentials?.jira), linear: credentialChange(request.credentials?.linear) };
+	const changes = { jira: credentialChange(request.credentials?.jira), linear: credentialChange(request.credentials?.linear), bitbucket: credentialChange(request.credentials?.bitbucket) };
 	state.credentials.jira = credentialAfter(changes.jira, state.credentials.jira);
 	state.credentials.linear = credentialAfter(changes.linear, state.credentials.linear);
+	state.credentials.bitbucket = credentialAfter(changes.bitbucket, state.credentials.bitbucket);
 	state.files.set(key, { values: normalizedValues(draft!, saved, carried), version: file.version + 1 });
 	state.onSaved(request.scope, request.repository);
 	return { outcome: "saved", command, revision: revisionOf(state, key), credentials: changes };
@@ -364,10 +381,13 @@ async function checkTimberConnection(state: ConfigState, request: TimberConnecti
 	await new Promise(resolve => setTimeout(resolve, 300));
 	const { integration } = request;
 	const source = connectionSource(integration, request.credentials);
+	if (integration === "bitbucket" && source === "saved" && state.credentials.bitbucket !== "saved") {
+		return { outcome: "checked", command, check: { integration, ok: false, source, account: null, diagnostic: BITBUCKET_LOGIN_MISSING } };
+	}
 	if (integration === "jira" && draftJiraSite(state, request.scope, request.values) === null) {
 		return { outcome: "checked", command, check: { integration, ok: false, source: null, account: null, diagnostic: "Jira is not configured; add a Jira site first." } };
 	}
-	const ok = state.connection ?? (integration === "github" || integration === "linear");
+	const ok = state.connection ?? integration !== "jira";
 	return { outcome: "checked", command, check: connectionCheck(integration, ok, source) };
 }
 
@@ -389,7 +409,7 @@ export function createMockTimberConfig(
 	timber: () => TimberStatus = () => ({ state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: "0.1.2" }),
 	onSaved: (scope: TimberConfigScope, repository: string | null) => void = () => {},
 ): TimberConfigCapabilities & TimberConfigControls {
-	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none" }, connection: null };
+	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none", bitbucket: "saved" }, bitbucketUnknown: false, connection: null };
 	return {
 		readTimberSettings: request => readTimberSettings(state, request),
 		saveTimberSettings: request => saveTimberSettings(state, request),
@@ -400,6 +420,10 @@ export function createMockTimberConfig(
 		},
 		breakTimberConfig(file, diagnostic) {
 			state.broken.set(file, diagnostic);
+		},
+		bitbucketLoginSaved: () => state.credentials.bitbucket === "saved",
+		setBitbucketLoginUnknown(unknown) {
+			state.bitbucketUnknown = unknown;
 		},
 		setConnection(ok) {
 			state.connection = ok;

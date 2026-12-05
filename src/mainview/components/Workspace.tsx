@@ -22,6 +22,7 @@ import { WorkspaceMore } from "./WorkspaceMore";
 import { SetupPrompt } from "./SetupPrompt";
 import { TerminalPanel } from "./TerminalPanel";
 import { type WorkspacePull, describeWorkspacePull, isClosableTab, pullMarkerClass } from "./workspace-parts";
+import { OPEN_BITBUCKET_LOGIN } from "../pull-request-format";
 
 const tabId = (tab: WorkspaceTab) => `tab-${tab}`;
 const PANEL_ID = "workspace-panel";
@@ -107,9 +108,16 @@ function pullMarkers(parts: WorkspaceParts) {
 	);
 }
 
-function pullProblem({ pull }: WorkspaceParts) {
+function pullProblem({ store, pull }: WorkspaceParts) {
 	const { problem } = pull;
-	return problem && <span className="pull-problem" title={problem.tooltip} aria-label={problem.tooltip}>{problem.text}</span>;
+	if (!problem) return null;
+	if (problem.bitbucketLogin) {
+		// Still quiet, never a dialog by itself: only a click opens Settings at the Bitbucket login (issue 661).
+		const title = `${problem.tooltip} ${OPEN_BITBUCKET_LOGIN}`;
+		// Named by its words, as voice control says them; the sentences are its title.
+		return <button type="button" className="issue-link pull-problem" title={title} onClick={() => store.openDialog({ kind: "settings", section: "machine", group: "bitbucket" })}>{problem.text}</button>;
+	}
+	return <span className="pull-problem" title={problem.tooltip} aria-label={problem.tooltip}>{problem.text}</span>;
 }
 
 function headerMeta(parts: WorkspaceParts) {

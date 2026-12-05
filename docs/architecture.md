@@ -3242,6 +3242,28 @@ the private login stores stay Timber's.
   whether an environment variable replaces it. A saved login can be removed.
   Timber stores no GitHub token: GitHub uses the GitHub CLI login or
   `GH_TOKEN`/`GITHUB_TOKEN`.
+- **The Bitbucket login (issue 661).** Machine has a "Bitbucket login"
+  group, drawn after Issue tracking (`scopeGroups` in
+  `src/mainview/timber-settings-format.ts`), for the one login `timber pr`
+  uses on bitbucket.org. A repository has none. The read's
+  `credentials.bitbucket` says whether one is saved and whether
+  `BITBUCKET_EMAIL`/`BITBUCKET_API_TOKEN` replaces it; it is null from a
+  Timber that leaves it out (before 0.1.4), and the group is then a note to
+  update Timber. `BitbucketLoginForm` in `TimberSections.tsx` keeps the
+  email, token, and remove box itself, drawn by `BitbucketLoginFields`, apart from the other groups' drafts
+  and the setup wizard, and the pure `src/mainview/bitbucket-login-format.ts`
+  works out what it sends: `credentials.bitbucket` as typed (one field
+  typed sends both, for Timber to refuse at the token), `null` to remove
+  it, or nothing, which holds Save. A save sends the machine values as read,
+  so only the login changes, but Timber writes the machine file with it, as
+  `timber setup` does, and creates it when there is none; the group's line
+  says so. A result record without `credentials.bitbucket` (before 0.1.4)
+  reads as `unchanged`. Its Test connection runs `timber __app-config check
+  bitbucket` with the login typed, or with none to check the saved one or the
+  environment's. Once Timber says the save changed the login, the store reads
+  the pull requests again of every listed repository not last read on
+  GitHub. Reviewer suggestions that failed for the login are read again on
+  their own, as before.
 - **Test connection.** Runs `timber __app-config check` with the drafted
   settings, so a Jira site not yet saved is the one checked, and with a
   login typed but not saved when there is one. It reports success or
@@ -3350,7 +3372,8 @@ its Bitbucket pull requests.
   On GitHub, Timber reads the login it uses for `timber new github:<n>`
   (`GH_TOKEN`, `GITHUB_TOKEN`, or the GitHub CLI's); on Bitbucket, the one
   `timber pr` uses (`BITBUCKET_EMAIL` and `BITBUCKET_API_TOKEN`, or the
-  login saved by `timber setup`). It never prompts, and changes no file or
+  login saved by `timber setup` or in Settings, Machine, Bitbucket login).
+  It never prompts, and changes no file or
   ref. This needs Timber 0.1.3, the first release with `__app-pr`, and
   Timber 0.1.4 for Bitbucket. An older one answers "unknown command".
 - **Reading.** `readPullRequestList` in `src/shared/pull-requests.ts` is
@@ -3406,12 +3429,17 @@ its Bitbucket pull requests.
   from `src/mainview/pull-request-format.ts` after the row's state flags.
   A failure is shown once, as a quiet word on the repository's header, and
   in the workspace header of a selected worktree in it, never on every row
-  and never as a dialog. The pull request's number in the workspace header
+  and never as a dialog by itself. In the workspace header a Bitbucket
+  sign-in failure (`bitbucketLogin` on the `PullRequestProblem`) is a
+  link-styled button that opens Settings, Machine at its Bitbucket login,
+  which takes the keyboard (issue 661); the repository's word sits inside
+  its header button, so it stays a word. The pull request's number in the workspace header
   is a link that goes through `openLink`, which opens only `http` and
   `https` links. The words name the host the answer gives
   (`pullRequestHostName`): the link's "Open pull request #N on Bitbucket
-  in the browser", "PRs need Bitbucket sign-in" with `timber setup` or
-  `BITBUCKET_EMAIL` and `BITBUCKET_API_TOKEN` in its tooltip, and
+  in the browser", "PRs need Bitbucket sign-in" with Settings, Machine,
+  Bitbucket login, `timber setup`, or `BITBUCKET_EMAIL` and
+  `BITBUCKET_API_TOKEN` in its tooltip, and
   "Bitbucket could not be reached". On Bitbucket, which has no review
   decision, "review required" says the reviewers have not approved yet
   rather than that the repository requires a review, and the checks are
