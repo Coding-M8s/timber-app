@@ -14,6 +14,8 @@ export interface IssueStatusControls {
 	setDetailsOption(supported: boolean): void;
 	/** Every read that reached Timber, in order. */
 	issueStatusReads(): IssueStatusesRequest[];
+	/** Whether the pretend Timber has `__app-issue --details`, as last set; the details panel's read (./mock-issue-details.ts) follows it too. */
+	detailsSupported(): boolean;
 }
 
 /** Statuses named in order, the first open, the last closed, and those between in progress, as Timber says a GitHub Project's options. */
@@ -25,7 +27,7 @@ function inOrder(names: readonly string[]): AllowedStatus[] {
 export const SAMPLE_PROJECT_STATUSES: readonly AllowedStatus[] = inOrder(["Todo", "In progress", "In review", "Done"]);
 
 /** What Timber would allow for an issue of a sample tracker, under the repository's settings. */
-function sampleStatuses(tracker: IssueTracker, settings: TimberValues | null): AllowedStatus[] {
+export function sampleStatuses(tracker: IssueTracker, settings: TimberValues | null): AllowedStatus[] {
 	if (tracker === "github") {
 		const project = typeof settings?.github === "object" && settings.github.project !== undefined;
 		return project ? structuredClone([...SAMPLE_PROJECT_STATUSES]) : inOrder(["Open", "Closed"]);
@@ -65,5 +67,6 @@ export function createMockIssueStatuses(
 			detailsOption = supported;
 		},
 		issueStatusReads: () => [...reads],
+		detailsSupported: () => detailsOption,
 	};
 }

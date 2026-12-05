@@ -11304,3 +11304,83 @@ command named no agent, and its folder was not the app's.
 - tests/saved-sessions-parse.test.ts: the folder is read back only as a
   full path on one line and never beside a row, and saved only without a
   row.
+
+## Issues board: an issue's details panel, and posting a comment (issue 632)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- Fixtures, with standard input closed:
+  `tests/fixtures/timber-app-issue-details/github-comments.json` is Timber
+  main d0a4b64's `timber __app-issue 526 --details --tracker github` of
+  this repository, run with Bun from source (exit 0, one comment), the
+  login and name replaced. `jira.json` and `linear.json` are made up in the shape
+  Timber main d0a4b64 printed for a real Jira issue and a real Linear
+  issue, whose text does not belong in this repository.
+- `bun run test tests/issue-details-parse.test.ts tests/issue-details.test.ts
+  tests/issue-details-panel.test.ts tests/issue-details-view.test.tsx
+  tests/issue-details-browser.test.ts
+  tests/issue-statuses-parse.test.ts tests/issue-statuses.test.ts
+  tests/bots.test.ts tests/bot-lifecycle.test.ts tests/issue-board.test.tsx
+  tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts
+  tests/custom-filters-board.test.tsx tests/quick-filters-board.test.tsx
+  tests/markdown-reader.test.tsx tests/markdown-format.test.ts
+  tests/store.test.ts tests/start-work.test.tsx tests/timings.test.ts`: 437
+  passed, 0 failed, 19 files, browser tests included.
+- tests/issue-details-parse.test.ts reads a GitHub issue with a comment,
+  its author and time, and a Markdown description with its line breaks; a
+  Jira issue with a priority, a comment with a line break, and one by
+  nobody known; a Linear issue with no description, priority, assignee, or
+  comments; a Project Status; older comments; not found; and
+  `unsupported` for Timber 0.4.0. It refuses a record about another issue
+  and one with a comment, description, priority, title, author, or
+  `moreComments` that cannot be read, and keeps an unreadable time as
+  null. tests/issue-details.test.ts runs the main process's reader against
+  a stand-in Timber (arguments, folder, standard input closed, 0.4.0, a
+  run stopped after its time), refuses a repository not in the list and a
+  key that could read as an option without running Timber, checks the
+  mock's samples, that a comment the update took is listed by the next
+  read of that issue only, and that one `setDetailsOption(false)` acts
+  out an older Timber for both reads, and runs the real Timber on PATH
+  (0.4.0) in a temporary repository, which leaves its files and refs as
+  they were. tests/issue-details-panel.test.ts checks the chips before and
+  after the read, the command shown, the panel's words, `commentOutcome`,
+  `detailsHere` (a GitHub issue of another repository, a pull request, or
+  no GitHub remote is not read here), that only the newest read's answer
+  lands, that a card of another repository with the same number is not
+  the one shown, and that a found record of another repository is refused.
+  tests/issue-details-view.test.tsx draws the window over the mock engine:
+  the panel's description, chips, labels, comments, and command, the row
+  and title marked; a blocked issue's blockers, one opened in the panel;
+  the older-comments line, no description, and no comments; Refresh
+  reading the panel again and a failed read keeping the details; a second
+  Comment while one posts running nothing, the posted comment shown after
+  the read again; a Timber without `--details`; Close; and a GitHub card
+  of another repository with the same number opening in the browser,
+  never marked shown.
+- tests/issue-details-browser.test.ts, in headless Chrome over the mock
+  engine, checks that a List title opens the panel beside the board's body,
+  inside the window, in the mock's order, with the keyboard on its title,
+  the row marked shown, the description rendered, the chips, the comments,
+  the command under the box, and Comment off while the box is empty; that
+  posting from a Board runs `updateIssue` once with `{ tracker: "github",
+  comment }`, empties the box, says "Comment posted.", and shows the
+  comment after the read again; that a stopped run keeps the draft and
+  says it may have been posted; that Escape closes the panel and gives the
+  keyboard back to the title; and that a Timber without `--details` keeps
+  the title and chips, says what it needs, and shows no comment box.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: verdict pass, no
+  complexity or duplication added. It counts one styling warning as
+  introduced, the duplicate `.backups-title` and `.ports-group-title`
+  rules, which are identical on main and not changed here.
+- The main process's `readIssueDetails` (src/bun/issue-details.ts), run
+  from a script with Timber main d0a4b64 against real trackers, read only:
+  GitHub issues 526 (one comment, author and time) and 632 of this
+  repository, Open and Closed as statuses; a real Jira issue, priority
+  Medium, nine transition targets, one comment with author and time; a
+  real Linear issue, seven states, no comments; GitHub 99999, not found.
+  The same script with Timber 0.4.0 answered `unsupported` with the
+  panel's message.
+- Not yet done: the panel and posting a comment by hand in the real app on
+  real GitHub, Jira, and Linear boards. Posting writes to the tracker, so
+  it waits for the issues to comment on to be chosen.

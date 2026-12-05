@@ -3994,8 +3994,48 @@ Each repository's board lists issues that Timber reads with its own logins.
   when some issue has a Project Status, and `projectColumns` makes a
   column per option in order, empty ones too, with "No status" first for
   the rest, matched without case. Otherwise `boardColumns` applies, and
-  `describeStatusesNotRead` says why on a Board. The rest of the details
-  record (description, comments, priority) is left for the details panel.
+  `describeStatusesNotRead` says why on a Board. The whole record is read
+  for the details panel (issue 632, next).
+- **An issue's details (issue 632).** `readIssueDetails` on the `Engine`,
+  answered by `src/bun/issue-details.ts` (60 seconds for the bridge), runs
+  the same command as `readIssueStatuses`, the same way, through the shared
+  `runIssueDetails` and `checkedDetailsRequest` of
+  `src/bun/issue-statuses.ts`. Both reads open the record with
+  `openIssueDetailsRecord` in `src/shared/issue-statuses.ts` (key, tracker,
+  outcome, fields, and exit code agree; a Timber without `--details` is
+  `unsupported`, each read with its own message).
+  `readIssueDetailsRecord` in `src/shared/issue-details.ts` then needs the
+  whole issue: the `Issue` part as `readIssueValue` reads it, a
+  description that is text or null, a priority name or null, the allowed
+  statuses, `moreComments`, and at most 100 comments, each with an id, a
+  body, an author that is null or an id and a name (kept as the name), and
+  a time that is null or text (kept only when it is an ISO time). Any part
+  that cannot be read fails the read. Markdown keeps its line breaks:
+  `detailsText` turns other control characters into U+FFFD and ends a text
+  past 65,536 characters, where `displayText` would turn a line break into
+  a mark. The panel's state is the board's `details`
+  (`src/mainview/store/issue-details.ts`): the issue shown by tracker and
+  key (`showsIssue`, a Jira or Linear key without case; `showsListed` also
+  matches a GitHub card's address), the latest answer, the last details
+  found, kept across a failed read, and how the last comment went. Each
+  read is numbered (`read`), and only the newest one's answer lands, so
+  Refresh and the read after a comment cannot land out of order, and an
+  answer about another issue lands nowhere. `detailsHere` opens a GitHub
+  issue in the panel only when its address is in the selected remote's
+  repository (`githubRepository`), titles and blockers alike, since
+  Timber reads a bare number there; any other opens in the browser, and a
+  found record whose address names another repository is refused
+  (`checkedAnswer`). The store's
+  `openIssueDetails` reads it, `refreshBoard` reads it again with the
+  lists, and `closeIssueDetails` drops it. `postIssueComment` runs the
+  existing `updateIssue` with `{ tracker, comment }` once, never retried,
+  and `commentOutcome` calls it posted only when Timber says the comment
+  was added; a run stopped, offline, or unreadable may have added it. The
+  details are read again after any outcome. `IssueDetailsPanel.tsx` draws
+  the panel, `issue-details-format.ts` its words, chips (`detailChips`),
+  and the command shown (`commentCommand`, through `issueUpdateCommand`, so
+  the comment is left out). `MarkdownView` takes `onOpenFile` as optional:
+  without it, as for tracker text, a path is shown and not followed.
 - **Holding.** `src/mainview/store/issue-board.ts` keeps each answer by
   tracker and list, and the latest good one apart, so an answer that comes
   late lands on its own list and a failed read leaves the last good list on
@@ -4269,7 +4309,13 @@ carry a Project Status, and `readIssueStatuses` answers the sample
 Project's options, Todo, In progress, In review, and Done
 (`src/mainview/engine/mock-issue-statuses.ts`), or Open and Closed
 without one. `setIssueStatuses` replaces that answer, and
-`setDetailsOption(false)` acts out a Timber without `--details`; an
+`setDetailsOption(false)` acts out a Timber without `--details`, for the
+details panel's read too. `readIssueDetails`
+(`src/mainview/engine/mock-issue-details.ts`) answers a sample issue with
+its description, priority, and comments, and any other key as not found;
+`setIssueDetails` replaces that answer. A comment `updateIssue` took,
+which now answers `comment: "added"` and the tracker asked for, is listed
+last by the next read of that issue; an
 older Timber's lists (`setAssignedOption(false)`) have no labels or
 Project status. The GitHub sprint has
 one issue with a pull request, one with two (one from a fork), one with a

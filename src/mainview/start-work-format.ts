@@ -79,7 +79,7 @@ const BLOCKERS_NAMED = 5;
  * GitHub blocker in another repository than the issue's, which its url
  * tells.
  */
-function blockerLabel(issue: Pick<SuggestedIssue, "tracker" | "url">, blocker: Blocker): string {
+export function blockerLabel(issue: Pick<SuggestedIssue, "tracker" | "url">, blocker: Blocker): string {
 	const key = displayText(blocker.key, 40);
 	if (issue.tracker !== "github") return key;
 	const own = githubLink(issue.url);

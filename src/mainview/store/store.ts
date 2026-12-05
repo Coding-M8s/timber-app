@@ -4,12 +4,14 @@ import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome }
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
+import type { IssueDetailsResult } from "../../shared/issue-details";
 import type { IssueStatusesResult } from "../../shared/issue-statuses";
 import { projectIssueKey } from "../issue-view-format";
 import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { IssueTracker } from "../../shared/model";
 import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, filterIds, goneFilters, labelRead, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
+import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
 import type { PairedPhone, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
@@ -18,7 +20,7 @@ import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
-import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, ListedBot } from "../../shared/bots";
+import type { BotIssue, BotItem as SharedBotItem, BotList, BotNewResult, BotRecords, BotSettingResult, BotSettings, BotTake, BotWorktree, IssueUpdateResult, ListedBot } from "../../shared/bots";
 import { BOT_NOTICE_LIMIT, describeBotNotice, describeBotNoticeRest } from "../../shared/status-notices";
 import { agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
@@ -260,8 +262,23 @@ export interface AppStore {
 	 * reads by itself: there is no timer.
 	 */
 	openBoard(repository: string): void;
-	/** Read the board's trackers and the list it shows again, and each list that was not set up. */
+	/** Read the board's trackers and the list it shows again, and each list that was not set up, and the issue in the details panel. */
 	refreshBoard(repository: string): Promise<void>;
+	/**
+	 * Open the board's details panel on an issue and read its details with
+	 * `timber __app-issue <key> --details`. Read-only.
+	 */
+	openIssueDetails(repository: string, target: DetailsTarget): Promise<void>;
+	/** Close the board's details panel. */
+	closeIssueDetails(repository: string): void;
+	/**
+	 * Post a comment on the issue in the details panel with `timber
+	 * __app-issue-update --tracker=<tracker> --comment=<comment> -- <key>`,
+	 * which writes the tracker. Run once and never retried: a comment sent
+	 * again is added twice. The details are read again after any outcome.
+	 * True when Timber says the comment was added.
+	 */
+	postIssueComment(repository: string, body: string): Promise<boolean>;
 	/** Show another list on the board, remember it for the repository, and read it. */
 	pickBoardList(repository: string, list: IssueList): Promise<void>;
 	/** Show another tracker's lists on the board, for this run, and read the list shown. */
@@ -4109,7 +4126,40 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
 		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
-		await readBoardLists(repository);
+		const details = boardOf(repository).details;
+		await Promise.all([readBoardLists(repository), details === null ? null : detailsOnBoard(repository, details.target)]);
+	}
+
+	/** Read the details of the issue in the panel. An answer about an issue no longer shown lands nowhere. */
+	async function detailsOnBoard(repository: string, target: DetailsTarget): Promise<void> {
+		const { tracker, key } = target;
+		changeBoard(repository, board => ({ ...board, details: openedPanel(board.details, target) }));
+		const read = boardOf(repository).details!.read;
+		let result: IssueDetailsResult;
+		try {
+			result = await engine.readIssueDetails({ repository, tracker, key });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard("the issue's details", error) };
+		}
+		changeBoard(repository, board => ({ ...board, details: withDetails(board.details, read, result) }));
+	}
+
+	async function postIssueComment(repository: string, body: string): Promise<boolean> {
+		const panel = boardOf(repository).details;
+		if (panel === null || panel.posting || body.trim() === "") return false;
+		const { tracker, key } = panel.target;
+		changeBoard(repository, board => ({ ...board, details: withPosting(board.details, tracker, key) }));
+		let result: IssueUpdateResult;
+		try {
+			result = await engine.updateIssue(repository, key, { tracker, comment: body });
+		} catch (error) {
+			result = { outcome: "failed", reason: "failed", message: unheard("the comment", error), detail: null };
+		}
+		const outcome = commentOutcome(result);
+		changeBoard(repository, board => ({ ...board, details: withPosted(board.details, tracker, key, outcome) }));
+		// Read again whatever happened, so the panel shows whether the comment is there.
+		if (showsIssue(boardOf(repository).details, tracker, key)) void detailsOnBoard(repository, panel.target);
+		return outcome.outcome === "posted";
 	}
 
 
@@ -5615,6 +5665,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void refreshBoard(repository);
 		},
 		refreshBoard,
+		openIssueDetails: detailsOnBoard,
+		closeIssueDetails(repository) {
+			if (boardOf(repository).details !== null) changeBoard(repository, board => ({ ...board, details: null }));
+		},
+		postIssueComment,
 		async pickBoardList(repository, list) {
 			const shown = boardNow(repository).list;
 			const layout = chooseIssueList(state.layout, repository, list);

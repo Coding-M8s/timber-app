@@ -11,6 +11,7 @@ import { createMockTimberConfig } from "../src/mainview/engine/mock-timber-confi
 import { createMockWorkflows } from "../src/mainview/engine/mock-workflows";
 import { createMockIssues } from "../src/mainview/engine/mock-issues";
 import { createMockIssueLists } from "../src/mainview/engine/mock-issue-lists";
+import { createMockIssueDetails } from "../src/mainview/engine/mock-issue-details";
 import { createMockIssueStatuses } from "../src/mainview/engine/mock-issue-statuses";
 import { createMockArenas } from "../src/mainview/engine/mock-arenas";
 import { createMockBots } from "../src/mainview/engine/mock-bots";
@@ -137,6 +138,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		...createMockIssues(() => undefined, () => timber),
 		...createMockIssueLists(() => undefined, () => timber),
 		...createMockIssueStatuses(() => undefined, () => timber),
+		readIssueDetails: createMockIssueDetails(() => undefined, () => timber, () => null, () => true).readIssueDetails,
 		// Backups as the mock acts them out. Their own tests are in backups.test.ts.
 		...createMockBackups({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
 		// Arenas as the mock acts them out. Their own tests are in arenas.test.ts and arenas-view.test.tsx.

@@ -1216,6 +1216,40 @@ logins. The app never reads a tracker login and never signs in.
 - A Timber without `__app-issues` shows that the board needs a Timber built
   from its main branch. No Timber release has the command yet; the message
   names a version once one does.
+- An issue's details (issue 632). Its title, on a card or a List row, is a
+  button that opens a panel beside the board, which keeps its place and
+  marks the issue shown. A GitHub issue of another repository than the
+  selected remote's, which a Project can hold, opens in the browser
+  instead, as its tooltip says: Timber reads a number in this repository,
+  so its details are never read, or a comment posted, on this repository's
+  issue of the same number. The panel reads, top to bottom: the key with
+  "Open in GitHub" (or Jira, Linear) and Close; the title, which takes the
+  keyboard; the issue's own Start work, Open worktree, or Check out PR, as
+  on its card; Blocked, with each blocker, which opens in the panel when it
+  is in this repository's tracker and in the browser otherwise; the
+  description; the fields; then the comments, oldest first, and a box to
+  post one. The fields are a row of read-only chips (the mock's chip bar):
+  Status, Assignee, Priority when the tracker has one, the sprint when the
+  board shows it, then the labels. Editing them comes with the board's
+  status, assignee, and priority changes (issues 631, 633, and 634).
+  Milestones wait for Timber to read them. What the board already knows
+  shows at once; the rest comes from `timber __app-issue <key> --details`,
+  read when the panel opens and on Refresh. The description and comments
+  are rendered Markdown: no HTML runs, images are not loaded, and links open
+  only in the browser. When Timber has older comments than the latest 50,
+  the panel says to read them in the tracker. Escape or Close puts the panel
+  away and gives the keyboard back to the title; Escape keeps a comment
+  being written.
+- Posting a comment runs `timber __app-issue-update --tracker=<tracker>
+  --comment=<comment> -- <key>`, shown under the box before it runs, the
+  comment itself left out. Comment is off while one posts, so it is never
+  sent twice, and nothing retries it. Posted, the box empties, "Comment
+  posted." shows, and the details are read again. Otherwise the draft stays
+  with Timber's reason, and when the run was stopped or cut off the line
+  says it may have been posted and to check the comments first. A Timber
+  without `--details` keeps what the board knows in the panel and says it
+  needs a Timber built from its main branch, with no comment box; a failed
+  read says why in Timber's words and keeps the details read before.
 
 ## Workspace
 
