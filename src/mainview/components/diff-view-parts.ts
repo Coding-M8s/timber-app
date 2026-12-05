@@ -90,3 +90,23 @@ export function closeTargets(layout: DiffLayout, side: DiffSide | null): readonl
 export function baseCommit(view: Pick<ChangesView, "compared" | "base">): string | null {
 	return view.compared === "base" && view.base?.usable ? view.base.commit : null;
 }
+
+/** New line numbers, from the first to the last, both included. */
+export interface ShownRange {
+	from: number;
+	to: number;
+}
+
+/**
+ * The lines a review finding's `path:line` was chosen for, when they are in
+ * this worktree's file as compared with the base, which is what a review is
+ * of. Null otherwise.
+ */
+export function lineShownHere(asked: { worktree: string; path: string; from: number; to: number } | null, worktree: string, comparison: Comparison, file: FileChangeTarget): ShownRange | null {
+	return asked !== null && asked.worktree === worktree && comparison === "base" && file.path === asked.path ? { from: asked.from, to: asked.to } : null;
+}
+
+/** Whether a line of the new side is in the range. A removed line has no new number, so it never is. */
+export function inShownRange(line: Pick<DiffLine, "newLine">, range: ShownRange | null): boolean {
+	return range !== null && line.newLine !== null && line.newLine >= range.from && line.newLine <= range.to;
+}

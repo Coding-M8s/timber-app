@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "action": "read",
+  "repository": {
+    "commonGitDir": "/home/me/code/machine a/.git",
+    "primaryWorktreeRoot": "/home/me/code/machine a",
+    "currentWorktreeRoot": "/home/me/code/machine a"
+  },
+  "worktree": {
+    "path": "/home/me/code/machine a",
+    "branch": "main",
+    "isPrimary": true
+  },
+  "remote": "origin",
+  "ref": "refs/timber/reviews/main",
+  "commit": null,
+  "outcome": "none",
+  "shared": true,
+  "round": null,
+  "rounds": [],
+  "review": null,
+  "shots": [],
+  "problem": null,
+  "decisions": [],
+  "me": null,
+  "warnings": [],
+  "reason": null,
+  "diagnostic": null
+}

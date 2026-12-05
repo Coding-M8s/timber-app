@@ -70,6 +70,7 @@ import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
 import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
+import type { ReportDecision } from "../../shared/review-artifact";
 import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
 } from "../review-format";
@@ -109,6 +110,7 @@ import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { fileFrom, isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
 import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
+import { createReviewTabs } from "./review-tabs";
 import { createFileViewer } from "./file-viewer";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
@@ -791,6 +793,34 @@ export interface AppStore {
 	startReviewAgent(worktreeId: string, message: string, size: { cols: number; rows: number }): Promise<string | null>;
 	/** Put `message` on the clipboard and close the dialog. The notes stay. Answers whether it was copied. */
 	copyReview(message: string): Promise<boolean>;
+	/** As `sendReview`, for the decisions on a branch's review (issue 662): the notes stay, and the Send decisions dialog closes. */
+	sendDecisions(worktreeId: string, sessionId: string, message: string): Promise<PasteResult>;
+	/** As `startReviewAgent`, for the decisions on a branch's review: the new agent is given no notes, so none go. */
+	startDecisionsAgent(worktreeId: string, message: string, size: { cols: number; rows: number }): Promise<string | null>;
+	/** As `copyReview`, for the decisions on a branch's review. */
+	copyDecisions(message: string): Promise<boolean>;
+	/**
+	 * Read a worktree's branch review into `reviewTabs` with no network (`Engine.readReview`), and, with background fetching on, sync it once
+	 * the first time it shows this run. The Review tab shows when it found one. Nothing is asked of a Timber without `__app-review`. Never throws.
+	 */
+	lookReview(repository: string, worktreeId: string): void;
+	/** Fetch, merge, and push a worktree's review (`timber __app-review sync`), as Fetch, Push decisions, and Retry do. A failure is a toast and stays on the sync bar. Never throws. */
+	syncReview(worktreeId: string): Promise<void>;
+	/**
+	 * Record the person's own decision on the latest round (`timber __app-review decide`), which saves it locally and pushes. It shows at once,
+	 * marked until Timber answers; decisions of a worktree run one at a time, in order. Why it cannot be made, or null. Never throws.
+	 */
+	decideReview(worktreeId: string, decision: ReportDecision): string | null;
+	/** Run a decision Timber did not save again. */
+	retryReviewDecision(worktreeId: string, slug: string): void;
+	/** Show a round of the review: the latest, or an older one read from the ref, read-only. Never throws. */
+	showReviewRound(worktreeId: string, round: number): Promise<void>;
+	/** A shot of the round shown, as a data URL, or why not. Never throws. */
+	readReviewShot(worktreeId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; message: string }>;
+	/** Open a finding's `path:line` in the worktree's diff tab against the base, its lines in view. Why not, or null. Never throws. */
+	openReviewLine(worktreeId: string, path: string, line: number | null, endLine: number | null): Promise<string | null>;
+	/** The lines `openReviewLine` brought into view were marked long enough. */
+	reviewLineShown(): void;
 	/**
 	 * Create a worktree with `timber new`. Whatever comes of it, the
 	 * repository is read again before this answers, and the worktree Timber
@@ -2439,6 +2469,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * ./changes-view.ts): the latest read of the changed files, and of a diff,
 	 * wins, and a write settles at the first read of the list after it.
 	 */
+	// The Review tab's reads, decisions, and syncs (see ./review-tabs.ts).
+	const reviewTabs = createReviewTabs({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		rememberLogin(repository, login) {
+			if (state.layout.reviewLogins[repository] === login) return;
+			changeLayout({ ...state.layout, reviewLogins: { ...state.layout.reviewLogins, [repository]: login } });
+			void saveLayout("layout");
+		},
+		showToast: (text, problem) => showToast(text, problem),
+	});
 	const changesView = createChangesView({
 		engine,
 		state: () => state,
@@ -3594,6 +3636,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (ended) {
 			void refreshPullRequests(status.repository);
 			issuesDue(status.repository);
+			// The shown worktree's review is brought up to date with it: new rounds, others' decisions, and decisions not pushed yet.
+			reviewTabs.fetched(status.repository);
 		}
 	}
 
@@ -3646,6 +3690,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				arenaGeneration += 1;
 				if (Object.keys(state.backups).length > 0) update({ backups: {} });
 				if (Object.keys(state.arenas).length > 0) update({ arenas: {} });
+				// Another Timber may have __app-review where the last one had not.
+				reviewTabs.forgetSupport();
 			}
 			if (timberReady(state) && !wasReady) void reloadAll("all");
 			else if (timberReady(state)) {
@@ -5773,7 +5819,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/** Start a new agent with a review of a worktree, given the notes it holds, and show it. Why it did not start, or null. */
-	async function openReviewAgent(listed: { repository: string; worktree: Worktree }, agent: string, given: { worktree: string; notes: readonly ReviewNote[] }, message: string, size: { cols: number; rows: number }): Promise<string | null> {
+	async function openReviewAgent(listed: { repository: string; worktree: Worktree }, agent: string, given: { worktree: string; notes: readonly ReviewNote[] }, message: string, size: { cols: number; rows: number }, notes = true): Promise<string | null> {
 		let result: OpenTerminalResult;
 		try {
 			result = await engine.openTerminal({ repository: listed.repository, worktree: listed.worktree.path, ...size, agent, review: message });
@@ -5789,7 +5835,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({
 			terminals: known ? state.terminals : withTerminal(state.terminals, result.session.id, result.session),
 			unseenSessions: state.unseenSessions.filter(id => id !== result.session.id),
-			...(state.dialog?.kind === "send-review" ? { dialog: null } : {}),
+			...(state.dialog?.kind === (notes ? "send-review" : "send-decisions") ? { dialog: null } : {}),
 		});
 		revealSession(result.session.id);
 		const session = known ?? result.session;
@@ -5813,6 +5859,97 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const session = state.terminals.find(candidate => candidate.id === id);
 			if (session) reviewSettled(session, { worktree: worktreeId, notes });
 		}
+	}
+
+	/** The review dialogs this paste, start, or copy may close: the notes' or the decisions'. */
+	function closeReviewDialog(notes: boolean): void {
+		if (state.dialog?.kind === (notes ? "send-review" : "send-decisions")) update({ dialog: null });
+	}
+
+	/** Paste a review into an agent of its worktree. With `notes`, the worktree's notes go once pasted; decisions (issue 662) leave them alone. */
+	async function pasteReview(worktreeId: string, sessionId: string, message: string, notes: boolean): Promise<PasteResult> {
+		const session = state.terminals.find(candidate => candidate.id === sessionId);
+		// Only an agent of the worktree the review is about gets it.
+		if (!session || session.worktree !== worktreeId || session.kind !== "agent") return { outcome: "not-agent", message: "That session is not an agent of this worktree." };
+		let result: PasteResult;
+		try {
+			result = await engine.pasteTerminal(sessionId, message);
+		} catch (error) {
+			// The paste may have gone through: say so, so the review is not pasted twice without a look.
+			return { outcome: "gone", message: notHeard("back about the paste", error, ". It may have been pasted: look at the agent before you send it again.") };
+		}
+		if (result.outcome !== "pasted") return result;
+		if (notes) changeNotes(worktreeId, []);
+		closeReviewDialog(notes);
+		showToast(describeReviewSent(session.name));
+		revealSession(sessionId);
+		return result;
+	}
+
+	/** Start the default agent with a review. With `notes`, the notes it holds go once it pasted them; decisions give it none, so none go. */
+	async function startReviewAgentWith(worktreeId: string, message: string, size: { cols: number; rows: number }, withNotes: boolean): Promise<string | null> {
+		// The default agent, looked for again now: never a missing one ahead of one that is there.
+		if (state.preferences.agents.length > 0) await locateAgents();
+		const listed = listedWorktree(worktreeId);
+		if (listed === null) return "The worktree is no longer listed.";
+		const pick = repositoryPick(state, listed.repository);
+		const agent = defaultAgent(state.preferences.agents, state.agentLocations, pick);
+		if (agent === null) return noNewReviewAgent(whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick));
+		if (isBeingRemoved(state, listed.repository, listed.worktree.path)) return BEING_REMOVED_REASON;
+		if (startingReview.has(worktreeId) || state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktreeId)) {
+			return "Another session is starting there. Send the review again in a moment.";
+		}
+		const waiting = reviewWaiting(state.terminals, worktreeId);
+		if (waiting !== null) return reviewAlreadyWaiting(waiting.name);
+		// The notes as they are now are the ones the message holds.
+		const notes = withNotes ? state.reviews[worktreeId] ?? [] : [];
+		let problem: string | null = null;
+		startingReview.add(worktreeId);
+		try {
+			await track({ kind: "open-terminal", worktree: worktreeId, agent: agent.name }, async () => {
+				problem = await openReviewAgent(listed, agent.name, { worktree: worktreeId, notes }, message, size, withNotes);
+			});
+		} finally {
+			reviewStartEnded(worktreeId, notes);
+		}
+		return problem;
+	}
+
+	async function copyReviewText(message: string): Promise<boolean> {
+		try {
+			await engine.writeClipboard(message);
+		} catch {
+			return false;
+		}
+		update({ dialog: state.dialog?.kind === "send-review" || state.dialog?.kind === "send-decisions" ? null : state.dialog });
+		showToast(REVIEW_COPIED);
+		return true;
+	}
+
+	/**
+	 * Open a review finding's `path:line` in the worktree's diff tab, compared
+	 * with the base as the review is, with its lines marked and in view. A
+	 * finding with no line opens the file. The path is someone else's text:
+	 * only a file the comparison lists opens. Why not, or null.
+	 */
+	async function openReviewLine(worktreeId: string, path: string, line: number | null, endLine: number | null): Promise<string | null> {
+		const listed = listedWorktree(worktreeId);
+		if (listed === null) return "The worktree is no longer listed.";
+		if (state.changes?.worktree !== worktreeId) await readChanges(listed.repository, worktreeId);
+		const view = state.changes;
+		const unread = "The branch's changes could not be read. Try again once they show in the Changes view.";
+		if (view?.worktree !== worktreeId) return unread;
+		if (view.compared !== "base") {
+			if (view.base !== null && !view.base.usable) return "The review is of the branch against its base, which cannot be used now.";
+			await compareChanges("base");
+		}
+		const now = state.changes;
+		if (now?.worktree !== worktreeId || now.compared !== "base" || now.files === null) return unread;
+		const file = now.files.find(candidate => candidate.path === path && candidate.area !== "untracked");
+		if (!file) return `${path} is not among the branch's changes against its base.`;
+		update({ lineInView: line === null ? null : { worktree: worktreeId, path, from: line, to: Math.max(line, endLine ?? line) } });
+		await selectChangedFile(file);
+		return null;
 	}
 
 	return {
@@ -6101,6 +6238,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// A worktree's tab is asked for, so the worktree shows in place of any issues board.
 			if (tab === "file" && (state.selection === null || state.files[state.selection.worktree] === undefined)) return;
 			if (tab === "diff" && (state.selection === null || state.diffs[state.selection.worktree] === undefined)) return;
+			if (tab === "review" && (state.selection === null || state.reviewTabs[state.selection.worktree]?.record?.round == null)) return;
 			if (tab !== state.tab || state.board !== null) update({ tab, board: null });
 			// The Workspace tab shows the chosen chip, which starts if it sleeps.
 			wakeShown(selectedId());
@@ -6260,60 +6398,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.noteInView) update({ noteInView: null });
 		},
 		prepareReview,
-		async sendReview(worktreeId, sessionId, message) {
-			const session = state.terminals.find(candidate => candidate.id === sessionId);
-			// Only an agent of the worktree the review is about gets it.
-			if (!session || session.worktree !== worktreeId || session.kind !== "agent") return { outcome: "not-agent", message: "That session is not an agent of this worktree." };
-			let result: PasteResult;
-			try {
-				result = await engine.pasteTerminal(sessionId, message);
-			} catch (error) {
-				// The paste may have gone through: say so, so the review is not pasted twice without a look.
-				return { outcome: "gone", message: notHeard("back about the paste", error, ". It may have been pasted: look at the agent before you send it again.") };
-			}
-			if (result.outcome !== "pasted") return result;
-			changeNotes(worktreeId, []);
-			if (state.dialog?.kind === "send-review") update({ dialog: null });
-			showToast(describeReviewSent(session.name));
-			revealSession(sessionId);
-			return result;
+		sendReview: (worktreeId, sessionId, message) => pasteReview(worktreeId, sessionId, message, true),
+		sendDecisions: (worktreeId, sessionId, message) => pasteReview(worktreeId, sessionId, message, false),
+		startReviewAgent: (worktreeId, message, size) => startReviewAgentWith(worktreeId, message, size, true),
+		startDecisionsAgent: (worktreeId, message, size) => startReviewAgentWith(worktreeId, message, size, false),
+		copyReview: message => copyReviewText(message),
+		copyDecisions: message => copyReviewText(message),
+		lookReview(repository, worktreeId) {
+			const worktree = worktreeOf(repository, worktreeId);
+			if (!worktree || !timberReady(state)) return;
+			void reviewTabs.look(repository, worktreeId, worktree.path, worktree.branch, state.preferences.fetch.background);
 		},
-		async startReviewAgent(worktreeId, message, size) {
-			// The default agent, looked for again now: never a missing one ahead of one that is there.
-			if (state.preferences.agents.length > 0) await locateAgents();
-			const listed = listedWorktree(worktreeId);
-			if (listed === null) return "The worktree is no longer listed.";
-			const pick = repositoryPick(state, listed.repository);
-			const agent = defaultAgent(state.preferences.agents, state.agentLocations, pick);
-			if (agent === null) return noNewReviewAgent(whyNoDefaultAgent(state.preferences.agents, state.agentLocations, pick));
-			if (isBeingRemoved(state, listed.repository, listed.worktree.path)) return BEING_REMOVED_REASON;
-			if (startingReview.has(worktreeId) || state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === worktreeId)) {
-				return "Another session is starting there. Send the review again in a moment.";
-			}
-			const waiting = reviewWaiting(state.terminals, worktreeId);
-			if (waiting !== null) return reviewAlreadyWaiting(waiting.name);
-			// The notes as they are now are the ones the message holds.
-			const notes = state.reviews[worktreeId] ?? [];
-			let problem: string | null = null;
-			startingReview.add(worktreeId);
-			try {
-				await track({ kind: "open-terminal", worktree: worktreeId, agent: agent.name }, async () => {
-					problem = await openReviewAgent(listed, agent.name, { worktree: worktreeId, notes }, message, size);
-				});
-			} finally {
-				reviewStartEnded(worktreeId, notes);
-			}
-			return problem;
-		},
-		async copyReview(message) {
-			try {
-				await engine.writeClipboard(message);
-			} catch {
-				return false;
-			}
-			if (state.dialog?.kind === "send-review") update({ dialog: null });
-			showToast(REVIEW_COPIED);
-			return true;
+		syncReview: worktreeId => reviewTabs.sync(worktreeId),
+		decideReview: (worktreeId, decision) => reviewTabs.decide(worktreeId, decision),
+		retryReviewDecision: (worktreeId, slug) => reviewTabs.retry(worktreeId, slug),
+		showReviewRound: (worktreeId, round) => reviewTabs.showRound(worktreeId, round),
+		readReviewShot: (worktreeId, name) => reviewTabs.readShot(worktreeId, name),
+		openReviewLine,
+		reviewLineShown() {
+			if (state.lineInView) update({ lineInView: null });
 		},
 		async readTimberSettings(request) {
 			try {

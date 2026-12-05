@@ -66,5 +66,5 @@ export function AboutSectionView({ rows, updates, uninstall }: { rows: readonly 
 /** The app's version, the Timber in use, updating the app, the licenses of what the app bundles, and uninstalling. Nothing here is saved. */
 export function AboutSection() {
 	const state = useAppState();
-	return <AboutSectionView rows={aboutRows(state.appVersion, state.timber)} updates={<AppUpdatePanel />} uninstall={<UninstallPanel />} />;
+	return <AboutSectionView rows={aboutRows(state.appVersion, state.timber, state.reviewUnsupported)} updates={<AppUpdatePanel />} uninstall={<UninstallPanel />} />;
 }

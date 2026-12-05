@@ -51,6 +51,7 @@ import { createIssueDetailsReader } from "./issue-details";
 import { createIssueStatusReader } from "./issue-statuses";
 import { createMoveSupportReader } from "./issue-moves";
 import { createIssueReader } from "./issues";
+import { createReviewArtifacts } from "./review-artifacts";
 import { createReviewerReader } from "./reviewers";
 import { createPullRequestReader } from "./pull-requests";
 import { createRepositoryList } from "./repository-list";
@@ -428,6 +429,7 @@ const issueTrackers = createIssueTrackerReader({ readSettings: request => timber
 const pullRequests = createPullRequestReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issues = createIssueReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const reviewArtifacts = createReviewArtifacts({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -846,6 +848,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readIssue: request => issues.read(request),
 			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
 			readReviewers: request => reviewers.read(request),
+			// A branch's review on refs/timber/reviews, through Timber; reviews and decisions are other people's text, never logged (see ./review-artifacts.ts).
+			readReview: request => reviewArtifacts.read(request),
+			decideReview: request => reviewArtifacts.decide(request),
+			syncReview: request => reviewArtifacts.sync(request),
+			readReviewRound: request => reviewArtifacts.readRound(request),
+			readReviewShot: request => reviewArtifacts.readShot(request),
 			searchIssues: request => issueSearch.search(request),
 			// Read-only: Timber lists issues with its own login and changes nothing (see ./issue-lists.ts).
 			listIssues: request => issueLists.list(request),

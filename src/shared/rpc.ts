@@ -38,6 +38,7 @@ import type { IssueDetailsRequest } from "./issue-details";
 import type { IssueStatusesRequest } from "./issue-statuses";
 import type { IssueRequest } from "./issues";
 import type { ReviewersRequest } from "./reviewers";
+import type { ReviewDecideRequest, ReviewRequest, ReviewRoundRequest, ReviewShotRequest } from "./review-artifact";
 import type { Theme } from "./theme";
 import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
@@ -141,6 +142,12 @@ export type AppRPC = {
 			readIssue: { params: IssueRequest; response: Answer<"readIssue"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readReviewers: { params: ReviewersRequest; response: Answer<"readReviewers"> };
+			/** The main process stops a read after thirty seconds, and a decision or a sync after five minutes, so the caller allows longer. */
+			readReview: { params: ReviewRequest; response: Answer<"readReview"> };
+			decideReview: { params: ReviewDecideRequest; response: Answer<"decideReview"> };
+			syncReview: { params: ReviewRequest; response: Answer<"syncReview"> };
+			readReviewRound: { params: ReviewRoundRequest; response: Answer<"readReviewRound"> };
+			readReviewShot: { params: ReviewShotRequest; response: Answer<"readReviewShot"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			searchIssues: { params: IssueSearchRequest; response: Answer<"searchIssues"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */

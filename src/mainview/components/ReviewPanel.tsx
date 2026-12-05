@@ -1,0 +1,316 @@
+import { useEffect, useId, useState } from "react";
+import type { Repository, Worktree } from "../../shared/model";
+import { type ReviewDocument, type ReviewRecord, describeReviewCommand } from "../../shared/review-artifact";
+import {
+	REQUIREMENT_LABELS, VERDICT_LABELS, VERIFICATION_LABELS, actSummary, buildDecisionsMessage, diffSize, findingsToAct, reviewHeading, reviewersText,
+	noReviewText, roundLabel, safeLink, splitDecisions, syncLook,
+} from "../review-artifact-format";
+import { useAppState, useStore } from "../store/react";
+import type { AppState, OlderRound, ReviewTab } from "../store/state";
+import { type CardContext, FindingCard, QuestionCard } from "./ReviewFinding";
+
+/** What the parts of the tab share. */
+interface PanelParts {
+	state: AppState;
+	repository: Repository;
+	worktree: Worktree;
+	tab: ReviewTab;
+	record: ReviewRecord;
+	/** The round shown: the latest, or an older one read from the ref. */
+	review: ReviewDocument;
+	context: CardContext;
+	loginKnown: boolean;
+}
+
+/** The round picker: older rounds can be read, and only the latest takes decisions. */
+function RoundPicker({ parts }: { parts: PanelParts }) {
+	const store = useStore();
+	const id = useId();
+	const { record, tab, worktree } = parts;
+	const latest = record.round ?? 1;
+	const shown = tab.round?.round ?? latest;
+	return (
+		<span className="report-round">
+			<label htmlFor={id}>round</label>
+			<select id={id} className="report-round-select" value={shown} onChange={event => void store.showReviewRound(worktree.id, Number(event.target.value))}>
+				{[...record.rounds].reverse().map(round => <option key={round} value={round}>{roundLabel(round, latest)}</option>)}
+			</select>
+		</span>
+	);
+}
+
+/** The verdict and the score, in one box colored by the verdict. */
+function VerdictBox({ review }: { review: ReviewDocument }) {
+	return (
+		<div className={`report-verdict verdict-${review.verdict.state}`} role="group" aria-label="Verdict">
+			<span className="report-verdict-label">{VERDICT_LABELS[review.verdict.state]}</span>
+			{review.score !== null && <span className="report-score">{review.score.value} / 100</span>}
+		</div>
+	);
+}
+
+/** Branch, commit, base, diff size, pull request, and who reviewed. */
+function TargetDetails({ parts }: { parts: PanelParts }) {
+	const store = useStore();
+	const { target } = parts.review;
+	const link = target.pullRequest === null ? null : safeLink(target.pullRequest.url);
+	return (
+		<dl className="report-target">
+			<div><dt>Branch</dt><dd className="report-mono">{target.branch}</dd></div>
+			<div><dt>Commit</dt><dd className="report-mono" title={target.commit}>{target.commit.slice(0, 7)}</dd></div>
+			<div><dt>Against</dt><dd className="report-mono">{target.base}</dd></div>
+			<div><dt>Diff</dt><dd>{diffSize(target.diff)}</dd></div>
+			{target.pullRequest !== null && (
+				<div>
+					<dt>Pull request</dt>
+					<dd>
+						{link === null ? `#${target.pullRequest.number}` : (
+							<button type="button" className="report-inline-button" title={`Open ${link} in the browser`} onClick={() => void store.openLink(link)}>#{target.pullRequest.number}</button>
+						)}
+					</dd>
+				</div>
+			)}
+			<div><dt>Reviewed by</dt><dd>{reviewersText(parts.review)}, run by {parts.review.ranBy}</dd></div>
+		</dl>
+	);
+}
+
+/** Whether the remote has every decision made here, when it was last fetched, and Fetch, with Push decisions when it has not. */
+function SyncBar({ parts }: { parts: PanelParts }) {
+	const store = useStore();
+	const { tab, worktree, record } = parts;
+	const [now, setNow] = useState(() => Date.now());
+	// "fetched 2 min ago" stays true while the tab shows.
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 30_000);
+		return () => clearInterval(timer);
+	}, []);
+	const look = syncLook(tab, now);
+	const command = `Runs ${describeReviewCommand("sync", tab.path)}`;
+	return (
+		<div className={`report-sync ${look.state}`} role="status">
+			<span className="report-sync-dot" aria-hidden="true" />
+			<span className="report-sync-text">{look.text}</span>
+			{record.ref !== null && <span className="report-sync-ref report-mono">{record.ref}</span>}
+			<span className="report-sync-actions">
+				{look.push && <button type="button" className="button primary" disabled={tab.syncing} title={command} onClick={() => void store.syncReview(worktree.id)}>{look.state === "failed" ? "Retry" : "Push decisions"}</button>}
+				<button type="button" className="button quiet" disabled={tab.syncing} title={command} onClick={() => void store.syncReview(worktree.id)}>Fetch</button>
+			</span>
+		</div>
+	);
+}
+
+function Lead({ parts }: { parts: PanelParts }) {
+	const { review, worktree, tab, record } = parts;
+	const issue = worktree.issue?.kind === "linked" ? worktree.issue.key : null;
+	return (
+		<header className="report-lead">
+			<div className="report-lead-text">
+				<p className="report-heading">
+					{reviewHeading(issue)} · <RoundPicker parts={parts} />
+				</p>
+				<p className="report-verdict-text">{review.verdict.text}</p>
+				<TargetDetails parts={parts} />
+			</div>
+			<VerdictBox review={review} />
+			<SyncBar parts={parts} />
+			{tab.round !== null && <p className="report-older" role="status">Round {tab.round.round} of {record.round}: older rounds are read-only. Decide on the latest round.</p>}
+			{record.warnings.length > 0 && (
+				<ul className="report-warnings" aria-label="Timber's notes">
+					{record.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+				</ul>
+			)}
+		</header>
+	);
+}
+
+function ScoreDetails({ review }: { review: ReviewDocument }) {
+	if (review.score === null || review.score.deductions.length === 0) return null;
+	return (
+		<details className="report-details">
+			<summary>How the score was reached</summary>
+			<ul className="report-deductions">
+				{review.score.deductions.map((deduction, index) => <li key={index}><span className="report-points">-{deduction.points}</span> <span className="report-text">{deduction.reason}</span></li>)}
+			</ul>
+		</details>
+	);
+}
+
+/** A section under the findings, with its count in the heading. */
+function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+	const id = useId();
+	if (count === 0) return null;
+	return (
+		<section className="report-section" aria-labelledby={id}>
+			<h3 className="report-section-title" id={id}>{title} ({count})</h3>
+			{children}
+		</section>
+	);
+}
+
+/** The round's pictures, read from the ref when the section is opened, never before. */
+function Evidence({ parts }: { parts: PanelParts }) {
+	const store = useStore();
+	const { evidence } = parts.review;
+	const [shots, setShots] = useState<Record<string, { url: string } | { message: string }>>({});
+	const load = () => {
+		for (const item of evidence) {
+			if (shots[item.image]) continue;
+			void store.readReviewShot(parts.worktree.id, item.image).then(answer => setShots(now => ({ ...now, [item.image]: answer.ok ? { url: answer.url } : { message: answer.message } })));
+		}
+	};
+	if (evidence.length === 0) return null;
+	return (
+		<details className="report-details report-evidence" onToggle={event => {
+			if ((event.target as HTMLDetailsElement).open) load();
+		}}>
+			<summary>Evidence ({evidence.length})</summary>
+			{evidence.map(item => {
+				const shot = shots[item.image];
+				return (
+					<figure key={item.image} className="report-shot">
+						{shot && "url" in shot ? <img src={shot.url} alt={item.caption} /> : <p className="report-byline">{shot ? shot.message : "Reading"}</p>}
+						<figcaption className="report-text">{item.caption}</figcaption>
+					</figure>
+				);
+			})}
+		</details>
+	);
+}
+
+function Verification({ review }: { review: ReviewDocument }) {
+	return (
+		<Section title="Verification" count={review.verification.length}>
+			<table className="report-table">
+				<thead><tr><th scope="col">Step</th><th scope="col">Command</th><th scope="col">Result</th><th scope="col">State</th></tr></thead>
+				<tbody>
+					{review.verification.map((step, index) => (
+						<tr key={index}>
+							<td className="report-text">{step.step}</td>
+							<td className="report-mono report-text">{step.command ?? ""}</td>
+							<td className="report-text">{step.result}</td>
+							<td className={`report-state state-${step.state}`}>{VERIFICATION_LABELS[step.state]}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</Section>
+	);
+}
+
+/** Questions, requirements, verification, evidence, follow-ups, and the checks dismissed. */
+function BelowFindings({ parts }: { parts: PanelParts }) {
+	const { review, context } = parts;
+	return (
+		<>
+			<Section title="Open questions" count={review.questions.length}>
+				{review.questions.map(question => <QuestionCard key={question.slug} context={context} question={question} />)}
+			</Section>
+			<Section title="Requirements" count={review.requirements.length}>
+				<ul className="report-list">
+					{review.requirements.map((requirement, index) => <li key={index}><span className={`report-state state-${requirement.state}`}>{REQUIREMENT_LABELS[requirement.state]}</span> <span className="report-text">{requirement.text}</span></li>)}
+				</ul>
+			</Section>
+			<Verification review={review} />
+			<Evidence parts={parts} />
+			<Section title="Follow-ups" count={review.followUps.length}>
+				<ul className="report-list">{review.followUps.map((followUp, index) => <li key={index} className="report-text">{followUp}</li>)}</ul>
+			</Section>
+			{review.dismissed.length > 0 && (
+				<details className="report-details">
+					<summary>Checked and dismissed ({review.dismissed.length})</summary>
+					<ul className="report-list">
+						{review.dismissed.map((item, index) => <li key={index}><span className="report-text">{item.check}</span>: <span className="report-text">{item.reason}</span></li>)}
+					</ul>
+				</details>
+			)}
+		</>
+	);
+}
+
+/** How many findings the person decided to act on, and Copy and Send to agent, which give them to the worktree's agent. */
+function Footer({ parts }: { parts: PanelParts }) {
+	const store = useStore();
+	const { record, context, worktree } = parts;
+	const latest = record.review;
+	// Counted on the latest round whichever round shows, as the message is: decisions are only ever made on it.
+	const count = latest === null ? 0 : findingsToAct(latest, context.mine, context.pending).length;
+	const message = latest === null ? null : buildDecisionsMessage({ record, review: latest, mine: context.mine, others: context.others, pending: context.pending });
+	return (
+		<footer className="report-footer">
+			<p className="report-footer-text">{actSummary(count, parts.loginKnown || Object.keys(context.pending).length > 0)}</p>
+			<button type="button" className="button quiet" disabled={message === null} onClick={() => {
+				if (message !== null) void store.copyDecisions(message);
+			}}>
+				Copy
+			</button>
+			<button type="button" className="button primary" disabled={message === null} onClick={() => store.openDialog({ kind: "send-decisions", worktree: worktree.id })}>Send to agent…</button>
+		</footer>
+	);
+}
+
+/** The parts every piece of the tab reads, or null when there is no review to show. */
+function panelParts(state: AppState, repository: Repository, worktree: Worktree): PanelParts | null {
+	const tab = state.reviewTabs[worktree.id];
+	const record = tab?.record;
+	if (!tab || !record?.review) return null;
+	const review = tab.round?.state === "read" ? tab.round.review : record.review;
+	const login = record.me?.login ?? state.layout.reviewLogins[repository.path] ?? null;
+	const { mine, others } = splitDecisions(record.decisions, login);
+	return {
+		state, repository, worktree, tab, record, review, loginKnown: login !== null,
+		context: { worktreeId: worktree.id, path: worktree.path, review, mine, others, pending: tab.pending, readOnly: tab.round !== null },
+	};
+}
+
+/**
+ * The Review tab (issue 662): a branch's review report from
+ * `refs/timber/reviews/<branch>`, everyone's decisions on it, and the
+ * person's own. Everything shown from the review is other people's text,
+ * drawn as text only. Text sizes are in `em` from the tab's one root size.
+ */
+/** No review to show: none on the ref, or why it cannot be read. */
+function NoReview({ tab }: { tab: ReviewTab | undefined }) {
+	const { title, text } = noReviewText(tab);
+	return (
+		<div className="report-tab">
+			<div className="empty">
+				<p className="empty-title">{title}</p>
+				<p className="empty-text">{text}</p>
+			</div>
+		</div>
+	);
+}
+
+/** An older round not read yet shows nothing of another round: its picker and why it is not there. */
+function RoundNotRead({ parts, round }: { parts: PanelParts; round: Exclude<OlderRound, { state: "read" }> }) {
+	const { worktree } = parts;
+	return (
+		<div className="report-tab">
+			<p className="report-heading">{reviewHeading(worktree.issue?.kind === "linked" ? worktree.issue.key : null)} · <RoundPicker parts={parts} /></p>
+			{round.state === "reading"
+				? <p className="report-byline" role="status">Reading round {round.round}</p>
+				: <p className="report-problem" role="alert">{round.message}</p>}
+		</div>
+	);
+}
+
+export function ReviewPanel({ repository, worktree }: { repository: Repository; worktree: Worktree }) {
+	const state = useAppState();
+	const parts = panelParts(state, repository, worktree);
+	if (parts === null) return <NoReview tab={state.reviewTabs[worktree.id]} />;
+	const { review, tab: shown } = parts;
+	if (shown.round !== null && shown.round.state !== "read") return <RoundNotRead parts={parts} round={shown.round} />;
+	return (
+		<div className="report-tab">
+			<Lead parts={parts} />
+			<ScoreDetails review={review} />
+			<section className="report-section" aria-label="Findings">
+				<h3 className="report-section-title">Findings ({review.findings.length})</h3>
+				{review.findings.map(finding => <FindingCard key={`${shown.round?.round ?? "latest"} ${finding.slug}`} context={parts.context} finding={finding} />)}
+			</section>
+			<BelowFindings key={shown.round?.round ?? "latest"} parts={parts} />
+			<Footer parts={parts} />
+		</div>
+	);
+}

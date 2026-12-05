@@ -3463,6 +3463,46 @@ its Bitbucket pull requests.
   Reviewers field offers only who `timber __app-reviewers` lists, since
   the pull requests' Bitbucket reviewers are display names without the
   account ID `--reviewer` takes there.
+- **The Review tab (issue 662).** `readReview`, `decideReview`, and
+  `syncReview` on the `Engine` run `timber __app-review read|decide|sync
+  [--finding=<slug> --pick=<pick> --note=<text> | --question=<slug>
+  --answer=<text>] -- <worktree>` in the repository's primary checkout,
+  through `createReviewArtifacts` in `src/bun/review-artifacts.ts` (30
+  seconds for a read, which uses no network; 5 minutes for a decision or a
+  sync, which fetch and push). Values ride in `--option=value`, so a note
+  that starts with a dash stays a value. `readReviewRecord` in
+  `src/shared/review-artifact.ts` reads the version 1 record (found,
+  none, saved, synced, or failed with refused, offline, sign-in-needed, or
+  failed) and every review document, a single line through
+  `displayText` and text of several lines through `blockText`, and refuses
+  a document whose slugs repeat; a Timber without the command ("unknown command
+  '__app-review'") is `unsupported`. `readReviewRound` and
+  `readReviewShot` read an older round's `review.json` and a shot with
+  `git cat-file` from the commit Timber named, after checking the commit,
+  round, shot name, and that the repository is listed; nothing writes the
+  ref but Timber. The store's part is `createReviewTabs` in
+  `src/mainview/store/review-tabs.ts`: one `ReviewTab` per worktree in
+  `AppState.reviewTabs`, only the latest read or sync shown, decisions
+  queued one at a time per worktree with a newer one on the same slug
+  replacing a waiting one, and `reviewUnsupported` until the Timber in use
+  changes. Slug-keyed maps are read with `ownEntry`, so a slug such as
+  `constructor` is never an inherited value. A tab is the review of one
+  branch: a new branch starts a new tab and drops the decisions waiting
+  for the old one, and a detached HEAD has none. The sync on a first look
+  and the one after a fetch of the selected worktree's repository, review
+  or not, run `timber __app-review sync` with no button, as a background
+  fetch runs without one; it pushes decisions saved but not pushed, which
+  the sync bar names. A decision's answer takes a ticket, so a read
+  started before it is dropped. The login Timber names on a decision is kept in
+  `Layout.reviewLogins` by repository. The words shown and the message
+  sent come from `src/mainview/review-artifact-format.ts`; the panel is
+  `ReviewPanel` and `ReviewFinding`. Send to agent reuses
+  `SendReviewDialog` with `source="decisions"` as the `send-decisions`
+  dialog. `openReviewLine` compares with the base and shows the line
+  through `AppState.lineInView`, which the diff marks, opens the gap
+  holding, and scrolls to. The mock engine acts out a review with two
+  rounds, other viewers, and failed pushes in
+  `src/mainview/engine/mock-review-artifacts.ts`.
 
 In `bun run dev:web`, timber has an approved pull request and one with
 failing checks and requested changes, api-server a merged one, and billing

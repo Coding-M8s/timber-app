@@ -314,6 +314,8 @@ function writeLayout(layout: Layout) {
 		...(layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: layout.chopsWidth } : {}),
 		...(layout.sidePanel !== "chops" ? { sidePanel: layout.sidePanel } : {}),
 		...(layout.diffLayout !== "unified" ? { diffLayout: layout.diffLayout } : {}),
+		// Written only once a review decision named the person's login, so an older file stays as it was.
+		...recordWhenAny("reviewLogins", layout.reviewLogins),
 	};
 }
 

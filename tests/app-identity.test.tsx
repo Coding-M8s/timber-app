@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ABOUT_LICENSES, ABOUT_LICENSES_TEXT, aboutRows } from "../src/mainview/about-format";
+import { UNSUPPORTED_REVIEW_MESSAGE } from "../src/shared/review-artifact";
 import { AboutSectionView } from "../src/mainview/components/settings/AboutSection";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { SETTINGS_SECTION_LABELS, TIMBER_SETTINGS_SECTIONS } from "../src/mainview/shell";
@@ -140,6 +141,12 @@ describe("About", () => {
 			{ label: "Timber app", value: "0.4.0", mono: true, note: null },
 			{ label: "Timber", value: "0.1.2", mono: true, note: "Found on PATH: /usr/bin/timber" },
 		]);
+	});
+
+	test("says when the Timber in use has no reviews, as one older than the Review tab needs", () => {
+		const status = { known: true, status: { state: "ready", source: "path", path: "/usr/bin/timber", version: "0.4.0" } } as const;
+		expect(aboutRows("0.4.0", status).map(row => row.label)).toEqual(["Timber app", "Timber"]);
+		expect(aboutRows("0.4.0", status, true)[2]).toEqual({ label: "Reviews", value: "Not available", mono: false, note: UNSUPPORTED_REVIEW_MESSAGE });
 	});
 
 	test("says whether the Timber in use is the bundled one, the chosen one, or the override", () => {

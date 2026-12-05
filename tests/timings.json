@@ -566,6 +566,12 @@
     "tests/settings-search-format.test.ts": 60,
     "tests/settings-search-target.test.ts": 40,
     "tests/settings-search-view.test.tsx": 100,
-    "tests/settings-search-browser.test.ts": 8000
+    "tests/settings-search-browser.test.ts": 8000,
+    "tests/review-tab-browser.test.ts": 4700,
+    "tests/review-artifacts.test.ts": 900,
+    "tests/review-artifact-parse.test.ts": 100,
+    "tests/review-artifact-format.test.ts": 100,
+    "tests/review-tabs.test.ts": 100,
+    "tests/review-tab-view.test.tsx": 400
   }
 }

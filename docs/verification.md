@@ -11838,3 +11838,70 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   findings and none worse than base (43 inherited excluded by the gate).
 - Not run: the Electrobun window on any platform, and a Jira site with a
   filter shared by someone else.
+
+## Review tab: a branch's review report, everyone's decisions, and sending them to an agent (issue 662)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
+
+- The tab was drawn in the app over the mock engine, dark theme, at 1400
+  by 1000, and compared with the issue's screenshot and sketch by eye: the
+  lead with the verdict box, the sync bar, the finding cards with their
+  severity stripes, chips, and choices, the questions, the verification
+  table, and the sticky footer.
+- Records for the fixtures in tests/fixtures/timber-app-review were
+  printed by Timber main 69587f2 (docs/review there, and a read with no
+  review and a sync with the remote gone, recorded in a temporary
+  repository with paths replaced); the unknown command line is Timber
+  0.4.0's.
+- `bun run test tests/review-artifact-parse.test.ts
+  tests/review-artifacts.test.ts tests/review-artifact-format.test.ts
+  tests/review-tabs.test.ts tests/review-tab-view.test.tsx
+  tests/review-tab-browser.test.ts tests/shell.test.ts
+  tests/app-identity.test.tsx tests/tab-names-browser.test.ts
+  tests/timings.test.ts`, and the tests of the changed modules:
+  tests/store.test.ts, tests/store-state.test.ts,
+  tests/review-notes.test.tsx, tests/review-notes-parts.test.ts,
+  tests/review-panel-browser.test.ts, tests/review-gutter-browser.test.ts,
+  tests/review-helpers-browser.test.ts, tests/review-helpers.test.tsx,
+  tests/reviewers.test.ts, tests/diff-tab.test.ts,
+  tests/diff-view-parts.test.ts, tests/diff-split-browser.test.ts,
+  tests/changes-tab.test.tsx, tests/pull-request-tab.test.tsx,
+  tests/workspace-parts.test.ts, tests/workspace-keys.test.ts,
+  tests/workspace-keys-browser.test.ts, tests/workspace-actions-browser.test.ts,
+  tests/dialogs-parts.test.tsx, tests/dialog-containers.test.tsx,
+  tests/dialog-footer-browser.test.ts, tests/fetch-store.test.tsx,
+  tests/timber-executable.test.tsx, tests/session-restore.test.tsx,
+  tests/mock-commands.test.ts, tests/chops-panel-browser.test.ts,
+  tests/phone-page-browser.test.ts, tests/issue-details-browser.test.ts,
+  and the settings file's tests (layout, saved-layout, preferences,
+  repository-list, settings-parse, window-memory, force-pushes): every
+  test passed.
+- tests/review-artifacts.test.ts runs stand-in Timbers that print those
+  records, checking the arguments (`--option=value`, then `--` and the
+  path), the folder, closed standard input, the timeout, a 0.4.0 Timber,
+  and refusals before Timber runs; and reads an older round and a shot
+  with `git cat-file` from a real review ref in a temporary repository,
+  which stays where it was.
+- tests/review-tab-browser.test.ts, in headless Chrome over the mock
+  engine: the tab only for the reviewed branch, the lead, the chips, and
+  each command named; a decision runs decide once and counts in the
+  footer, and Other waits for Save; a failed push stays on the sync bar
+  and Retry brings another viewer's pick in; path:line opens the diff with
+  the line marked, and a file the branch did not change is said; round 1
+  is read-only; Send to agent pastes exactly the preview; and a Timber
+  without `__app-review` shows no tab.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+  `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main` with the
+  coverage of the tests above (not the whole suite's): no findings in the
+  new or changed functions; it also names two functions this change does
+  not touch, readTitle's reader in store.ts and forcePushSeen in the mock,
+  which only the whole suite's coverage reaches. An independent review
+  found no blocker; its findings were fixed: slugs such as `constructor`
+  read as inherited values, a fetch not syncing a branch with no review
+  yet, evidence and the lead showing another round's while an older one
+  was read, the footer's count on an older round, duplicate slugs and
+  http links accepted, a decision's answer racing a read, waiting
+  decisions kept across a branch change, and unsaved decisions sent.
+- Not run: the Electrobun window on any platform, a real remote shared by
+  two machines, and Windows and macOS.

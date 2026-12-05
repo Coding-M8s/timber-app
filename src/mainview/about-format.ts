@@ -1,4 +1,5 @@
 import type { TimberSource } from "../shared/model";
+import { UNSUPPORTED_REVIEW_MESSAGE } from "../shared/review-artifact";
 import { TIMBER_OVERRIDE_VARIABLE } from "../shared/timber-version";
 import type { TimberState } from "./store/state";
 
@@ -34,13 +35,14 @@ function timberRow(timber: TimberState): AboutRow {
 	return { label, value: "Did not answer", mono: false, note: `${from}: ${status.path}` };
 }
 
-/** What About lists: the app's own version, then the Timber in use. */
-export function aboutRows(appVersion: string | null, timber: TimberState): AboutRow[] {
+/** What About lists: the app's own version, then the Timber in use, and a row when that Timber has no `__app-review`, so the Review tab cannot show. */
+export function aboutRows(appVersion: string | null, timber: TimberState, reviewUnsupported = false): AboutRow[] {
 	return [
 		appVersion === null
 			? { label: "Timber app", value: "Version not known", mono: false, note: null }
 			: { label: "Timber app", value: appVersion, mono: true, note: null },
 		timberRow(timber),
+		...(reviewUnsupported ? [{ label: "Reviews", value: "Not available", mono: false, note: UNSUPPORTED_REVIEW_MESSAGE }] : []),
 	];
 }
 

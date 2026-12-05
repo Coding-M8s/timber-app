@@ -11205,3 +11205,512 @@ pre:focus-visible {
 .file-image-size {
 	font-variant-numeric: tabular-nums;
 }
+
+/*
+ * The Review tab (issue 662): a branch's review report and everyone's decisions on it.
+ * Every size inside is in em from the one root size here, ready for a text size setting.
+ */
+.report-tab {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 1.25em 1.5em 0;
+	/* What the keyboard or a scroll brings into view stays clear of the sticky footer. */
+	scroll-padding-bottom: 4em;
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.report-mono {
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+}
+
+.report-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.report-lead {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0.75em 1.5em;
+	padding-bottom: 1em;
+	border-bottom: 1px solid var(--line);
+}
+
+.report-lead-text {
+	min-width: 0;
+}
+
+.report-heading {
+	margin: 0;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-round select {
+	margin-left: 0.4em;
+	font: inherit;
+	color: var(--text);
+	background: var(--fill-field);
+	border: 1px solid var(--line);
+	border-radius: 0.4em;
+	padding: 0.1em 0.3em;
+}
+
+.report-verdict-text {
+	margin: 0.35em 0 0.6em;
+	font-size: 1.15em;
+	font-weight: 500;
+	white-space: pre-wrap;
+}
+
+.report-verdict {
+	align-self: start;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.2em;
+	min-width: 9em;
+	padding: 0.75em 1.25em;
+	border: 1px solid currentColor;
+	border-radius: 0.6em;
+	text-align: center;
+}
+
+.report-verdict-label {
+	font-weight: 600;
+}
+
+.report-score {
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: 1.15em;
+}
+
+.report-verdict.verdict-ready {
+	color: var(--untracked);
+}
+
+.report-verdict.verdict-caveats,
+.report-verdict.verdict-changes {
+	color: var(--modified);
+}
+
+.report-verdict.verdict-blocked {
+	color: var(--error);
+}
+
+.report-target {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.3em 1.25em;
+	margin: 0;
+	font-size: 0.92em;
+}
+
+.report-target dt {
+	color: var(--text-3);
+	font-size: 0.85em;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.report-target dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.report-inline-button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.report-sync {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em 0.75em;
+	padding: 0.5em 0.75em;
+	border-radius: 0.5em;
+	background: var(--bg-pane);
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-sync-dot {
+	width: 0.6em;
+	height: 0.6em;
+	border-radius: 50%;
+	background: var(--untracked);
+}
+
+.report-sync.not-pushed .report-sync-dot,
+.report-sync.syncing .report-sync-dot {
+	background: var(--modified);
+}
+
+.report-sync.failed .report-sync-dot {
+	background: var(--error);
+}
+
+.report-sync-ref {
+	color: var(--text-3);
+}
+
+.report-sync-actions {
+	display: flex;
+	gap: 0.5em;
+	margin-left: auto;
+}
+
+.report-sync-actions .button {
+	margin-top: 0;
+}
+
+.report-older,
+.report-warnings {
+	grid-column: 1 / -1;
+	margin: 0;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-details {
+	margin: 0.75em 0;
+}
+
+.report-details > summary {
+	cursor: pointer;
+	color: var(--text-2);
+}
+
+.report-deductions,
+.report-list {
+	margin: 0.4em 0 0;
+	padding-left: 1.25em;
+}
+
+.report-points {
+	color: var(--error);
+	font-family: var(--font-mono);
+}
+
+.report-section {
+	margin: 1.25em 0;
+}
+
+.report-section-title {
+	margin: 0 0 0.6em;
+	font-size: 0.85em;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-3);
+}
+
+.report-finding,
+.report-question {
+	margin: 0 0 0.75em;
+	padding: 0.75em 1em;
+	border: 1px solid var(--line-raised);
+	border-left: 0.25em solid var(--text-3);
+	border-radius: 0.5em;
+	background: var(--bg-raised);
+	box-shadow: 0 1px 3px var(--shadow);
+}
+
+.report-finding.severity-blocking {
+	border-left-color: var(--error);
+}
+
+.report-finding.severity-issue {
+	border-left-color: var(--modified);
+}
+
+.report-finding-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.report-pill {
+	padding: 0.05em 0.55em;
+	border-radius: 1em;
+	background: var(--fill-strong);
+	color: var(--text-2);
+	font-size: 0.85em;
+}
+
+.report-pill.severity-blocking {
+	background: var(--error);
+	color: var(--bg-app);
+}
+
+.report-pill.severity-issue {
+	background: var(--modified);
+	color: var(--bg-app);
+}
+
+.report-place {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.report-byline {
+	margin: 0;
+	margin-left: auto;
+	color: var(--text-3);
+	font-size: 0.85em;
+}
+
+.report-finding-title {
+	margin: 0.4em 0 0.2em;
+	font-size: 1em;
+	font-weight: 600;
+}
+
+.report-finding .report-text,
+.report-question .report-text {
+	margin: 0.2em 0;
+}
+
+.report-fix-label {
+	font-weight: 500;
+}
+
+.report-decision {
+	margin-top: 0.6em;
+}
+
+.report-choices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35em;
+}
+
+.report-field-label {
+	margin-right: 0.35em;
+	color: var(--text-3);
+	font-size: 0.85em;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.report-choice {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.2em 0.75em;
+	border: 1px solid var(--line-raised);
+	border-radius: 0.4em;
+	cursor: pointer;
+}
+
+.report-choice input {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+}
+
+.report-choice:has(input:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.report-choice.chosen {
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--bg-app);
+}
+
+.report-note-field {
+	margin-top: 0.5em;
+}
+
+.report-note-field .report-field-label {
+	display: block;
+	margin-bottom: 0.25em;
+}
+
+.report-textarea {
+	width: 100%;
+	font: inherit;
+	resize: vertical;
+}
+
+.report-note-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.75em;
+}
+
+.report-command {
+	min-height: 1.4em;
+	margin: 0.25em 0 0;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: 0.85em;
+	overflow-wrap: anywhere;
+}
+
+.report-pending {
+	margin: 0.2em 0 0;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-pending.failed,
+.report-problem {
+	color: var(--error);
+	font-size: 0.92em;
+}
+
+.report-pending .report-inline-button {
+	margin-left: 0.5em;
+}
+
+.report-read-only {
+	margin: 0.5em 0 0;
+	color: var(--text-2);
+}
+
+.report-chips,
+.report-answers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35em 0.75em;
+	margin: 0.5em 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.report-answers {
+	flex-direction: column;
+}
+
+.report-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	color: var(--text-2);
+	font-size: 0.92em;
+}
+
+.report-initials {
+	display: inline-grid;
+	place-items: center;
+	min-width: 2em;
+	height: 2em;
+	margin-right: 0.35em;
+	border-radius: 50%;
+	background: var(--fill-strong);
+	color: var(--text);
+	font-size: 0.75em;
+	font-weight: 600;
+}
+
+.report-chip .report-initials {
+	margin-right: 0;
+}
+
+.report-chip-note {
+	margin-left: 0.35em;
+	color: var(--text-3);
+	font-size: 0.92em;
+}
+
+.report-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.92em;
+}
+
+.report-table th,
+.report-table td {
+	padding: 0.35em 0.5em;
+	border-bottom: 1px solid var(--line);
+	text-align: left;
+	vertical-align: top;
+}
+
+.report-table th {
+	color: var(--text-3);
+	font-weight: 500;
+}
+
+.report-state.state-passed,
+.report-state.state-met {
+	color: var(--untracked);
+}
+
+.report-state.state-failed,
+.report-state.state-unmet {
+	color: var(--error);
+}
+
+.report-state.state-partial {
+	color: var(--modified);
+}
+
+.report-state.state-skipped,
+.report-state.state-unknown {
+	color: var(--text-3);
+}
+
+.report-shot {
+	margin: 0.75em 0;
+}
+
+.report-shot img {
+	display: block;
+	max-width: 100%;
+	border: 1px solid var(--line);
+	border-radius: 0.4em;
+}
+
+.report-footer {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	margin: 1em -1.5em 0;
+	padding: 0.6em 1.5em;
+	border-top: 1px solid var(--line);
+	background: var(--bg-main);
+}
+
+.report-footer-text {
+	flex: 1 1 auto;
+	margin: 0;
+	color: var(--text-2);
+}
+
+.report-footer .button {
+	margin-top: 0;
+}
+
+@media (max-width: 720px) {
+	.report-lead {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

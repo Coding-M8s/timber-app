@@ -1,3 +1,4 @@
+import { decisionsMessageFor } from "../review-artifact-format";
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { reviewWaiting, runningAgents, waitsOnPerson } from "../agent-sessions";
 import { AgentChoices } from "./AgentChoices";
@@ -396,13 +397,18 @@ function useModalDialog(dialog: RefObject<HTMLDialogElement | null>, store: AppS
 	}, [store]);
 }
 
-/** The review as one message, once the noted lines were read again; null until then, and when there are no notes. */
-function useReviewMessage(store: AppStore, worktree: string) {
+/**
+ * The review as one message, once the noted lines were read again; null
+ * until then, and when there are no notes. For decisions, the findings the
+ * person decided to act on, as the Review tab has them now.
+ */
+function useReviewMessage(store: AppStore, worktree: string, source: ReviewSource) {
 	const [message, setMessage] = useState<string | null>(null);
 	const [prepared, setPrepared] = useState(false);
 	useEffect(() => {
 		let current = true;
-		void store.prepareReview(worktree).then(text => {
+		const prepared = source === "notes" ? store.prepareReview(worktree) : Promise.resolve(decisionsMessageFor(store.getState(), worktree));
+		void prepared.then(text => {
 			if (!current) return;
 			setMessage(text);
 			setPrepared(true);
@@ -410,7 +416,7 @@ function useReviewMessage(store: AppStore, worktree: string) {
 		return () => {
 			current = false;
 		};
-	}, [store, worktree]);
+	}, [store, worktree, source]);
 
 	// A worktree whose notes are gone, such as one that left the list, has nothing to send.
 	useEffect(() => {
@@ -419,10 +425,14 @@ function useReviewMessage(store: AppStore, worktree: string) {
 	return { message, prepared };
 }
 
+/** What a Send review dialog sends: the worktree's notes, or the decisions on its branch's review (issue 662). */
+export type ReviewSource = "notes" | "decisions";
+
 /** What the Send review dialog's parts are drawn from. */
 interface SendReviewParts {
 	store: AppStore;
 	worktree: string;
+	source: ReviewSource;
 	agents: ReturnType<typeof useReviewAgents>;
 	look: ReviewSendLook;
 	message: string | null;
@@ -432,10 +442,22 @@ interface SendReviewParts {
 }
 
 /** Pastes the review into the agent picked, or starts the new one with it; what went wrong, or null. */
-async function deliverReview({ store, worktree, look }: SendReviewParts, message: string): Promise<string | null> {
-	if (look.chosen === null) return store.startReviewAgent(worktree, message, estimateTerminalSize(document.getElementById("workspace-panel")));
-	const result: PasteResult = await store.sendReview(worktree, look.chosen.id, message);
+async function deliverReview(parts: SendReviewParts, message: string): Promise<string | null> {
+	const { chosen } = parts.look;
+	if (chosen === null) return startAgentWith(parts, message);
+	const result = await pasteInto(parts, chosen.id, message);
 	return result.outcome !== "pasted" ? result.message : null;
+}
+
+/** Start the new agent with the message: the notes' or the decisions'. */
+function startAgentWith({ store, worktree, source }: SendReviewParts, message: string): Promise<string | null> {
+	const size = estimateTerminalSize(document.getElementById("workspace-panel"));
+	return source === "notes" ? store.startReviewAgent(worktree, message, size) : store.startDecisionsAgent(worktree, message, size);
+}
+
+/** Paste the message into the agent picked: the notes' or the decisions'. */
+function pasteInto({ store, worktree, source }: SendReviewParts, session: string, message: string): Promise<PasteResult> {
+	return source === "notes" ? store.sendReview(worktree, session, message) : store.sendDecisions(worktree, session, message);
 }
 
 const readyToSend = ({ look, sending }: SendReviewParts) => look.sendable && !sending;
@@ -493,12 +515,13 @@ function reviewFields(parts: SendReviewParts) {
 }
 
 function reviewButtons(parts: SendReviewParts) {
-	const { store, look, message, sending, setProblem } = parts;
+	const { store, look, message, sending, setProblem, source } = parts;
+	const copy = (text: string) => source === "notes" ? store.copyReview(text) : store.copyDecisions(text);
 	return (
 		<div className="dialog-buttons">
 			<button type="button" className="button quiet" disabled={sending} onClick={() => store.closeDialog()}>Cancel</button>
 			<button type="button" className={look.canSend ? "button quiet" : "button primary"} disabled={message === null || sending} onClick={() => {
-				if (message !== null) void store.copyReview(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
+				if (message !== null) void copy(message).then(copied => copied || setProblem(REVIEW_NOT_COPIED));
 			}}>
 				Copy review
 			</button>
@@ -521,7 +544,7 @@ function reviewButtons(parts: SendReviewParts) {
  * Nothing is sent or started until Send. With no agent running and none
  * saved, Copy review is the only way out; it is there in every case.
  */
-export function SendReviewDialog({ worktree }: { worktree: string }) {
+export function SendReviewDialog({ worktree, source = "notes" }: { worktree: string; source?: ReviewSource }) {
 	const store = useStore();
 	const state = useAppState();
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -530,9 +553,9 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 	const [sending, setSending] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
 	useModalDialog(dialog, store);
-	const { message, prepared } = useReviewMessage(store, worktree);
+	const { message, prepared } = useReviewMessage(store, worktree, source);
 	const look = reviewSendLook({ ...agents, message });
-	const parts: SendReviewParts = { store, worktree, agents, look, message, sending, setSending, setProblem };
+	const parts: SendReviewParts = { store, worktree, source, agents, look, message, sending, setSending, setProblem };
 
 	const dismiss = useDialogDismiss(() => {
 		if (!sending) store.closeDialog();
@@ -546,7 +569,7 @@ export function SendReviewDialog({ worktree }: { worktree: string }) {
 		>
 			<div className="dialog-form" aria-busy={sending || !prepared}>
 				<header className="dialog-head">
-					<h2 id={titleId} className="dialog-title">Send review</h2>
+					<h2 id={titleId} className="dialog-title">{source === "notes" ? "Send review" : "Send decisions"}</h2>
 				</header>
 				{reviewFields(parts)}
 				{problem !== null && (

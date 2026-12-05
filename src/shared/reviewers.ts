@@ -101,7 +101,7 @@ function readIncomplete(value: unknown): IncompleteReviewerList | null {
 }
 
 /** Every entry read, or null when one is not readable or there are more than `limit`. */
-function readEach<Entry>(value: unknown, read: (entry: unknown) => Entry | null, limit: number): Entry[] | null {
+export function readEach<Entry>(value: unknown, read: (entry: unknown) => Entry | null, limit: number): Entry[] | null {
 	if (!Array.isArray(value) || value.length > limit) return null;
 	const entries: Entry[] = [];
 	for (const entry of value) {
