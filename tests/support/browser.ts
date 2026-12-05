@@ -1,3 +1,4 @@
+import { afterAll, beforeAll, beforeEach } from "bun:test";
 import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -469,6 +470,27 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 	}
 	openBrowsers.add(close);
 	return { send, evaluate, accessibleName, until, navigate, close };
+}
+
+/**
+ * Open the sample page once for the describe that calls this, hand it to
+ * `use`, close it after, and run `each` on it before each test.
+ */
+export function openSidebarPageForEach(use: (page: BrowserPage) => void, each: (page: BrowserPage) => Promise<void>): void {
+	let page: BrowserPage | undefined;
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+		use(page);
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	beforeEach(async () => {
+		await each(page!);
+	}, 30_000);
 }
 
 /** A phone's browser, as the phone page's tests see it. */

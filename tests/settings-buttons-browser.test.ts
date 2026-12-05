@@ -10,9 +10,11 @@ import { describeSettingsButtons, ENGINE, MISFITS, PANEL, show, STORE, WIDTHS } 
  * row has room, a button whose label changes while it runs keeps its width,
  * the states a section shows only after a step fit, and so do every dialog's
  * buttons. These run in Timber Light. Every section at every width is checked
- * in settings-buttons-dark-browser.test.ts and
- * settings-buttons-light-browser.test.ts, one file per theme, so no one file
- * holds a CI shard up on its own (issue 580).
+ * in settings-buttons-dark-browser.test.ts,
+ * settings-buttons-dark-wide-browser.test.ts,
+ * settings-buttons-light-browser.test.ts, and
+ * settings-buttons-light-wide-browser.test.ts, two files per theme, so no one
+ * file holds a CI shard up on its own (issues 580 and 584).
  */
 
 /** For each "Test connection" in the shown section, whether it sits on the same line as its command. */

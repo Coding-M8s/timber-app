@@ -6379,7 +6379,7 @@ edited and saved in a small editor.
   interface's colors), so a theme change recolors open files with no
   script. The parser reparses incrementally and colors only the lines in
   view; typing in a colored file of 10,000 lines stays under 50 ms per key
-  (`tests/text-editor-browser.test.ts`).
+  (`tests/text-editor-keyboard-browser.test.ts`).
   PHP comes from `@codemirror/language-data` too, adapted once loaded:
   `src/mainview/php-language.ts` adds tags its grammar leaves out (class
   names after `extends`, `implements`, `new`, `use`, and `::`, namespace
