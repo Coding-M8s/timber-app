@@ -79,9 +79,13 @@ export interface OwnCommandSession {
  * Whether an agent started from Timber's own command is read as its agent
  * typed into a Terminal chip, by its own name: a workflow's own agent with
  * `workflows` (issue 640), an arena attempt's with `attempts` (issue 530).
- * The main process and the mock engine both decide by it.
+ * A workflow's command may be a wrapper that names no agent, such as a
+ * `claude-personal` script that sets the config folder and runs `claude`:
+ * then the one agent in front of it is read. An attempt's command always
+ * names its agent. The main process and the mock engine both decide by it.
  */
 export function readsAsTyped(session: OwnCommandSession, reading: OwnCommandReading): boolean {
-	if (session.kind !== "agent" || session.program === null) return false;
-	return (reading.workflows && session.workflow !== null) || (reading.attempts && session.attempt);
+	if (session.kind !== "agent") return false;
+	if (reading.workflows && session.workflow !== null) return true;
+	return reading.attempts && session.attempt && session.program !== null;
 }

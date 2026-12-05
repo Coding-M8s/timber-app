@@ -110,6 +110,29 @@ describe("the saved sessions file", () => {
 			expect(readTyped({ ...typed, extra: "/etc", conversation: typed.conversation })).toEqual(typed);
 		});
 
+		test("a folder of its own is kept only as a full path, and never beside a row", () => {
+			const own = { program: "claude", executable: "claude", conversation: typed.conversation, folder: "/home/a/.claude-personal" } as const;
+			expect(readTyped(own)).toEqual(own);
+			expect(readTyped({ ...own, folder: "C:\\Users\\a\\.claude-personal" })).toEqual({ ...own, folder: "C:\\Users\\a\\.claude-personal" });
+			const saved: SavedSessions = { worktrees: { w: { shown: 0, sessions: [{ kind: "terminal", name: "implement", typed: own }] } } };
+			expect(parseSavedSessions(serializeSavedSessions(saved))).toEqual({ ok: true, saved });
+			for (const folder of ["~/.claude-personal", ".claude", "", " /padded", "/two\nlines", "/x".repeat(2049), 7, null]) expect(readTyped({ ...own, folder })).toBeNull();
+			expect(readTyped({ ...own, row: "Claude work" })).toBeNull();
+		});
+
+		test("the running sessions save a folder of its own only without a row", () => {
+			const folder = "/home/a/.claude-personal";
+			const base = { id: "1", worktree: "w1", kind: "terminal", agent: null, name: null, conversation: claude.conversation } as const;
+			const live: LiveSession[] = [
+				{ ...base, typed: { program: "claude", row: null, executable: "claude", folder } },
+				{ ...base, id: "2", typed: { program: "claude", row: "Claude work", executable: "claude-work", folder } },
+			];
+			expect(buildSavedSessions(live, {}, null).worktrees.w1!.sessions).toEqual([
+				{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: claude.conversation, folder } },
+				{ kind: "terminal", typed },
+			]);
+		});
+
 		test("an agent entry carries no typed agent", () => {
 			expect(readOne({ ...claude, typed })).toEqual([claude]);
 		});

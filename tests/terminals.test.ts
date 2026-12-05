@@ -1985,6 +1985,25 @@ sleep 5
 				expect(sessions.running()[0]).toMatchObject({ name: "loop-review", workflow: null, conversation: OLD, typed: { program: "claude", row: null, executable: "claude" } });
 			});
 
+			test("one that kept its conversations in a folder of its own, as a claude-personal wrapper sets it, comes back with its folder variable set to it", async () => {
+				const personal = join(root, ".claude-personal");
+				startTyped({ program: "claude", executable: "claude", conversation: OLD, folder: personal });
+				const session = await openWith({ restore: tag(), name: "implement" });
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				// The pretend agent goes on as a shell with its environment.
+				sessions.write(session.id, "echo \"DIR:[$CLAUDE_CONFIG_DIR]\"\r");
+				await shows(session.id, `DIR:[${personal}]`);
+				expect(sessions.running()[0]).toMatchObject({ conversation: OLD, conversationFolder: personal, typed: { program: "claude", row: null, executable: "claude", folder: personal } });
+			});
+
+			test("one with no folder of its own leaves the folder variable as the app has it", async () => {
+				startTyped({ program: "claude", executable: "claude", conversation: OLD });
+				const session = await openWith({ restore: tag() });
+				sessions.write(session.id, "echo \"DIR:[$CLAUDE_CONFIG_DIR]\"\r");
+				await shows(session.id, "DIR:[]");
+				expect(sessions.running()[0]!.conversationFolder).toBe(join(root, ".claude"));
+			});
+
 			test("comes back from its row in Settings when the row adds nothing after its executable", async () => {
 				startTyped({ program: "claude", row: "Claude work", executable: "claude", conversation: OLD }, { agents: [{ name: "Claude work", command: "claude", agent: "claude", configFolder: "~/work" }] });
 				const session = await openWith({ restore: tag() });

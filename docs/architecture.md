@@ -7117,6 +7117,14 @@ each starts when it is shown.
     - *How it comes back.* Saved as a terminal with `typed`: the agent of
       the registry, the row it matched, the name it was typed as, and the
       conversation; never its arguments, which can hold keys or a prompt.
+      With no row, also `folder`, the folder it kept its conversations in
+      as a full path, when that is not the one the app would give it by its
+      name, as a wrapper such as `claude-personal` that sets
+      `CLAUDE_CONFIG_DIR` and runs `claude` leaves it; started by its name,
+      it gets its folder variable set to it (`typedLaunchOf` in
+      `src/bun/terminals.ts`), and its conversation is looked for there.
+      A folder beside a row, or one that is not a full path on one line, is
+      not read (`readTyped`).
       The window opens it as the shell it was, with its restore tag; the
       main process takes the typed agent from the file it read, once per
       tag (`typedAt` in `src/bun/session-layout.ts`), never from the
@@ -7130,8 +7138,8 @@ each starts when it is shown.
       again from its own process.
     - *Never fresh, never the wrong conversation.* A typed agent with no way
       back to a conversation, whose conversation is not found or not told
-      apart, whose folder is not the one it would get when started again
-      (from its row, or by its name with the app's environment), or whose
+      apart, whose folder is not the one its row gives it when it matched a
+      row (by its name, any folder is kept with it, see above), or whose
       row left Settings with a name that is not the agent's own, is saved
       as a plain shell. At launch, one whose executable is not found, or
       whose conversation is gone, opens as a shell with a dim line, "Claude
@@ -7224,7 +7232,11 @@ each starts when it is shown.
     (`readsAsTyped` in `src/shared/sleep.ts`, which the mock engine calls
     too): from its own process, by its own name and never as a Settings
     row, only when it is the agent the command named and runs in the
-    worktree's folder. Its conversation is found by its process (Claude
+    worktree's folder. A command that names no agent, such as a
+    `claude-personal` wrapper script, reads as the one agent in front of
+    it; an attempt's command always names its agent. Such a wrapper's
+    folder is kept with the sleeping chip (`SavedTyped.folder`), so Start
+    sets it again. Its conversation is found by its process (Claude
     Code), else by a UUID in its arguments, else by the search when it is
     the only session of that agent in its worktree and folder and its
     arguments pick no conversation. Unlike an attempt's, a workflow's
