@@ -324,7 +324,7 @@ describe("the theme's stylesheet", () => {
 	});
 
 	test("defines every custom property the stylesheet uses, and the stylesheet has no color of its own", () => {
-		const defined = new Set([...Object.values(UI_COLOR_PROPERTIES), ...Object.values(TERMINAL_COLOR_PROPERTIES), "--font-ui", "--font-mono", "--font-terminal", "--sidebar-width", "--chops-width", "--steady-height", "--tag", TAG_TINT_PROPERTY, "--row-tint", "--merged-name", "--custom-swatch"]);
+		const defined = new Set([...Object.values(UI_COLOR_PROPERTIES), ...Object.values(TERMINAL_COLOR_PROPERTIES), "--font-ui", "--font-mono", "--font-terminal", "--sidebar-width", "--chops-width", "--steady-height", "--tag", TAG_TINT_PROPERTY, "--row-tint", "--merged-name", "--custom-swatch", "--initials-tag"]);
 		const used = new Set([...STYLES.matchAll(/var\((--[a-z0-9-]+)/g)].map(match => match[1]!));
 		expect([...used].filter(name => !defined.has(name))).toEqual([]);
 		const withoutComments = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
