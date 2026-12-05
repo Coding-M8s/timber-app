@@ -1,59 +1,65 @@
-import { type ReactNode, useId } from "react";
-import { type AboutRow, aboutRows } from "../../about-format";
+import type { ReactNode } from "react";
+import { ABOUT_DESCRIPTION, ABOUT_LICENSES, ABOUT_LICENSES_TEXT, type AboutRow, aboutRows } from "../../about-format";
 import logoUrl from "../../assets/logo.png";
 import { useAppState } from "../../store/react";
+import { UNINSTALL_SUMMARY } from "../../uninstall-format";
 import { UninstallPanel } from "./UninstallPanel";
 import { AppUpdatePanel } from "../AppUpdate";
+import { SettingsCard, SettingsGroup, SettingsPage, SettingsRows } from "./SettingsSection";
 
-/** The About section as drawn from its data, so it can be tested without a window. `updates` shows under Updates, `uninstall` under Uninstall. */
+/**
+ * The About section as drawn from its data, so it can be tested without a
+ * window: the groups Version, Updates, Licenses, and Uninstall, in that
+ * order. `updates` shows under Updates, `uninstall` under Uninstall, and a
+ * group with nothing given is left out.
+ */
 export function AboutSectionView({ rows, updates, uninstall }: { rows: readonly AboutRow[]; updates?: ReactNode; uninstall?: ReactNode }) {
-	const titleId = useId();
 	return (
-		<section className="settings-section" aria-labelledby={titleId}>
-			<header className="settings-section-head">
-				<h3 id={titleId} className="settings-section-title">About</h3>
-			</header>
-			<div className="about-head">
-				<img className="about-logo" src={logoUrl} alt="" width={48} height={48} />
-				<dl className="about-rows">
-					{rows.map(row => (
-						<div key={row.label} className="about-row">
-							<dt className="about-label">{row.label}</dt>
-							<dd className="about-value">
-								<span className={row.mono ? "mono" : undefined}>{row.value}</span>
-								{row.note !== null && <span className="about-note mono">{row.note}</span>}
-							</dd>
-						</div>
-					))}
-				</dl>
-			</div>
+		<SettingsPage title="About" description={ABOUT_DESCRIPTION}>
+			<SettingsGroup title="Version">
+				<SettingsRows>
+					<div className="about-head">
+						<img className="about-logo" src={logoUrl} alt="" width={48} height={48} />
+						<dl className="about-rows">
+							{rows.map(row => (
+								<div key={row.label} className="about-row">
+									<dt className="about-label">{row.label}</dt>
+									<dd className="about-value">
+										<span className={row.mono ? "mono" : undefined}>{row.value}</span>
+										{row.note !== null && <span className="about-note mono">{row.note}</span>}
+									</dd>
+								</div>
+							))}
+						</dl>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
 			{updates !== undefined && (
-				<>
-					<h4 className="about-subtitle">Updates</h4>
-					{updates}
-				</>
+				<SettingsGroup title="Updates">
+					<SettingsRows>{updates}</SettingsRows>
+				</SettingsGroup>
 			)}
-			<h4 className="about-subtitle">Licenses</h4>
-			<p className="about-text">
-				The app is set in Geist and Geist Mono, copyright Vercel in collaboration with basement.studio, used under the SIL Open Font License 1.1. Both typefaces are built in, so nothing is fetched from the network.
-			</p>
-			<p className="about-text">
-				The Catppuccin, Gruvbox, Nord, and Solarized themes use those palettes' colors under the MIT License, copyright their authors.
-			</p>
-			<p className="about-text">
-				The Timber logo is copyright Coding-M8s, all rights reserved. The license of the app's code does not cover it.
-			</p>
-			<p className="about-text">
-				The Timber that comes with the app is copyright Coding-M8s, under the MIT License with the Commons Clause condition. The libraries built into it keep their own licenses, listed in its third-party notices.
-			</p>
-			<p className="about-text">The full texts are in the licenses folder inside the installed app, and Timber's beside it in the timber folder.</p>
+			<SettingsGroup title="Licenses" description={ABOUT_LICENSES_TEXT}>
+				<ul className="settings-cards" aria-label="Licenses">
+					{ABOUT_LICENSES.map(license => (
+						<SettingsCard
+							key={license.name}
+							fields={
+								<div className="about-license">
+									<p className="about-license-name">{license.name}</p>
+									<p className="about-text">{license.text}</p>
+								</div>
+							}
+						/>
+					))}
+				</ul>
+			</SettingsGroup>
 			{uninstall !== undefined && (
-				<>
-					<h4 className="about-subtitle">Uninstall</h4>
-					{uninstall}
-				</>
+				<SettingsGroup title="Uninstall" description={UNINSTALL_SUMMARY} className="danger-zone">
+					<SettingsRows>{uninstall}</SettingsRows>
+				</SettingsGroup>
 			)}
-		</section>
+		</SettingsPage>
 	);
 }
 

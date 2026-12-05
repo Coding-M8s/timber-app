@@ -92,7 +92,7 @@ other change.
    fails on any checksum that does not match. Then run `bun run test`, which
    runs the pin tests, and `bun run build`.
 3. **Read Timber's license again.** If `LICENSE` changed, update the
-   license text in Settings, About (`AboutSection.tsx`).
+   license text in Settings, About (`ABOUT_LICENSES` in `about-format.ts`).
 4. **Try it in the built app**, with no other Timber on PATH and Settings,
    Timber, Executable on the bundled Timber: About shows the new version,
    bundled; then list a repository, create a worktree with New, open a

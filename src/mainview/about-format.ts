@@ -43,3 +43,35 @@ export function aboutRows(appVersion: string | null, timber: TimberState): About
 		timberRow(timber),
 	];
 }
+
+/** One license in About: what it covers, and what it says. */
+export interface AboutLicense {
+	name: string;
+	text: string;
+}
+
+/** The licenses of what the app bundles, a card each in About. The full texts are in the licenses folder. */
+export const ABOUT_LICENSES: readonly AboutLicense[] = [
+	{
+		name: "Fonts",
+		text: "The app is set in Geist and Geist Mono, copyright Vercel in collaboration with basement.studio, used under the SIL Open Font License 1.1. Both typefaces are built in, so nothing is fetched from the network.",
+	},
+	{
+		name: "Themes",
+		text: "The Catppuccin, Gruvbox, Nord, and Solarized themes use those palettes' colors under the MIT License, copyright their authors.",
+	},
+	{
+		name: "Logo",
+		text: "The Timber logo is copyright Coding-M8s, all rights reserved. The license of the app's code does not cover it.",
+	},
+	{
+		name: "Bundled Timber",
+		text: "The Timber that comes with the app is copyright Coding-M8s, under the MIT License with the Commons Clause condition. The libraries built into it keep their own licenses, listed in its third-party notices.",
+	},
+];
+
+/** Under the Licenses heading in About. */
+export const ABOUT_LICENSES_TEXT = "The full texts are in the licenses folder inside the installed app, and Timber's beside it in the timber folder.";
+
+/** Under About's title. */
+export const ABOUT_DESCRIPTION = "The app's version, the Timber in use, updates, the licenses of what the app bundles, and uninstalling. Nothing here is saved.";

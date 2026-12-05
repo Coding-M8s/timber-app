@@ -38,9 +38,13 @@ describe("a button", () => {
 	});
 
 	test("rows of dialog and Settings buttons wrap rather than run past their edge", () => {
-		for (const selector of [".dialog-buttons", ".settings-section-foot", ".uninstall-buttons", ".restart-prompt-buttons", ".chop-actions"]) {
+		for (const selector of [".dialog-buttons", ".settings-section-foot", ".button-row", ".restart-prompt-buttons", ".chop-actions"]) {
 			expect(`${selector}: ${rule(selector).includes("flex-wrap: wrap;")}`).toBe(`${selector}: true`);
 		}
+	});
+
+	test("in the shared row of buttons, sits on the row's line with no margin of its own above it", () => {
+		expect(rule(".button-row .button")).toContain("margin-top: 0;");
 	});
 
 	test("each label that changes while it runs reserves the wider one", async () => {

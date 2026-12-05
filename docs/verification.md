@@ -10922,3 +10922,61 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   the hand test.
 - Not yet done: trying it by hand on real GitHub (with and without a
   Project), Jira, and Linear.
+
+## Settings, About in Version, Updates, Licenses, and Uninstall groups (issue 601)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/uninstall-panel.test.tsx tests/app-identity.test.tsx
+  tests/app-update-view.test.tsx tests/button-look.test.ts
+  tests/settings-about-browser.test.ts tests/settings-buttons-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/settings-nav.test.ts
+  tests/timings.test.ts`: 96 passed, 0 failed, 9 files, browser tests
+  included. `bun run test tests/settings-buttons-dark-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts`: 12 passed, 0 failed, every
+  section at every width in both themes. `bun run test
+  tests/markdown-reader.test.tsx tests/restart-prompt.test.tsx
+  tests/settings-group.test.tsx tests/timber-choice.test.ts`: all passed.
+  After rebasing onto issue 598, which also changed `SettingsSection.tsx`
+  (its `related` slot now goes through the shared head), the first nine
+  files with tests/agent-status.test.tsx, tests/status-hooks-ui.test.tsx,
+  tests/settings-notifications-browser.test.ts,
+  tests/settings-group.test.tsx, and tests/restart-prompt.test.tsx: 162
+  passed, 0 failed, 14 files. After rebasing onto issue 600, those with
+  tests/pull-section.test.tsx and tests/settings-pull-browser.test.ts: 170
+  passed, 0 failed, 16 files. After rebasing onto issue 602, those with
+  tests/timber-executable.test.tsx, tests/settings-executable-browser.test.ts,
+  and tests/timber-choice.test.ts: 189 passed, 0 failed, 19 files, and
+  the same again after rebasing onto issue 629.
+- tests/app-identity.test.tsx checks the shared header with About's
+  description and no form or Save, the groups Version, Updates, Licenses,
+  and Uninstall in that order (Updates and Uninstall left out when not
+  given), the four license cards in a list named "Licenses" with the
+  licenses-folder line as the group's description, and that styles.css has
+  no `about-subtitle` and no negative margin on `.about-text`.
+  tests/uninstall-panel.test.tsx checks Uninstall as the last group, a
+  `danger-zone` described by what uninstalling removes, the panel as one
+  element in every state, and the first state saying only what is kept.
+  tests/app-update-view.test.tsx checks `.button-row` under Check for
+  updates and Restart to update.
+- tests/settings-about-browser.test.ts, in headless Chrome over the mock
+  engine, checks the header's description, no Save, the four groups top to
+  bottom, four cards, and nothing past the panel at the default width and
+  at 360px; the Uninstall panel's edge in the error color and Updates' not;
+  and the uninstall question in one row of its panel, focus on Cancel,
+  Uninstall and quit at the right, and Cancel giving the focus back to
+  Uninstall Timber.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x1400 in Timber Dark, before and during the uninstall question, and
+  at 360px wide. The update banner, with the mock finding 0.2.0, was looked
+  at too: with no top margin on its buttons, Later and Restart to update sit
+  8px from its top and 8px from its bottom.
+- With About in `.dialog-fields`, the "Also forget the saved repository
+  list" box takes the label size and weight every other section gives a
+  check, and the text above Check for updates sits 10px from it, with no
+  negative margin.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

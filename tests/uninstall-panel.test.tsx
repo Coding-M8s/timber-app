@@ -29,6 +29,18 @@ function render(change: Partial<UninstallPanelViewProps> = {}): string {
 	);
 }
 
+/** How many elements markup has at its top level. Void elements such as an input never open one. */
+function topLevelElements(markup: string): number {
+	let depth = 0;
+	let count = 0;
+	for (const [, closing, name] of markup.matchAll(/<(\/?)([a-z0-9]+)[^>]*>/g)) {
+		if (["input", "img", "br"].includes(name!)) continue;
+		if (closing === "/") depth -= 1;
+		else if (depth++ === 0) count += 1;
+	}
+	return count;
+}
+
 describe("what the Uninstall part of About says", () => {
 	test("the command is shown as it would run", () => {
 		expect(describeUninstallCommand(sampleUninstallPlan)).toBe("/home/sam/.local/share/com.codingm8s.timber-app/stable/uninstall --quiet --delete-data");
@@ -60,10 +72,34 @@ describe("what the Uninstall part of About says", () => {
 });
 
 describe("the Uninstall part of About", () => {
-	test("is the last part of About", () => {
+	test("is the last group of About, a danger zone described by what uninstalling removes", () => {
 		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} uninstall={<p>here</p>} />);
-		expect(markup).toContain('<h4 class="about-subtitle">Uninstall</h4><p>here</p></section>');
+		expect(markup).toMatch(/<div role="group" class="settings-group danger-zone" aria-labelledby="[^"]+" aria-describedby="[^"]+"><div class="settings-group-head"><h4 id="[^"]+" class="settings-group-title">Uninstall<\/h4><p id="[^"]+" class="settings-group-text">Removes Timber from this computer: the app, its menu entry and desktop shortcut, and the web data and cache it wrote.<\/p><\/div><div class="settings-rows"><p>here<\/p><\/div><\/div><\/div><\/section>$/);
 		expect(markup.indexOf("Licenses")).toBeLessThan(markup.indexOf("Uninstall"));
+	});
+
+	test("is one element in every state, so it is one row of its panel", () => {
+		const states: Partial<UninstallPanelViewProps>[] = [
+			{ plan: undefined },
+			{ plan: { available: false, reason: "Not installed." } },
+			{},
+			{ confirming: true },
+			{ confirming: true, run: { state: "failed", message: "exit code 1" } },
+			{ confirming: true, run: { state: "done", settingsProblem: null } },
+			{ confirming: true, run: { state: "done", settingsProblem: "EACCES" } },
+		];
+		for (const state of states) expect(topLevelElements(render(state))).toBe(1);
+	});
+
+	test("its buttons sit in the shared row of buttons, at the right when they answer the question", () => {
+		expect(render({ confirming: true })).toContain('<div class="button-row end"><button type="button" class="button quiet" autofocus="">Cancel</button>');
+		expect(render({ confirming: true, run: { state: "done", settingsProblem: "EACCES" } })).toContain('<div class="button-row end"><button type="button" class="button primary">Quit</button></div>');
+	});
+
+	test("before asking, says what is kept, not what goes, which the group says", () => {
+		const markup = render();
+		expect(markup).toContain('<p class="about-text">Your repositories, their worktrees, and Timber itself are not touched.</p><div class="button-row">');
+		expect(markup).not.toContain("Removes Timber");
 	});
 
 	test("says it is checking until the main process answered", () => {

@@ -65,6 +65,12 @@ describe("what the window says about updating the app", () => {
 		expect(controls({ step: { kind: "failed", message: "Something kept the app open." } })).toContain("Could not install the update");
 	});
 
+	test("Check for updates and Restart to update sit in the shared row of buttons", () => {
+		expect(renderToStaticMarkup(<AppUpdatePanelView state={{ kind: "idle" }} onCheck={nothing} at={at} />)).toContain('<div class="button-row"><button');
+		expect(controls()).toContain('<div class="button-row"><button');
+		expect(controls({ step: { kind: "confirm", live: 2 } })).toContain('<div class="button-row"><button');
+	});
+
 	test("the engine's answer leads to the next step", () => {
 		expect(installStepOf({ outcome: "restarting" })).toEqual({ kind: "restarting" });
 		expect(installStepOf({ outcome: "sessions-running", live: 3 })).toEqual({ kind: "confirm", live: 3 });

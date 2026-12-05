@@ -157,6 +157,32 @@ export function SettingsCard({ fields, status }: { fields: ReactNode; status?: R
 	);
 }
 
+/** A section's title and what it is for, as every section opens. */
+function SettingsSectionHead({ titleId, title, description, related }: { titleId: string; title: string; description: string; related?: ReactNode }) {
+	return (
+		<header className="settings-section-head">
+			<h3 id={titleId} className="settings-section-title">{title}</h3>
+			<p className="settings-section-text">{description}</p>
+			{related}
+		</header>
+	);
+}
+
+/**
+ * A section with nothing to save, such as About: the same title and
+ * description as a section with a Save, then its groups, with no form,
+ * no foot, and no Save.
+ */
+export function SettingsPage({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+	const titleId = useId();
+	return (
+		<section className="settings-section" aria-labelledby={titleId}>
+			<SettingsSectionHead titleId={titleId} title={title} description={description} />
+			<div className="dialog-fields">{children}</div>
+		</section>
+	);
+}
+
 /** One section of the Settings dialog: its fields, and a Save of its own, as the design asks. */
 export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, children }: SettingsSectionProps) {
 	const titleId = useId();
@@ -181,11 +207,7 @@ export function SettingsSection({ title, description, related, save, canSave, on
 	};
 	return (
 		<form ref={form} className="settings-section" aria-labelledby={titleId} aria-busy={saving} onSubmit={submit}>
-			<header className="settings-section-head">
-				<h3 id={titleId} className="settings-section-title">{title}</h3>
-				<p className="settings-section-text">{description}</p>
-				{related}
-			</header>
+			<SettingsSectionHead titleId={titleId} title={title} description={description} related={related} />
 			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
 			{save.state === "failed" && (
 				<div className="sidebar-error" role="alert">

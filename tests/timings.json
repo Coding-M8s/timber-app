@@ -346,6 +346,7 @@
     "tests/settings-editor-browser.test.ts": 1500,
     "tests/settings-editor-links-browser.test.ts": 1500,
     "tests/settings-shortcuts-browser.test.ts": 1500,
+    "tests/settings-about-browser.test.ts": 1500,
     "tests/settings-fetch-browser.test.ts": 1500,
     "tests/settings-executable-browser.test.ts": 1500,
     "tests/settings-notifications-browser.test.ts": 1500,
