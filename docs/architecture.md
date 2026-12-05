@@ -9762,6 +9762,17 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   https comes up. Arguments go to `tailscale` as arrays; on macOS the app's
   own binary is tried when none is on the path. Uninstall's forget settings
   deletes `phone-tls/`.
+- **Push to phones (issue 460).** `phoneAlerts` in `src/bun/index.ts` is a
+  second `createAlertRunner` (`src/shared/status-notices.ts`) for Needs you
+  only, with no sound. It calls `src/bun/phone-push.ts`, which reads each
+  paired phone's subscription from `phone.json` and sends through
+  `src/bun/web-push.ts`: RFC 8291 encryption, an RFC 8292 VAPID token, and one
+  POST to the phone's push service, with no server of ours. The bridge
+  answers the two socket-kind calls `readPush` and `setPush` for the asking
+  phone (`src/shared/phone/push.ts` holds their shapes, and
+  `src/shared/phone/methods.ts` lists them). On the phone, `src/phone/sw.ts`
+  shows each push and handles the tap; `vite.phone.config.ts` builds it as
+  `sw.js`. The rules are in [docs/phone.md](phone.md#notifications-issue-460).
 - **`src/bun/phone-pairing.ts`.** The phone store. `phone.json` sits beside
   the settings file and holds the desktop's secret key, whether phones may
   connect, the paired devices (a SHA-256 hash of each token, never the

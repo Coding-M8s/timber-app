@@ -109,6 +109,7 @@ import { createSidebarTags } from "./sidebar-tags";
 import { createPortAddresses } from "./port-addresses";
 import { type PhoneBridge, bridgeStatus, phoneHost, startPhoneBridge, startedBridge } from "./phone-bridge";
 import { createPhonePairing, phoneFilePath } from "./phone-pairing";
+import { createPhonePush, phoneAlertSettings } from "./phone-push";
 import { type SecureKeeper, afterSecureCheck, startSecureKeeper, wifiOrNone } from "./phone-secure";
 import { createTailscale, phoneTlsFolder } from "./tailscale";
 import type { PairedPhone, PhoneBridgeStatus } from "../shared/phone/settings";
@@ -585,6 +586,22 @@ const alerts = createAlertRunner({
 	settings: () => alertSettings,
 	act: action => carryAlert(action, desktopNotices, sounds),
 });
+// Phones are pushed the same moments, for Needs you only, whether or not the window shows that worktree (issue 460):
+// a desktop left focused on it still has nobody watching. Pushes go out with the bridge off too, if both phone settings are on.
+const phonePush = createPhonePush({
+	pairing: phonePairing,
+	fetch: globalThis.fetch,
+	now: Date.now,
+	warn: text => console.warn(text),
+	onChange: () => tellPhones(),
+});
+const phoneAlerts = createAlertRunner({
+	attention: () => ({ ...attention, focused: false }),
+	settings: () => phoneAlertSettings(phonePairing),
+	act: action => {
+		if (action.kind === "show") void phonePush.notify(action.notice).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
+	},
+});
 function applyAlertPreferences(saved: Preferences): void {
 	alertSettings = settingsForAlerts(saved);
 	alerts.review();
@@ -604,7 +621,10 @@ const shutdown = createShutdown({
 	stopTextGeneration: () => textGenerator.stopAll(),
 	stopSignIns: () => signIns.stopAll(),
 	stopUsage: () => usage.stopAll(),
-	stopAlerts: () => alerts.stop(),
+	stopAlerts: () => {
+		alerts.stop();
+		phoneAlerts.stop();
+	},
 	stopTypedWatch: () => stopTypedWatch(),
 	stopNotices: () => desktopNotices.stopAll(),
 	stopSounds: () => sounds.stopAll(),
@@ -671,6 +691,7 @@ const terminals = createTerminalSessions({
 		tell("a terminal change", () => rpc.send.terminalChanged(change));
 		tellPhone("terminalChanged", change);
 		alerts.changed(change);
+		phoneAlerts.changed(change);
 	},
 });
 // An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground now and then (Linux; see ./typed-watch.ts).
@@ -1074,6 +1095,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			installAppUpdate: request => appUpdates.install(request),
 			phoneBridgeStatus: async () => phoneStatus(),
 			setPhoneBridge: async ({ enabled }) => setPhoneBridgeNow(enabled),
+			setPhoneNotify: async ({ enabled }) => setPhoneNotifyNow(enabled),
+			testPhoneNotify: ({ id }) => phonePush.test(id),
 			newPhoneOffer: async () => {
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 				return phoneBridge.newOffer();
@@ -1100,6 +1123,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				// The selected worktree and its shown chip, for the save at quit.
 				sessionLayout.attend(next);
 				alerts.review();
+				phoneAlerts.review();
 				watching.window(next);
 			},
 			windowReady: () => windowReveal.ready(),
@@ -1247,9 +1271,18 @@ function startPhoneBridgeNow(): void {
 	void secureKeeper.check();
 }
 
+function setPhoneNotifyNow(enabled: boolean): PhoneBridgeStatus {
+	if (phonePairing.problem() !== null) return phoneStatus();
+	phonePairing.setNotify(enabled);
+	phoneAlerts.review();
+	tellPhoneStatus();
+	return phoneStatus();
+}
+
 function setPhoneBridgeNow(enabled: boolean): PhoneBridgeStatus {
 	if (phonePairing.problem() !== null) return phoneStatus();
 	phonePairing.setEnabled(enabled);
+	phoneAlerts.review();
 	if (enabled) startPhoneBridgeNow();
 	else {
 		stopPhoneBridgeNow();

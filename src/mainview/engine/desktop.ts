@@ -295,6 +295,9 @@ export function createDesktopEngine(): Engine {
 		installAppUpdate: request => rpc.request.installAppUpdate(request, { maxRequestTime: 30_000 }),
 		phoneBridgeStatus: () => rpc.request.phoneBridgeStatus({}),
 		setPhoneBridge: request => rpc.request.setPhoneBridge(request),
+		setPhoneNotify: request => rpc.request.setPhoneNotify(request),
+		// The push service may take its 15 seconds to answer, longer than the default limit.
+		testPhoneNotify: request => rpc.request.testPhoneNotify(request, { maxRequestTime: 30_000 }),
 		newPhoneOffer: () => rpc.request.newPhoneOffer({}),
 		listPhones: () => rpc.request.listPhones({}),
 		revokePhone: request => rpc.request.revokePhone(request),

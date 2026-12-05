@@ -547,6 +547,12 @@ change them here first when they change.
   phones" lists each phone's name, then "connected now" or "last seen" and
   how long ago, with a 28px Revoke button outlined in the error color.
   "No phones paired yet." shows when the list is empty.
+- Under "Let phones connect", "Notify phones when an agent needs you" is a
+  checkbox (issue 460). It is off by default, disabled while Let phones
+  connect is off, and has the line "A phone turns notifications on in its own
+  Timber page, opened from the HTTPS address and added to the home screen."
+  A paired phone with notifications on shows "Notifications on" after its
+  state, and a "Send test" button, which sends one test notification.
 - No tooltip covers a menu. Whatever opened a menu (a More button, a
   chop's actions button, the terminal "+", a session chip, a worktree row,
   a repository or group header) has no tooltip while the menu is open, and
@@ -3201,6 +3207,13 @@ at least 44px, except the 36px Disconnect button the design asks for.
   work" and Disconnect. In the demo the connection is an amber `behind` dot
   with "Demo" (here, on Worktree, and on the diff), and the footer says
   "Sample data · nothing leaves the phone".
+  Between the repositories and the footer, a "Notify this phone" row
+  (issue 460) has a switch on the right. It is off until the person turns it
+  on, and asks for notification permission only then. When it cannot work,
+  the row says why, under its title: "not a secure context" (the HTTPS
+  address is needed), an iPhone not opened from the home screen, a browser
+  without push, notifications blocked in the phone's settings, or the
+  desktop's switch off. The demo does not show the row.
 - **Actions** (issue 455): rows of at least 44px on the surface, each a label
   and a `text3` chevron: "New worktree…", "Open a shell", "Run setup",
   "Rebase onto <base>" (or "Rebase…"), and "Open pull request…". A row whose

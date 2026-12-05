@@ -7,6 +7,7 @@
     "src/bun/index.ts",
     "src/mainview/main.tsx",
     "src/phone/main.tsx",
+    "src/phone/sw.ts",
     "scripts/*.ts",
     "tests/**/*.{ts,tsx}",
     "electrobun.config.ts",

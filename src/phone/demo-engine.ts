@@ -1,5 +1,5 @@
 import type { Engine } from "../shared/engine";
-import type { PhoneEngine, PhoneTerminals } from "../shared/phone/methods";
+import type { PhoneEngine, PhonePush, PhoneTerminals } from "../shared/phone/methods";
 
 /**
  * The phone page's demo: the mock engine of `bun run dev:web`, on its sample
@@ -26,7 +26,7 @@ export async function createDemoEngine(): Promise<PhoneEngine> {
 	const shell = await engine.openTerminal(where(worktree.path));
 	if (agent.outcome !== "opened" || shell.outcome !== "opened") throw new Error("The demo could not open its sample sessions.");
 	await engine.renameTerminal(shell.session.id, "zsh");
-	return Object.assign(engine, demoTerminals(engine));
+	return Object.assign(engine, demoTerminals(engine), demoPush());
 }
 
 /**
@@ -43,5 +43,13 @@ export function demoTerminals(engine: Pick<Engine, "readTerminal"> & { terminalS
 		},
 		unsubscribeTerminal: () => undefined,
 		onTerminalSize: () => () => undefined,
+	};
+}
+
+/** The demo sends no notifications: the desktop's switch reads off, and turning one on says why not. */
+export function demoPush(): PhonePush {
+	return {
+		readPush: async () => ({ key: "", enabled: false, subscribed: false }),
+		setPush: () => Promise.reject(new Error("The demo sends no notifications.")),
 	};
 }

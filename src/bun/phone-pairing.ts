@@ -1,13 +1,16 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { chmodSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import nacl from "tweetnacl";
 import { fingerprint } from "../shared/phone/fingerprint";
 import { type OfferData, codeOfToken, makeCode } from "../shared/phone/offer";
 import { readJson } from "../shared/phone/protocol";
-import { b64, b64url, fromB64 } from "../shared/phone/secure-channel";
+import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
+import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
 import type { PairedPhone } from "../shared/phone/settings";
+import { readPrivateFile } from "./private-file";
+import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-push";
 
 /**
  * What the desktop keeps about its phones (see docs/phone.md): phone.json
@@ -36,6 +39,8 @@ interface StoredDevice {
 	tokenHash: string;
 	pairedAt: number;
 	lastSeen: number | null;
+	/** The phone's web push subscription (issue 460). Absent in a file from before it. */
+	push?: PushSubscriptionData | null;
 }
 
 interface StoredRevoked {
@@ -49,6 +54,10 @@ interface StoredFile {
 	secretKey: string | null;
 	devices: StoredDevice[];
 	revoked: StoredRevoked[];
+	/** Whether to push a phone when an agent needs the person. Absent in a file from before issue 460. */
+	notify?: boolean;
+	/** The desktop's VAPID keys, made the first time they are needed. Absent in a file from before issue 460. */
+	vapid?: VapidKeys | null;
 }
 
 /** A paired phone as the bridge reads it. */
@@ -99,6 +108,15 @@ export interface PhonePairing {
 	/** Remove a device and remember its key, so its next hello is told it was removed. False when there is no such device. */
 	revoke(id: string): boolean;
 	list(): Omit<PairedPhone, "connected">[];
+	/** Whether the desktop pushes phones when an agent needs the person (issue 460). Off until chosen. */
+	notify(): boolean;
+	setNotify(notify: boolean): void;
+	/** The desktop's VAPID keys, made and saved the first time they are asked for. */
+	vapidKeys(): VapidKeys;
+	/** Keep a subscription for a device, or with null drop it. The same endpoint is dropped from every other device. The one already kept writes nothing. False when there is no such device. */
+	setPush(id: string, subscription: PushSubscriptionData | null): boolean;
+	/** The subscription of every device that has one. */
+	pushTargets(): { id: string; subscription: PushSubscriptionData }[];
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest();
@@ -120,7 +138,35 @@ function storedDevice(each: unknown): StoredDevice | null {
 	if (typeof id !== "string" || typeof name !== "string" || !isKey(phoneKey)) return null;
 	if (typeof tokenHash !== "string" || !KEY_HASH.test(tokenHash) || typeof pairedAt !== "number") return null;
 	if (lastSeen !== null && typeof lastSeen !== "number") return null;
-	return { id, name, phoneKey, tokenHash, pairedAt, lastSeen };
+	const push = storedPush((each as Record<string, unknown>).push);
+	if (push === undefined) return null;
+	return push === null ? { id, name, phoneKey, tokenHash, pairedAt, lastSeen } : { id, name, phoneKey, tokenHash, pairedAt, lastSeen, push };
+}
+
+/** A stored subscription, null when there is none, or undefined when it is malformed. */
+function storedPush(value: unknown): PushSubscriptionData | null | undefined {
+	if (value === undefined || value === null) return null;
+	try {
+		return readPushSubscription(value);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Stored VAPID keys, null when there are none, or undefined when they are malformed. */
+function storedVapid(value: unknown): VapidKeys | null | undefined {
+	if (value === undefined || value === null) return null;
+	const { publicKey, privateKey } = (typeof value === "object" ? value : {}) as Record<string, unknown>;
+	if (typeof publicKey !== "string" || typeof privateKey !== "string") return undefined;
+	if (!validVapidKeys({ publicKey, privateKey })) return undefined;
+	// A scalar an earlier build wrote without its leading zero bytes is padded to its full 32 in memory; the file keeps the short form until the next save.
+	return { publicKey, privateKey: b64url(scalar32(fromB64url(privateKey)!)) };
+}
+
+/** Whether two subscriptions are the same, both null counting. */
+export function sameSubscription(a: PushSubscriptionData | null | undefined, b: PushSubscriptionData | null | undefined): boolean {
+	if (a == null || b == null) return a == null && b == null;
+	return a.endpoint === b.endpoint && a.p256dh === b.p256dh && a.auth === b.auth;
 }
 
 /** A stored revoked phone, or null when a field is missing or of the wrong kind. */
@@ -152,7 +198,11 @@ function parseFile(text: string): { ok: true; file: StoredFile } | { ok: false; 
 	const kept = readAll(devices as unknown[], storedDevice);
 	const removed = readAll(revoked as unknown[], storedRevoked);
 	if (kept === null || removed === null) return bad;
-	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed } };
+	const { notify } = value;
+	if (notify !== undefined && typeof notify !== "boolean") return bad;
+	const vapid = storedVapid(value.vapid);
+	if (vapid === undefined) return bad;
+	return { ok: true, file: { v: 1, enabled, secretKey: secretKey as string | null, devices: kept, revoked: removed, notify: notify === true, vapid } };
 }
 
 export interface PhonePairingOptions {
@@ -165,7 +215,7 @@ export interface PhonePairingOptions {
 export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 	const { file, now = Date.now } = options;
 	const desktopName = (options.desktopName ?? hostname()).slice(0, 32);
-	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [] };
+	let data: StoredFile = { v: 1, enabled: false, secretKey: null, devices: [], revoked: [], notify: false, vapid: null };
 	let problem: string | null = null;
 	let offer: PendingOffer | null = null;
 	let misses = 0;
@@ -185,15 +235,13 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		renameSync(temporary, file);
 	}
 
-	if (existsSync(file)) {
-		try {
-			if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
-			const read = parseFile(readFileSync(file, "utf8"));
-			if (read.ok) data = read.file;
-			else problem = read.reason;
-		} catch (error) {
-			problem = `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
-		}
+	try {
+		const text = readPrivateFile(file);
+		const read = text === null ? null : parseFile(text);
+		if (read?.ok) data = read.file;
+		else if (read !== null) problem = read.reason;
+	} catch (error) {
+		problem = `phone.json cannot be read: ${error instanceof Error ? error.message : String(error)}`;
 	}
 
 	function keys(): nacl.BoxKeyPair {
@@ -302,6 +350,40 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			save();
 			return true;
 		},
-		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen })),
+		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen, push: stored.push != null })),
+		notify: () => data.notify === true,
+		setNotify(notify) {
+			if (data.notify === notify) return;
+			data.notify = notify;
+			save();
+		},
+		vapidKeys() {
+			if (data.vapid == null) {
+				data.vapid = makeVapidKeys();
+				save();
+			}
+			return data.vapid;
+		},
+		setPush(id, subscription) {
+			const stored = data.devices.find(each => each.id === id);
+			if (!stored) return false;
+			// The same subscription again (every connect sends it, since endpoints rotate) writes nothing.
+			if (sameSubscription(stored.push, subscription)) return true;
+			// A phone paired again is a new device with the same push endpoint: only the newest is pushed.
+			const others = data.devices.filter(each => each !== stored && subscription !== null && each.push?.endpoint === subscription.endpoint);
+			const before = others.map(each => each.push ?? null);
+			for (const each of others) each.push = null;
+			const earlier = stored.push ?? null;
+			stored.push = subscription;
+			try {
+				save();
+			} catch (error) {
+				stored.push = earlier;
+				others.forEach((each, index) => (each.push = before[index] ?? null));
+				throw error;
+			}
+			return true;
+		},
+		pushTargets: () => data.devices.flatMap(stored => (stored.push ? [{ id: stored.id, subscription: stored.push }] : [])),
 	};
 }

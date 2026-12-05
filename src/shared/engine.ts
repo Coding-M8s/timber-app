@@ -1580,6 +1580,13 @@ export interface Engine {
 	 */
 	setPhoneBridge(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
 	/**
+	 * Push the paired phones that turned notifications on, or stop, when an agent needs the person (issue 460). Kept
+	 * for the next start, and it works only while Let phones connect is on. Answers with the status after.
+	 */
+	setPhoneNotify(request: { enabled: boolean }): Promise<PhoneBridgeStatus>;
+	/** Send one test notification to a paired phone. Throws, in plain words, when that phone has not turned notifications on or the push service did not take it. */
+	testPhoneNotify(request: { id: string }): Promise<void>;
+	/**
 	 * Make a one-time pairing link, shown as a QR code. It voids the one
 	 * before, works once, and ends after ten minutes. Throws when the bridge
 	 * is not running.

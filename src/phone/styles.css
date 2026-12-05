@@ -76,7 +76,8 @@ button {
 
 /* Welcome */
 
-.welcome {
+.welcome,
+.confirm {
 	gap: 20px;
 	padding: calc(var(--safe-top) + 44px) calc(var(--safe-right) + 24px) calc(var(--safe-bottom) + 32px) calc(var(--safe-left) + 24px);
 	overflow-y: auto;
@@ -192,12 +193,6 @@ button {
 /* Cancel stays at the regular weight, so Pair is the one that stands out. */
 .confirm .button-second {
 	font-weight: 400;
-}
-
-.confirm {
-	gap: 20px;
-	padding: calc(var(--safe-top) + 44px) calc(var(--safe-right) + 24px) calc(var(--safe-bottom) + 32px) calc(var(--safe-left) + 24px);
-	overflow-y: auto;
 }
 
 .confirm-logo {
@@ -529,6 +524,81 @@ button {
 	flex: none;
 	font-size: 13px;
 	color: var(--behind);
+}
+
+/* Notify this phone (issue 460): a row on the surface above the footer, a switch at its end. */
+.push-row {
+	padding: 12px 20px 0;
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.push-line {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.push-text {
+	flex-grow: 1;
+	min-width: 0;
+}
+
+.push-title {
+	display: block;
+	font-size: 14px;
+	color: var(--text);
+}
+
+.push-note {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-2);
+}
+
+.push-error {
+	margin: 8px 0 0;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--error);
+}
+
+.switch {
+	flex: none;
+	position: relative;
+	width: 44px;
+	height: 26px;
+	padding: 0;
+	border: 1px solid var(--line-raised);
+	border-radius: 13px;
+	background: transparent;
+}
+
+.switch::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--text-3);
+}
+
+.switch[aria-checked="true"] {
+	border-color: var(--text);
+	background: var(--text);
+}
+
+.switch[aria-checked="true"]::after {
+	left: 21px;
+	background: var(--surface);
+}
+
+.switch:disabled {
+	cursor: default;
 }
 
 .footer {

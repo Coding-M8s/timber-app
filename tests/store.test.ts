@@ -121,8 +121,10 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		checkForAppUpdate: async () => ({ kind: "idle" }),
 		onAppUpdateChanged: () => () => {},
 		installAppUpdate: async () => ({ outcome: "failed", message: "Not acted out here." }),
-		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null }),
-		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null }),
+		phoneBridgeStatus: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
+		setPhoneBridge: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
+		setPhoneNotify: async () => ({ enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false }),
+		testPhoneNotify: async () => {},
 		newPhoneOffer: async () => { throw new Error("Not acted out here."); },
 		listPhones: async () => [],
 		revokePhone: async () => [],
@@ -608,6 +610,16 @@ describe("the mock engine", () => {
 		await settle();
 		expect(modifiedCount(store, FEATURE)).toBe(11);
 		expect(await engine.loadRepository("/work/unknown")).toBeNull();
+	});
+});
+
+describe("phone notifications", () => {
+	test("a failed change throws, so Settings keeps the status it shows and says why", async () => {
+		const { store, engine } = await loadedStore();
+		engine.setPhoneNotify = async () => {
+			throw new Error("no answer");
+		};
+		await expect(store.setPhoneNotify({ enabled: true })).rejects.toThrow("no answer");
 	});
 });
 

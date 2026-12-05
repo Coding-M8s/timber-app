@@ -11,6 +11,8 @@ export interface PhoneControls {
 	failPhoneBridge(problem: string | null): void;
 	/** Put the https address (`name:port`) up or take it down, with an optional note why it cannot be had, as Tailscale does in the main process. Tells status listeners. */
 	setMockPhoneSecure(address: string | null, problem?: string | null): void;
+	/** Say whether a paired phone has turned its notifications on, as its own page does. Tells phone listeners. */
+	setMockPhonePush(id: string, on: boolean): void;
 }
 
 const ADDRESS = "192.168.1.24:7420";
@@ -18,7 +20,7 @@ const FINGERPRINT = "7K3Q · M9XD · 2RT8";
 const OFFER_LIFE_MS = 10 * 60 * 1000;
 
 /** The phone bridge as the mock acts it out: an in-memory switch, fake offers, and phones that pair and go by hand. Nothing listens. */
-export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
+export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneBridge" | "setPhoneNotify" | "testPhoneNotify" | "newPhoneOffer" | "listPhones" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged"> & PhoneControls {
 	let enabled = false;
 	let problem: string | null = null;
 	let failure: string | null = null;
@@ -26,6 +28,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 	let made = 0;
 	let secureAddress: string | null = null;
 	let secureProblem: string | null = null;
+	let notify = false;
 	const listeners = new Set<(phones: PairedPhone[]) => void>();
 	const statusListeners = new Set<(status: PhoneBridgeStatus) => void>();
 
@@ -33,7 +36,7 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		const running = enabled && problem === null;
 		return {
 			enabled, running, address: running ? ADDRESS : null, problem, fingerprint: running ? FINGERPRINT : null,
-			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null,
+			secureAddress: running ? secureAddress : null, secureProblem: running ? secureProblem : null, notify,
 		};
 	};
 	const tell = () => {
@@ -54,6 +57,14 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 			// Like the main process: with the bridge off, no phone is connected.
 			if (!wanted) change(phones.map(phone => ({ ...phone, connected: false })));
 			return status();
+		},
+		async setPhoneNotify({ enabled: wanted }) {
+			notify = wanted;
+			return status();
+		},
+		async testPhoneNotify({ id }) {
+			const phone = phones.find(each => each.id === id);
+			if (!phone || !phone.push) throw new Error("This phone has not turned on notifications.");
 		},
 		async newPhoneOffer() {
 			if (!status().running) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
@@ -90,11 +101,14 @@ export function createMockPhone(): Pick<Engine, "phoneBridgeStatus" | "setPhoneB
 		},
 		pairMockPhone(name) {
 			const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;
-			change([...phones, { id, name, connected: true, lastSeen: Date.now() }]);
+			change([...phones, { id, name, connected: true, lastSeen: Date.now(), push: false }]);
 			return id;
 		},
 		setMockPhoneConnected(id, connected) {
 			change(phones.map(phone => phone.id === id ? { ...phone, connected, lastSeen: Date.now() } : phone));
+		},
+		setMockPhonePush(id, on) {
+			change(phones.map(phone => phone.id === id ? { ...phone, push: on } : phone));
 		},
 		failPhoneBridge(next) {
 			failure = next;

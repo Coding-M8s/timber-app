@@ -3,6 +3,7 @@ import type { RepositoryFetch } from "../git-fetch";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams } from "./changes-params";
 import { readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-params";
 
 /**
@@ -114,6 +115,9 @@ export const PHONE_METHODS = {
 	fetchStatuses: { kind: "engine", writes: false, params: none },
 	listRepositoryGroups: { kind: "engine", writes: false, params: none },
 	fetchNow: { kind: "engine", writes: true, params: path },
+	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
+	readPush: { kind: "socket", writes: false, params: none },
+	setPush: { kind: "socket", writes: true, params: (params: unknown) => checked(readPushParams, params) },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -183,8 +187,18 @@ export interface PhoneTerminals {
 	onTerminalSize(listener: (size: PhoneTerminalSize) => void): () => void;
 }
 
+/**
+ * This phone's web push (issue 460), answered by the bridge for the phone that asks: the desktop's VAPID key and
+ * whether it notifies, and the subscription it keeps for this phone.
+ */
+export interface PhonePush {
+	readPush(): Promise<PushState>;
+	/** Keep this subscription for this phone, or with null stop its notifications. */
+	setPush(subscription: PushSubscriptionData | null): Promise<void>;
+}
+
 /** What the phone page may call of the desktop. Its screens take this, never the socket. */
-export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals;
+export type PhoneEngine = Pick<Engine, PhoneEngineMethod | PhoneEngineListener> & PhoneTerminals & PhonePush;
 
 /** Whether `name` is on the allowlist. Only its own keys count, never what every object has. */
 export function isPhoneMethod(name: string): name is PhoneMethod {

@@ -263,6 +263,8 @@ export type AppRPC = {
 			installAppUpdate: { params: AppUpdateInstallRequest; response: Answer<"installAppUpdate"> };
 			phoneBridgeStatus: { params: {}; response: Answer<"phoneBridgeStatus"> };
 			setPhoneBridge: { params: { enabled: boolean }; response: Answer<"setPhoneBridge"> };
+			setPhoneNotify: { params: { enabled: boolean }; response: Answer<"setPhoneNotify"> };
+			testPhoneNotify: { params: { id: string }; response: Answer<"testPhoneNotify"> };
 			newPhoneOffer: { params: {}; response: Answer<"newPhoneOffer"> };
 			listPhones: { params: {}; response: Answer<"listPhones"> };
 			revokePhone: { params: { id: string }; response: Answer<"revokePhone"> };
