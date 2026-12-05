@@ -299,15 +299,43 @@ describe("the Fetching section of Settings", () => {
 		<FetchSectionView draft={fetchDraftOf(saved)} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} {...props} />,
 	);
 
-	test("draws the switch, the interval, and why an interval cannot be saved", () => {
+	const intervalInput = (markup: string) => markup.match(/<input[^>]*inputMode="numeric"[^>]*>/)![0];
+	const switchInput = (markup: string) => markup.match(/<input type="checkbox" role="switch"[^>]*>/)![0];
+	const describedBy = (markup: string) => intervalInput(markup).match(/aria-describedby="([^"]+)"/)![1];
+
+	test("draws one Background fetching group: the switch, then the interval under it", () => {
 		const markup = view({});
-		expect(markup).toContain("Fetch in the background");
-		expect(markup).toContain('value="5"');
+		expect(markup).toContain('<h4 id="');
+		expect(markup).toContain(">Background fetching</h4>");
+		expect(markup.match(/class="settings-group"/g)?.length).toBe(1);
 		expect(markup).toContain("never pulls, merges, rebases, or changes a local branch or a working tree");
+		expect(switchInput(markup)).toContain('checked=""');
+		expect(markup).toContain(`${switchInput(markup)}<span class="check-text">Fetch in the background</span></label><span id="${switchInput(markup).match(/aria-describedby="([^"]+)"/)![1]}" class="field-hint">When this is off`);
+		expect(markup.indexOf("Fetch in the background")).toBeLessThan(markup.indexOf("Minutes between fetches"));
+		expect(markup).toContain('class="field fetch-interval"');
+		expect(intervalInput(markup)).toContain('value="5"');
+		expect(intervalInput(markup)).not.toContain("disabled");
+		expect(markup).toContain(`<span id="${describedBy(markup)}" class="field-hint">A whole number from 1 to 1440.`);
 		expect(markup).toContain('aria-disabled="true">Save</button>');
-		const wrong = view({ draft: { background: true, interval: "0" } });
-		expect(wrong).toContain('aria-invalid="true"');
-		expect(wrong).toContain("Enter a whole number of minutes from 1 to 1440.");
+	});
+
+	test("disables the interval while the switch is off, and Save still saves the change", () => {
+		const off = view({ draft: { background: false, interval: "5" } });
+		expect(switchInput(off)).not.toContain("checked");
+		expect(intervalInput(off)).toContain('disabled=""');
+		expect(off).toContain('aria-disabled="false">Save</button>');
+	});
+
+	test("tells a bad interval under its field, in place of the hint, and holds Save", () => {
+		for (const draft of [{ background: true, interval: "0" }, { background: false, interval: "0" }]) {
+			const wrong = view({ draft });
+			expect(intervalInput(wrong)).toContain('aria-invalid="true"');
+			expect(wrong).toContain(`<span id="${describedBy(wrong)}" class="field-hint error" role="alert">Enter a whole number of minutes from 1 to 1440.</span>`);
+			expect(wrong).not.toContain("A whole number from 1 to 1440.");
+			expect(wrong).not.toContain("sidebar-error");
+			expect(wrong).toContain('aria-disabled="true">Save</button>');
+		}
+		expect(intervalInput(view({ draft: { background: false, interval: "0" } }))).toContain('disabled=""');
 	});
 
 	test("is a section of the dialog, and saving it changes the preferences the engine holds", async () => {

@@ -2290,7 +2290,7 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Editor, Layout, Rendering, Shortcuts, Tags,
+  of setting; Agents, Chops, Editor, Fetching, Layout, Rendering, Shortcuts, Tags,
   Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
@@ -2403,6 +2403,16 @@ logins. The app never reads a tracker login and never signs in.
   with nothing in it. A field keeps its width, and Reset takes the
   field's height, so a row does not move when Reset shows beside it. Its
   description is two sentences.
+  Settings, Fetching (issue 599) has one group, "Background fetching" ("A
+  fetch only updates remote-tracking branches: it never pulls, merges,
+  rebases, or changes a local branch or a working tree."): the switch
+  "Fetch in the background" with its hint, then "Minutes between
+  fetches" in the same row, set in under it with a line on its left, so it
+  reads as the switch's own setting. While the switch is off the interval
+  is disabled and dimmed. An interval that cannot be saved is told under
+  its field, in place of its hint (`FieldNote`, as in Terminal and Editor), and holds Save as before, also while
+  the switch is off; turning the switch on again lets it be corrected.
+  Its description is one sentence.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
