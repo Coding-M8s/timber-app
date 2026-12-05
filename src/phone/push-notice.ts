@@ -1,0 +1,62 @@
+/**
+ * What the service worker (sw.ts) decides about a push and a tap on its
+ * notification, kept apart so it is tested without a worker (issue 460, see
+ * docs/phone.md). Only sw.ts imports this file, and nothing in the page does:
+ * a module both entries import would be hoisted into a shared chunk, and a
+ * classic worker cannot import.
+ */
+
+/** The cache and request the worker saves a tapped session in, and the page reads it from (platform.ts holds the same two). */
+export const OPEN_CACHE = "timber-push";
+export const OPEN_REQUEST = "./open-session";
+
+/** The icon a notification shows, beside sw.js at the page's root. */
+const ICON = "./icon-192.png";
+
+/** What a push shows when it cannot be read: Safari revokes a subscription whose pushes show nothing. */
+const GENERIC = { title: "Timber", body: "An agent needs you." };
+
+/** The tag of a test notification, which opens no session. */
+const TEST_TAG = "timber-test";
+
+export interface Notice {
+	title: string;
+	options: { body: string; tag: string; renotify: true; data: { session: string | null }; icon: string };
+}
+
+/** The desktop's payload (src/shared/phone/push.ts) from the bytes' text, or null when it is not one. */
+function readPayload(text: string): { title: string; body: string; session: string | null } | null {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	const { v, title, body, session } = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+	if (v !== 1 || typeof title !== "string" || typeof body !== "string") return null;
+	if (session !== null && typeof session !== "string") return null;
+	return { title, body, session };
+}
+
+/** The notification for a push whose data reads as `text` (null when it had none). Always one, readable or not. */
+export function noticeFor(text: string | null): Notice {
+	const read = text === null ? null : readPayload(text);
+	const shown = read ?? { ...GENERIC, session: null };
+	const session = shown.session !== null && shown.session !== "" ? shown.session : null;
+	return {
+		title: shown.title === "" ? GENERIC.title : shown.title,
+		// renotify: a second Needs you for the same session sounds on Android instead of replacing the first silently.
+		options: { body: shown.body, tag: session ?? TEST_TAG, renotify: true, data: { session }, icon: ICON },
+	};
+}
+
+/** The session a notification carries in its data, or null. */
+export function sessionOf(data: unknown): string | null {
+	const session = (typeof data === "object" && data !== null ? (data as { session?: unknown }).session : null) ?? null;
+	return typeof session === "string" && session !== "" ? session : null;
+}
+
+/** What a tap does: tell an open window, or open one. */
+export function tapStep(windowCount: number): "focus" | "open" {
+	return windowCount > 0 ? "focus" : "open";
+}

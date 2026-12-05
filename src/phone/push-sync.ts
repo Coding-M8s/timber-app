@@ -1,0 +1,91 @@
+import type { PhoneEngine } from "../shared/phone/methods";
+import type { PushState } from "../shared/phone/push";
+import type { BrowserPush } from "./platform";
+import { resubscribeStep } from "./push-state";
+
+/**
+ * What the page does with web push against the desktop and the phone's own
+ * push (issue 460, see docs/phone.md). No React here, so it is tested on its
+ * own.
+ */
+
+type PushEngine = Pick<PhoneEngine, "readPush" | "setPush">;
+
+/** What the page knows after a connect: the desktop's answer (null when it gave none), and whether this phone holds a subscription. */
+export interface PushSync {
+	state: PushState | null;
+	held: boolean;
+}
+
+/** What a tap on the switch does: null while it is busy or the desktop has not said, else whether it turns on, with the desktop's key. */
+export function toggleAction(known: PushSync, busy: boolean): { turningOn: boolean; key: string } | null {
+	if (busy || known.state === null) return null;
+	return { turningOn: !(known.held && known.state.subscribed), key: known.state.key };
+}
+
+/** What the page knows once a tap has turned the subscription on or off. */
+export function toggled(before: PushSync, turningOn: boolean): PushSync {
+	return { held: turningOn, state: before.state === null ? null : { ...before.state, subscribed: turningOn } };
+}
+
+/**
+ * On every connect: read the desktop's push state and mend the subscription this phone holds, never asking for
+ * permission. Best effort: what fails is left as it is, and the next connect tries again.
+ */
+export async function syncPush(engine: PushEngine, push: BrowserPush): Promise<PushSync> {
+	if (!push.availability().ok) return { state: null, held: false };
+	let state: PushState;
+	try {
+		state = await engine.readPush();
+	} catch {
+		return { state: null, held: (await push.subscription().catch(() => null)) !== null };
+	}
+	const held = await push.subscription().catch(() => null);
+	const step = resubscribeStep(state, held, push.permission());
+	try {
+		if (step === "send" && held !== null) await engine.setPush(held.data);
+		else if (step === "drop") await push.disable();
+		else if (step === "remake") await engine.setPush(await push.enable(state.key));
+	} catch {
+		// Left as it is; the desktop's answer says whether it holds one.
+	}
+	const after = step === "none" ? held : await push.subscription().catch(() => null);
+	return { state: step === "send" || step === "remake" ? { ...state, subscribed: after !== null } : { ...state, subscribed: step === "drop" ? false : state.subscribed }, held: after !== null };
+}
+
+/** Turn on: permission first, inside the tap, then the desktop keeps what the phone made. A subscription the desktop did not take is dropped. */
+export async function enablePush(engine: PushEngine, push: BrowserPush, key: string): Promise<void> {
+	const data = await push.enable(key);
+	try {
+		await engine.setPush(data);
+	} catch (error) {
+		await push.disable().catch(() => undefined);
+		throw error;
+	}
+}
+
+/** Turn off: the desktop forgets this phone first, then the phone unsubscribes. */
+export async function disablePush(engine: PushEngine, push: BrowserPush): Promise<void> {
+	await engine.setPush(null);
+	await push.disable();
+}
+
+/** How long the unsubscribe on Disconnect may take after the desktop has answered or run out of time. */
+const UNSUBSCRIBE_MS = 500;
+
+/**
+ * On Disconnect: tell the desktop to stop, waiting at most `milliseconds`, and unsubscribe, waiting a little longer
+ * at most, so the whole call is over in about `milliseconds` plus half a second. Never throws.
+ */
+export async function stopPush(engine: Pick<PhoneEngine, "setPush"> | null, push: BrowserPush, milliseconds: number): Promise<void> {
+	const within = (work: Promise<unknown>, limit: number) =>
+		new Promise<void>(done => {
+			const timer = setTimeout(done, limit);
+			void work.then(() => undefined, () => undefined).then(() => {
+				clearTimeout(timer);
+				done();
+			});
+		});
+	if (engine !== null) await within(engine.setPush(null), milliseconds);
+	await within(push.disable(), UNSUBSCRIBE_MS);
+}

@@ -139,3 +139,79 @@ export function codeStepOffer(code: string, origin: string, answer: unknown): { 
 	if (published === null) return { reason: NO_OFFER_REASON };
 	return { origin, offer: { ...published, token: codeToken(code), endpoint: new URL(origin).host } };
 }
+
+/** What the page does about a tapped session's id now (issue 460), as `openedSessionStep` decides once it may. */
+export interface OpenedSessionState {
+	pending: string | null;
+	/** The id a read was started for, and whether it has finished. */
+	read: { id: string; done: boolean } | null;
+	/** The page is on the demo, Welcome, or Confirm, where a session cannot be opened. */
+	away: boolean;
+	connected: boolean;
+	repositories: readonly Repository[] | null;
+	sessions: readonly { id: string; worktree: string }[];
+}
+
+/** "idle" with no id, "drop" the id, "wait" for the connection, "forget" a read made before it dropped, "read" the workspace again first, or where the id goes. */
+export function openedEffectStep(state: OpenedSessionState): "idle" | "drop" | "wait" | "forget" | "read" | "none" | { worktree: string } {
+	const { pending, read, away, connected, repositories, sessions } = state;
+	if (pending === null) return "idle";
+	if (away) return "drop";
+	// A read made before the connection dropped proves nothing: forget it, and read again once connected.
+	if (!connected) return read === null ? "wait" : "forget";
+	// A page resumed by the tap holds lists from before it slept, and a socket that may be dead: read again, and decide after.
+	if (read?.id !== pending) return "read";
+	return openedSessionStep(repositories, sessions, pending, read.done);
+}
+
+/**
+ * Where a tapped notification goes (issue 460): the worktree of session `id`, or "wait" while the workspace has not
+ * been read, or "none" when it has and the session is not in it. Found as `waitingBanner` finds a session's worktree.
+ * `fresh` is whether a read that started after the id was taken has finished: a page resumed by the tap holds lists
+ * from before it slept, which lack a session made meanwhile, so nothing is decided from them.
+ */
+export function openedSessionStep(repositories: readonly Repository[] | null, sessions: readonly { id: string; worktree: string }[], id: string, fresh: boolean): { worktree: string } | "wait" | "none" {
+	if (repositories === null || !fresh) return "wait";
+	const session = sessions.find(each => each.id === id);
+	const found = session === undefined ? null : findWorktree(repositories, session.worktree);
+	return found === null ? "none" : { worktree: found.worktree.id };
+}
+
+/** The page is somewhere a tapped session cannot be opened: on the demo, Welcome, or Confirm. */
+export function openedAway(demoActive: boolean, screenName: string): boolean {
+	return demoActive || screenName === "welcome" || screenName === "confirm";
+}
+
+/** The screens a tapped notification can end on. */
+export type OpenedScreen = { name: "workspace" } | { name: "worktree"; id: string; session: string };
+
+/** What the effect does: forget the read, wait, read again, or finish the tap (and go to `screen`, when it is not null). */
+export type OpenedPlan = { act: "clear" | "wait" | "read" } | { act: "open"; screen: OpenedScreen | null };
+
+/** `openedEffectStep` as the effect acts on it. */
+export function openedEffectPlan(state: OpenedSessionState): OpenedPlan {
+	const step = openedEffectStep(state);
+	if (step === "idle" || step === "forget") return { act: "clear" };
+	if (step === "wait" || step === "read") return { act: step };
+	if (step === "drop") return { act: "open", screen: null };
+	if (step === "none") return { act: "open", screen: { name: "workspace" } };
+	return { act: "open", screen: { name: "worktree", id: step.worktree, session: state.pending ?? "" } };
+}
+
+/** Whether the socket a read started on is still the page's and connected. `connected` is asked only of a socket. */
+export function socketHeld(started: unknown, current: unknown, connected: () => boolean): boolean {
+	return started !== null && current === started && connected();
+}
+
+/** The read after the one for `id` finished: done when its socket held (or on the demo), forgotten when not, and any other id's read as it was. */
+export function settledRead(now: { id: string; done: boolean } | null, id: string, held: boolean): { id: string; done: boolean } | null {
+	if (now?.id !== id) return now;
+	return held ? { id, done: true } : null;
+}
+
+/** The worktree screen's worktree and what keys its page, or null when the page is not on one or its worktree is not listed. */
+export function shownWorktree(repositories: readonly Repository[] | null, screen: { name: string; id?: string; session?: string | undefined }): { repository: Repository; worktree: Worktree; session: string | undefined; key: string } | null {
+	const found = screen.name === "worktree" ? findWorktree(repositories, screen.id ?? "") : null;
+	if (found === null) return null;
+	return { ...found, session: screen.session, key: `${found.worktree.id}\0${screen.session ?? ""}` };
+}

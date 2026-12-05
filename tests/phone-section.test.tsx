@@ -5,15 +5,15 @@ import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../src/mainview/sh
 import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false };
 const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", code: "7K3Q-M9XD", expiresAt: NOW + 600_000 };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 const SECURE_OFFER = { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" };
 
 const noop = () => {};
 const props = (more: Partial<PhoneSectionViewProps> = {}): PhoneSectionViewProps => ({
-	status: OFF, offer: null, phones: [], now: NOW, problem: null, onToggle: noop, onCopyLink: noop, onNewCode: noop, onRevoke: noop, ...more,
+	status: OFF, offer: null, phones: [], now: NOW, problem: null, onToggle: noop, onCopyLink: noop, onNewCode: noop, onRevoke: noop, onNotify: noop, onTest: noop, ...more,
 });
 const view = (more: Partial<PhoneSectionViewProps> = {}) => renderToStaticMarkup(<PhoneSectionView {...props(more)} />);
 
@@ -83,8 +83,8 @@ describe("Settings, Phone", () => {
 
 	test("lists phones as connected now or last seen, with Revoke", () => {
 		const markup = view({ phones: [
-			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW },
-			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW - 3 * 3_600_000 },
+			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false },
+			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW - 3 * 3_600_000, push: true },
 		] });
 		expect(markup).toContain("iPhone");
 		expect(markup).toContain(" · connected now");
@@ -107,7 +107,38 @@ describe("Settings, Phone", () => {
 		expect(markup.split(text)).toHaveLength(2);
 	});
 
+	test("Notify phones is a check under Let phones connect, off by default, disabled while phones may not connect, with its line", () => {
+		const off = view();
+		expect(off).toContain("Notify phones when an agent needs you");
+		expect(off).toContain("A phone turns notifications on in its own Timber page, opened from the HTTPS address and added to the home screen.");
+		expect(off.indexOf("Let phones connect")).toBeLessThan(off.indexOf("Notify phones when an agent needs you"));
+		expect(off).toMatch(/<input[^>]*disabled=""[^>]*>[^]*Notify phones/);
+		const on = view({ status: { ...ON, notify: true } });
+		expect(on.match(/<input[^>]*>/g)!.filter(input => input.includes("checked") && input.includes("disabled"))).toEqual([]);
+		expect(on.match(/<input[^>]*>/g)!.filter(input => input.includes("checked")).length).toBe(2);
+		const enabledOnly = view({ status: ON });
+		expect(enabledOnly.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toEqual([]);
+	});
+
+	test("a phone with notifications shows it and Send test, and one without shows neither", () => {
+		const markup = view({ phones: [
+			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true },
+			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW, push: false },
+		] });
+		expect(markup).toContain(" · connected now · Notifications on");
+		expect(markup.match(/Notifications on/g)).toHaveLength(1);
+		expect(markup).toContain('aria-label="Send test to iPhone"');
+		expect(markup).not.toContain("Send test to Pixel");
+	});
+
+	test("a note after an action is plain, not an alert, and is left out when there is none", () => {
+		const markup = view({ status: ON, note: "Test notification sent to iPhone." });
+		expect(markup).toContain('<p class="phone-copy phone-note" role="status">Test notification sent to iPhone.</p>');
+		expect(markup).not.toContain("field-error");
+		expect(view({ status: ON })).not.toContain('role="status"');
+	});
+
 	test("no em dash in the section", () => {
-		expect(view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null }] })).not.toContain(String.fromCharCode(0x2014));
+		expect(view({ status: ON, offer: OFFER, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
 	});
 });

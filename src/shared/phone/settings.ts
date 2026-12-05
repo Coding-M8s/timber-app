@@ -12,6 +12,8 @@ export interface PhoneBridgeStatus {
 	secureAddress: string | null;
 	/** Why there is no https address although Tailscale is on, in plain words. A note, not an error: the Wi-Fi address still works. */
 	secureProblem: string | null;
+	/** Whether phones are pushed when an agent needs the person (issue 460). */
+	notify: boolean;
 }
 
 /** The one-time pairing link, shown as a QR code. */
@@ -33,4 +35,6 @@ export interface PairedPhone {
 	connected: boolean;
 	/** Milliseconds since the epoch, null when it never connected again. */
 	lastSeen: number | null;
+	/** Whether the desktop holds a push subscription for it. */
+	push: boolean;
 }

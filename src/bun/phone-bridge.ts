@@ -18,7 +18,8 @@ import {
 	type Channel, type HelloFrame, createChannel, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
 import type { PhoneBridgeStatus, PhoneOffer } from "../shared/phone/settings";
-import type { PhonePairing } from "./phone-pairing";
+import { type PushState, type PushSubscriptionData } from "../shared/phone/push";
+import { type PhonePairing, sameSubscription } from "./phone-pairing";
 
 /**
  * The phone bridge (see docs/phone.md): an http server for the built phone
@@ -180,14 +181,14 @@ export function phoneHost(
 
 /** What the desktop says about its bridge: running at an address, or off with the reason, if any. */
 export function bridgeStatus(
-	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint">,
+	pairing: Pick<PhonePairing, "enabled" | "problem" | "fingerprint" | "notify">,
 	bridge: Pick<PhoneBridge, "host" | "port" | "secureAddress"> | null,
 	startProblem: string | null,
 	secureProblem: string | null = null,
 ): PhoneBridgeStatus {
 	const running = bridge !== null && (bridge.host !== null || bridge.secureAddress !== null);
 	if (!running) {
-		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null };
+		return { enabled: pairing.enabled(), running: false, address: null, problem: pairing.problem() ?? startProblem, fingerprint: null, secureAddress: null, secureProblem: null, notify: pairing.notify() };
 	}
 	return {
 		enabled: pairing.enabled(),
@@ -197,6 +198,7 @@ export function bridgeStatus(
 		fingerprint: pairing.fingerprint(),
 		secureAddress: bridge.secureAddress,
 		secureProblem,
+		notify: pairing.notify(),
 	};
 }
 
@@ -408,14 +410,36 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		return { outcome: "subscribed", data: snapshot.data, seq: snapshot.seq, cols: size.cols, rows: size.rows };
 	}
 
+	/** What a phone needs to turn notifications on: the desktop's key, whether it notifies, and this phone's own subscription. */
+	function readPush(socket: Socket): PushState {
+		const subscribed = pairing.pushTargets().some(target => target.id === socket.data.deviceId);
+		return { key: pairing.vapidKeys().publicKey, enabled: pairing.enabled() && pairing.notify(), subscribed };
+	}
+
+	/** Keep this phone's subscription, or drop it with null. The one already kept saves nothing and tells nobody. Answers whether the window should be told. */
+	function setPush(socket: Socket, subscription: PushSubscriptionData | null): boolean {
+		const kept = pairing.pushTargets().find(target => target.id === socket.data.deviceId)?.subscription ?? null;
+		// Every connect sends the subscription again: when it is the one kept, nothing is saved and the window is not told.
+		if (sameSubscription(kept, subscription)) return false;
+		pairing.setPush(socket.data.deviceId, subscription);
+		return true;
+	}
+
 	/** The bridge's own calls, answered at once, with nothing awaited, so a subscribe's answer goes out before any later part. */
-	function answerSocket(socket: Socket, method: PhoneSocketMethod, id: string, reply: (message: PhoneAnswer) => void, request: number): void {
+	function answerSocket(socket: Socket, method: PhoneSocketMethod, params: unknown, reply: (message: PhoneAnswer) => void, request: number): void {
 		if (method === "unsubscribeTerminal") {
-			socket.data.subscriptions.delete(id);
+			socket.data.subscriptions.delete(params as string);
 			return reply({ id: request, result: null });
 		}
 		try {
-			reply({ id: request, result: subscribe(socket, id) });
+			if (method === "readPush") return reply({ id: request, result: readPush(socket) });
+			if (method === "setPush") {
+				const changed = setPush(socket, params as PushSubscriptionData | null);
+				reply({ id: request, result: null });
+				if (changed) onChange?.();
+				return;
+			}
+			reply({ id: request, result: subscribe(socket, params as string) });
 		} catch (error) {
 			reply({ id: request, error: messageOf(error) });
 		}
@@ -543,7 +567,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		const { method, params } = taken;
 		const entry = PHONE_METHODS[method];
 		// The bridge's own calls are answered at once, so a subscribe's answer goes out before any later part.
-		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params as string, reply, request.id);
+		if (entry.kind === "socket") return answerSocket(socket, method as PhoneSocketMethod, params, reply, request.id);
 		// A write (typed input, a commit, a pull) is never held up by reads, and never counted with them.
 		if (entry.writes) return settle(reply, request.id, () => call(method as PhoneEngineMethod, params));
 		if (reads >= MAX_READS_IN_FLIGHT) return reply({ id: request.id, error: "Timber is busy with this phone's other reads. Try again in a moment." });
@@ -568,7 +592,8 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 		if (file === undefined) return new Response("Not found.", { status: 404 });
 		const extension = file.slice(file.lastIndexOf("."));
 		const headers: Record<string, string> = { "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream", "x-content-type-options": "nosniff" };
-		if (extension === ".html") headers["cache-control"] = "no-store";
+		// The service worker is looked for again by the browser, so a new build reaches phones that have the old one.
+		if (extension === ".html" || url.pathname === "/sw.js") headers["cache-control"] = "no-store";
 		return new Response(Bun.file(file), { headers });
 	};
 

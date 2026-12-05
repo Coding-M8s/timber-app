@@ -26,6 +26,8 @@ export interface WorktreeScreenProps {
 	/** The page's light or dark choice, which the Terminal screen's xterm draws in. */
 	appearance: PhoneAppearance;
 	onBack: () => void;
+	/** A session to have open at first, as a tapped notification asks (issue 460). */
+	initialSession?: string | undefined;
 	/** Read the repository's worktrees again, as after a commit, a pull, or a push. */
 	onReload: () => void;
 	/** A session the Actions tab started, to put in the page's list. The screen opens its terminal. */
@@ -42,9 +44,10 @@ type Tab = "sessions" | "changes" | "actions";
  * Rebase, and Open pull request (issue 455). A session
  * closed on the desktop while open here goes back to the list with a note.
  */
-export function WorktreeScreen({ engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree }: WorktreeScreenProps) {
+export function WorktreeScreen(props: WorktreeScreenProps) {
+	const { engine, repository, worktree, sessions, status, reloadTick, appearance, onBack, onReload, onSession, onNewWorktree } = props;
 	const [tab, setTab] = useState<Tab>("sessions");
-	const { shownSession, closedNote, open, close } = useOpenSession(sessions);
+	const { shownSession, closedNote, open, close } = useOpenSession(sessions, props.initialSession);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, onChanges, reloadTick);
 	const { request, opened, setOpened } = changes;
@@ -150,8 +153,8 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
  * The session open on the Terminal screen, if any, from the desktop's list as it is now. Once the open session is
  * gone from the list, closed on the desktop, the screen goes back to the list and says so.
  */
-function useOpenSession(sessions: readonly TerminalSession[]) {
-	const [openId, setOpenId] = useState<string | null>(null);
+function useOpenSession(sessions: readonly TerminalSession[], initial: string | undefined) {
+	const [openId, setOpenId] = useState<string | null>(initial ?? null);
 	const [closedNote, setClosedNote] = useState(false);
 	const shownSession = openId === null ? null : sessions.find(session => session.id === openId) ?? null;
 	useEffect(() => {
