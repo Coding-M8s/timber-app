@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { IssueUpdateDetail, IssueUpdateResult } from "../src/shared/bots";
 import { type IssuePeopleResult, UNSUPPORTED_PEOPLE_MESSAGE } from "../src/shared/issue-people";
-import { assignCommand, assigneeMenu, describeAssignCommand, describeAssigned, describeAssigneeButton, describeChoice, describeMenuCommand } from "../src/mainview/issue-assign-format";
+import { assignCommand, assigneeMenu, assigneeMenuKey, describeAssignCommand, describeAssigned, describeAssigneeButton, describeChoice, describeMenuCommand } from "../src/mainview/issue-assign-format";
 
 const found = (people: { id: string; name: string; me: boolean | null }[], truncated = false): IssuePeopleResult => ({ ok: true, outcome: "found", people, truncated });
 const github = found([{ id: "jo-park", name: "jo-park", me: false }, { id: "octo-sam", name: "octo-sam", me: true }]);
@@ -83,5 +83,19 @@ describe("the menu's words", () => {
 	test("the button says whose it is, and while assigning, says so", () => {
 		expect(describeAssigneeButton("jira", "ENG-4", null, false)).toEqual({ label: "Assignee of ENG-4: Unassigned. Change it", title: "Assign ENG-4 to someone else" });
 		expect(describeAssigneeButton("github", "42", "jo-park", true)).toEqual({ label: "Assignee of #42: jo-park. Assigning", title: "Assigning" });
+	});
+});
+
+describe("assigneeMenuKey", () => {
+	test("the arrows move and wrap, Home and End jump, Escape and Tab close, and other keys are left alone", () => {
+		expect(assigneeMenuKey(4, 3, "ArrowDown")).toBe(0);
+		expect(assigneeMenuKey(4, 0, "ArrowUp")).toBe(3);
+		expect(assigneeMenuKey(4, 1, "ArrowDown")).toBe(2);
+		expect(assigneeMenuKey(4, 2, "Home")).toBe(0);
+		expect(assigneeMenuKey(4, 0, "End")).toBe(3);
+		expect(assigneeMenuKey(4, 1, "Escape")).toBe("close");
+		expect(assigneeMenuKey(4, 1, "Tab")).toBe("close");
+		expect(assigneeMenuKey(4, 1, "Enter")).toBeNull();
+		expect(assigneeMenuKey(4, 1, "a")).toBeNull();
 	});
 });

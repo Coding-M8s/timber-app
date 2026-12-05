@@ -4070,7 +4070,8 @@ Each repository's board lists issues that Timber reads with its own logins.
   no one is marked as the account, and only Me and Unassigned, with why,
   when there is no list. `AssigneeMenu.tsx` draws the button and the menu
   for the List and the panel's Assignee chip (`AssigneeControl` in
-  `IssueViews.tsx`), and a card's Assign to me; `assignActions` in
+  `IssueViews.tsx`), its keys decided by `assigneeMenuKey`, and a card's
+  Assign to me; `assignActions` in
   `IssuesBoard.tsx` offers them only where `detailsHere` is true, so a
   GitHub issue of another repository is never assigned by its number here.
   Start work (`src/mainview/start-work-format.ts`) no longer refuses an

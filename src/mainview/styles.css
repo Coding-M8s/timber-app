@@ -9131,6 +9131,8 @@ pre:focus-visible {
 
 /* The details panel (issue 632): beside the board, scrolling on its own. */
 .issue-details {
+	/* The box of its visually hidden labels, so they scroll with it and never make the window scroll. */
+	position: relative;
 	flex: 0 0 min(400px, 45%);
 	min-width: 0;
 	display: flex;

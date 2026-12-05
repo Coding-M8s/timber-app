@@ -99,6 +99,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the issue
 		await page.evaluate(`${ENGINE}.setIssueUpdates(null)`);
 	}, 30_000);
 
+	test("a panel taller than a short window scrolls inside itself: the window never scrolls, its hidden labels included", async () => {
+		const [width, height] = await page.evaluate<[number, number]>("[innerWidth, innerHeight]");
+		await page.resize(1270, 480);
+		try {
+			await openOn41("board");
+			const sizes = await page.evaluate<{ page: number; window: number; panel: boolean }>(`({
+				page: document.documentElement.scrollHeight, window: innerHeight,
+				panel: ${PANEL}.scrollHeight > ${PANEL}.clientHeight,
+			})`);
+			expect(sizes).toEqual({ page: 480, window: 480, panel: true });
+		} finally {
+			await page.resize(width, height);
+		}
+	}, 30_000);
+
 	test("Escape closes the panel and gives the keyboard back to the title", async () => {
 		await openOn41("list");
 		await page.press("Escape");
