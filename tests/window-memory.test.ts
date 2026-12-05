@@ -99,7 +99,7 @@ describe("the saved window", () => {
 
 	test("leaves every other part of the settings as it is, and they leave it", async () => {
 		const { memory, layout } = appOn({ window: normal() });
-		const arranged = { sidebarWidth: 344, collapsed: ["/work/sample"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "header", label: null, blocked: true, people: [] } }, collapsedGroups: ["g-work"], openAgentLists: ["/work/sample-worktrees/feature"], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const };
+		const arranged = { sidebarWidth: 344, collapsed: ["/work/sample"], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "header", label: null, blocked: true, people: [] } }, collapsedGroups: ["g-work"], openAgentLists: ["/work/sample-worktrees/feature"], chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const, reviewLogins: { "/work/sample": "octo-sam" } };
 		await Promise.all([layout.save(arranged), memory.flush()]);
 		expect(onDisk().layout).toEqual(arranged);
 		expect(onDisk().window).toEqual({ frame, maximized: false });

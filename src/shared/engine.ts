@@ -41,6 +41,7 @@ import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses
 import type { MoveSupportResult } from "./issue-moves";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
+import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { PullConfirmSetting } from "./pull-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
@@ -644,6 +645,31 @@ export interface Engine {
 	 * call again.
 	 */
 	readReviewers(request: ReviewersRequest): Promise<ReviewersLookup>;
+	/**
+	 * A worktree's branch review, from `refs/timber/reviews/<branch>`, read
+	 * by `timber __app-review read` with no network: the latest round, and
+	 * every person's decisions, local ones merged over the remote copy as
+	 * last fetched (./review-artifacts.ts). Found, none, failed with Timber's
+	 * reason, or a failure with a message, marked unsupported when the
+	 * Timber found has no `__app-review`. Everything in it is other people's
+	 * text: show it as text only. Writes no ref. Safe to call again.
+	 */
+	readReview(request: ReviewRequest): Promise<ReviewLookup>;
+	/**
+	 * Record the person's own decision on a finding or a question with
+	 * `timber __app-review decide`: Timber reads the login from GitHub or
+	 * Bitbucket, saves the decision on the local ref, then fetches, merges,
+	 * and pushes. Unreachable, it is still saved, with `shared: false`. Run
+	 * one at a time per worktree. Not safe to repeat blindly: each run
+	 * records the decision again.
+	 */
+	decideReview(request: ReviewDecideRequest): Promise<ReviewLookup>;
+	/** Fetch, merge, and push a worktree's review with `timber __app-review sync`, which also pushes decisions not shared yet. Safe to call again. */
+	syncReview(request: ReviewRequest): Promise<ReviewLookup>;
+	/** An older round of a review, read with `git cat-file` from the commit a record named. Read-only. */
+	readReviewRound(request: ReviewRoundRequest): Promise<ReviewRoundLookup>;
+	/** One shot of a round, as a data URL of an image, read with `git cat-file`. Read-only; at most 5 MB. */
+	readReviewShot(request: ReviewShotRequest): Promise<ReviewShotLookup>;
 	/**
 	 * Issues of one tracker that match typed text, for suggestions in the New
 	 * worktree dialog, found by `timber __app-issues search` with Timber's own

@@ -1,0 +1,258 @@
+import type { Engine } from "../../shared/engine";
+import { messageOf } from "../../shared/error-message";
+import { type ReportDecision, type ReviewLookup, type ReviewRecord, decisionProblem, ownEntry } from "../../shared/review-artifact";
+import { sameDecision } from "../review-artifact-format";
+import type { AppState, PendingDecision, ReviewTab } from "./state";
+
+/**
+ * The Review tab's reads, decisions, and syncs (issue 662), apart from the
+ * store so they can be read whole. Timber does every write: a decision is
+ * `timber __app-review decide`, which saves it on the local ref and pushes,
+ * and a sync is `timber __app-review sync`. The app keeps only what Timber
+ * answered and the decisions still waiting for it.
+ *
+ * - Decisions of one worktree run one at a time, in the order they were
+ *   made: Timber records each by moving the local ref, so two at once would
+ *   race. A decision shows at once and stays marked until Timber answers.
+ * - Only the latest read or sync of a worktree is shown; an older answer
+ *   that arrives late is dropped.
+ * - A Timber without `__app-review` is noted once, and nothing more is asked
+ *   of it until the Timber in use changes (`forgetSupport`).
+ */
+export interface ReviewTabsDeps {
+	engine: Pick<Engine, "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot">;
+	state: () => AppState;
+	update: (patch: Partial<AppState>) => void;
+	/** The person's review login for a repository, as Timber named it on a decision, to remember across runs. */
+	rememberLogin: (repository: string, login: string) => void;
+	showToast: (text: string, problem?: boolean) => void;
+	now?: () => number;
+}
+
+export interface ReviewTabs {
+	/** Read a worktree's review with no network, and sync it once when background fetching is on and it was not synced yet this run. */
+	look(repository: string, worktreeId: string, path: string, branch: string | null, background: boolean): Promise<void>;
+	/** Fetch, merge, and push: Fetch, Push decisions, and Retry. `quiet` for one nobody pressed: its failure shows only on the sync bar. */
+	sync(worktreeId: string, quiet?: boolean): Promise<void>;
+	/** After a fetch of a repository ended: sync the shown worktree's review when it has one. */
+	fetched(repository: string): void;
+	/** Record the person's own decision. Never throws. */
+	decide(worktreeId: string, decision: ReportDecision): string | null;
+	/** Run a decision that failed again. */
+	retry(worktreeId: string, slug: string): void;
+	/** Show a round: the latest takes decisions; an older one is read from the ref, read-only. */
+	showRound(worktreeId: string, round: number): Promise<void>;
+	/** The bytes of a shot, as a data URL, or why not. */
+	readShot(worktreeId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; message: string }>;
+	/** The Timber in use changed: ask the next one again. */
+	forgetSupport(): void;
+}
+
+const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
+
+export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
+	const { engine, state, update, showToast } = deps;
+	const now = deps.now ?? Date.now;
+	/** The latest read or sync of each worktree; only its answer shows. */
+	const tickets = new Map<string, number>();
+	let lastTicket = 0;
+	/** The decisions waiting to run, in order, by worktree, and whether one runs. */
+	const queues = new Map<string, ReportDecision[]>();
+	const running = new Set<string>();
+	/** Worktrees synced once this run on their own, after the first look. */
+	const lookedOnce = new Set<string>();
+
+	const tab = (worktreeId: string): ReviewTab | undefined => state().reviewTabs[worktreeId];
+	const change = (worktreeId: string, patch: Partial<ReviewTab>) => {
+		const current = tab(worktreeId);
+		if (current) update({ reviewTabs: { ...state().reviewTabs, [worktreeId]: { ...current, ...patch } } });
+	};
+	const withPending = (worktreeId: string, slug: string, pending: PendingDecision | null) => {
+		const current = tab(worktreeId);
+		if (!current) return;
+		const { [slug]: _gone, ...rest } = current.pending;
+		change(worktreeId, { pending: pending === null ? rest : { ...rest, [slug]: pending } });
+	};
+
+	/** A record Timber answered: kept, and the person's login remembered when Timber named it. */
+	const show = (worktreeId: string, record: ReviewRecord, patch: Partial<ReviewTab> = {}) => {
+		const current = tab(worktreeId);
+		if (!current) return;
+		if (record.me !== null) deps.rememberLogin(current.repository, record.me.login);
+		// A sync on a branch with no review answers synced with no round: that is none.
+		const round = current.round !== null && record.rounds.includes(current.round.round) && current.round.round !== record.round ? current.round : null;
+		change(worktreeId, { record, problem: null, round, ...patch });
+	};
+
+	/** An answer that is not a record: a Timber without the command stops every Review tab until another Timber is found. */
+	const failed = (answer: Exclude<ReviewLookup, { ok: true }>): string => {
+		if (answer.reason === null && answer.unsupported) update({ reviewUnsupported: true });
+		return answer.message;
+	};
+
+	const ask = async (worktreeId: string, run: () => Promise<ReviewLookup>, what: string): Promise<{ answer: ReviewLookup; current: boolean }> => {
+		const ticket = ++lastTicket;
+		tickets.set(worktreeId, ticket);
+		let answer: ReviewLookup;
+		try {
+			answer = await run();
+		} catch (error) {
+			answer = { ok: false, reason: null, message: `The app did not hear back about ${what}: ${messageOf(error)}`, unsupported: false };
+		}
+		return { answer, current: tickets.get(worktreeId) === ticket };
+	};
+
+	async function read(worktreeId: string): Promise<void> {
+		const current = tab(worktreeId);
+		if (!current || state().reviewUnsupported) return;
+		const { answer, current: latest } = await ask(worktreeId, () => engine.readReview({ repository: current.repository, worktree: current.path }), "the review");
+		if (!latest) return;
+		if (answer.ok) show(worktreeId, answer.record);
+		// A branch Timber refuses, such as a detached HEAD or one with no remote, simply has no review: no tab, no toast.
+		else change(worktreeId, { problem: failed(answer), ...(answer.reason === "refused" ? { record: null } : {}) });
+	}
+
+	async function sync(worktreeId: string, quiet = false): Promise<void> {
+		const current = tab(worktreeId);
+		if (!current || current.syncing || state().reviewUnsupported) return;
+		change(worktreeId, { syncing: true });
+		const { answer, current: latest } = await ask(worktreeId, () => engine.syncReview({ repository: current.repository, worktree: current.path }), "the sync");
+		if (!tab(worktreeId)) return;
+		if (answer.ok) {
+			if (latest) show(worktreeId, answer.record, { syncing: false, syncFailure: null, syncedAt: now() });
+			else change(worktreeId, { syncing: false, syncFailure: null, syncedAt: now() });
+			return;
+		}
+		const message = failed(answer);
+		change(worktreeId, { syncing: false, syncFailure: message });
+		if (!quiet) showToast(`The review was not synced: ${message}`, true);
+		// The local copy may still be there to show.
+		if (latest && answer.reason !== null) void read(worktreeId);
+	}
+
+	/** Run the worktree's waiting decisions, one at a time. */
+	async function drain(worktreeId: string): Promise<void> {
+		if (running.has(worktreeId)) return;
+		running.add(worktreeId);
+		try {
+			for (let decision = queues.get(worktreeId)?.shift(); decision !== undefined; decision = queues.get(worktreeId)?.shift()) await runDecision(worktreeId, decision);
+		} finally {
+			running.delete(worktreeId);
+		}
+	}
+
+	async function runDecision(worktreeId: string, decision: ReportDecision): Promise<void> {
+		const current = tab(worktreeId);
+		if (!current) return;
+		let answer: ReviewLookup;
+		try {
+			answer = await engine.decideReview({ repository: current.repository, worktree: current.path, decision });
+		} catch (error) {
+			answer = { ok: false, reason: null, message: `The app did not hear back about the decision: ${messageOf(error)}. It may have been saved: sync to see.`, unsupported: false };
+		}
+		const waiting = (() => { const shown = tab(worktreeId); return shown ? ownEntry(shown.pending, decision.slug) : undefined; })();
+		// A newer decision on the same slug is waiting: this one's answer leaves it alone.
+		const superseded = waiting !== undefined && !sameDecision(waiting.decision, decision);
+		if (answer.ok) {
+			if (!superseded) withPending(worktreeId, decision.slug, null);
+			// Newer than any read or sync still running: theirs, from before this decision, is dropped.
+			tickets.set(worktreeId, ++lastTicket);
+			// Saved but not pushed: Timber kept it locally and says why on the sync bar.
+			const offline = answer.record.shared ? null : answer.record.warnings.find(warning => warning.includes("saved locally")) ?? "The remote could not be reached.";
+			show(worktreeId, answer.record, { syncFailure: offline, ...(offline === null ? { syncedAt: now() } : {}) });
+			return;
+		}
+		const message = failed(answer);
+		if (!superseded) withPending(worktreeId, decision.slug, { decision, state: "failed", message });
+		showToast(`The decision was not saved: ${message}`, true);
+	}
+
+	function decide(worktreeId: string, decision: ReportDecision): string | null {
+		const current = tab(worktreeId);
+		if (!current?.record) return "There is no review to decide on.";
+		if (current.round !== null) return "Older rounds are read-only. Decide on the latest round.";
+		const problem = decisionProblem(decision, current.record.review);
+		if (problem !== null) return problem;
+		withPending(worktreeId, decision.slug, { decision, state: "saving", message: null });
+		const queue = queues.get(worktreeId) ?? [];
+		// Only the newest decision on a slug still waiting needs to run.
+		queues.set(worktreeId, [...queue.filter(waiting => waiting.slug !== decision.slug), decision]);
+		void drain(worktreeId);
+		return null;
+	}
+
+	return {
+		async look(repository, worktreeId, path, branch, background) {
+			if (state().reviewUnsupported) return;
+			const current = tab(worktreeId);
+			if (branch === null) {
+				// A detached HEAD has no branch, so no review: the tab goes, with whatever waited for it.
+				queues.delete(worktreeId);
+				if (current) {
+					const { [worktreeId]: _gone, ...rest } = state().reviewTabs;
+					update({ reviewTabs: rest });
+				}
+				return;
+			}
+			if (!current || current.path !== path || current.repository !== repository || current.branch !== branch) {
+				// Decisions waiting for another branch's review are not run against this one.
+				queues.delete(worktreeId);
+				update({ reviewTabs: { ...state().reviewTabs, [worktreeId]: emptyTab(repository, path, branch) } });
+			}
+			// With background fetching on, a worktree shown for the first time this run is brought up to date once, after a first read.
+			const first = background && !lookedOnce.has(worktreeId);
+			if (first) lookedOnce.add(worktreeId);
+			await read(worktreeId);
+			if (first) await sync(worktreeId, true);
+		},
+		sync,
+		fetched(repository) {
+			const selected = state().selection;
+			if (selected === null || selected.repository !== repository) return;
+			// A branch with no review yet is synced too, so a round published since shows.
+			if (tab(selected.worktree)) void sync(selected.worktree, true);
+		},
+		decide,
+		retry(worktreeId, slug) {
+			const shown = tab(worktreeId);
+			const waiting = shown ? ownEntry(shown.pending, slug) : undefined;
+			if (waiting?.state !== "failed") return;
+			withPending(worktreeId, slug, null);
+			decide(worktreeId, waiting.decision);
+		},
+		async showRound(worktreeId, round) {
+			const current = tab(worktreeId);
+			const record = current?.record;
+			if (!current || !record?.commit || !record.rounds.includes(round)) return;
+			if (round === record.round) {
+				change(worktreeId, { round: null });
+				return;
+			}
+			const shown = { round, state: "reading" } as const;
+			change(worktreeId, { round: shown });
+			let answer: Awaited<ReturnType<Engine["readReviewRound"]>>;
+			try {
+				answer = await engine.readReviewRound({ repository: current.repository, worktree: current.path, commit: record.commit, round });
+			} catch (error) {
+				answer = { ok: false, message: `The app did not hear back about round ${round}: ${messageOf(error)}` };
+			}
+			// The person picked another round meanwhile.
+			if (tab(worktreeId)?.round !== shown) return;
+			change(worktreeId, { round: answer.ok ? { round, state: "read", review: answer.review } : { round, state: "failed", message: answer.message } });
+		},
+		async readShot(worktreeId, name) {
+			const current = tab(worktreeId);
+			const record = current?.record;
+			if (!current || !record?.commit || record.round === null) return { ok: false, message: "There is no review to read it from." };
+			const round = current.round?.round ?? record.round;
+			try {
+				return await engine.readReviewShot({ repository: current.repository, worktree: current.path, commit: record.commit, round, name });
+			} catch (error) {
+				return { ok: false, message: `The app did not hear back about ${name}: ${messageOf(error)}` };
+			}
+		},
+		forgetSupport() {
+			if (state().reviewUnsupported) update({ reviewUnsupported: false });
+		},
+	};
+}

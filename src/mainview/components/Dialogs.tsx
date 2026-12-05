@@ -73,7 +73,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-decisions", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -114,6 +114,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 		case "send-review":
 			// A key per worktree, so another review starts from nothing.
 			return <SendReviewDialog key={dialog.worktree} worktree={dialog.worktree} />;
+		case "send-decisions":
+			// The same dialog, for the decisions on a branch's review (issue 662); the notes stay.
+			return <SendReviewDialog key={`decisions ${dialog.worktree}`} worktree={dialog.worktree} source="decisions" />;
 		case "send-prompt":
 			// A key per chop and worktree, so another prompt starts from nothing.
 			return <SendPromptDialog key={`${dialog.worktree}\n${dialog.chop}`} request={dialog} />;

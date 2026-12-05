@@ -1,14 +1,14 @@
-import { type KeyboardEvent } from "react";
+import { type KeyboardEvent, useEffect } from "react";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { workspaceKindLabel } from "../workspace-actions-format";
 import { describeSavedBase } from "../base-format";
 import { type RowMarker, describeChanges, describeWorktreeSync, worktreeLabel } from "../format";
 import type { Repository, Worktree } from "../../shared/model";
-import { TAB_LABELS, tabAfterKey, visibleTabs } from "../shell";
+import { TAB_LABELS, shownTab, tabAfterKey, visibleTabs } from "../shell";
 import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
 import { FileViewer } from "./FileViewer";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, selectedWorktree } from "../store/state";
+import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, selectedWorktree, timberReady } from "../store/state";
 import type { AppStore } from "../store/store";
 import { DiffTab } from "./DiffTab";
 import { DiffLayoutSwitch } from "./DiffView";
@@ -17,6 +17,7 @@ import { IssueHeaderLink, issueOf } from "./IssueSummary";
 import { IssuesBoard } from "./IssuesBoard";
 import { PortsItem } from "./PortsItem";
 import { PullRequestPanel } from "./PullRequestPanel";
+import { ReviewPanel } from "./ReviewPanel";
 import { EditorProblemNote, OpenInEditorButton, OpenInEditorReason } from "./OpenInEditor";
 import { WorkspaceMore } from "./WorkspaceMore";
 import { SetupPrompt } from "./SetupPrompt";
@@ -40,6 +41,8 @@ interface WorkspaceParts {
 	file: FileView | undefined;
 	diff: OpenDiff | undefined;
 	tabs: WorkspaceTab[];
+	/** The tab that shows: the one chosen, unless this worktree does not have it. */
+	tab: WorkspaceTab;
 	onTabKey: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
@@ -169,18 +172,19 @@ function tabName({ file, diff }: WorkspaceParts, tab: WorkspaceTab) {
 }
 
 function tabButton(parts: WorkspaceParts, tab: WorkspaceTab) {
-	const { store, state } = parts;
+	const { store } = parts;
+	const shown = parts.tab;
 	return (
 		<button
 			key={tab}
 			type="button"
 			role="tab"
 			id={tabId(tab)}
-			className={tab === state.tab ? "tab selected" : "tab"}
-			aria-selected={tab === state.tab}
+			className={tab === shown ? "tab selected" : "tab"}
+			aria-selected={tab === shown}
 			aria-controls={PANEL_ID}
 			// Only the tab that shows is a tab stop. The arrows reach the others.
-			tabIndex={tab === state.tab ? 0 : -1}
+			tabIndex={tab === shown ? 0 : -1}
 			onClick={() => store.showTab(tab)}
 		>
 			{tabName(parts, tab)}
@@ -218,36 +222,52 @@ function workspaceTab(parts: WorkspaceParts, tab: WorkspaceTab) {
 }
 
 function tabsRow(parts: WorkspaceParts) {
-	const { state, diff, tabs, onTabKey } = parts;
+	const { diff, tabs, tab, onTabKey } = parts;
 	return (
 		<div className="tabs-row">
 			<div className="tabs" role="tablist" aria-label="Views of this worktree" onKeyDown={onTabKey}>
 				{tabs.map(tab => workspaceTab(parts, tab))}
 			</div>
 			{/* Beside the tabs, not among them: a tab list holds only tabs. */}
-			{state.tab === "diff" && diff && <DiffLayoutSwitch />}
+			{tab === "diff" && diff && <DiffLayoutSwitch />}
 		</div>
 	);
 }
 
-function diffPanel({ state, repository, worktree, diff }: WorkspaceParts) {
-	return state.tab === "diff" && diff && <DiffTab key={worktree.id} repository={repository} worktree={worktree} />;
+function diffPanel({ tab, repository, worktree, diff }: WorkspaceParts) {
+	return tab === "diff" && diff && <DiffTab key={worktree.id} repository={repository} worktree={worktree} />;
 }
 
-function filePanel({ state, repository, worktree, file }: WorkspaceParts) {
-	return state.tab === "file" && file && <FileViewer key={`${worktree.id} ${file.path}`} repository={repository.path} worktree={worktree} view={file} />;
+function filePanel({ tab, repository, worktree, file }: WorkspaceParts) {
+	return tab === "file" && file && <FileViewer key={`${worktree.id} ${file.path}`} repository={repository.path} worktree={worktree} view={file} />;
 }
 
 function tabPanel(parts: WorkspaceParts) {
-	const { state, repository, worktree } = parts;
+	const { tab, repository, worktree } = parts;
 	return (
-		<div className="tabpanel workspace-panel" role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(state.tab)}>
-			{state.tab === "workspace" && <TerminalPanel repository={repository} worktree={worktree} />}
-			{state.tab === "pull-request" && <PullRequestPanel repository={repository} worktree={worktree} />}
+		<div className="tabpanel workspace-panel" role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)}>
+			{tab === "workspace" && <TerminalPanel repository={repository} worktree={worktree} />}
+			{tab === "pull-request" && <PullRequestPanel repository={repository} worktree={worktree} />}
+			{tab === "review" && <ReviewPanel repository={repository} worktree={worktree} />}
 			{diffPanel(parts)}
 			{filePanel(parts)}
 		</div>
 	);
+}
+
+/**
+ * Looks for the shown worktree's branch review (issue 662) whenever another
+ * worktree shows, its branch changes, or a Timber that may have
+ * `__app-review` is found. Draws nothing.
+ */
+function ReviewLook({ repository, worktree }: { repository: string; worktree: Worktree }) {
+	const store = useStore();
+	const state = useAppState();
+	const ready = timberReady(state) && !state.reviewUnsupported;
+	useEffect(() => {
+		if (ready) store.lookReview(repository, worktree.id);
+	}, [store, repository, worktree.id, worktree.branch, ready]);
+	return null;
 }
 
 export function Workspace() {
@@ -263,18 +283,20 @@ export function Workspace() {
 	const { repository, worktree } = selection;
 	const file = state.files[worktree.id];
 	const diff = state.diffs[worktree.id];
-	const tabs = visibleTabs(file !== undefined, diff !== undefined);
+	const reviewed = !state.reviewUnsupported && state.reviewTabs[worktree.id]?.record?.round != null;
+	const tabs = visibleTabs(file !== undefined, diff !== undefined, reviewed);
+	const tab = shownTab(state.tab, tabs);
 
 	// As in any tab list: the arrows, Home, and End move between tabs, and the tab reached shows at once.
 	const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-		const next = tabAfterKey(state.tab, event.key, tabs);
+		const next = tabAfterKey(tab, event.key, tabs);
 		if (next === null) return;
 		event.preventDefault();
 		store.showTab(next);
 		document.getElementById(tabId(next))?.focus();
 	};
 	const parts: WorkspaceParts = {
-		store, state, repository, worktree, file, diff, tabs, onTabKey,
+		store, state, repository, worktree, file, diff, tabs, tab, onTabKey,
 		pull: describeWorkspacePull(state.pullRequests[repository.path], worktree.path),
 		// While Timber removes the worktree, nothing new starts in it.
 		removing: isBeingRemoved(state, repository.path, worktree.path),
@@ -290,6 +312,7 @@ export function Workspace() {
 				<EditorProblemNote />
 			</header>
 			<SetupPrompt repository={repository} />
+			<ReviewLook repository={repository.path} worktree={worktree} />
 			{tabsRow(parts)}
 			{tabPanel(parts)}
 		</main>

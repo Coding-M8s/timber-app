@@ -1626,6 +1626,58 @@ logins. The app never reads a tracker login and never signs in.
   no command, and only opens links. Offline, sign-in needed, not on
   GitHub, or an answer that could not be read is said in its place with
   the reason, never as a dialog. It follows each new read.
+- The Review tab (issue 662) shows a branch's review report, written by
+  review agents through Timber and kept on the branch's review ref,
+  `refs/timber/reviews/<branch>`, beside Pull request. It shows only for a
+  worktree whose branch has a review, and only with a Timber that has
+  `__app-review` (main today; 0.4.0 and the pinned 0.3.0 do not); without
+  one, About says "Reviews: Not available". Chosen and then gone, the
+  Workspace tab shows. Its text has one root size, with the rest in em.
+  - The lead: "Code review · issue <n> · round" with a picker of the
+    rounds, the verdict's sentence, and a box with the verdict in a word
+    and the score; then branch, commit, against, the diff's size, the
+    pull request (an https link only), and who reviewed. "How the score
+    was reached" folds out the deductions.
+  - The sync bar says whether the remote has every decision made here: in
+    step, with when it was fetched; not pushed yet, with Push decisions;
+    or that the remote was not reached, with Timber's reason and Retry.
+    Fetch, Push decisions, and Retry run `timber __app-review sync`, named
+    in their tooltip before they run. A first look in a run reads the ref
+    with no network and then syncs once when background fetching is on,
+    and a fetch of the selected worktree's repository syncs it again,
+    with or without a review, so a round published since shows. These two
+    run with no button, as a background fetch does, and push any decision
+    the sync bar says is not pushed.
+  - Findings: one raised card each, with a stripe by severity (red for
+    blocking, amber for an issue, grey for a nit or a thought), the
+    severity, `path:line`, the confidence and the agents, the title, the
+    problem, and the fix. The person's own decision is a row of choices:
+    Fix when there is a fix, Leave, each alternative, and Other, which
+    asks what to do instead and waits for Save. Each choice names its
+    exact `timber __app-review decide --finding=<slug> --pick=<pick> --
+    <worktree>` in its tooltip and under the row while it has the pointer
+    or the keyboard. A decision shows at once, runs one at a time per
+    worktree, and stays marked until Timber answers; a refused one says
+    why with Retry. A decision saved but not pushed marks the sync bar.
+    Everyone else's picks show as initials chips with their notes.
+  - `path:line` opens the diff against the base with that line marked and
+    in view, as a review note's reference does; a file the branch's
+    changes do not list is said on the card.
+  - Open questions take the person's answer, saved with Save. Then
+    requirements, verification as a table, evidence screenshots (read only
+    when unfolded), follow-ups, and what was checked and dismissed.
+  - An older round is read from the ref, read-only, and says so.
+  - The footer counts the findings to act on from the person's decisions,
+    on the latest round whichever round shows; a decision Timber did not
+    save is not counted or sent. Copy puts the message on the clipboard,
+    and "Send to agent…" opens the review notes' dialog as "Send
+    decisions": the same preview, agents, and paste, with the decisions
+    instead of the notes, which stay as they were. A message longer than
+    a paste takes is refused there, and Copy still works.
+  - The person's own decisions are told by the login Timber names on a
+    decision, kept per repository across runs. Every word of a review is
+    other people's text, shown only as text; the message says so to the
+    agent.
 - An agent can write the form's text. Generate, with a spark, sits inside
   the Description box at its lower right and writes the title and the
   description; Stop takes its place, with a progress bar and who is writing

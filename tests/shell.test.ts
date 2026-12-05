@@ -7,7 +7,7 @@ import type { Layout } from "../src/shared/layout";
 import type { SaveLayoutResult, SavePreferencesResult } from "../src/shared/model";
 import { type Preferences, defaultPreferences } from "../src/shared/preferences";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { SIDEBAR_KEY_STEP, describeLayoutProblem, describeRepository, sidebarWidthAfterDrag, sidebarWidthAfterKey, tabAfterKey, visibleTabs } from "../src/mainview/shell";
+import { SIDEBAR_KEY_STEP, describeLayoutProblem, describeRepository, shownTab, sidebarWidthAfterDrag, sidebarWidthAfterKey, tabAfterKey, visibleTabs } from "../src/mainview/shell";
 import { createAppStore } from "../src/mainview/store/store";
 import { defaultFetchSetting } from "../src/shared/fetch-setting";
 import { defaultPullConfirmSetting } from "../src/shared/pull-confirm-setting";
@@ -53,6 +53,14 @@ describe("tabAfterKey", () => {
 		expect(tabAfterKey("pull-request", "ArrowRight", open)).toBe("diff");
 		expect(tabAfterKey("diff", "ArrowRight", open)).toBe("file");
 		expect(tabAfterKey("file", "ArrowLeft", open)).toBe("diff");
+	});
+
+	test("the Review tab shows only for a branch with a review, after Pull request; chosen without one, Workspace shows", () => {
+		expect(visibleTabs(false, false, true)).toEqual(["workspace", "pull-request", "review"]);
+		expect(visibleTabs(true, true, true)).toEqual(["workspace", "pull-request", "review", "diff", "file"]);
+		expect(shownTab("review", visibleTabs(false, false, true))).toBe("review");
+		expect(shownTab("review", visibleTabs(false))).toBe("workspace");
+		expect(tabAfterKey("pull-request", "ArrowRight", visibleTabs(false, false, true))).toBe("review");
 	});
 });
 
@@ -141,18 +149,18 @@ async function startedStore(engine: Engine = createMockEngine()) {
 describe("the layout in the store", () => {
 	test("starts as the default and takes what the engine remembers", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ sidebarWidth: 340, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		await engine.saveLayout({ sidebarWidth: 340, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 		const store = createAppStore(engine);
 		expect(store.getState().layout).toEqual(defaultLayout());
 		store.start();
 		await settle();
-		expect(store.getState().layout).toEqual({ sidebarWidth: 340, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		expect(store.getState().layout).toEqual({ sidebarWidth: 340, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 		expect(store.getState().layoutProblem).toBeNull();
 	});
 
 	test("saving an untouched layout while its read is pending preserves the saved preferences", async () => {
 		const engine = createMockEngine();
-		const saved = { sidebarWidth: 400, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const };
+		const saved = { sidebarWidth: 400, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} };
 		await engine.saveLayout(saved);
 		const load = engine.loadLayout;
 		let answer!: (layout: Layout) => void;
@@ -169,7 +177,7 @@ describe("the layout in the store", () => {
 
 		store.resizeSidebar(350);
 		await store.saveLayout();
-		expect(await load()).toEqual({ sidebarWidth: 350, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		expect(await load()).toEqual({ sidebarWidth: 350, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("collapsing a group is saved at once, and a restarted store has it", async () => {
@@ -178,7 +186,7 @@ describe("the layout in the store", () => {
 		store.toggleGroup(API_SERVER);
 		expect(store.getState().layout.collapsed).toEqual([API_SERVER]);
 		await settle();
-		expect(saves).toEqual([{ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const }]);
+		expect(saves).toEqual([{ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} }]);
 
 		// A new store on the same engine is what a restarted interface has.
 		expect((await startedStore(engine)).getState().layout.collapsed).toEqual([API_SERVER]);
@@ -198,7 +206,7 @@ describe("the layout in the store", () => {
 		expect(saves).toEqual([]);
 
 		await store.saveLayout();
-		expect(saves).toEqual([{ sidebarWidth: 333, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const }]);
+		expect(saves).toEqual([{ sidebarWidth: 333, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} }]);
 		expect((await startedStore(engine)).getState().layout.sidebarWidth).toBe(333);
 
 		// Asking again with nothing changed does not reach the engine.
@@ -246,7 +254,7 @@ describe("the layout in the store", () => {
 		store.resizeSidebar(300);
 		await store.saveLayout();
 		expect(changes).toBe(3);
-		expect(store.getState().layout).toEqual({ sidebarWidth: 300, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		expect(store.getState().layout).toEqual({ sidebarWidth: 300, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 
 		// Nothing reached the engine, so a restart has the old layout.
 		expect((await startedStore(engine)).getState().layout).toEqual(defaultLayout());
@@ -255,7 +263,7 @@ describe("the layout in the store", () => {
 		engine.failLayoutSaves(null);
 		await store.saveLayout();
 		expect(store.getState().layoutProblem).toBeNull();
-		expect((await startedStore(engine)).getState().layout).toEqual({ sidebarWidth: 300, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		expect((await startedStore(engine)).getState().layout).toEqual({ sidebarWidth: 300, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("an engine that throws on save is a failed save, not a broken interface", async () => {
@@ -285,12 +293,12 @@ describe("the layout in the store", () => {
 
 	test("a change made before the saved layout arrives is kept", async () => {
 		const engine = createMockEngine();
-		await engine.saveLayout({ sidebarWidth: 400, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		await engine.saveLayout({ sidebarWidth: 400, collapsed: [API_SERVER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 		const store = createAppStore(engine);
 		store.start();
 		store.toggleGroup(TIMBER);
 		await settle();
-		expect(store.getState().layout).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const });
+		expect(store.getState().layout).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [TIMBER], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} });
 	});
 
 	test("removing a repository forgets its collapsed group", async () => {

@@ -56,13 +56,22 @@ export const SIDEBAR_SIDE_LABELS: Record<SidebarSide, string> = {
 export const TAB_LABELS: Record<WorkspaceTab, string> = {
 	workspace: "Workspace",
 	"pull-request": "Pull request",
+	review: "Review",
 	diff: "Diff",
 	file: "File",
 };
 
-/** The tabs a worktree shows: the diff only while a diff is open there, and File only while a file is. */
-export function visibleTabs(fileOpen: boolean, diffOpen = false): WorkspaceTab[] {
-	return WORKSPACE_TABS.filter(tab => (tab !== "file" || fileOpen) && (tab !== "diff" || diffOpen));
+/**
+ * The tabs a worktree shows: the diff only while a diff is open there, File
+ * only while a file is, and Review only when its branch has a review.
+ */
+export function visibleTabs(fileOpen: boolean, diffOpen = false, reviewed = false): WorkspaceTab[] {
+	return WORKSPACE_TABS.filter(tab => (tab !== "file" || fileOpen) && (tab !== "diff" || diffOpen) && (tab !== "review" || reviewed));
+}
+
+/** The tab that shows: the one chosen when this worktree has it, else Workspace, as when another worktree has no review. */
+export function shownTab(chosen: WorkspaceTab, tabs: readonly WorkspaceTab[]): WorkspaceTab {
+	return tabs.includes(chosen) ? chosen : "workspace";
 }
 
 /**

@@ -86,6 +86,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the tab r
 		await page.resize(1500, 900);
 		await page.reload();
 		await page.until(`${STORE}.getState().repositories.length > 0`, "the repositories were listed");
+		// The sample feature branch has a review; its Review tab is tested in tests/review-tab-browser.test.ts, and these widths are without it.
+		await page.evaluate(`${ENGINE}.setReviewSupport(false)`);
 	}, 30_000);
 
 	/** Open one path in the diff tab and one in the File tab, with the side panel showing, and show the diff tab. */

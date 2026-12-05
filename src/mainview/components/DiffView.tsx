@@ -10,7 +10,7 @@ import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
-import { baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, layoutHunks, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
+import { type ShownRange, baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, inShownRange, layoutHunks, lineShownHere, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { type DiffMarks, DiffText, useDiffMarks } from "./DiffText";
@@ -100,6 +100,8 @@ interface Noting {
 	notes: readonly ReviewNote[];
 	/** The note whose reference was just chosen: its lines are marked for a moment. */
 	shown: ReviewNote | null;
+	/** The new lines a review finding's `path:line` was chosen for: marked for a moment, as a note's are. */
+	shownRange: ShownRange | null;
 	draft: NoteDraft | null;
 	/** The first line that can take a note, the one tab stop among the line numbers; the arrows reach the others. */
 	tabStop: { section: number; hunk: number; line: number; side: DiffSide | null } | null;
@@ -327,7 +329,7 @@ function UnifiedHunk({ lines, header, section, hunkIndex, noting, marks, unchang
 			{lines.map((line, lineIndex) => {
 				const notable = notableLine(line);
 				const here = noting.notes.filter(note => sameNotedLine(note.lines[note.lines.length - 1]!, line));
-				const shown = noting.shown !== null && noting.shown.lines.some(noted => sameNotedLine(noted, line));
+				const shown = (noting.shown !== null && noting.shown.lines.some(noted => sameNotedLine(noted, line))) || inShownRange(line, noting.shownRange);
 				return (
 					<Fragment key={lineIndex}>
 						<div className={lineTone(line, { notable, noting: chosen(lineIndex, null), dragAnchor: anchored(lineIndex, null), shown })}>
@@ -383,7 +385,7 @@ function SplitHunk({ lines, header, section, hunkIndex, noting, marks, cramped, 
 		if (index === null) return <div className="diff-cell-empty" aria-hidden="true" />;
 		const line = lines[index]!;
 		const notable = notableLine(line);
-		const shown = noting.shown !== null && noting.shown.lines.some(noted => sameNotedLine(noted, line));
+		const shown = (noting.shown !== null && noting.shown.lines.some(noted => sameNotedLine(noted, line))) || (side === "new" && inShownRange(line, noting.shownRange));
 		const number = side === "old" ? line.oldLine : line.newLine;
 		return (
 			<div className={`${lineTone(line, { notable, noting: chosen(index, side), dragAnchor: anchored(index, side), shown })} diff-cell`} data-side={side}>
@@ -662,12 +664,13 @@ function useNoteInView({ store, inView, inViewNote, selected, view, worktree, bo
 }
 
 /** The gaps of unchanged lines shown in this file and comparison, by their first new line, and whether a gap shows. Another file starts with none. */
-function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly ReviewNote[]) {
+function useOpenedGaps(view: ChangesView, file: FileChange, fileNotes: readonly ReviewNote[], range: ShownRange | null) {
 	const here = `${view.compared ?? ""}\0${fileKey(file)}`;
 	const [opened, setOpened] = useState<{ key: string; from: readonly number[] }>({ key: here, from: [] });
 	const openedHere = opened.key === here ? opened.from : NOTHING_OPENED;
 	// A gap that holds a noted line shows by itself, so the note shows under its line and its reference can mark it.
-	const notedNumbers = notedNewLines(fileNotes);
+	// So does the gap that holds a review finding's line, once its `path:line` was chosen.
+	const notedNumbers = range === null ? notedNewLines(fileNotes) : [...notedNewLines(fileNotes), range.from];
 	const openKey = `${openedHere.join(",")}|${notedNumbers.join(",")}`;
 	const gapShown = useMemo(() => {
 		const open = new Set(openedHere);
@@ -691,8 +694,32 @@ function useNotesHere({ store, state, worktree, view, file, body }: {
 	useNoteInView({ store, inView: state.noteInView, inViewNote, selected: view.selected, view, worktree, body });
 	const comparison = view.compared ?? "uncommitted";
 	const fileNotes = fileNotesOf(state.reviews[worktree.id], comparison, file);
-	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes);
-	return { inViewNote, comparison, fileNotes, gapShown, openGap };
+	const shownRange = lineShownHere(state.lineInView, worktree.id, comparison, file);
+	useLineInView({ store, inView: state.lineInView, range: shownRange, view, body });
+	const { gapShown, openGap } = useOpenedGaps(view, file, fileNotes, shownRange);
+	return { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap };
+}
+
+/** A review finding's `path:line` comes into view once its file's diff shows, with the keyboard on it, and its lines stay marked for a moment. */
+function useLineInView({ store, inView, range, view, body }: {
+	store: AppStore;
+	inView: AppState["lineInView"];
+	range: ShownRange | null;
+	view: ChangesView;
+	body: RefObject<HTMLDivElement | null>;
+}) {
+	const scrolled = useRef<object | null>(null);
+	useEffect(() => {
+		if (inView === null || range === null || view.diff === null || scrolled.current === inView) return;
+		scrolled.current = inView;
+		// After this draw, so a gap that holds the line has opened.
+		setTimeout(() => {
+			if (body.current !== null) showNoteIn(body.current, "");
+		});
+		setTimeout(() => {
+			if (store.getState().lineInView === inView) store.reviewLineShown();
+		}, SHOWN_LINES_MS);
+	}, [inView, range, view.diff, store]);
 }
 
 /** What a diff's note being written does: start at a line or stretch to it, take typing, and close. */
@@ -844,12 +871,13 @@ function dragLabelLayer(kit: DragKit, drag: Drag | null) {
 }
 
 /** What the diff of this file needs to take notes: its notes, the note being written and the drag here, and what they do. */
-function notingFor({ worktree, comparison, file, fileNotes, inViewNote, draft, setDraft, drag, kit, layout, openGap }: {
+function notingFor({ worktree, comparison, file, fileNotes, inViewNote, shownRange, draft, setDraft, drag, kit, layout, openGap }: {
 	worktree: Worktree;
 	comparison: Comparison;
 	file: FileChange;
 	fileNotes: readonly ReviewNote[];
 	inViewNote: ReviewNote | null;
+	shownRange: ShownRange | null;
 	draft: NoteDraft | null;
 	setDraft: Dispatch<SetStateAction<NoteDraft | null>>;
 	drag: Drag | null;
@@ -865,6 +893,7 @@ function notingFor({ worktree, comparison, file, fileNotes, inViewNote, draft, s
 		file,
 		notes: fileNotes,
 		shown: noteShownHere(inViewNote, comparison, file),
+		shownRange,
 		draft: ownDraft,
 		tabStop: null,
 		...draftMethods(ownDraft, key, comparison, setDraft, kit.body, layout),
@@ -903,8 +932,8 @@ export function DiffView({ repository, worktree, view, file, layout, steps, revi
 	const { body, draft, setDraft, drag, kit } = useDragKit();
 	const { section, layoutNote, shown, setForced } = useShownLayout(view.diff, layout);
 	useDragEnds(kit, drag !== null, [view.diff, view.selected, view.compared, shown.layout]);
-	const { inViewNote, comparison, fileNotes, gapShown, openGap } = useNotesHere({ store, state, worktree, view, file, body });
-	const noting = notingFor({ worktree, comparison, file, fileNotes, inViewNote, draft, setDraft, drag, kit, layout: shown.layout, openGap });
+	const { inViewNote, shownRange, comparison, fileNotes, gapShown, openGap } = useNotesHere({ store, state, worktree, view, file, body });
+	const noting = notingFor({ worktree, comparison, file, fileNotes, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap });
 	return (
 		<section className="changes-diff" ref={section} data-layout={shown.layout} aria-label={`Diff of ${file.path}`}>
 			{diffTitle({ store, repository, worktree, file, steps, review, viewed, onClose })}

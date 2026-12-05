@@ -1,3 +1,4 @@
+import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
 import type { SessionsSlept } from "../../shared/sleep";
 import type { TimberConfigScope } from "../../shared/timber-config";
 import type { IndexAction } from "../../shared/index-writes";
@@ -276,6 +277,47 @@ export interface DiffTab {
 	from: Exclude<WorkspaceTab, "diff">;
 }
 
+/** A decision the person made on a review that Timber has not answered for yet, or that failed. */
+export interface PendingDecision {
+	decision: ReportDecision;
+	/** `saving` while it waits or runs; `failed` when Timber did not save it, with why. Retry runs it again. */
+	state: "saving" | "failed";
+	message: string | null;
+}
+
+/** An older round, read from the review's ref when the person picked it. Read-only. */
+export type OlderRound =
+	| { round: number; state: "reading" }
+	| { round: number; state: "read"; review: ReviewDocument }
+	| { round: number; state: "failed"; message: string };
+
+/**
+ * A worktree's branch review in the Review tab (issue 662): what Timber
+ * answered last, and what the app is doing with it. Everything in `record`
+ * is other people's text, shown as text only.
+ */
+export interface ReviewTab {
+	repository: string;
+	/** The worktree's registered path, as Timber is asked about it. */
+	path: string;
+	/** The branch the worktree was on when it was read: another branch is another review. */
+	branch: string;
+	/** The latest answer, or null before the first. A failed read keeps the last answer and sets `problem`. */
+	record: ReviewRecord | null;
+	/** Why the latest read did not answer. */
+	problem: string | null;
+	/** A sync runs: Fetch, Push decisions, or the one after a fetch. */
+	syncing: boolean;
+	/** Why the latest sync, or the push after a decision, did not reach the remote. Push decisions retries. */
+	syncFailure: string | null;
+	/** When a sync last brought the remote's copy in, as milliseconds since the epoch. */
+	syncedAt: number | null;
+	/** The round shown: null for the latest, which takes decisions. */
+	round: OlderRound | null;
+	/** Decisions waiting for Timber, or that it did not save, by slug. */
+	pending: Readonly<Record<string, PendingDecision>>;
+}
+
 /** Why a session did not start. It stays until dismissed, or until a session starts in that worktree. */
 export interface TerminalProblem {
 	/** The worktree's identity (`Worktree.id`). */
@@ -444,6 +486,8 @@ export type DialogRequest =
 	| { kind: "discard-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
 	/** Preview a worktree's review notes as one message, and paste it into one of its agents or copy it. `worktree` is `Worktree.id`. */
 	| { kind: "send-review"; worktree: string }
+	/** Preview the findings the person decided to fix on a branch's review (issue 662) as one message, and paste it into one of the worktree's agents or copy it. `worktree` is `Worktree.id`. */
+	| { kind: "send-decisions"; worktree: string }
 	/** Compare an arena's attempts and keep one. `arena` is the arena's name as Timber lists it. */
 	| { kind: "arena-compare"; repository: string; arena: string }
 	/**
@@ -501,7 +545,7 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number];
  * while a changed file's diff is open there, and "file" only while a file is
  * (see `visibleTabs`). The worktree's changes list is in the side panel.
  */
-export const WORKSPACE_TABS = ["workspace", "pull-request", "diff", "file"] as const;
+export const WORKSPACE_TABS = ["workspace", "pull-request", "review", "diff", "file"] as const;
 export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
 /** Why the layout could not be read on start, or could not be saved. What is on screen stays as it is. */
@@ -773,6 +817,20 @@ export interface AppState {
 	noteInView: { worktree: string; id: string } | null;
 	/** The note whose reference was chosen last in the Review section. Its reference stays marked until another is chosen or it goes. */
 	chosenNote: { worktree: string; id: string } | null;
+	/**
+	 * The new lines of a file the diff tab brings into view once its diff,
+	 * against the base, shows, after the person chose a review finding's
+	 * `path:line` in the Review tab. Marked until it is cleared, a moment after.
+	 */
+	lineInView: { worktree: string; path: string; from: number; to: number } | null;
+	/** Each worktree's branch review (issue 662), by `Worktree.id`, once the Review tab looked for it. */
+	reviewTabs: Readonly<Record<string, ReviewTab>>;
+	/**
+	 * The Timber in use has no `__app-review`, as the last read found: no
+	 * Review tab shows, and About says so. Cleared whenever the Timber in use
+	 * changes, so a newer one is asked again.
+	 */
+	reviewUnsupported: boolean;
 	/** The chops of the selected worktree's repository as last read. Null before the first read. */
 	chops: ChopsView | null;
 	/**
@@ -972,6 +1030,9 @@ export const initialState: AppState = {
 	reviews: {},
 	noteInView: null,
 	chosenNote: null,
+	lineInView: null,
+	reviewTabs: {},
+	reviewUnsupported: false,
 	chops: null,
 	bots: {},
 	fileTree: emptyFileTree(),

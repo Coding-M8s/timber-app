@@ -79,6 +79,14 @@ export interface Layout {
 	sidePanel: SidePanelView;
 	/** How the diff tab lays out a diff's lines, for every worktree: one column, or old and new side by side. */
 	diffLayout: DiffLayout;
+	/**
+	 * The person's own GitHub login or Bitbucket account ID for reviews, by
+	 * the path of each repository's primary checkout, as Timber reported it
+	 * on the last decision there (issue 662). Timber names the signed-in
+	 * account only when a decision is recorded, so this is how the Review tab
+	 * tells the person's own decisions from everyone else's after a restart.
+	 */
+	reviewLogins: Record<string, string>;
 }
 
 /** How the issues board shows a list: as a Board of columns, or as a List of rows. */
@@ -127,6 +135,7 @@ export function defaultLayout(): Layout {
 		chopsWidth: DEFAULT_CHOPS_WIDTH,
 		sidePanel: "chops",
 		diffLayout: "unified",
+		reviewLogins: {},
 	};
 }
 
@@ -154,7 +163,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -170,7 +179,18 @@ export function readLayout(value: unknown): Layout {
 	layout.quickFilters = readQuickFiltersByPath(quickFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
 	layout.openAgentLists = readPaths(openAgentLists);
+	layout.reviewLogins = readReviewLogins(reviewLogins);
 	return layout;
+}
+
+/** The review login remembered for each repository: one word of printable text, as Timber names a decisions file. Anything else is left out. */
+function readReviewLogins(value: unknown): Record<string, string> {
+	const logins: Record<string, string> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return logins;
+	for (const [path, login] of Object.entries(value)) {
+		if (path !== "" && typeof login === "string" && /^[^\s\p{C}]{1,128}$/u.test(login)) logins[path] = login;
+	}
+	return logins;
 }
 
 /** The lists remembered for each repository. A path that is empty, or a list this app does not know, is left out. */
@@ -270,7 +290,8 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& one.chopsOpen === other.chopsOpen
 		&& one.chopsWidth === other.chopsWidth
 		&& one.sidePanel === other.sidePanel
-		&& one.diffLayout === other.diffLayout;
+		&& one.diffLayout === other.diffLayout
+		&& sameByPath(one.reviewLogins, other.reviewLogins);
 }
 
 /** What the Changes view of a worktree asks to compare with: its base, unless the person chose Uncommitted there. */
