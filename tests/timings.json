@@ -530,6 +530,8 @@
     "tests/phone-writes.test.ts": 1292,
     "tests/phone-commit-screens.test.tsx": 102,
     "tests/working-agents.test.tsx": 368,
-    "tests/working-agents-browser.test.ts": 3136
+    "tests/working-agents-browser.test.ts": 3136,
+    "tests/settings-timber-browser.test.ts": 6000,
+    "tests/setup-wizard-fields.test.tsx": 100
   }
 }

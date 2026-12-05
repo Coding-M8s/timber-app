@@ -639,8 +639,11 @@ change them here first when they change.
   repository's menu, as do a right-click on the header and Shift+F10 or the
   context menu key on it: "Clean up merged" first, then "Add to" or "Move to"
   each group, named with the groups around it ("Work › Client A"), "New
-  group...", "Take out of" its group, "Icon...", and "Remove from the list",
-  which only changes the app's list. A missing folder still offers its
+  group...", "Take out of" its group, "Icon...", "Color", "Settings...",
+  which opens Settings, Repository, on that repository (issue 603), and
+  "Remove from the list", which only changes the app's list. Closing
+  Settings, by Escape or its Close button, gives the keyboard back to the
+  repository's header. A missing folder still offers its
   own Remove.
 - Repositories can be gathered into named groups, such as Work and Personal.
   There are none until the person makes one, and with none the sidebar looks
@@ -1931,9 +1934,9 @@ logins. The app never reads a tracker login and never signs in.
   saves nothing. The prompt goes once settings exist or it is dismissed.
   The wizard stays reachable after that: "Set up Timber" in the palette's
   repository section opens it for the selected worktree's repository, and
-  a "Set up Timber" button beside Read again in Settings, Repository and
-  Settings, Machine opens it in place of Settings. From Machine it starts
-  on the machine defaults, as `timber setup --global`, and is titled "Set
+  a "Set up Timber" button beside Read again, in the File group of
+  Settings, Repository and Settings, Machine, opens it in place of
+  Settings. From Machine it starts on the machine defaults, as `timber setup --global`, and is titled "Set
   up Timber for this machine"; it opens from the selected worktree's
   repository, else the first that is there, and the button is off with a
   tooltip saying why when there is none, or when the repository shown in
@@ -2330,7 +2333,9 @@ logins. The app never reads a tracker login and never signs in.
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
   of setting; About, Agents, Chops, Editor, Executable, Fetching, Layout,
-  Notifications, Pull, Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
+  Machine, Notifications, Pull, Rendering, Repository, Shortcuts, Tags,
+  Terminal, and Theme follow them, and each other section adopts them in
+  its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2421,6 +2426,25 @@ logins. The app never reads a tracker login and never signs in.
   names the choice, so it has no legend. A path that cannot be used is
   told under its field, in place of its hint (`FieldNote`), and holds
   Save; the "This path cannot be used" box is gone. Saving is unchanged.
+  Settings, Machine and Repository (issue 603) open with the shared
+  header, with no Save of their own; Repository's picker sits in the
+  header, under the description. The first group is "File" ("Timber checks
+  and saves every change. Each group below saves on its own.", said once,
+  not in either description): where the file is, the tracked-file box with
+  "Change the tracked file with the next save", and Set up Timber and Read
+  again. While Timber reads, File holds "Reading"; when it cannot, File
+  holds why and one Read again, and no other group shows. Then Timber's
+  groups, each its own form drawn as every other group (heading, line,
+  fields in a panel), followed by "Save runs", the exact command, and its
+  own Save: Editor (its line and the Editor link), Coding assistant (no
+  line), "Branch, remote, and folder" ("Leave a field blank to use what is
+  shown in it."; the folder's hint is only its own), Scripts (what its
+  commands are, said once as its line), Issue tracking (Default issue
+  tracker in a panel, then a card each for GitHub, Jira, and Linear, with
+  what names the sprint on top and the login, its line, and Test connection
+  below; while the Jira site is not set here, why the sprint and project
+  are missing is the site choice's hint), and Workflows. The setup wizard
+  draws the same fields as before, with no groups or cards.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,
@@ -2519,18 +2543,20 @@ logins. The app never reads a tracker login and never signs in.
   A Workflows group, in both sections and not in the setup wizard, lists
   the named workflows the scope sets, one row each with its description and
   what it does (setup commands, editor, agent), and in a repository the
-  machine's too, tagged "From the machine". New workflow opens a form below
-  the list: Name, told as it is typed when Timber would refuse it or the
+  machine's too, tagged "From the machine", a card each (issue 603). New
+  workflow, above the cards, opens a form in its place, whose Name takes
+  the keyboard: Name, told as it is typed when Timber would refuse it or the
   scope has one by that name, with "Add workflow" held until it is
   corrected; Description; Setup commands; and Editor and Agent, each "Use
   Timber's Editor setting" (or its Coding assistant setting), Off, or set,
   with the presets. Its own workflows have Edit and Remove; in a repository a
   machine workflow has Hide, which tags it "Hidden here" with Show again.
   Changes collect in the group and go with its Save, held while the form is
-  open. A row Timber refused a field of is outlined, and the field shows
-  Timber's words once the row is opened. Arena presets are the one part of
-  Timber's settings not edited here, said below the groups. New worktree
-  offers a saved workflow the next time it opens.
+  open. A card Timber refused a field of is edged in the error color, and
+  the field shows Timber's words once the workflow is opened. Arena
+  presets are the one part of Timber's settings not edited here, said in
+  the group's line. New worktree offers a saved workflow the next time it
+  opens.
 - **Chops:** a Settings section for saved commands and prompts to run in a
   worktree, in three groups. In "Behaviour", a "Use chops" switch, on by
   default, saved with the section's Save (on its own while the cards are

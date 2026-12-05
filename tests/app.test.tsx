@@ -110,6 +110,14 @@ describe("App", () => {
 		expect(renderToStaticMarkup(<App store={store} />)).not.toContain('aria-label="api-server"');
 	});
 
+	test("Settings... in a repository's menu, just before Remove, opens Settings, Repository, on that repository", async () => {
+		const { store } = await startedStore();
+		const items = repositoryMenuItems(store.getState().repositoryGroups, "/work/api-server");
+		expect(items.at(-2)!.label).toBe("Settings...");
+		chooseFromRepositoryMenu(store, "/work/api-server", items.at(-2)!.choice, () => {});
+		expect(store.getState().dialog).toEqual({ kind: "settings", section: "repository", repository: "/work/api-server" });
+	});
+
 	test("an added repository appears in the sidebar, selected", async () => {
 		const { store } = await startedStore();
 		await store.addRepository();

@@ -3120,8 +3120,18 @@ the private login stores stay Timber's.
   values as placeholders only while all of that table's fields are blank
   (`scopePlaceholder`). The setup wizard draws the same fields, returns to
   Issue tracking for Timber's messages about them, and lists them on its
-  last step. After a save, the Issues board shown, when the save could
-  change it, reads its trackers and lists again (`refreshBoard`), so a
+  last step. The fields of each tracker are small pieces in
+  `TimberSections.tsx` (what names the sprint, then the login and its
+  check), put together twice: `TrackingFields`, one after another under a
+  heading per tracker, for the wizard, and `TrackingCards`, the default
+  tracker in a panel and a card per tracker, for Settings (issue 603).
+  `GitFields` and `ScriptsFields` take `grouped` in Settings, where the
+  group's line says what the wizard says among the fields; the wizard's
+  markup is pinned by tests/setup-wizard-fields.test.tsx. Settings gives
+  the keyboard back to what opened it when it closes, as the operation
+  dialogs do (`returnFocusToOpener`), so Settings... in a repository's
+  menu returns it to the repository's header. After a save, the Issues
+  board shown, when the save could change it, reads its trackers and lists again (`refreshBoard`), so a
   sprint just set up shows; another board reads them when it opens. Arena
   presets are not edited, and named workflows only by the Workflows group
   below: every other save leaves them out of the draft (`PRESERVED_KEYS`
@@ -9272,7 +9282,7 @@ surprise, and never insists on it.
   `Dialogs.tsx` passes as the wizard's `initialScope` and puts in its key.
   The palette's repository section lists "Set up Timber" for the selected
   worktree's repository (`palette.ts`). Settings, Repository and Settings,
-  Machine draw a "Set up Timber" button beside Read again (`scopeHead` in
+  Machine draw a "Set up Timber" button beside Read again (`fileGroup` in
   `TimberSections.tsx`), off while a group saves, that replaces Settings
   with the wizard on that scope. `wizardRepository` picks the repository it
   opens from: the one shown, only while it is there, or for the machine

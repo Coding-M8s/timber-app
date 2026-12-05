@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { type TrackingDraft, jiraValue, machineDefault, scriptsDraft, scriptsValue, trackingDraft } from "../src/mainview/timber-settings-format";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type TrackingDraft, TIMBER_EDITOR_DESCRIPTION, TIMBER_SCOPE_TEXT, jiraValue, machineDefault, scriptsDraft, scriptsValue, trackingDraft } from "../src/mainview/timber-settings-format";
 
 const tracking = (change: Partial<TrackingDraft> = {}): TrackingDraft => ({ ...trackingDraft({}), ...change });
 
@@ -77,5 +79,24 @@ describe("machineDefault", () => {
 	test("git and tracking have no machine default", () => {
 		expect(machineDefault("git", {})).toBeNull();
 		expect(machineDefault("tracking", {})).toBeNull();
+	});
+});
+
+describe("the words of Settings, Machine and Repository (issue 603)", () => {
+	test("each group saving on its own is said once, as the File group's line, not in either page's description", () => {
+		expect(TIMBER_SCOPE_TEXT.file).toContain("Each group below saves on its own.");
+		for (const description of [TIMBER_SCOPE_TEXT.machine, TIMBER_SCOPE_TEXT.repository]) expect(description).not.toContain("saves on its own");
+		expect(TIMBER_SCOPE_TEXT.repository).toContain(".timber.toml");
+	});
+
+	test("Editor keeps its description; Coding assistant has no line; every line is one or two sentences", () => {
+		expect(TIMBER_SCOPE_TEXT.groups.editor).toBe(TIMBER_EDITOR_DESCRIPTION);
+		expect(Object.keys(TIMBER_SCOPE_TEXT.groups)).not.toContain("agent");
+		for (const line of Object.values(TIMBER_SCOPE_TEXT.groups)) expect(line.split(/\. /).length).toBeLessThanOrEqual(2);
+	});
+
+	test("the stylesheet no longer has the old Timber group headings, head, or workflow rows", () => {
+		const styles = readFileSync(join(import.meta.dir, "..", "src/mainview/styles.css"), "utf8");
+		for (const gone of [".timber-block-title", ".timber-subtitle", ".timber-head", ".workflow-row", ".workflow-list", ".timber-group .dialog-fields"]) expect(styles).not.toContain(gone);
 	});
 });

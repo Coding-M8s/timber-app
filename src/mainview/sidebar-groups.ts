@@ -222,6 +222,9 @@ export function chooseFromRepositoryMenu(store: AppStore, repository: string, ch
 		case "custom-color":
 			store.openDialog({ kind: "header-color", target: { kind: "repository", path: repository } });
 			return;
+		case "settings":
+			store.openDialog({ kind: "settings", section: "repository", repository });
+			return;
 		case "remove":
 			void store.removeRepository(repository);
 			return;
