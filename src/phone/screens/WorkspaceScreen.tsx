@@ -12,6 +12,7 @@ import { waitingBanner, worktreeName } from "../phone-format";
 import { usePull } from "../use-pull";
 import { useSyncActions } from "../use-sync-actions";
 import { type PhoneAppearance, appearanceLabel } from "../appearance";
+import { type PushView, pushRowView } from "../push-state";
 import { ConnectionStatus, PullStrip, type Status, SunIcon, logo } from "./parts";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
@@ -53,10 +54,12 @@ export interface WorkspaceScreenProps {
 	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
 	appearance: PhoneAppearance;
 	onChangeAppearance: () => void;
+	/** The "Notify this phone" row, or null where it does not apply (the demo). */
+	push: PushView | null;
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance, push } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -94,12 +97,32 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>
 			</div>
+			<PushRow push={push} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 			<footer className="footer">
 				<span className="footer-text">{FOOTER_TEXT[status]}</span>
 				<button type="button" className="button-small" onClick={onDisconnect}>Disconnect</button>
 			</footer>
 		</main>
+	);
+}
+
+/** The switch for this phone's notifications (issue 460). Off and disabled, with the reason, where it cannot work. */
+function PushRow({ push }: { push: PushView | null }) {
+	if (push === null) return null;
+	const { row, busy, error, onToggle } = push;
+	const { note, checked, disabled } = pushRowView(row, busy);
+	return (
+		<section className="push-row" data-push={row.kind}>
+			<div className="push-line">
+				<div className="push-text">
+					<span className="push-title" id="push-title">Notify this phone</span>
+					{note !== null && <span className="push-note">{note}</span>}
+				</div>
+				<button type="button" role="switch" className="switch" aria-labelledby="push-title" aria-checked={checked} disabled={disabled} onClick={onToggle} />
+			</div>
+			{error !== null && <p className="push-error" role="alert">{error}</p>}
+		</section>
 	);
 }
 

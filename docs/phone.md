@@ -15,8 +15,9 @@ screens are in [design](design.md#phone).
   desktop in its own browser. Nothing is installed on the phone, there is no
   server of ours anywhere, and the page and the desktop never drift apart in
   version, since the desktop serves the page it was built with. From our
-  research, that is the cheapest way to reach every phone, and a native app
-  can later wrap the same page for push and other native features without
+  research, that is the cheapest way to reach every phone. The page does
+  its own push notifications for a home-screen app (issue 460), and a native
+  app can later wrap the same page for other native features without
   rewriting the screens.
 - **One more client of the same handlers.** The phone calls the main
   process's own handlers, the ones the window calls, through a small bridge.
@@ -35,9 +36,9 @@ screens are in [design](design.md#phone).
   demo of issue 456 answers it with the mock engine and a small adapter for
   those calls.
 - **A small `platform` interface.** Storing the saved desktop and the
-  theme chosen with the sun button, notifying, and vibrating go through
-  `src/phone/platform.ts`. The browser fills it now;
-  a native shell can fill it later.
+  theme chosen with the sun button, push notifications (issue 460), and
+  vibrating go through `src/phone/platform.ts`. The browser fills it now;
+  a native shell may fill it later.
 - **Many phones, one socket per phone.** Each paired phone has its own
   connection, and different phones connect at once. A second tab of the same
   phone takes over from the first.
@@ -127,10 +128,14 @@ Timber keeps what it needs for pairing in `phone.json`, beside the settings
 file. The file holds:
 
 - the desktop's secret key, made on first need;
-- whether phones may connect (`enabled`);
+- whether phones may connect (`enabled`), and whether they are notified
+  (`notify`, issue 460);
+- the desktop's VAPID key pair for web push (issue 460), made on first need
+  beside the secret key;
 - the paired devices: id, name, the phone's public key, a SHA-256 hash of
-  its token (never the token), the time it paired, and when it last
-  connected;
+  its token (never the token), the time it paired, when it last
+  connected, and, when the phone has notifications on, its push
+  subscription (`push`: the endpoint and the phone's two keys);
 - the revoked devices: id and public key, but no token.
 
 The file is written through a temporary file that is then renamed over it,
@@ -142,8 +147,8 @@ read, or that this version cannot understand, turns the bridge off with the
 reason shown in Settings, Phone. Timber then never writes over it. Uninstall's
 forget settings deletes `phone.json` as well.
 
-The secret key is the one thing that must stay private. Do not copy
-`phone.json` into a repository, a log, or a ticket.
+The secret key and the VAPID private key are the things that must stay
+private. Do not copy `phone.json` into a repository, a log, or a ticket.
 
 ## The protocol
 
@@ -253,6 +258,15 @@ certificate for the desktop's Tailscale name, so it cannot be swapped.
 Traffic size and timing still show on the Wi-Fi. Someone watching can see that
 a phone connects and how much it sends, but not what it says.
 
+Push notifications (issue 460) add one more party. The phone's push service
+(Apple's, Google's, or Mozilla's) sees each push's endpoint, when it is sent,
+its size, and a Topic hash made from the session id. It never sees the text,
+which is encrypted to the phone's keys.
+
+A paired phone chooses the push endpoint, so it can make the desktop send an
+opaque, encrypted POST to any https host (no redirects are followed). A paired
+phone is already trusted with terminals.
+
 ## What issue 449 did
 
 Issue 449 was the first step. Until this issue, the connection was plain http
@@ -282,6 +296,11 @@ remote-tracking refs; on the page it waits as long as a write does.
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
+Issue 460 adds `readPush`, which answers the desktop's VAPID public key,
+whether it notifies, and whether it holds this phone's subscription, and
+`setPush`, which stores this phone's subscription or removes it (null). Both
+answer for the asking phone only. `setPush` is a write, marked `writes:
+true`.
 Every call and event goes inside the encrypted session, and the bridge
 answers a writing call only on an encrypted, paired connection. A write is
 never shared with another call as a read is, and never counts against the
@@ -341,7 +360,8 @@ in the background, as if the window showed. It costs a second listing per
 change, the phone's beside the window's. Desktop notifications still go by
 the window alone. The Workspace screen says "Live", shows a banner for the
 session that has needed you longest, and each worktree's status and tag; see
-[design](design.md#phone). Push notifications are not part of it.
+[design](design.md#phone). Push notifications are not part of it; they
+are in [Notifications (issue 460)](#notifications-issue-460).
 
 ## Issue 464: the Workspace list as the sidebar
 
@@ -741,8 +761,9 @@ The page has a web app manifest (`src/phone/public/manifest.webmanifest`),
 icons made by `bun run icons` from the logo (192 and 512 pixels, a maskable
 512 with the logo in the middle 60%, and a 180 pixel `apple-touch-icon`, the
 last two on Timber Dark's background so no phone paints them black), and
-the Apple web app tags in `src/phone/index.html`. There is no service
-worker: the page needs the desktop anyway.
+the Apple web app tags in `src/phone/index.html`. There is one service
+worker, `sw.js`, for notifications only (issue 460): it has no fetch
+handler and caches no page. The page still needs the desktop anyway.
 
 - **iPhone.** Safari, Share, Add to Home Screen gives a Timber icon that
   opens full screen, over the Wi-Fi address or the HTTPS one.
@@ -866,6 +887,132 @@ tailnet.
 - A public certificate names the computer: its Tailscale name is in the
   public certificate logs, as for every Let's Encrypt certificate.
 - The messages inside are the same encrypted session as on the Wi-Fi.
+
+## Notifications (issue 460)
+
+A paired phone can be told when an agent needs you, with the phone's page
+closed, through the phone's push service. Nothing goes through a server of
+ours.
+
+### Turning it on
+
+- **On the desktop.** Settings, Phone, "Notify phones when an agent needs
+  you". It is off by default, is disabled while "Let phones connect" is off,
+  and is saved as `notify` in `phone.json`. Its line says: "A phone turns
+  notifications on in its own Timber page, opened from the HTTPS address and
+  added to the home screen." A paired phone with notifications on shows
+  "Notifications on" and a "Send test" button, which sends one test
+  notification. Send test needs "Let phones connect" on, not the Notify
+  switch.
+- **On the phone.** The Workspace screen's "Notify this phone" switch. The
+  page asks for notification permission only when the person turns the switch
+  on, never on its own, since iOS allows the request only from a tap. When
+  the switch cannot work, its row says why: not a secure context (it needs the
+  HTTPS address), an iPhone not opened from the home screen, a browser without
+  push, or notifications blocked in the phone's settings. It also says so when
+  the desktop's switch is off. The demo does not show the row.
+
+### What is pushed
+
+- **Needs you only**, with no sound. The desktop's alert policy runs a second
+  time for phones: a second `createAlertRunner` (`src/shared/status-notices.ts`,
+  as #123 uses), rate-limited the same way, 10 seconds per session and status
+  (`NOTICE_INTERVAL_MILLISECONDS`). A child task that needs you counts too.
+- **Even with the desktop in front.** The desktop does not notify for a
+  worktree its window shows while the window has focus. Phones are pushed
+  anyway, since a desktop left focused may have nobody at it.
+- **Both switches on.** Let phones connect and Notify phones must be on. The
+  bridge need not be listening at that moment. Turning Notify phones on can
+  push a session that already needs you.
+
+### How it is sent
+
+- The desktop makes its own VAPID key pair (P-256) on first need and keeps it
+  in `phone.json`, beside the box key (mode 0600, see [the keys](#the-keys)).
+- Each push goes straight from the desktop to the phone's push service
+  (Apple's, Google's, or Mozilla's). The payload is encrypted to the phone's
+  keys with RFC 8291 (aes128gcm). The request carries an RFC 8292 VAPID token
+  (ES256, valid 12 hours, with the project's GitHub URL as `sub`).
+- Headers: `TTL` 3600 seconds, `Urgency` high, and a `Topic` made from a hash
+  of the session id, so an undelivered push for the same session is replaced.
+- The payload is JSON `{ v: 1, title, body, session }`, kept under 3900 bytes.
+  The title and body are the desktop notification's: the agent, its status,
+  the worktree folder, and the agent's short message.
+- A 404 or 410 from the service drops that phone's subscription. A 403 does
+  not: Apple and Google answer it for a bad or expired token too, as with a
+  wrong clock on the desktop, so Timber warns and keeps the subscription. A
+  key that does not match heals by itself, since the page compares keys on
+  every connect and subscribes again. Failures are warned about without the endpoint, which is a
+  capability URL and is never logged. Requests follow no redirects and time
+  out after 15 seconds.
+- Each paired device may carry `push` (endpoint, `p256dh`, `auth`). Setting
+  one removes the same endpoint from any other device. Revoke removes the
+  device and so its subscription, and a revoked phone is never pushed.
+  Disconnect on the phone tells the desktop to drop the subscription (best
+  effort, 1.5 seconds, then the unsubscribe waits at most half a second more) and
+  unsubscribes. A second tap while it runs does nothing. The fields are optional, so an older
+  `phone.json` still reads. An older Timber that rewrites the file drops them:
+  the switch then reads off, and the phone must turn notifications on again.
+- On every connect the page reads `readPush` and mends its subscription
+  without asking. It sends the subscription again, since endpoints rotate. If
+  the desktop's key changed, it unsubscribes and subscribes again with the new
+  key, when permission is already granted and the switch is on.
+
+### The service worker
+
+`src/phone/sw.ts` is built by `vite.phone.config.ts` as a second entry, at
+`sw.js` on the page root, with no hash and no imports. It is registered with
+scope `./` and served with `Cache-Control: no-store`.
+
+- It shows a notification for every push, even one it cannot read: "Timber",
+  "An agent needs you." Safari revokes a subscription after silent pushes.
+- It has no fetch handler and caches no page.
+- On a tap it saves the session id in the Cache API (cache `timber-push`),
+  then focuses an open window and posts it a message, or opens the page.
+- The page takes the saved id on load, when it comes back to the front, and
+  on that message. Once connected and the workspace is read, it opens the
+  session's worktree with that session's terminal. A session no longer there
+  opens Workspace.
+- A test notification opens the page only.
+
+### Setting up
+
+Web push works only for a home-screen app opened from a secure page. Install
+and pair from the HTTPS address through Tailscale. A home-screen app made from
+the Wi-Fi http address cannot get notifications. Pushes arrive through the
+phone's push service without Tailscale; tapping one needs Tailscale on to
+connect to the desktop.
+
+iPhone (iOS 16.4 or later):
+
+1. On the desktop, turn on Settings, Phone, Let phones connect, then Notify
+   phones when an agent needs you.
+2. On the phone, open the HTTPS address with Tailscale on, then Share, Add to
+   Home Screen. Open Timber from the icon and pair there, as above.
+3. In Workspace, turn on "Notify this phone" and allow notifications when iOS
+   asks.
+4. Press Send test.
+
+Android (Chrome):
+
+1. On the desktop, as in step 1 above.
+2. In Chrome over the HTTPS address, Install app, open it, and pair there, as
+   above.
+3. In Workspace, turn on "Notify this phone" and allow notifications.
+4. Press Send test.
+
+### Known gaps
+
+- A notification that was delivered is not taken back when its session stops
+  needing you.
+- When Disconnect cannot reach the desktop in time, the phone still
+  unsubscribes, but the desktop keeps the dead subscription and shows
+  "Notifications on" until its next push is answered 404 or 410. Nothing
+  arrives on the phone meanwhile.
+- Nothing has been tested on a real phone yet. If iPhone push does not work
+  over the HTTPS address, iPhone notifications wait for a native shell, and
+  this issue covers Android. That is not yet known, since no phone has been
+  tested.
 
 ## Not yet
 

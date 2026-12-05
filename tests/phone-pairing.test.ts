@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createECDH } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import nacl from "tweetnacl";
 import { MAX_CODE_TRIES, OFFER_LIFE_MS, createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
 import { codeToken } from "../src/shared/phone/offer";
+import type { PushSubscriptionData } from "../src/shared/phone/push";
+import { b64url } from "../src/shared/phone/secure-channel";
 
 let folder: string;
 let file: string;
@@ -58,7 +61,7 @@ describe("the phone file", () => {
 		expect(second.enabled()).toBe(true);
 		expect(second.publicKey()).toEqual(key);
 		expect(second.fingerprint()).toBe(first.fingerprint());
-		expect(second.list()).toEqual([{ id: device!.id, name: "Pixel", lastSeen: clock }]);
+		expect(second.list()).toEqual([{ id: device!.id, name: "Pixel", lastSeen: clock, push: false }]);
 		expect(second.device(device!.id)?.phoneKey).toEqual(device!.phoneKey);
 	});
 
@@ -230,5 +233,131 @@ describe("pairing with the short code", () => {
 		const used = store.newOffer();
 		store.acceptOffer(used.deviceId, nacl.box.keyPair().publicKey, "x", used.token);
 		expect(store.currentOffer()).toBeNull();
+	});
+});
+
+/** A subscription that the phone's own reader accepts. */
+function subscription(endpoint = "https://push.example/one"): PushSubscriptionData {
+	const pair = createECDH("prime256v1");
+	pair.generateKeys();
+	return { endpoint, p256dh: b64url(new Uint8Array(pair.getPublicKey())), auth: b64url(new Uint8Array(16).fill(5)) };
+}
+
+describe("notifications in the phone file (issue 460)", () => {
+	const write = (value: object) => writeFileSync(file, JSON.stringify(value));
+	const base = { v: 1, enabled: true, secretKey: null, devices: [], revoked: [] };
+
+	test("a file from before them reads, with notifications off, no keys, and no push", () => {
+		const first = open();
+		const { device } = pair(first);
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		delete stored.notify;
+		delete stored.vapid;
+		for (const each of stored.devices) delete each.push;
+		write(stored);
+		const store = open();
+		expect(store.problem()).toBeNull();
+		expect(store.notify()).toBe(false);
+		expect(store.pushTargets()).toEqual([]);
+		expect(store.list()).toEqual([{ id: device!.id, name: "iPhone", lastSeen: clock, push: false }]);
+	});
+
+	test("the switch and the keys persist, and the keys are made once", () => {
+		const first = open();
+		expect(first.notify()).toBe(false);
+		first.setNotify(true);
+		const keys = first.vapidKeys();
+		expect(first.vapidKeys()).toEqual(keys);
+		const second = open();
+		expect(second.notify()).toBe(true);
+		expect(second.vapidKeys()).toEqual(keys);
+		if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+		expect(readdirSync(folder)).toEqual(["phone.json"]);
+	});
+
+	test("keys whose scalar begins with a zero byte survive a restart, also as an earlier build wrote them", () => {
+		const scalar = new Uint8Array(32).map((_, index) => index + 1);
+		scalar[0] = 0;
+		const ecdh = createECDH("prime256v1");
+		ecdh.setPrivateKey(scalar);
+		const publicKey = b64url(new Uint8Array(ecdh.getPublicKey()));
+		const full = { publicKey, privateKey: b64url(scalar) };
+		write({ ...base, notify: true, vapid: full });
+		const kept = open();
+		expect(kept.problem()).toBeNull();
+		expect(kept.vapidKeys()).toEqual(full);
+		kept.setNotify(false);
+		expect(open().vapidKeys()).toEqual(full);
+		write({ ...base, notify: true, vapid: { publicKey, privateKey: b64url(scalar.slice(1)) } });
+		const earlier = open();
+		expect(earlier.problem()).toBeNull();
+		expect(earlier.vapidKeys()).toEqual(full);
+	});
+
+	test("a malformed new field makes the file unreadable and it is not overwritten", () => {
+		for (const bad of [{ notify: "yes" }, { vapid: { publicKey: "x", privateKey: "y" } }, { vapid: 3 }]) {
+			write({ ...base, ...bad });
+			const text = readFileSync(file, "utf8");
+			const store = open();
+			expect(store.problem()).toBe("phone.json is not one this version of Timber can read.");
+			store.setNotify(true);
+			expect(readFileSync(file, "utf8")).toBe(text);
+		}
+		rmSync(file);
+		const store = open();
+		const { device } = pair(store);
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		stored.devices[0].push = { endpoint: "http://push.example/x", p256dh: "a", auth: "b" };
+		write(stored);
+		expect(open().problem()).toBe("phone.json is not one this version of Timber can read.");
+		expect(device).not.toBeNull();
+	});
+
+	test("the same subscription again writes nothing", () => {
+		const store = open();
+		const { device } = pair(store);
+		const one = subscription();
+		store.setPush(device!.id, one);
+		rmSync(file);
+		expect(store.setPush(device!.id, { ...one })).toBe(true);
+		expect(readdirSync(folder)).toEqual([]);
+		expect(store.setPush(device!.id, subscription())).toBe(true);
+		expect(readdirSync(folder)).toEqual(["phone.json"]);
+	});
+
+	test("a subscription is kept for a device, persists, and shows in the list", () => {
+		const first = open();
+		const { device } = pair(first);
+		const one = subscription();
+		expect(first.setPush(device!.id, one)).toBe(true);
+		expect(first.setPush("nobody", one)).toBe(false);
+		expect(first.pushTargets()).toEqual([{ id: device!.id, subscription: one }]);
+		const second = open();
+		expect(second.pushTargets()).toEqual([{ id: device!.id, subscription: one }]);
+		expect(second.list()[0]!.push).toBe(true);
+		expect(second.setPush(device!.id, null)).toBe(true);
+		expect(open().pushTargets()).toEqual([]);
+		expect(open().list()[0]!.push).toBe(false);
+	});
+
+	test("the same endpoint moves to the newest device, so a phone paired again is not pushed twice", () => {
+		const store = open();
+		const old = pair(store, "Old").device!;
+		const fresh = pair(store, "New").device!;
+		const other = pair(store, "Other").device!;
+		store.setPush(old.id, subscription("https://push.example/shared"));
+		store.setPush(other.id, subscription("https://push.example/other"));
+		store.setPush(fresh.id, subscription("https://push.example/shared"));
+		expect(store.pushTargets().map(target => target.id).sort()).toEqual([fresh.id, other.id].sort());
+		expect(open().pushTargets().map(target => target.id).sort()).toEqual([fresh.id, other.id].sort());
+	});
+
+	test("revoking a device drops its push", () => {
+		const store = open();
+		const { device } = pair(store);
+		store.setPush(device!.id, subscription());
+		store.revoke(device!.id);
+		expect(store.pushTargets()).toEqual([]);
+		expect(open().pushTargets()).toEqual([]);
 	});
 });

@@ -83,7 +83,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...shortcutGroups(true).flatMap(group => inGroup(group.title, group.ids.map(id => SHORTCUT_LABELS[id]))),
 		{ label: "Fixed keys" },
 	],
-	phone: [{ label: "Let phones connect" }, { label: "Pair a phone" }, { label: "Paired phones" }],
+	phone: [{ label: "Let phones connect" }, { label: "Notify phones when an agent needs you" }, { label: "Pair a phone" }, { label: "Paired phones" }],
 	notifications: [
 		{ label: "Status hooks" },
 		...inGroup("Desktop notifications", ["Show desktop notifications"]),

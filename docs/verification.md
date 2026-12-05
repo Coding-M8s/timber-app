@@ -12352,3 +12352,55 @@ Chrome from the system:
   the two runs since passed. `bun run typecheck`: no errors.
 - Not run: the installed desktop app with a real phone, and the repository
   header's + (not drawn yet; New worktree opens from Actions, issue 455).
+
+## Phone notifications when an agent needs you (issue 460)
+
+Run for web push to phones, on 2026-12-04, Linux x64:
+
+- `bun run test tests/web-push.test.ts tests/phone-push.test.ts
+  tests/phone-pairing.test.ts tests/phone-bridge.test.ts
+  tests/phone-protocol.test.ts tests/phone-section.test.tsx
+  tests/phone-mock.test.ts tests/store.test.ts
+  tests/phone-push-notice.test.ts tests/phone-push-state.test.ts
+  tests/phone-sw-build.test.ts tests/phone-app-parts.test.ts
+  tests/phone-demo-engine.test.ts tests/phone-socket-engine.test.ts
+  tests/phone-appearance.test.ts tests/phone-commit-screens.test.tsx
+  tests/phone-write-params.test.ts tests/phone-writes.test.ts
+  tests/phone-handlers.test.ts tests/phone-page-browser.test.ts
+  tests/phone-live-browser.test.ts tests/phone-terminal-browser.test.ts
+  tests/phone-commit-browser.test.ts tests/shutdown.test.ts`, after the
+  rebase onto main: 423 pass, 0 fail across 24 files. `bunx --no-install
+  fallow audit --base origin/main` passes. They cover:
+  - the RFC 8291 Appendix A vector in `tests/web-push.test.ts`;
+  - nothing pushed with the switch off, with Let phones connect off, or to
+    a revoked phone, in `tests/phone-push.test.ts`;
+  - the rest of the files listed above, for the phone side, the bridge, the
+    calls, and the service worker build.
+- `bun run typecheck`: clean.
+- `bun run check:fallow:quick`: no issues.
+- No em dashes in the change.
+- Not run here: a real phone. Device results are below and stay "Not run
+  yet" until a person runs them on a phone.
+
+Device results, on a real phone, Timber's desktop on the tailnet with
+Let phones connect and Notify phones on:
+
+| Check | iPhone home-screen app over HTTPS (iOS version: not run yet) | Android Chrome over HTTPS |
+| --- | --- | --- |
+| Notification with the page closed | Not run yet | Not run yet |
+| A tap opens the session's worktree and terminal | Not run yet | Not run yet |
+| Send test shows a test notification | Not run yet | Not run yet |
+| Nothing arrives after Revoke | Not run yet | Not run yet |
+| Nothing arrives with Notify phones off | Not run yet | Not run yet |
+
+Short steps for each row:
+
+1. Notification with the page closed: close Timber on the phone, turn
+   "Notify this phone" on, let an agent reach Needs you, and check the
+   banner appears on the phone.
+2. Tap: tap that notification and check the session's terminal opens.
+3. Send test: press Send test on the desktop and check the notification.
+4. Revoke: revoke the phone on the desktop, let an agent need you, and check
+   that nothing arrives.
+5. Switch off: turn Notify phones off on the desktop, let an agent need you,
+   and check that nothing arrives.

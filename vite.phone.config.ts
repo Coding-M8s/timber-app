@@ -13,6 +13,8 @@ import { defineConfig, type Plugin } from "vite";
  * the build. The page carries it as __PHONE_BUILD__ and says it in hello; the
  * bridge reads it from phone-build.json beside the page, so a phone left open
  * across a desktop update learns that its page is old and reloads.
+ *
+ * The service worker (src/phone/sw.ts) is built beside the page as sw.js.
  */
 const projectRoot = import.meta.dirname;
 const { version } = JSON.parse(readFileSync(resolve(projectRoot, "package.json"), "utf8")) as { version: string };
@@ -36,5 +38,13 @@ export default defineConfig(({ command }) => ({
 	build: {
 		outDir: resolve(projectRoot, "dist-phone"),
 		emptyOutDir: true,
+		rollupOptions: {
+			// The service worker (issue 460) is a second entry: sw.js at the page's root, so its scope is the page's, and
+			// nothing hashed, since a phone looks for it by that name. Nothing in the page imports it, so it stands alone.
+			input: { index: resolve(projectRoot, "src/phone/index.html"), sw: resolve(projectRoot, "src/phone/sw.ts") },
+			output: {
+				entryFileNames: chunk => (chunk.name === "sw" ? "sw.js" : "assets/[name]-[hash].js"),
+			},
+		},
 	},
 }));
