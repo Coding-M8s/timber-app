@@ -11439,6 +11439,14 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   nothing introduced; four existing functions each gained one branch
   (`create` in src/bun/worktree-commands.ts, `issueUpdateOptions` and
   `readUpdateDetail` in src/shared/bots.ts, `run` in start-work-model.ts).
+- The details panel (issue 632) let its visually hidden comment label stick
+  out below a short window, so the whole window scrolled: the panel is now
+  its positioned box. tests/issue-details-browser.test.ts opens the panel
+  in a window 480 pixels high and checks that the page stays 480 pixels
+  while the panel scrolls; it failed with 766 before the fix. The menu's
+  keys are the pure `assigneeMenuKey`, tested in
+  tests/issue-assign-format.test.ts, since CI's Fallow audit scores the key
+  handler by unit test coverage, which the browser tests do not give.
 - Not yet done: assigning, reassigning, and Start work's replace box by hand
   in the real app on real GitHub, Jira, and Linear boards. They write to the
   tracker, so the person who owns those boards does them before merging.

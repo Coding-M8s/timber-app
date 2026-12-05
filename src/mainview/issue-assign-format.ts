@@ -2,6 +2,7 @@ import { type IssueUpdateResult, issueUpdateCommand } from "../shared/bots";
 import type { IssuePeopleResult } from "../shared/issue-people";
 import type { IssueTracker } from "../shared/model";
 import { displayText } from "../shared/timber-record";
+import { menuIndexAfterKey } from "./agent-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 
 /**
@@ -73,6 +74,18 @@ export const assignCommand = (tracker: IssueTracker, key: string, assignee: stri
 
 /** The line under the menu and the tooltip of a one-click assign: what it runs. */
 export const describeAssignCommand = (tracker: IssueTracker, key: string, assignee: string) => `Runs ${assignCommand(tracker, key, assignee)}`;
+
+/**
+ * What a key does in the open menu of `count` entries, the one at `focused`
+ * having the keyboard: the entry to move the keyboard to (the arrows wrap,
+ * Home and End jump), "close" for Escape and Tab, which give the keyboard
+ * back to the button, or null for a key the menu leaves alone, such as
+ * Enter, which the entry's own click handles.
+ */
+export function assigneeMenuKey(count: number, focused: number, key: string): number | "close" | null {
+	if (key === "Escape" || key === "Tab") return "close";
+	return menuIndexAfterKey(count, focused, key);
+}
 
 /** The line at the foot of the menu: the command of the entry with the keyboard or the pointer, or that who has it now runs nothing. */
 export function describeMenuCommand(tracker: IssueTracker, key: string, shown: AssigneeChoice | undefined): string {

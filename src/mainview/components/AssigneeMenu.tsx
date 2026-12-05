@@ -1,7 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
-import { menuIndexAfterKey } from "../agent-format";
-import { ASSIGN_MENU_LABEL, ASSIGN_TO_ME_LABEL, type AssigneeChoice, type AssigneeMenu as Menu, describeAssignCommand, describeAssigneeButton, describeChoice, describeMenuCommand } from "../issue-assign-format";
+import { ASSIGN_MENU_LABEL, ASSIGN_TO_ME_LABEL, type AssigneeChoice, type AssigneeMenu as Menu, describeAssignCommand, assigneeMenuKey, describeAssigneeButton, describeChoice, describeMenuCommand } from "../issue-assign-format";
 import { Assignee } from "./IssueParts";
 import { focusedItem, useSessionMenuClosing } from "./TerminalPanel";
 
@@ -149,10 +148,11 @@ function useAssigneeMenu(choices: readonly AssigneeChoice[], busy: boolean, onOp
 		onMenuKey(event: KeyboardEvent<HTMLDivElement>) {
 			// Keys here are the menu's: Escape must not close the details panel too.
 			event.stopPropagation();
-			const next = menuIndexAfterKey(choices.length, focusedItem(choices.length, itemId), event.key);
-			if (next !== null) focusItem(next);
-			if (next !== null || event.key === "Escape" || event.key === "Tab") event.preventDefault();
-			if (event.key === "Escape" || event.key === "Tab") close();
+			const step = assigneeMenuKey(choices.length, focusedItem(choices.length, itemId), event.key);
+			if (step === null) return;
+			event.preventDefault();
+			if (step === "close") close();
+			else focusItem(step);
 		},
 		onMenuBlur(event: FocusEvent<HTMLDivElement>) {
 			const next = event.relatedTarget;
