@@ -2,16 +2,17 @@ import type { Engine } from "../../shared/engine";
 import {
 	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_WRONG, type SlackBotHeld, cleanSlackToken, isSlackAppToken, isSlackBotToken, slackAppSettingsUrl, slackStateOf,
 } from "../../shared/slack";
+import type { SlackCall } from "../../shared/slack-events";
 
 /** The part of the engine about connecting bots to Slack. */
-export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState">;
+export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "onSlackCall">;
 
 /** A step of Connect Slack the mock can make fail. */
 export type SlackStep = "start" | "finish";
 
 /** One call the mock was asked, oldest first, for tests: the method, the repository, and the bot. Tokens are never kept. */
-export interface SlackCall {
-	method: keyof SlackCapabilities;
+export interface SlackAsked {
+	method: Exclude<keyof SlackCapabilities, "onSlackCall">;
 	repository: string;
 	bot: string;
 }
@@ -22,7 +23,11 @@ export interface SlackControls {
 	/** Make a step of Connect Slack fail with Slack's reason from now on, or null to let it work. */
 	failSlackStep(step: SlackStep, message: string | null): void;
 	/** Every Slack call asked, oldest first. */
-	slackCalls(): SlackCall[];
+	slackCalls(): SlackAsked[];
+	/** Make a connected bot's socket lose Slack with a reason, or null to have it connected again. */
+	setSlackLost(repository: string, bot: string, reason: string | null): void;
+	/** Act out a Slack message calling an issue-mode bot: every `onSlackCall` listener hears it. */
+	callSlackBot(call: SlackCall): void;
 }
 
 /** The owner's display name the pretend Slack gives. */
@@ -32,11 +37,13 @@ const OWNER_NAME = "Sam Example";
 export function createMockSlack(): SlackCapabilities & SlackControls {
 	let configSaved = false;
 	const failures = new Map<SlackStep, string>();
-	const calls: SlackCall[] = [];
+	const calls: SlackAsked[] = [];
+	const lost = new Map<string, string>();
+	const listeners = new Set<(call: SlackCall) => void>();
 	const held = new Map<string, SlackBotHeld>();
 	let made = 0;
 	const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
-	const note = (method: SlackCall["method"], repository: string, bot: string) => calls.push({ method, repository, bot });
+	const note = (method: SlackAsked["method"], repository: string, bot: string) => calls.push({ method, repository, bot });
 
 	return {
 		async slackConnectStart(repository, bot, config) {
@@ -75,7 +82,11 @@ export function createMockSlack(): SlackCapabilities & SlackControls {
 		},
 		async slackState(repository, bot, app) {
 			note("slackState", repository, bot);
-			return slackStateOf(held.get(keyOf(repository, bot)) ?? null, app, { ownerName: OWNER_NAME });
+			return slackStateOf(held.get(keyOf(repository, bot)) ?? null, app, { ownerName: OWNER_NAME, lost: lost.get(keyOf(repository, bot)) ?? null });
+		},
+		onSlackCall(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
 		},
 		setSlackConfigSaved: saved => {
 			configSaved = saved;
@@ -85,5 +96,12 @@ export function createMockSlack(): SlackCapabilities & SlackControls {
 			else failures.set(step, message);
 		},
 		slackCalls: () => calls.map(call => ({ ...call })),
+		setSlackLost: (repository, bot, reason) => {
+			if (reason === null) lost.delete(keyOf(repository, bot));
+			else lost.set(keyOf(repository, bot), reason);
+		},
+		callSlackBot: call => {
+			for (const listener of [...listeners]) listener({ ...call });
+		},
 	};
 }

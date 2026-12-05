@@ -5271,7 +5271,8 @@ own Slack app, made from the app and owned by one person, and only the
 owner's machine holds its tokens and talks to Slack. There is no relay: the
 main process calls Slack's Web API itself, and while the app is closed,
 nothing answers. Issue 669 adds the tokens, the Web API, and Connect Slack;
-the socket, issue mode, answer mode, and the Bots tab's controls follow.
+issue 671 the socket and who may call a bot; issue mode, answer mode, and the
+Bots tab's controls follow.
 
 - **Tokens.** `src/bun/slack-tokens.ts` keeps `slack-tokens.json` beside the
   settings file, mode `0600`, written to a temporary file that is renamed
@@ -5359,10 +5360,75 @@ the socket, issue mode, answer mode, and the Bots tab's controls follow.
     only for a bot connected here, once (a failure is kept too, until the bot
     connects again, so a state read never waits on Slack twice); a
     teammate's machine holds no token for the workspace and shows none.
+- **Sockets.** `src/bun/slack-bots.ts` keeps one Socket Mode connection
+  (`src/bun/slack-socket.ts`) per bot that has a `slack` block, is on and
+  approved here, and whose app's tokens this machine holds, the file's
+  `slack.app` being the app held. Never two for one app: a second primary
+  checkout of the same repository holding the same app opens none, and the log
+  says so once. Every list of a repository's bots (the window's `listBots`,
+  and Connect Slack's own) opens and closes them, so a bot turned off, a file
+  changed and not approved again, or a bot gone closes its socket; turning a
+  bot off, Disconnect, removing the repository, and quitting close it at once.
+  Until issue 670 the app reads no bot's `slack` block from Timber's list, so
+  no socket opens yet; an `answer` bot gets none until issue 674 takes its
+  calls, so nobody waits on an answer that never comes.
+  - The socket opens an address with `apps.connections.open` and the app-level
+    token. Every envelope with an `envelope_id` is acknowledged at once,
+    before it is handled; one heard before is acknowledged and not handled
+    again (the last 1000 are kept, across reconnects). On Slack's `disconnect`
+    a new address is opened at once (after a connected minute; sooner, it
+    backs off, so a Slack that says hello and then goodbye is not asked in a
+    loop), and `link_disabled` (Socket Mode turned off for the app) gives up.
+    A socket that drops, or an address or socket that cannot be opened, is
+    tried again after 1s, 2s, 4s, and so on up to 60s, back to 1s after a
+    connected minute; an app-level token Slack refuses is not tried again
+    until the next list of the repository's bots. Why Slack cannot be reached
+    shows as the bot's `lost` state until it is connected again.
+  - Sleep and wake: every 15 seconds the socket is pinged. A tick that comes
+    more than 45 seconds late (the machine slept), or nothing heard for 30
+    seconds (a socket left half dead by a network change), opens a new address
+    at once, without a restart. What Slack sends again after the wake is not
+    handled twice: envelopes by their ID, and messages by channel and time,
+    per bot (one message may also come as two events).
+- **Who may call a bot.** `decideSlackEvent(event, bot, memory, now)` in
+  `src/shared/slack-events.ts`, pure, reads a mention (`app_mention`) or a
+  direct message (`message` in an `im`); edits, deletions, and joins are not
+  calls. It ignores the bot's own messages, a mention in a channel `channels`
+  does not list (`channels` never filters direct messages, whose IDs it cannot
+  hold), and direct messages when `direct` is off. It calls for the owner,
+  though unlisted, and for each listed caller, a member ID or another app's
+  bot ID, so Timber bots can call each other. It ignores an unlisted bot
+  silently and refuses an unlisted person with one message only they see (in
+  the thread when there is one, since Slack shows none in a thread not yet
+  active), once per caller per bot per hour: "Only people <owner name> has
+  added can ask @<bot>. Ask <owner name>." The bot's own `<@U…>` is taken out
+  of the text. A call is checked again against a new list of the repository's
+  bots before anything is done, so a caller taken out of the file since, or a
+  change not approved, calls nothing; nor does a call when that list fails.
+- **A call.** In a thread at its bot limit (below) a call does nothing but
+  post the stop message once; a thread that cannot be read calls nothing.
+  Otherwise the message gets an `eyes` reaction, and `SlackCall = {
+  repository, bot, mode, caller, channel, ts, threadTs, text }` is handed on:
+  to the window for `issue` mode (`onSlackCall`, the `slackCall` message; the
+  text becomes the issue's body, issue 673), kept in the main process for
+  `answer` mode (issue 674).
+- **Loop limit.** Every call and every reply goes through the same check, one
+  at a time per bot (replies through the manager's `reply`): it reads the
+  thread (`conversations.replies`, up to 10 pages) and counts bot messages,
+  all bots together. Under 20 it posts. At 20 it posts "I stopped here: this
+  thread has reached 20 bot replies." once and nothing more there; once is
+  read from the thread itself (this bot's stop message is there), so a restart
+  never posts it twice. A thread that cannot be read gets nothing. Mentions in
+  replies are kept.
+- **Logs.** Which bot was called or refused, by member or bot ID, and why a
+  socket cannot reach Slack. Never message text, a token, or the socket's
+  address, which carries a one-use ticket.
 - **The mock engine.** `src/mainview/engine/mock-slack.ts` acts out the same
   steps with the shared checks and messages, keeps no token text, and has
   controls for a saved configuration token (`setSlackConfigSaved`), a
-  failing step (`failSlackStep`), and the calls made (`slackCalls`).
+  failing step (`failSlackStep`), the calls made (`slackCalls`), a lost
+  socket (`setSlackLost`), and a call to hand to `onSlackCall` listeners
+  (`callSlackBot`).
 
 ## Opening a worktree in an editor
 

@@ -38,6 +38,8 @@ export interface SlackSetupOptions {
 	approve: (repository: string, bot: string, digests: BotDigests) => Promise<void>;
 	/** The turns shared with the other commands that change a repository, so a take never reads a bot file half changed. */
 	turns: RepositoryTurns;
+	/** Why a bot's socket cannot reach Slack, or null (./slack-bots.ts). */
+	lost?: (repository: string, bot: string) => string | null;
 	now?: () => number;
 }
 
@@ -50,6 +52,8 @@ export interface SlackSetup {
 	disconnect(repository: string, bot: string): Promise<SlackDisconnectResult>;
 	/** The bot's state, from what this machine holds and the file's `slack.app` and `slack.owner` as listed (null when unknown). */
 	state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null): Promise<SlackState>;
+	/** The owner's display name, read once with the bot's own token; null when it cannot be read. */
+	ownerName(repository: string, bot: string): Promise<string | null>;
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -74,7 +78,7 @@ function replaceFile(path: string, text: string | Uint8Array): void {
 }
 
 export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
-	const { tokens, api, isListed, listBots, approvals, approve, turns, now = Date.now } = options;
+	const { tokens, api, isListed, listBots, approvals, approve, turns, lost = () => null, now = Date.now } = options;
 	/** Owners' display names, by repository and bot, read once with this machine's bot token; null when it could not be read. */
 	const ownerNames = new Map<string, string | null>();
 	/**
@@ -258,7 +262,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		const held = tokens.held(repository, bot);
 		const mine = fileOwner !== null && tokens.isMe(fileOwner);
 		const named = held?.connected === true ? await ownerName(repository, bot) : null;
-		return slackStateOf(held, fileApp, { mine, ownerName: named });
+		return slackStateOf(held, fileApp, { mine, ownerName: named, lost: lost(repository, bot) });
 	}
 
 	/** Turn a refusal or a Slack error into a failure with its message, which never holds a token. */
@@ -276,5 +280,6 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		finish: (repository, bot, botToken, appToken) => oneAtATime(() => failing(() => finish(repository, bot, botToken, appToken))),
 		disconnect: (repository, bot) => oneAtATime(() => failing(() => disconnect(repository, bot))),
 		state,
+		ownerName,
 	};
 }

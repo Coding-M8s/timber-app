@@ -6,6 +6,7 @@ import type { AppUpdateState } from "../../shared/app-update";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { AppRPC } from "../../shared/rpc";
+import type { SlackCall } from "../../shared/slack-events";
 import type { TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
 
@@ -41,6 +42,7 @@ export function createDesktopEngine(): Engine {
 	const reviewLinks = listeners<void>();
 	const chopChanges = listeners<string>();
 	const folderChanges = listeners<WorktreeFolderChange>();
+	const slackCalls = listeners<SlackCall>();
 	const rpc = Electroview.defineRPC<AppRPC>({
 		maxRequestTime: 15_000,
 		handlers: {
@@ -67,6 +69,7 @@ export function createDesktopEngine(): Engine {
 				appUpdateChanged: state => appUpdates.call(state),
 				phonesChanged: ({ phones }) => phoneChanges.call(phones),
 				phoneStatusChanged: status => phoneStatusChanges.call(status),
+				slackCall: call => slackCalls.call(call),
 			},
 		},
 	});
@@ -221,6 +224,7 @@ export function createDesktopEngine(): Engine {
 		slackConnectFinish: (repository, bot, botToken, appToken) => rpc.request.slackConnectFinish({ repository, bot, botToken, appToken }, { maxRequestTime: Infinity }),
 		slackDisconnect: (repository, bot) => rpc.request.slackDisconnect({ repository, bot }),
 		slackState: (repository, bot, app, owner) => rpc.request.slackState({ repository, bot, app, owner }, { maxRequestTime: 30_000 }),
+		onSlackCall: slackCalls.add,
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),

@@ -40,6 +40,23 @@ export function slackManifest(botName: string) {
 	};
 }
 
+/**
+ * A bot file's `slack` block, as Timber reads it (Coding-M8s/timber#282):
+ * `issue` makes a tracker issue of a message, `answer` answers in the thread.
+ * `channels` null takes a mention in any channel the bot is in; `direct`
+ * takes direct messages; `callers` are member IDs (people) and bot IDs
+ * (other apps) who may call it, besides its owner. The app never reads the
+ * file for it: Timber's list carries it (issue 670).
+ */
+export interface BotSlack {
+	mode: "issue" | "answer";
+	app: string | null;
+	owner: string | null;
+	channels: readonly string[] | null;
+	direct: boolean;
+	callers: readonly string[];
+}
+
 /** The page of a Slack app's settings, where it is installed and its tokens are made. */
 export const slackAppSettingsUrl = (app: string) => `https://api.slack.com/apps/${encodeURIComponent(app)}`;
 
@@ -87,10 +104,13 @@ export interface SlackBotHeld {
  * no file read. `fileApp` is the file's `slack.app` as listed, or null (also
  * while the list does not carry it). `mine` says the file's owner is the
  * person of a workspace saved here, so their second machine may connect too.
+ * `lost` is why the bot's socket cannot reach Slack, for a connected bot.
  */
-export function slackStateOf(held: SlackBotHeld | null, fileApp: string | null, options: { mine?: boolean; ownerName?: string | null } = {}): SlackState {
+export function slackStateOf(held: SlackBotHeld | null, fileApp: string | null, options: { mine?: boolean; ownerName?: string | null; lost?: string | null } = {}): SlackState {
 	const state = (name: SlackStateName): SlackState => ({ state: name, reason: null, ownerName: name === "connected" ? options.ownerName ?? null : null });
 	if (held !== null && (fileApp === null || fileApp === held.app)) {
+		// The socket's failure, for a bot connected here (./slack-socket.ts).
+		if (held.connected && options.lost) return { state: "lost", reason: options.lost, ownerName: options.ownerName ?? null };
 		if (held.connected) return state("connected");
 		return state(held.owner === null ? "connecting" : "not-connected");
 	}

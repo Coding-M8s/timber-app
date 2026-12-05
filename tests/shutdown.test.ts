@@ -22,6 +22,7 @@ const ORDER = [
 	"stopFetcher",
 	"flushWindowMemory",
 	"stopPhoneBridge",
+	"stopSlack",
 ] as const;
 
 type Step = Exclude<(typeof ORDER)[number], "folders">;

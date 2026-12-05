@@ -8,6 +8,7 @@ import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type Attention, assumedAttention } from "../shared/attention";
 import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
 import type { Repository } from "../shared/model";
+import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
 import { readSoundChoice } from "../shared/sound-setting";
@@ -96,6 +97,7 @@ import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
 import { createSlackApi } from "./slack-api";
+import { createSlackBots } from "./slack-bots";
 import { createSlackSetup } from "./slack-setup";
 import { createSlackTokens, slackTokensFilePath } from "./slack-tokens";
 import { createRepositoryTurns } from "./repository-turns";
@@ -278,15 +280,35 @@ const bots = createBotCommands({
 	machine: () => hostname(),
 	turns,
 });
-// Connect Slack (see ./slack-setup.ts). The tokens stay in this process: never sent to the window, never put in an
-// agent's environment, never logged.
+// Slack (see ./slack-setup.ts and ./slack-bots.ts). The tokens stay in this process: never sent to the window, never
+// put in an agent's environment, never logged.
+const slackTokens = createSlackTokens(slackTokensFilePath(settingsFile));
+const slackApi = createSlackApi();
+// The Slack bots this machine answers for, one socket each. Every list of a repository's bots opens and closes them.
+const slackBots = createSlackBots({
+	tokens: slackTokens,
+	api: slackApi,
+	// Issue 670 makes the app read a bot's `slack` block from Timber's list. Until then no bot has one, so no socket opens.
+	slackOf: () => null,
+	ownerName: (repository, bot) => slackSetup.ownerName(repository, bot),
+	relist: repository => listBots(repository),
+	onIssueCall: call => tell("a Slack call", () => rpc.send.slackCall(call)),
+	// No onAnswerCall until issue 674, so answer bots get no socket and nobody waits on an answer that never comes.
+});
+/** Timber's list of a repository's bots, which also opens and closes their Slack sockets. */
+async function listBots(repository: string): Promise<BotList> {
+	const list = await bots.list(repository);
+	slackBots.sync(repository, list);
+	return list;
+}
 const slackSetup = createSlackSetup({
-	tokens: createSlackTokens(slackTokensFilePath(settingsFile)),
-	api: createSlackApi(),
+	tokens: slackTokens,
+	api: slackApi,
 	isListed: path => repositories.includes(path),
-	listBots: repository => bots.list(repository),
+	listBots,
 	approvals: () => botApprovals.load(),
 	approve: (repository, bot, digests) => botApprovals.approve(repository, bot, digests),
+	lost: (repository, bot) => slackBots.lost(repository, bot),
 	turns,
 });
 
@@ -584,6 +606,7 @@ const shutdown = createShutdown({
 	stopFetcher: () => fetcher.stop(),
 	flushWindowMemory: () => windowMemory.flush(),
 	stopPhoneBridge: () => stopPhoneBridgeNow(),
+	stopSlack: () => slackBots.stopAll(),
 });
 
 // Where `timber new` typed in one of the app's terminals hands over the worktree it created (see ./handoffs.ts).
@@ -769,7 +792,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			removeRepository: async ({ path }) => {
 				const result = await repositories.remove(path);
-				if (result.outcome === "removed") fetcher.remove(path);
+				if (result.outcome === "removed") {
+					fetcher.remove(path);
+					slackBots.forget(path);
+				}
 				await watchRepositories();
 				return result;
 			},
@@ -912,7 +938,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Removes the attempts other than the winner, only while no session of the app runs in one (see ./arenas.ts).
 			pickArena: request => arenas.pick(request),
 			// Bots (see ./bots.ts). Records, instructions, comments, and field values are never logged.
-			listBots: ({ repository }) => bots.list(repository),
+			listBots: ({ repository }) => listBots(repository),
 			checkBot: ({ repository, name, skip }) => bots.check(repository, name, skip),
 			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
 			takeBot: ({ repository, name, key }) => bots.take(repository, name, key),
@@ -920,7 +946,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			updateIssue: ({ repository, key, update }) => bots.updateIssue(repository, key, update),
 			newBot: ({ repository, template, name }) => bots.create(repository, template, name),
 			approveBot: ({ repository, name, digest, workflowDigest }) => bots.approve(repository, name, digest, workflowDigest),
-			setBotEnabled: ({ repository, name, on }) => bots.setEnabled(repository, name, on),
+			setBotEnabled: async ({ repository, name, on }) => {
+				const result = await bots.setEnabled(repository, name, on);
+				// A bot turned off stops listening to Slack at once; one turned on starts with the window's next list.
+				if (result.ok && !on) slackBots.drop(repository, name);
+				return result;
+			},
 			botRecords: ({ repository }) => bots.records(repository),
 			retryBotKey: ({ repository, name, key }) => bots.retry(repository, name, key),
 			// The prompt is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
@@ -930,8 +961,17 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			finishBot: request => bots.finish(request),
 			// Slack (see ./slack-setup.ts). The tokens given are never logged, and no answer holds one.
 			slackConnectStart: ({ repository, bot, config }) => slackSetup.start(repository, bot, config),
-			slackConnectFinish: ({ repository, bot, botToken, appToken }) => slackSetup.finish(repository, bot, botToken, appToken),
-			slackDisconnect: ({ repository, bot }) => slackSetup.disconnect(repository, bot),
+			slackConnectFinish: async ({ repository, bot, botToken, appToken }) => {
+				const result = await slackSetup.finish(repository, bot, botToken, appToken);
+				// Its approval lands after finish's last list, so list again to open its socket.
+				if (result.outcome === "connected") void listBots(repository).catch(error => console.warn(`Could not list the bots of ${repository}: ${messageOf(error)}`));
+				return result;
+			},
+			slackDisconnect: async ({ repository, bot }) => {
+				const result = await slackSetup.disconnect(repository, bot);
+				if (result.outcome === "disconnected") slackBots.drop(repository, bot);
+				return result;
+			},
 			slackState: ({ repository, bot, app, owner }) => slackSetup.state(repository, bot, app, owner),
 			notifyBot: async notice => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
