@@ -10824,6 +10824,34 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   enables them at full strength; and that Save with Ask off saves
   `{ ask: false, skip: [<first repository>] }`, with the first card still
   on and disabled.
+
+## Settings, Executable in In use and Which Timber (issue 602)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/timber-executable.test.tsx
+  tests/settings-executable-browser.test.ts tests/app-shell.test.tsx
+  tests/settings-layout-browser.test.ts tests/settings-buttons-browser.test.ts
+  tests/settings-nav.test.ts tests/settings-group.test.tsx
+  tests/timber-choice.test.ts tests/timings.test.ts`: 88 passed, 0 failed,
+  9 files, browser tests included.
+- tests/timber-executable.test.tsx checks, for each of the three choices,
+  the groups "In use" then "Which Timber"; the Timber in use as
+  `role="status"` before the first radio, without the "In use: " prefix;
+  the group's line; no legend; "must be the newest Timber release" once;
+  no hint sentence twice and each choice's hint one sentence; a relative
+  path told as `field-hint error` `role="alert"` (the shared `FieldNote`)
+  in place of the hint, named by the field's `aria-describedby`, with no
+  `sidebar-error` box and Save held; an empty path with its hint and Save
+  held; and, while Timber is looked for, could not be looked for, is too
+  old, or is not found, the line still first, as status.
+- tests/settings-executable-browser.test.ts, in headless Chrome over the
+  mock engine, checks the group titles in order, the status above the
+  first choice, no legend, and no row wider than its panel at the default
+  window and at 360px; that choosing "A Timber of my own" with the arrow
+  keys adds Path under the choices in the same panel without moving them;
+  and that a relative path is told under its field with no box, fits at
+  360px, and holds Save, and a full path saves and shows in In use.
 - `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
   `bunx --no-install fallow audit --base origin/main`: no issues in the
   changed files.

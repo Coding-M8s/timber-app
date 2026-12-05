@@ -9,15 +9,24 @@ import type { TimberState } from "./store/state";
 
 export type TimberChoiceKind = TimberChoice["kind"];
 
+/** Each choice with a one-sentence hint. That the timber on PATH and a Timber of your own must be the newest release is said once, as the group's line. */
 export const TIMBER_CHOICE_OPTIONS: readonly { kind: TimberChoiceKind; label: string; hint: string }[] = [
 	{
 		kind: "bundled",
 		label: "The Timber that comes with the app",
-		hint: `Timber ${TIMBER_PIN.version}, the release this version of the app was tested with. Where the app ships no Timber for the platform, the timber on PATH is used instead.`,
+		hint: `Timber ${TIMBER_PIN.version}, the release this version of the app was tested with, or the timber on PATH where the app ships none for this platform.`,
 	},
-	{ kind: "path", label: "The timber on PATH", hint: "Found on the PATH the app was started with. It must be the newest Timber release." },
-	{ kind: "file", label: "A Timber of my own", hint: "An executable by its full path. It must be the newest Timber release." },
+	{ kind: "path", label: "The timber on PATH", hint: "Found on the PATH the app was started with." },
+	{ kind: "file", label: "A Timber of my own", hint: "An executable by its full path." },
 ];
+
+/** The words of Settings, Executable other than its choices. */
+export const TIMBER_EXECUTABLE_TEXT = {
+	inUseTitle: "In use",
+	choiceTitle: "Which Timber",
+	choiceText: "The timber on PATH and a Timber of your own must be the newest Timber release.",
+	pathHint: "The executable itself. Nothing else is tried when it does not answer.",
+} as const;
 
 /** What the section's fields hold: the kind picked, and the path typed, kept while another kind is picked. */
 export interface TimberChoiceDraft {
@@ -51,7 +60,7 @@ export function timberDraftModel(draft: TimberChoiceDraft, saved: TimberChoice):
 	return { choice, canSave: !sameTimberChoice(choice, saved), error: null };
 }
 
-/** One line on the Timber in use now, under the choices. */
+/** One line on the Timber in use now, above the choices, under the heading "In use". */
 export function describeTimberInUse(timber: TimberState): string {
 	if (timber === null) return "Looking for Timber.";
 	if (!timber.known) return `Could not look for Timber: ${timber.message}`;
@@ -59,7 +68,7 @@ export function describeTimberInUse(timber: TimberState): string {
 	const from = TIMBER_SOURCE_LABELS[status.source];
 	switch (status.state) {
 		case "ready":
-			return `In use: Timber ${status.version}. ${from}: ${status.path}`;
+			return `Timber ${status.version}. ${from}: ${status.path}`;
 		case "too-old":
 			return `Not usable: Timber ${status.found} is older than the required ${status.required}. ${from}: ${status.path}`;
 		case "not-found":

@@ -2293,8 +2293,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Editor, Fetching, Layout, Notifications,
-  Pull, Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
+  of setting; Agents, Chops, Editor, Executable, Fetching, Layout,
+  Notifications, Pull, Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2376,6 +2376,15 @@ logins. The app never reads a tracker login and never signs in.
   line. The notes are each a field's hint: the error and warning boxes and
   their titles ("This command cannot be read", "This looks like a terminal
   editor") are gone, and Command has no placeholder.
+  Settings, Executable (issue 602) has two groups, in this order: "In
+  use" (the Timber the app runs now and where it came from, or why none
+  is usable, as status, in a panel of its own) and "Which Timber" ("The
+  timber on PATH and a Timber of your own must be the newest Timber
+  release.", then the three choices, each with a one-sentence hint, and,
+  for a Timber of your own, Path in the same panel). The group's heading
+  names the choice, so it has no legend. A path that cannot be used is
+  told under its field, in place of its hint (`FieldNote`), and holds
+  Save; the "This path cannot be used" box is gone. Saving is unchanged.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,
