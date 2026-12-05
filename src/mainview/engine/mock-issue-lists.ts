@@ -6,9 +6,10 @@ import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
 import type { BoardFilter, BoardFiltersResult } from "../../shared/board-filters";
 import type { TimberValues } from "../../shared/timber-config";
+import { type IssuePeopleRequest, type IssuePeopleResult, type IssuePerson, UNSUPPORTED_PEOPLE_MESSAGE } from "../../shared/issue-people";
 
 /** The part of the engine about the issues board's lists. */
-export type IssueListCapabilities = Pick<Engine, "listIssues" | "listBoardFilters">;
+export type IssueListCapabilities = Pick<Engine, "listIssues" | "listBoardFilters" | "listIssuePeople">;
 
 export interface IssueListControls {
 	/** Decide what every list answers from now on, or only `list` when it is named; null for the samples. */
@@ -32,6 +33,30 @@ export interface IssueListControls {
 	boardFilterReads(): IssueTracker[];
 	/** Act out a Timber without `open --label` (false), such as 0.2.0, or one with it (true, the default). */
 	setLabelOption(supported: boolean): void;
+	/** Decide who can be assigned from now on; null for the sample people. */
+	setIssuePeople(result: IssuePeopleResult | null): void;
+	/** Every people read that reached Timber, in order. */
+	issuePeopleReads(): IssuePeopleRequest[];
+	/**
+	 * Act out a Timber without `__app-issues people` and `__app-issue-update
+	 * --assignee` (false), such as 0.4.0, or one with both (true, the
+	 * default). One switch, since one Timber brought both.
+	 */
+	setPeopleOption(supported: boolean): void;
+}
+
+/** What the engine tells this part: an assignment the pretend tracker took, so the next read shows it. */
+export interface IssueListNotes {
+	/** Whether the Timber acted out has `--assignee`. */
+	peopleSupported(): boolean;
+	/**
+	 * Assign a sample issue as `--assignee` would: `me`, `none`, or a sample
+	 * person's ID. The person's ID, null for nobody, or undefined for an ID
+	 * the tracker would not take, and then nothing changes.
+	 */
+	assigned(repository: string, tracker: IssueTracker, key: string, assignee: string): { id: string | null } | undefined;
+	/** The assignee a sample issue has now in a repository, when one was set here; undefined when none was. */
+	assigneeOf(repository: string, tracker: IssueTracker, key: string): string | null | undefined;
 }
 
 /**
@@ -192,6 +217,25 @@ export function sampleIssueLink(selector: string): Extract<IssueLink, { kind: "l
 
 /** The signed-in person of each sample tracker. */
 export const sampleLogin: Readonly<Record<IssueTracker, string>> = { github: "octo-sam", jira: "Alex Doe", linear: "Alex Doe" };
+
+/**
+ * The people each sample tracker allows as assignees, sorted by name as
+ * Timber sorts them. The signed-in person is the one the sample issues call
+ * theirs, so assigning them makes an issue the person's.
+ */
+export const samplePeople: Readonly<Record<IssueTracker, readonly IssuePerson[]>> = {
+	github: [{ id: "jo-park", name: "jo-park", me: false }, { id: "mona-lee", name: "mona-lee", me: false }, { id: "octo-sam", name: "octo-sam", me: true }],
+	jira: [
+		{ id: "557058:alex", name: "Alex Doe", me: true },
+		{ id: "557058:jo", name: "Jo Park", me: false },
+		{ id: "557058:sam", name: "Sam Okafor", me: false },
+	],
+	linear: [
+		{ id: "0f1e2d3c-0000-4000-8000-00000000a1ex", name: "Alex Doe", me: true },
+		{ id: "0f1e2d3c-0000-4000-8000-0000000000j0", name: "Jo Park", me: false },
+		{ id: "0f1e2d3c-0000-4000-8000-000000005a70", name: "Sam Okafor", me: false },
+	],
+};
 
 /** Whether a sample issue is assigned to the signed-in person of its tracker, as Timber's `assignedToMe` says. */
 export const sampleAssignedToMe = (issue: Pick<Issue, "tracker" | "assignee">): boolean => issue.assignee === sampleLogin[issue.tracker];
@@ -379,7 +423,7 @@ export function createMockIssueLists(
 	listed: (path: string) => Repository | undefined,
 	timber: () => TimberStatus,
 	settings: (repository: string) => TimberValues | null = () => null,
-): IssueListCapabilities & IssueListControls {
+): IssueListCapabilities & IssueListControls & IssueListNotes {
 	const chosen = new Map<IssueList | "every", IssueListResult>();
 	const reads: IssueListRequest[] = [];
 	const filterReads: IssueTracker[] = [];
@@ -387,11 +431,28 @@ export function createMockIssueLists(
 	let delay = 0;
 	let assignedOption = true;
 	let labelOption = true;
+	let peopleOption = true;
+	let people: IssuePeopleResult | null = null;
+	const peopleReads: IssuePeopleRequest[] = [];
+	/** Who each sample issue was assigned to here, by repository, tracker, and key: a name, or null for nobody. */
+	const assignments = new Map<string, string | null>();
+	const assignmentKey = (repository: string, tracker: IssueTracker, key: string) => `${repository}\0${tracker}\0${key.toUpperCase()}`;
+	/** The issues of a found list as assigned here, as the tracker would list them after `--assignee`. */
+	const withAssignments = (answer: IssueListResult, repository: string) => {
+		if (!answer.ok || answer.outcome !== "found") return;
+		for (const issue of answer.issues) {
+			const key = assignmentKey(repository, issue.tracker, issue.key);
+			if (!assignments.has(key)) continue;
+			const assignee = assignments.get(key) ?? null;
+			Object.assign(issue, { assignee, assignedToMe: sampleAssignedToMe({ tracker: issue.tracker, assignee }) });
+		}
+	};
 	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: readonly string[] = []): IssueListResult => {
 		const sample = () => filters.length === 0 ? sampleIssueList(list, tracker, settings(repository)) : sampleFilteredList(list, tracker, filters, settings(repository));
 		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sample());
 		// A sample filter is named as the filters answered now name it, as Jira would, so a rename in the samples shows on both.
 		if (!chosen.has(list) && !chosen.has("every")) nameAsListed(answer, boardFilters);
+		withAssignments(answer, repository);
 		// An older Timber's records have no assignedToMe, and no blocks, labels, or Project status either.
 		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null });
 		return answer;
@@ -454,6 +515,37 @@ export function createMockIssueLists(
 		boardFilterReads: () => [...filterReads],
 		setLabelOption(supported) {
 			labelOption = supported;
+		},
+		async listIssuePeople({ repository, tracker }) {
+			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+			const refused = refusal(repository);
+			if (refused !== null) return { ok: false, unsupported: false, message: refused };
+			peopleReads.push({ repository, tracker });
+			if (!peopleOption) return { ok: false, unsupported: true, message: UNSUPPORTED_PEOPLE_MESSAGE };
+			return structuredClone(people ?? { ok: true, outcome: "found", people: [...samplePeople[tracker]], truncated: false });
+		},
+		setIssuePeople(result) {
+			people = result === null ? null : structuredClone(result);
+		},
+		issuePeopleReads: () => [...peopleReads],
+		setPeopleOption(supported) {
+			peopleOption = supported;
+		},
+		peopleSupported: () => peopleOption,
+		assigned(repository, tracker, key, assignee) {
+			const all = samplePeople[tracker];
+			const person = assignee === "me" ? all.find(one => one.me === true) : all.find(one => one.id === assignee);
+			if (assignee === "none") {
+				assignments.set(assignmentKey(repository, tracker, key), null);
+				return { id: null };
+			}
+			if (person === undefined) return undefined;
+			assignments.set(assignmentKey(repository, tracker, key), person.name);
+			return { id: person.id };
+		},
+		assigneeOf(repository, tracker, key) {
+			const at = assignmentKey(repository, tracker, key);
+			return assignments.has(at) ? assignments.get(at)! : undefined;
 		},
 	};
 }

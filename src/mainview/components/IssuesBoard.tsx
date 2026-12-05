@@ -13,7 +13,7 @@ import {
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
 import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
 import { QuickFiltersBar } from "./QuickFiltersBar";
@@ -23,6 +23,8 @@ import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
 import { type CardAction, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
+import type { AssignActions } from "./AssigneeMenu";
+import { assigneeMenu } from "../issue-assign-format";
 import { IssueDetailsPanel, focusDetailsTitle } from "./IssueDetailsPanel";
 import { type DetailsPanel, type DetailsTarget, showsListed } from "../store/issue-details";
 import { detailsHere } from "../issue-details-format";
@@ -208,6 +210,21 @@ function issueActions(parts: BoardParts): IssueActions {
 		onDetails: issue => showDetails(parts, { tracker: issue.tracker, key: issue.key, url: issue.url, title: issue.title }),
 		shown: issue => showsListed(board.details, issue),
 		detailsHere: issue => detailsHere(issue.tracker, issue.url, githubRepository),
+		assign: assignActions(parts),
+	};
+}
+
+/**
+ * Assigning on the board: only an issue whose details are read here, since
+ * Timber reads a GitHub number in this repository, and one assignment of an
+ * issue at a time.
+ */
+function assignActions({ store, board, repository, githubRepository }: BoardParts): AssignActions {
+	return {
+		menu: issue => detailsHere(issue.tracker, issue.url, githubRepository) ? assigneeMenu(board.people[issue.tracker], issue.assignee, issue.tracker) : null,
+		busy: issue => board.assigning.includes(assignKey(issue.tracker, issue.key)),
+		onOpenMenu: issue => void store.readIssuePeople(repository, issue.tracker),
+		onPick: (issue, choice) => void store.assignIssue(repository, issue, choice),
 	};
 }
 

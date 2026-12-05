@@ -367,9 +367,9 @@ describe("the board in the window", () => {
 		expect(markup).toContain('<span class="issues-row-sprint" title="v0.3">v0.3</span>');
 		// GitHub and Jira are set up, so the Tracker field shows.
 		expect(markup).toContain('<span>Tracker</span>');
-		// Every card without a worktree has Start work, done ones too. #44 is jo-park's, so its Start work is disabled and says whose it is.
-		expect(markup.match(/class="issue-card-start issue-card-start-work" title=/g)?.length).toBe(2);
-		expect(markup).toContain('class="issue-card-start issue-card-start-work" disabled="" title="Assigned to jo-park. Unassign it in GitHub to start work."');
+		// Every card without a worktree has Start work, done ones too, and jo-park's #44 as well (issue 633).
+		expect(markup.match(/class="issue-card-start issue-card-start-work" title=/g)?.length).toBe(3);
+		expect(markup).not.toContain("Unassign it in GitHub");
 		// No worktree row is the shown one, and the title bar names the board.
 		expect(markup).not.toContain('class="row selected"');
 		expect(markup).toContain('<span class="titlebar-branch" title="Issues">Issues</span>');

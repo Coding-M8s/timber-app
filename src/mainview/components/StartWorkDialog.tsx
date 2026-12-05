@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { Repository } from "../../shared/model";
 import { issueKeyLabel } from "../issue-format";
-import { branchPrefix, describeQuestion, startWorkChoice } from "../start-work-format";
+import { assignOption, branchPrefix, describeQuestion, describeReassign, startWorkChoice } from "../start-work-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type DialogRequest, repositoryPick } from "../store/state";
 import type { Submission } from "../store/submission";
@@ -39,6 +39,7 @@ export function startWorkMode(
 	const workflow = chosenWorkflow(workflows, fields.workflow);
 	const label = issueKeyLabel(issue.tracker, issue.key);
 	const asked = describeQuestion(question, issue.tracker, issue.key);
+	const reassign = describeReassign(question, issue.tracker, issue.key);
 	const prefix = branchPrefix(issue.tracker, issue.key);
 	return {
 		label: "Start work",
@@ -63,6 +64,24 @@ export function startWorkMode(
 						<div className="start-work-question" role="status">
 							{asked.map(line => <p key={line} className="dialog-note">{line}</p>)}
 						</div>
+					)}
+					{reassign !== null && (
+						<>
+							<label className="done-check">
+								<input
+									type="checkbox"
+									name="reassign"
+									checked={question.reassign}
+									disabled={running}
+									onChange={event => {
+										model.setReassign(event.target.checked);
+										submission.clearFailure();
+									}}
+								/>
+								<span>{reassign.label}</span>
+							</label>
+							<p className="dialog-note">{reassign.hint}</p>
+						</>
 					)}
 					<label className="field">
 						<span className="field-label">Branch</span>
@@ -101,7 +120,7 @@ export function startWorkMode(
 				<div className="dialog-outcome">
 					<p className="dialog-outcome-text">
 						{reportedLabel(step.worktree)} was created, linked to {label}, and is in the list, but Timber stopped before its setup
-						{step.assigned ? "." : `, so ${label} was not assigned to you.`}
+						{step.assigned || assignOption(question) === undefined ? "." : `, so ${label} was not assigned to you.`}
 					</p>
 					<p className="dialog-outcome-text path">{step.worktree.path}</p>
 					<p className="dialog-outcome-text">

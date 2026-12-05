@@ -4038,6 +4038,49 @@ Each repository's board lists issues that Timber reads with its own logins.
   and the command shown (`commentCommand`, through `issueUpdateCommand`, so
   the comment is left out). `MarkdownView` takes `onOpenFile` as optional:
   without it, as for tracker text, a path is shown and not followed.
+- **Assigning (issue 633).** `listIssuePeople` on the `Engine` runs
+  `timber __app-issues people --tracker <tracker>` the same way as the
+  custom filters (`listIssuePeople` in `src/bun/issue-lists.ts`, the
+  lister's `people`, 60 seconds for the bridge), read by
+  `readIssuePeopleRecord` in `src/shared/issue-people.ts`: each person's
+  `id` (what `--assignee` takes: a GitHub login, a Jira account ID, a
+  Linear user ID), name (cut to 100 characters; a blank one shows the ID),
+  and `me` (true, false, or null when Timber could not read the account),
+  each once, and `truncated`. A Timber without the query (0.4.0) answers
+  `query: null`, read as `unsupported`. Assigning is the existing
+  `updateIssue`: `IssueUpdate` takes `assignee` (`me`, `none`, or an `id`),
+  passed and shown as `--assignee=<value>` before the `--` and the key; the
+  record's `assignee` part (`set`, `unknown-person`, `not-asked`,
+  `not-attempted`, and the `id`) is read by `readUpdateDetail`, and a
+  record without it, from an older Timber or a bot's update, is
+  `not-asked`. `readIssueUpdate` reads Commander's "unknown option
+  '--assignee" as `unsupported` with `UNSUPPORTED_ASSIGNEE_MESSAGE`, which
+  says nothing was changed, since Commander refuses before any request.
+  The board keeps the people by tracker (`people` in
+  `src/mainview/store/issue-board.ts`, `withPeople`, a failed read keeping
+  a list found before) and the issues being assigned (`assigning`, by
+  `assignKey`). The store's `readIssuePeople` reads a tracker's people the
+  first time a menu opens, and `refreshBoard` reads those read before again;
+  `assignIssue` runs one update of an issue at a time, never retried, says
+  how it went in a toast (`describeAssigned`), and then reads the board's
+  lists and, when it shows the issue, the panel again, whatever happened.
+  `assigneeMenu` in `src/mainview/issue-assign-format.ts` makes the menu:
+  each person, then Unassigned, the current assignee checked when exactly
+  one person has the board's name for them (without case), "Me" first when
+  no one is marked as the account, and only Me and Unassigned, with why,
+  when there is no list. `AssigneeMenu.tsx` draws the button and the menu
+  for the List and the panel's Assignee chip (`AssigneeControl` in
+  `IssueViews.tsx`), and a card's Assign to me; `assignActions` in
+  `IssuesBoard.tsx` offers them only where `detailsHere` is true, so a
+  GitHub issue of another repository is never assigned by its number here.
+  Start work (`src/mainview/start-work-format.ts`) no longer refuses an
+  issue someone else has: `initialQuestion` names them in `others`, and
+  `assignOption` passes `--assign` when nobody else has it, `--reassign`
+  once the person ticked "Assign to me, replacing ...", and no option
+  otherwise. `NewWorktreeRequest.assign` takes `reassign`, which the main
+  process lets through beside an issue selector only. When Timber refuses
+  `--assign` because someone took the issue since the board read it, the
+  model fills `others` from Timber's `previous` and asks.
 - **Holding.** `src/mainview/store/issue-board.ts` keeps each answer by
   tracker and list, and the latest good one apart, so an answer that comes
   late lands on its own list and a failed read leaves the last good list on
@@ -4235,11 +4278,9 @@ Each repository's board lists issues that Timber reads with its own logins.
   that shows. `startWorkChoice` in `src/mainview/start-work-format.ts`
   decides, purely: the selector `issueLinkSelector` makes, or a reason the
   button is off (a key Timber cannot be given whole, a GitHub issue of
-  another repository, then a block, then an assignee: "Assigned to <name>.
-  Unassign it in <tracker> to start work." when `assignedToMe` is false
-  and the card names an assignee). The last two lift once the tracker
-  changes and the board is read again. `assignedToMe` null keeps Start
-  work, and Timber decides. A card is blocked only when Timber's
+  another repository, then a block). A block lifts once the tracker
+  changes and the board is read again. An issue someone else has keeps
+  Start work, which asks first (issue 633). A card is blocked only when Timber's
   `blocked` is true; `null`, also from a Timber older than the field,
   keeps Start work. `describeBlock` gives the words for the card's Blocked
   mark and the button: the open blockers' keys from `blockedBy` (the first
@@ -4262,17 +4303,23 @@ Each repository's board lists issues that Timber reads with its own logins.
     not to duplicate its branch resolution, and nothing in it reports the
     name before creation. A typed name passes `--branch <name>`; the hint
     names the prefix Timber requires (`branchPrefix`), and Timber checks it.
-  - **Assignee.** Always `--assign`, never `--reassign`: a card someone
-    else has never opens the dialog (`startWorkChoice` refuses it, and the
-    dialog renders nothing and closes on a refused card). When the card
-    could not tell (`assignedToMe` null), or someone took the issue since
-    the board read it, Timber refuses `--assign` on someone else's
-    issue with `assignment.result: "not-attempted"` and their names.
-    `assigneeRefusal` finds that, and the dialog's failure says, in the
-    app's words (`describeAssigneeRefusal`), "<key> is assigned to <names>.
-    Unassign it in <tracker> to start work. Nothing was created or
-    assigned." Timber's own words go on to offer `--reassign`, so they are
-    replaced; the Details still show what Timber printed. It counts only a
+  - **Assignee.** `--assign` when the card says nobody else has the
+    issue. On a card someone else has (`assignedToMe` false with an
+    assignee, `otherAssignee`), `initialQuestion` names them in `others`
+    and the dialog shows "Assign to me, replacing <names>", unticked:
+    unticked passes no assign option, so they keep it, and ticked passes
+    `--reassign` (`assignOption`, `model.setReassign`); the command in the
+    footer follows the box. When the card could not tell (`assignedToMe`
+    null), or someone took the issue since the board read it, Timber
+    refuses `--assign` on someone else's issue with
+    `assignment.result: "not-attempted"` and their names.
+    `assigneeRefusal` finds that, the dialog's failure says, in the app's
+    words (`describeAssigneeRefusal`), "<key> is assigned to <names> in
+    <tracker>. Nothing was created or assigned. Choose whether to replace
+    them, then start work again.", and the model puts those names in
+    `others`, so the box shows, unticked. Timber's own words offer a
+    command line, so they are replaced; the Details still show what Timber
+    printed. It counts only a
     run that created nothing and whose assignees, as Timber read them, are
     all others, and never names the signed-in account, because Timber also
     reports `not-attempted` when a later step failed. It does not ask the
@@ -4281,16 +4328,16 @@ Each repository's board lists issues that Timber reads with its own logins.
     shares the person's display name is not named.
   - **A closed issue** asks first, in a box under the issue, and passes
     `-c`. An issue closed since the board read it fails with Timber's
-    reason. After either refusal, Refresh the board: a card someone else
-    has then has Start work disabled.
+    reason.
   - **Afterwards.** As for New branch. The toast adds what Timber did about
     the assignee (`describeAssignment`, from the record's `assignment`),
     marked as a problem when the write failed: Timber keeps the worktree
-    then. When Timber stopped before setup, the "Run setup" step says the
-    issue was not assigned if Timber had not written it yet.
+    then; with no assign option, it says who keeps the issue. When Timber
+    stopped before setup, the "Run setup" step says the issue was not
+    assigned if Timber had not written it yet and one was asked for.
   - **An older Timber** answers "unknown option" without a record; the
     dialog says Start work needs a Timber with `--branch` and `--assign`
-    (`unknownStartWorkOption`).
+    (`unknownStartWorkOption`). `--reassign` came with `--assign`.
 
 In `bun run dev:web`, the samples' trackers have a GitHub milestone and a
 Jira board sprint; Linear has no team, so its sprint and open issues are not
@@ -4315,7 +4362,13 @@ without one. `setIssueStatuses` replaces that answer, and
 details panel's read too. `readIssueDetails`
 (`src/mainview/engine/mock-issue-details.ts`) answers a sample issue with
 its description, priority, and comments, and any other key as not found;
-`setIssueDetails` replaces that answer. A comment `updateIssue` took,
+`setIssueDetails` replaces that answer. `listIssuePeople` answers each
+tracker's sample people (`samplePeople`, the signed-in one marked), and
+`updateIssue` with `assignee` changes who the next list and details read
+show (`me` and `none` too); someone not among the sample people is
+`unknown-person` and changes nothing. `setIssuePeople` replaces the
+people, and `setPeopleOption(false)` acts out a Timber without `people`
+and `--assignee` for both. A comment `updateIssue` took,
 which now answers `comment: "added"` and the tracker asked for, is listed
 last by the next read of that issue; an
 older Timber's lists (`setAssignedOption(false)`) have no labels or

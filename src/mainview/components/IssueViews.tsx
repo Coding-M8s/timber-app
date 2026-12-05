@@ -6,6 +6,7 @@ import { type ShownColumn, issueStatusShown } from "../issue-view-format";
 import { describeTitleAction } from "../issue-details-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
 import { Assignee, LabelChips } from "./IssueParts";
+import { type AssignActions, AssigneeMenuButton, AssignToMe } from "./AssigneeMenu";
 
 /**
  * The issues board's two views of one list: a Board of columns of cards,
@@ -33,6 +34,22 @@ export interface IssueActions {
 	shown: (issue: SuggestedIssue) => boolean;
 	/** Whether the issue's details open beside the board; else its title opens it in the browser. */
 	detailsHere: (issue: SuggestedIssue) => boolean;
+	assign: AssignActions;
+}
+
+/** The assignee with the Assign to menu, or as text when the issue cannot be assigned here. */
+export function AssigneeControl({ issue, actions, className }: { issue: SuggestedIssue; actions: IssueActions; className: string }) {
+	const { assign } = actions;
+	const menu = assign.menu(issue);
+	if (menu === null) return <Assignee name={issue.assignee} />;
+	return <AssigneeMenuButton issue={issue} menu={menu} busy={assign.busy(issue)} className={className} onOpen={() => assign.onOpenMenu(issue)} onPick={choice => assign.onPick(issue, choice)} />;
+}
+
+/** A card's assignee: Assign to me when nobody has it and it can be assigned here. */
+function CardAssignee({ issue, actions }: { issue: SuggestedIssue; actions: IssueActions }) {
+	const { assign } = actions;
+	if (issue.assignee !== null || assign.menu(issue) === null) return <Assignee name={issue.assignee} />;
+	return <AssignToMe issue={issue} busy={assign.busy(issue)} onPick={() => assign.onPick(issue, { assignee: "me", name: "Me", current: false, me: true })} />;
 }
 
 /** The id of the details panel, which every title controls. */
@@ -125,7 +142,7 @@ function IssueCard({ issue, actions, showStatus }: { issue: SuggestedIssue; acti
 			<IssueTitle issue={issue} actions={actions} className="issue-card-title" />
 			<LabelChips labels={issue.labels} limit={3} />
 			<div className="issue-card-line issue-card-actions">
-				<span className="issue-card-assignee"><Assignee name={issue.assignee} /></span>
+				<span className="issue-card-assignee"><CardAssignee issue={issue} actions={actions} /></span>
 				<WorkActions issue={issue} actions={actions} />
 			</div>
 		</li>
@@ -181,7 +198,7 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 							</td>
 							<td className="issue-row-title"><IssueTitle issue={issue} actions={actions} className="issue-row-title-button" /></td>
 							<td><StatusMark issue={issue} options={options} /></td>
-							<td><Assignee name={issue.assignee} /></td>
+							<td><AssigneeControl issue={issue} actions={actions} className="issue-row-assignee" /></td>
 							<td><LabelChips labels={issue.labels} /></td>
 							<td className="issue-row-actions"><WorkActions issue={issue} actions={actions} /></td>
 						</tr>

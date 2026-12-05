@@ -18,7 +18,7 @@ const details: IssueDetails = {
 const found: IssueDetailsResult = { ok: true, outcome: "found", details };
 const target = { tracker: "jira" as const, key: "TIM-90", url: listed.url, title: listed.title };
 const detail = (comment: IssueUpdateDetail["comment"]): IssueUpdateDetail => ({
-	key: "TIM-90", tracker: "jira", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment, fields: [],
+	key: "TIM-90", tracker: "jira", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment, fields: [], assignee: { outcome: "not-asked", id: null },
 });
 const updated = (comment: IssueUpdateDetail["comment"]): IssueUpdateResult => ({ outcome: "updated", ...detail(comment) });
 

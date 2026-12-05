@@ -362,17 +362,17 @@ export interface NewWorktreeRequest {
 	branch?: string;
 	/**
 	 * Assign the issue to the person's tracker account: `assign` passes
-	 * `--assign`, which Timber refuses when someone else has the issue. The
-	 * app never passes `--reassign`, so it never takes an issue from its
-	 * assignee. Only with an issue selector as `name`. Left out for no
-	 * assignment.
+	 * `--assign`, which Timber refuses when someone else has the issue;
+	 * `reassign` passes `--reassign`, which replaces them, only once the
+	 * person chose that in Start work. Only with an issue selector as `name`.
+	 * Left out for no assignment, which leaves the assignee as it is.
 	 */
-	assign?: "assign";
+	assign?: "assign" | "reassign";
 	/** Allow a closed or done issue, passed as `-c`. Only with an issue selector as `name`. Timber never reopens it. */
 	allowClosed?: true;
 }
 
-/** What `timber new --assign` did about the issue's assignee, from its record. `reassigned` is Timber's word for `--reassign`, which the app never passes, and is read all the same. */
+/** What `timber new --assign` or `--reassign` did about the issue's assignee, from its record. */
 export type AssignmentResult = "not-attempted" | "assigned" | "reassigned" | "already-mine" | "failed";
 
 /**

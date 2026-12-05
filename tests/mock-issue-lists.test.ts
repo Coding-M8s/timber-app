@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { UNSUPPORTED_ASSIGNEE_MESSAGE } from "../src/shared/bots";
+import { UNSUPPORTED_PEOPLE_MESSAGE } from "../src/shared/issue-people";
 import { sampleIssueList, sampleLabels, sampleOpenList, sampleSprintList } from "../src/mainview/engine/mock-issue-lists";
 import type { Issue } from "../src/shared/issues";
 
@@ -55,5 +58,49 @@ describe("the mock issue lists' parts", () => {
 		expect(statuses(project)).toEqual([["41", "In progress"], ["42", null], ["44", "In review"], ["7", "Done"]]);
 		expect(statuses(sampleIssueList("sprint", "github", { github: { milestone: "v0.3" } })).every(([, status]) => status === null)).toBe(true);
 		expect(statuses(sampleIssueList("open", "github", { github: { project: "example/5" } })).every(([, status]) => status === null)).toBe(true);
+	});
+});
+
+describe("the mock engine's people and assigning (issue 633)", () => {
+	test("lists each tracker's sample people, the signed-in one marked", async () => {
+		const engine = createMockEngine();
+		const repository = (await engine.listRepositories())[0]!.path;
+		const answer = await engine.listIssuePeople({ repository, tracker: "github" });
+		expect(answer).toMatchObject({ ok: true, outcome: "found", truncated: false });
+		expect(answer.ok && answer.outcome === "found" ? answer.people.filter(person => person.me).map(person => person.id) : []).toEqual(["octo-sam"]);
+		expect(engine.issuePeopleReads()).toEqual([{ repository, tracker: "github" }]);
+	});
+
+	test("an assignment shows on the next list read and in the details, and Unassigned clears it", async () => {
+		const engine = createMockEngine();
+		const repository = (await engine.listRepositories())[0]!.path;
+		const assignee = async () => {
+			const list = await engine.listIssues({ repository, list: "open", tracker: "github" });
+			return list.ok && list.outcome === "found" ? list.issues.find(issue => issue.key === "42") : undefined;
+		};
+		expect(await assignee()).toMatchObject({ assignee: null, assignedToMe: false });
+		expect(await engine.updateIssue(repository, "42", { tracker: "github", assignee: "jo-park" })).toMatchObject({ outcome: "updated", assignee: { outcome: "set", id: "jo-park" } });
+		expect(await assignee()).toMatchObject({ assignee: "jo-park", assignedToMe: false });
+		expect(await engine.readIssueDetails({ repository, tracker: "github", key: "42" })).toMatchObject({ ok: true, details: { assignee: "jo-park" } });
+		expect(await engine.updateIssue(repository, "42", { tracker: "github", assignee: "me" })).toMatchObject({ assignee: { outcome: "set", id: "octo-sam" } });
+		expect(await assignee()).toMatchObject({ assignee: "octo-sam", assignedToMe: true });
+		expect(await engine.updateIssue(repository, "42", { tracker: "github", assignee: "none" })).toMatchObject({ assignee: { outcome: "set", id: null } });
+		expect(await assignee()).toMatchObject({ assignee: null, assignedToMe: false });
+	});
+
+	test("someone the tracker would not take changes nothing", async () => {
+		const engine = createMockEngine();
+		const repository = (await engine.listRepositories())[0]!.path;
+		expect(await engine.updateIssue(repository, "42", { tracker: "github", assignee: "stranger" })).toMatchObject({ outcome: "failed", reason: "failed", detail: { assignee: { outcome: "unknown-person" } } });
+		const list = await engine.listIssues({ repository, list: "open", tracker: "github" });
+		expect(list.ok && list.outcome === "found" ? list.issues.find(issue => issue.key === "42")?.assignee : "missing").toBeNull();
+	});
+
+	test("an older Timber has neither people nor --assignee", async () => {
+		const engine = createMockEngine();
+		const repository = (await engine.listRepositories())[0]!.path;
+		engine.setPeopleOption(false);
+		expect(await engine.listIssuePeople({ repository, tracker: "jira" })).toEqual({ ok: false, unsupported: true, message: UNSUPPORTED_PEOPLE_MESSAGE });
+		expect(await engine.updateIssue(repository, "TIM-91", { tracker: "jira", assignee: "me" })).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null });
 	});
 });

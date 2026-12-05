@@ -1,5 +1,5 @@
 import type { SuggestedIssue } from "../../../shared/issue-search";
-import type { ReportedWorktree, WorktreeCommandResult } from "../../../shared/model";
+import type { ReportedWorktree } from "../../../shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../../shared/timber-result";
 import { newWorktreeArguments } from "../../../shared/worktree-commands";
 import { START_ANYWAY_LABEL, START_WORK_LABEL, type StartWorkFields, type StartWorkQuestion, assigneeRefusal, describeAssigneeRefusal, describeAssignment, initialQuestion, startWorkRequest, startWorkSubmitLabel } from "../../start-work-format";
@@ -13,11 +13,12 @@ import { afterNew, reportedLabel } from "./new-branch-model";
  * Plain functions and one small holder of state, so all of it is tested
  * without a window. ../StartWorkDialog.tsx only draws this.
  *
- * What the person must agree to (a closed issue) is part of the form from
- * the start, so the footer shows the exact command, `-c` included, before
- * anything runs. When Timber refuses because someone else has the issue
- * after all, nothing was created or assigned, and the failure names them.
- * The app never offers to replace them.
+ * What the person must agree to (a closed issue) or choose (replacing
+ * whoever else has it) is part of the form from the start, so the footer
+ * shows the exact command, `-c` and `--reassign` included, before anything
+ * runs. When Timber refuses because someone else has the issue after all,
+ * nothing was created or assigned, the failure names them, and the form
+ * asks whether to replace them before Start work runs again.
  */
 
 /** Where the mode is. */
@@ -57,8 +58,7 @@ export function describeStartWorkStep(state: StartWorkState): { submitLabel: str
  * else has the issue: nothing was created or assigned, and Timber's words
  * offer `--reassign`, which the app never runs. Any other run as it is.
  */
-function withAssigneeRefusal(run: ModeRun, result: WorktreeCommandResult, issue: SuggestedIssue): ModeRun {
-	const assignees = assigneeRefusal(result);
+function withAssigneeRefusal(run: ModeRun, assignees: string[] | null, issue: SuggestedIssue): ModeRun {
 	if (assignees === null || run.outcome.ok) return run;
 	return { ...run, outcome: { ok: false, failure: { ...run.outcome.failure, diagnostic: describeAssigneeRefusal(assignees, issue.tracker, issue.key) } } };
 }
@@ -68,6 +68,8 @@ export interface StartWorkModel {
 	subscribe(listener: () => void): () => void;
 	/** Change fields. Ignored once the worktree exists. */
 	edit(change: Partial<StartWorkFields>): void;
+	/** Tick or untick replacing whoever else has the issue. Ignored once the worktree exists. */
+	setReassign(reassign: boolean): void;
 	/** Run `timber new` from the form once, or ask for the setup session once the worktree exists. */
 	/** `tag` is given to the worktree if Timber creates one. */
 	run(workflow?: string | null, tag?: string): Promise<ModeRun>;
@@ -92,6 +94,9 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 		edit(change) {
 			if (state.step.kind === "form") update({ fields: { ...state.fields, ...change } });
 		},
+		setReassign(reassign) {
+			if (state.step.kind === "form" && state.question.others !== null) update({ question: { ...state.question, reassign } });
+		},
 		async run(workflow = null, tag) {
 			const { step } = state;
 			if (step.kind === "setup") {
@@ -101,7 +106,10 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 			const request = startWorkRequest(repository, selector, state.fields, state.question, workflow);
 			const result = await store.newWorktree(request, tag);
 			const { run: ran, kept } = afterNew(result);
-			const run = withAssigneeRefusal(ran, result, issue);
+			const refused = assigneeRefusal(result);
+			const run = withAssigneeRefusal(ran, refused, issue);
+			// Someone took the issue since the board read it: ask whether to replace them, unticked.
+			if (refused !== null) update({ question: { ...state.question, others: refused, reassign: false } });
 			if (kept) {
 				// Only a write Timber says it made, or found unneeded, counts: not attempted, failed, or unsaid is not assigned.
 				const written = result.outcome === "failed" ? result.assignment?.result : undefined;
@@ -109,7 +117,7 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 				update({ step: { kind: "setup", worktree: kept, workflow, assigned } });
 			}
 			if (result.outcome === "succeeded" && run.outcome.ok) {
-				const about = describeAssignment(result.assignment, issue.tracker, issue.key);
+				const about = describeAssignment(result.assignment, issue.tracker, issue.key, state.question);
 				return { ...run, outcome: { ok: true, toast: `${run.outcome.toast}. ${about.text}`, ...(about.problem ? { problem: true } : {}) }, workflow };
 			}
 			return { ...run, workflow };

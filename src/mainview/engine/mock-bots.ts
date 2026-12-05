@@ -202,6 +202,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	/** An update that changed nothing but what it asked for: its tracker (GitHub by default) and a comment it carried. */
 	const doneUpdate = (key: string, update?: IssueUpdate): IssueUpdateResult => ({
 		outcome: "updated", key, tracker: update?.tracker ?? "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: typeof update?.comment === "string" ? "added" : "not-asked", fields: [],
+		assignee: typeof update?.assignee === "string" ? { outcome: "set", id: update.assignee === "none" ? null : update.assignee } : { outcome: "not-asked", id: null },
 	});
 
 	/** The `pr` bot that took a worktree, on and approved, as the main process requires one before its own pull request and done. */

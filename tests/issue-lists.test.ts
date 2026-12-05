@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createIssueLister, listBoardFilters, listIssues } from "../src/bun/issue-lists";
+import { createIssueLister, listBoardFilters, listIssuePeople, listIssues } from "../src/bun/issue-lists";
 import { UNSUPPORTED_LABEL_MESSAGE } from "../src/shared/issue-lists";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { REAL_TIMBER_TIMEOUT_MS, bunStandIn, fingerprint, git, readyAt, realTimber, standIn } from "./support/timber";
@@ -216,6 +216,34 @@ describe("a Jira board's custom filters with a stand-in Timber", () => {
 	});
 });
 
+describe("the people an issue can be assigned to, with a stand-in Timber", () => {
+	test("lists them with people and the tracker, in the repository folder, with standard input closed", async () => {
+		const timber = standIn(root, "people", { stdout: fixture("people-github.json") });
+		expect(await listIssuePeople(timber.path, folder, "github")).toMatchObject({ ok: true, outcome: "found", people: [{ id: "bo-sebring" }, { id: "rafal-p", me: true }, { id: "will-friend" }] });
+		const notes = timber.notes()!;
+		expect(notes.arguments).toEqual(["__app-issues", "people", "--tracker", "github"]);
+		expect(realpathSync(notes.cwd)).toBe(folder);
+		expect(notes.input).toBe(0);
+	});
+
+	test("a Timber without people, such as 0.4.0, cannot list them, and a tracker that cannot is Timber's reason", async () => {
+		const old = standIn(root, "people-old", { stdout: fixture("people-unknown-query-0.4.0.json"), exitCode: 1 });
+		expect(await listIssuePeople(old.path, folder, "github")).toMatchObject({ ok: false, unsupported: true });
+		const linear = standIn(root, "people-linear", { stdout: fixture("people-linear-not-configured.json"), exitCode: 1 });
+		expect(await listIssuePeople(linear.path, folder, "linear")).toMatchObject({ ok: true, outcome: "failed", reason: "not-configured" });
+	});
+
+	test("the lister refuses a request without a repository or a known tracker, and Timber is not run", async () => {
+		const timber = standIn(root, "people-shapes", { stdout: fixture("people-github.json") });
+		const lister = createIssueLister({ timber: async () => ready(timber.path), isListed: async path => path === folder });
+		for (const request of [null, {}, { repository: folder }, { repository: folder, tracker: "gitlab" }, { repository: "", tracker: "github" }, { repository: join(root, "elsewhere"), tracker: "github" }]) {
+			expect((await lister.people(request as never)).ok).toBe(false);
+		}
+		expect(timber.notes()).toBeNull();
+		expect(await lister.people({ repository: folder, tracker: "github" })).toMatchObject({ ok: true, outcome: "found" });
+	});
+});
+
 describe("open issues with a label, with a stand-in Timber", () => {
 	test("asks for the label as one argument with the option, so a name starting with - is never read as an option", async () => {
 		const timber = standIn(root, "label", { stdout: fixture("open-label.json") });
@@ -362,6 +390,16 @@ describe.skipIf(!canListIssues(realTimber))("with a real Timber that has __app-i
 		expect(await listIssues(realTimber!, repository, "open", "linear", environment)).toMatchObject({ ok: true, outcome: "failed", reason: "not-configured" });
 		expect(await listIssues(realTimber!, repository, "sprint", "jira", environment)).toMatchObject({ ok: true, outcome: "failed", reason: "sign-in-needed" });
 		expect(await listIssues(realTimber!, repository, "assigned", "github", environment)).toMatchObject({ ok: true, outcome: "failed" });
+		expect([fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")]).toEqual(before);
+	});
+
+	test("people with nothing set up are not-configured, or unsupported by a Timber without the query, and nothing changes a file or a ref", async () => {
+		const before = [fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")];
+		const linear = await listIssuePeople(realTimber!, repository, "linear", environment);
+		// Timber 0.4.0 has no people query; one built from main says Linear has no team set up.
+		expect(linear.ok ? linear.outcome === "failed" && linear.reason : linear.unsupported).toBe(linear.ok ? "not-configured" : true);
+		const jira = await listIssuePeople(realTimber!, repository, "jira", environment);
+		expect(jira.ok ? jira.outcome : jira.unsupported).toBe(jira.ok ? "failed" : true);
 		expect([fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")]).toEqual(before);
 	});
 });

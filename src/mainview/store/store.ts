@@ -5,12 +5,14 @@ import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../.
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
 import type { IssueDetailsResult } from "../../shared/issue-details";
+import type { IssuePeopleResult } from "../../shared/issue-people";
+import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
 import type { IssueStatusesResult } from "../../shared/issue-statuses";
 import { projectIssueKey } from "../issue-view-format";
 import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { IssueTracker } from "../../shared/model";
-import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, boardKey, boardView, emptyBoard, filterIds, goneFilters, labelRead, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, STATUSES_KEY, assignKey, peopleKey, withAssigning, withPeople, boardKey, boardView, emptyBoard, filterIds, goneFilters, labelRead, listsToRead, toggledFilters, withFilters, withRead, withReading, withStatuses } from "./issue-board";
 import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
@@ -279,6 +281,19 @@ export interface AppStore {
 	 * True when Timber says the comment was added.
 	 */
 	postIssueComment(repository: string, body: string): Promise<boolean>;
+	/**
+	 * Read who an issue of the tracker can be assigned to, for the Assign to
+	 * menu, once: again only on Refresh. Read-only.
+	 */
+	readIssuePeople(repository: string, tracker: IssueTracker): Promise<void>;
+	/**
+	 * Assign an issue with `timber __app-issue-update --tracker=<tracker>
+	 * --assignee=<person> -- <key>`, which writes the tracker, replacing
+	 * whoever is assigned. One at a time per issue, never retried. A toast
+	 * says how it went, and the board's lists and the panel are read again
+	 * after any outcome.
+	 */
+	assignIssue(repository: string, issue: { tracker: IssueTracker; key: string }, choice: AssigneeChoice): Promise<void>;
 	/** Show another list on the board, remember it for the repository, and read it. */
 	pickBoardList(repository: string, list: IssueList): Promise<void>;
 	/** Show another tracker's lists on the board, for this run, and read the list shown. */
@@ -4126,8 +4141,43 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
 		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
+		const { details, people } = boardOf(repository);
+		// People read before are read again; the others wait until a menu asks for them.
+		const peopleReads = (Object.keys(people) as IssueTracker[]).map(tracker => peopleOnBoard(repository, tracker, true));
+		await Promise.all([readBoardLists(repository), details === null ? null : detailsOnBoard(repository, details.target), ...peopleReads]);
+	}
+
+	/** Read a tracker's people onto the board, unless they were read or are being read; `again` reads them anyway, as on Refresh. */
+	async function peopleOnBoard(repository: string, tracker: IssueTracker, again = false): Promise<void> {
+		const board = boardOf(repository);
+		if (board.reading.includes(peopleKey(tracker)) || (!again && board.people[tracker] !== undefined)) return;
+		changeBoard(repository, current => withReading(current, peopleKey(tracker)));
+		let result: IssuePeopleResult;
+		try {
+			result = await engine.listIssuePeople({ repository, tracker });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard("the people who can be assigned", error) };
+		}
+		changeBoard(repository, current => withPeople(current, tracker, result));
+	}
+
+	async function assignIssue(repository: string, issue: { tracker: IssueTracker; key: string }, choice: AssigneeChoice): Promise<void> {
+		const { tracker, key } = issue;
+		const at = assignKey(tracker, key);
+		if (boardOf(repository).assigning.includes(at)) return;
+		changeBoard(repository, board => withAssigning(board, at, true));
+		let result: IssueUpdateResult;
+		try {
+			result = await engine.updateIssue(repository, key, { tracker, assignee: choice.assignee });
+		} catch (error) {
+			result = { outcome: "failed", reason: "failed", message: unheard("the assignment", error), detail: null };
+		}
+		changeBoard(repository, board => withAssigning(board, at, false));
+		const said = describeAssigned(result, tracker, key, choice);
+		showToast(said.text, said.problem);
+		// Read again whatever happened, so the card, the List, and the panel show who has it now.
 		const details = boardOf(repository).details;
-		await Promise.all([readBoardLists(repository), details === null ? null : detailsOnBoard(repository, details.target)]);
+		await Promise.all([readBoardLists(repository), showsIssue(details, tracker, key) ? detailsOnBoard(repository, details.target) : null]);
 	}
 
 	/** Read the details of the issue in the panel. An answer about an issue no longer shown lands nowhere. */
@@ -5670,6 +5720,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (boardOf(repository).details !== null) changeBoard(repository, board => ({ ...board, details: null }));
 		},
 		postIssueComment,
+		readIssuePeople: peopleOnBoard,
+		assignIssue,
 		async pickBoardList(repository, list) {
 			const shown = boardNow(repository).list;
 			const layout = chooseIssueList(state.layout, repository, list);

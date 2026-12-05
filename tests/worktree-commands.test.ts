@@ -186,14 +186,13 @@ describe("createWorktreeCommands, with a stand-in Timber", () => {
 		expect(notes.arguments.slice(-2)).toEqual(["--", "feat/login"]);
 	});
 
-	test("Start work's --branch, -c, and --assign run as shown, only beside a whole issue selector, and --reassign never", async () => {
+	test("Start work's --branch, -c, and --assign or --reassign run as shown, only beside a whole issue selector", async () => {
 		const { commands, timber } = commandsOn({ result: recordedResult.succeeded });
 		const refused = [
 			{ name: "feat/login", assign: "assign" },
 			{ name: "42", branch: "GH-42-x" },
 			{ name: "jira:TIM-91", assign: "take" },
-			// The app never takes an issue from its assignee.
-			{ name: "jira:TIM-91", assign: "reassign" },
+			{ name: "feat/login", assign: "reassign" },
 			{ name: "jira:TIM-91", branch: "" },
 			{ name: "jira:TIM-91", branch: 7 },
 			{ name: "jira:TIM-91", allowClosed: false },
@@ -213,6 +212,12 @@ describe("createWorktreeCommands, with a stand-in Timber", () => {
 		expect(notes.arguments.slice(0, 5)).toEqual(["new", "--branch", "TIM-91-proxy", "-c", "--assign"]);
 		expect(notes.arguments).not.toContain("--reassign");
 		expect(notes.arguments.slice(-2)).toEqual(["--", "jira:TIM-91"]);
+
+		// Replacing whoever has the issue, once the person ticked it in Start work.
+		const reassign: NewWorktreeRequest = { repository, name: "github:44", base: null, assign: "reassign" };
+		await commands.create(reassign);
+		expect(timber.notes().arguments.slice(0, 2)).toEqual(["new", "--reassign"]);
+		expect(timber.notes().arguments).not.toContain("--assign");
 	});
 
 	test("a selector that looks like an option, or has spaces around it, reaches Timber as one argument after the --", async () => {

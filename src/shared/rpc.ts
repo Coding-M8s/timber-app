@@ -32,6 +32,7 @@ import type { HeaderTarget, SetWorktreeTagRequest, TagColor } from "./worktree-t
 import type { IssueSearchRequest } from "./issue-search";
 import type { IssueListRequest } from "./issue-lists";
 import type { BoardFiltersRequest } from "./board-filters";
+import type { IssuePeopleRequest } from "./issue-people";
 import type { IssueDetailsRequest } from "./issue-details";
 import type { IssueStatusesRequest } from "./issue-statuses";
 import type { IssueRequest } from "./issues";
@@ -145,6 +146,8 @@ export type AppRPC = {
 			readIssueDetails: { params: IssueDetailsRequest; response: Answer<"readIssueDetails"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listBoardFilters: { params: BoardFiltersRequest; response: Answer<"listBoardFilters"> };
+			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
+			listIssuePeople: { params: IssuePeopleRequest; response: Answer<"listIssuePeople"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readBackups: { params: { repository: string }; response: Answer<"readBackups"> };
 			/** Answers only when Timber has ended, after it copied every file back, so the caller must not time it out. */

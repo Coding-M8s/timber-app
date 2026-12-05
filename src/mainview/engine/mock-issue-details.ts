@@ -2,6 +2,7 @@ import type { Engine } from "../../shared/engine";
 import { type IssueComment, type IssueDetailsRequest, type IssueDetailsResult, UNSUPPORTED_DETAILS_MESSAGE } from "../../shared/issue-details";
 import { isIssueKeyOf } from "../../shared/issue-statuses";
 import type { IssueTracker, Repository, TimberStatus } from "../../shared/model";
+import type { Issue } from "../../shared/issues";
 import type { TimberValues } from "../../shared/timber-config";
 import { sampleIssue, sampleLogin } from "./mock-issue-lists";
 import { sampleStatuses } from "./mock-issue-statuses";
@@ -46,8 +47,13 @@ const samplePriority = (tracker: IssueTracker, key: string): string | null =>
 	tracker === "jira" ? (key === "TIM-91" ? "High" : "Medium") : tracker === "linear" ? "Low" : null;
 
 /** The details Timber would read for a sample issue, with the comments posted here after its own. */
-function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValues | null, posted: readonly IssueComment[]): IssueDetailsResult {
-	const issue = sampleIssue(`${tracker}:${key}`);
+/** A sample issue, with the assignee set here when there is one (undefined keeps the sample's). */
+function assignedSample(tracker: IssueTracker, key: string, assignee: string | null | undefined): Issue | null {
+	const sample = sampleIssue(`${tracker}:${key}`);
+	return sample === null || assignee === undefined ? sample : { ...sample, assignee };
+}
+
+function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValues | null, posted: readonly IssueComment[], issue: Issue | null): IssueDetailsResult {
 	if (issue === null) {
 		return { ok: true, outcome: "failed", reason: "not-found", diagnostic: `${tracker === "github" ? "GitHub" : tracker === "jira" ? "Jira" : "Linear"} has no issue ${key}, or it is hidden from this login.` };
 	}
@@ -72,7 +78,7 @@ function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValue
  * One issue's details acted out from the sample lists (./mock-issue-lists.ts):
  * a sample issue is found with its description and comments, any other key
  * is not found. A comment the pretend tracker took is listed last from the
- * next read on. `detailsSupported` is the statuses part's switch, so one
+ * next read on, and an assignment made here shows. `detailsSupported` is the statuses part's switch, so one
  * `setDetailsOption` acts out an older Timber for both reads.
  */
 export function createMockIssueDetails(
@@ -80,6 +86,8 @@ export function createMockIssueDetails(
 	timber: () => TimberStatus,
 	settings: (repository: string) => TimberValues | null,
 	detailsSupported: () => boolean,
+	/** Who a sample issue was assigned to here, when it was (./mock-issue-lists.ts). */
+	assigneeOf: (repository: string, tracker: IssueTracker, key: string) => string | null | undefined = () => undefined,
 ): IssueDetailsCapabilities & IssueDetailsControls & IssueDetailsNotes {
 	let chosen: IssueDetailsResult | null = null;
 	const reads: IssueDetailsRequest[] = [];
@@ -94,7 +102,7 @@ export function createMockIssueDetails(
 			if (!isIssueKeyOf(tracker, key)) return { ok: false, unsupported: false, message: "The issue's details name no issue key of that tracker." };
 			reads.push({ repository, tracker, key });
 			if (!detailsSupported()) return { ok: false, unsupported: true, message: UNSUPPORTED_DETAILS_MESSAGE };
-			return structuredClone(chosen ?? sampleDetails(tracker, key, settings(repository), posted.get(postedKey(repository, tracker, key)) ?? []));
+			return structuredClone(chosen ?? sampleDetails(tracker, key, settings(repository), posted.get(postedKey(repository, tracker, key)) ?? [], assignedSample(tracker, key, assigneeOf(repository, tracker, key))));
 		},
 		setIssueDetails(result) {
 			chosen = result === null ? null : structuredClone(result);

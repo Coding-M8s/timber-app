@@ -11390,3 +11390,55 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - Not yet done: the panel and posting a comment by hand in the real app on
   real GitHub, Jira, and Linear boards. Posting writes to the tracker, so
   it waits for the issues to comment on to be chosen.
+
+## Issues board: assigning and reassigning issues (issue 633)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- Fixtures, with standard input closed, local folders written `/work/...`
+  and GitHub logins replaced: `people-github.json`,
+  `people-jira-sign-in-needed.json`, and
+  `people-linear-not-configured.json` in
+  `tests/fixtures/timber-app-issue-lists` are Timber main d0a4b64's
+  `timber __app-issues people --tracker <tracker>`, run with Bun from
+  source; `people-unknown-query-0.4.0.json` is the released 0.4.0's.
+  `issue-update-assignee-bad-id.json` and
+  `unknown-assignee-option-0.4.0.stderr` in
+  `tests/fixtures/timber-app-bot` are main's answer to an `--assignee` the
+  tracker refuses and 0.4.0's refusal of the option. The found Jira and
+  Linear people, `issue-update-assignee-set.json`, and
+  `issue-update-assignee-unknown.json` are written to Timber's contract,
+  since assigning writes to a real tracker.
+- `bun run test tests/bots.test.ts tests/bot-lifecycle.test.ts tests/issue-people-parse.test.ts tests/issue-lists.test.ts tests/mock-issue-lists.test.ts tests/issue-assign-format.test.ts tests/issue-assign-view.test.tsx tests/issue-assign-browser.test.ts tests/issue-details-parse.test.ts tests/issue-details.test.ts tests/issue-details-panel.test.ts tests/issue-details-view.test.tsx tests/issue-details-browser.test.ts tests/issue-board.test.tsx tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts tests/custom-filters-board.test.tsx tests/quick-filters.test.ts tests/quick-filters-board.test.tsx tests/quick-filters-browser.test.ts tests/start-work.test.tsx tests/mock-commands.test.ts tests/worktree-commands.test.ts tests/check-out-pull-request.test.tsx tests/issue-suggestions.test.ts tests/new-worktree-suggestions.test.tsx tests/store.test.ts tests/mock.test.ts tests/timings.test.ts`: 669 passed, 0 failed, 29 files, browser tests
+  included.
+- tests/issue-lists.test.ts runs the real Timber on PATH in a temporary
+  repository, once with 0.4.0 (people `unsupported`) and once with main
+  d0a4b64 through a wrapper on PATH (Linear `not-configured`, Jira
+  failed), and both leave its files and refs as they were.
+- tests/issue-people-parse.test.ts reads the people records, a person
+  listed twice, a blank name, a cut-off list, why a tracker could not list
+  them, 0.4.0 as unsupported, and refuses records that disagree.
+  tests/bots.test.ts reads `--assignee` in the command and the record's
+  `assignee` part, and 0.4.0's "unknown option" as unsupported.
+  tests/issue-assign-format.test.ts checks the menu (people, Me, Unassigned,
+  the current one checked only when one name matches, the notes), the
+  commands shown, and every toast. tests/issue-assign-view.test.tsx draws the
+  List's menu button, a card's Assign to me with its command, the panel's
+  Assignee chip, no assigning for a GitHub issue of another repository, one
+  assignment at a time with the board and panel read again, and a Timber
+  without `people` or `--assignee`. tests/issue-assign-browser.test.ts, in
+  headless Chrome, checks that the menu takes the keyboard on who has it now,
+  keeps its place when the people arrive, shows each entry's command, that
+  Enter assigns once and gives the keyboard back to the button, and that
+  Escape in the panel's menu leaves the panel open.
+  tests/start-work.test.tsx checks Start work on someone else's issue: the
+  box unticked passes no assign option, ticked passes `--reassign`, and
+  Timber's refusal of `--assign` shows the box.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, verdict warn,
+  nothing introduced; four existing functions each gained one branch
+  (`create` in src/bun/worktree-commands.ts, `issueUpdateOptions` and
+  `readUpdateDetail` in src/shared/bots.ts, `run` in start-work-model.ts).
+- Not yet done: assigning, reassigning, and Start work's replace box by hand
+  in the real app on real GitHub, Jira, and Linear boards. They write to the
+  tracker, so the person who owns those boards does them before merging.
