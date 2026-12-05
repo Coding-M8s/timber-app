@@ -38,6 +38,7 @@ export function createDesktopEngine(): Engine {
 	const phoneStatusChanges = listeners<PhoneBridgeStatus>();
 	const shownSessions = listeners<string>();
 	const handoffs = listeners<WorktreeHandoff>();
+	const reviewLinks = listeners<void>();
 	const chopChanges = listeners<string>();
 	const folderChanges = listeners<WorktreeFolderChange>();
 	const rpc = Electroview.defineRPC<AppRPC>({
@@ -62,6 +63,7 @@ export function createDesktopEngine(): Engine {
 				worktreeHandedOff: handoff => handoffs.call(handoff),
 				fetchChanged: status => fetches.call(status),
 				timberChanged: () => timberChanges.call(),
+				reviewLinkArrived: () => reviewLinks.call(),
 				appUpdateChanged: state => appUpdates.call(state),
 				phonesChanged: ({ phones }) => phoneChanges.call(phones),
 				phoneStatusChanged: status => phoneStatusChanges.call(status),
@@ -89,6 +91,9 @@ export function createDesktopEngine(): Engine {
 		listRepositoryAgents: () => rpc.request.listRepositoryAgents({}),
 		listSidebarIcons: () => rpc.request.listSidebarIcons({}),
 		readRemoteIconSource: path => rpc.request.readRemoteIconSource({ path }),
+		listRemotes: path => rpc.request.listRemotes({ path }),
+		takeReviewLink: () => rpc.request.takeReviewLink({}),
+		onReviewLinkArrived: reviewLinks.add,
 		// The file picker stays open for as long as the person likes.
 		setSidebarIcon: (target, choice) => rpc.request.setSidebarIcon({ target, choice }, { maxRequestTime: Infinity }),
 		listSidebarTags: () => rpc.request.listSidebarTags({}),

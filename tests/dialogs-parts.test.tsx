@@ -77,6 +77,7 @@ describe("the dialog for a request", () => {
 		const cases: [unknown, ElementType, string][] = [
 			[{ kind: "new-worktree", repository: R }, NewWorktreeDialog, `${R}\nnew`],
 			[{ kind: "new-worktree", repository: R, mode: "arena" }, NewWorktreeDialog, `${R}\narena`],
+			[{ kind: "new-worktree", repository: R, mode: "existing", selector: "feat/x" }, NewWorktreeDialog, `${R}\nexisting\nfeat/x`],
 			[{ kind: "restore-backup", repository: R, backup: { id: "b1" } }, RestoreBackupDialog, `${R}\nb1`],
 			[{ kind: "delete-backup", repository: R, backup: { id: "b1" } }, DeleteBackupDialog, `${R}\nb1`],
 			[{ kind: "arena-compare", repository: R, arena: "a" }, ArenaCompareDialog, `${R}\na`],

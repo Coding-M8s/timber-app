@@ -12045,3 +12045,87 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
 - Not run: the whole suite locally (CI runs it), the real Claude Code or
   Codex behind `env` (the stand-ins print their arguments and folder),
   Windows beyond CI's job, and macOS.
+
+## Review tab: Copy link, and opening a review link (issue 676)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
+
+- `bun run test tests/review-link.test.ts tests/remotes.test.ts
+  tests/review-link-store.test.tsx tests/review-link-browser.test.ts
+  tests/review-tabs.test.ts tests/review-tab-view.test.tsx
+  tests/review-tab-browser.test.ts tests/review-artifact-format.test.ts
+  tests/store.test.ts tests/palette.test.ts tests/palette-split.test.ts
+  tests/command-palette.test.tsx tests/command-palette-parts.test.ts
+  tests/dialogs-parts.test.tsx tests/dialog-containers.test.tsx
+  tests/dialog-footer-browser.test.ts tests/dialog-dismiss-browser.test.ts
+  tests/existing-branch-form-parts.test.ts tests/new-worktree-dialog.test.tsx
+  tests/open-dialog.test.tsx tests/new-worktree-agent.test.tsx
+  tests/new-worktree-workflow.test.tsx tests/mode-switch-focus-browser.test.ts
+  tests/shortcuts.test.ts tests/shell.test.ts tests/app-shell.test.tsx
+  tests/mock-commands.test.ts tests/fetch-store.test.tsx
+  tests/sidebar-reveal.test.tsx tests/timings.test.ts
+  tests/phone-actions-browser.test.ts tests/tab-names-browser.test.ts
+  tests/workspace-keys-browser.test.ts tests/review-panel-browser.test.ts
+  tests/send-prompt-dialog-parts.test.ts tests/chops-panel-browser.test.ts`
+  (637 tests), and, for the dialog hook moved out of SendPromptDialog,
+  `tests/chop-run.test.tsx tests/dialog-dismiss.test.ts
+  tests/repository-agents.test.tsx tests/run-chop.test.tsx` (100 tests):
+  every test passed.
+- tests/review-link.test.ts: links round-trip branches with `+`, `#`,
+  `&`, and `%`; credentials are taken out; every other scheme, place,
+  parameter, a repeated one, `#`, a folder or `file://` or `ext::` remote,
+  a remote with a login, a query, or a leading dash, a right-to-left or
+  zero-width character in the remote or branch, a branch Git would refuse,
+  and a round that is not a whole number are refused with their own words;
+  scp-like (also with an absolute path), ssh with a port, git, and https
+  forms of one host and path match, other paths and hosts do not, and the
+  path's case counts except on github.com, gitlab.com, and bitbucket.org; where a link leads among
+  listed repositories, under any remote name; the main process's inbox
+  keeps only review links.
+- tests/remotes.test.ts runs `git remote -v` in temporary real
+  repositories: one fetch URL per name, credentials taken out, an
+  `insteadOf` rewrite applied, none for an unlisted repository or a
+  missing folder, and files and refs left as they were.
+- tests/review-tabs.test.ts: opening reads, then syncs out loud, showing
+  the tab and the round from the local read; a sync already running is
+  waited for and followed by a read, not started again; offline, the
+  local copy shows and the failed sync says why; no review answers none;
+  once the round showed, going back to the latest is not undone by the
+  sync's answer.
+- tests/review-link-store.test.tsx, over the mock engine: Copy link copies
+  the round shown, never credentials, and refuses a folder remote; https
+  finds the repository listed with the ssh remote; no repository, no
+  worktree, and a bad link answer apart; opening selects the worktree,
+  shows round 1 read-only, and runs a sync; a round the review lacks and a
+  branch with no review say so; a Timber without `__app-review` says the
+  review could not be read, not that there is none; a link matched
+  through `upstream` while Timber shares reviews through `origin` says so;
+  the dialog's every answer is drawn; a link handed over opens the dialog without running
+  anything, waits behind another dialog, and is offered after the first
+  listing at start.
+- tests/review-link-browser.test.ts, in headless Chrome: Copy link's toast
+  and clipboard; the palette's "Open review link…" shows where a pasted
+  link leads and the sync command, runs nothing before Open, then shows
+  the Review tab at round 1 and syncs; New worktree… opens on Existing
+  branch with the branch and `timber open` shown; a link to no listed
+  repository names the remote, and an extra parameter is refused.
+- `bun run typecheck` and `bun run typecheck:desktop`: no errors.
+  `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, with the
+  coverage of the Bun-side tests above (not the whole suite's): no new
+  findings; without coverage it warns that four functions this change
+  touches are a little more complex than before: `openDialog` and the
+  first listing's arrow in store.ts, and `repositoryDialog` and
+  `otherDialog` in Dialogs.tsx.
+- An independent review found no blocker. Fixed from it: a later answer
+  pulling the person back to the link's round, "no review" said when the
+  review could not be read, remotes with a leading dash, a query, or
+  hidden characters accepted, a query kept in a copied link, a link
+  matched through another remote than Timber's opening another review
+  silently, `git remote -v` run for every repository on each keystroke,
+  scp-like remotes with an absolute path, GitHub paths told apart by case,
+  and macOS behavior stated as tested.
+- Not run: the Electrobun window on any platform; a `timber://` link
+  clicked on macOS, with the app open or closed (the scheme is registered
+  only by Electrobun on macOS, and only for an app in /Applications, so a
+  development build there may not get it); Windows.

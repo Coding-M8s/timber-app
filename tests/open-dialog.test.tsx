@@ -95,6 +95,14 @@ async function openedDialog(engine: MockEngine = createMockEngine()) {
 }
 
 describe("the Existing branch fields", () => {
+	test("start with a branch filled in, as a review link's branch with no worktree here, and show the command for it", async () => {
+		const { store } = await openedDialog();
+		const form = createExistingBranchForm(store, TIMBER, createSubmission(() => {}), "feat/from-a-link");
+		expect(form.getState().selector).toBe("feat/from-a-link");
+		expect(canOpen(form.getState())).toBe(true);
+		expect(existingBranchMode(form, form.getState(), TIMBER, false).command).toContain("feat/from-a-link");
+	});
+
 	test("list the repository's branches for picking, local ones first, each marked local or remote", async () => {
 		const { render } = await openedDialog();
 		const markup = render();

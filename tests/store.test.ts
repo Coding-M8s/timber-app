@@ -163,6 +163,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		timberStatus: async () => timber,
 		recheckTimber: async () => timber,
 		onTimberChanged: () => () => {},
+		listRemotes: async () => [],
+		takeReviewLink: async () => null,
+		onReviewLinkArrived: () => () => {},
 		listRepositories: () => new Promise((resolve, reject) => {
 			lists.push({ path: null, resolve, reject });
 		}),

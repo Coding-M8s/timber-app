@@ -411,8 +411,12 @@ export type NewWorktreeMode = "new" | "existing" | "arena";
 
 /** The dialog open over the window. One at a time. */
 export type DialogRequest =
-	/** `mode` picks what the dialog starts on: a new branch unless it says otherwise. */
-	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode }
+	/**
+	 * `mode` picks what the dialog starts on: a new branch unless it says
+	 * otherwise. `selector` fills in Existing branch's field, as for a review
+	 * link's branch that has no worktree here (issue 676).
+	 */
+	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode; selector?: string }
 	/** Remove a worktree. `repository` is the path of the primary checkout, `worktree` is `Worktree.id`. */
 	| { kind: "done-worktree"; repository: string; worktree: string }
 	/** Rebase a worktree with Timber, in a new session. Named as for Done. */
@@ -446,6 +450,11 @@ export type DialogRequest =
 	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: "tracking" | "bitbucket" }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
+	/**
+	 * Paste a review link, see where it leads, and open it (issue 676), from
+	 * the palette or a link clicked on macOS. `link` fills in the field.
+	 */
+	| { kind: "open-review-link"; link?: string }
 	/** Set, change, or remove the icon of a repository or a group, from its menu. */
 	| { kind: "sidebar-icon"; target: IconTarget }
 	/** Pick a color of one's own for a repository's or a group's header (issue 531), from Custom... in its Color menu. */

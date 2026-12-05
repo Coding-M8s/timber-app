@@ -111,6 +111,8 @@ import { fileFrom, isOpenAlready, movesOpenFiles, newFileView, reopened } from "
 import { changesAfterRead, emptyChanges, keptList, readChangedNothing, retargetedDiffs, sameJson, unlistedDropped } from "./changes-read";
 import { createChangesView } from "./changes-view";
 import { createReviewTabs } from "./review-tabs";
+import { createReviewLinks } from "./review-links";
+import type { ReviewLinkPlace, ReviewLinkResolution } from "../review-link-format";
 import { createFileViewer } from "./file-viewer";
 import { approvalRefusal, botFileText, sameBotDigests } from "./bot-approval";
 import { chopRunProblem, copiedFor, promptPlace } from "./chop-run";
@@ -802,6 +804,12 @@ export interface AppStore {
 	startDecisionsAgent(worktreeId: string, message: string, size: { cols: number; rows: number }): Promise<string | null>;
 	/** As `copyReview`, for the decisions on a branch's review. */
 	copyDecisions(message: string): Promise<boolean>;
+	/** Copy a link to the review a worktree's Review tab shows, at the round shown, and say so (issue 676). */
+	copyReviewLink(worktreeId: string): Promise<void>;
+	/** Where a review link leads, reading only the listed repositories' remotes (issue 676). */
+	resolveReviewLink(text: string): Promise<ReviewLinkResolution>;
+	/** Open a place a review link led to: select the worktree, show its Review tab at the link's round, and sync it. */
+	openReviewLink(place: ReviewLinkPlace, text: string): Promise<void>;
 	/**
 	 * Read a worktree's branch review into `reviewTabs` with no network (`Engine.readReview`), and, with background fetching on, sync it once
 	 * the first time it shows this run. The Review tab shows when it found one. Nothing is asked of a Timber without `__app-review`. Never throws.
@@ -1321,6 +1329,8 @@ function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequ
 
 export function createAppStore(engine: Engine, schedule: Schedule = scheduleWithTimer): AppStore {
 	let state = initialState;
+	/** Whether the review link waiting at start was asked for, after the first listing. */
+	let reviewLinkTaken = false;
 	const listeners = new Set<() => void>();
 	let lastToast = 0;
 	// Numbers each read of who can review, so only the latest one's answer is kept.
@@ -1892,6 +1902,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpAgentParents();
 			restoreOnce();
 			fetchIfPushed(shownBefore, repositories);
+			// A review link clicked before the list was read, as when the click started the app, is offered now.
+			if (!reviewLinkTaken) {
+				reviewLinkTaken = true;
+				void reviewLinks.arrived();
+			}
 		} catch (error) {
 			update({ error: { repository: null, message: messageOf(error) } });
 		}
@@ -2487,6 +2502,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			changeLayout({ ...state.layout, reviewLogins: { ...state.layout.reviewLogins, [repository]: login } });
 			void saveLayout("layout");
 		},
+		showToast: (text, problem) => showToast(text, problem),
+		showTab(worktreeId) {
+			if (state.selection?.worktree === worktreeId && state.dialog === null) showTab("review");
+		},
+	});
+	// Copy link, and opening review links pasted or clicked (see ./review-links.ts).
+	const reviewLinks = createReviewLinks({
+		engine,
+		state: () => state,
+		reviewTabs,
+		reveal: worktreeId => revealWorktree(worktreeId),
+		openDialog: request => openDialog(request),
 		showToast: (text, problem) => showToast(text, problem),
 	});
 	const changesView = createChangesView({
@@ -5588,13 +5615,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (sleeping && wake && !staysAsleep(state, sleeping)) void wakeChip(id);
 	}
 
-	function revealSession(id: string): void {
-		const session = state.terminals.find(candidate => candidate.id === id);
-		const selection = session && selectionFor(state.repositories, session.worktree);
-		if (!session || !selection) return;
-		wantTerminalFocus(session.worktree);
-		wantSidebarReveal(session.worktree);
-		// Its row comes into sight: its repository expanded, the groups around it unfolded, and its agent list open.
+	/**
+	 * The layout with a worktree's row in sight: its repository expanded, the
+	 * groups around it unfolded, and its agent list open. Marks the layout
+	 * touched when that opened anything; the caller saves it after its update.
+	 */
+	function layoutRevealing(selection: Selection): { layout: Layout; opened: boolean } {
+		wantSidebarReveal(selection.worktree);
 		const layout = revealRow(state.layout, {
 			repository: selection.repository,
 			groups: groupChainOf(state.repositoryGroups, selection.repository),
@@ -5602,6 +5629,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 		const opened = layout !== state.layout;
 		if (opened) layoutTouched = true;
+		return { layout, opened };
+	}
+
+	/** Select a worktree and bring its row into sight, as showing a session does: a review link opens on it (issue 676). */
+	function revealWorktree(worktreeId: string): void {
+		const selection = selectionFor(state.repositories, worktreeId);
+		if (!selection) return;
+		const { layout, opened } = layoutRevealing(selection);
+		select(worktreeId);
+		update({ layout });
+		if (opened) void saveLayout("layout");
+	}
+
+	function revealSession(id: string): void {
+		const session = state.terminals.find(candidate => candidate.id === id);
+		const selection = session && selectionFor(state.repositories, session.worktree);
+		if (!session || !selection) return;
+		wantTerminalFocus(session.worktree);
+		const { layout, opened } = layoutRevealing(selection);
 		// Showing a session puts any issues board away, so the session is what shows.
 		// One update, so the sidebar draws the selection and the opened layout together.
 		update({ selection, board: null, tab: "workspace", shownSessions: { ...state.shownSessions, [session.worktree]: id }, layout });
@@ -5960,7 +6006,35 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return null;
 	}
 
+	function showTab(tab: WorkspaceTab): void {
+		// A worktree's tab is asked for, so the worktree shows in place of any issues board.
+		if (tab === "file" && (state.selection === null || state.files[state.selection.worktree] === undefined)) return;
+		if (tab === "diff" && (state.selection === null || state.diffs[state.selection.worktree] === undefined)) return;
+		if (tab === "review" && (state.selection === null || state.reviewTabs[state.selection.worktree]?.record?.round == null)) return;
+		if (tab !== state.tab || state.board !== null) update({ tab, board: null });
+		// The Workspace tab shows the chosen chip, which starts if it sleeps.
+		wakeShown(selectedId());
+	}
+
+	function openDialog(request: DialogRequest): void {
+		// Neither Done, Rebase, Set base, a sync action, nor Set up with Timber starts on a worktree that Timber is removing.
+		if (offWhileRemoving(request) && removingId(request.repository, request.worktree)) return;
+		if (request.kind === "sync-action" && request.action === "pull" && request.ended === undefined) {
+			const worktree = worktreeOf(request.repository, request.worktree);
+			if (worktree && syncOptionsOf(state, request.repository, worktree.path).pulling) return;
+			if (worktree && !confirmsPull(state.preferences.pull, request.repository) && pullWithoutAsking(request, worktree)) return;
+		}
+		// "Open review link" with no link starts with one that arrived while another dialog showed.
+		if (request.kind === "open-review-link" && request.link === undefined) {
+			const waiting = reviewLinks.takeWaiting();
+			if (waiting !== null) return update({ dialog: { kind: "open-review-link", link: waiting } });
+		}
+		update({ dialog: request });
+	}
+
 	return {
+		showTab,
+		openDialog,
 		getState: () => state,
 		subscribe(listener) {
 			listeners.add(listener);
@@ -5985,6 +6059,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onQuitRequested(live => update({ quitRequest: live })),
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onShowSession(id => revealSession(id)),
+				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),
@@ -6242,15 +6317,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		dismissEditorProblem() {
 			if (state.editorProblem) update({ editorProblem: null });
 		},
-		showTab(tab) {
-			// A worktree's tab is asked for, so the worktree shows in place of any issues board.
-			if (tab === "file" && (state.selection === null || state.files[state.selection.worktree] === undefined)) return;
-			if (tab === "diff" && (state.selection === null || state.diffs[state.selection.worktree] === undefined)) return;
-			if (tab === "review" && (state.selection === null || state.reviewTabs[state.selection.worktree]?.record?.round == null)) return;
-			if (tab !== state.tab || state.board !== null) update({ tab, board: null });
-			// The Workspace tab shows the chosen chip, which starts if it sleeps.
-			wakeShown(selectedId());
-		},
 		closeDiff,
 		stepChangedFile,
 		toggleViewed,
@@ -6412,6 +6478,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		startDecisionsAgent: (worktreeId, message, size) => startReviewAgentWith(worktreeId, message, size, false),
 		copyReview: message => copyReviewText(message),
 		copyDecisions: message => copyReviewText(message),
+		copyReviewLink: worktreeId => reviewLinks.copy(worktreeId),
+		resolveReviewLink: text => reviewLinks.resolve(text),
+		openReviewLink: (place, text) => reviewLinks.open(place, text),
 		lookReview(repository, worktreeId) {
 			const worktree = worktreeOf(repository, worktreeId);
 			if (!worktree || !timberReady(state)) return;
@@ -6449,16 +6518,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} catch (error) {
 				return { outcome: "failed", failure: notHeardFailure("back", error) };
 			}
-		},
-		openDialog(request) {
-			// Neither Done, Rebase, Set base, a sync action, nor Set up with Timber starts on a worktree that Timber is removing.
-			if (offWhileRemoving(request) && removingId(request.repository, request.worktree)) return;
-			if (request.kind === "sync-action" && request.action === "pull" && request.ended === undefined) {
-				const worktree = worktreeOf(request.repository, request.worktree);
-				if (worktree && syncOptionsOf(state, request.repository, worktree.path).pulling) return;
-				if (worktree && !confirmsPull(state.preferences.pull, request.repository) && pullWithoutAsking(request, worktree)) return;
-			}
-			update({ dialog: request });
 		},
 		closeDialog() {
 			if (state.dialog) update({ dialog: null });

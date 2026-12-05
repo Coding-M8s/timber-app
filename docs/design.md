@@ -1690,6 +1690,48 @@ logins. The app never reads a tracker login and never signs in.
     decision, kept per repository across runs. Every word of a review is
     other people's text, shown only as text; the message says so to the
     agent.
+  - Copy link, in the footer (issue 676), copies
+    `timber://review?remote=<remote URL>&branch=<branch>&round=<n>` for the
+    round shown, with the URL of the remote Timber shares the review
+    through, credentials, a query, and a `#` part taken out, and a toast shows the link. A remote
+    that is a folder on this machine, or one the repository no longer has,
+    says so instead.
+  - A teammate opens the link with "Open review link…" in the command
+    palette, on every platform, or, on macOS only, by clicking it: the
+    app asks for the `timber` URL scheme, which Electrobun registers on
+    macOS only (its documentation says only for an app in /Applications),
+    and Linux and Windows have no click-to-open yet. Clicking a link has
+    not been tried on macOS yet, with the app open or closed. Either way the "Open review link" dialog shows where the link leads
+    before anything runs: the repository, the worktree's path, the round,
+    and the `timber __app-review sync` that Open runs. Open selects the
+    worktree, brings its row into sight, shows its Review tab at the
+    link's round as soon as the local copy has it, and syncs it. A round
+    the review lacks shows the latest and says so; a branch with no review
+    yet says so and stays on the Workspace tab; a review that could not be
+    read says why instead. Once the tab and the round show, later answers
+    leave the person where they went.
+  - The link's remote finds every listed repository with that remote under
+    any remote name, ssh and https forms of one host and path counting as
+    one (the host's case is ignored, and the path's on github.com,
+    gitlab.com, and bitbucket.org, which ignore it). When the remote that
+    matched is not the one Timber shares the worktree's reviews through,
+    as in a fork's clone, opening says the review shown may not be the
+    link's. Several worktrees
+    on the branch, as with two clones, are each offered by repository,
+    never one guessed. No listed repository names the remote. No worktree
+    on the branch offers New worktree…, which opens the New worktree
+    dialog on Existing branch with the branch filled in and its
+    `timber open` command shown, as the branch is a teammate's that
+    exists already (the issue said `timber new`, which would make a new
+    branch); a branch not fetched yet is Timber's to refuse there. A text
+    that is not a review link says why.
+  - A link is someone else's text: only `timber://review` with `remote`,
+    `branch`, and `round`, each once, is accepted, the remote a remote URL
+    without credentials, a query, or a leading dash, the branch a name Git
+    would take, neither with characters that change how text reads, such
+    as right-to-left marks, and the round a whole number. Any other scheme, place, part, or `#` is refused. A link
+    clicked while another dialog is open does not replace it: a toast says
+    a link arrived, and "Open review link…" starts with it.
 - An agent can write the form's text. Generate, with a spark, sits inside
   the Description box at its lower right and writes the title and the
   description; Stop takes its place, with a progress bar and who is writing

@@ -26,6 +26,8 @@ export interface ReviewTabsDeps {
 	/** The person's review login for a repository, as Timber named it on a decision, to remember across runs. */
 	rememberLogin: (repository: string, login: string) => void;
 	showToast: (text: string, problem?: boolean) => void;
+	/** Show the Review tab of a worktree, when it is still the selected one: a review link opens on it (issue 676). */
+	showTab?: (worktreeId: string) => void;
 	now?: () => number;
 }
 
@@ -46,6 +48,13 @@ export interface ReviewTabs {
 	readShot(worktreeId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; message: string }>;
 	/** The Timber in use changed: ask the next one again. */
 	forgetSupport(): void;
+	/**
+	 * Open a worktree's review at a round, for a review link (issue 676): read
+	 * it, then sync it, showing the Review tab and the round as soon as either
+	 * brings them, so the local copy shows offline. Answers the rounds the
+	 * review has once both ended, or null when there is none.
+	 */
+	open(repository: string, worktreeId: string, path: string, branch: string, round: number): Promise<number[] | null>;
 }
 
 const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
@@ -61,6 +70,14 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	const running = new Set<string>();
 	/** Worktrees synced once this run on their own, after the first look. */
 	const lookedOnce = new Set<string>();
+	/** The sync running for each worktree, which a second ask waits for rather than starting another. */
+	const syncs = new Map<string, Promise<void>>();
+	/**
+	 * What a review link asked for, by worktree: the round, and whether the
+	 * tab was shown yet. The tab is shown once and the round picked once, so a
+	 * later answer never pulls the person back from where they went since.
+	 */
+	const wanted = new Map<string, { round: number; tabShown: boolean }>();
 
 	const tab = (worktreeId: string): ReviewTab | undefined => state().reviewTabs[worktreeId];
 	const change = (worktreeId: string, patch: Partial<ReviewTab>) => {
@@ -82,6 +99,21 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		// A sync on a branch with no review answers synced with no round: that is none.
 		const round = current.round !== null && record.rounds.includes(current.round.round) && current.round.round !== record.round ? current.round : null;
 		change(worktreeId, { record, problem: null, round, ...patch });
+		showWanted(worktreeId, record);
+	};
+
+	/** A review link waits for this worktree: once its review has a round, the tab shows, at the round asked for when there is one. */
+	const showWanted = (worktreeId: string, record: ReviewRecord) => {
+		const asked = wanted.get(worktreeId);
+		if (asked === undefined || record.round === null) return;
+		if (!asked.tabShown) {
+			asked.tabShown = true;
+			deps.showTab?.(worktreeId);
+		}
+		// A round not there yet may come with the sync; once there, it is picked and the link asks no more.
+		if (!record.rounds.includes(asked.round)) return;
+		wanted.delete(worktreeId);
+		if (asked.round !== record.round) void showRound(worktreeId, asked.round);
 	};
 
 	/** An answer that is not a record: a Timber without the command stops every Review tab until another Timber is found. */
@@ -112,9 +144,17 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		else change(worktreeId, { problem: failed(answer), ...(answer.reason === "refused" ? { record: null } : {}) });
 	}
 
-	async function sync(worktreeId: string, quiet = false): Promise<void> {
+	function sync(worktreeId: string, quiet = false): Promise<void> {
+		const already = syncs.get(worktreeId);
+		if (already) return already;
 		const current = tab(worktreeId);
-		if (!current || current.syncing || state().reviewUnsupported) return;
+		if (!current || current.syncing || state().reviewUnsupported) return Promise.resolve();
+		const run = syncOnce(worktreeId, current, quiet).finally(() => syncs.delete(worktreeId));
+		syncs.set(worktreeId, run);
+		return run;
+	}
+
+	async function syncOnce(worktreeId: string, current: ReviewTab, quiet: boolean): Promise<void> {
 		change(worktreeId, { syncing: true });
 		const { answer, current: latest } = await ask(worktreeId, () => engine.syncReview({ repository: current.repository, worktree: current.path }), "the sync");
 		if (!tab(worktreeId)) return;
@@ -181,24 +221,49 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		return null;
 	}
 
+	async function showRound(worktreeId: string, round: number): Promise<void> {
+		const current = tab(worktreeId);
+		const record = current?.record;
+		if (!current || !record?.commit || !record.rounds.includes(round)) return;
+		if (round === record.round) {
+			change(worktreeId, { round: null });
+			return;
+		}
+		const shown = { round, state: "reading" } as const;
+		change(worktreeId, { round: shown });
+		let answer: Awaited<ReturnType<Engine["readReviewRound"]>>;
+		try {
+			answer = await engine.readReviewRound({ repository: current.repository, worktree: current.path, commit: record.commit, round });
+		} catch (error) {
+			answer = { ok: false, message: `The app did not hear back about round ${round}: ${messageOf(error)}` };
+		}
+		// The person picked another round meanwhile.
+		if (tab(worktreeId)?.round !== shown) return;
+		change(worktreeId, { round: answer.ok ? { round, state: "read", review: answer.review } : { round, state: "failed", message: answer.message } });
+	}
+
+	/** The worktree's tab, started afresh when it was of another branch or place. */
+	function tabFor(repository: string, worktreeId: string, path: string, branch: string): void {
+		const current = tab(worktreeId);
+		if (current && current.path === path && current.repository === repository && current.branch === branch) return;
+		// Decisions waiting for another branch's review are not run against this one.
+		queues.delete(worktreeId);
+		update({ reviewTabs: { ...state().reviewTabs, [worktreeId]: emptyTab(repository, path, branch) } });
+	}
+
 	return {
 		async look(repository, worktreeId, path, branch, background) {
 			if (state().reviewUnsupported) return;
-			const current = tab(worktreeId);
 			if (branch === null) {
 				// A detached HEAD has no branch, so no review: the tab goes, with whatever waited for it.
 				queues.delete(worktreeId);
-				if (current) {
+				if (tab(worktreeId)) {
 					const { [worktreeId]: _gone, ...rest } = state().reviewTabs;
 					update({ reviewTabs: rest });
 				}
 				return;
 			}
-			if (!current || current.path !== path || current.repository !== repository || current.branch !== branch) {
-				// Decisions waiting for another branch's review are not run against this one.
-				queues.delete(worktreeId);
-				update({ reviewTabs: { ...state().reviewTabs, [worktreeId]: emptyTab(repository, path, branch) } });
-			}
+			tabFor(repository, worktreeId, path, branch);
 			// With background fetching on, a worktree shown for the first time this run is brought up to date once, after a first read.
 			const first = background && !lookedOnce.has(worktreeId);
 			if (first) lookedOnce.add(worktreeId);
@@ -220,26 +285,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			withPending(worktreeId, slug, null);
 			decide(worktreeId, waiting.decision);
 		},
-		async showRound(worktreeId, round) {
-			const current = tab(worktreeId);
-			const record = current?.record;
-			if (!current || !record?.commit || !record.rounds.includes(round)) return;
-			if (round === record.round) {
-				change(worktreeId, { round: null });
-				return;
-			}
-			const shown = { round, state: "reading" } as const;
-			change(worktreeId, { round: shown });
-			let answer: Awaited<ReturnType<Engine["readReviewRound"]>>;
-			try {
-				answer = await engine.readReviewRound({ repository: current.repository, worktree: current.path, commit: record.commit, round });
-			} catch (error) {
-				answer = { ok: false, message: `The app did not hear back about round ${round}: ${messageOf(error)}` };
-			}
-			// The person picked another round meanwhile.
-			if (tab(worktreeId)?.round !== shown) return;
-			change(worktreeId, { round: answer.ok ? { round, state: "read", review: answer.review } : { round, state: "failed", message: answer.message } });
-		},
+		showRound,
 		async readShot(worktreeId, name) {
 			const current = tab(worktreeId);
 			const record = current?.record;
@@ -253,6 +299,37 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		},
 		forgetSupport() {
 			if (state().reviewUnsupported) update({ reviewUnsupported: false });
+		},
+		async open(repository, worktreeId, path, branch, round) {
+			if (state().reviewUnsupported) return null;
+			tabFor(repository, worktreeId, path, branch);
+			// The sync below is this look's: selecting the worktree does not sync it again.
+			lookedOnce.add(worktreeId);
+			const asked = { round, tabShown: false };
+			wanted.set(worktreeId, asked);
+			try {
+				const shown = tab(worktreeId)?.record;
+				// What was read already shows at once.
+				if (shown) showWanted(worktreeId, shown);
+				const already = syncs.get(worktreeId);
+				if (already) {
+					// A sync already running is this one's sync; a read after it shows what it brought, as its own answer may be dropped.
+					await already;
+					// It ran quietly, but the person asked now: its failure is said.
+					const failure = tab(worktreeId)?.syncFailure;
+					if (failure) showToast(`The review was not synced: ${failure}`, true);
+					await read(worktreeId);
+				} else {
+					await read(worktreeId);
+					// Not quiet: the person asked, so a failure says so.
+					await sync(worktreeId);
+				}
+			} finally {
+				// A later link for the same worktree keeps its own.
+				if (wanted.get(worktreeId) === asked) wanted.delete(worktreeId);
+			}
+			const record = tab(worktreeId)?.record;
+			return record && record.round !== null ? [...record.rounds] : null;
 		},
 	};
 }

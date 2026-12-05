@@ -16,6 +16,7 @@ import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
 import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { PortAddressDialog } from "./PortAddressDialog";
+import { OpenReviewLinkDialog } from "./OpenReviewLinkDialog";
 import { RebaseDialog } from "./RebaseDialog";
 import { AdoptWorktreeDialog } from "./AdoptWorktreeDialog";
 import { RunSetupDialog } from "./RunSetupDialog";
@@ -47,7 +48,8 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 	switch (dialog.kind) {
 		case "new-worktree":
 			// Timber runs in the repository's folder, so the repository has to be listed and there.
-			return <NewWorktreeDialog key={`${repository.path}\n${dialog.mode ?? "new"}`} repository={repository} initialMode={dialog.mode ?? "new"} />;
+			// A key per mode and filled-in branch, so another request starts from nothing.
+			return <NewWorktreeDialog key={[repository.path, dialog.mode ?? "new", ...(dialog.selector === undefined ? [] : [dialog.selector])].join("\n")} repository={repository} initialMode={dialog.mode ?? "new"} {...(dialog.selector === undefined ? {} : { selector: dialog.selector })} />;
 		case "restore-backup":
 		case "delete-backup": {
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per backup, so another one starts from nothing.
@@ -131,6 +133,9 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 			return <CleanUpMergedDialog key={dialog.repository} request={dialog} />;
 		case "palette":
 			return <CommandPalette />;
+		case "open-review-link":
+			// A key per link handed over, so a link clicked while the dialog shows starts it afresh.
+			return <OpenReviewLinkDialog key={dialog.link ?? ""} request={dialog} />;
 		case "sidebar-icon":
 			// A key per repository or group, so another one starts from nothing. It closes itself when that leaves the list.
 			return <SidebarIconDialog key={JSON.stringify(dialog.target)} target={dialog.target} />;

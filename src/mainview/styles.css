@@ -3925,7 +3925,8 @@ pre:focus-visible {
 	color: var(--text-3);
 }
 
-.dialog-outcome {
+.dialog-outcome,
+.review-link-place {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -9698,7 +9699,8 @@ pre:focus-visible {
 	line-height: 1.55;
 }
 
-.issue-comments {
+.issue-comments,
+.review-link-places {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
@@ -11049,8 +11051,22 @@ pre:focus-visible {
 	overflow-wrap: anywhere;
 }
 
-.port-address-problem {
+.port-address-problem,
+.review-link-problem {
 	color: var(--error);
+}
+
+/* Open review link (issue 676) */
+.review-link-dialog {
+	width: min(560px, calc(100vw - 32px));
+}
+
+.review-link-dialog .dialog-note {
+	overflow-wrap: anywhere;
+}
+
+.review-link-command code {
+	font-family: var(--font-mono);
 }
 
 /* Settings, Phone */
