@@ -166,6 +166,7 @@ export function createDesktopEngine(): Engine {
 		searchIssues: request => rpc.request.searchIssues(request, { maxRequestTime: 60_000 }),
 		listIssues: request => rpc.request.listIssues(request, { maxRequestTime: 60_000 }),
 		listBoardFilters: request => rpc.request.listBoardFilters(request, { maxRequestTime: 60_000 }),
+		listSavedFilters: request => rpc.request.listSavedFilters(request, { maxRequestTime: 60_000 }),
 		listIssuePeople: request => rpc.request.listIssuePeople(request, { maxRequestTime: 60_000 }),
 		readIssueStatuses: request => rpc.request.readIssueStatuses(request, { maxRequestTime: 60_000 }),
 		readMoveSupport: (repository, tracker) => rpc.request.readMoveSupport({ repository, tracker }, { maxRequestTime: 30_000 }),

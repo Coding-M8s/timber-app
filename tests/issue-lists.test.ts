@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createIssueLister, listBoardFilters, listIssuePeople, listIssues } from "../src/bun/issue-lists";
+import { createIssueLister, listBoardFilters, listIssuePeople, listIssues, listSavedFilters } from "../src/bun/issue-lists";
 import { UNSUPPORTED_LABEL_MESSAGE } from "../src/shared/issue-lists";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { REAL_TIMBER_TIMEOUT_MS, bunStandIn, fingerprint, git, readyAt, realTimber, standIn } from "./support/timber";
@@ -213,6 +213,56 @@ describe("a Jira board's custom filters with a stand-in Timber", () => {
 		}
 		expect(timber.notes()).toBeNull();
 		expect(await lister.boardFilters({ repository: folder, tracker: "jira" })).toMatchObject({ ok: true, outcome: "found" });
+	});
+});
+
+describe("saved Jira filters with a stand-in Timber", () => {
+	test("lists them with filters and the tracker, in the repository folder, with standard input closed", async () => {
+		const timber = standIn(root, "saved-filters", { stdout: fixture("saved-filters-found.json") });
+		const result = await listSavedFilters(timber.path, folder, "jira");
+		expect(result.ok && result.outcome === "found" && result.filters.map(filter => filter.id)).toEqual(["10009", "10012", "10174", "10010"]);
+		const notes = timber.notes()!;
+		expect(notes.arguments).toEqual(["__app-issues", "filters", "--tracker", "jira"]);
+		expect(realpathSync(notes.cwd)).toBe(folder);
+		expect(notes.input).toBe(0);
+	});
+
+	test("0.4.0's older filters, and a Timber between board filters and saved filters, cannot list them", async () => {
+		const old = standIn(root, "saved-filters-0.4.0", { stdout: fixture("saved-filters-found-0.4.0.json") });
+		expect(await listSavedFilters(old.path, folder, "jira")).toMatchObject({ ok: false, unsupported: true });
+		const between = standIn(root, "saved-filters-a200a62", { stdout: fixture("saved-filters-unknown-query-a200a62.json"), exitCode: 1 });
+		expect(await listSavedFilters(between.path, folder, "jira")).toMatchObject({ ok: false, unsupported: true });
+	});
+
+	test("a narrowed list adds a --filter per ID after any --board-filter, and never falls back to two lists", async () => {
+		const timber = standIn(root, "saved-filter", { stdout: fixture("open-filter-found.json") });
+		expect(await listIssues(timber.path, folder, "open", "jira", undefined, undefined, [], null, ["10174"])).toMatchObject({ ok: true, outcome: "found", savedFilters: [{ id: "10174", name: "Needs My attention" }] });
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "jira", "--limit", "50", "--filter", "10174"]);
+		const both = standIn(root, "saved-and-board-filter", { stdout: fixture("open-board-filter-no-board.json"), exitCode: 1 });
+		await listIssues(both.path, folder, "open", "jira", undefined, undefined, ["77"], null, ["10174"]);
+		expect(both.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "jira", "--limit", "50", "--board-filter", "77", "--filter", "10174"]);
+		// A Timber before --filter says so with no record; my issues in the sprint are not then joined from two lists.
+		const refused = standIn(root, "saved-filter-refused", { stdout: "", stderr: fixture("unknown-filter-option-0.4.0.stderr"), exitCode: 1 });
+		expect(await listIssues(refused.path, folder, "my-sprint", "jira", undefined, undefined, [], null, ["10174"])).toMatchObject({ ok: false, unsupported: false });
+		expect(refused.notes()!.arguments).toEqual(["__app-issues", "sprint", "--tracker", "jira", "--assigned", "--filter", "10174"]);
+	});
+
+	test("the lister passes saved filters, refuses ones Timber cannot take, and a request without a known tracker, and Timber is not run", async () => {
+		const refusedRun = standIn(root, "saved-filter-shapes", { stdout: fixture("saved-filters-found.json") });
+		const lister = createIssueLister({ timber: async () => ready(refusedRun.path), isListed: async () => true });
+		const tooMany = Array.from({ length: 21 }, (_, index) => String(index + 1));
+		for (const savedFilters of [["0"], ["filter = 1"], ["--sprint"], [10174], "10174", tooMany]) {
+			expect((await lister.list({ repository: folder, list: "open", tracker: "jira", savedFilters } as never)).ok).toBe(false);
+		}
+		for (const request of [null, {}, { repository: folder }, { repository: folder, tracker: "gitlab" }, { repository: "", tracker: "jira" }]) {
+			expect((await lister.savedFilters(request as never)).ok).toBe(false);
+		}
+		expect(refusedRun.notes()).toBeNull();
+		expect(await lister.savedFilters({ repository: folder, tracker: "jira" })).toMatchObject({ ok: true, outcome: "found" });
+		const listing = standIn(root, "saved-filter-list", { stdout: fixture("open-filter-found.json") });
+		const listLister = createIssueLister({ timber: async () => ready(listing.path), isListed: async () => true });
+		expect(await listLister.list({ repository: folder, list: "open", tracker: "jira", savedFilters: ["10174", "10174"] })).toMatchObject({ ok: true, outcome: "found" });
+		expect(listing.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "jira", "--limit", "50", "--filter", "10174"]);
 	});
 });
 

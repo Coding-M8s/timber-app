@@ -17,6 +17,8 @@ const STORE = "window.timberTestStore";
 const BUTTON = `document.querySelector(".board-filters-button")`;
 const MENU = `document.querySelector(".board-filters-menu")`;
 const NAMES = `[...document.querySelectorAll(".board-filters-name")].map(name => name.textContent)`;
+/** The names under the Board filters heading; the saved filters follow under their own (tests/saved-filters-browser.test.ts). */
+const BOARD_NAMES = `[...document.querySelectorAll(".board-filters-group:first-child .board-filters-name")].map(name => name.textContent)`;
 const NOTE = `(document.querySelector(".board-filters-note[role=status]")?.textContent ?? null)`;
 const SUMMARY = `(document.querySelector(".board-summary")?.textContent ?? null)`;
 
@@ -45,7 +47,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Custo
 		expect(await page.evaluate<string>(`${BUTTON}.getAttribute("aria-expanded")`)).toBe("true");
 		expect(await page.accessibleName(".board-filters-button")).toBe("Custom filters");
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Search custom filters");
-		expect(await page.evaluate<string[]>(NAMES)).toEqual(["To Do", "In Progress", "I am a Stakeholder", "Needs my attention", "Bugs"]);
+		expect(await page.evaluate<string>(`document.querySelector(".board-filters-group:first-child .board-filters-heading").textContent`)).toBe("Board filters");
+		expect(await page.evaluate<string[]>(BOARD_NAMES)).toEqual(["To Do", "In Progress", "I am a Stakeholder", "Needs my attention", "Bugs"]);
 	});
 
 	test("typing narrows the filters, and a search with no match says so", async () => {
@@ -77,7 +80,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Custo
 		expect(await page.evaluate<boolean>(`document.activeElement === ${BUTTON}`)).toBe(true);
 		await page.click(".board-filters-button");
 		await page.until(`${MENU} !== null`, "the menu opened again");
-		expect(await page.evaluate<string[]>(NAMES)).toHaveLength(5);
+		expect(await page.evaluate<string[]>(BOARD_NAMES)).toHaveLength(5);
 		await page.click(".board-summary");
 		await page.until(`${MENU} === null`, "a press outside closed the menu");
 	});

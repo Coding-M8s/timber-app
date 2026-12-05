@@ -32,6 +32,7 @@ import type { HeaderTarget, SetWorktreeTagRequest, TagColor } from "./worktree-t
 import type { IssueSearchRequest } from "./issue-search";
 import type { IssueListRequest } from "./issue-lists";
 import type { BoardFiltersRequest } from "./board-filters";
+import type { SavedFiltersRequest } from "./saved-filters";
 import type { IssuePeopleRequest } from "./issue-people";
 import type { IssueDetailsRequest } from "./issue-details";
 import type { IssueStatusesRequest } from "./issue-statuses";
@@ -149,6 +150,8 @@ export type AppRPC = {
 			readIssueDetails: { params: IssueDetailsRequest; response: Answer<"readIssueDetails"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listBoardFilters: { params: BoardFiltersRequest; response: Answer<"listBoardFilters"> };
+			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
+			listSavedFilters: { params: SavedFiltersRequest; response: Answer<"listSavedFilters"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listIssuePeople: { params: IssuePeopleRequest; response: Answer<"listIssuePeople"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */

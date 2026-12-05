@@ -129,8 +129,8 @@ describe("the label asked of the tracker", () => {
 	});
 
 	test("its read has a key of its own, apart from the list's, with the custom filters in it", () => {
-		expect(labelKey("jira", ["78", "77"], "bug")).toBe("jira open filters:77,78 label:bug");
-		expect(labelKey("github", [], "area: agents")).toBe("github open label:area: agents");
+		expect(labelKey("jira", { board: ["78", "77"], saved: [] }, "bug")).toBe("jira open filters:77,78 label:bug");
+		expect(labelKey("github", { board: [], saved: [] }, "area: agents")).toBe("github open label:area: agents");
 		const { board, view } = open(true);
 		expect(labelRead(board, view, filters({ label: "bug" }))).toEqual({ label: "bug", key: "github open label:bug", latest: null, good: null, reading: false });
 	});

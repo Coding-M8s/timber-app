@@ -1,8 +1,9 @@
 import { ISSUE_TRACKERS } from "../shared/issue-trackers";
 import { APP_ISSUES_COMMAND } from "../shared/issue-search";
 import { type BoardFiltersRequest, type BoardFiltersResult, boardFiltersArguments, readBoardFiltersRecord } from "../shared/board-filters";
+import { type SavedFiltersRequest, type SavedFiltersResult, readSavedFiltersRecord, savedFiltersArguments } from "../shared/saved-filters";
 import { type IssuePeopleRequest, type IssuePeopleResult, issuePeopleArguments, readIssuePeopleRecord } from "../shared/issue-people";
-import { ISSUE_LISTS, type IssueList, type IssueListRequest, type IssueListResult, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint, isAssignedOptionUnknown, isLabelName, isLabelOptionUnknown, issueListArguments, readIssueListRecord, requestedBoardFilters } from "../shared/issue-lists";
+import { ISSUE_LISTS, type IssueList, type IssueListRequest, type IssueListResult, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint, isAssignedOptionUnknown, isLabelName, isLabelOptionUnknown, issueListArguments, readIssueListRecord, requestedBoardFilters, requestedSavedFilters } from "../shared/issue-lists";
 import type { IssueTracker, TimberStatus } from "../shared/model";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
 
@@ -29,6 +30,7 @@ export interface IssueListerOptions {
 export interface IssueLister {
 	list(request: IssueListRequest): Promise<IssueListResult>;
 	boardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
+	savedFilters(request: SavedFiltersRequest): Promise<SavedFiltersResult>;
 	people(request: IssuePeopleRequest): Promise<IssuePeopleResult>;
 }
 
@@ -42,7 +44,9 @@ export interface IssueLister {
  *
  * With `boardFilters`, the IDs of a Jira board's ticked custom filters,
  * each adds a `--board-filter`, and only the board's issues matching all of
- * them are listed.
+ * them are listed. With `savedFilters`, the IDs of ticked saved Jira
+ * filters, each adds a `--filter`, and only the issues matching all of them
+ * are listed.
  *
  * With `label`, only on `open`, only the open issues carrying it are
  * listed. A Timber older than `--label` says so and prints nothing, and
@@ -64,22 +68,23 @@ export async function listIssues(
 	timeoutMs: number = LIST_ISSUES_TIMEOUT_MS,
 	boardFilters: readonly string[] = [],
 	label: string | null = null,
+	savedFilters: readonly string[] = [],
 ): Promise<IssueListResult> {
 	const output = await runTimberRecord({
-		executable, arguments: issueListArguments(list, tracker, boardFilters, label), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		executable, arguments: issueListArguments(list, tracker, boardFilters, label, savedFilters), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
 		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of issues holds. Nothing was listed.",
 	});
 	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
 	if (label !== null && isLabelOptionUnknown(output.record, output.diagnostic, output.exitCode)) return { ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE };
-	// A Timber with custom filters has `--assigned`, so a narrowed list never falls back.
-	if (boardFilters.length === 0 && list === "my-sprint" && isAssignedOptionUnknown(output.record, output.diagnostic, output.exitCode)) {
+	// A Timber with custom or saved filters has `--assigned`, so a narrowed list never falls back.
+	if (boardFilters.length === 0 && savedFilters.length === 0 && list === "my-sprint" && isAssignedOptionUnknown(output.record, output.diagnostic, output.exitCode)) {
 		const sprint = await listIssues(executable, folder, "sprint", tracker, environment, timeoutMs);
 		// The assigned list is read only when the sprint's issues do not say whose they are.
 		const needed = sprint.ok && sprint.outcome === "found" && sprint.issues.some(issue => issue.assignedToMe === null);
 		const assigned = needed ? await listIssues(executable, folder, "assigned", tracker, environment, timeoutMs) : null;
 		return intersectMySprint(sprint, assigned);
 	}
-	return readIssueListRecord(output.record, output.diagnostic, output.exitCode, list, tracker, boardFilters);
+	return readIssueListRecord(output.record, output.diagnostic, output.exitCode, list, tracker, boardFilters, savedFilters);
 }
 
 /**
@@ -101,6 +106,27 @@ export async function listBoardFilters(
 	});
 	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
 	return readBoardFiltersRecord(output.record, output.diagnostic, output.exitCode, tracker);
+}
+
+/**
+ * Run `timber __app-issues filters --tracker <tracker>` in a repository's
+ * primary checkout and read the saved Jira filters the login can see, the
+ * same way as a list: no shell, standard input closed, nothing changed,
+ * nothing logged.
+ */
+export async function listSavedFilters(
+	executable: string,
+	folder: string,
+	tracker: IssueTracker,
+	environment: Record<string, string | undefined> = process.env,
+	timeoutMs: number = LIST_ISSUES_TIMEOUT_MS,
+): Promise<SavedFiltersResult> {
+	const output = await runTimberRecord({
+		executable, arguments: savedFiltersArguments(tracker), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of saved filters holds. Nothing was listed.",
+	});
+	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
+	return readSavedFiltersRecord(output.record, output.diagnostic, output.exitCode, tracker);
 }
 
 /**
@@ -134,17 +160,26 @@ const knownTracker = (tracker: unknown): tracker is IssueTracker => typeof track
 
 /** A list request as it came over the bridge, its shape checked and not assumed, or what is wrong with it. */
 function checkedListRequest(request: unknown):
-	| { ok: true; repository: string; list: IssueList; tracker: IssueTracker; filters: string[]; label: string | null }
+	| { ok: true; repository: string; list: IssueList; tracker: IssueTracker; filters: string[]; saved: string[]; label: string | null }
 	| { ok: false; message: string } {
-	const { repository, list, tracker, boardFilters, label } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
+	const { repository, list, tracker, boardFilters, savedFilters, label } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
 	const problem = (message: string) => ({ ok: false as const, message });
 	if (typeof repository !== "string" || repository === "") return problem("The issue list names no repository.");
 	if (typeof list !== "string" || !(ISSUE_LISTS as readonly string[]).includes(list)) return problem("The issue list names no list this app knows.");
 	if (!knownTracker(tracker)) return problem("The issue list names no tracker this app knows.");
-	const filters = requestedBoardFilters(boardFilters);
-	if (filters === null) return problem("The issue list names custom filters Timber cannot take: each ID is a whole number, and at most 20 apply.");
+	const filters = checkedFilters(boardFilters, savedFilters);
+	if (typeof filters === "string") return problem(filters);
 	if (label !== undefined && (list !== "open" || !isLabelName(label))) return problem("The issue list names a label Timber cannot take: only Open issues take one, of 1 to 100 characters, not only spaces, with no control characters or line breaks.");
-	return { ok: true, repository, list, tracker, filters, label: label ?? null };
+	return { ok: true, repository, list, tracker, ...filters, label: label ?? null };
+}
+
+/** The custom and saved filter IDs a list request names, or what is wrong with them. */
+function checkedFilters(boardFilters: unknown, savedFilters: unknown): { filters: string[]; saved: string[] } | string {
+	const filters = requestedBoardFilters(boardFilters);
+	if (filters === null) return "The issue list names custom filters Timber cannot take: each ID is a whole number, and at most 20 apply.";
+	const saved = requestedSavedFilters(savedFilters);
+	if (saved === null) return "The issue list names saved filters Timber cannot take: each ID is a whole number, and at most 20 apply.";
+	return { filters, saved };
 }
 
 /** Listing only for a repository in the app's list, only a list and a tracker the app knows, and only while Timber is ready. */
@@ -152,15 +187,16 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 	const { timber, isListed, environment, timeoutMs } = options;
 	const fail = (message: string): IssueListResult => ({ ok: false, unsupported: false, message });
 	const failFilters = (message: string): BoardFiltersResult => ({ ok: false, unsupported: false, message });
+	const failSaved = (message: string): SavedFiltersResult => ({ ok: false, unsupported: false, message });
 	const failPeople = (message: string): IssuePeopleResult => ({ ok: false, unsupported: false, message });
 	return {
 		async list(request) {
 			const checked = checkedListRequest(request);
 			if (!checked.ok) return fail(checked.message);
-			const { repository, list, tracker, filters, label } = checked;
+			const { repository, list, tracker, filters, saved, label } = checked;
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the issues of ${repository}`, fail,
-				run: executable => listIssues(executable, repository, list, tracker, environment ?? process.env, timeoutMs, filters, label),
+				run: executable => listIssues(executable, repository, list, tracker, environment ?? process.env, timeoutMs, filters, label, saved),
 			});
 		},
 		async boardFilters(request) {
@@ -170,6 +206,15 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the custom filters of ${repository}`, fail: failFilters,
 				run: executable => listBoardFilters(executable, repository, tracker, environment ?? process.env, timeoutMs),
+			});
+		},
+		async savedFilters(request) {
+			const checked = repositoryAndTracker(request);
+			if (checked === null) return failSaved("The saved filters name no repository, or no tracker this app knows.");
+			const { repository, tracker } = checked;
+			return withReadyTimber({
+				timber, isListed, repository, couldNot: `list the saved filters of ${repository}`, fail: failSaved,
+				run: executable => listSavedFilters(executable, repository, tracker, environment ?? process.env, timeoutMs),
 			});
 		},
 		async people(request) {

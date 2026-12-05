@@ -4249,9 +4249,9 @@ Each repository's board lists issues that Timber reads with its own logins.
   `readIssueListRecord` then wants a found record's `boardFilters` to name
   exactly the IDs asked for, read in board order onto the result; without
   filters asked for, the field is not read, since an older Timber prints
-  none. The Saved filter select of issue 538, `src/shared/saved-filters.ts`,
-  and `listSavedFilters` are gone, with Timber's `filters` and `filter
-  <id>` queries.
+  none. The Saved filter select of issue 538, its `src/shared/saved-filters.ts`,
+  and `listSavedFilters` went with Timber's `filters` and `filter <id>`
+  queries; all three came back in a new shape with issue 664, below.
   The board keeps each narrowed list's answers under `boardKey(tracker,
   list, ids)`, the IDs sorted, so a late answer of other ticks never shows
   and the same ticks in another order share answers. Each tick starts its
@@ -4291,6 +4291,70 @@ Each repository's board lists issues that Timber reads with its own logins.
   When `[jira].board` gives way to `sprint_jql` during a run, a narrowed
   sprint's not-configured answer can stay the sprint family's newest until
   Refresh, hiding Current sprint with that answer's words.
+- **Saved filters (issue 664).** `listSavedFilters` on the `Engine` runs
+  `timber __app-issues filters --tracker jira` the same way
+  (`listSavedFilters` in `src/bun/issue-lists.ts`, 60 seconds for the
+  bridge), read by `readSavedFiltersRecord` in `src/shared/saved-filters.ts`:
+  each filter's ID (`isFilterId`), name, owner (cut to 100 characters,
+  blank as null), `mine`, and `starred`, in Timber's order (starred, owned,
+  shared), each once, with the record's `truncated` (Timber stops at 200).
+  Two older Timbers are unsupported: one between board custom filters and
+  this list (a200a62) answers the unknown-query record (`query: null`),
+  and 0.4.0 knows `filters` in its older shape, told apart by the missing
+  `boardFilters` field every later Timber prints, found or failed. GitHub
+  and Linear answer `not-configured`. The ticked ones narrow a list:
+  `IssueListRequest.savedFilters`, checked by the lister with
+  `requestedSavedFilters` (whole-number IDs, each once, at most
+  `SAVED_FILTER_LIMIT`, 20) before anything runs, and `issueListArguments`
+  adds a `--filter <id>` per ID after any `--board-filter`; a narrowed
+  `my-sprint` never falls back to two runs. `readIssueListRecord` wants a
+  found record's `filters` to name exactly the saved IDs asked for (read
+  by `readAllApplied` beside `boardFilters`) onto `savedFilters`; without
+  saved filters asked for, the field is not read. The store carries both
+  kinds as one `ListFilters` value (`{ board, saved }`) through
+  `boardKey` (`filters:<ids>` then `saved:<ids>`, each sorted),
+  `labelKey`, `BoardListRead`, `listsToRead`, and `listOnBoard`, so no
+  call site can drop one kind; `viewFilters` makes it from a `BoardView`,
+  whose `savedFilters` are `shownSavedFilters`: the layout's
+  `savedIssueFilters` (by repository, `{ id, name }` in the order ticked,
+  kept apart from `issueFilters` because an older app reads every entry
+  there as a board filter), applied on Jira once the saved filters were
+  read in this run unless that read said unsupported or not set up. Under
+  saved filters only the sprint can be not set up, as under custom
+  filters: Timber's `open --filter` needs no `[jira].project`.
+  `readBoardLists` awaits both filter reads before the lists when either
+  kind has ticks and was never read, and then neither read follows a
+  changed view itself (`follow` false): the lists are read after both, so
+  the list is read once, with every option. `savedFiltersOnBoard` reads
+  them beside `filtersOnBoard`; after an unsupported answer it first awaits
+  this round's custom filters read and is skipped when that one is
+  unsupported too (0.4.0, whose `filters` asks Jira for its older list), so
+  a Timber updated meanwhile is read on that same Refresh. A Timber with
+  custom filters only is asked again on Refresh, since its unknown query
+  contacts nothing.
+  `goneSavedFilters` unticks only against a found list that is not
+  `truncated`; a list's `not-found` never unticks. `filterMenu` now
+  answers two `FilterGroup`s, `board` and `saved`, each hidden, reading,
+  failed, or found, and hides the menu only when both are hidden, so a Jira
+  board without `[jira].board` shows the saved filters alone.
+  `toggleSavedFilter` keeps the order ticked (`toggledSavedFilters`), since
+  `AND` does not depend on it and Jira's order changes with a star.
+  `CustomFiltersMenu` draws each group under an `h3` in a `role="group"`
+  labelled by it, the saved marks from `describeSavedMarks`, one
+  `role="status"` line from `describeFilterMenuNote` (the whole matrix of
+  both groups' states, the search, each group's cap with its own words,
+  and saved filters cut off at 200 (`savedFiltersCut`), in
+  `src/mainview/issue-board-format.ts`), and a `<code>` foot from
+  `describeListCommand`, built with `issueListArguments` and
+  `describeCommandLine` from the view's applied filters, never the
+  layout's ticks, so it never shows an option that is not sent. The board's
+  summary names custom then saved filters and says "on the Jira board"
+  only with a custom filter (`describeListSummary`), and an empty narrowed
+  list with a saved filter says it may cover other projects
+  (`EMPTY_SAVED_FILTERED`). The mock lists four sample saved filters
+  (starred own, starred shared, own, shared), narrows lists by them with
+  `sampleFilteredList(list, tracker, { board, saved })`, and acts out older
+  Timbers with `setSavedFilters`.
 - **Quick filters (issue 630).** Search, Label, Blocked, and people
   narrow the list already read, in the app: `src/shared/quick-filters.ts`
   holds `QuickFilters` (`text`, `label`, `blocked`, and `people`, with

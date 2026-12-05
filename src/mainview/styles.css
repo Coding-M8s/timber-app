@@ -8995,12 +8995,44 @@ pre:focus-visible {
 	height: 28px;
 }
 
+/* Both groups scroll together, so a long list of saved filters never pushes the note and the command out of the menu. */
+.board-filters-groups {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.board-filters-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.board-filters-heading {
+	margin: 0 6px;
+	color: var(--text-3);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
 .board-filters-list {
-	max-height: 280px;
 	margin: 0;
 	padding: 0;
-	overflow-y: auto;
 	list-style: none;
+}
+
+.board-filters-command {
+	padding: 2px 7px;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
 }
 
 .board-filters-choice {

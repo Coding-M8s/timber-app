@@ -1,6 +1,7 @@
 import type { Comparison } from "./file-changes";
 import { ISSUE_LISTS, type IssueList } from "./issue-lists";
 import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./board-filters";
+import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 
 /**
@@ -37,6 +38,14 @@ export interface Layout {
 	 * here has none ticked. They narrow the list `issueLists` names.
 	 */
 	issueFilters: Record<string, FilterRef[]>;
+	/**
+	 * The saved Jira filters ticked on each repository's issues board, by
+	 * the path of its primary checkout, in the order ticked, each with its
+	 * name (issue 664). Kept apart from `issueFilters`: their IDs are Jira's
+	 * saved filter IDs, passed as `--filter`, and an older app reads every
+	 * entry of `issueFilters` as a board custom filter.
+	 */
+	savedIssueFilters: Record<string, FilterRef[]>;
 	/**
 	 * Whether each repository's issues board shows its issues as a Board of
 	 * columns or a List, by the path of its primary checkout, once the person
@@ -109,6 +118,7 @@ export function defaultLayout(): Layout {
 		uncommittedChanges: [],
 		issueLists: {},
 		issueFilters: {},
+		savedIssueFilters: {},
 		issueViews: {},
 		quickFilters: {},
 		collapsedGroups: [],
@@ -144,7 +154,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -154,7 +164,8 @@ export function readLayout(value: unknown): Layout {
 	layout.setupDismissed = readPaths(setupDismissed);
 	layout.uncommittedChanges = readPaths(uncommittedChanges);
 	layout.issueLists = readIssueLists(issueLists);
-	layout.issueFilters = readIssueFilters(issueFilters);
+	layout.issueFilters = readIssueFilters(issueFilters, BOARD_FILTER_LIMIT);
+	layout.savedIssueFilters = readIssueFilters(savedIssueFilters, SAVED_FILTER_LIMIT);
 	layout.issueViews = readIssueViews(issueViews);
 	layout.quickFilters = readQuickFiltersByPath(quickFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
@@ -211,15 +222,15 @@ function readFilterRef(value: unknown): FilterRef | null {
  * The filters ticked for each repository. A path that is empty, or whose
  * value is not a list, such as the single saved filter an older app wrote,
  * is left out, and so is a filter without a valid ID and a name, or one
- * listed twice. At most as many as Timber takes are kept.
+ * listed twice. At most as many as Timber takes (`limit`) are kept.
  */
-function readIssueFilters(value: unknown): Record<string, FilterRef[]> {
+function readIssueFilters(value: unknown, limit: number): Record<string, FilterRef[]> {
 	const filters: Record<string, FilterRef[]> = {};
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return filters;
 	for (const [path, ticked] of Object.entries(value)) {
 		if (path === "" || !Array.isArray(ticked)) continue;
 		const read = ticked.map(readFilterRef).filter((filter): filter is FilterRef => filter !== null);
-		const once = read.filter((filter, index) => read.findIndex(other => other.id === filter.id) === index).slice(0, BOARD_FILTER_LIMIT);
+		const once = read.filter((filter, index) => read.findIndex(other => other.id === filter.id) === index).slice(0, limit);
 		if (once.length > 0) filters[path] = once;
 	}
 	return filters;
@@ -251,6 +262,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.uncommittedChanges, other.uncommittedChanges)
 		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
+		&& sameIssueFilters(one.savedIssueFilters, other.savedIssueFilters)
 		&& sameByPath(one.issueViews, other.issueViews)
 		&& sameQuickFiltersByPath(one.quickFilters, other.quickFilters)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
@@ -298,16 +310,28 @@ export function chooseIssueView(layout: Layout, repository: string, view: IssueV
 	return layout.issueViews[repository] === view ? layout : { ...layout, issueViews: { ...layout.issueViews, [repository]: view } };
 }
 
+/** Filters by path with these ticked for the repository, the same value when nothing changed; none forgets the repository's entry. */
+function chooseByPath(byPath: Record<string, FilterRef[]>, repository: string, filters: readonly FilterRef[]): Record<string, FilterRef[]> {
+	const now = byPath[repository];
+	if (filters.length === 0) {
+		if (now === undefined) return byPath;
+		const { [repository]: _forgotten, ...rest } = byPath;
+		return rest;
+	}
+	if (now !== undefined && sameFilters(filters, now)) return byPath;
+	return { ...byPath, [repository]: filters.map(({ id, name }) => ({ id, name })) };
+}
+
 /** The layout with these custom filters ticked on the repository's issues board; none forgets the repository's entry. */
 export function chooseIssueFilters(layout: Layout, repository: string, filters: readonly FilterRef[]): Layout {
-	const now = layout.issueFilters[repository];
-	if (filters.length === 0) {
-		if (now === undefined) return layout;
-		const { [repository]: _forgotten, ...issueFilters } = layout.issueFilters;
-		return { ...layout, issueFilters };
-	}
-	if (now !== undefined && sameFilters(filters, now)) return layout;
-	return { ...layout, issueFilters: { ...layout.issueFilters, [repository]: filters.map(({ id, name }) => ({ id, name })) } };
+	const issueFilters = chooseByPath(layout.issueFilters, repository, filters);
+	return issueFilters === layout.issueFilters ? layout : { ...layout, issueFilters };
+}
+
+/** The layout with these saved filters ticked on the repository's issues board; none forgets the repository's entry. */
+export function chooseSavedIssueFilters(layout: Layout, repository: string, filters: readonly FilterRef[]): Layout {
+	const savedIssueFilters = chooseByPath(layout.savedIssueFilters, repository, filters);
+	return savedIssueFilters === layout.savedIssueFilters ? layout : { ...layout, savedIssueFilters };
 }
 
 /** The layout with these quick filters set on the repository's issues board; none set forgets the repository's entry. */
@@ -324,10 +348,11 @@ export function chooseQuickFilters(layout: Layout, repository: string, filters: 
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.issueViews || repository in layout.quickFilters;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueViews || repository in layout.quickFilters;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
+	const { [repository]: _forgottenSaved, ...savedIssueFilters } = layout.savedIssueFilters;
 	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
 	const { [repository]: _forgottenQuick, ...quickFilters } = layout.quickFilters;
 	return {
@@ -336,6 +361,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 		setupDismissed: layout.setupDismissed.filter(path => path !== repository),
 		issueLists,
 		issueFilters,
+		savedIssueFilters,
 		issueViews,
 		quickFilters,
 	};

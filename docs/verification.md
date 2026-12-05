@@ -11728,3 +11728,113 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   704 passed, 0 failed, 38 files; typecheck, `check:fallow:quick`, and the
   audit pass.
 - Not run: the real app with a real Bitbucket login, and Windows and macOS.
+
+## Issues board: saved Jira filters in the Custom filters menu (issue 664)
+
+- Recorded for the fixtures in tests/fixtures/timber-app-issue-lists/,
+  with standard input closed and local folders written `/work/...`. From
+  Timber's main branch at b914ea3 (the merge of Coding-M8s/timber#278, run
+  from source), against a real Jira Cloud site whose board is
+  team-managed, read-only, with people's names, issue keys, titles, labels,
+  and the site replaced and the filters cut to four:
+  `filters --tracker jira` (found, 12 filters, all the login's own and
+  starred, none shared; exit 0), `board-filters --tracker jira` (found,
+  `boardFilters: []`, the team-managed board; exit 0), `open --tracker
+  jira --limit 3 --filter 10174` (found, three issues, `filters` naming the
+  one applied, `truncated: true`; exit 0), and `open --tracker jira
+  --filter 999999999` (not-found; exit 1). From b914ea3 with an empty home:
+  `filters --tracker github` and `open --tracker github --filter 10174`
+  (not-configured), `filters --tracker jira` and `open --tracker jira
+  --filter 10174` (sign-in-needed), and `filters --tracker jira --limit 5`
+  (refused, `tracker: null`), each exit 1. From the released 0.4.0:
+  `filters --tracker jira` against the same site (found, in the older shape
+  with `ownedByMe` and no `boardFilters`; exit 0), the same and `filters
+  --tracker github` with no settings (exit 1), and `open --tracker jira
+  --filter 10174` ("error: unknown option '--filter'", exit 1, nothing on
+  standard output). From a200a62: `filters --tracker jira` (the
+  unknown-query record, exit 1). No shared filter was on the site, so the
+  shared entries in the tests take the shape Timber's contract at b914ea3
+  gives.
+- `bun run test tests/saved-filters-parse.test.ts` (19 tests): the
+  arguments, a `--filter` per ID after any `--board-filter`, a request's
+  20-filter cap; the recorded found list in Timber's order with owner,
+  mine, and starred, a shared one, `truncated`, a blank owner, a filter
+  listed twice; failures with their reasons; 0.4.0 found and failed and
+  a200a62 unsupported; refused shapes; the recorded narrowed list with its
+  applied filter, both kinds together, empty found, and its failures.
+- `bun run test tests/saved-filters-board.test.tsx` (28 tests): the
+  layout's `savedIssueFilters`; the summary in Jira or on the board, the
+  marks, the empty text, the command, every combination of the menu's line
+  in one table (each group's cap, and saved filters cut off at 200), the gone words; keys, `shownSavedFilters`, Open issues
+  under saved filters, ticks in order and the cap, the menu's groups
+  (no board, older Timber, 0.4.0, a filter past the cap), the search, gone
+  only on a whole list; the mock's samples; and on the mock engine:
+  ticking narrows through Jira and the command, both kinds through the
+  board, an empty list's words, the first read with saved ticks reading
+  the list once with `--filter`, and with both kinds ticked once with both
+  options (it fails with each filter read following the view itself, as
+  the final review found), a Timber updated from 0.4.0 read on the first
+  Refresh, 0.4.0 hiding the menu, never sent
+  `--filter`, and not asked again, a Timber with custom filters only, no
+  `[jira].board`, gone with its hint and a list's not-found keeping the
+  tick, a failed read's hint, and a rename.
+- `bun run test tests/saved-filters-browser.test.ts` in headless Chrome
+  (4 tests): Enter opens the menu with "Board filters" and "Saved filters"
+  headings, the saved rows "Starred", "Starred, Shared by Sam Okafor", no
+  mark, and "Shared by Priya Raman", and the command `timber __app-issues
+  open --tracker jira --limit 50`; "tri" leaves only the saved group with
+  Team triage; Tab and Space tick it, the summary reads "Open issues in
+  Jira, matching “Team triage”", the button "Custom filters, 1 ticked", and
+  the command ends `--filter 10301`; a click ticks Release blockers, and
+  the command ends `--filter 10301 --filter 10300`.
+- `bun run test tests/custom-filters-board.test.tsx` (26) and
+  `tests/custom-filters-browser.test.ts` (5): issue 628's tests, the menu
+  now read by group and its line by `describeFilterMenuNote`; an older
+  Timber there now answers unsupported for both kinds.
+  `bun run test tests/issue-lists.test.ts` (36): a stand-in Timber for
+  `filters`, 0.4.0 and a200a62 unsupported, `--filter` arguments with and
+  without `--board-filter`, no fallback to two lists, and the lister's
+  checks.
+- `bun run test` with the 62 files that import the changed modules or
+  touch the board (tests/board-filters-parse.test.ts,
+  tests/bot-runner.test.ts, tests/bots-panel.test.tsx, tests/bots.test.ts,
+  tests/changes-list-parts.test.ts, tests/changes-panel.test.tsx,
+  tests/changes-tab.test.tsx, tests/chop-run.test.tsx,
+  tests/chops-panel.test.tsx, tests/commit-box.test.tsx,
+  tests/custom-filters-board.test.tsx,
+  tests/custom-filters-browser.test.ts, tests/discard-files-view.test.tsx,
+  tests/editor.test.ts, tests/files-panel-browser.test.ts,
+  tests/force-pushes.test.ts, tests/generate-store.test.tsx,
+  tests/issue-assign-browser.test.ts, tests/issue-board.test.tsx,
+  tests/issue-board-views.test.tsx, tests/issue-details-browser.test.ts,
+  tests/issue-lists-parse.test.ts, tests/issue-lists.test.ts,
+  tests/issue-moves-browser.test.ts, tests/issues-board-parts.test.ts,
+  tests/issues-board-views-browser.test.ts,
+  tests/issue-suggestion-cache.test.ts, tests/issue-suggestions.test.ts,
+  tests/launch-listing.test.ts, tests/layout.test.ts,
+  tests/mock-issue-lists.test.ts, tests/new-worktree-suggestions.test.tsx,
+  tests/phone-live-browser.test.ts, tests/phone-page-browser.test.ts,
+  tests/port-addresses-store.test.ts, tests/port-addresses.test.ts,
+  tests/preferences.test.ts, tests/quick-filters-board.test.tsx,
+  tests/quick-filters-browser.test.ts, tests/quick-filters.test.ts,
+  tests/repository-agents.test.tsx, tests/repository-list.test.ts,
+  tests/review-notes.test.tsx, tests/saved-filters-board.test.tsx,
+  tests/saved-filters-browser.test.ts, tests/saved-filters-parse.test.ts,
+  tests/saved-layout.test.ts, tests/set-base.test.tsx,
+  tests/settings-parse.test.ts, tests/shell.test.ts,
+  tests/sidebar-icons-store.test.ts, tests/sidebar-icons.test.ts,
+  tests/sidebar-row-width-browser.test.ts, tests/sidebar-tags.test.ts,
+  tests/stage-files.test.tsx, tests/start-work.test.tsx,
+  tests/store.test.ts, tests/tab-names-browser.test.ts,
+  tests/uninstall.test.ts, tests/webkit-rendering.test.ts,
+  tests/workflow-settings-browser.test.ts, tests/worktree-tags.test.ts):
+  1384 pass, 1 fail. The failure is
+  tests/issue-assign-browser.test.ts ("the menu takes the keyboard on who
+  has it now ... Enter assigns once": the keyboard is not back on the
+  assignee button), which fails the same way on origin/main (77285f5) in a
+  clean worktree, twice, so it is not this change's.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: pass, no introduced
+  findings and none worse than base (43 inherited excluded by the gate).
+- Not run: the Electrobun window on any platform, and a Jira site with a
+  filter shared by someone else.
