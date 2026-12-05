@@ -11044,3 +11044,49 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   complexity warnings it lists are main's.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## A workflow's own agent sleeps and snoozes like an arena attempt's (issue 640)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- tests/session-layout.test.ts, "a workflow's own agent (issue 640)":
+  a Claude Code started by a workflow's own command is sleepable and sleeps
+  by hand as its agent typed into a Terminal chip, with its chip's name, in
+  the conversation of its own process, reading only its own process; its
+  worktree snoozes, the idle timer puts it to sleep, and the sleeping chip
+  is in the file after a quit; one whose conversation cannot be found (a
+  Codex with a prompt among its arguments), that runs another program, or
+  whose program is unknown stays running with the reason that names the
+  workflow; a Codex with nothing after its name, alone, is found by the
+  search; two of one program in one worktree never trade (each by its own
+  process, one found for both kept for neither, two Codex never searched);
+  beside a Settings Claude Code each keeps its own conversation; a
+  workflow that runs a Settings agent sleeps as that agent; at quit a
+  running one is not saved and its process is not read; and
+  `readsAsTyped`, the shared decision.
+- tests/terminals.test.ts, "a workflow's own agent (issue 640)": the
+  session is marked with its workflow and its chip's name while the agent
+  runs, and neither once a shell goes on; a workflow that starts a
+  Settings agent is not marked. Under "an agent typed into a terminal", a
+  workflow's own agent put to sleep comes back as `claude --resume <id>`
+  with nothing of the workflow's command, under its chip's name.
+- tests/sleep-window.test.tsx, "a workflow's own agent in the mock (issue
+  640)": in the mock engine it sleeps as a typed chip with its name and
+  conversation, kept after a restart, and Start keeps the name; its
+  worktree snoozes; an unknown program is kept with the workflow's reason.
+- `bun run test` on tests/ports.test.ts, tests/store.test.ts,
+  tests/cli-first-setup.test.ts, tests/terminals-windows.test.ts,
+  tests/chops.test.ts, tests/rebase-agent.test.ts,
+  tests/editor-session.test.ts, tests/handoffs.test.ts,
+  tests/session-naming.test.ts, tests/session-layout-split.test.ts,
+  tests/launch-listing.test.ts, tests/editor-launch.test.ts,
+  tests/terminals.test.ts, tests/worktree-setup-session.test.ts,
+  tests/mock-terminals.test.ts, tests/session-layout.test.ts,
+  tests/workflow-agent-session.test.ts, tests/session-sleep.test.ts,
+  tests/status-files.test.ts, tests/sleep-window.test.tsx,
+  tests/arenas-view.test.tsx, tests/new-worktree-workflow.test.tsx, and
+  tests/idle-sleep.test.ts: all pass.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- No em dashes in the changed files.
+- Not run: a real workflow agent in the desktop window, macOS, and Windows.

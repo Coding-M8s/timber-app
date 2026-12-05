@@ -2925,7 +2925,19 @@ Rename in the session controls; a slept chip keeps its place with a hollow
 dot, and its pane says "Asleep to free memory. Start brings it back in the
 same conversation. What it printed is not kept.", or for a shell "Start
 opens a new shell in its folder." Sleep is off, with the
-reason under it, for an agent whose conversation Timber does not know; for
+reason under it, for an agent whose conversation Timber does not know;
+a workflow's own agent's reason names the workflow, such as "It runs the
+loop-review workflow's own command, and Timber could not find that
+agent's conversation." (issue 640). A workflow's own agent whose
+conversation is found sleeps like an agent typed into a Terminal chip:
+its sleeping chip keeps the chip's name, such as loop-review, and Start
+brings the agent back by its own name in the same conversation, without
+the workflow's arguments, so a looping workflow does not go on looping;
+the woken chip keeps the name after the agent ends, as a name the person
+gave would. Only an agent found by its own process, such as Claude Code,
+or one started with nothing that could pick a conversation, such as a
+Codex with no prompt after its name, can be found; on macOS and Windows a
+workflow's own agent always stays awake with that reason; for
 a session that is working or waits for the person it says "It is working:
 sleeping stops it." and asks nothing more. Snooze sits before Done in a
 worktree's menu and reads Wake while the worktree is snoozed. A snoozed row

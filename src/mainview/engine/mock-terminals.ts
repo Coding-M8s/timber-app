@@ -1,4 +1,4 @@
-import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome } from "../../shared/sleep";
+import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../../shared/sleep";
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
@@ -183,6 +183,8 @@ interface Acted {
 	waiting: { text: string; review: boolean } | null;
 	/** It runs an arena attempt's agent, as Timber started it. */
 	attempt: boolean;
+	/** The workflow whose own agent command it runs (issue 640), until it ends; null for any other session. */
+	workflow: string | null;
 }
 
 /** A new id for a conversation. A phone's plain http page has no crypto.randomUUID, so the demo falls back to random bytes. */
@@ -487,6 +489,8 @@ export function actedOf(
 		renamed: parts.savedName !== null, terminalBase, restored,
 		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
 		attempt: attempt != null && session.kind === "agent",
+		// A workflow's own command, as the main process marks it: no agent from Settings or attempt started; an editor is no agent.
+		workflow: request.workflowAgent !== undefined && launch !== null && parts.agent === null && attempt == null && session.kind === "agent" ? request.workflowAgent.workflow : null,
 	};
 }
 
@@ -532,7 +536,9 @@ export function createMockTerminals(
 	function liveOf(acted: Acted): LiveSession | null {
 		const { session } = acted;
 		if (session.state.kind !== "running" || (session.kind !== "terminal" && session.kind !== "agent")) return null;
-		return { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name: acted.renamed ? session.name : null, restored: acted.restored };
+		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
+		const name = acted.renamed || acted.workflow !== null ? session.name : null;
+		return { id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, conversation: acted.conversation, name, restored: acted.restored };
 	}
 
 	function saveSessions(): void {
@@ -542,13 +548,15 @@ export function createMockTerminals(
 	}
 
 	/**
-	 * A session as it would sleep. With `attempts`, an arena attempt's agent sleeps as its agent typed into a Terminal
-	 * chip, in a conversation the pretend agent began, as the main process finds it in the agent's own files.
+	 * A session as it would sleep. A workflow's own agent, and with `attempts` an arena attempt's, sleeps as its agent
+	 * typed into a Terminal chip, in a conversation the pretend agent began, as the main process finds it in the agent's
+	 * own files (`readsAsTyped`).
 	 */
 	function sleepingOf(acted: Acted, attempts: boolean): LiveSession | null {
 		const live = liveOf(acted);
 		const program = acted.session.program ?? null;
-		if (live === null || !attempts || !acted.attempt || program === null) return live;
+		const own = { kind: acted.session.kind, program, attempt: acted.attempt, workflow: acted.workflow };
+		if (live === null || program === null || !readsAsTyped(own, { attempts, workflows: true })) return live;
 		acted.conversation ??= conversationId();
 		return { ...live, kind: "terminal", agent: null, conversation: acted.conversation, typed: { program, row: null, executable: program } };
 	}
@@ -558,7 +566,8 @@ export function createMockTerminals(
 		const acted = sessions.get(id);
 		const live = acted === undefined ? null : sleepingOf(acted, attempts);
 		if (live === null) return SLEEP_REFUSALS.notRunning;
-		return live.kind === "agent" && live.conversation === null ? SLEEP_REFUSALS.conversation : null;
+		if (live.kind !== "agent" || live.conversation !== null) return null;
+		return acted!.workflow !== null ? workflowSleepRefusal(acted!.workflow) : SLEEP_REFUSALS.conversation;
 	}
 
 	const later = (task: () => void) => void Promise.resolve().then(task);
@@ -609,6 +618,7 @@ export function createMockTerminals(
 			acted.records = createStatusRecords();
 			acted.scanner = createStatusScanner();
 			acted.agent = null;
+			acted.workflow = null;
 			acted.resumable = null;
 			acted.conversation = null;
 			acted.line = "";

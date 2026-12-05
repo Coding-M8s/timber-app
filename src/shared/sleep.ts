@@ -55,3 +55,33 @@ export const SLEEP_REFUSALS = {
 	shell: "Only an agent is put to sleep when idle.",
 	others: "Another session of this worktree cannot be put to sleep.",
 } as const;
+
+/** Why a workflow's own agent cannot be put to sleep: it is not an agent Timber can bring back, or its conversation was not found (issue 640). */
+export function workflowSleepRefusal(workflow: string): string {
+	return `It runs the ${workflow} workflow's own command, and Timber could not find that agent's conversation.`;
+}
+
+/** Which agents started from Timber's own command are read as typed (`readsAsTyped`). */
+export interface OwnCommandReading {
+	attempts: boolean;
+	workflows: boolean;
+}
+
+/** A running agent session as the sleep decision reads it. `workflow`: the workflow whose own command it runs, or null. */
+export interface OwnCommandSession {
+	kind: string;
+	program: string | null;
+	attempt: boolean;
+	workflow: string | null;
+}
+
+/**
+ * Whether an agent started from Timber's own command is read as its agent
+ * typed into a Terminal chip, by its own name: a workflow's own agent with
+ * `workflows` (issue 640), an arena attempt's with `attempts` (issue 530).
+ * The main process and the mock engine both decide by it.
+ */
+export function readsAsTyped(session: OwnCommandSession, reading: OwnCommandReading): boolean {
+	if (session.kind !== "agent" || session.program === null) return false;
+	return (reading.workflows && session.workflow !== null) || (reading.attempts && session.attempt);
+}

@@ -6932,6 +6932,9 @@ each starts when it is shown.
     Timber, not Settings), an editor session started by Open in editor,
     and a session whose process had ended, are not.
     A workflow that started an agent picked in Settings saves that agent.
+    A workflow's own agent that was put to sleep is kept as a typed
+    Terminal chip with its name (see *Sleep and snooze*), so it does come
+    back after a restart.
   - *The shown chip and the selected worktree.* The window's `attend`
     message names the selected worktree's id and the session whose chip
     shows there once one was chosen there (`Attention` in
@@ -7148,6 +7151,34 @@ each starts when it is shown.
     controls' Sleep, and the worktree menu's Snooze are off with it. A
     Timber command or an editor session never sleeps, so a worktree with
     one running cannot be snoozed.
+  - *A workflow's own agent (issue 640).* A workflow that sets its own agent
+    command starts it as Timber gives it, with no row in Settings and no
+    conversation the app knows. `RunningSession.workflow` names the
+    workflow for such a session (null for a workflow that starts a
+    Settings agent, which sleeps as any agent from Settings). `sleepable`
+    and `sleep` read it as an arena attempt's agent is read
+    (`readsAsTyped` in `src/shared/sleep.ts`, which the mock engine calls
+    too): from its own process, by its own name and never as a Settings
+    row, only when it is the agent the command named and runs in the
+    worktree's folder. Its conversation is found by its process (Claude
+    Code), else by a UUID in its arguments, else by the search when it is
+    the only session of that agent in its worktree and folder and its
+    arguments pick no conversation. Unlike an attempt's, a workflow's
+    arguments are its own and may pick one, so a first argument such as a
+    prompt keeps the search from being trusted: such a Codex stays awake.
+    Found, it sleeps as its agent typed into a Terminal chip, keeping its
+    chip's name (`RunningSession.name` is the chip's name for it), so the
+    woken chip keeps that name as one the person gave. Start brings the
+    agent back by its own name in its conversation, without the
+    workflow's arguments, the same as an attempt. Not found, or not an
+    agent Timber knows, it keeps running with
+    `workflowSleepRefusal`: "It runs the <workflow> workflow's own
+    command, and Timber could not find that agent's conversation.", and a
+    snooze of its worktree puts none to sleep. Two such agents of one
+    program in one worktree are never searched for, and one conversation
+    found for both is kept for neither, so they never trade. It is read
+    only when asked to sleep, never at quit, so a running one is still not
+    saved. Finding it reads /proc, so on macOS and Windows it stays awake.
   - *How.* `createSessionSleep` (`src/bun/session-sleep.ts`) takes one
     request at a time. The layout keeps each slept session in the carry
     (`SavedCarry.put`, `src/shared/saved-sessions.ts`) with `asleep`, at the

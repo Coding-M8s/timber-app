@@ -111,6 +111,61 @@ describe("putting a session to sleep", () => {
 	});
 });
 
+describe("a workflow's own agent in the mock (issue 640)", () => {
+	/** FEATURE with the agent a workflow's own command starts, shown and selected. */
+	async function withWorkflowAgent(command: string) {
+		const storage = memorySessionStorage();
+		const { engine, store } = run(storage);
+		engine.setWorkflows(TIMBER, { ok: true, workflows: [{ name: "loop-review", description: null, agent: { kind: "command", command, args: ["/loop-review"] } }] });
+		await settle();
+		store.select(featureId);
+		await store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" } });
+		await settle();
+		const [agent] = sessionsOf(store.getState(), featureId);
+		store.showSession(agent!.id);
+		return { engine, store, storage, agent: agent! };
+	}
+
+	test("sleeps as its agent typed into a Terminal chip with its chip's name and conversation, kept after a restart, and Start keeps the name", async () => {
+		const { engine, store, storage, agent } = await withWorkflowAgent("claude");
+		expect(agent.name).toBe("loop-review");
+		expect(await engine.sleepable([agent.id])).toEqual({ [agent.id]: null });
+		await store.sleepSession(agent.id);
+		await settle();
+		expect(chips(store, featureId)).toEqual([["sleeping", "loop-review"]]);
+		const chip = (shownChip(store.getState(), featureId) as { chip: SavedChip }).chip;
+		expect(chip.saved).toMatchObject({ kind: "terminal", name: "loop-review", asleep: true, typed: { program: "claude", executable: "claude" } });
+		const conversation = chip.saved.kind === "terminal" ? chip.saved.typed?.conversation : undefined;
+		expect(conversation).toBeString();
+		await quit(engine, store);
+		const next = run(storage);
+		await until(() => chipsOf(next.store.getState(), featureId).length === 1);
+		next.store.select(featureId);
+		const restored = chipsOf(next.store.getState(), featureId)[0]!;
+		expect(restored.kind === "sleeping" && restored.chip.saved).toMatchObject({ name: "loop-review", typed: { program: "claude", conversation } });
+		if (restored.kind === "sleeping") await next.store.startSavedChip(restored.chip.id);
+		await until(() => sessionsOf(next.store.getState(), featureId).length === 1);
+		const woken = sessionsOf(next.store.getState(), featureId)[0]!;
+		// The pretend engine starts a typed chip as its shell; the main process starts the agent in its conversation (tests/terminals.test.ts).
+		expect(woken.name).toBe("loop-review");
+	});
+
+	test("its worktree snoozes", async () => {
+		const { store } = await withWorkflowAgent("claude");
+		await store.snoozeWorktree(featureId);
+		await settle();
+		expect(isSnoozed(store.getState(), featureId)).toBe(true);
+		expect(chips(store, featureId)).toEqual([["sleeping", "loop-review"]]);
+	});
+
+	test("one that is no agent Timber can bring back keeps running, with a reason that names the workflow", async () => {
+		const { engine, agent } = await withWorkflowAgent("my-wrapper");
+		const reason = "It runs the loop-review workflow's own command, and Timber could not find that agent's conversation.";
+		expect(await engine.sleepable([agent.id])).toEqual({ [agent.id]: reason });
+		expect(await engine.sleepSessions({ sessions: [agent.id], snooze: featureId })).toEqual([{ id: agent.id, outcome: "kept", reason }]);
+	});
+});
+
 describe("snoozing a worktree", () => {
 	test("every session sleeps, the worktree shows as snoozed, selecting it starts nothing, and Wake starts every chip", async () => {
 		const { store } = await started();

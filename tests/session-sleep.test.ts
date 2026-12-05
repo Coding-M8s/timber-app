@@ -133,7 +133,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 	return createSessionLayout({ file: sessionsFilePath(join(root, "settings.json")), running: () => live, find: () => null, exists: () => true, warn: () => undefined, ...overrides });
 }
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, workflow: null, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const aider = (id: string, worktree: string) => session(id, worktree, { kind: "agent", agent: "Aider" });
