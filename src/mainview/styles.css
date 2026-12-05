@@ -8673,6 +8673,104 @@ pre:focus-visible {
 	flex: none;
 }
 
+/* The quick filters (issue 630): search, Label, Blocked, people, and Clear filters, in one row that wraps. */
+.quick-filters,
+.quick-people {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.quick-search {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex: 0 1 240px;
+	min-width: 140px;
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	color: var(--text-3);
+}
+
+.quick-search:focus-within {
+	border-color: var(--focus);
+}
+
+.quick-search-input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: none;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+}
+
+.quick-label .field-input {
+	width: auto;
+	max-width: 220px;
+	height: 26px;
+	font-size: 12.5px;
+}
+
+.quick-label .field-input.on {
+	border-color: var(--text-3);
+	color: var(--text);
+	font-weight: 500;
+}
+
+.quick-people {
+	gap: 4px;
+}
+
+.quick-person {
+	display: inline-grid;
+	place-items: center;
+	min-width: 26px;
+	height: 26px;
+	padding: 0;
+	border: 2px solid transparent;
+	border-radius: 13px;
+	background: var(--fill-selected);
+	color: var(--text);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.quick-person.quick-unassigned {
+	padding: 0 9px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12px;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+
+.quick-person:hover {
+	background: var(--fill-hover);
+}
+
+.quick-person[aria-pressed="true"] {
+	border-color: var(--text);
+	background: var(--fill-strong);
+	color: var(--text);
+}
+
+.quick-clear {
+	height: 26px;
+	padding: 0 10px;
+}
+
+.board-shown {
+	font-size: 12px;
+	color: var(--text-2);
+}
+
 /* The Tracker field. */
 .board-tracker {
 	display: flex;

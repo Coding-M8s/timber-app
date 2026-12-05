@@ -1030,6 +1030,34 @@ logins. The app never reads a tracker login and never signs in.
   button, and neither does a Jira board without `[jira].board` or a Timber
   that cannot list custom filters (0.4.0 and before); the board then works
   as without it.
+- Under the pickers, one row of quick filters narrows the list already
+  read (issue 630): a search box ("Search title or key"), which matches
+  any part of a key, with or without `#`, so "123" finds ABU-123, or every
+  word of the title, case ignored, as suggestions match; a Label select, "All labels" then each
+  label of the list once, by name; Blocked, a toggle like the others that
+  keeps the issues Timber says are blocked, by an open blocker or the
+  `blocked` label; and a round button per assignee with their initials
+  (named "Show issues assigned to ..." for a screen reader) and
+  Unassigned. Every kind that is set must match; among people any one
+  does. Clear filters, last, shows while any is set and resets these four
+  only, not the toggles or the custom filters, and the keyboard goes to the
+  search box. They are remembered per repository, and "Showing 3 of 12"
+  joins the summary while any is set; a match of nothing says "No issues
+  match these filters". Labels match without case, as the trackers do.
+  Open issues are read 50 at a time, so when that list was cut off a label
+  also asks the tracker for every open issue carrying it (`open --label`),
+  and those issues show in its place, still under the other filters;
+  until that answers, or if it cannot, the label is matched among the
+  issues read and a line under the pickers says so, and a Timber without
+  `--label` (0.2.0 and before) is told: "This Timber cannot ask the
+  tracker for a label's open issues. Timber 0.3.0 or newer can." A sprint
+  is read whole, and Timber takes no label on Assigned to me, so those are
+  matched in the app. Timber lists no labels of their own, so the choices
+  are those of the list read, with the label's own answer, and a chosen one
+  the list no longer has stays offered, in its own spelling, so it can be
+  cleared. When every issue's labels or blocks are
+  unknown, from an older Timber, Label or Blocked is disabled and its
+  tooltip says why. The Milestone filter (issue 636) is to go after Label.
 - A Tracker field shows only when two or more trackers are set up. It starts
   on Timber's default tracker, else the first set up, and a pick lasts for
   the run.

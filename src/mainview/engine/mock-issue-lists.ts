@@ -1,6 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
-import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, intersectMySprint } from "../../shared/issue-lists";
+import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint } from "../../shared/issue-lists";
+import { sameLabel } from "../../shared/quick-filters";
 import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
 import type { BoardFilter, BoardFiltersResult } from "../../shared/board-filters";
@@ -29,6 +30,19 @@ export interface IssueListControls {
 	setBoardFilters(result: BoardFiltersResult | null): void;
 	/** Every custom filters read that reached Timber, in order, by tracker. */
 	boardFilterReads(): IssueTracker[];
+	/** Act out a Timber without `open --label` (false), such as 0.2.0, or one with it (true, the default). */
+	setLabelOption(supported: boolean): void;
+}
+
+/**
+ * A list narrowed to the issues carrying a label, as Timber's `open
+ * --label` lists them: matched without case, none when no issue has it,
+ * and whole, since the label's issues are fewer than the limit here.
+ */
+export function labelledList(answer: IssueListResult, label: string): IssueListResult {
+	if (!answer.ok || answer.outcome !== "found") return answer;
+	const issues = answer.issues.filter(issue => (issue.labels ?? []).some(one => sameLabel(one, label)));
+	return issues.length === 0 ? { ok: true, outcome: "none" } : { ...answer, issues, truncated: false };
 }
 
 const github = (key: string, title: string, closed: boolean, assignee: string | null): Issue => ({
@@ -372,6 +386,7 @@ export function createMockIssueLists(
 	let boardFilters: BoardFiltersResult | null = null;
 	let delay = 0;
 	let assignedOption = true;
+	let labelOption = true;
 	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: readonly string[] = []): IssueListResult => {
 		const sample = () => filters.length === 0 ? sampleIssueList(list, tracker, settings(repository)) : sampleFilteredList(list, tracker, filters, settings(repository));
 		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sample());
@@ -381,6 +396,14 @@ export function createMockIssueLists(
 		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null });
 		return answer;
 	};
+	/** A list's answer, joined from two lists for my issues in the sprint as the main process does for a Timber without `--assigned`. */
+	const listAnswer = (list: IssueList, tracker: IssueTracker, repository: string, filters: readonly string[] | undefined): IssueListResult =>
+		filters === undefined && list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
+			? intersectMySprint(answerOf("sprint", tracker, repository), answerOf("assigned", tracker, repository))
+			: answerOf(list, tracker, repository, filters);
+	/** The open issues carrying a label, or what a Timber without `--label` answers. */
+	const labelAnswer = (tracker: IssueTracker, repository: string, label: string, filters: readonly string[] | undefined): IssueListResult =>
+		labelOption ? labelledList(answerOf("open", tracker, repository, filters), label) : { ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE };
 	/** Why Timber cannot answer for this repository now, as the main process says, or null when it can. */
 	const refusal = (repository: string): string | null => {
 		if (!listed(repository)) return `${repository} is not a repository in the app's list.`;
@@ -391,15 +414,13 @@ export function createMockIssueLists(
 	};
 	return {
 		async listIssues(request) {
-			const { repository, list, tracker, boardFilters: filters } = request;
+			const { repository, list, tracker, boardFilters: filters, label } = request;
 			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 			const refused = refusal(repository);
 			if (refused !== null) return { ok: false, unsupported: false, message: refused };
 			const found = listed(repository)!;
-			reads.push(filters === undefined ? { repository, list, tracker } : { repository, list, tracker, boardFilters: [...filters] });
-			const answer = filters === undefined && list === "my-sprint" && !assignedOption && !chosen.has("my-sprint")
-				? intersectMySprint(answerOf("sprint", tracker, repository), answerOf("assigned", tracker, repository))
-				: answerOf(list, tracker, repository, filters);
+			reads.push({ repository, list, tracker, ...(filters === undefined ? {} : { boardFilters: [...filters] }), ...(label === undefined ? {} : { label }) });
+			const answer = label === undefined ? listAnswer(list, tracker, repository, filters) : labelAnswer(tracker, repository, label, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
 			for (const issue of answer.issues) {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
@@ -431,5 +452,8 @@ export function createMockIssueLists(
 			boardFilters = result === null ? null : structuredClone(result);
 		},
 		boardFilterReads: () => [...filterReads],
+		setLabelOption(supported) {
+			labelOption = supported;
+		},
 	};
 }

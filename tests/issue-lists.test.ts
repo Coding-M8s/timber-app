@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIssueLister, listBoardFilters, listIssues } from "../src/bun/issue-lists";
+import { UNSUPPORTED_LABEL_MESSAGE } from "../src/shared/issue-lists";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { REAL_TIMBER_TIMEOUT_MS, bunStandIn, fingerprint, git, readyAt, realTimber, standIn } from "./support/timber";
 
@@ -215,6 +216,42 @@ describe("a Jira board's custom filters with a stand-in Timber", () => {
 	});
 });
 
+describe("open issues with a label, with a stand-in Timber", () => {
+	test("asks for the label as one argument with the option, so a name starting with - is never read as an option", async () => {
+		const timber = standIn(root, "label", { stdout: fixture("open-label.json") });
+		const result = await listIssues(timber.path, folder, "open", "github", undefined, undefined, [], "area: agents");
+		expect(result).toMatchObject({ ok: true, outcome: "found", truncated: true });
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50", "--label=area: agents"]);
+		const dashed = standIn(root, "label-dashed", { stdout: fixture("open-label-none.json") });
+		expect(await listIssues(dashed.path, folder, "open", "github", undefined, undefined, [], "--sprint")).toMatchObject({ ok: true, outcome: "none" });
+		expect(dashed.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50", "--label=--sprint"]);
+	});
+
+	test("with custom filters too, both go to Timber", async () => {
+		const timber = standIn(root, "label-filters", { stdout: fixture("open-label-none.json").replace('"tracker":"github"', '"tracker":"jira"').replace('"filters":[]', '"filters":[],"boardFilters":[{"id":"77","name":"Mine"}]') });
+		await listIssues(timber.path, folder, "open", "jira", undefined, undefined, ["77"], "triage");
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "jira", "--limit", "50", "--label=triage", "--board-filter", "77"]);
+	});
+
+	test("a Timber without --label, such as 0.2.0, is unsupported and says what is needed", async () => {
+		const timber = standIn(root, "label-refused", { stdout: "", stderr: fixture("unknown-label-option-0.2.0.stderr"), exitCode: 1 });
+		expect(await listIssues(timber.path, folder, "open", "github", undefined, undefined, [], "bug")).toEqual({ ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE });
+	});
+
+	test("the lister refuses a label Timber cannot take, or one on a list other than Open issues, and Timber is not run", async () => {
+		const timber = standIn(root, "label-shapes", { stdout: fixture("open-label.json") });
+		const lister = createIssueLister({ timber: async () => ready(timber.path), isListed: async () => true });
+		for (const label of ["", "   ", "a\nb", "a\u0007b", "x".repeat(101), 7, null]) {
+			expect((await lister.list({ repository: folder, list: "open", tracker: "github", label } as never)).ok).toBe(false);
+		}
+		for (const list of ["sprint", "assigned", "my-sprint"] as const) {
+			expect((await lister.list({ repository: folder, list, tracker: "github", label: "bug" })).ok).toBe(false);
+		}
+		expect(timber.notes()).toBeNull();
+		expect(await lister.list({ repository: folder, list: "open", tracker: "github", label: "x".repeat(100) })).toMatchObject({ ok: true, outcome: "found" });
+	});
+});
+
 describe("nothing Timber printed is logged", () => {
 	const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
 	const spies: ReturnType<typeof spyOn>[] = [];
@@ -253,6 +290,20 @@ describe("the mock engine", () => {
 			expect(result.ok && result.outcome === "found" && result.issues.every(issue => issue.status.category !== "closed")).toBe(true);
 		}
 		expect(await list(engine, "sprint", "linear")).toMatchObject({ ok: true, outcome: "failed", reason: "not-configured" });
+	});
+
+	test("lists the open issues carrying a label, matched without case, records the label, and acts out a Timber without --label", async () => {
+		const engine = createMockEngine();
+		const all = await list(engine, "open", "jira");
+		if (!all.ok || all.outcome !== "found") throw new Error("not found");
+		const label = all.issues.flatMap(issue => issue.labels ?? [])[0]!;
+		const labelled = await engine.listIssues({ repository: "/work/timber", list: "open", tracker: "jira", label: label.toUpperCase() });
+		expect(labelled.ok && labelled.outcome === "found" && labelled.issues.length > 0 && labelled.issues.every(issue => issue.labels!.some(one => one.toLowerCase() === label.toLowerCase()))).toBe(true);
+		expect(await engine.listIssues({ repository: "/work/timber", list: "open", tracker: "jira", label: "nobody has this" })).toEqual({ ok: true, outcome: "none" });
+		expect(engine.issueListReads().at(-1)).toEqual({ repository: "/work/timber", list: "open", tracker: "jira", label: "nobody has this" });
+		engine.setLabelOption(false);
+		expect(await engine.listIssues({ repository: "/work/timber", list: "open", tracker: "jira", label })).toEqual({ ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE });
+		expect(await list(engine, "open", "jira")).toMatchObject({ ok: true, outcome: "found" });
 	});
 
 	test("answers what a test chose, for one list or all, counts each read, and refuses as the main process does", async () => {

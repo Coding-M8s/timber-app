@@ -11158,3 +11158,80 @@ tailnet with MagicDNS and HTTPS certificates on:
     pairing inside it works; over plain http it is a shortcut to a tab.
   - iPhone on mobile data with the Wi-Fi off, and over the plain http Wi-Fi
     address, both confirmed separately.
+
+## Issues board: search, Label and Blocked filters, and filter by person (issue 630)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- Fixtures recorded from real runs, with standard input closed, paths
+  written `/work/...`: `open-label.json` is the installed Timber 0.4.0's
+  `timber __app-issues open --tracker github --limit 2 "--label=area:
+  agents"` in this repository (found, cut off, exit 0);
+  `open-label-none.json` is `open --tracker github
+  --label=zz-no-such-label` (none, exit 0); and
+  `unknown-label-option-0.2.0.stderr` is Timber 0.2.0's standard error
+  for `open --label=bug`, run from its v0.2.0 source with Bun ("error:
+  unknown option '--label=bug'", exit 1, nothing on stdout). The record
+  of a labelled list does not name the label.
+- The app's reader, `listIssues` in src/bun/issue-lists.ts, run with Bun
+  against the installed Timber 0.4.0 and real trackers, outside the
+  window: on GitHub (this repository) Open issues found 30, not cut off,
+  a label of one of them found 8, each carrying it, and an unknown label
+  none; on a Jira project with `[jira].board` and `[jira].project` Open
+  issues found 50, cut off, a label of one of them, asked in upper case,
+  found 15, whole, each carrying it, and an unknown label none; and
+  Timber 0.2.0 answered unsupported with "This Timber cannot ask the
+  tracker for a label's open issues. Timber 0.3.0 or newer can." No
+  repository on this machine has `[linear]` set up, so Linear was not
+  tried, and `--label` with `--board-filter` was not run on a real Timber,
+  since 0.4.0 has no `--board-filter`.
+- `bun run test tests/quick-filters.test.ts
+  tests/quick-filters-board.test.tsx tests/quick-filters-browser.test.ts
+  tests/issue-lists.test.ts tests/issue-lists-parse.test.ts
+  tests/mock-issue-lists.test.ts tests/issue-board.test.tsx
+  tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts
+  tests/custom-filters-board.test.tsx tests/custom-filters-browser.test.ts
+  tests/layout.test.ts tests/preferences.test.ts tests/saved-layout.test.ts
+  tests/window-memory.test.ts tests/settings-parse.test.ts
+  tests/shell.test.ts tests/repository-list.test.ts
+  tests/force-pushes.test.ts tests/timings.test.ts
+  tests/issues-board-parts.test.ts tests/store.test.ts`: 504 passed, 0
+  failed, 22 files, browser tests included.
+- tests/quick-filters.test.ts checks search by any part of a key and by
+  title words, a
+  label without case, Blocked, people or'd with Unassigned, every kind
+  and'ed, the label and person choices keeping a chosen one, the layout
+  read leniently, remembered, compared, and forgotten, when the tracker is
+  asked about a label (Open issues cut off only, never a GitHub name with
+  a comma), its own key, and what shows while it is read, after it
+  answered, and when it failed or this Timber has no `--label`.
+- tests/issue-lists-parse.test.ts checks `--label=<name>` only on `open`,
+  before any `--board-filter`, Timber's name rule, the recorded labelled
+  answers, and telling a Timber without `--label`. tests/issue-lists.test.ts
+  runs a stand-in Timber for the arguments, a name starting with `-`, a
+  label beside custom filters, and 0.2.0's error read as unsupported; the
+  lister refuses a bad name or a label on another list without running
+  Timber; and the mock engine matches without case, records the label, and
+  acts out a Timber without it.
+- tests/quick-filters-board.test.tsx renders the board over the mock
+  engine: the controls after the toggles, the narrowed rows and "Showing 3
+  of 5", the filters in the settings file, "No issues match these
+  filters", Clear filters leaving the toggles alone, a label on a cut-off
+  Open list read once with its own read and again on Refresh, not on
+  search, a label chosen first read once the board moves to a cut-off
+  Open list, a Timber without `--label` keeping the board with a line saying
+  what it needs, and Label and Blocked disabled with why when every issue's
+  are unknown.
+- tests/quick-filters-browser.test.ts, in headless Chrome over the mock
+  engine, reaches every control with Tab in order, then by keyboard alone
+  types a search, chooses a label with the arrow keys, turns Blocked on,
+  and presses Unassigned and a person, narrowing to one issue; Clear
+  filters by Enter brings all five back with the keyboard in the search
+  box. At 600 pixels wide every control stays inside the board.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, nothing
+  worse than main. It lists `checkedListRequest` and `issuesBody` as new
+  by a static CRAP estimate (warn only), with no coverage measured.
+- No em dashes in the changed files.
+- Not yet done: trying it by hand in the desktop window on real GitHub,
+  Jira, and Linear boards.

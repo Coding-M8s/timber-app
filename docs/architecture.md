@@ -4079,6 +4079,49 @@ Each repository's board lists issues that Timber reads with its own logins.
   When `[jira].board` gives way to `sprint_jql` during a run, a narrowed
   sprint's not-configured answer can stay the sprint family's newest until
   Refresh, hiding Current sprint with that answer's words.
+- **Quick filters (issue 630).** Search, Label, Blocked, and people
+  narrow the list already read, in the app: `src/shared/quick-filters.ts`
+  holds `QuickFilters` (`text`, `label`, `blocked`, and `people`, with
+  null for Unassigned), `matchesQuickFilters` (search by `matchesSearch`:
+  any part of the key, or the title's words by `issueMatch`, as
+  suggestions match; a label without case; `blocked === true`; any one of
+  the people; every kind set must match), the choices (`labelChoices`,
+  `personChoices`, each keeping a chosen value the list no longer has),
+  and `readQuickFilters`, which reads the layout leniently. The layout's
+  `quickFilters` keeps them per repository, written to the settings file
+  only once one is set, and `chooseQuickFilters` forgets a repository's
+  entry when nothing is set. The store's `setQuickFilters` remembers them
+  and saves the layout; it reads nothing, except for a label on Open
+  issues that were cut off (`truncated`): `askedLabel` then names the
+  label, when Timber takes the name (`isLabelName`: 1 to 100 code points,
+  not only spaces, no control characters or line breaks) and, on GitHub,
+  it has no comma, which GitHub reads as several labels (`canAskForLabel`).
+  `listIssues` takes it as `label`, only with `list: "open"`, checked by
+  the lister before anything runs, and `issueListArguments` adds it as one
+  argument, `--label=<name>`, so a name starting with `-` is never read as
+  an option, beside any `--board-filter`. Its answer is kept under its own
+  `labelKey` (the list's key plus ` label:<name>`), so it never replaces
+  the list's, and `labelOnBoard` reads it once after any list read, so a
+  label chosen first is asked about once the board reaches a cut-off Open
+  list, again on Refresh (by a flag, not a time), and not on each
+  keystroke of the search. The bar's choices are of the list and that
+  answer together. `shownIssues` shows
+  its issues in place of the list's once it answered (none answering shows
+  nothing), still under the other filters, and the list's issues before
+  that or when it failed. A Timber without `--label` (0.2.0 and before)
+  exits 1 with "error: unknown option '--label=<name>'" and no record;
+  `isLabelOptionUnknown` reads that as `unsupported` with
+  `UNSUPPORTED_LABEL_MESSAGE`, which, under its own key, leaves the board
+  as it was and only shows `describeLabelRead`'s line. The record of a
+  labelled list does not name the label, so its answer is read as any
+  `open` record. The sprint progress and a Project's Status columns are
+  of the whole list, never of the filtered one. `QuickFiltersBar` in
+  `src/mainview/components/QuickFiltersBar.tsx` draws native controls in
+  a `role="group"`, so Tab reaches each; Clear filters gives the keyboard
+  to the search box, since it leaves once nothing is set. The mock engine
+  matches a label without case and answers none when no issue has it,
+  records the label among its reads, and `setLabelOption(false)` acts out
+  a Timber without `--label`.
 - **Showing.** `IssuesBoard` and `IssuesRow` in
   `src/mainview/components/IssuesBoard.tsx`; `state.board` names the
   repository whose board replaces the workspace, and `select` clears it.
