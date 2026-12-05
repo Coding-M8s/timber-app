@@ -10680,3 +10680,36 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   changed files.
 - No em dashes in the changed files.
 - Not run: the desktop window, a screen reader, Windows, and macOS.
+
+## Settings, Editor in Editor, Command, and Preview (issue 594)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/open-in-editor.test.tsx
+  tests/settings-editor-browser.test.ts
+  tests/settings-editor-links-browser.test.ts
+  tests/settings-terminal-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/settings-group.test.tsx`:
+  51 passed, 0 failed, 6 files, browser tests included.
+  `bun run test tests/terminal-appearance.test.tsx`, as `FieldNote` moved
+  from Terminal to `SettingsSection.tsx`: 22 passed, 0 failed.
+- tests/open-in-editor.test.tsx checks that the groups are Editor, Command,
+  and Preview, and only Editor with None, with its note under the choice
+  and Save still offered over a saved editor; that the line under Command,
+  which the field is described by, is its hint, or in its place the
+  unreadable command as an alert, "Type a command, or choose None for no
+  editor.", or the terminal editor warning as a status; that Preview is left out
+  while the command cannot be read or is empty; that the Zed note sits
+  under the example command, which it describes; and that no
+  `sidebar-error` or `dialog-note` is drawn in any state.
+- tests/settings-editor-browser.test.ts, in headless Chrome over the mock
+  engine, checks that the groups are drawn top to bottom, that Space on
+  None leaves out Command and Preview and an arrow key to Other brings
+  Command back with the keyboard still on the choice, that an unreadable
+  command is told right under Command without moving the field, and that
+  Save saves a typed command.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- No em dashes in the changed files.
+- Not run: the desktop window, a screen reader, Windows, and macOS.

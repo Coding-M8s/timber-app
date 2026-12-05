@@ -1,6 +1,6 @@
 import { splitCommandLine } from "../shared/command-line";
 import {
-	EDITOR_PRESETS, type EditorPreset, type EditorSetting, describeEditorCommand, describeOtherExecutableNames, editorTarget, presetOf,
+	EDITOR_PRESETS, type EditorPreset, type EditorSetting, PATH_TOKEN, describeEditorCommand, describeOtherExecutableNames, editorTarget, presetOf,
 	sameEditorSetting,
 } from "../shared/editor";
 import type { Worktree } from "../shared/model";
@@ -13,6 +13,9 @@ import type { EditorProblem } from "./store/state";
 
 export const OPEN_IN_EDITOR = "Open in editor";
 
+/** A folder to show the command with, with spaces, so the quoting shows. */
+export const EXAMPLE_WORKTREE = "/work/my project-worktrees/feat login";
+
 /**
  * What the Editor section of Settings says it sets, and where Timber's own
  * editor is set, so the two are not taken for one another (issue 339).
@@ -21,6 +24,12 @@ export const EDITOR_SECTION_TEXT = {
 	description: "The editor that this app's Open in editor starts for a worktree. It runs the command without a shell, detached, so the editor stays open when the app closes.",
 	timberNote: "Timber's own editor, which timber new and timber open start when you run them yourself, is set elsewhere: for this machine, or for the repository shown in Settings, Repository.",
 	timberLinks: "Timber's editor",
+	/** Under None, what Open in editor does with no editor. */
+	noneHint: "With no editor, Open in editor brings you here to choose one.",
+	/** Under Command, how it is read, unless something about the command is to be told in its place. */
+	commandHint: `The executable first, on the PATH or as a full path; quotes group words with spaces. The worktree folder goes last, or where you write ${PATH_TOKEN}.`,
+	/** The Preview group's line above the example command. */
+	previewDescription: `For a worktree at ${EXAMPLE_WORKTREE} this runs`,
 } as const;
 
 /** What an "Open in editor" control offers for one worktree. */
@@ -127,9 +136,6 @@ export function knownTerminalEditor(words: readonly string[]): string | null {
 	if (name === "emacs" && args.some(arg => arg === "-nw" || arg === "--no-window-system")) return "emacs -nw";
 	return null;
 }
-
-/** A folder to show the command with, with spaces, so the quoting shows. */
-export const EXAMPLE_WORKTREE = "/work/my project-worktrees/feat login";
 
 export interface EditorDraftModel {
 	/** What Save would save: null for no editor. */

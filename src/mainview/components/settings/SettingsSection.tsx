@@ -123,6 +123,18 @@ export function SettingsGroup({ title, description, className, children }: { tit
 	);
 }
 
+/**
+ * The line under a field: its hint, or in its place what is wrong with the
+ * field, or a `warning` about what it holds, which can still be saved. An
+ * `alert` problem is a new node, so a screen reader says it once; a warning
+ * is a new status node too.
+ */
+export function FieldNote({ id, error, warning = null, hint, alert }: { id: string; error: string | null; warning?: string | null; hint: string; alert: boolean }) {
+	if (error === null && warning !== null) return <span key="warning" id={id} className="field-hint" role="status">{warning}</span>;
+	if (error === null) return <span id={id} className="field-hint">{hint}</span>;
+	return <span key="error" id={id} className="field-hint error" role={alert ? "alert" : undefined}>{error}</span>;
+}
+
 /** A group's settings in one panel, a row each, as a section without groups sets them. */
 export function SettingsRows({ children }: { children: ReactNode }) {
 	return <div className="settings-rows">{children}</div>;
