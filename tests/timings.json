@@ -339,6 +339,7 @@
     "tests/settings-rendering-browser.test.ts": 1500,
     "tests/settings-terminal-browser.test.ts": 1500,
     "tests/settings-chops-browser.test.ts": 1500,
+    "tests/settings-editor-browser.test.ts": 1500,
     "tests/settings-editor-links-browser.test.ts": 1500,
     "tests/settings-shortcuts-browser.test.ts": 1500,
     "tests/reviewers-field-browser.test.ts": 2628,

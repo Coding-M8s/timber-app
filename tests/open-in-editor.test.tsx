@@ -305,6 +305,7 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain(`<input type="radio" name="editor-choice" checked="" value="vscode"/>`);
 		expect(markup).toContain('value="code"');
 		expect(markup).toContain(`<pre class="dialog-command" aria-label="Example command">code &#x27;${EXAMPLE_WORKTREE}&#x27;</pre>`);
+		expect(markup).toContain(`class="settings-group-text">${EDITOR_SECTION_TEXT.previewDescription}</p>`);
 		expect(markup).toContain(`<button type="submit" class="button primary" data-reserve="Saving" aria-disabled="false">Save</button>`);
 	});
 
@@ -313,9 +314,10 @@ describe("the Editor section of Settings", () => {
 		expect(markup).toContain(`<p class="settings-section-text">${EDITOR_SECTION_TEXT.description.replaceAll("'", "&#x27;")}</p>`);
 		expect(EDITOR_SECTION_TEXT.description).toContain("Open in editor");
 		expect(markup).toContain(EDITOR_SECTION_TEXT.timberNote.replaceAll("'", "&#x27;"));
-		expect(markup).toContain(">Command</label>");
-		// Outside Settings there is nothing to show, so no link is drawn.
-		expect(markup).not.toContain('role="group"');
+		// Outside Settings there is nothing to show, so no link is drawn, and the Timber note is the row.
+		expect(markup).not.toContain("preset-row");
+		expect(markup).toContain(`<div class="field"><span class="field-hint">${EDITOR_SECTION_TEXT.timberNote.replaceAll("'", "&#x27;")}</span></div>`);
+		expect(view({ draft: chooseEditor(none, "zed") })).toContain(">Command</label>");
 		const linked = renderToStaticMarkup(
 			<SettingsNavigationContext value={{ show: () => {}, saving: false }}>
 				<EditorSectionView draft={none} saved={null} save={{ state: "idle" }} onChoose={() => {}} onEdit={() => {}} onSave={() => {}} />
@@ -330,18 +332,54 @@ describe("the Editor section of Settings", () => {
 		expect(saving).toContain(`<button type="button" class="button quiet" disabled="">Machine</button>`);
 	});
 
-	test("an unreadable command says why, and Save is disabled", () => {
+	/** The titles of the groups drawn, in order. */
+	const groupTitles = (markup: string) => [...markup.matchAll(/<h4 [^>]*class="settings-group-title">([^<]*)<\/h4>/g)].map(match => match[1]);
+	/** The one line under Command: the input's description, as drawn after it. */
+	const commandNote = (markup: string) => {
+		const input = /<input id="([^"]+)" class="field-input mono"[^>]*aria-describedby="([^"]+)"[^>]*\/>(<span [^>]*>[^<]*<\/span>)<\/div>/.exec(markup);
+		if (!input) throw new Error("No Command field");
+		expect(input[3]).toContain(`id="${input[2]}"`);
+		return input[3];
+	};
+
+	test("is in three groups, Editor, Command, and Preview, and with None only Editor shows, with its note under the choice", () => {
+		expect(groupTitles(view({ draft: chooseEditor(none, "vscode") }))).toEqual(["Editor", "Command", "Preview"]);
+		const empty = view({});
+		expect(groupTitles(empty)).toEqual(["Editor"]);
+		expect(empty).not.toContain("field-input mono");
+		expect(empty).not.toContain("Runs in a terminal");
+		expect(empty).toMatch(new RegExp(`<fieldset class="settings-choice" aria-describedby="([^"]+)">[^]*?</fieldset><span id="\\1" class="field-hint">${EDITOR_SECTION_TEXT.noneHint}</span>`));
+		// Saving None over a saved editor still offers Save.
+		expect(view({ saved: { command: "code", terminal: false } })).toContain(`<button type="submit" class="button primary" data-reserve="Saving" aria-disabled="false">Save</button>`);
+		expect(view({ draft: chooseEditor(none, "zed") })).not.toContain(EDITOR_SECTION_TEXT.noneHint);
+	});
+
+	test("an unreadable command says why under Command, in place of its hint, with no Preview, and Save is disabled", () => {
 		const markup = view({ draft: editEditor(none, { command: `code "x` }) });
-		expect(markup).toContain("This command cannot be read");
+		expect(commandNote(markup)).toMatch(/^<span id="[^"]+" class="field-hint error" role="alert">The double quote at character 6 is never closed\.<\/span>$/);
+		expect(markup).not.toContain(EDITOR_SECTION_TEXT.commandHint);
 		expect(markup).toContain('aria-invalid="true"');
+		expect(groupTitles(markup)).toEqual(["Editor", "Command"]);
 		expect(markup).toContain(`<button type="submit" class="button primary" data-reserve="Saving" aria-disabled="true">Save</button>`);
 	});
 
-	test("draws the hint and the warning", () => {
-		expect(view({ draft: chooseEditor(none, "other") })).toContain("Type a command, or choose None for no editor.");
-		expect(view({ draft: editEditor(none, { command: "vim" }) })).toContain("This looks like a terminal editor");
-		expect(view({ draft: chooseEditor(none, "zed") })).toContain('<p class="dialog-note">Where &quot;zed&quot; is not on the PATH, &quot;zeditor&quot; is tried,');
+	test("under Command is its hint, or in its place what to do or the terminal editor warning, and the Zed note sits under the example", () => {
+		expect(commandNote(view({ draft: chooseEditor(none, "vscode") }))).toMatch(/class="field-hint">The executable first, on the PATH or as a full path; quotes group words with spaces\. The worktree folder goes last, or where you write \{path\}\.<\/span>$/);
+		const other = view({ draft: chooseEditor(none, "other") });
+		expect(commandNote(other)).toMatch(/class="field-hint">Type a command, or choose None for no editor\.<\/span>$/);
+		expect(groupTitles(other)).toEqual(["Editor", "Command"]);
+		expect(commandNote(view({ draft: editEditor(none, { command: "vim" }) }))).toMatch(/class="field-hint" role="status">vim runs in a terminal\. Without &quot;Runs in a terminal&quot; it would be started with no terminal to show it in\.<\/span>$/);
+		const zed = view({ draft: chooseEditor(none, "zed") });
+		expect(zed).toMatch(/<pre class="dialog-command" aria-label="Example command" aria-describedby="([^"]+)">zed [^<]*<\/pre><span id="\1" class="field-hint">Where &quot;zed&quot; is not on the PATH, &quot;zeditor&quot; is tried,/);
 		expect(view({ draft: chooseEditor(none, "vscode") })).not.toContain("is tried");
+	});
+
+	test("no longer stacks notes in boxes of their own: every note is a field's hint", () => {
+		const drafts = [none, chooseEditor(none, "other"), chooseEditor(none, "zed"), editEditor(none, { command: "vim" }), editEditor(none, { command: `code "x` })];
+		for (const draft of drafts) {
+			const markup = view({ draft });
+			for (const old of ["sidebar-error", "dialog-note", "This command cannot be read", "This looks like a terminal editor"]) expect(markup).not.toContain(old);
+		}
 	});
 
 	test("Neovim says it opens in a new session, and no longer that terminal editors are unsupported", () => {

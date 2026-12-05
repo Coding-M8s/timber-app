@@ -7,7 +7,7 @@ import {
 	TERMINAL_SECTION_DESCRIPTION, TERMINAL_SIZE_HINT, type TerminalDraft, missingFontNote, terminalDraftModel, terminalDraftOf,
 } from "../../terminal-appearance-format";
 import { terminalFontInstalled } from "../../terminal-look";
-import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
+import { FieldNote, type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface TerminalSectionViewProps {
 	draft: TerminalDraft;
@@ -107,15 +107,6 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 			</SettingsGroup>
 		</SettingsSection>
 	);
-}
-
-/**
- * The line under a field: its hint, or in its place what is wrong with the
- * field. An `alert` problem is a new node, so a screen reader says it once.
- */
-function FieldNote({ id, error, hint, alert }: { id: string; error: string | null; hint: string; alert: boolean }) {
-	if (error === null) return <span id={id} className="field-hint">{hint}</span>;
-	return <span key="error" id={id} className="field-hint error" role={alert ? "alert" : undefined}>{error}</span>;
 }
 
 /** The Terminal section of Settings: the font, the text size, the cursor's shape, and how new sessions are named, saved with its own Save. */

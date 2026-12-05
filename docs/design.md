@@ -2290,7 +2290,7 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Layout, Rendering, Shortcuts, Tags,
+  of setting; Agents, Chops, Editor, Layout, Rendering, Shortcuts, Tags,
   Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
@@ -2350,14 +2350,29 @@ logins. The app never reads a tracker login and never signs in.
   once when both are wrong, and holds Save. Text size stays a field to type
   in, as before.
   Settings, Editor (issue 339) says it sets the editor this app's Open in
-  editor starts, and under its fields that Timber's own editor, which
-  `timber new` and `timber open` start when run by hand, is set apart, with
-  Machine and Repository buttons that show those sections. Timber's Editor
+  editor starts, and, in its Editor group under the choice, that Timber's
+  own editor, which `timber new` and `timber open` start when run by hand,
+  is set apart, with Machine and Repository buttons that show those
+  sections. Timber's Editor
   group, there and in the setup wizard, says it is what `timber new` and
   `timber open` start and that the app never starts it; in Settings it has
   an Editor button back. The executable's field is called Command in all
   three places; in Timber's groups its hint says it holds the executable
   only, with the arguments below.
+  Settings, Editor (issue 594) has three groups, in this order: "Editor"
+  (the choice, with "With no editor, Open in editor brings you here to
+  choose one." under it while None is chosen, then Timber's editor note
+  and its buttons), "Command" (Command, then Runs in a terminal), and
+  "Preview" ("For a worktree at ... this runs", then the exact command,
+  with the note on other names the executable is looked for under, such as
+  zeditor for zed, under it). With None chosen Command and Preview are
+  left out, and Preview is too while the command cannot be read or is
+  empty. Under Command is one line: its hint (two sentences), or in its
+  place why the command cannot be read, as an alert, what to type when it
+  is empty, or the terminal editor warning, as a status; the field is described by that
+  line. The notes are each a field's hint: the error and warning boxes and
+  their titles ("This command cannot be read", "This looks like a terminal
+  editor") are gone, and Command has no placeholder.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,

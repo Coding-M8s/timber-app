@@ -1,12 +1,11 @@
 import { useId } from "react";
 import type { EditorSetting } from "../../../shared/editor";
-import { PATH_TOKEN } from "../../../shared/editor";
 import {
-	EDITOR_CHOICES, EDITOR_SECTION_TEXT, EXAMPLE_WORKTREE, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
+	EDITOR_CHOICES, EDITOR_SECTION_TEXT, type EditorChoice, type EditorDraft, chooseEditor, draftOf, editEditor, editorDraftModel,
 } from "../../editor-format";
 import { useAppState } from "../../store/react";
 import { SettingsLinks } from "./SettingsLinks";
-import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { FieldNote, type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface EditorSectionViewProps {
 	draft: EditorDraft;
@@ -17,11 +16,22 @@ export interface EditorSectionViewProps {
 	onSave: () => void;
 }
 
-/** The Editor section as drawn from its data, so it can be tested without a window. */
+/**
+ * The Editor section as drawn from its data, so it can be tested without a
+ * window. Three groups (issue 594): Editor, the choice and where Timber's
+ * own editor is set; Command, the command and whether it runs in a
+ * terminal, with what is wrong with the command, or what to do, in place of
+ * its hint; and Preview, the exact command for an example worktree. With
+ * None chosen, Command and Preview are left out, and Preview is too while
+ * the command is empty or cannot be read.
+ */
 export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave }: EditorSectionViewProps) {
 	const commandId = useId();
-	const hintId = useId();
+	const commandNoteId = useId();
+	const noneHintId = useId();
+	const exampleNoteId = useId();
 	const model = editorDraftModel(draft, saved);
+	const none = draft.choice === "none";
 	return (
 		<SettingsSection
 			title="Editor"
@@ -30,64 +40,64 @@ export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave
 			canSave={model.canSave}
 			onSave={onSave}
 		>
-			<fieldset className="settings-choice">
-				<legend className="field-label">Editor</legend>
-				{EDITOR_CHOICES.map(option => (
-					<label key={option.id} className="check">
-						<input type="radio" name="editor-choice" value={option.id} checked={draft.choice === option.id} onChange={() => onChoose(option.id)} />
-						<span className="check-text">{option.label}</span>
-					</label>
-				))}
-			</fieldset>
-			<div className="field">
-				<label className="field-label" htmlFor={commandId}>Command</label>
-				<input
-					id={commandId}
-					className="field-input mono"
-					type="text"
-					spellCheck={false}
-					autoComplete="off"
-					placeholder="None"
-					aria-describedby={hintId}
-					aria-invalid={model.error !== null}
-					value={draft.command}
-					onChange={event => onEdit({ command: event.target.value })}
-				/>
-				<span id={hintId} className="field-hint">
-					The executable first, found on the PATH the app was started with, or a full path. Quotes group words with spaces; nothing else is special.
-					The worktree folder is added as the last argument, or goes where you write {PATH_TOKEN}.
-				</span>
-			</div>
-			<label className="check">
-				<input type="checkbox" checked={draft.terminal} onChange={event => onEdit({ terminal: event.target.checked })} />
-				<span className="check-text">
-					Runs in a terminal
-					<span className="check-hint">For editors such as Neovim. Opens in a new session of the worktree.</span>
-				</span>
-			</label>
-			{model.error !== null && (
-				<div className="sidebar-error" role="alert">
-					<p className="sidebar-error-title">This command cannot be read</p>
-					<p className="sidebar-error-text">{model.error}</p>
-				</div>
+			<SettingsGroup title="Editor">
+				<SettingsRows>
+					<div className="field">
+						<fieldset className="settings-choice" aria-describedby={none ? noneHintId : undefined}>
+							<legend className="field-label">Editor</legend>
+							{EDITOR_CHOICES.map(option => (
+								<label key={option.id} className="check">
+									<input type="radio" name="editor-choice" value={option.id} checked={draft.choice === option.id} onChange={() => onChoose(option.id)} />
+									<span className="check-text">{option.label}</span>
+								</label>
+							))}
+						</fieldset>
+						{none && <span id={noneHintId} className="field-hint">{EDITOR_SECTION_TEXT.noneHint}</span>}
+					</div>
+					<div className="field">
+						<span className="field-hint">{EDITOR_SECTION_TEXT.timberNote}</span>
+						<SettingsLinks label={EDITOR_SECTION_TEXT.timberLinks} sections={["machine", "repository"]} />
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
+			{!none && (
+				<SettingsGroup title="Command">
+					<SettingsRows>
+						<div className="field">
+							<label className="field-label" htmlFor={commandId}>Command</label>
+							<input
+								id={commandId}
+								className="field-input mono"
+								type="text"
+								spellCheck={false}
+								autoComplete="off"
+								aria-describedby={commandNoteId}
+								aria-invalid={model.error !== null}
+								value={draft.command}
+								onChange={event => onEdit({ command: event.target.value })}
+							/>
+							<FieldNote id={commandNoteId} error={model.error} warning={model.warning} hint={model.hint ?? EDITOR_SECTION_TEXT.commandHint} alert />
+						</div>
+						<label className="check">
+							<input type="checkbox" checked={draft.terminal} onChange={event => onEdit({ terminal: event.target.checked })} />
+							<span className="check-text">
+								Runs in a terminal
+								<span className="check-hint">For editors such as Neovim. Opens in a new session of the worktree.</span>
+							</span>
+						</label>
+					</SettingsRows>
+				</SettingsGroup>
 			)}
-			{model.hint !== null && <p className="dialog-note">{model.hint}</p>}
-			{model.warning !== null && (
-				<div className="sidebar-error info" role="status">
-					<p className="sidebar-error-title">This looks like a terminal editor</p>
-					<p className="sidebar-error-text">{model.warning}</p>
-				</div>
-			)}
-			{model.note !== null && <p className="dialog-note">{model.note}</p>}
 			{model.example !== null && (
-				<div className="field">
-					<span className="field-label">For a worktree at {EXAMPLE_WORKTREE} this runs</span>
-					<pre className="dialog-command" aria-label="Example command">{model.example}</pre>
-				</div>
+				<SettingsGroup title="Preview" description={EDITOR_SECTION_TEXT.previewDescription}>
+					<SettingsRows>
+						<div className="field">
+							<pre className="dialog-command" aria-label="Example command" aria-describedby={model.note === null ? undefined : exampleNoteId}>{model.example}</pre>
+							{model.note !== null && <span id={exampleNoteId} className="field-hint">{model.note}</span>}
+						</div>
+					</SettingsRows>
+				</SettingsGroup>
 			)}
-			{draft.choice === "none" && <p className="dialog-note">With no editor, Open in editor brings you here to choose one.</p>}
-			<p className="dialog-note">{EDITOR_SECTION_TEXT.timberNote}</p>
-			<SettingsLinks label={EDITOR_SECTION_TEXT.timberLinks} sections={["machine", "repository"]} />
 		</SettingsSection>
 	);
 }
