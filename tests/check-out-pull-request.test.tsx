@@ -46,7 +46,7 @@ const issue = (change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 
 /** The keys of the cards on screen that offer Check out PR, and those that show a worktree's pill. */
 function cards(markup: string) {
-	const all = [...markup.matchAll(/<li class="issue-card">([\s\S]*?)<\/li>/g)].map(match => match[1]!);
+	const all = [...markup.matchAll(/<li class="issue-card(?: [a-z ]+)?"[^>]*>([\s\S]*?)<\/li>/g)].map(match => match[1]!);
 	const key = (card: string) => /class="issue-card-key">([^<]*)</.exec(card)![1];
 	return {
 		checkOut: all.filter(card => card.includes("issue-card-check-out")).map(key),

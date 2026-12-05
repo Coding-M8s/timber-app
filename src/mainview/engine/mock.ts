@@ -64,7 +64,8 @@ import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
 import { type IssueUpdateResult, UNSUPPORTED_ASSIGNEE_MESSAGE } from "../../shared/bots";
 import { type IssueDetailsControls, createMockIssueDetails } from "./mock-issue-details";
-import { type IssueStatusControls, createMockIssueStatuses } from "./mock-issue-statuses";
+import { type IssueStatusControls, createMockIssueStatuses, sampleStatuses } from "./mock-issue-statuses";
+import { type IssueMoveControls, createMockIssueMoves } from "./mock-issue-moves";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
 import { type MockUsageControls, createMockUsage } from "./mock-usage";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
@@ -455,7 +456,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, IssueListControls, IssueStatusControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1388,7 +1389,9 @@ export function createMockEngine(
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
-	const { peopleSupported, assigned, assigneeOf, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
+	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));
+	const { move: moveIssue, listed: asMoved, ...moveSupport } = issueMoves;
+	const { peopleSupported, assigned, assigneeOf, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), asMoved);
 	const issueStatuses = createMockIssueStatuses(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
 	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported(), assigneeOf);
 	const backups = createMockBackups({
@@ -1480,10 +1483,12 @@ export function createMockEngine(
 		...terminals,
 		...arenas,
 		...bots,
-		// As the tracker would: a comment it took is listed by the next read of the issue's details, and an assignee shows on the next read.
+		// As the tracker would: a comment it took is listed by the next read of the issue's details, an assignee shows on the next read, and so does a status the board asked for.
 		async updateIssue(repository, key, update) {
 			// A Timber without --assignee refuses the option before it reads or writes anything.
 			if (update.assignee !== undefined && !peopleSupported()) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null };
+			// The board's moves always say which way they go; bots' updates never do, and keep the bots' answers.
+			if (typeof update.status === "string" && typeof update.anyDirection === "boolean") return moveIssue(repository, key, update);
 			const updated = await bots.updateIssue(repository, key, update);
 			const result = updated.outcome === "updated" && typeof update.assignee === "string" ? assignInMock(repository, key, update.assignee, updated) : updated;
 			if (result.outcome === "updated" && result.tracker !== null && result.comment === "added" && typeof update.comment === "string") commented(repository, result.tracker, key, update.comment);
@@ -1507,6 +1512,7 @@ export function createMockEngine(
 		...reviewers,
 		...issueLists,
 		...issueStatuses,
+		...moveSupport,
 		...issueDetails,
 		...backups,
 		// As a Linux machine where Auto left the renderer on.

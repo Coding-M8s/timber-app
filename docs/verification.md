@@ -11450,3 +11450,105 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - Not yet done: assigning, reassigning, and Start work's replace box by hand
   in the real app on real GitHub, Jira, and Linear boards. They write to the
   tracker, so the person who owns those boards does them before merging.
+
+## Issues board: drag a card to change its status, with the command shown on the column (issue 631)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- Fixtures, with standard input closed and no login: in
+  `tests/fixtures/timber-app-bot/`, `any-direction-probe-github-main.stdout`,
+  `-jira-` and `-linear-` are Timber main d0a4b64's `timber
+  __app-issue-update --tracker=<tracker> --any-direction -- <key>`, run with
+  Bun from source (exit 1, a failed record, "--any-direction needs
+  --status.", nothing contacted); `unknown-any-direction-0.4.0.stderr` is
+  Timber 0.4.0's answer to the same (exit 1, no record). The existing
+  `unknown-issue-update-0.2.0.stderr` stands for 0.2.0.
+- `bun run test tests/card-drag.test.ts tests/issue-moves-parse.test.ts tests/issue-moves.test.ts
+  tests/issue-move-format.test.ts tests/issue-moves-board.test.tsx
+  tests/issue-moves-browser.test.ts tests/bots.test.ts tests/store.test.ts
+  tests/issue-board.test.tsx tests/issue-board-views.test.tsx
+  tests/quick-filters-board.test.tsx tests/custom-filters-board.test.tsx
+  tests/issue-details-view.test.tsx tests/issue-details-panel.test.ts
+  tests/issue-details.test.ts tests/issue-statuses.test.ts
+  tests/issues-board-views-browser.test.ts tests/issue-details-browser.test.ts
+  tests/quick-filters-browser.test.ts tests/custom-filters-browser.test.ts
+  tests/issue-lists.test.ts tests/bot-lifecycle.test.ts
+  tests/bot-runner-browser.test.ts tests/bots-browser.test.ts
+  tests/timings.test.ts`: every test passed, browser tests included.
+- tests/issue-moves-parse.test.ts reads the probe from the fixtures as
+  moving both ways on every tracker (main), forward only (0.4.0), and not
+  at all (0.2.0), and anything else as a failure; checks the update and
+  the command of a move with and without `--any-direction`, `readMove`
+  for moved, already there, already further, and a failure, a move sent
+  to 0.4.0 read as unsupported with the board's words, and that bots'
+  events never carry `anyDirection`. tests/issue-moves.test.ts runs the
+  main process's probe against stand-ins (arguments, folder, standard
+  input closed, a run stopped after its time), refuses a repository not in
+  the list without running Timber, acts the mock's moves out, and runs the
+  real Timber on PATH (0.4.0) in a temporary repository, which leaves its
+  files and refs as they were. tests/issue-move-format.test.ts checks
+  `moveChoices` (reading, each reason for none, targets with commands,
+  forward-only blocks on Jira and on a closed GitHub issue, GitHub with a
+  Project whose options the Board did not read), the columns and drops,
+  the board's move state, and what Refresh forgets.
+  tests/card-drag.test.ts checks when a press drags and a release drops,
+  and what a column shows while a card is dragged. tests/issue-moves-board.test.tsx
+  drives the store over the mock engine: each read once, a move drawn in
+  its new column while it runs and after the read again, a failure put
+  back with an alert, a forward-only move without the option, an
+  unsupported Timber moving nothing, a newer Timber noticed after
+  Refresh, two quick moves whose reads go one after another (this test
+  fails with the reads run as before), and the Move to buttons on cards
+  and List rows.
+- tests/issue-moves-browser.test.ts, in headless Chrome over the mock
+  engine, drags a card on a GitHub Project board over another column,
+  which alone shows `timber __app-issue-update --tracker=github
+  --status=In review --any-direction -- 41`, drops it, and sees it moved,
+  "Moved #41 to In review.", no details opened, and the next click
+  heard; drops one on its own column, which says it is here and moves
+  nothing; moves a done issue back from the keyboard through its Move to
+  menu, which lists each status with its command and keeps the keyboard
+  on the button; puts a refused move back with Timber's reason as an
+  alert; on Jira drags a card over In progress, which offers In
+  Progress and In Review, each with its own command; and in a fresh
+  window with a forward-only Timber shows every status behind TIM-70
+  disabled with the reason, then after Refresh with a Timber without the
+  command says what it needs.
+- The main process's probe, `readMoveSupportIn` in a script against a
+  scratch repository: Timber main d0a4b64 (from source) answered
+  `any-direction` on GitHub, Jira, and Linear, and the installed 0.4.0
+  `forward-only` on each.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, only
+  inherited findings. `bun run test --coverage` over these files with
+  `fallow --skip dupes`: no function of the new or changed board files
+  scores CRAP 30 or more.
+- Not yet done: moving issues by hand in the real app on real GitHub,
+  Jira, and Linear boards, with a Timber built from main. A move writes
+  to the tracker, so it waits for the issues to move to be chosen.
+- After a hand test on 2026-12-04 (a Jira column offered one place per
+  status, and nothing showed that a card could be carried), a Jira or
+  Linear Board has one column per status and a drop on a column moves the
+  issue there; the column under the pointer alone shows the command or
+  why not, a refused drop says why, a card that can move shows the grab
+  cursor, and the Move to button shows on hover or keyboard focus. Which
+  moves Timber makes and the board's statuses are read as soon as a list
+  shows. `bun run test` of the 31 files that render or read the board
+  (`grep -lE "openBoard|setIssueList|issue-card|issue-row|listIssues|updateIssue|IssuesBoard|IssueColumns|boardColumns|issue-view-format|issue-move"
+  tests/*.test.ts tests/*.test.tsx`) with tests/card-drag.test.ts,
+  tests/theme.test.ts, tests/store.test.ts, tests/timings.test.ts,
+  tests/arena-issue-suggestions-browser.test.ts, and
+  tests/issue-suggestions.test.ts: 702 passed, 0 failed.
+  tests/issue-moves-browser.test.ts now drags a card on a Jira board,
+  whose columns are To Do, Selected for Dev, In Progress, In Review, Done,
+  and Won't Do, onto In Review, which alone shows its command, and drops
+  it there; drags TIM-80 onto To Do when the statuses read for it leave To
+  Do out, which says "Jira offers no move from In Progress to To Do for
+  TIM-80." on the column and after the drop, and runs nothing; and reads
+  the computed cursor (`grab`, then `grabbing`) and the hidden Move to
+  button. tests/issue-moves-board.test.tsx checks the reads made as a list
+  shows and that the columns are the same after a move and its read.
+  `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: each exit 0. Coverage over the unit
+  files with `fallow --skip dupes`: no changed function scores CRAP 30 or
+  more.

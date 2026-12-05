@@ -83,7 +83,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the issue
 		await page.evaluate(`${ENGINE}.setTimberConfig(${TIMBER}, { default_tracker: "jira", jira: { site_url: "https://example.atlassian.net", board: 14 } })`);
 		await page.evaluate(`${STORE}.pickBoardList(${TIMBER}, "sprint")`);
 		await page.evaluate(`${STORE}.refreshBoard(${TIMBER})`);
-		await page.until(`[...${BOARD}.querySelectorAll(".board-column-name")].map(name => name.textContent).join() === "Open,In progress,Done"`, "Jira's columns showed");
+		await page.until(`[...${BOARD}.querySelectorAll(".board-column-name")].map(name => name.textContent).join() === "To Do,Selected for Dev,In Progress,In Review,Done,Won't Do"`, "Jira's columns showed, one per status");
 		const look = await page.evaluate<{ shaded: boolean; rounded: string; narrowest: number; dots: number; cardsBoxed: boolean; cardGap: number; initialsTinted: boolean }>(`(() => {
 			const columns = [...${BOARD}.querySelectorAll(".board-column")];
 			const behind = getComputedStyle(document.querySelector(".issues-board")).backgroundColor;

@@ -1091,19 +1091,29 @@ logins. The app never reads a tracker login and never signs in.
   The board shows Open and Done.", anything else Timber's reason, such as
   a login without the `read:project` scope. Open issues and Assigned to me
   on GitHub read the repository, not the Project, so they keep Open.
-- Otherwise columns are Open, In progress, and Done, each with the tracker's own
-  status names beside it.
+- A Jira or Linear Board has one column per status of the board (issue
+  631), so a card dropped on a column moves there: the statuses its issues
+  are in, and those Timber says an issue can move to, read from the first
+  issue listed as soon as the list shows (Linear names every state of the
+  team, in its workflow order; Jira the statuses the issue's workflow
+  reaches). They are in category order (open, in progress, done), on
+  every list, so Done shows beside Open issues too, empty. Once shown a
+  column keeps its place and stays for the run, even when its last card
+  moves out; Timber does not say how a Jira board groups statuses into
+  its own columns, so the Board does not group them. Cards leave the
+  status out, since the column is it.
+- GitHub without a Project has Open and Done.
 - Each column is a shaded panel with rounded corners, at least 240px wide
   (more than fit scroll sideways), headed by a dot of its category (gray
   open, blue in progress, green done, a hollow ring for No status), its
   name, and its count. Each card is a box of its own on that panel, 8px
   apart, as in the board's mock. An assignee's initials sit in a circle
   tinted with one of the theme's tag colors, the same for a name every
-  time, mixed down so the letters keep their contrast. GitHub issues are only open or closed, so a
-  GitHub board has Open and Done. Done shows only with Current sprint on:
-  Assigned to me alone and Open issues hold only issues that are not done,
-  with custom filters ticked too. An issue whose
-  status falls elsewhere still gets its column; none is ever left out.
+  time, mixed down so the letters keep their contrast. GitHub issues
+  without a Project are only open or closed: Done shows there only with
+  Current sprint on, since Assigned to me alone and Open issues hold only
+  issues that are not done. An issue whose status falls elsewhere still
+  gets its column; none is ever left out.
 - Each card shows the key, the status (the Project's Status when the issue
   has one, else the tracker's; blue while in progress, always with its
   words; a Project's options between the first and the last are in
@@ -1272,8 +1282,8 @@ logins. The app never reads a tracker login and never signs in.
   post one. The fields are a row of read-only chips (the mock's chip bar):
   Status, Assignee, Priority when the tracker has one, the sprint when the
   board shows it, then the labels. Assignee opens the Assign to menu
-  (above). Editing the others comes with the board's status and priority
-  changes (issues 631 and 634).
+  (above). A card's status changes on the board (issue 631), and the
+  priority with issue 634.
   Milestones wait for Timber to read them. What the board already knows
   shows at once; the rest comes from `timber __app-issue <key> --details`,
   read when the panel opens and on Refresh. The description and comments
@@ -1292,6 +1302,51 @@ logins. The app never reads a tracker login and never signs in.
   without `--details` keeps what the board knows in the panel and says it
   needs a Timber built from its main branch, with no comment box; a failed
   read says why in Timber's words and keeps the details read before.
+- Moving an issue (issue 631). A card is dragged to another column, and
+  the drop moves the issue to that column's status. A card that can move
+  shows a hand to grab it by, and a closed hand while it is carried. While
+  it is dragged, only the column under the pointer speaks: the exact
+  command a drop runs, `timber __app-issue-update --tracker=<tracker>
+  --status=<name> --any-direction -- <key>`, before the drop, with the
+  column ringed; or why it cannot go there ("TIM-88 is here.", "TIM-88
+  cannot move to No status.", the forward-only reason, or "Jira offers no
+  move from In Progress to To Do for TIM-80." when the statuses Timber
+  read for the issue, as it was pressed, leave that one out). A drop
+  there says the same in the line under the pickers and runs nothing. A
+  read that failed limits nothing: Timber's answer to the move decides.
+  The columns stay as they were while a card is dragged. A press becomes
+  a drag only after the pointer moves a little, so a click on the title
+  still opens the details; controls on the card keep their own press.
+- The keyboard does the same from each card's Move to button (an arrow
+  beside Open in the tracker, shown while the pointer is on the card or
+  the keyboard in it), and the List from its Status, which is a
+  button with a small arrow: a menu lists each status with the command
+  under it. Up and Down move, Enter chooses, Escape closes and gives the
+  keyboard back to the button, which it keeps after the move draws the
+  card in its new column.
+- A move shows the card in its new place at once, and the board is read
+  again after it, whatever happened, since even a stopped move may have
+  landed. Done, the line under the pickers says "Moved TIM-88 to Done.";
+  refused, the card goes back and the line says Timber's reason, as an
+  alert. There is no Undo: a wrong move is corrected by moving the card
+  back, which is why moves pass `--any-direction`. Bots' moves never do,
+  so they still never go backward.
+- Which moves the Timber found makes is read as soon as a list shows, with
+  a probe that changes nothing, so a card can be dropped at once, and
+  again after Refresh unless it moves both ways, so a newer Timber shows
+  without a restart. A Timber without
+  `--any-direction` (0.4.0 and before) moves only forward: a status behind
+  the issue (an earlier category on Jira and Linear, any status for a
+  closed GitHub issue) shows disabled with "This Timber moves an issue
+  only forward, so a move back to an earlier status needs a Timber built
+  from its main branch.", and its commands leave the option out. A Timber
+  without `__app-issue-update` (0.2.0) says the board cannot move issues
+  and that Timber 0.3.0 or newer can. GitHub moves only through a
+  Project's Status field: without `[github].project` the board says to set
+  the Project in Issue tracking, and a Project's issue of another
+  repository says Timber moves only this repository's. On a list whose
+  columns are not the Project's, the issue's options are read when it is
+  picked up.
 
 ## Workspace
 

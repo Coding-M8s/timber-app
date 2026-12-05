@@ -138,7 +138,7 @@ const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarku
 /** The text of each of the Board's columns as drawn, by its accessible name. */
 const columnsIn = (markup: string) => [...markup.matchAll(/<section class="board-column" aria-label="([^"]*)"/g)].map(match => match[1]);
 /** Each column's status dot, by its accessible name: the category it stands for. */
-const dotsIn = (markup: string) => [...markup.matchAll(/<section class="board-column" aria-label="([^"]*)"><header class="board-column-head"><span class="board-column-dot ([a-z-]+)" aria-hidden="true"><\/span>/g)].map(match => `${match[1]}: ${match[2]}`);
+const dotsIn = (markup: string) => [...markup.matchAll(/<section class="board-column" aria-label="([^"]*)"[^>]*><header class="board-column-head"><span class="board-column-dot ([a-z-]+)" aria-hidden="true"><\/span>/g)].map(match => `${match[1]}: ${match[2]}`);
 const pressed = (markup: string) => /<button type="button" class="board-view-choice" aria-pressed="true">([^<]*)<\/button>/.exec(markup)?.[1] ?? null;
 
 describe("the board's two views in the window", () => {
@@ -181,8 +181,8 @@ describe("the board's two views in the window", () => {
 		await settle();
 		const markup = render(store);
 		expect(pressed(markup)).toBe("Board");
-		expect(columnsIn(markup)).toEqual(["Open, 3", "In progress, 2", "Done, 2"]);
-		expect(dotsIn(markup)).toEqual(["Open, 3: open", "In progress, 2: in-progress", "Done, 2: closed"]);
+		// One column per status, by category, each with the dot of its category, so a card dropped on one moves there.
+		expect(dotsIn(markup)).toEqual(["To Do, 2: open", "Selected for Dev, 1: open", "In Progress, 1: in-progress", "In Review, 1: in-progress", "Done, 1: closed", "Won&#x27;t Do, 1: closed"]);
 		expect(markup).toContain('<span class="label-chips" aria-label="Labels: proxy, bug">');
 		expect(markup).toContain(`<span class="person-initials" title="Alex Doe" style="--initials-tag:var(--tag-${labelColor("Alex Doe")})" aria-hidden="true">AD</span>`);
 	});

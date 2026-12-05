@@ -166,6 +166,7 @@ export function createDesktopEngine(): Engine {
 		listBoardFilters: request => rpc.request.listBoardFilters(request, { maxRequestTime: 60_000 }),
 		listIssuePeople: request => rpc.request.listIssuePeople(request, { maxRequestTime: 60_000 }),
 		readIssueStatuses: request => rpc.request.readIssueStatuses(request, { maxRequestTime: 60_000 }),
+		readMoveSupport: (repository, tracker) => rpc.request.readMoveSupport({ repository, tracker }, { maxRequestTime: 30_000 }),
 		readIssueDetails: request => rpc.request.readIssueDetails(request, { maxRequestTime: 60_000 }),
 		// The main process stops a stuck list after 30 seconds.
 		readBackups: repository => rpc.request.readBackups({ repository }, { maxRequestTime: 60_000 }),

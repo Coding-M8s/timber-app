@@ -25,7 +25,7 @@ import type { RestoreTag } from "./saved-sessions";
 import type { SyncActionRequest } from "./sync-actions";
 import type { SetBaseRequest } from "./timber-base";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "./timber-pr";
-import type { NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest } from "./model";
+import type { IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest } from "./model";
 import type { Preferences } from "./preferences";
 import type { IconChoice, IconTarget } from "./sidebar-icons";
 import type { HeaderTarget, SetWorktreeTagRequest, TagColor } from "./worktree-tags";
@@ -143,6 +143,7 @@ export type AppRPC = {
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listIssues: { params: IssueListRequest; response: Answer<"listIssues"> };
 			readIssueStatuses: { params: IssueStatusesRequest; response: Answer<"readIssueStatuses"> };
+			readMoveSupport: { params: { repository: string; tracker: IssueTracker }; response: Answer<"readMoveSupport"> };
 			readIssueDetails: { params: IssueDetailsRequest; response: Answer<"readIssueDetails"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listBoardFilters: { params: BoardFiltersRequest; response: Answer<"listBoardFilters"> };
