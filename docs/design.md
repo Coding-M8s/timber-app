@@ -2975,7 +2975,9 @@ its sleeping chip keeps the chip's name, such as loop-review, and Start
 brings the agent back by its own name in the same conversation, without
 the workflow's arguments, so a looping workflow does not go on looping;
 the woken chip keeps the name after the agent ends, as a name the person
-gave would. Only an agent found by its own process, such as Claude Code,
+gave would. A workflow whose command is a wrapper, such as a
+claude-personal script that sets the config folder and runs claude, sleeps
+the same way, and Start brings the agent back in that config folder. Only an agent found by its own process, such as Claude Code,
 or one started with nothing that could pick a conversation, such as a
 Codex with no prompt after its name, can be found; on macOS and Windows a
 workflow's own agent always stays awake with that reason; for

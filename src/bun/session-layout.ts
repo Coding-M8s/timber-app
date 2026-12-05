@@ -54,9 +54,11 @@ import type { RunningSession } from "./terminals";
  *   running Claude Code's own file for its process), else from the words
  *   of its recipe and a UUID among its arguments, else by the search at
  *   quit when it is the only session of that agent in its worktree and
- *   folder and only one conversation fits. It must use the folder it would
- *   use when started again, from its row or by its name. Otherwise the chip
- *   is saved as a shell, so it never comes back in the wrong conversation.
+ *   folder and only one conversation fits. From its row, it must use the
+ *   folder the row gives it. By its name, a folder other than the app's,
+ *   as a wrapper such as `claude-personal` sets, is saved with it and set
+ *   again when it starts. Otherwise the chip is saved as a shell, so it
+ *   never comes back in the wrong conversation.
  * - A session put to sleep (issue 533) is found the same way, at once, and
  *   kept in the carry like one read at launch, marked asleep, so its chip
  *   comes back asleep after a restart too. One that could not come back
@@ -336,9 +338,17 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		if (session.kind !== "terminal" && !own) return null;
 		// An agent from Timber's own command is read as typed by its name, never as a row in Settings: Timber gave its command.
 		const typed = typedAgent(processes, own ? [] : rows, { process: processFolder, row: rowFolder });
-		if (typed === null || (own && typed.program !== session.program)) return null;
+		// A wrapper names no agent (`program` is null): the one agent in front of it is the workflow's.
+		if (typed === null || (own && session.program !== null && typed.program !== session.program)) return null;
 		// Only an attempt is known to start in a new conversation: a workflow's arguments are its own, and may pick one.
 		return { ...typed, attempt: own && session.attempt };
+	}
+
+	/** The folder a typed agent started by its name keeps, when it is not the one the app would give it, as when a wrapper sets it: it starts again with its variable set to it. */
+	function ownFolder(agent: Typed): { folder?: string } {
+		if (agent.row !== null) return {};
+		const fallback = defaultFolder(agent.program);
+		return fallback !== null && realFolder(fallback) === realFolder(agent.folder) ? {} : { folder: agent.folder };
 	}
 
 	/** Whether a typed agent, started again, would use `folder`: from its row, which must still run it with nothing after its executable, or by its own name. */
@@ -348,9 +358,9 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			const command = row === undefined ? null : agentCommand(row);
 			return row !== undefined && command !== null && command.ok && command.arguments.length === 0 && rowAgent(row, command.executable)?.id === found.program && rowFolder(row, found.program) === folder;
 		}
-		// Started by its name, it must be one of the agent's own names, and use the folder the app would give it.
+		// Started by its name, it must be one of the agent's own names. A folder other than the app's is kept with it (`ownFolder`) and set again when it starts.
 		const agent = agentById(found.program);
-		return [...agent.executables, ...agent.sharedExecutables].includes(found.executable) && defaultFolder(found.program) === folder;
+		return [...agent.executables, ...agent.sharedExecutables].includes(found.executable);
 	}
 
 	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. `fronted` gets the Terminal chips with a program in front. */
@@ -375,7 +385,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 				const id = typedIds.get(session.id);
 				// Found nowhere, or found twice: a shell.
 				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: "terminal" as const, agent: null, typed: null, conversation: null };
-				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable }, conversation: id };
+				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable, ...ownFolder(agent) }, conversation: id };
 			}
 			return found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session;
 		});

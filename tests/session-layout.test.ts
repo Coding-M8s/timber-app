@@ -738,11 +738,14 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 		expect(asked).toEqual([["claude-projects", CLAUDE, `${HOME}/.claude`]]);
 	});
 
-	test("an agent that keeps its conversations where a restart would not look is a terminal", async () => {
+	test("an agent that keeps its conversations where the app would not look, as a wrapper sets it, is saved with that folder", async () => {
 		live = [shell("1", 100)];
-		typedLayout({ 100: [program(101, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/elsewhere/claude" } })] }, { byProcess: () => CLAUDE }).save();
-		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		const asked: string[] = [];
+		typedLayout({ 100: [program(101, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: "/elsewhere/claude" } })] }, { byProcess: (_store, _process, folder) => (asked.push(folder), CLAUDE) }).save();
+		expect((await saved())?.w1!.sessions).toEqual([{ kind: "terminal", typed: { program: "claude", executable: "claude", conversation: CLAUDE, folder: "/elsewhere/claude" } }]);
+		expect(asked).toEqual(["/elsewhere/claude"]);
 	});
+
 
 	test("an environment that could not be read is a terminal", async () => {
 		live = [shell("1", 100)];
@@ -961,8 +964,28 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			expect(kept).toEqual([{ id: "a", outcome: "kept", reason: refusal }]);
 			expect(refusal).toBe("It runs the loop-review workflow's own command, and Timber could not find that agent's conversation.");
 			expect(typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).sleepable(["a"])).toEqual({ a: refusal });
+			// A wrapper that names no agent and runs none Timber knows.
 			live = [workflowAgent("b", 301, "claude", { program: null })];
-			expect(typedLayout({ 301: [program(301, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["b"])).toEqual([{ id: "b", outcome: "kept", reason: workflowSleepRefusal("loop-review") }]);
+			expect(typedLayout({ 301: [program(301, ["vim"])] }, { byProcess: () => CLAUDE }).sleep(["b"])).toEqual([{ id: "b", outcome: "kept", reason: refusal }]);
+		});
+
+		test("a wrapper that names no agent, such as claude-personal, sleeps as the agent it runs, with the folder it set", () => {
+			const personal = `${HOME}/.claude-personal`;
+			live = [workflowAgent("a", 300, "claude", { program: null, conversationFolder: null })];
+			const asked: string[] = [];
+			const processes = { 300: [program(300, ["claude", "/implement"], { environment: { HOME, CLAUDE_CONFIG_DIR: personal } })] };
+			const layout = typedLayout(processes, { byProcess: (_store, _process, folder) => (asked.push(folder), CLAUDE) });
+			expect(layout.sleepable(["a"])).toEqual({ a: null });
+			const outcomes = layout.sleep(["a"], { snooze: "w1" });
+			expect(outcomes).toMatchObject([{ id: "a", outcome: "asleep", saved: { kind: "terminal", name: "loop-review", asleep: true, typed: { program: "claude", executable: "claude", conversation: CLAUDE, folder: personal } } }]);
+			expect(asked.every(folder => folder === personal)).toBe(true);
+		});
+
+		test("one in the app's own folder saves no folder", () => {
+			live = [workflowAgent("a", 300, "claude", { program: null })];
+			const outcomes = typedLayout({ 300: [program(300, ["claude"], { environment: { HOME, CLAUDE_CONFIG_DIR: `${HOME}/.claude` } })] }, { byProcess: () => CLAUDE }).sleep(["a"]);
+			expect(outcomes).toMatchObject([{ id: "a", outcome: "asleep", saved: asleep("claude", CLAUDE) }]);
+			expect((outcomes[0] as { saved: { typed: object } }).saved.typed).not.toHaveProperty("folder");
 		});
 
 		test("a Codex started with nothing after its name, alone in its worktree, is found by the search", () => {
@@ -1008,7 +1031,9 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			const own = { kind: "agent", program: "claude", attempt: false, workflow: "loop-review" };
 			expect(readsAsTyped(own, { attempts: false, workflows: true })).toBe(true);
 			expect(readsAsTyped(own, { attempts: true, workflows: false })).toBe(false);
-			expect(readsAsTyped({ ...own, program: null }, { attempts: true, workflows: true })).toBe(false);
+			// A workflow's wrapper may name no agent; an attempt's command always names its own.
+			expect(readsAsTyped({ ...own, program: null }, { attempts: false, workflows: true })).toBe(true);
+			expect(readsAsTyped({ ...own, program: null, workflow: null, attempt: true }, { attempts: true, workflows: true })).toBe(false);
 			expect(readsAsTyped({ ...own, kind: "terminal" }, { attempts: true, workflows: true })).toBe(false);
 			expect(readsAsTyped({ ...own, workflow: null }, { attempts: false, workflows: true })).toBe(false);
 			expect(readsAsTyped({ ...own, workflow: null, attempt: true }, { attempts: true, workflows: false })).toBe(true);

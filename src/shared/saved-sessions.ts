@@ -1,3 +1,4 @@
+import { isFullPath } from "./agent-lookup";
 import { AGENTS, type AgentId } from "./agent-registry";
 import { cleanSessionName } from "./terminal";
 
@@ -35,13 +36,27 @@ export const SAVED_MISS_LIMIT = 3;
  * (see src/bun/session-layout.ts). `row` is the agent row in Settings it
  * matched, when one did; `executable` the name it was typed as, never a
  * path or arguments. Only an agent with a way back to a conversation, and
- * only with that conversation.
+ * only with that conversation. `folder` is where it keeps its conversations
+ * (such as `CLAUDE_CONFIG_DIR`), as a full path, when that is not where the
+ * app would start it by its name: a wrapper such as a `claude-personal`
+ * script sets it, and it comes back with the variable set to it. Left out
+ * from its row's agent, whose row says the folder. An older version reads
+ * none, and starts it in a new conversation or a shell.
  */
 export interface SavedTyped {
 	program: AgentId;
 	row?: string;
 	executable: string;
 	conversation: string;
+	folder?: string;
+}
+
+/** The longest saved conversation folder: a full path, never a hand-edited essay. */
+const TYPED_FOLDER_LIMIT = 4096;
+
+/** Whether a saved conversation folder can be trusted: a full path on one line. */
+function isTypedFolder(value: unknown): value is string {
+	return typeof value === "string" && value.length <= TYPED_FOLDER_LIMIT && value.trim() === value && isFullPath(value) && !/[\0\r\n]/.test(value);
 }
 
 /**
@@ -121,12 +136,14 @@ const TYPED_EXECUTABLE = /^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$/;
 /** A typed agent as read, or null when any part of it cannot be trusted. */
 export function readTyped(value: unknown): SavedTyped | null {
 	if (!isRecord(value)) return null;
-	const { program, row, executable, conversation } = value;
+	const { program, row, executable, conversation, folder } = value;
 	const agent = AGENTS.find(candidate => candidate.id === program);
 	if (agent === undefined || agent.resume === null || !isConversationId(conversation)) return null;
 	if (typeof executable !== "string" || !TYPED_EXECUTABLE.test(executable)) return null;
 	if (row !== undefined && (typeof row !== "string" || cleanSessionName(row) !== row)) return null;
-	return { program: agent.id, ...(row === undefined ? {} : { row }), executable, conversation };
+	// A row's agent takes its row's folder: a folder beside a row is not one this app wrote.
+	if (folder !== undefined && (row !== undefined || !isTypedFolder(folder))) return null;
+	return { program: agent.id, ...(row === undefined ? {} : { row }), executable, conversation, ...(folder === undefined ? {} : { folder }) };
 }
 
 /** Whether a saved session was put to sleep (issue 533), and after how many minutes idle: idle only with asleep, in whole minutes up to a day. */
@@ -232,8 +249,8 @@ export interface LiveSession {
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored?: RestoreTag | null;
-	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`). */
-	typed?: { program: AgentId; row: string | null; executable: string } | null;
+	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`), and its folder when not the app's (`SavedTyped.folder`). */
+	typed?: { program: AgentId; row: string | null; executable: string; folder?: string } | null;
 }
 
 /**
@@ -466,8 +483,8 @@ export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
 	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
-	const { program, row, executable } = session.typed;
-	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation } };
+	const { program, row, executable, folder } = session.typed;
+	return { kind: "terminal", ...named, typed: { program, ...(row === null ? {} : { row }), executable, conversation: session.conversation, ...(row === null && folder !== undefined ? { folder } : {}) } };
 }
 
 /** A session on its way into the file: its id when it runs, its saved index when it has one, and what is saved of it. */

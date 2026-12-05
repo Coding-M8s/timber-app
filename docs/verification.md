@@ -11283,3 +11283,24 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5, on a GNOME Wayland desktop
 - Not run: the quit question answered by a person in the real window
   (Quit, Keep running), quitting while an update restarts the app, macOS,
   and Windows.
+
+## A workflow's wrapper agent and a typed agent's own config folder sleep and come back
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5. A workflow whose command was a
+`claude-personal` script (`CLAUDE_CONFIG_DIR="$HOME/.claude-personal" exec
+claude "$@"`) stayed awake with "It runs the implement workflow's own
+command, and Timber could not find that agent's conversation.": the
+command named no agent, and its folder was not the app's.
+
+- tests/session-layout.test.ts: a wrapper that names no agent sleeps as the
+  agent it runs, with the folder it set, looking for the conversation only
+  there; one in the app's own folder saves no folder; a wrapper that runs
+  no known agent stays awake with the workflow's reason; a typed agent in
+  a folder of its own is saved with it; `readsAsTyped` reads a workflow's
+  wrapper but never an attempt with no program.
+- tests/terminals.test.ts, "an agent typed into a terminal": one with a
+  folder of its own comes back as `claude --resume <id>` with
+  `CLAUDE_CONFIG_DIR` set to it; one without leaves it as the app has it.
+- tests/saved-sessions-parse.test.ts: the folder is read back only as a
+  full path on one line and never beside a row, and saved only without a
+  row.

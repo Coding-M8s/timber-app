@@ -327,11 +327,12 @@ export interface RunningSession {
 	workflow: string | null;
 }
 
-/** A typed agent the app started again: which agent, the row it started from, and the name it was typed as. */
+/** A typed agent the app started again: which agent, the row it started from, the name it was typed as, and its own conversation folder (`SavedTyped.folder`). */
 export interface TypedRun {
 	program: AgentId;
 	row: string | null;
 	executable: string;
+	folder?: string;
 }
 
 interface Live {
@@ -436,7 +437,7 @@ export interface AgentLaunch {
 	/** Set on top of the session's environment, and taken out of it, as Timber asks for an arena attempt. */
 	environment?: Record<string, string>;
 	unset?: string[];
-	/** For an agent from Settings: the agent picked for its row, and its config folder as typed. */
+	/** For an agent from Settings: the agent picked for its row, and its config folder as typed. For a typed agent started by its name: the folder it kept its conversations in, when not the app's. */
 	chosen?: AgentSetting["agent"];
 	configFolder?: string;
 	/** A typed agent started by the name it was typed as, not from a row: the name itself must be the agent. */
@@ -1304,7 +1305,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/**
 	 * What a typed agent starts as: from its row in Settings when that row
 	 * runs it with nothing after its executable, so nothing the person never
-	 * typed is added; else by the name it was typed as.
+	 * typed is added; else by the name it was typed as, with its folder
+	 * variable set to the folder it kept its conversations in when that was
+	 * not the app's, as a wrapper script such as `claude-personal` sets it.
 	 */
 	function typedLaunchOf(typedSaved: SavedTyped, rows: readonly AgentSetting[]): { launch: AgentLaunch; typed: TypedRun } {
 		const row = typedSaved.row === undefined ? null : findAgent(rows, typedSaved.row);
@@ -1316,8 +1319,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const definition = agentById(typedSaved.program);
 		const section = "the terminal it was typed into";
 		return {
-			launch: { name: definition.name, executable: typedSaved.executable, arguments: [], words: { what: definition.name, command: `The name ${definition.name} was typed as`, section }, section, chosen: typedSaved.program, typedName: true },
-			typed: { program: typedSaved.program, row: null, executable: typedSaved.executable },
+			launch: { name: definition.name, executable: typedSaved.executable, arguments: [], words: { what: definition.name, command: `The name ${definition.name} was typed as`, section }, section, chosen: typedSaved.program, typedName: true, ...(typedSaved.folder === undefined ? {} : { configFolder: typedSaved.folder }) },
+			typed: { program: typedSaved.program, row: null, executable: typedSaved.executable, ...(typedSaved.folder === undefined ? {} : { folder: typedSaved.folder }) },
 		};
 	}
 
