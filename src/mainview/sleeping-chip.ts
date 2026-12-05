@@ -1,4 +1,5 @@
 import { type AgentSetting, agentCommand, findAgent, rowAgent } from "../shared/agent";
+import { agentWordsOf } from "../shared/env-command";
 import type { SavedSession } from "../shared/saved-sessions";
 import type { AgentBrand } from "../shared/session-status";
 
@@ -19,7 +20,10 @@ export function sleepingChipBrand(saved: SavedSession, agents: readonly AgentSet
 	const setting = findAgent(agents, saved.agent);
 	if (setting === null) return null;
 	const command = agentCommand(setting);
-	return rowAgent(setting, command.ok ? command.executable : "")?.id ?? null;
+	if (!command.ok) return rowAgent(setting, "")?.id ?? null;
+	// A command that starts with `env` is the agent it runs (issue 659).
+	const words = agentWordsOf(command.executable, command.arguments, program => rowAgent(setting, program) !== null);
+	return rowAgent(setting, words.executable)?.id ?? null;
 }
 
 /** What will start when the chip is shown, for the pane and the chip's description. */

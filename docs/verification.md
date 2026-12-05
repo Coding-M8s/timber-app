@@ -11999,3 +11999,49 @@ Run on 2026-12-05, Linux x64 with Bun 1.4.5 and Claude Code 2.1.337.
   finding introduced in the changed files. No em dashes in the change.
 - Not run: the desktop window by hand, Windows, and macOS. The rest of the
   suite was left to CI.
+
+## Sessions of an agent row set up as `env VAR=... program` come back in their conversation (issue 659)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5:
+
+- Diagnosis: for a row `env CLAUDE_CONFIG_DIR=<folder> claude`,
+  `resumableAgent("env", ["CLAUDE_CONFIG_DIR=<folder>", "claude"], ...)`
+  gave null, as its first argument is not an option, so no `--session-id`
+  or `--resume` was added, the layout kept no conversation, and the
+  session's `shell` was env's path, which the chip showed as "env".
+- tests/env-command.test.ts: the plain form with none, one, or several
+  variables, `/usr/bin/env` and `ENV.EXE`, a later word winning, `=` in a
+  value, `__proto__` kept as a variable, and options or no program left
+  unread.
+- tests/terminals.test.ts, "a command that starts with env (issue 659)",
+  with stand-in `claude` and `codex` that print their arguments and folder
+  variable, run through the system's real `/usr/bin/env` in a real pseudo
+  terminal: a fresh Claude Code gets `--session-id` right after `claude`
+  in the folder env sets, the command shown equals what runs, the shell is
+  `claude`, and `running()` has the conversation and folder kept at quit;
+  after a restart it goes back with `--resume`, its env folder winning over
+  the row's Config folder; Codex with `CODEX_HOME` goes back with `resume`
+  and is kept with its folder for the search at quit; `env FOO=bar sh -c`
+  runs as before; `env -u FOO claude` with Claude Code picked, and
+  `env X=1 claude --continue`, start as typed; a wrapper picked as Claude
+  Code gets the words after it; `savedPrograms` names the agent.
+- tests/mock-terminals.test.ts, tests/agent-row-pick.test.tsx, and
+  tests/saved-chips.test.ts: the mock's words and shell, Settings' Detect
+  and hint (including a row whose Config folder differs from the folder
+  env sets, and no plan limits for a detected env row), and the sleeping
+  chip's mark, for the same commands.
+- The whole save at quit, in tests/terminals.test.ts: `createSessionLayout`
+  with the real foreground and conversation checks keeps
+  `{"kind":"agent","agent":"Claude Personal","conversation":"<uuid>"}` for
+  the env row once its conversation file is in the folder env sets, and
+  opening it with that conversation goes back with `--resume`.
+- `bun run test tests/agent-format.test.ts tests/agent-lookup.test.ts tests/agents-section-parts.test.ts tests/chops.test.ts tests/cli-first-setup.test.ts tests/editor-launch.test.ts tests/env-command.test.ts tests/editor-session.test.ts tests/handoffs.test.ts tests/launch-listing.test.ts tests/mock-status-hooks.test.ts tests/mock-terminals.test.ts tests/opencode-status-hook.test.ts tests/ports.test.ts tests/rebase-agent.test.ts tests/saved-chips.test.ts tests/session-layout-split.test.ts tests/session-sleep.test.ts tests/session-layout.test.ts tests/session-naming.test.ts tests/status-files.test.ts tests/store.test.ts tests/terminals-windows.test.ts tests/terminals.test.ts tests/workflow-agent-session.test.ts tests/agent-row-pick.test.tsx tests/agent-sign-in.test.tsx tests/agents.test.tsx tests/worktree-setup-session.test.ts tests/chop-run.test.tsx tests/generate-store.test.tsx tests/plan-limits.test.tsx tests/repository-agents.test.tsx tests/session-restore.test.tsx tests/sleep-window.test.tsx tests/sleeping-chip-window.test.tsx tests/status-hooks-ui.test.tsx tests/agent-resume.test.ts tests/status-hook-files.test.ts`:
+  921 passed, 0 failed, 15 skipped, 39 files.
+- `bun run typecheck`: exit 0. `bun run check:fallow:quick`: no issues
+  found. `bunx --no-install fallow audit --base origin/main`: "No
+  introduced issues in 16 changed files", after `rowExtras` and
+  `agentStartOf` were split so neither grew more complex.
+- No em dashes in the changed files.
+- Not run: the whole suite locally (CI runs it), the real Claude Code or
+  Codex behind `env` (the stand-ins print their arguments and folder),
+  Windows beyond CI's job, and macOS.

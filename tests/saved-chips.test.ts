@@ -123,6 +123,10 @@ describe("how a sleeping chip reads", () => {
 		expect(sleepingChipBrand({ kind: "agent", agent: "Plain" }, agents)).toBeNull();
 		expect(sleepingChipBrand({ kind: "agent", agent: "Gone" }, agents)).toBeNull();
 		expect(sleepingChipBrand({ kind: "terminal" }, agents)).toBeNull();
+		// A command that starts with env is the agent it runs (issue 659).
+		const envRows = [{ name: "Personal", command: "env CLAUDE_CONFIG_DIR=/x claude" }, { name: "Plain", command: "env A=1 sh" }];
+		expect(sleepingChipBrand({ kind: "agent", agent: "Personal" }, envRows)).toBe("claude");
+		expect(sleepingChipBrand({ kind: "agent", agent: "Plain" }, envRows)).toBeNull();
 	});
 
 	test("the pane says what will start", () => {

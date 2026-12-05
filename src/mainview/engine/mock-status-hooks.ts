@@ -1,6 +1,7 @@
 import { type AgentSetting, agentCommand } from "../../shared/agent";
 import { type AgentId, agentById } from "../../shared/agent-registry";
 import { agentProgram } from "../../shared/agent-resume";
+import { agentWordsOf } from "../../shared/env-command";
 import type { Engine } from "../../shared/engine";
 import {
 	type HookDetails, type HookState, STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
@@ -53,7 +54,10 @@ const tokenOf = (file: MockHookFile) => file.text === null ? "missing" : `text:$
 
 function programOf(agent: AgentSetting): AgentId | null {
 	const built = agentCommand(agent);
-	return built.ok ? agentProgram(built.executable, null, agent.agent ?? null) : agent.agent ?? null;
+	if (!built.ok) return agent.agent ?? null;
+	// A command that starts with `env` is the agent it runs, as in the main process (issue 659).
+	const words = agentWordsOf(built.executable, built.arguments, program => agentProgram(program, null, agent.agent ?? null) !== null);
+	return agentProgram(words.executable, null, agent.agent ?? null);
 }
 
 function inspect(store: StatusHookStore, agent: AgentId): InspectedHook | null {

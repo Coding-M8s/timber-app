@@ -3,6 +3,7 @@ import { usageSetting } from "../shared/agent-usage";
 import { AGENTS, type AgentDefinition, type AgentId, agentByExecutable, agentById, executableName } from "../shared/agent-registry";
 import { type RepositoryAgentChange, type RepositoryAgents, pickOf } from "../shared/repository-agents";
 import { resumableAgent } from "../shared/agent-resume";
+import { agentWordsOf, startsWithEnv } from "../shared/env-command";
 import { type AgentLocation, describeAgentLookup, lookupOf } from "../shared/agent-lookup";
 import { type AgentSignIn, SIGN_IN_MILLISECONDS, type SignInState, signInOf } from "../shared/agent-sign-in";
 import { generateOf } from "../shared/generate-text";
@@ -169,21 +170,51 @@ function limitsAgent(setting: AgentSetting, agent: (AgentDefinition & { id: Agen
 	return asked === null ? null : { agent: agent.id, name: agent.name, source: agent.usage.source };
 }
 
+/** A row's command as the agent rules read it: through `env` when it runs an agent, as the main process starts it (issue 659). Null when it cannot be read. */
+function rowWords(command: ReturnType<typeof agentCommand>, picked: AgentDraft["agent"]): ReturnType<typeof agentWordsOf> | null {
+	if (!command.ok) return null;
+	const pick = picked === "" ? {} : { agent: picked };
+	return agentWordsOf(command.executable, command.arguments, program => rowAgent(pick, program) !== null || sharedName(program));
+}
+
+/** Whether a row goes back to its conversation: not when its arguments start it as typed, such as `claude --continue`, nor when `env` is not read through, such as `env -i claude`. */
+function rowResumes(words: { executable: string; arguments: string[] } | null, agent: AgentId | null): boolean {
+	return words !== null && !startsWithEnv(words.executable) && resumableAgent(words.executable, words.arguments, null, agent) !== null;
+}
+
+/**
+ * The agent whose plan limits a row asks for: the picked one, else the one
+ * its executable is by name. A command detected through `env` is not asked,
+ * as the main process asks the executable without env's variables.
+ */
+function limitsRowAgent(draft: AgentDraft, agent: (AgentDefinition & { id: AgentId }) | null, command: ReturnType<typeof agentCommand>): (AgentDefinition & { id: AgentId }) | null {
+	if (draft.agent !== "" || !command.ok) return agent;
+	return rowAgent({}, command.executable);
+}
+
+/** Whether the command's own `env` sets the folder variable to another folder than the row's, which wins when the agent runs, so the hint does not promise the row's. */
+function setByEnv(words: ReturnType<typeof agentWordsOf> | null, folder: AgentRowModel["folder"], typed: string): boolean {
+	const variables = words?.env?.variables;
+	return folder !== null && variables !== undefined && Object.hasOwn(variables, folder.variable) && variables[folder.variable] !== typed;
+}
+
 /** What a row's Agent picker, Config folder, and hint show, from the row as typed. */
 function rowExtras(draft: AgentDraft, setting: AgentSetting): Pick<AgentRowModel, "detectLabel" | "folder" | "hint" | "limits"> & { kept: boolean } {
 	const command = agentCommand(setting);
-	const executable = command.ok ? command.executable : "";
+	const words = rowWords(command, draft.agent);
+	const executable = words?.executable ?? "";
 	const detected = command.ok ? rowAgent({}, executable) : null;
 	const shared = command.ok && detected === null && sharedName(executable);
 	const detectLabel = detectChoiceLabel(detected?.name ?? null, shared);
 	const agent = draft.agent === "" ? detected : rowAgent({ agent: draft.agent }, executable);
 	const folder = rowFolder(conversationsOf(agent));
 	const typed = draft.configFolder.trim();
-	// A command that starts as typed, such as `claude --continue`, still gets the folder, but the app does not take it back to a conversation.
-	const resumes = command.ok && resumableAgent(executable, command.arguments, null, agent?.id ?? null) !== null;
+	const envFolder = setByEnv(words, folder, typed);
+	// A command that starts as typed still gets the folder, but the app does not take it back to a conversation.
+	const resumes = rowResumes(words, agent?.id ?? null);
 	const unrecognized = draft.agent === "" && command.ok && detected === null && !shared;
 	const kept = folder !== null && typed !== "";
-	return { detectLabel, folder, hint: rowHint(folder, typed !== "", resumes, unrecognized), limits: limitsAgent(setting, agent, command.ok ? executable : null, kept ? typed : null), kept };
+	return { detectLabel, folder, hint: rowHint(folder, typed !== "", resumes, unrecognized, envFolder), limits: limitsAgent(setting, limitsRowAgent(draft, agent, command), command.ok ? command.executable : null, kept ? typed : null), kept };
 }
 
 /** The words of the Agent picker's first choice: the agent its command names, if any. `shared` for a name other programs install too. */
@@ -201,7 +232,8 @@ export function rowFolder(conversations: { folderVariable: string; folder: strin
  * Config folder is typed, whether it `resumes` there, or, when its command
  * is `unrecognized` and no agent is picked, that it starts fresh.
  */
-export function rowHint(folder: AgentRowModel["folder"], typed: boolean, resumes: boolean, unrecognized: boolean): string | null {
+export function rowHint(folder: AgentRowModel["folder"], typed: boolean, resumes: boolean, unrecognized: boolean, setByCommand = false): string | null {
+	if (folder !== null && typed && setByCommand) return `Its command sets ${folder.variable} with env, which wins over this folder.`;
 	if (folder !== null && typed) return resumes ? `Starts with ${folder.variable} set to this folder, and goes back to its conversation from there after a restart.` : `Starts with ${folder.variable} set to this folder.`;
 	if (unrecognized) return "Not recognized from its command, so it starts fresh after a restart. Pick its agent to go back to its conversation.";
 	return null;

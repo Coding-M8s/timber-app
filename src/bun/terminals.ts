@@ -7,6 +7,7 @@ import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { type AgentId, type ConversationStore, agentByExecutable, agentById } from "../shared/agent-registry";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../shared/agent-resume";
 import { describeCommandLine } from "../shared/command-line";
+import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-command";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
@@ -919,6 +920,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			missing: boolean;
 			/** A typed agent could not come back, so the shell starts in its place. */
 			shellInstead?: boolean;
+			/** The agent's own executable, for the session's `shell`, when `env` starts it (issue 659); else argv's first word is. */
+			shell?: string;
 		}
 		| { ok: false; result: OpenTerminalResult };
 
@@ -963,34 +966,99 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** What an agent found at `path` starts with, and where it keeps its conversations. */
 	function agentStartOf(launch: AgentLaunch, path: string, resume: string | null, settings: boolean, typed: AgentId | null): Start {
-		const argv = [path, ...launch.arguments];
+		const chosen = settings ? launch.chosen : null;
+		// Only a row from Settings is read through `env`: a workflow's agent and an arena attempt run as Timber gives them, and a typed agent is a row with nothing after its executable, or a bare name, so never `env`.
+		const words = settings && typed === null ? launchWordsOf(launch, path, chosen) : plainWords(launch, path);
+		const argv = [...words.head, ...words.arguments];
 		// What the found file leads to tells a name other programs install too, such as `agent`. The agent still starts as found, since some read the name they were started as.
-		const real = realPathOf(path);
+		const { real } = words;
 		// A typed agent started by its name must be that agent by its name; one from its row, the row's agent.
 		if (typed !== null && !isTypedAgent(launch, real, typed)) return { ok: true, kind: "terminal", base: "Terminal", argv: [], command: "", ...plain };
 		// An agent picked for the row in Settings takes the place of the name.
-		const program = agentProgram(launch.executable, real, settings ? launch.chosen : null);
+		const program = agentProgram(words.executable, real, chosen);
 		const kept = conversationsOf(program === null ? null : agentById(program));
-		const home = environment.HOME || homedir();
 		// The row's config folder, for an agent that keeps its conversations in one: the agent starts with its variable set to it, and is looked for there.
-		const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, home) : null;
-		const folder = kept === null ? null : own ?? conversationFolder(kept, environment, home);
-		const environmentSet = own !== null && kept !== null ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
-		const extra = { ...(environmentSet ? { environment: environmentSet } : {}), ...(launch.unset ? { unset: launch.unset } : {}) };
+		const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, environment.HOME || homedir()) : null;
+		const folder = kept === null ? null : folderOf(kept, own, words.variables);
+		const extra = { ...changesOf(launch, kept === null ? null : own, kept), ...(words.shell === path ? {} : { shell: words.shell }) };
 		if (!settings) return { ok: true, kind: "agent", base: launch.name, argv, command: describeCommandLine(argv), ...extra, ...plain, program, conversationFolder: folder };
-		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(launch, path, real, resume, folder, typed === null), ...extra, program, conversationFolder: folder };
+		return { ok: true, kind: "agent", base: launch.name, ...settingsConversation(words, chosen ?? undefined, resume, folder, typed === null), ...extra, program, conversationFolder: folder };
+	}
+
+	/** What an agent's environment gets and loses: the launch's own changes, and the row's config folder as the agent's folder variable. */
+	function changesOf(launch: AgentLaunch, own: string | null, kept: ReturnType<typeof conversationsOf>): { environment?: Record<string, string>; unset?: string[] } {
+		const environmentSet = own !== null && kept !== null ? { ...launch.environment, [kept.folderVariable]: own } : launch.environment;
+		return { ...(environmentSet ? { environment: environmentSet } : {}), ...(launch.unset ? { unset: launch.unset } : {}) };
+	}
+
+	/**
+	 * Where an agent keeps its conversations: the row's config folder, unless
+	 * the command's own `env` sets the folder variable, which then wins, as it
+	 * does when the agent runs; else the folder the environment names, with
+	 * the command's `env` variables on top of the app's (issue 659).
+	 */
+	function folderOf(kept: NonNullable<ReturnType<typeof conversationsOf>>, own: string | null, variables: Record<string, string>): string {
+		if (own !== null && !Object.hasOwn(variables, kept.folderVariable)) return own;
+		const merged = { ...environment, ...variables };
+		return conversationFolder(kept, merged, merged.HOME || homedir());
 	}
 
 	/** The arguments and the conversation of an agent from Settings: the saved one when it is still there, else a fresh one when the agent takes a new id. */
-	function settingsConversation(launch: AgentLaunch, path: string, real: string | null, resume: string | null, folder: string | null, fresh: boolean) {
+	function settingsConversation(words: AgentWords, chosen: AgentSetting["agent"], resume: string | null, folder: string | null, fresh: boolean) {
 		// The conversation is only ever checked in the agent's own folder, and only a UUID gets that far.
-		const resumable = resumableAgent(launch.executable, launch.arguments, real, launch.chosen);
+		// An `env` command not read through (`env -i claude`) starts as typed, so nothing lands among env's own words.
+		const resumable = startsWithEnv(words.executable) ? null : resumableAgent(words.executable, words.arguments, words.real, chosen);
 		const recipe = resumable === null ? null : agentById(resumable).resume;
 		const exists = (id: string, place: string) => recipe !== null && conversations.exists(recipe.conversations.store, id, place);
 		const pick = conversationPick({ recipe, resume, folder, exists, newId: () => conversations.newId(), fresh });
-		const started = [path, ...agentStartArguments(resumable, launch.arguments, pick)];
+		// What the app adds goes right after the agent's own executable: after `env` and its variables, when it starts the agent.
+		const started = [...words.head, ...agentStartArguments(resumable, words.arguments, pick)];
 		const conversation = pick === null ? null : "resume" in pick ? pick.resume : pick.fresh;
 		return { argv: started, command: describeCommandLine(started), resumable, conversation, missing: resume !== null && conversation !== resume };
+	}
+
+	/**
+	 * A launch's words as the agent rules read them. `executable` names the
+	 * agent and `arguments` are its own; `head` is what runs up to and with
+	 * the agent's executable, so the app's own words go right after it.
+	 */
+	interface AgentWords {
+		executable: string;
+		arguments: string[];
+		/** The file the agent's executable leads to with every link followed, or null. */
+		real: string | null;
+		head: string[];
+		/** The agent's executable, as found, for the session's `shell`. */
+		shell: string;
+		/** What `env` sets before the agent starts. */
+		variables: Record<string, string>;
+	}
+
+	function plainWords(launch: AgentLaunch, path: string): AgentWords {
+		return { executable: launch.executable, arguments: launch.arguments, real: realPathOf(path), head: [path], shell: path, variables: {} };
+	}
+
+	/**
+	 * A launch read through `env` when it starts with `env NAME=value ...` and
+	 * the program after it is an agent (issue 659): by the agent picked for the
+	 * row, else by the program's name. The program stays as typed, so `env`
+	 * looks it up with its own variables, as it always did; it is looked up
+	 * here too only for the file it leads to and the chip. Anything else is
+	 * read as it is, and runs as before.
+	 */
+	function launchWordsOf(launch: AgentLaunch, path: string, chosen: AgentSetting["agent"] | null): AgentWords {
+		const through = programThroughEnv(launch.executable, launch.arguments, launch.words);
+		if (through === null || agentProgram(through.read.program, through.real, chosen) === null) return plainWords(launch, path);
+		const { read } = through;
+		return { executable: read.program, arguments: read.arguments, real: through.real, head: [path, ...read.assignments, read.program], shell: through.path ?? read.program, variables: read.variables };
+	}
+
+	/** A command read through `env`, with its program looked up as `env` would, on the PATH it sets or the app's; null when it does not start with `env`. */
+	function programThroughEnv(executable: string, args: readonly string[], words: ExecutableWords): { read: EnvCommand; path: string | null; real: string | null } | null {
+		const read = readEnvCommand(executable, args);
+		if (read === null) return null;
+		const found = findExecutable(read.program, read.variables.PATH ?? environment.PATH ?? environment.Path ?? "", words);
+		return { read, path: found.ok ? found.path : null, real: found.ok ? realPathOf(found.path) : null };
 	}
 
 	/** Whether a launch is the typed agent `typed`: by the name it was typed as, or as the agent of its row. */
@@ -1342,7 +1410,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			if (statusFile !== null) folder?.remove(id);
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 		}
-		const session = sessionRecord(plan, start, id, name, shell, saved.restored);
+		const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored);
 		live = {
 			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
 			environment: baseEnvironment, cols, rows, launchName: start.base,
@@ -1478,6 +1546,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return (await agents()).map(agent => {
 				const built = agentCommand(agent);
 				if (!built.ok) return { name: agent.name, agent: agent.agent ?? null };
+				// A command that starts with `env` is the program it runs, as when it starts (issue 659).
+				const through = programThroughEnv(built.executable, built.arguments, { what: agent.name, command: `The command of ${agent.name}`, section: "Settings, Agents" });
+				const program = through === null ? null : agentProgram(through.read.program, through.real, agent.agent ?? null);
+				if (program !== null) return { name: agent.name, agent: program };
 				const lookup = lookAt(agent);
 				const real = lookup.state === "found" ? realPathOf(lookup.path) : null;
 				return { name: agent.name, agent: agentProgram(built.executable, real, agent.agent ?? null) };

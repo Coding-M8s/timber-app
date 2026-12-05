@@ -14,6 +14,7 @@ import { type AgentLaunch, OTHER_TERMINAL_VARIABLES, PART_LIMIT, type TerminalDe
 import type { AgentSetting } from "../src/shared/agent";
 import type { Repository } from "../src/shared/model";
 import { describeSearchPath } from "../src/shared/search-path";
+import { describeCommandLine } from "../src/shared/command-line";
 import { PROBE_ANSWER } from "../src/shared/program-status";
 import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
@@ -1945,6 +1946,110 @@ sleep 5
 				expect(sessions.list()[0]!.program).toBeUndefined();
 				sessions.write(session.id, "echo \"SHELL-DIR:[$CLAUDE_CONFIG_DIR]\"\r");
 				await shows(session.id, "SHELL-DIR:[]");
+			});
+
+			describe("a command that starts with env (issue 659)", () => {
+				const envPath = () => Bun.which("env", { PATH: process.env.PATH ?? "" })!;
+				const claudePath = () => join(root, "wrapper bin", "claude");
+				const personalSet = () => `CLAUDE_CONFIG_DIR=${join(root, ".claude-personal")}`;
+				const personalRow = (more: Partial<AgentSetting> = {}): AgentSetting => ({ name: "Claude Personal", command: `env '${personalSet()}' claude --model opus`, ...more });
+
+				test("detected from its program: a fresh one gets an id right after claude, in the folder env sets, and the command shown is what runs", async () => {
+					startRows([personalRow()]);
+					const session = await openWith({ agent: "Claude Personal" });
+					await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
+					await shows(session.id, `DIR:${join(root, ".claude-personal")}`);
+					expect(session.command).toBe(describeCommandLine([envPath(), personalSet(), "claude", "--session-id", NEW, "--model", "opus"]));
+					// The chip's executable is the agent, not env.
+					expect(session.shell).toBe(claudePath());
+					expect(session.program).toBe("claude");
+					expect(sessions.running()[0]).toMatchObject({ resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude-personal") });
+				});
+
+				test("after a restart it goes back to its conversation in that folder, which wins over the row's config folder, as env sets it last", async () => {
+					startRows([personalRow({ agent: "claude", configFolder: "~/.claude-work" })]);
+					conversationIn(".claude-personal", OLD);
+					const session = await openWith({ agent: "Claude Personal", resume: OLD });
+					await shows(session.id, `ARGS:--resume ${OLD} --model opus`);
+					await shows(session.id, `DIR:${join(root, ".claude-personal")}`);
+					expect(session.command).toBe(describeCommandLine([envPath(), personalSet(), "claude", "--resume", OLD, "--model", "opus"]));
+					expect(printed(session.id)).not.toContain(NOTE);
+					expect(sessions.running()[0]).toMatchObject({ resumable: "claude", conversation: OLD, conversationFolder: join(root, ".claude-personal") });
+				});
+
+				test("the whole save at quit keeps its conversation, checked in the folder env sets, and opening it again goes back to it", async () => {
+					const row = personalRow();
+					startRows([row]);
+					const session = await openWith({ agent: "Claude Personal" });
+					await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
+					// What Claude Code writes once the conversation has a first message.
+					conversationIn(".claude-personal", NEW);
+					const savedFile = sessionsFilePath(join(root, "env-settings.json"));
+					createSessionLayout({
+						file: savedFile,
+						running: () => sessions.running(),
+						find: () => null,
+						foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
+						agents: () => [row],
+						byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
+						exists: (store, id, folder) => conversationExists[store](id, folder),
+						environment: { HOME: root },
+						home: root,
+					}).save();
+					const read = parseSavedSessions(readFileSync(savedFile, "utf8"));
+					if (!read.ok) throw new Error("not read");
+					const [saved] = Object.values(read.saved.worktrees)[0]!.sessions;
+					expect(saved).toMatchObject({ kind: "agent", agent: "Claude Personal", conversation: NEW });
+					const back = await openWith({ agent: "Claude Personal", resume: NEW });
+					await shows(back.id, `ARGS:--resume ${NEW} --model opus`);
+				});
+
+				test("Codex with CODEX_HOME goes back the same way, and is found for the search at quit", async () => {
+					const home = join(root, ".codex-work");
+					startRows([{ name: "Codex Work", command: `env 'CODEX_HOME=${home}' codex` }]);
+					const day = join(home, "sessions", "2026", "11", "20");
+					mkdirSync(day, { recursive: true });
+					writeFileSync(join(day, `rollout-2026-11-20T12-00-00-${OLD}.jsonl`), "{}\n");
+					const resumed = await openWith({ agent: "Codex Work", resume: OLD });
+					await shows(resumed.id, `ARGS:resume ${OLD}`);
+					await shows(resumed.id, `DIR:${home}`);
+					expect(resumed.command).toBe(describeCommandLine([envPath(), `CODEX_HOME=${home}`, "codex", "resume", OLD]));
+					const fresh = await openWith({ agent: "Codex Work" });
+					await shows(fresh.id, "ARGS:\r\n");
+					expect(sessions.running().map(session => [session.resumable, session.program, session.conversation, session.conversationFolder])).toEqual([["codex", "codex", OLD, home], ["codex", "codex", null, home]]);
+				});
+
+				test("a program that is not an agent runs as before", async () => {
+					startRows([{ name: "Plain", command: "env FOO=bar sh -c \"echo RAN:$FOO; exec /bin/sh\"" }]);
+					const session = await openWith({ agent: "Plain", resume: OLD });
+					await shows(session.id, "RAN:bar");
+					expect(session.command).toBe(describeCommandLine([envPath(), "FOO=bar", "sh", "-c", "echo RAN:$FOO; exec /bin/sh"]));
+					expect(session.shell).toBe(envPath());
+					expect(session.program).toBeUndefined();
+					expect(sessions.running()[0]).toMatchObject({ resumable: null, program: null, conversation: null });
+				});
+
+				test("an env option, or arguments that pick a conversation, start as typed; a wrapper picked as the row's agent gets the words after it", async () => {
+					startRows([
+						{ name: "Unset", command: "env -u FOO claude --model opus", agent: "claude" },
+						{ name: "Continue", command: "env X=1 claude --continue" },
+						{ name: "Wrapped", command: "env X=1 claude-personal --model opus", agent: "claude" },
+					]);
+					const unset = await openWith({ agent: "Unset" });
+					await shows(unset.id, "ARGS:--model opus\r\n");
+					expect(unset.command).toBe(describeCommandLine([envPath(), "-u", "FOO", "claude", "--model", "opus"]));
+					const continued = await openWith({ agent: "Continue" });
+					await shows(continued.id, "ARGS:--continue\r\n");
+					const wrapped = await openWith({ agent: "Wrapped" });
+					await shows(wrapped.id, `ARGS:--session-id ${NEW} --model opus`);
+					expect(wrapped.command).toBe(describeCommandLine([envPath(), "X=1", "claude-personal", "--session-id", NEW, "--model", "opus"]));
+					expect(sessions.running().map(session => [session.resumable, session.conversation])).toEqual([[null, null], [null, null], ["claude", NEW]]);
+				});
+
+				test("its status hook rows name the agent env runs", async () => {
+					startRows([personalRow(), { name: "Plain", command: "env FOO=bar sh" }]);
+					expect(await sessions.savedPrograms()).toEqual([{ name: "Claude Personal", agent: "claude" }, { name: "Plain", agent: null }]);
+				});
 			});
 		});
 

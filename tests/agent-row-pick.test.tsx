@@ -169,6 +169,20 @@ describe("the Agent and Config folder fields of Settings, Agents", () => {
 		expect(markup).not.toContain("Not recognized");
 	});
 
+	test("a command that starts with env is detected as the agent it runs, and goes back; an env option or another program is not (issue 659)", () => {
+		const [personalEnv] = agentsDraftModel(agentDraftsOf([{ name: "Claude Personal", command: "env CLAUDE_CONFIG_DIR=/home/me/.claude-personal claude", configFolder: "/home/me/.claude-personal" }]), []).rows;
+		expect(personalEnv!.detectLabel).toBe("Detect from command (Claude Code)");
+		expect(personalEnv!.hint).toBe("Starts with CLAUDE_CONFIG_DIR set to this folder, and goes back to its conversation from there after a restart.");
+		const [optioned] = agentsDraftModel(agentDraftsOf([{ name: "Unset", command: "env -u X claude", agent: "claude", configFolder: "/home/me/x" }]), []).rows;
+		expect(optioned!.hint).toBe("Starts with CLAUDE_CONFIG_DIR set to this folder.");
+		// The row's folder is not the one the agent runs in when env sets the variable; nor is a detected env row asked for its plan limits, as the main process asks the executable, env.
+		const [overridden] = agentsDraftModel(agentDraftsOf([{ name: "Two", command: "env CLAUDE_CONFIG_DIR=/a claude", configFolder: "/b" }]), []).rows;
+		expect(overridden!.hint).toBe("Its command sets CLAUDE_CONFIG_DIR with env, which wins over this folder.");
+		expect(overridden!.limits).toBeNull();
+		const [other] = agentsDraftModel(agentDraftsOf([{ name: "Plain", command: "env FOO=1 sh" }]), []).rows;
+		expect(other!.detectLabel).toBe("Detect from command (not recognized)");
+	});
+
 	test("a folder that is not a full path or ~/ is refused under the row", () => {
 		const spare = agentDraftsOf([{ name: "Claude Spare", command: "claude", agent: "claude", configFolder: "claude-spare" }]);
 		expect(agentsDraftModel(spare, []).canSave).toBe(false);

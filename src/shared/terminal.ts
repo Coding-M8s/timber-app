@@ -43,7 +43,7 @@ export interface TerminalSession {
 	worktree: string;
 	/** The worktree's registered path, where the shell started. */
 	path: string;
-	/** The executable that runs, as a full path: the shell, or the agent's executable as found on the PATH. */
+	/** The executable that runs, as a full path: the shell, or the agent's executable as found on the PATH, which for a command that starts with `env` is the agent `env` runs (issue 659), or that word as typed when it is not found. */
 	shell: string;
 	/**
 	 * For an agent session, the agent of the registry it runs: the one picked

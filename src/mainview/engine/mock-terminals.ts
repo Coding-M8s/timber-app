@@ -5,6 +5,7 @@ import { type AgentSetting, agentCommand } from "../../shared/agent";
 import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent } from "../../shared/agent-resume";
+import { agentWordsOf, startsWithEnv } from "../../shared/env-command";
 import type { Attention } from "../../shared/attention";
 import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
@@ -391,12 +392,21 @@ export function agentStartOf(
 	agent: AgentSetting, launch: MockLaunch, args: string[], resume: string | null, gone: readonly string[],
 ): { resumable: ResumableAgent | null; conversation: string | null; args: string[] } {
 	// An agent picked for the row in Settings takes the place of the name, as in the main process. Its config folder changes nothing here: there are no folders in the browser.
-	const resumable = resumableAgent(launch.executable, launch.arguments, null, agent.agent);
+	const words = mockAgentWords(launch.executable, args, agent.agent);
+	// An `env` command not read through (`env -i claude`) starts as typed, as in the main process.
+	const resumable = startsWithEnv(words.executable) ? null : resumableAgent(words.executable, words.arguments, null, agent.agent);
 	if (resumable === null) return { resumable, conversation: null, args };
-	if (resume !== null && !gone.includes(resume)) return { resumable, conversation: resume, args: agentStartArguments(resumable, args, { resume }) };
+	// What the app adds goes right after the agent's own executable: after `env` and its variables, when it starts the agent (issue 659).
+	const before = words.env === null ? [] : [...words.env.assignments, words.env.program];
+	if (resume !== null && !gone.includes(resume)) return { resumable, conversation: resume, args: [...before, ...agentStartArguments(resumable, words.arguments, { resume })] };
 	// A fresh Codex or Cursor CLI has no id of the app's choosing; this one stands in for what the main process reads from its files at quit.
 	const conversation = conversationId();
-	return { resumable, conversation, args: agentStartArguments(resumable, args, { fresh: conversation }) };
+	return { resumable, conversation, args: [...before, ...agentStartArguments(resumable, words.arguments, { fresh: conversation })] };
+}
+
+/** A command read through `env` when its program is an agent, by the agent picked for the row or by its name, as in the main process. */
+function mockAgentWords(executable: string, args: readonly string[], chosen: AgentSetting["agent"] | null) {
+	return agentWordsOf(executable, args, program => agentProgram(program, null, chosen) !== null);
 }
 
 /** The shell and arguments of a session: Timber's setup command or the arena attempt's take the place of the launch's. */
@@ -444,8 +454,11 @@ export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessi
 /** A new running session in `worktree`, named apart from the names `taken` there. */
 export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Worktree, parts: MockSessionParts, taken: string[], naming: () => SessionNaming): TerminalSession {
 	const { chop, shell, args } = parts;
-	// No file is followed in the browser: the pretend executable's own name gives its agent.
-	const program = parts.launch || parts.attempt ? agentProgram(shell, null, parts.agent?.agent) : null;
+	// No file is followed in the browser: the pretend executable's own name gives its agent, and through `env`, the program it runs, which also names the chip's shell.
+	// Only a row from Settings is read through env, as in the main process.
+	const launched = parts.launch !== null || parts.attempt !== null;
+	const words = launched && parts.agent !== null && parts.attempt === null ? mockAgentWords(shell, args, parts.agent.agent ?? null) : null;
+	const program = launched ? agentProgram(words?.executable ?? shell, null, parts.agent?.agent) : null;
 	return {
 		id,
 		kind: sessionKindOf(parts),
@@ -453,7 +466,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 		repository: request.repository,
 		worktree: worktree.id,
 		path: worktree.path,
-		shell,
+		shell: words?.env ? onPath(words.executable) : shell,
 		command: describeCommandLine([shell, ...args]),
 		state: { kind: "running" },
 		status: null,
