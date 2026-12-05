@@ -26,7 +26,7 @@ export function InstallControlsView({ step, onRestart, onConfirm, onCancel, late
 		return (
 			<div className="update-install" role="group" aria-label="Restart to update">
 				<p className="update-banner-line">{updateConfirmText(step.live, unsavedFiles)}</p>
-				<div className="update-install-buttons">
+				<div className="button-row">
 					<button type="button" className="button quiet" autoFocus onClick={onCancel}>Cancel</button>
 					<button type="button" className="button danger" onClick={onConfirm}>Restart</button>
 				</div>
@@ -41,7 +41,7 @@ export function InstallControlsView({ step, onRestart, onConfirm, onCancel, late
 					<p className="sidebar-error-text">{step.message}</p>
 				</div>
 			)}
-			<div className="update-install-buttons">
+			<div className="button-row">
 				{later !== undefined && <button type="button" className="button quiet" onClick={later}>Later</button>}
 				<button type="button" className="button primary" onClick={onRestart}>Restart to update</button>
 			</div>
@@ -110,7 +110,7 @@ export function AppUpdatePanelView({ state, onCheck, install, at = milliseconds 
 				{status.note !== null && <span className="about-note">{status.note}</span>}
 			</p>
 			{state.kind !== "unavailable" && (
-				<div className="update-install-buttons">
+				<div className="button-row">
 					<button type="button" className="button" data-reserve="Check for updates" disabled={!canCheckForUpdate(state)} onClick={onCheck}>
 						{state.kind === "checking" ? "Looking" : "Check for updates"}
 					</button>

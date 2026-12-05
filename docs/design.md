@@ -2329,7 +2329,7 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Editor, Executable, Fetching, Layout,
+  of setting; About, Agents, Chops, Editor, Executable, Fetching, Layout,
   Notifications, Pull, Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
@@ -2488,6 +2488,20 @@ logins. The app never reads a tracker login and never signs in.
   line and says "No repositories are in the app yet." in place of the list. The section's
   description is one sentence, what it changes and where it is kept, with
   nothing of a hint repeated.
+  Settings, About (issue 601) has nothing to save, so it opens with the
+  same title and description as the others (`SettingsPage`) and no Save
+  bar. It has four groups, in this order: "Version" (the logo and the
+  versions of the app and the Timber in use, in a panel), "Updates" (where
+  updating stands, Check for updates, and Restart to update, in a panel),
+  "Licenses" ("The full texts are in the licenses folder inside the
+  installed app, and Timber's beside it in the timber folder.", then a
+  card each for the fonts, the themes, the logo, and the bundled Timber),
+  and "Uninstall", a danger zone whose panel is edged in the error color,
+  described by what uninstalling removes. Version and Updates have no
+  line: Updates' status already says when the app looks. The buttons in
+  Updates, Uninstall, and the update banner share one row style
+  (`.button-row`, `.button-row.end` for a question's answers), with no top
+  margin on its buttons.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
@@ -2639,11 +2653,11 @@ logins. The app never reads a tracker login and never signs in.
   install it." with "Later" and "Restart to update". Later hides it until
   another version is ready. While sessions run, Restart to update asks
   first, says how many end and that they open again, with focus on Cancel.
-  The app never restarts by itself. Settings, About has an Updates part:
+  The app never restarts by itself. Settings, About has an Updates group:
   where updating stands and "Check for updates". A look that failed, such
   as offline, is said there in plain text and nowhere else: no banner, no
   alert, no dialog.
-- **Uninstall:** at the end of Settings, About. The first button only shows
+- **Uninstall:** the last group of Settings, About. The first button only shows
   what would be removed and the command; "Uninstall and quit" is the
   dangerous one, and Cancel has the focus. The saved repository list stays
   unless a box is ticked. Repositories and worktrees are never touched.

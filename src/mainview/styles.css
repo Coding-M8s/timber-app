@@ -2100,10 +2100,19 @@ pre:focus-visible {
 	gap: 8px;
 }
 
-.update-install-buttons {
+/* A row of buttons under what they act on, in Updates, Uninstall, and the update banner. `.end` sets them at the right, as a question's answers are. */
+.button-row {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+}
+
+.button-row.end {
+	justify-content: flex-end;
+}
+
+.button-row .button {
+	margin-top: 0;
 }
 
 .app-update-panel {
@@ -3487,31 +3496,35 @@ pre:focus-visible {
 	color: var(--text-3);
 }
 
-.about-subtitle {
-	margin: 6px 0 0;
-	font-size: 12px;
-	font-weight: 600;
-}
-
 .about-text {
-	margin: -4px 0 0;
+	margin: 0;
 	font-size: 12px;
 	color: var(--text-3);
 }
 
-/* Uninstalling, at the end of About: what goes, the command, and the two buttons. */
-.uninstall-confirm {
+/* A license's card in About: what it covers, then what it says. */
+.about-license {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.about-license-name {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 500;
+}
+
+/* Uninstall, a danger zone at the end of About: its panel is edged in the error color. */
+.settings-group.danger-zone > .settings-rows {
+	border-color: var(--error);
+}
+
+/* Uninstalling: what goes, the command, and the buttons, one row of the Uninstall panel. */
+.uninstall-panel {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	margin-top: -4px;
-	padding: 12px;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-}
-
-.uninstall-confirm .about-text {
-	margin: 0;
 }
 
 .uninstall-list {
@@ -3524,21 +3537,6 @@ pre:focus-visible {
 	font-size: 11.5px;
 	color: var(--text-2);
 	overflow-wrap: anywhere;
-}
-
-.uninstall-buttons {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 8px;
-}
-
-.uninstall-buttons.start {
-	justify-content: flex-start;
-}
-
-.uninstall-buttons .button {
-	margin-top: 0;
 }
 
 /* Timber's own settings, shown read-only. */

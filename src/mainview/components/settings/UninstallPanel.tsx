@@ -9,7 +9,6 @@ import {
 	UNINSTALL_FORGET_LABEL,
 	UNINSTALL_KEEPS,
 	UNINSTALL_NO_UNDO,
-	UNINSTALL_SUMMARY,
 	type UninstallRun,
 	describeForgetHint,
 	describeUninstallCommand,
@@ -39,10 +38,12 @@ export interface UninstallPanelViewProps {
 }
 
 /**
- * The Uninstall part of About as drawn from its data. Nothing is removed
- * from the first button: it only shows what would go and the command that
- * would run, and the second button, marked as dangerous, runs it. Focus
- * starts on Cancel, the button that changes nothing.
+ * The Uninstall part of About as drawn from its data, one element in every
+ * state, so it is one row of its panel; the group above it says what
+ * uninstalling removes. Nothing is removed from the first button: it only
+ * shows what would go and the command that would run, and the second
+ * button, marked as dangerous, runs it. Focus starts on Cancel, the button
+ * that changes nothing.
  */
 export function UninstallPanelView(props: UninstallPanelViewProps) {
 	const { plan, confirming, cancelled, forgetSettings, run, liveTerminals, onStart, onCancel, onForgetSettings, onConfirm, onQuit } = props;
@@ -50,34 +51,34 @@ export function UninstallPanelView(props: UninstallPanelViewProps) {
 	if (run.state === "done") {
 		if (run.settingsProblem === null) return <p className="about-text" role="status">{UNINSTALL_DONE}</p>;
 		return (
-			<>
+			<div className="uninstall-panel">
 				<div className="sidebar-error" role="alert">
 					<p className="sidebar-error-title">Timber was removed, but its settings were not</p>
 					<p className="sidebar-error-text">{run.settingsProblem}</p>
 					{plan.available && <p className="sidebar-error-text">Delete {plan.settingsFolder} yourself to forget the repository list.</p>}
 				</div>
-				<div className="uninstall-buttons">
+				<div className="button-row end">
 					<button type="button" className="button primary" onClick={onQuit}>Quit</button>
 				</div>
-			</>
+			</div>
 		);
 	}
 	if (!plan.available) return <p className="about-text">{plan.reason}</p>;
 	if (!confirming) {
 		return (
-			<>
-				<p className="about-text">{UNINSTALL_SUMMARY} {UNINSTALL_KEEPS}</p>
-				<div className="uninstall-buttons start">
+			<div className="uninstall-panel">
+				<p className="about-text">{UNINSTALL_KEEPS}</p>
+				<div className="button-row">
 					<button type="button" className="button quiet" autoFocus={cancelled} onClick={onStart}>Uninstall Timber</button>
 				</div>
-			</>
+			</div>
 		);
 	}
 	const running = run.state === "running";
 	const ending = describeEndingTerminals(liveTerminals);
 	const unsaved = describeUnsavedFiles(props.unsavedFiles ?? []);
 	return (
-		<div className="uninstall-confirm" aria-busy={running}>
+		<div className="uninstall-panel" aria-busy={running}>
 			<p className="about-text">This will be removed:</p>
 			<ul className="uninstall-list mono">
 				{uninstallRemovals(plan, forgetSettings).map(path => <li key={path}>{path}</li>)}
@@ -101,7 +102,7 @@ export function UninstallPanelView(props: UninstallPanelViewProps) {
 					<p className="sidebar-error-text">The settings were not touched. Look at what is still there before trying again.</p>
 				</div>
 			)}
-			<div className="uninstall-buttons">
+			<div className="button-row end">
 				<button type="button" className="button quiet" autoFocus disabled={running} onClick={onCancel}>Cancel</button>
 				<button type="button" className="button danger" data-reserve="Uninstall and quit" disabled={running} onClick={onConfirm}>
 					{running ? "Uninstalling" : "Uninstall and quit"}

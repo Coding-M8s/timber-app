@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { aboutRows } from "../src/mainview/about-format";
+import { ABOUT_LICENSES, ABOUT_LICENSES_TEXT, aboutRows } from "../src/mainview/about-format";
 import { AboutSectionView } from "../src/mainview/components/settings/AboutSection";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { SETTINGS_SECTION_LABELS, TIMBER_SETTINGS_SECTIONS } from "../src/mainview/shell";
@@ -174,6 +174,40 @@ describe("About", () => {
 		expect(markup).toContain('<dt class="about-label">Timber</dt>');
 		expect(markup).toContain("SIL Open Font License 1.1");
 		expect(markup).toContain("all rights reserved");
+	});
+
+	test("opens with the shared header, with no Save, then Version, Updates, Licenses, and Uninstall in that order", () => {
+		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} updates={<p>updates</p>} uninstall={<p>uninstall</p>} />);
+		expect(markup).toMatch(/<section class="settings-section" aria-labelledby="[^"]+"><header class="settings-section-head"><h3 id="[^"]+" class="settings-section-title">About<\/h3><p class="settings-section-text">The app&#x27;s version, the Timber in use, updates, the licenses of what the app bundles, and uninstalling. Nothing here is saved.<\/p><\/header><div class="dialog-fields">/);
+		expect([...markup.matchAll(/class="settings-group-title">([^<]+)</g)].map(match => match[1])).toEqual(["Version", "Updates", "Licenses", "Uninstall"]);
+		expect(markup).toContain('<div class="settings-rows"><p>updates</p></div>');
+		expect(markup).not.toContain("<form");
+		expect(markup).not.toContain("Save");
+	});
+
+	test("leaves out Updates and Uninstall when there is nothing to show in them", () => {
+		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} />);
+		expect([...markup.matchAll(/class="settings-group-title">([^<]+)</g)].map(match => match[1])).toEqual(["Version", "Licenses"]);
+	});
+
+	test("lists the licenses as a card each, with where the full texts are as the group's description", () => {
+		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} />);
+		expect(ABOUT_LICENSES.map(license => license.name)).toEqual(["Fonts", "Themes", "Logo", "Bundled Timber"]);
+		expect(markup).toContain('<ul class="settings-cards" aria-label="Licenses">');
+		expect(markup.match(/<li class="settings-card">/g)?.length).toBe(4);
+		for (const license of ABOUT_LICENSES) {
+			expect(markup).toContain(`<li class="settings-card"><div class="settings-card-fields"><div class="about-license"><p class="about-license-name">${license.name}</p><p class="about-text">${license.text.replaceAll("'", "&#x27;")}</p></div></div></li>`);
+		}
+		expect(markup).toContain(`class="settings-group-text">${ABOUT_LICENSES_TEXT.replaceAll("'", "&#x27;")}</p>`);
+		expect(markup).not.toContain('<p class="about-text">The full texts');
+	});
+
+	test("has no subtitle of its own and no negative margin on its text", () => {
+		const styles = text("src/mainview/styles.css");
+		expect(styles).not.toContain("about-subtitle");
+		const rule = /\n\.about-text \{([^}]*)\}/.exec(styles)![1]!;
+		expect(rule).toContain("margin: 0;");
+		expect(rule).not.toMatch(/margin:[^;]*-/);
 	});
 
 	test("is a section of Settings, among the app's own and not under Timber's", () => {
