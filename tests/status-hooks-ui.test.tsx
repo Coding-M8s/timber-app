@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { agentDraftsOf, editAgentDraft } from "../src/mainview/agent-format";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
-import { NotificationsSectionView } from "../src/mainview/components/settings/NotificationsSection";
+import { NOTIFICATIONS_TEXT, NotificationsSectionView } from "../src/mainview/components/settings/NotificationsSection";
+import { SettingsNavigationContext } from "../src/mainview/components/settings/SettingsLinks";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { notificationsDraftOf } from "../src/mainview/notifications-format";
 import { describeHookDialog, describeStatusLine } from "../src/mainview/status-hook-format";
@@ -138,12 +139,16 @@ describe("Settings, Agents with status hooks", () => {
 		expect(view(drafts, null)).not.toContain("agent-status");
 	});
 
-	test("Settings, Notifications says where hooks are turned on", () => {
+	test("Settings, Notifications says where hooks are turned on, with a link to Agents inside Settings", () => {
 		const draft = notificationsDraftOf(defaultPreferences());
-		const markup = renderToStaticMarkup(
-			<NotificationsSectionView draft={draft} saved={draft} save={{ state: "idle" }} problem={null} customPaths={{}} onEdit={() => {}} onChooseFile={() => {}} onPlay={() => {}} onSave={() => {}} />,
-		);
-		expect(markup).toContain("Agents that do not report their status themselves, such as Cursor CLI and OpenCode 1, need a status hook, turned on in Settings, Agents.");
+		const section = <NotificationsSectionView draft={draft} saved={draft} save={{ state: "idle" }} problem={null} customPaths={{}} onEdit={() => {}} onChooseFile={() => {}} onPlay={() => {}} onSave={() => {}} />;
+		const markup = renderToStaticMarkup(section);
+		expect(markup).toContain("Agents that do not report their status themselves need a status hook, turned on in Agents.");
+		expect(NOTIFICATIONS_TEXT.description.split(". ")).toHaveLength(2);
+		// Outside Settings there is nothing to show, so no link is drawn.
+		expect(markup).not.toContain('class="preset-row"');
+		const linked = renderToStaticMarkup(<SettingsNavigationContext value={{ show: () => {}, saving: false }}>{section}</SettingsNavigationContext>);
+		expect(linked).toContain(`${NOTIFICATIONS_TEXT.description}</p><div class="preset-row" role="group" aria-label="Status hooks"><span class="field-label">Status hooks</span><button type="button" class="button quiet">Agents</button></div></header>`);
 	});
 });
 

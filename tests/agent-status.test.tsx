@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { NotificationsSectionView } from "../src/mainview/components/settings/NotificationsSection";
+import { NOTIFICATIONS_TEXT, NotificationsSectionView } from "../src/mainview/components/settings/NotificationsSection";
 import { describeSoundOutcome, notificationsDraftOf, sameNotificationsDraft, pickSound, soundOptionOf, toggleState, withStateSound } from "../src/mainview/notifications-format";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { defaultPreferences } from "../src/shared/preferences";
@@ -393,9 +393,43 @@ describe("the Notifications section of Settings", () => {
 		expect(markup).toContain('<option value="bundled:chime">Chime</option>');
 		expect(markup).toContain('<option value="system">System sound</option>');
 		expect(markup).toContain(">Your own file...</option>");
-		expect(markup).toContain("None until you choose one.");
+		expect(markup).toContain("none until you choose one.");
 		expect(markup.match(/Your own file can be WAV/g)).toHaveLength(1);
 		expect(markup).not.toContain("Choose file");
+	});
+
+	test("two labelled groups: the switch under Desktop notifications, then the grid under Per state with the sound rules (issue 598)", () => {
+		const markup = view();
+		const titles = [...markup.matchAll(/<h4 id="[^"]+" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[1]);
+		expect(titles).toEqual(["Desktop notifications", "Per state"]);
+		// The description is short, names no agents, and the sound rules describe the Per state group, above the grid.
+		expect(markup).toContain(`<p class="settings-section-text">${NOTIFICATIONS_TEXT.description}</p>`);
+		expect(markup).not.toContain("Program Status Protocol");
+		expect(markup).not.toContain("Claude Code");
+		const perState = markup.indexOf(">Per state</h4>");
+		const rules = markup.indexOf(NOTIFICATIONS_TEXT.soundRules);
+		expect(perState).toBeGreaterThan(-1);
+		expect(rules).toBeGreaterThan(perState);
+		expect(rules).toBeLessThan(markup.indexOf('<fieldset class="settings-choice alert-states"'));
+		expect(markup).toMatch(/<div role="group" class="settings-group" aria-labelledby="[^"]+" aria-describedby="([^"]+)"><div class="settings-group-head"><h4 id="[^"]+" class="settings-group-title">Per state<\/h4><p id="\1"/);
+		// The main box is a switch, described by its short hint.
+		const hintId = /<input type="checkbox" role="switch" aria-describedby="([^"]+)" checked=""/.exec(markup)?.[1];
+		expect(hintId).toBeDefined();
+		expect(markup).toContain(`<span id="${hintId}" class="field-hint">${NOTIFICATIONS_TEXT.switchHint}</span>`);
+		expect(NOTIFICATIONS_TEXT.switchHint.split(". ")).toHaveLength(2);
+	});
+
+	test("with notifications off the grid says why sounds still play, and only Notify is disabled", () => {
+		expect(view()).not.toContain(NOTIFICATIONS_TEXT.notifyOff);
+		expect(view()).not.toMatch(/<fieldset[^>]*aria-describedby/);
+		const markup = view({ ...saved, statusNotifications: false });
+		const noteId = /<fieldset class="settings-choice alert-states" aria-describedby="([^"]+)"/.exec(markup)?.[1];
+		expect(noteId).toBeDefined();
+		expect(markup).toContain(`<p id="${noteId}" class="field-hint alert-states-note">${NOTIFICATIONS_TEXT.notifyOff}</p></fieldset>`);
+		for (const state of ["Needs you", "Done", "Error", "Crashed"]) {
+			expect(markup).toContain(`aria-label="Notify: ${state}" disabled=""`);
+			expect(markup).toContain(`aria-label="Sound: ${state}">`);
+		}
 	});
 
 	test("each row shows its own sound and its own file", () => {
@@ -428,7 +462,9 @@ describe("the Notifications section of Settings", () => {
 	test("a preview that could not play says why", () => {
 		expect(describeSoundOutcome({ outcome: "played" })).toBeNull();
 		expect(describeSoundOutcome({ outcome: "missing" })).toContain("not there any more");
-		expect(view(saved, { problem: "Nope." })).toContain('role="alert">Nope.</p>');
+		const markup = view(saved, { problem: "Nope." });
+		expect(markup).toContain('<p class="field-error" role="alert">Nope.</p></div>');
+		expect(markup).not.toContain("field-hint error");
 	});
 
 	test("ticking keeps Settings order, and the draft compares as a set", () => {

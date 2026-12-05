@@ -2280,9 +2280,9 @@ logins. The app never reads a tracker login and never signs in.
   "Your other plugins stay as they are."; by hand, the plugin to save
   (Close and Copy, no Done, as there is no script) or the file to delete
   (Close); what differs shows the file now and as the app writes it.
-  Settings, Notifications adds: "Agents that do not report their status
-  themselves, such as Cursor CLI and OpenCode 1, need a status hook, turned
-  on in Settings, Agents."
+  Settings, Notifications says: "Agents that do not report their status
+  themselves need a status hook, turned on in Agents.", with an Agents
+  button under it.
   The dialog keeps one size. The list down its side, each section with an
   icon, groups them under Appearance, Workflow, Activity, and Timber, with
   About on its own at the foot. A section opens with its title and what it
@@ -2290,8 +2290,8 @@ logins. The app never reads a tracker login and never signs in.
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
-  of setting; Agents, Chops, Editor, Fetching, Layout, Rendering, Shortcuts, Tags,
-  Terminal, and Theme follow them, and each other section adopts them in its own issue:
+  of setting; Agents, Chops, Editor, Fetching, Layout, Notifications,
+  Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2413,6 +2413,20 @@ logins. The app never reads a tracker login and never signs in.
   its field, in place of its hint (`FieldNote`, as in Terminal and Editor), and holds Save as before, also while
   the switch is off; turning the switch on again lets it be corrected.
   Its description is one sentence.
+  Settings, Notifications (issue 598) has two groups: "Desktop
+  notifications" (Show desktop notifications, a switch, with a two-sentence
+  hint) and "Per state", whose line holds the sound rules ("Each state has
+  its own sound, none until you choose one. One sound plays at a time, for
+  at most 4 seconds. Your own file can be WAV, Ogg, FLAC, MP3, or AIFF."),
+  then the grid of states, each with its Notify box and its sound, and
+  what went wrong with the last Play or file choice under it. Its
+  description is two sentences, with no list of agents, and an Agents
+  button for status hooks under it. While desktop notifications are off,
+  the Notify boxes are disabled and a line after the last state says that
+  sounds do not need them, so they still play; it comes after the rows,
+  so none of them moves, and the switch is described by it too. When the
+  grid's panel is 560px wide or less, each state's Play and Choose file go
+  on a line under its sound, so the grid fits.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact

@@ -2564,6 +2564,10 @@ pre:focus-visible {
 	color: var(--text-2);
 }
 
+.settings-section-head > .preset-row {
+	margin-top: 10px;
+}
+
 .settings-section > .settings-section-foot {
 	position: sticky;
 	bottom: 0;
@@ -7525,6 +7529,13 @@ pre:focus-visible {
 	display: contents;
 }
 
+.alert-states-note {
+	grid-column: 1 / -1;
+	margin: 0;
+	/* Its width never sizes the columns, so showing it moves no row. */
+	contain: inline-size;
+}
+
 .alert-state .check {
 	justify-self: start;
 }
@@ -7537,6 +7548,21 @@ pre:focus-visible {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+}
+
+/* In a narrow panel the sound takes what room is left and its buttons go on a line under it, so the grid fits. */
+.settings-rows:has(> .alert-states) {
+	container: alert-states / inline-size;
+}
+
+@container alert-states (max-width: 560px) {
+	.alert-states {
+		grid-template-columns: max-content 3.5em minmax(0, 1fr);
+	}
+
+	.alert-states .alert-state-actions {
+		grid-column: 3;
+	}
 }
 
 /* Backups sit below a repository's worktrees, quieter than its rows: hairline above, small grey words. */
