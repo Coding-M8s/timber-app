@@ -8,6 +8,7 @@ import type { AgentWorktreeParents } from "./agent-worktrees";
 import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
+import type { SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackState } from "./slack";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
@@ -997,6 +998,38 @@ export interface Engine {
 	 * (`botEventSent`), so it is never sent twice.
 	 */
 	finishBot(request: BotWorktreeRequest): Promise<BotFinishResult>;
+	/**
+	 * Connect Slack, first step (issue 669): make the bot's own Slack app from
+	 * its manifest (`slackManifest` in ./slack.ts) with the person's App
+	 * Configuration token, and give its settings page, where they install it
+	 * and make its tokens. The bot must be listed valid by Timber and its file
+	 * must have a `slack` block naming no other person's app. With `config`,
+	 * those tokens are saved for their workspace (renewed at once, which also
+	 * names the workspace and the person); without, the workspace saved last
+	 * is used, or `needs-config` when none is. A token that expires within 10
+	 * minutes is renewed first, and one Slack refuses is forgotten. An app
+	 * made here before is used again, never made twice. Tokens stay in the
+	 * main process.
+	 */
+	slackConnectStart(repository: string, bot: string, config?: SlackConfigTokens): Promise<SlackConnectStartResult>;
+	/**
+	 * Connect Slack, last step: check the Bot User OAuth Token and the
+	 * app-level token belong to the app made for the bot, write its `app` and
+	 * the owner's member ID into the bot file's `slack` block (every other
+	 * byte kept, read again by Timber, put back when Timber cannot read it),
+	 * approve the new digest when the old one was approved, and keep the
+	 * tokens. A message never holds a token.
+	 */
+	slackConnectFinish(repository: string, bot: string, botToken: string, appToken: string): Promise<SlackConnectFinishResult>;
+	/** Forget a bot's Slack tokens on this machine, keeping its app for the next Connect; with the tokens gone already, forget the app too. Deleting the app is left to the person, in Slack. */
+	slackDisconnect(repository: string, bot: string): Promise<SlackDisconnectResult>;
+	/**
+	 * A bot's Slack state on this machine, from the tokens held here and the
+	 * file's `slack.app` and `slack.owner` as listed (null when unknown). The
+	 * owner's display name only for a bot connected here: a teammate's
+	 * machine has no token to read it with.
+	 */
+	slackState(repository: string, bot: string, app: string | null, owner: string | null): Promise<SlackState>;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the
