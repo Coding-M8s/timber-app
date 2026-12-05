@@ -11235,3 +11235,51 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
 - No em dashes in the changed files.
 - Not yet done: trying it by hand in the desktop window on real GitHub,
   Jira, and Linear boards.
+
+## The quit sequence in a tested module (issue 474)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5, on a GNOME Wayland desktop
+(the window on XWayland, `DISPLAY=:1`):
+
+- tests/shutdown.test.ts: with the real quit guard, a session running and
+  the window showing the question that nobody answers, `before-quit` is
+  vetoed, the guard is asked once per request, and no step runs and no
+  folder closes, also on a second request; once the person agrees, the
+  quit the guard starts goes ahead and runs every step; every step runs
+  in the quit order, the save before the kill; a folder ready before the
+  quit closes only at quit, at its place in the order, and one ready only
+  after quitting began closes at once; a second allowed quit request does
+  not throw or veto and runs every step again; the two steps that answer
+  a promise are started and not waited for; a step that throws stops the
+  steps after it, as before the move; and a folder closed at once after
+  quitting began is closed again by a second allowed quit, as before.
+- `bun run test tests/shutdown.test.ts tests/quit-guard.test.ts
+  tests/timings.test.ts`: all pass.
+- `bun run typecheck`, `bun run typecheck:desktop`, and
+  `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: no issues in the
+  changed files.
+- Quitting the real app with a live session, on this branch and on
+  `origin/main` (229a1d8) for comparison, through a script kept out of the
+  repository: a temporary repository with an empty `.timber.toml`, a
+  temporary `XDG_CONFIG_HOME` whose `sessions.json` saved one terminal
+  chip for its primary checkout, marked `"missed": 1`, and `bun run start`
+  with `TIMBER_APP_REPOS` naming the repository, started with `setsid` in
+  a process group of its own. The saved chip started at launch: a bash
+  with the repository as its working folder ran in a session of its own
+  (the pseudo terminal's); its pid was recorded on this branch, and the
+  output kept from the `main` run does not show it. The app made a
+  `timber-app-handoff-*` and a `timber-app-status-*` folder in
+  `XDG_RUNTIME_DIR`. Then SIGTERM went to the whole process group, as
+  `timeout` sends it. Electrobun stopped its GTK event loop
+  (`[stopEventLoop]` in the log), so the window could not answer the
+  question in two seconds, and the quit guard went ahead. On both builds:
+  the whole group was gone after about 4 seconds; on this branch the
+  recorded bash was gone too; both runtime folders were removed, which is the late
+  folder close; and `sessions.json` was written again at quit with the
+  terminal chip and without `"missed": 1`, so the save ran before the
+  session ended. No window was looked at by a person.
+- No em dashes in the changed files.
+- Not run: the quit question answered by a person in the real window
+  (Quit, Keep running), quitting while an update restarts the app, macOS,
+  and Windows.

@@ -537,6 +537,7 @@
     "tests/setup-wizard-fields.test.tsx": 100,
     "tests/quick-filters.test.ts": 60,
     "tests/quick-filters-board.test.tsx": 200,
-    "tests/quick-filters-browser.test.ts": 8000
+    "tests/quick-filters-browser.test.ts": 8000,
+    "tests/shutdown.test.ts": 100
   }
 }
