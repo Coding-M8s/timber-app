@@ -5,15 +5,18 @@ import { MIN_WINDOW_WIDTH } from "../../src/shared/window-frame";
 import { type BrowserPage, browserPath, openSidebarPage } from "./browser";
 
 /**
- * What the Settings button tests share (issue 310). They are split in three
- * files, each built-in theme's widths and the rest, so no one file holds a CI
- * shard up on its own (issue 580).
+ * What the Settings button tests share (issue 310). They are split in five
+ * files, each built-in theme's narrow widths and its wide widths, and the
+ * rest, so no one file holds a CI shard up on its own (issues 580 and 584).
  */
 
 export const STORE = "window.timberTestStore";
 export const ENGINE = "window.timberTestEngine";
-// The narrowest window, each side of the width where the sections go below their list, and each side of the width where a connection test stacks.
-export const WIDTHS = [MIN_WINDOW_WIDTH, 560, 561, 720, 721, 1040];
+// The narrowest window and each side of the width where the sections go below their list.
+export const NARROW_WIDTHS = [MIN_WINDOW_WIDTH, 560, 561];
+// Each side of the width where a connection test stacks, and a wide window.
+export const WIDE_WIDTHS = [720, 721, 1040];
+export const WIDTHS = [...NARROW_WIDTHS, ...WIDE_WIDTHS];
 export const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
 
 /**
@@ -79,17 +82,19 @@ export function describeSettingsButtons(theme: Theme, tests: (page: () => Browse
 	});
 }
 
-/** At each width, every section's buttons fit, in the theme the page has. */
-export function everySectionAtEveryWidth(page: () => BrowserPage): void {
-	for (const width of WIDTHS) {
-		test(`at ${width} px wide, every section's buttons keep their labels on one line inside their outlines`, async () => {
-			await page().resize(width, 800);
-			const misfits: string[] = [];
-			for (const section of SETTINGS_SECTIONS) {
-				await show(page(), section);
-				for (const misfit of await page().evaluate<string[]>(MISFITS)) misfits.push(`${section}: ${misfit}`);
-			}
-			expect(misfits).toEqual([]);
-		}, 60_000);
-	}
+/** At each of these widths, every section's buttons fit, in the theme the page has. */
+export function everySectionAt(widths: number[]): (page: () => BrowserPage) => void {
+	return page => {
+		for (const width of widths) {
+			test(`at ${width} px wide, every section's buttons keep their labels on one line inside their outlines`, async () => {
+				await page().resize(width, 800);
+				const misfits: string[] = [];
+				for (const section of SETTINGS_SECTIONS) {
+					await show(page(), section);
+					for (const misfit of await page().evaluate<string[]>(MISFITS)) misfits.push(`${section}: ${misfit}`);
+				}
+				expect(misfits).toEqual([]);
+			}, 60_000);
+		}
+	};
 }

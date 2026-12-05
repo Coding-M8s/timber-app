@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach } from "bun:test";
-import { type BrowserPage, openSidebarPage } from "./browser";
+import { type BrowserPage, openSidebarPageForEach } from "./browser";
 
 /** What the chops panel's browser tests share: the store, the panel's selectors, and the page each file opens. */
 
@@ -33,19 +32,8 @@ export const SAVED_NAMES = `${STORE}.getState().preferences.chops.map(chop => ch
  * ready; chops wait for both.
  */
 export function openChopsPage(use: (page: BrowserPage) => void): void {
-	let page: BrowserPage | undefined;
-
-	beforeAll(async () => {
-		page = await openSidebarPage();
-		use(page);
-	}, 60_000);
-
-	afterAll(async () => {
-		await page?.close();
+	openSidebarPageForEach(use, async page => {
+		await page.reload();
+		await page.until(`document.querySelector(${JSON.stringify(BUTTON)}) !== null`, "chops were offered");
 	});
-
-	beforeEach(async () => {
-		await page!.reload();
-		await page!.until(`document.querySelector(${JSON.stringify(BUTTON)}) !== null`, "chops were offered");
-	}, 30_000);
 }

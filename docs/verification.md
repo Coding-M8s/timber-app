@@ -9266,7 +9266,8 @@ Run on Linux x64 with Bun 1.4.5:
   seconds; run 47027637951 (refreshed timings) took 224 seconds, of which
   73 were one shard's `bun install`, with test steps of 57 to 99 seconds.
   Before the change, run 47023673532 (three shards) took 190 seconds, with
-  shards of 125 to 155 seconds.
+  shards of 125 to 155 seconds. The pull request's final run, 47028601608,
+  took 159 seconds, with shards of 81 to 111 seconds.
 - tests/timings.json is the average of those two runs' `timings-*`
   artifacts, which hold 488 files, one entry each.
 - In CI the Settings files took 43, 40, and 28 seconds, against 75 for the
@@ -11905,3 +11906,56 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
   decisions kept across a branch change, and unsaved decisions sent.
 - Not run: the Electrobun window on any platform, a real remote shared by
   two machines, and Windows and macOS.
+
+## Split the browser test files that still took more than 40 seconds in CI (issue 584)
+
+Run on 2026-12-05, Linux x64, Bun 1.4.5, Google Chrome, the installed Timber:
+
+- Files over 40 seconds in main's runs 47561685944 and 47561199704, after
+  issue 581: tests/phone-page-browser.test.ts (57 and 62 seconds),
+  tests/text-editor-browser.test.ts (52 and 60),
+  tests/changes-quiet-browser.test.ts (54 and 54),
+  tests/settings-buttons-dark-browser.test.ts (50 and 49), and
+  tests/settings-buttons-light-browser.test.ts (48 and 53). No other file
+  took more than 34; chops-panel, files-panel, diff-split, focus-return,
+  review-gutter, and sync-action, which the issue named, took 15 to 31.
+- Before, from the run's start to `check`: run 47561685944 took 128
+  seconds, with shard jobs of 77 to 98 seconds and test steps of 54 to 85;
+  run 47561199704 took 127 seconds, with jobs of 70 to 97 and test steps of
+  54 to 83.
+- `bun run test` on the five files, tests/settings-buttons-browser.test.ts,
+  and tests/timings.test.ts, before the change: 95 passed, 0 failed. After,
+  on the fourteen files the six became: 93 passed, 0 failed, the same 72
+  tests of the five split files (phone page 8, 7, 10, and 8 against 33;
+  editor 8, 7, and 7 against 22; Changes 4 and 1 against 5; each theme's
+  Settings buttons 3 and 3 against 6). With
+  tests/chops-order-browser.test.ts, tests/chops-panel-browser.test.ts,
+  tests/run-chop-browser.test.ts (openChopsPage now uses
+  openSidebarPageForEach), and tests/timings.test.ts: 132 passed, 0 failed.
+- First cut, on pull request 675, run 47566243949, with tests/timings.json
+  seeded from main's two runs: attempt 1's shard jobs took 70 to 90
+  seconds and test steps 58 to 69; shard 5 failed
+  tests/terminals.test.ts's size of a pseudo terminal's read (134253
+  against under 133072), which this change does not touch and which passed
+  locally, and passed when run again (attempt 2). Attempt 3, every job run
+  again, took 157 seconds from its start to `check`, with jobs of 76 to 112
+  seconds and test steps of 62 to 95, on a slower runner: files this change
+  does not touch took up to half again as long (tests/repository-list.test.ts
+  49 seconds, tests/done.test.ts 48). Over 40 seconds in one of the two:
+  tests/changes-quiet-long-browser.test.ts (42 and 36),
+  tests/text-editor-keyboard-browser.test.ts (36 and 43), and
+  tests/phone-page-browser.test.ts (34 and 41). The last two were split
+  again: pairing and the connection, and typing and search with Save. The
+  first can be split no further: one test waits 30 seconds. Each phone
+  file builds the phone page and makes its repository, about 8 seconds in
+  CI, so the four phone files take more in all than the one did.
+- tests/timings.json is the average of attempts 1 and 2 (one complete set)
+  and attempt 3's `timings-*` artifacts, 578 files, with the two files split
+  again sharing their parent's duration by their times alone.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no issues
+  found. `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  duplication once openSidebarPageForEach took the hooks the editor's and
+  the chops panel's pages shared.
+- No em dashes in the changed files.
+- Not run: the whole suite locally (CI runs it), Windows beyond CI's job,
+  and macOS.
