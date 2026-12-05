@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AGENTS, type AgentId } from "../shared/agent-registry";
 import { NOT_A_KEY, cleanAgentKey } from "../shared/agent-usage";
+import { readPrivateFile, writePrivateFile } from "./private-file";
 
 /**
  * The API keys a person pastes in Settings, Agents for an agent whose plan
@@ -64,36 +63,16 @@ export function createAgentKeys(file: string): AgentKeys {
 	let keys = new Map<AgentId, string>();
 	let problem: string | null = null;
 
-	if (existsSync(file)) {
-		try {
-			if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
-			const read = parseFile(readFileSync(file, "utf8"));
-			if (read === null) problem = `${AGENT_KEYS_FILE} is not one this version of Timber can read. Saving or removing a key replaces it.`;
-			else keys = read;
-		} catch (error) {
-			problem = `${AGENT_KEYS_FILE} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
-		}
+	try {
+		const text = readPrivateFile(file);
+		const read = text === null ? new Map<AgentId, string>() : parseFile(text);
+		if (read === null) problem = `${AGENT_KEYS_FILE} is not one this version of Timber can read. Saving or removing a key replaces it.`;
+		else keys = read;
+	} catch (error) {
+		problem = `${AGENT_KEYS_FILE} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
 	}
 
-	function save(next: Map<AgentId, string>): boolean {
-		const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-		try {
-			// A key may be saved before the settings file was ever written.
-			mkdirSync(dirname(file), { recursive: true });
-			const descriptor = openSync(temporary, "wx", 0o600);
-			try {
-				writeSync(descriptor, `${JSON.stringify({ v: 1, keys: Object.fromEntries(next) }, null, "\t")}\n`);
-				fsyncSync(descriptor);
-			} finally {
-				closeSync(descriptor);
-			}
-			renameSync(temporary, file);
-			return true;
-		} catch {
-			rmSync(temporary, { force: true });
-			return false;
-		}
-	}
+	const save = (next: Map<AgentId, string>) => writePrivateFile(file, `${JSON.stringify({ v: 1, keys: Object.fromEntries(next) }, null, "\t")}\n`);
 
 	return {
 		problem: () => problem,

@@ -95,6 +95,9 @@ import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-w
 import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
+import { createSlackApi } from "./slack-api";
+import { createSlackSetup } from "./slack-setup";
+import { createSlackTokens, slackTokensFilePath } from "./slack-tokens";
 import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
 import { createIssueTrackerReader } from "./issue-trackers";
@@ -266,6 +269,17 @@ const bots = createBotCommands({
 	pullRequest: request => worktrees.pullRequest(request),
 	findRepository: path => repositories.find(path),
 	machine: () => hostname(),
+	turns,
+});
+// Connect Slack (see ./slack-setup.ts). The tokens stay in this process: never sent to the window, never put in an
+// agent's environment, never logged.
+const slackSetup = createSlackSetup({
+	tokens: createSlackTokens(slackTokensFilePath(settingsFile)),
+	api: createSlackApi(),
+	isListed: path => repositories.includes(path),
+	listBots: repository => bots.list(repository),
+	approvals: () => botApprovals.load(),
+	approve: (repository, bot, digests) => botApprovals.approve(repository, bot, digests),
 	turns,
 });
 
@@ -904,6 +918,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// What is sent is read here from Timber's list and the saved take, never sent by the window (see ./bots.ts).
 			openBotPullRequest: request => bots.openPullRequest(request),
 			finishBot: request => bots.finish(request),
+			// Slack (see ./slack-setup.ts). The tokens given are never logged, and no answer holds one.
+			slackConnectStart: ({ repository, bot, config }) => slackSetup.start(repository, bot, config),
+			slackConnectFinish: ({ repository, bot, botToken, appToken }) => slackSetup.finish(repository, bot, botToken, appToken),
+			slackDisconnect: ({ repository, bot }) => slackSetup.disconnect(repository, bot),
+			slackState: ({ repository, bot, app, owner }) => slackSetup.state(repository, bot, app, owner),
 			notifyBot: async notice => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });

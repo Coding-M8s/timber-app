@@ -211,6 +211,11 @@ export function createDesktopEngine(): Engine {
 		// `timber pr` waits for the repository's turn; a verify and an update after it each stay under their limits.
 		openBotPullRequest: request => rpc.request.openBotPullRequest(request, { maxRequestTime: Infinity }),
 		finishBot: request => rpc.request.finishBot(request, { maxRequestTime: 360_000 }),
+		// Each chains a few Slack calls (15 seconds each at most) and Timber's bot list (30 seconds), and finish waits for the repository's turn.
+		slackConnectStart: (repository, bot, config) => rpc.request.slackConnectStart(config === undefined ? { repository, bot } : { repository, bot, config }, { maxRequestTime: 120_000 }),
+		slackConnectFinish: (repository, bot, botToken, appToken) => rpc.request.slackConnectFinish({ repository, bot, botToken, appToken }, { maxRequestTime: Infinity }),
+		slackDisconnect: (repository, bot) => rpc.request.slackDisconnect({ repository, bot }),
+		slackState: (repository, bot, app, owner) => rpc.request.slackState({ repository, bot, app, owner }, { maxRequestTime: 30_000 }),
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),

@@ -5216,6 +5216,106 @@ checks the merge, and marks the issue done (#376).
     one the person opens is adopted, and its merge is then checked. A
     worktree removed before its merge was seen is never marked done.
 
+### Slack
+
+A bot can be called from Slack (issues 669 to 674). Each such bot gets its
+own Slack app, made from the app and owned by one person, and only the
+owner's machine holds its tokens and talks to Slack. There is no relay: the
+main process calls Slack's Web API itself, and while the app is closed,
+nothing answers. Issue 669 adds the tokens, the Web API, and Connect Slack;
+the socket, issue mode, answer mode, and the Bots tab's controls follow.
+
+- **Tokens.** `src/bun/slack-tokens.ts` keeps `slack-tokens.json` beside the
+  settings file, mode `0600`, written to a temporary file that is renamed
+  over it (`src/bun/private-file.ts`, shared with `agent-keys.json`). A
+  temporary file left by a crash is never read; a file that cannot be read
+  reports `problem()`, reads nothing, and the next save replaces it. Per
+  workspace (team ID) it holds the person's App Configuration access and
+  refresh tokens, when the access token expires, and the person's member ID;
+  per primary checkout and bot, the app ID, the workspace, the member ID of
+  the person whose configuration token made it, the owner's member ID once
+  connected, and the bot token (`xoxb-`) and app-level token
+  (`xapp-`) while connected. No token is sent to the window, put in an
+  agent's environment, or logged, and no message holds one.
+- **Web API.** `src/bun/slack-api.ts` calls Slack over `fetch`, with no Slack
+  SDK: `rotate` (`tooling.tokens.rotate`), `createApp`
+  (`apps.manifest.create`), `authTest`, `botInfo`, `post`, `postEphemeral`,
+  `react`, `replies`, `users`, `user`, and `openConnection`
+  (`apps.connections.open`). The token goes in the Authorization header,
+  never in an address, and in a body only for `tooling.tokens.rotate`,
+  whose refresh token Slack takes as a form field; a redirect is refused; each call gives up
+  after 15 seconds. A failure throws `SlackError` with the method and
+  Slack's `error` code, or the app's own: `offline`, `ratelimited` (HTTP 429,
+  never retried by itself), `http_<status>`, and `unreadable`.
+- **Manifest.** `slackManifest(botName)` in `src/shared/slack.ts`, pure: the
+  app and its bot user are named after the bot (cut to Slack's 35
+  characters), Socket Mode is on, the messages tab is on so people can write
+  to the bot, the bot events are exactly `app_mention` and `message.im`, and
+  the bot scopes exactly `app_mentions:read`, `im:history`,
+  `channels:history`, `groups:history`, `chat:write`, `reactions:write`, and
+  `users:read`.
+- **Connect Slack.** `src/bun/slack-setup.ts`, through the engine's
+  `slackConnectStart`, `slackConnectFinish`, `slackDisconnect`, and
+  `slackState`. The bot is found through Timber's list (`listBots`), which
+  owns the file's rules, so a bot Timber cannot read gets no Slack app. Until
+  issue 670 the list leaves out answer bots and a Timber older than its main
+  branch reads a `slack` key as unknown, so neither can connect yet.
+  - Start: with pasted configuration tokens, they are renewed at once (which
+    names the workspace and the person) and saved; without, the workspace
+    saved last is used, or the answer is `needs-config`. A token that
+    expires within 10 minutes is renewed first. Slack refusing one
+    (`invalid_auth`, `invalid_refresh_token`, `token_expired`,
+    `token_revoked`, `not_authed`, `account_inactive`) forgets it and says "The configuration token was
+    refused. Make a new one.", so the next start asks again. The file must
+    have a `slack` block written one key per line and must not name another
+    person's app. Pasted tokens are always saved. A `slack-tokens.json` that
+    cannot be read is named in the failure, and pasting configuration tokens
+    replaces it. An app made here before is used again, never made twice;
+    one the file names whose owner is the person of a workspace saved here
+    (their second machine) takes its tokens here too. Otherwise the app is
+    made from the manifest, kept with no tokens (`connecting`), and its
+    settings page is returned, where the person installs it and makes its
+    tokens.
+  - Finish: the bot token must start `xoxb-` and the app-level token `xapp-`;
+    a wrong one fails naming the field by Slack's label, never by its
+    prefix. The app-level token must name the app, the bot token's
+    `auth.test` must be a bot in the same workspace and `bots.info` must give
+    the same app, and `apps.connections.open` must accept the app-level token
+    (`auth.test` is not documented for app-level tokens, and this also proves
+    `connections:write` and Socket Mode). The owner is the member ID the
+    configuration token that made the app belongs to, as
+    `tooling.tokens.rotate` gave it and kept with the app, so an expired or
+    replaced configuration token does not change it. Then, in the
+    repository's turn, the file's bytes must still have the digest Timber
+    listed, be UTF-8 text, and name no other app (a teammate's, pulled in
+    since start); `withSlackIds` writes `app` and `owner` into the `slack` block,
+    every other byte kept (a line already there keeps its comment, a new one
+    goes after `mode:`); the file is replaced by a temporary file whose name
+    does not end in `.md`, keeping its mode; and Timber lists it again. A file
+    Timber cannot read then is put back. When the old pair of digests was
+    approved, the new file's digest is approved with the same workflow
+    digest; a bot never approved stays so, since its instructions were never
+    reviewed. The tokens are kept last.
+  - Start, finish, and Disconnect run one at a time on this machine, so two
+    starts never make two apps or spend one refresh token twice.
+  - Disconnect forgets the bot's tokens and keeps its app and owner, so the
+    next Connect uses the same app. A second Disconnect, with the tokens
+    gone, forgets the app too, so the next Connect makes a new one (after
+    the app was deleted in Slack, or made in the wrong workspace). Deleting
+    the Slack app is left to the person, in Slack.
+  - `slackState(repository, bot, app, owner)` reads no file and runs no
+    Timber: it compares what this machine holds with the file's `slack.app`
+    and `slack.owner` as the window listed them (`slackStateOf`, pure): `not-connected`, `connecting`, `connected`,
+    `owned-elsewhere`, or `lost` (the socket's, issue 671), with a reason and
+    the owner's display name. The name is read with the bot's own token, so
+    only for a bot connected here, once (a failure is kept too, until the bot
+    connects again, so a state read never waits on Slack twice); a
+    teammate's machine holds no token for the workspace and shows none.
+- **The mock engine.** `src/mainview/engine/mock-slack.ts` acts out the same
+  steps with the shared checks and messages, keeps no token text, and has
+  controls for a saved configuration token (`setSlackConfigSaved`), a
+  failing step (`failSlackStep`), and the calls made (`slackCalls`).
+
 ## Opening a worktree in an editor
 
 The app has no code editor of its own, only the File tab's small text editor

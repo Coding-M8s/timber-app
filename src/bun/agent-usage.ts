@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { cappedText } from "./capped-text";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
 import type { AgentClientUsage, AgentId } from "../shared/agent-registry";
@@ -119,25 +120,6 @@ const keyAccount = (agent: AgentId): string => JSON.stringify(["key", agent]);
 /** What is read of a vendor's answer at most; an answer is far shorter. */
 const ANSWER_BYTES = 64 * 1024;
 
-/** A response's text, read until it passes the cap, which gives null and stops reading. */
-async function cappedText(response: Response): Promise<string | null> {
-	if (response.body === null) return "";
-	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > ANSWER_BYTES) {
-			await reader.cancel().catch(() => {});
-			return null;
-		}
-		chunks.push(value);
-	}
-	return new TextDecoder().decode(Buffer.concat(chunks));
-}
-
 /**
  * Make one request and read its answer as JSON, or null as its body when it
  * is not JSON or is too long. A redirect is refused, so the key or token is
@@ -145,7 +127,7 @@ async function cappedText(response: Response): Promise<string | null> {
  */
 async function requestJson(fetcher: NonNullable<UsageReaderDependencies["fetch"]>, request: UsageRequest, signal: AbortSignal): Promise<{ status: number; body: unknown }> {
 	const response = await fetcher(request.url, { method: "POST", headers: request.headers, body: request.body, redirect: "error", signal });
-	const text = await cappedText(response);
+	const text = await cappedText(response, ANSWER_BYTES);
 	if (text === null) return { status: response.status, body: null };
 	try {
 		return { status: response.status, body: JSON.parse(text) as unknown };

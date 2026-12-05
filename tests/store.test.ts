@@ -6,6 +6,7 @@ import { DEFAULT_TAGS } from "../src/shared/worktree-tags";
 import { createMockPortAddresses } from "../src/mainview/engine/mock-port-addresses";
 import { createMockSidebarIcons } from "../src/mainview/engine/mock-sidebar-icons";
 import { createMockThemeFiles } from "../src/mainview/engine/mock-theme-files";
+import { createMockSlack } from "../src/mainview/engine/mock-slack";
 import { createMockTerminals } from "../src/mainview/engine/mock-terminals";
 import { createMockTimberConfig } from "../src/mainview/engine/mock-timber-config";
 import { createMockWorkflows } from "../src/mainview/engine/mock-workflows";
@@ -90,6 +91,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 	const engine: Engine = {
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
+		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.
+		...createMockSlack(),
 		// No repository names a default agent. Their own tests are in repository-agents.test.tsx.
 		listRepositoryAgents: async () => ({}),
 		// No agent made a worktree. Their own tests are in agent-worktrees-store.test.ts.

@@ -4,6 +4,7 @@ import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
 import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
+import type { SlackConfigTokens } from "./slack";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
@@ -198,6 +199,10 @@ export type AppRPC = {
 			/** Waits for the repository's turn, behind setup that takes as long as it takes, so the caller must not time it out. */
 			openBotPullRequest: { params: BotWorktreeRequest; response: Answer<"openBotPullRequest"> };
 			finishBot: { params: BotWorktreeRequest; response: Answer<"finishBot"> };
+			slackConnectStart: { params: { repository: string; bot: string; config?: SlackConfigTokens }; response: Answer<"slackConnectStart"> };
+			slackConnectFinish: { params: { repository: string; bot: string; botToken: string; appToken: string }; response: Answer<"slackConnectFinish"> };
+			slackDisconnect: { params: { repository: string; bot: string }; response: Answer<"slackDisconnect"> };
+			slackState: { params: { repository: string; bot: string; app: string | null; owner: string | null }; response: Answer<"slackState"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };
