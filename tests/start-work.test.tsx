@@ -479,7 +479,7 @@ describe("Start work on the board", () => {
 		await dialog.store.pickBoardTracker(TIMBER, "jira");
 		await settle();
 		const markup = renderToStaticMarkup(<App store={dialog.store} />);
-		const card = [...markup.matchAll(/<li class="issue-card">([\s\S]*?)<\/li>/g)].map(match => match[1]!).find(one => one.includes(">TIM-91<"))!;
+		const card = [...markup.matchAll(/<li class="issue-card(?: [a-z ]+)?"[^>]*>([\s\S]*?)<\/li>/g)].map(match => match[1]!).find(one => one.includes(">TIM-91<"))!;
 		expect(card).toContain(`title="Open the worktree ${branch}"`);
 		expect(card).not.toContain("issue-card-start-work");
 	});

@@ -172,13 +172,16 @@ export type IssueUpdateResult =
 /**
  * A change to one tracker issue. Leave a part out to leave it as it is.
  * `close` closes a GitHub issue before setting its status, for the done
- * event; it needs `status`. Field values may be Markdown (Jira rich text) or
+ * event; it needs `status`. `anyDirection` lets the status move backward,
+ * for the issues board, which has no Undo; bots never set it, so their
+ * moves never go backward. Field values may be Markdown (Jira rich text) or
  * a person (`me` or a display name).
  */
 export interface IssueUpdate {
 	tracker?: BotTracker | null;
 	status?: string | null;
 	close?: boolean;
+	anyDirection?: boolean;
 	addLabels?: readonly string[];
 	removeLabels?: readonly string[];
 	fields?: Readonly<Record<string, string>>;
@@ -273,12 +276,19 @@ export function issueUpdateArguments(key: string, update: IssueUpdate): string[]
 	return ["__app-issue-update", ...issueUpdateOptions(update, false), "--", key];
 }
 
+/** The status options of an update: the status, then `--close` and `--any-direction`, which go with it. */
+function statusOptions(update: IssueUpdate): string[] {
+	const options = typeof update.status === "string" ? [`--status=${update.status}`] : [];
+	if (update.close === true) options.push("--close");
+	if (update.anyDirection === true) options.push("--any-direction");
+	return options;
+}
+
 /** The options of an update; with `hidden`, comment and field values are left out, for the command shown. */
 function issueUpdateOptions(update: IssueUpdate, hidden: boolean): string[] {
 	const options: string[] = [];
 	if (update.tracker) options.push(`--tracker=${update.tracker}`);
-	if (typeof update.status === "string") options.push(`--status=${update.status}`);
-	if (update.close === true) options.push("--close");
+	options.push(...statusOptions(update));
 	for (const label of update.addLabels ?? []) options.push(`--add-label=${label}`);
 	for (const label of update.removeLabels ?? []) options.push(`--remove-label=${label}`);
 	if (typeof update.assignee === "string") options.push(`--assignee=${update.assignee}`);
@@ -316,11 +326,12 @@ function isUpdateFields(fields: unknown): boolean {
  */
 export function isIssueUpdate(value: unknown): value is IssueUpdate {
 	if (!isFields(value)) return false;
-	const { tracker, status, close, addLabels, removeLabels, fields, comment, assignee } = value;
+	const { tracker, status, close, anyDirection, addLabels, removeLabels, fields, comment, assignee } = value;
 	const labels = (list: unknown) => list === undefined || (Array.isArray(list) && list.every(isBotOperand));
 	if (!(tracker === undefined || tracker === null || isOneOf(BOT_TRACKERS, tracker))) return false;
 	if (!isAbsentOrText(status)) return false;
-	if (!(close === undefined || typeof close === "boolean") || !labels(addLabels) || !labels(removeLabels)) return false;
+	const isFlag = (flag: unknown) => flag === undefined || typeof flag === "boolean";
+	if (!isFlag(close) || !isFlag(anyDirection) || !labels(addLabels) || !labels(removeLabels)) return false;
 	if (!isUpdateFields(fields) || !isAbsentOrText(comment)) return false;
 	if (!(assignee === undefined || isBotOperand(assignee))) return false;
 	const texts = [status, comment, ...Object.keys(fields ?? {}), ...Object.values((fields ?? {}) as Fields)].filter((text): text is string => typeof text === "string");
@@ -788,6 +799,17 @@ export const UNSUPPORTED_ASSIGNEE_MESSAGE = "This Timber cannot assign issues. A
 /** What the app says for a Timber without a bot command. */
 export const UNSUPPORTED_BOTS_MESSAGE = "The Timber found has no bots for apps. Install a newer Timber.";
 
+/** A Timber older than `--any-direction`, such as 0.4.0, rejects the option with no record. */
+const ANY_DIRECTION_UNKNOWN_TO_TIMBER = /^error: unknown option '--any-direction'/m;
+
+/** Whether what Timber printed says it has no `--any-direction`: exit 1, nothing on standard output, and Commander's words. */
+export function isAnyDirectionUnknown(stdout: string, stderr: string, exitCode: number | null): boolean {
+	return exitCode === 1 && stdout.trim() === "" && ANY_DIRECTION_UNKNOWN_TO_TIMBER.test(stderr);
+}
+
+/** What the issues board says for a Timber that moves an issue only forward. */
+export const FORWARD_ONLY_MESSAGE = "This Timber moves an issue only forward, so a move back to an earlier status needs a Timber built from its main branch.";
+
 function readAll<Item>(value: unknown, read: (item: unknown) => Item | null): Item[] | null {
 	if (!Array.isArray(value)) return null;
 	const items: Item[] = [];
@@ -1027,6 +1049,7 @@ export function readIssueUpdateRecord(value: unknown, command: string): IssueUpd
 /** Read what one run of `timber __app-issue-update` printed. A failed update may have written the parts its detail says ran. */
 export function readIssueUpdate(stdout: string, stderr: string, exitCode: number | null, command: string): IssueUpdateResult {
 	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_ASSIGNEE.test(stderr)) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null };
+	if (isAnyDirectionUnknown(stdout, stderr, exitCode)) return { outcome: "failed", reason: "unsupported", message: `${FORWARD_ONLY_MESSAGE} Nothing was written.`, detail: null };
 	const opened = open(stdout, stderr, exitCode, command, " What it changed is unknown.");
 	if (!opened.ok) return { outcome: "failed", ...opened.failure, detail: null };
 	const result = readIssueUpdateRecord(opened.record, command);

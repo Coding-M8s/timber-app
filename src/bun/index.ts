@@ -48,6 +48,7 @@ import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
 import { createIssueDetailsReader } from "./issue-details";
 import { createIssueStatusReader } from "./issue-statuses";
+import { createMoveSupportReader } from "./issue-moves";
 import { createIssueReader } from "./issues";
 import { createReviewerReader } from "./reviewers";
 import { createPullRequestReader } from "./pull-requests";
@@ -429,6 +430,7 @@ const reviewers = createReviewerReader({ timber: () => timber.current(), isListe
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const moveSupport = createMoveSupportReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueDetails = createIssueDetailsReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // A terminal editor starts in a session of its own, so it reaches the terminals, which are made below.
 const editor = createEditorLauncher({
@@ -846,6 +848,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listIssuePeople: request => issueLists.people(request),
 			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
 			readIssueStatuses: request => issueStatuses.read(request),
+			// Changes nothing: Timber refuses --any-direction without --status before reading a login (see ./issue-moves.ts).
+			readMoveSupport: ({ repository, tracker }) => moveSupport.read(repository, tracker),
 			// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
 			readIssueDetails: request => issueDetails.read(request),
 			readBackups: ({ repository }) => backups.list(repository),

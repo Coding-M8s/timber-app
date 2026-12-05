@@ -10,7 +10,7 @@ import {
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeHiddenList, describeListFailure,
 	describeFiltersNotRead, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
-import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns } from "../issue-view-format";
+import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns, trackerColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
 import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
@@ -29,6 +29,9 @@ import { IssueDetailsPanel, focusDetailsTitle } from "./IssueDetailsPanel";
 import { type DetailsPanel, type DetailsTarget, showsListed } from "../store/issue-details";
 import { detailsHere } from "../issue-details-format";
 import { boardSummary, boardWord } from "./issues-board-parts";
+import type { AllowedStatus } from "../../shared/issue-statuses";
+import { moveChoices } from "../issue-move-format";
+import { boardStatuses, moveInputs, withMovesShown } from "../store/issue-moves";
 
 /** The view of one repository's board, as the store holds it now. */
 function useBoard(repository: string): BoardView {
@@ -199,10 +202,32 @@ function showDetails({ store, repository }: BoardParts, target: DetailsTarget): 
 	focusDetailsTitle();
 }
 
+/** The GitHub Project's Status options the Board is laid out by, when it is. */
+function projectStatusesOf({ view, board }: BoardParts): readonly AllowedStatus[] | null {
+	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
+	return view.tracker === "github" ? projectStatusesFor(listed, board.foundStatuses) : null;
+}
+
+/** Where each issue can move, getting ready to, and moving it (issue 631). */
+function issueMoves(parts: BoardParts): IssueActions["moves"] {
+	const { store, repository, board, view, githubRepository } = parts;
+	const github = { repository: githubRepository, project: board.trackers?.ok ? board.trackers.githubProject : null };
+	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
+	const statuses = view.tracker === null ? null : boardStatuses(board, view.tracker, listed);
+	return {
+		choices: issue => view.tracker === null ? { kind: "none", text: "" } : moveChoices(issue, moveInputs(board, view.tracker, issue, github, statuses)),
+		prepare: issue => void store.prepareMove(repository, issue),
+		move: (issue, target) => void store.moveIssue(repository, issue, target.status),
+		refuse: (_issue, why) => store.refuseMove(repository, why),
+		moving: issue => board.moving[issue.url] !== undefined,
+	};
+}
+
 /** What each issue offers, on its card or row and in the details panel. */
 function issueActions(parts: BoardParts): IssueActions {
 	const { store, board, githubRepository } = parts;
 	return {
+		moves: issueMoves(parts),
 		onOpen: issue => void store.openLink(issue.url),
 		onJump: issue => jumpTo(parts, issue),
 		onCheckOut: issue => checkOut(parts, issue),
@@ -228,20 +253,35 @@ function assignActions({ store, board, repository, githubRepository }: BoardPart
 	};
 }
 
+/**
+ * The Board's columns: one per Project Status option; one per status of a
+ * Jira or Linear board (`trackerStatuses`), so a drop on a column moves
+ * the issue there; else, for GitHub without a Project, Open and Done.
+ */
+function boardColumnsOf(parts: BoardParts, issues: readonly SuggestedIssue[], list: IssueList, tracker: IssueTracker, projectStatuses: readonly AllowedStatus[] | null) {
+	if (projectStatuses !== null) return projectColumns(issues, projectStatuses);
+	if (tracker === "github") return statusGroupColumns(boardColumns(issues, list, tracker));
+	const listed = parts.view.good?.result.outcome === "found" ? parts.view.good.result.issues : issues;
+	return trackerColumns(issues, boardStatuses(parts.board, tracker, listed) ?? []);
+}
+
 /** The issues of a list that found some, under the quick filters, as a Board or a List. */
 function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
 	const shown = shownIssues(good, parts.label, parts.quick);
 	if (shown.issues.length === 0) return <Quiet title={QUICK_FILTERS_TEXT.noMatch.title} text={QUICK_FILTERS_TEXT.noMatch.text} />;
-	const { issues, truncated } = shown;
+	const { truncated } = shown;
+	// A card whose move runs shows in its new place already; a failure puts it back.
+	const issues = withMovesShown(shown.issues, parts.board.moving);
 	const listed = good.result.outcome === "found" ? good.result : null;
 	const actions = issueActions(parts);
-	// The columns are of the whole list, so a filter never takes a Project's Status column away.
-	const statuses = tracker === "github" ? projectStatusesFor(listed?.issues ?? [], parts.board.foundStatuses) : null;
+	// The columns are of the whole list and the statuses learned, so a filter or a move never takes a column away.
+	const statuses = projectStatusesOf(parts);
+	const columns = boardColumnsOf(parts, issues, list, tracker, statuses);
 	return (
 		<>
 			{parts.issueView === "list"
 				? <IssueTable issues={issues} options={statuses} actions={actions} />
-				: <IssueColumns columns={statuses !== null ? projectColumns(issues, statuses) : statusGroupColumns(boardColumns(issues, list, tracker))} byProject={statuses !== null} actions={actions} />}
+				: <IssueColumns columns={columns} showStatus={tracker === "github" && statuses === null} actions={actions} />}
 			{truncated && <p className="board-foot">{describeTruncated(list, tracker)}</p>}
 			{listed?.partial === true && <p className="board-foot">{describePartial(tracker)}</p>}
 		</>
@@ -488,8 +528,10 @@ function headerHints(parts: BoardParts, hints: readonly BoardHint[], bodyLinks: 
 	const filterHint = boardFilterHint(parts);
 	const statusHint = statusesHint(parts);
 	const labelHint = view.tracker === null || view.good?.result.outcome !== "found" ? null : describeLabelRead(parts.label, view.tracker, view.good.result.issues.length);
+	const note = parts.board.moveNote;
 	return (
 		<>
+			{note !== null && <p className={note.failed ? "board-hint board-move-note failed" : "board-hint board-move-note"} role={note.failed ? "alert" : "status"}>{note.text}</p>}
 			{labelHint !== null && <p className="board-hint" role="status">{labelHint}</p>}
 			{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
 			{filterHint !== null && <p className="board-hint">{filterHint}</p>}

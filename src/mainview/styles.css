@@ -9105,6 +9105,194 @@ pre:focus-visible {
 	height: 20px;
 }
 
+/* Moving an issue (issue 631): a card is dragged to a column, or moved from its Move to menu. */
+.issue-card-move {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
+/* The Move to button shows on a card the pointer is on, or the keyboard is in, and while its menu is open. */
+.issue-card.movable .issue-card-move {
+	opacity: 0;
+}
+
+.issue-card.movable:hover .issue-card-move,
+.issue-card.movable:focus-within .issue-card-move,
+.issue-card.movable .issue-card-move[aria-expanded="true"] {
+	opacity: 1;
+}
+
+/* A card that can move looks it: a hand to grab it by, and a closed hand while it is carried. */
+.issue-card.movable {
+	cursor: grab;
+	touch-action: none;
+}
+
+.issue-card.dragging {
+	opacity: 0.4;
+}
+
+.issue-card.moving {
+	opacity: 0.7;
+}
+
+.board-columns.dragging,
+.board-columns.dragging * {
+	cursor: grabbing;
+	user-select: none;
+}
+
+/* The column under a dragged card: ringed when a drop moves the card there, and saying the command or why not. */
+.board-column.dropping.over {
+	outline: 2px dashed var(--line-raised);
+	outline-offset: -2px;
+}
+
+.board-column.dropping.over.move {
+	outline: 2px solid var(--focus);
+	background: var(--fill-selected);
+}
+
+.board-drop-hint {
+	margin: 0 0 8px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	background: var(--bg-raised);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-drop-command,
+.move-menu-command {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.move-menu-why,
+.move-menu-note {
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-drag-ghost {
+	position: fixed;
+	z-index: 60;
+	max-width: 260px;
+	padding: 5px 8px;
+	border: 1px solid var(--line-raised);
+	border-radius: 6px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+}
+
+.board-move-note.failed {
+	color: var(--error);
+}
+
+.move-menu-anchor {
+	display: inline-flex;
+	min-width: 0;
+}
+
+.move-menu {
+	position: fixed;
+	z-index: 70;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 340px;
+	max-width: calc(100vw - 16px);
+	max-height: 60vh;
+	overflow-y: auto;
+	padding: 8px;
+	border: 1px solid var(--line-raised);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	box-shadow: 0 8px 28px var(--shadow-strong);
+	font-size: 12.5px;
+}
+
+.move-menu-title {
+	margin: 0 0 2px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-2);
+}
+
+.move-menu-note {
+	margin: 0;
+}
+
+.move-menu-item {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	width: 100%;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.move-menu-item:hover,
+.move-menu-item:focus-visible {
+	background: var(--fill-hover);
+	outline: none;
+}
+
+.move-menu-item:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.move-menu-item.blocked {
+	cursor: default;
+	color: var(--text-3);
+}
+
+/* The List's status opens its Move to menu: drawn as the status it was, with a small arrow. */
+.issue-row-status {
+	display: inline-flex;
+	white-space: nowrap;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	padding: 2px 4px;
+	margin-left: -4px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.issue-row-status:hover {
+	background: var(--fill-hover);
+}
+
+.issue-row-status .issue-card-status {
+	overflow: visible;
+	text-overflow: clip;
+}
+
+.issue-row-status-chevron {
+	flex: none;
+	color: var(--text-3);
+}
+
 /* A title is a button that opens the issue's details, drawn as the title text it was. */
 .issue-card-title,
 .issue-row-title-button {

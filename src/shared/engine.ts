@@ -22,7 +22,7 @@ import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult,
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
-import type { AddRepositoryResult, BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
+import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
 import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agents";
 import type { RepositoryGroups } from "./repository-groups";
@@ -36,6 +36,7 @@ import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
 import type { IssuePeopleRequest, IssuePeopleResult } from "./issue-people";
 import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
+import type { MoveSupportResult } from "./issue-moves";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { PortsRequest, PortsResult } from "./ports";
@@ -671,6 +672,15 @@ export interface Engine {
 	 */
 	readIssueStatuses(request: IssueStatusesRequest): Promise<IssueStatusesResult>;
 	/**
+	 * Which moves the issues board can make with the Timber found (issue
+	 * 631): both ways with `--any-direction`, only forward with a Timber
+	 * older than it, or none without `__app-issue-update` (./issue-moves.ts).
+	 * Read by asking for `--any-direction` without `--status`, which Timber
+	 * refuses before reading a login or contacting the tracker. Read-only:
+	 * no file, ref, or issue changes. Safe to call again.
+	 */
+	readMoveSupport(repository: string, tracker: IssueTracker): Promise<MoveSupportResult>;
+	/**
 	 * One issue's details for the issues board's details panel: its title,
 	 * status, assignee, Markdown description, priority, the statuses it can
 	 * move to, and its latest 50 comments oldest first, read by `timber
@@ -858,12 +868,14 @@ export interface Engine {
 	verifyBot(repository: string, name: string, worktree: string): Promise<BotVerify>;
 	/**
 	 * Change one issue of the repository's tracker with `timber
-	 * __app-issue-update <key>`: status (never backward), labels, fields, and
-	 * a comment, in that order. The command shown leaves out comment and
-	 * field values (`issueUpdateCommand` in ./bots.ts). Not gated by a bot's
-	 * approval: send a bot's event text only from a bot listed as approved.
-	 * The issues board's details panel posts a comment with it, with the
-	 * board's tracker. A comment sent again is added twice.
+	 * __app-issue-update <key>`: status (never backward unless `anyDirection`
+	 * is set), labels, fields, and a comment, in that order. The command
+	 * shown leaves out comment and field values (`issueUpdateCommand` in
+	 * ./bots.ts). Not gated by a bot's approval: send a bot's event text only
+	 * from a bot listed as approved, and never with `anyDirection`. The
+	 * issues board moves a card with it, with `anyDirection` when the Timber
+	 * found has it (./issue-moves.ts), and its details panel posts a comment
+	 * with it, with the board's tracker. A comment sent again is added twice.
 	 */
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
 	/**

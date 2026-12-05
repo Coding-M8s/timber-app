@@ -45,21 +45,67 @@ export const statusGroupColumns = (columns: readonly BoardColumn[]): ShownColumn
 export const NO_STATUS = "No status";
 
 /**
- * The columns of a list read from a GitHub Project: one per option of its
- * Status field, in board order, each with the issues whose Project Status
- * it is, compared without case. Empty columns show too, as on GitHub. An
- * issue with no Status, or one the Project no longer has, goes in No status,
- * first, as GitHub puts it, so nothing Timber listed is left out.
+ * One column per status, in the order given, each with the issues whose
+ * status (`statusOf`) it is, compared without case. Empty columns show
+ * too. An issue with no status, or one not among them, goes in No status,
+ * first, so nothing Timber listed is left out.
  */
-export function projectColumns(issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[]): ShownColumn[] {
-	const columns = statuses.map((status, index): ShownColumn => ({ id: `status-${index}`, label: status.name, statuses: [], category: status.category, issues: [] }));
+function columnsByStatus(
+	issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[],
+	statusOf: (issue: SuggestedIssue) => string | null, idOf: (status: AllowedStatus, index: number) => string,
+): ShownColumn[] {
+	const columns = statuses.map((status, index): ShownColumn => ({ id: idOf(status, index), label: status.name, statuses: [], category: status.category, issues: [] }));
 	const none: ShownColumn = { id: "no-status", label: NO_STATUS, statuses: [], category: null, issues: [] };
 	const byName = new Map(statuses.map((status, index) => [status.name.toLowerCase(), columns[index]!] as const));
 	for (const issue of issues) {
-		const column = issue.projectStatus === null ? undefined : byName.get(issue.projectStatus.toLowerCase());
+		const status = statusOf(issue);
+		const column = status === null ? undefined : byName.get(status.toLowerCase());
 		(column ?? none).issues.push(issue);
 	}
 	return none.issues.length > 0 ? [none, ...columns] : columns;
+}
+
+/**
+ * The columns of a list read from a GitHub Project: one per option of its
+ * Status field, in board order, each with the issues whose Project Status
+ * it is, as on GitHub; an issue with no Status, or one the Project no
+ * longer has, goes in No status, first, as GitHub puts it.
+ */
+export function projectColumns(issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[]): ShownColumn[] {
+	return columnsByStatus(issues, statuses, issue => issue.projectStatus, (_status, index) => `status-${index}`);
+}
+
+const CATEGORY_RANK: Record<IssueStatusCategory, number> = { "open": 0, "in-progress": 1, "closed": 2 };
+
+/**
+ * The statuses known with `more` added: each new one, by name without
+ * case, after those known, which keep their place, so a column never moves
+ * once shown.
+ */
+export function learnStatuses(known: readonly AllowedStatus[], more: readonly AllowedStatus[]): AllowedStatus[] {
+	const learned = [...known];
+	for (const status of more) {
+		if (!learned.some(one => one.name.toLowerCase() === status.name.toLowerCase())) learned.push({ name: status.name, category: status.category });
+	}
+	return learned;
+}
+
+/**
+ * The statuses a Jira or Linear Board has columns for: those the board
+ * learned this run (statuses Timber said issues can move to, and those
+ * listed), with those of the issues listed now, by category (open, in
+ * progress, done) and in the order learned within one.
+ */
+export function trackerStatuses(known: readonly AllowedStatus[], issues: readonly Pick<SuggestedIssue, "status">[]): AllowedStatus[] {
+	const all = learnStatuses(known, issues.map(issue => issue.status));
+	return all.map((status, index) => ({ status, index }))
+		.sort((a, b) => CATEGORY_RANK[a.status.category] - CATEGORY_RANK[b.status.category] || a.index - b.index)
+		.map(entry => entry.status);
+}
+
+/** The columns of a Jira or Linear Board: one per status (`trackerStatuses`), each with the issues in it. */
+export function trackerColumns(issues: readonly SuggestedIssue[], statuses: readonly AllowedStatus[]): ShownColumn[] {
+	return columnsByStatus(issues, statuses, issue => issue.status.name, status => `status:${status.name.toLowerCase()}`);
 }
 
 /**

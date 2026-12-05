@@ -1,6 +1,6 @@
 import type { Engine } from "../../shared/engine";
 import type { Blocker, LinkedPullRequest, SuggestedIssue } from "../../shared/issue-search";
-import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint } from "../../shared/issue-lists";
+import { type IssueList, type IssueListRequest, type IssueListResult, type Sprint, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint, isSprintList } from "../../shared/issue-lists";
 import { sameLabel } from "../../shared/quick-filters";
 import type { Issue } from "../../shared/issues";
 import type { IssueLink, IssueTracker, Repository, TimberStatus } from "../../shared/model";
@@ -423,6 +423,8 @@ export function createMockIssueLists(
 	listed: (path: string) => Repository | undefined,
 	timber: () => TimberStatus,
 	settings: (repository: string) => TimberValues | null = () => null,
+	/** Each issue as the tracker has it now, after the moves made on the board (./mock-issue-moves.ts). */
+	asMoved: (issue: SuggestedIssue) => SuggestedIssue = issue => issue,
 ): IssueListCapabilities & IssueListControls & IssueListNotes {
 	const chosen = new Map<IssueList | "every", IssueListResult>();
 	const reads: IssueListRequest[] = [];
@@ -483,6 +485,11 @@ export function createMockIssueLists(
 			reads.push({ repository, list, tracker, ...(filters === undefined ? {} : { boardFilters: [...filters] }), ...(label === undefined ? {} : { label }) });
 			const answer = label === undefined ? listAnswer(list, tracker, repository, filters) : labelAnswer(tracker, repository, label, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
+			// A list of open issues no longer holds one moved to a closed status. Anything else is listed as answered.
+			answer.issues = answer.issues.flatMap(issue => {
+				const moved = asMoved(issue);
+				return moved !== issue && !isSprintList(list) && moved.status.category === "closed" ? [] : [moved];
+			});
 			for (const issue of answer.issues) {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
 				issue.worktree = tree ? { path: tree.path, branch: tree.branch } : null;

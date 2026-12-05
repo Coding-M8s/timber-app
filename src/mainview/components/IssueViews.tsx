@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import { CHECK_OUT_LABEL } from "../check-out-format";
 import { describeOpenIssue, issueKeyLabel } from "../issue-format";
@@ -7,6 +8,10 @@ import { describeTitleAction } from "../issue-details-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
 import { Assignee, LabelChips } from "./IssueParts";
 import { type AssignActions, AssigneeMenuButton, AssignToMe } from "./AssigneeMenu";
+import { type CardDrag, type DragMoves, ColumnHint, DragGhost, useCardDrag } from "./BoardDrag";
+import { MoveMenu } from "./MoveMenu";
+import { describeMoveButton } from "../issue-move-format";
+import { columnVerdict, steadyColumns } from "../card-drag";
 
 /**
  * The issues board's two views of one list: a Board of columns of cards,
@@ -35,6 +40,11 @@ export interface IssueActions {
 	/** Whether the issue's details open beside the board; else its title opens it in the browser. */
 	detailsHere: (issue: SuggestedIssue) => boolean;
 	assign: AssignActions;
+	/** Where the issue can move, getting ready to, and moving it (issue 631). */
+	moves: DragMoves & {
+		/** Whether the issue's move runs now. */
+		moving: (issue: SuggestedIssue) => boolean;
+	};
 }
 
 /** The assignee with the Assign to menu, or as text when the issue cannot be assigned here. */
@@ -130,13 +140,34 @@ function StatusMark({ issue, options }: { issue: SuggestedIssue; options: readon
 	return <span className={`issue-card-status ${status.category}`}>{status.name}</span>;
 }
 
-function IssueCard({ issue, actions, showStatus }: { issue: SuggestedIssue; actions: IssueActions; showStatus: boolean }) {
+/** The Move to menu of an issue, opened by `children`: a small button on a card, or the status in the List. */
+function IssueMoveMenu({ issue, actions, className, children }: { issue: SuggestedIssue; actions: IssueActions; className: string; children: React.ReactNode }) {
+	const { moves } = actions;
 	return (
-		<li className={actions.shown(issue) ? "issue-card shown" : "issue-card"}>
+		<MoveMenu label={describeMoveButton(issue)} owner={issue.url} className={className} choices={moves.choices(issue)} onOpen={() => moves.prepare(issue)} onMove={target => moves.move(issue, target)}>
+			{children}
+		</MoveMenu>
+	);
+}
+
+/** A card's classes: shown in the details panel, one that can be dragged to another column, being dragged, or moving now. */
+function cardClass(issue: SuggestedIssue, actions: IssueActions, dragged: boolean): string {
+	const movable = actions.moves.choices(issue).kind !== "none";
+	return ["issue-card", actions.shown(issue) ? "shown" : "", movable ? "movable" : "", dragged ? "dragging" : "", actions.moves.moving(issue) ? "moving" : ""].filter(Boolean).join(" ");
+}
+
+function IssueCard({ issue, actions, showStatus, dragged, handlers }: { issue: SuggestedIssue; actions: IssueActions; showStatus: boolean; dragged: boolean; handlers: ReturnType<ReturnType<typeof useCardDrag>["handlers"]> }) {
+	return (
+		<li className={cardClass(issue, actions, dragged)} aria-busy={actions.moves.moving(issue) || undefined} {...handlers}>
 			<div className="issue-card-line">
 				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 				<BlockedMark issue={issue} />
 				{showStatus ? <StatusMark issue={issue} options={null} /> : <span className="issue-card-status" />}
+				<IssueMoveMenu issue={issue} actions={actions} className="icon-button issue-card-move">
+					<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+						<path d="M1.5 5.5h8M7 3l2.5 2.5L7 8" />
+					</svg>
+				</IssueMoveMenu>
 				<OpenInBrowser issue={issue} onOpen={() => actions.onOpen(issue)} />
 			</div>
 			<IssueTitle issue={issue} actions={actions} className="issue-card-title" />
@@ -149,27 +180,54 @@ function IssueCard({ issue, actions, showStatus }: { issue: SuggestedIssue; acti
 	);
 }
 
-/**
- * The Board: one column per status group, or per Project Status option,
- * each at least 240px wide; more than fit scroll sideways.
- * A Project's column is one status, so its cards leave the status out.
- */
-export function IssueColumns({ columns, byProject, actions }: { columns: readonly ShownColumn[]; byProject: boolean; actions: IssueActions }) {
+function BoardColumn({ column, showStatus, actions, drag, dragged, handlers }: {
+	column: ShownColumn;
+	showStatus: boolean;
+	actions: IssueActions;
+	drag: CardDrag | null;
+	dragged: SuggestedIssue | null;
+	handlers: ReturnType<typeof useCardDrag>["handlers"];
+}) {
+	const over = drag !== null && dragged !== null && drag.column === column.id;
+	const verdict = over ? columnVerdict(dragged, actions.moves.choices(dragged), column) : null;
 	return (
-		<div className="board-columns" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(240px, 1fr))` }}>
-			{columns.map(column => (
-				<section key={column.id} className="board-column" aria-label={`${column.label}, ${column.issues.length}`}>
-					<header className="board-column-head">
-						<span className={`board-column-dot ${column.category ?? "none"}`} aria-hidden="true" />
-						<span className="board-column-name">{column.label}</span>
-						<span className="board-column-count">{column.issues.length}</span>
-						<span className="board-column-statuses" title={column.statuses.join(", ")}>{column.statuses.join(", ")}</span>
-					</header>
-					<ul className="board-cards">
-						{column.issues.map(issue => <IssueCard key={issue.url} issue={issue} actions={actions} showStatus={!byProject} />)}
-					</ul>
-				</section>
-			))}
+		<section
+			className={["board-column", drag !== null ? "dropping" : "", verdict === null ? "" : `over ${verdict.kind}`].filter(Boolean).join(" ")}
+			aria-label={`${column.label}, ${column.issues.length}`}
+			data-column-id={column.id}
+		>
+			<header className="board-column-head">
+				<span className={`board-column-dot ${column.category ?? "none"}`} aria-hidden="true" />
+				<span className="board-column-name">{column.label}</span>
+				<span className="board-column-count">{column.issues.length}</span>
+				<span className="board-column-statuses" title={column.statuses.join(", ")}>{column.statuses.join(", ")}</span>
+			</header>
+			{verdict !== null && <ColumnHint verdict={verdict} />}
+			<ul className="board-cards">
+				{column.issues.map(issue => <IssueCard key={issue.url} issue={issue} actions={actions} showStatus={showStatus} dragged={drag?.url === issue.url} handlers={handlers(issue)} />)}
+			</ul>
+		</section>
+	);
+}
+
+/**
+ * The Board: one column per status (a Project's Status option, or a Jira
+ * or Linear status), or for GitHub without a Project per status group, each
+ * at least 240px wide; more than fit scroll sideways. A column of one
+ * status leaves the status off its cards (`showStatus` false). A card is
+ * dragged to another column to move the issue there (./BoardDrag.tsx); the
+ * columns stay as they were while it is dragged.
+ */
+export function IssueColumns({ columns, showStatus, actions }: { columns: readonly ShownColumn[]; showStatus: boolean; actions: IssueActions }) {
+	const { drag, handlers } = useCardDrag(actions.moves, id => columns.find(column => column.id === id));
+	const atStart = useRef<ReadonlySet<string> | null>(null);
+	atStart.current = drag === null ? null : atStart.current ?? new Set(columns.map(column => column.id));
+	const shown = steadyColumns(columns, atStart.current);
+	const dragged = drag === null ? null : columns.flatMap(column => column.issues).find(issue => issue.url === drag.url) ?? null;
+	return (
+		<div className={drag === null ? "board-columns" : "board-columns dragging"} style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(240px, 1fr))` }}>
+			{shown.map(column => <BoardColumn key={column.id} column={column} showStatus={showStatus} actions={actions} drag={drag} dragged={dragged} handlers={handlers} />)}
+			{drag !== null && dragged !== null && <DragGhost issue={dragged} drag={drag} />}
 		</div>
 	);
 }
@@ -190,14 +248,19 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 				</thead>
 				<tbody>
 					{issues.map(issue => (
-						<tr key={issue.url} className={actions.shown(issue) ? "issue-row shown" : "issue-row"}>
+						<tr key={issue.url} className={actions.shown(issue) ? "issue-row shown" : "issue-row"} aria-busy={actions.moves.moving(issue) || undefined}>
 							<td className="issue-row-key">
 								<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 								<BlockedMark issue={issue} />
 								<OpenInBrowser issue={issue} onOpen={() => actions.onOpen(issue)} />
 							</td>
 							<td className="issue-row-title"><IssueTitle issue={issue} actions={actions} className="issue-row-title-button" /></td>
-							<td><StatusMark issue={issue} options={options} /></td>
+							<td>
+								<IssueMoveMenu issue={issue} actions={actions} className="issue-row-status">
+									<StatusMark issue={issue} options={options} />
+									<svg aria-hidden="true" className="issue-row-status-chevron" width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3.5l2.5 2.5L7 3.5" /></svg>
+								</IssueMoveMenu>
+							</td>
 							<td><AssigneeControl issue={issue} actions={actions} className="issue-row-assignee" /></td>
 							<td><LabelChips labels={issue.labels} /></td>
 							<td className="issue-row-actions"><WorkActions issue={issue} actions={actions} /></td>

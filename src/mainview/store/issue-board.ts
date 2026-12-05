@@ -8,6 +8,7 @@ import { BOARD_FILTER_LIMIT, type BoardFilter, type BoardFiltersResult, type Fil
 import { boardTracker, shownList } from "../issue-board-format";
 import type { DetailsPanel } from "./issue-details";
 import type { IssuePeopleResult } from "../../shared/issue-people";
+import { type BoardMoves, noMoves } from "./issue-moves";
 
 /**
  * The issues board of one repository, as the store holds it, and what it
@@ -28,7 +29,7 @@ export interface BoardRead {
 /** A list Timber read: found, or none. */
 export type GoodRead = BoardRead & { result: Extract<IssueListResult, { ok: true; outcome: "found" | "none" }> };
 
-export interface IssueBoard {
+export interface IssueBoard extends BoardMoves {
 	/** The trackers the repository has set up, as last read. Undefined until the first read answered. */
 	trackers: IssueTrackers | undefined;
 	/** The tracker picked in the board's Tracker field, for this run. Null follows Timber's default. */
@@ -63,7 +64,7 @@ export interface IssueBoard {
 	assigning: readonly string[];
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [] });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [], ...noMoves() });
 
 /** The reading key of the Project's Status options. */
 export const STATUSES_KEY = "statuses";

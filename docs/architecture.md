@@ -3993,10 +3993,11 @@ Each repository's board lists issues that Timber reads with its own logins.
   across a failed read. `projectStatusesFor` lays a list out by them only
   when some issue has a Project Status, and `projectColumns` makes a
   column per option in order, empty ones too, with "No status" first for
-  the rest, matched without case. Otherwise `boardColumns` applies,
-  through `statusGroupColumns`, so every column carries the category its
-  dot shows (none for No status), and
-  `describeStatusesNotRead` says why on a Board. The whole record is read
+  the rest, matched without case. Otherwise, on GitHub, `boardColumns`
+  applies, through `statusGroupColumns`, so every column carries the
+  category its dot shows (none for No status), and
+  `describeStatusesNotRead` says why on a Board; Jira and Linear have a
+  column per status (`trackerColumns`, issue 631, below). The whole record is read
   for the details panel (issue 632, next).
 - **An issue's details (issue 632).** `readIssueDetails` on the `Engine`,
   answered by `src/bun/issue-details.ts` (60 seconds for the bridge), runs
@@ -4082,6 +4083,74 @@ Each repository's board lists issues that Timber reads with its own logins.
   process lets through beside an issue selector only. When Timber refuses
   `--assign` because someone took the issue since the board read it, the
   model fills `others` from Timber's `previous` and asks.
+- **Moving an issue (issue 631).** `IssueUpdate` gains `anyDirection`,
+  added as `--any-direction` after `--status` (and `--close`); bots'
+  events never set it. `readMoveSupport` on the `Engine`, answered by
+  `src/bun/issue-moves.ts` (15 seconds, 30 for the bridge), runs `timber
+  __app-issue-update --tracker=<tracker> --any-direction -- <key>`, which
+  Timber's contract refuses with a failed record before reading a login,
+  since there is no `--status`; `readMoveSupport` in
+  `src/shared/issue-moves.ts` reads any record as `any-direction`,
+  Commander's unknown option as `forward-only` (0.4.0), and its unknown
+  command as `unsupported` (0.2.0). `moveUpdate` makes the update of one
+  move, always stating `anyDirection` (false from a forward-only Timber,
+  which adds nothing to the command), `moveCommand` the command shown,
+  and `readMove` reads the result: `moved` or `already-there` went
+  through, `already-further` did not, and a failure keeps Timber's words.
+  `readIssueUpdate` reads the unknown option as `unsupported` with the
+  board's words. A Jira or Linear Board has a column per status:
+  `trackerStatuses` in `src/mainview/issue-view-format.ts` orders the
+  statuses the board learned (`BoardMoves.trackerStatuses`) with those
+  listed now by category, and `trackerColumns` lays them out, ids
+  `status:<name>`; `projectColumns` does the same for a Project's options
+  through the shared `columnsByStatus`. `learnStatuses` adds only new
+  names after those known. `withStatusesSeen` learns a list's statuses;
+  `withStatusesRead` learns those Timber said an issue can move to, the
+  first read giving the order (Linear's workflow order) ahead of those
+  only listed, later ones appending. Refresh keeps them, so after a move
+  and its read every column stays where it was.
+  `src/mainview/issue-move-format.ts` works out `moveChoices` for one
+  issue: reading, none with the reason (support unread or unsupported,
+  GitHub without a Project or another repository's issue, no statuses
+  known), or targets, the Board's statuses (`boardStatuses`: the
+  Project's options, or those of the Jira or Linear board) but the one
+  the issue is in, each with its command, disabled with the reason when a
+  forward-only Timber cannot reach it (`RANK` of the category on Jira and
+  Linear, a closed issue on GitHub) or when the statuses read for the
+  issue leave it out (`workflowBlock`; only a read that found them). A
+  column is one status, so `targetIn` finds a column's target by name.
+  The board keeps `BoardMoves` (`src/mainview/store/issue-moves.ts`):
+  `moveSupport`, read once per board; `moveStatuses` by tracker and key,
+  dropped on Refresh, along with `moveSupport` unless it moves both ways
+  (`withMovesForgotten`), so a newer Timber is noticed without a restart;
+  `trackerStatuses`; `moving`, the cards whose move runs, which
+  `withMovesShown` draws in their new place; and `moveNote`, the line
+  about the last move or a refused drop (`withMoveRefused`). The store's
+  `movesOnBoard` runs after each list read: it learns the list's
+  statuses and reads which moves Timber makes and, until a read gave the
+  board's statuses, where the first issue listed can move, so a card
+  dragged at once can drop. `prepareMove` reads what is missing as a card
+  is pressed, and `moveIssue` runs `updateIssue` once, puts the card back
+  at once on a failure, reads the board again after any outcome, and only
+  then takes a moved card off `moving`, so it never flickers back. Those
+  reads go one after another (`readAfterMove`): a read already running
+  when a second move wrote could hold the issue as it was, and the board
+  skips a read asked for while one runs. On GitHub with a Project set but
+  its options not read (another list, or a failed read), `prepareMove`
+  reads the issue's own (`needsOwnStatuses`). `refuseMove` puts why a
+  drop moved nothing in the note.
+  `src/mainview/card-drag.ts` decides, without a window, when a press
+  drags (`draggingCard`, with the repository drag's threshold, in any
+  direction), whether a release drops (`droppedPress`), what the column
+  under the pointer says (`columnVerdict`: move with the command, why
+  not, or here), what a drop does (`dropVerdict`, `settleDrop`), and that
+  only the columns there when a drag began show until it ends
+  (`steadyColumns`). `BoardDrag.tsx` holds the pointer drag (`useCardDrag`,
+  pointer capture, and `elementFromPoint` for the column under the
+  pointer, read from `data-column-id`), the column's line (`ColumnHint`),
+  and the ghost. `MoveMenu.tsx` is the keyboard's menu, drawn over the
+  page in a portal, since a card's column scrolls and
+  `content-visibility` clips it.
 - **Holding.** `src/mainview/store/issue-board.ts` keeps each answer by
   tracker and list, and the latest good one apart, so an answer that comes
   late lands on its own list and a failed read leaves the last good list on
@@ -4369,7 +4438,20 @@ tracker's sample people (`samplePeople`, the signed-in one marked), and
 show (`me` and `none` too); someone not among the sample people is
 `unknown-person` and changes nothing. `setIssuePeople` replaces the
 people, and `setPeopleOption(false)` acts out a Timber without `people`
-and `--assignee` for both. A comment `updateIssue` took,
+and `--assignee` for both. `readMoveSupport`
+(`src/mainview/engine/mock-issue-moves.ts`) answers `any-direction`;
+`setMoveSupport` acts out a forward-only or unsupported Timber, or a
+failed read. An `updateIssue` that states `anyDirection`, as the board's
+always does, is a move acted out as Timber would make it, with the
+statuses `readIssueStatuses` answers: `moved`, `already-there`,
+`already-further` backward without the option, `no-transition` for a
+status the tracker lacks, and a forward-only Timber rejects the option.
+A moved issue is listed in its new status by the next read, a GitHub one
+by its Project Status (reopened when it was closed), and an open list
+leaves out one moved to a closed status. `setMoveResult` replaces the
+answer and `setMoveDelay` slows it; `issueMoves` and `moveSupportReads`
+list the calls. A bot's update never states `anyDirection`, so it keeps
+the bots' answers. A comment `updateIssue` took,
 which now answers `comment: "added"` and the tracker asked for, is listed
 last by the next read of that issue; an
 older Timber's lists (`setAssignedOption(false)`) have no labels or

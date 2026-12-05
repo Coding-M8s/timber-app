@@ -547,6 +547,12 @@
     "tests/quick-filters.test.ts": 60,
     "tests/quick-filters-board.test.tsx": 200,
     "tests/quick-filters-browser.test.ts": 8000,
+    "tests/issue-moves-parse.test.ts": 60,
+    "tests/card-drag.test.ts": 40,
+    "tests/issue-moves.test.ts": 1500,
+    "tests/issue-move-format.test.ts": 60,
+    "tests/issue-moves-board.test.tsx": 300,
+    "tests/issue-moves-browser.test.ts": 9000,
     "tests/shutdown.test.ts": 100
   }
 }

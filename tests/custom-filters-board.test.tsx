@@ -234,14 +234,15 @@ describe("the board on the mock engine", () => {
 		expect(buttonIn(markup)).toBe("Custom filters, 2 ticked");
 		expect(summaryIn(markup)).toBe("Open issues on the Jira board, matching “To Do” and “Needs my attention”, 3 issues");
 		expect(keysIn(markup)).toEqual(["TIM-96", "TIM-91", "TIM-8"]);
-		expect(columnsIn(markup)).toEqual(["Open", "In progress"]);
+		// Every status of the board is a column, Done ones too, so a card can be dropped on one.
+		expect(columnsIn(markup)).toEqual(["To Do", "Selected for Dev", "In Progress", "In Review", "Done", "Won&#x27;t Do"]);
 		expect(engine.issueListReads().at(-1)).toEqual({ repository: TIMBER, list: "open", tracker: "jira", boardFilters: ["101", "104"] });
 
 		await store.pickBoardList(TIMBER, "sprint");
 		await settle();
 		markup = render(store);
 		expect(summaryIn(markup)).toBe("TIM Sprint 14, Jira board, matching “To Do” and “Needs my attention”, 2 issues");
-		expect(columnsIn(markup)).toEqual(["Open", "In progress", "Done"]);
+		expect(columnsIn(markup)).toEqual(["To Do", "Selected for Dev", "In Progress", "In Review", "Done", "Won&#x27;t Do"]);
 		await store.pickBoardList(TIMBER, "my-sprint");
 		await settle();
 		expect(keysIn(render(store))).toEqual(["TIM-8"]);
@@ -285,7 +286,8 @@ describe("the board on the mock engine", () => {
 		await store.pickBoardList(TIMBER, "sprint");
 		await tick(store, { id: "102", name: "In Progress" });
 		const markup = render(store);
-		expect(keysIn(markup)).toEqual(["TIM-88", "TIM-80"]);
+		// By column: In Progress, then In Review.
+		expect(keysIn(markup)).toEqual(["TIM-80", "TIM-88"]);
 		expect(markup).toContain("issue-card-check-out");
 	});
 

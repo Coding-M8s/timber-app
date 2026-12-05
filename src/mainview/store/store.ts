@@ -3,11 +3,15 @@ import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
 import { type StatusHookRequest, type StatusHookResult, hookedAgent } from "../../shared/status-hooks";
 import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
-import type { IssueSearchRequest, IssueSearchResult } from "../../shared/issue-search";
+import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../../shared/issue-search";
 import type { IssueDetailsResult } from "../../shared/issue-details";
 import type { IssuePeopleResult } from "../../shared/issue-people";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
-import type { IssueStatusesResult } from "../../shared/issue-statuses";
+import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
+import { type MoveSupportResult, moveUpdate, readMove } from "../../shared/issue-moves";
+import { MOVE_SUPPORT_KEY, moveStatusKey, needsOwnStatuses, withMoveEnded, withMoveStarted, movesOn, withMovesForgotten, withMoveRefused, withStatusesRead, withStatusesSeen } from "./issue-moves";
+import { describeMoved } from "../issue-move-format";
+import { issueKeyLabel } from "../issue-format";
 import { projectIssueKey } from "../issue-view-format";
 import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/issue-lists";
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
@@ -294,6 +298,24 @@ export interface AppStore {
 	 * after any outcome.
 	 */
 	assignIssue(repository: string, issue: { tracker: IssueTracker; key: string }, choice: AssigneeChoice): Promise<void>;
+	/**
+	 * Get ready to move an issue on the board (issue 631), as its card is
+	 * picked up or its Move to menu opens: read which moves the Timber found
+	 * makes, once for the run, and where a Jira or Linear issue can move,
+	 * once until the board is read again. Reads only; changes nothing.
+	 */
+	prepareMove(repository: string, issue: SuggestedIssue): Promise<void>;
+	/** Say why a card dropped on a column moved nothing, in the line about the latest move. Runs nothing. */
+	refuseMove(repository: string, why: string): void;
+	/**
+	 * Move an issue to a status with `timber __app-issue-update --tracker=<tracker>
+	 * --status=<name> --any-direction -- <key>` (without `--any-direction`
+	 * from a Timber that lacks it), the command its column or menu showed.
+	 * The card shows in its new place while it runs; a failure puts it back
+	 * and says Timber's reason. The board is read again after any outcome,
+	 * since even a timed-out move may have landed. True when it moved.
+	 */
+	moveIssue(repository: string, issue: SuggestedIssue, target: AllowedStatus): Promise<boolean>;
 	/** Show another list on the board, remember it for the repository, and read it. */
 	pickBoardList(repository: string, list: IssueList): Promise<void>;
 	/** Show another tracker's lists on the board, for this run, and read the list shown. */
@@ -4033,6 +4055,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		await readShownWhenChanged(repository, tracker, before);
 		await statusesOnBoard(repository);
+		await movesOnBoard(repository);
 		await labelOnBoard(repository);
 	}
 
@@ -4140,7 +4163,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			trackers = { ok: false, message: unheard("the issue trackers", error) };
 		}
 		// A read that failed keeps the trackers read before, so the last list stays on screen. The Project's statuses are read again with the next list.
-		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
+		changeBoard(repository, board => withMovesForgotten({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, statusesFresh: false, reading: board.reading.filter(key => key !== "trackers") }));
 		const { details, people } = boardOf(repository);
 		// People read before are read again; the others wait until a menu asks for them.
 		const peopleReads = (Object.keys(people) as IssueTracker[]).map(tracker => peopleOnBoard(repository, tracker, true));
@@ -4192,6 +4215,104 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			result = { ok: false, unsupported: false, message: unheard("the issue's details", error) };
 		}
 		changeBoard(repository, board => ({ ...board, details: withDetails(board.details, read, result) }));
+	}
+
+	/**
+	 * Get the board ready to move cards as soon as a list it shows is read
+	 * (issue 631), so a card dragged at once can be dropped: learn the
+	 * statuses a Jira or Linear list holds, read which moves the Timber
+	 * found makes, and, until one such read gave the board's statuses, where
+	 * the first issue listed can move, which names the statuses with no
+	 * issue in them. GitHub moves only with a Project. Reads only.
+	 */
+	async function movesOnBoard(repository: string): Promise<void> {
+		const { tracker, good } = boardNow(repository);
+		const board = boardOf(repository);
+		if (tracker === null || good?.result.outcome !== "found" || !movesOn(board, tracker)) return;
+		const issues = good.result.issues;
+		if (tracker !== "github") changeBoard(repository, current => withStatusesSeen(current, tracker, issues.map(issue => issue.status)));
+		const first = tracker === "github" || board.trackerStatuses[tracker]?.ordered === true ? undefined : issues[0];
+		await Promise.all([moveSupportOnBoard(repository, tracker), first === undefined ? null : moveStatusesOnBoard(repository, tracker, first.key)]);
+	}
+
+	/** Read which moves the Timber found makes onto the board, once for the run. */
+	async function moveSupportOnBoard(repository: string, tracker: IssueTracker): Promise<void> {
+		const board = boardOf(repository);
+		if (board.moveSupport?.ok === true || board.reading.includes(MOVE_SUPPORT_KEY)) return;
+		changeBoard(repository, current => withReading(current, MOVE_SUPPORT_KEY));
+		let result: MoveSupportResult;
+		try {
+			result = await engine.readMoveSupport(repository, tracker);
+		} catch (error) {
+			result = { ok: false, message: unheard("which moves Timber makes", error) };
+		}
+		changeBoard(repository, current => ({ ...current, moveSupport: result, reading: current.reading.filter(key => key !== MOVE_SUPPORT_KEY) }));
+	}
+
+	/** Read where a Jira or Linear issue can move onto the board, once until the board is read again. */
+	async function moveStatusesOnBoard(repository: string, tracker: IssueTracker, issueKey: string): Promise<void> {
+		const key = moveStatusKey(tracker, issueKey);
+		const board = boardOf(repository);
+		if (board.moveStatuses[key] !== undefined || board.reading.includes(key)) return;
+		changeBoard(repository, current => withReading(current, key));
+		let result: IssueStatusesResult;
+		try {
+			result = await engine.readIssueStatuses({ repository, tracker, key: issueKey });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard(`where ${issueKey} can move`, error) };
+		}
+		changeBoard(repository, current => {
+			const read = { ...current, moveStatuses: { ...current.moveStatuses, [key]: result }, reading: current.reading.filter(one => one !== key) };
+			// What one issue can move to names statuses of the board, its columns, even those no issue listed is in.
+			return tracker !== "github" && result.ok && result.outcome === "found" ? withStatusesRead(read, tracker, result.statuses) : read;
+		});
+	}
+
+	async function prepareMove(repository: string, issue: SuggestedIssue): Promise<void> {
+		const { tracker } = boardNow(repository);
+		if (tracker === null || issue.tracker !== tracker) return;
+		const board = boardOf(repository);
+		const project = board.trackers?.ok ? board.trackers.githubProject : null;
+		await Promise.all([moveSupportOnBoard(repository, tracker), needsOwnStatuses(tracker, board.foundStatuses, project) ? moveStatusesOnBoard(repository, tracker, issue.key) : null]);
+	}
+
+	async function moveIssue(repository: string, issue: SuggestedIssue, target: AllowedStatus): Promise<boolean> {
+		const board = boardOf(repository);
+		const { tracker } = boardNow(repository);
+		const support = board.moveSupport;
+		if (tracker === null || issue.tracker !== tracker || support?.ok !== true || support.support === "unsupported" || board.moving[issue.url] !== undefined) return false;
+		changeBoard(repository, current => withMoveStarted(current, issue.url, target));
+		let result: IssueUpdateResult;
+		try {
+			result = await engine.updateIssue(repository, issue.key, moveUpdate(tracker, target.name, support.support));
+		} catch (error) {
+			result = { outcome: "failed", reason: "failed", message: unheard("the move", error), detail: null };
+		}
+		const shownKey = issueKeyLabel(tracker, issue.key);
+		const outcome = readMove(result, shownKey, target.name);
+		// A Timber swapped for an older one since the read: its moves go forward only from now on.
+		if (result.outcome === "failed" && result.reason === "unsupported" && support.support === "any-direction") {
+			changeBoard(repository, current => ({ ...current, moveSupport: undefined }));
+		}
+		if (!outcome.moved) changeBoard(repository, current => withMoveEnded(current, issue.url, { text: outcome.message, failed: true }));
+		// Read again whatever happened: a move that timed out may have landed. A card that moved stays in its new place until the list says so.
+		await readAfterMove(repository);
+		if (outcome.moved) changeBoard(repository, current => withMoveEnded(current, issue.url, { text: describeMoved(issue, target.name), failed: false }));
+		return outcome.moved;
+	}
+
+	/** Each board's latest read after a move, so the next move's read waits for it. */
+	const afterMoves = new Map<string, Promise<void>>();
+
+	/**
+	 * Read the board again after a move, once the read after the move before
+	 * is done: a read already running when this move wrote may hold the
+	 * issue as it was, and a read asked for while one runs is not made.
+	 */
+	function readAfterMove(repository: string): Promise<void> {
+		const read = (afterMoves.get(repository) ?? Promise.resolve()).then(() => refreshBoard(repository));
+		afterMoves.set(repository, read);
+		return read;
 	}
 
 	async function postIssueComment(repository: string, body: string): Promise<boolean> {
@@ -5722,6 +5843,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		postIssueComment,
 		readIssuePeople: peopleOnBoard,
 		assignIssue,
+		prepareMove,
+		refuseMove: (repository: string, why: string) => changeBoard(repository, board => withMoveRefused(board, why)),
+		moveIssue,
 		async pickBoardList(repository, list) {
 			const shown = boardNow(repository).list;
 			const layout = chooseIssueList(state.layout, repository, list);

@@ -262,7 +262,7 @@ describe("the remembered list in the layout", () => {
 
 /** A card as drawn, by its key label: its Blocked mark's hover, and whether Start work is disabled and why. */
 function cardIn(markup: string, label: string) {
-	const card = [...markup.matchAll(/<li class="issue-card">(?:(?!<\/li>).)*<\/li>/g)].map(match => match[0]).find(one => one.includes(`<span class="issue-card-key">${label}</span>`));
+	const card = [...markup.matchAll(/<li class="issue-card(?: [a-z ]+)?"[^>]*>(?:(?!<\/li>).)*<\/li>/g)].map(match => match[0]).find(one => one.includes(`<span class="issue-card-key">${label}</span>`));
 	if (card === undefined) return null;
 	const start = /<button type="button" class="issue-card-start issue-card-start-work"([^>]*)>/.exec(card)?.[1] ?? "";
 	return {
@@ -414,12 +414,14 @@ describe("the board in the window", () => {
 		expect(markup).toContain("Fix the login redirect loop");
 		expect(markup).not.toContain("Explain why New arena is disabled");
 		expect(markup).toContain('aria-label="Done, 1"');
-		// Jira has In progress too: my three, across the columns.
+		// Jira has statuses in progress too: my three, across the columns.
 		await store.pickBoardTracker(TIMBER, "jira");
 		markup = render(store);
 		expect(markup).toContain("TIM Sprint 14, Jira board, assigned to you, 3 issues");
-		expect(markup).toContain('aria-label="Open, 1"');
-		expect(markup).toContain('aria-label="In progress, 2"');
+		// A column per status of the Jira board: those my issues are in, and Done, which Timber names as a status they can move to.
+		expect(markup).toContain('aria-label="To Do, 1"');
+		expect(markup).toContain('aria-label="In Progress, 1"');
+		expect(markup).toContain('aria-label="In Review, 1"');
 		expect(markup).toContain('aria-label="Done, 0"');
 	});
 
