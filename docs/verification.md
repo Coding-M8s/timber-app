@@ -10708,6 +10708,35 @@ On 2026-12-04, on Linux x64 with Bun 1.4.5:
   Command back with the keyboard still on the choice, that an unreadable
   command is told right under Command without moving the field, and that
   Save saves a typed command.
+
+## Settings, Fetching in Background fetching, with the interval under its switch (issue 599)
+
+On 2026-12-04, on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/fetch-store.test.tsx tests/settings-fetch-browser.test.ts
+  tests/settings-nav.test.ts tests/settings-buttons-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/button-look.test.ts
+  tests/timings.test.ts`: 63 passed, 0 failed, 7 files, browser tests
+  included.
+- tests/fetch-store.test.tsx checks one group, "Background fetching", with
+  its line; "Fetch in the background" as a `role="switch"` described by its
+  hint; Minutes between fetches after it in `.fetch-interval`, enabled
+  while the switch is on and disabled while it is off, with Save still
+  offered for the change; and a bad interval, with the switch on or off,
+  told as `field-hint error` `role="alert"` (the shared `FieldNote`) in place of the hint and named by
+  the field's `aria-describedby`, with no `sidebar-error` box and Save held.
+- tests/settings-fetch-browser.test.ts, in headless Chrome over the mock
+  engine, checks that the switch's name is "Fetch in the background", that
+  the interval is in the switch's row, below it and set in to the right,
+  and inside the panel at the default window and at 360px wide; that
+  clicking the switch off disables and dims the interval and its label and
+  on enables it; that Save with the switch off saves background fetching
+  off with the interval kept at 5; and that typing 0 shows the problem
+  under the field, described by it, with no box and no hint, and holds
+  Save, with the switch on and off, the problem at full strength while the
+  field is dimmed, until 5 brings the hint back.
+- The section was looked at in headless Chrome over the mock engine at
+  1300x813 in Timber Dark, with the switch on, and off with 0 typed.
 - `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
   `bunx --no-install fallow audit --base origin/main`: no issues in the
   changed files.

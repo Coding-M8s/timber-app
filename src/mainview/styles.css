@@ -2820,6 +2820,22 @@ pre:focus-visible {
 	cursor: default;
 }
 
+/*
+ * Settings, Fetching: the interval belongs to the switch above it, so it sits
+ * in the switch's row, set in under it. While the switch is off its label and
+ * field are dimmed; what is wrong with it stays at full strength.
+ */
+.fetch-interval {
+	margin: 14px 0 0 16px;
+	padding-left: 14px;
+	border-left: 2px solid var(--line);
+}
+
+.fetch-interval:has(> .field-input:disabled) > .field-label,
+.fetch-interval > .field-input:disabled {
+	opacity: 0.55;
+}
+
 /* One choice of a few: each choice a chip, the chosen one marked, in a row that wraps. */
 .settings-dialog fieldset:has(> .check > input[type="radio"]) {
 	flex-direction: row;
