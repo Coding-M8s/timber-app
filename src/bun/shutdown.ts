@@ -56,6 +56,8 @@ export interface ShutdownDependencies {
 	/** A resize from just before quitting is still waiting to be saved. Not waited for. */
 	flushWindowMemory: () => unknown;
 	stopPhoneBridge: () => void;
+	/** The Slack bots' sockets (./slack-bots.ts). */
+	stopSlack: () => void;
 }
 
 export interface Shutdown {
@@ -105,6 +107,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.stopFetcher();
 			void dependencies.flushWindowMemory();
 			dependencies.stopPhoneBridge();
+			dependencies.stopSlack();
 		},
 	};
 }

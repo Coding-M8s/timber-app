@@ -84,4 +84,10 @@ describe("slackStateOf", () => {
 		expect(slackStateOf(held, "A0456KLMNP", { ownerName: "Sam" })).toEqual({ state: "connected", reason: null, ownerName: "Sam" });
 		expect(slackStateOf(held, "A9999ZZZZZ").state).toBe("owned-elsewhere");
 	});
+
+	test("lost, with the socket's reason, only for a bot connected here", () => {
+		expect(slackStateOf(held, "A0456KLMNP", { ownerName: "Sam", lost: "network down" })).toEqual({ state: "lost", reason: "network down", ownerName: "Sam" });
+		expect(slackStateOf({ ...held, connected: false }, "A0456KLMNP", { lost: "network down" }).state).toBe("not-connected");
+		expect(slackStateOf(held, "A0456KLMNP", { lost: null }).state).toBe("connected");
+	});
 });

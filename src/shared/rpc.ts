@@ -5,6 +5,7 @@ import type { NewArenaRequest, PickArenaRequest } from "./arenas";
 import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens } from "./slack";
+import type { SlackCall } from "./slack-events";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
@@ -316,6 +317,8 @@ export type AppRPC = {
 			phonesChanged: { phones: PairedPhone[] };
 			/** The phone bridge's status changed without being asked, for example the https address came up. */
 			phoneStatusChanged: PhoneBridgeStatus;
+			/** A Slack message called an issue-mode bot (issue 671). Holds no token. */
+			slackCall: SlackCall;
 		};
 	}>;
 };

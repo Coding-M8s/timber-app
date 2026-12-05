@@ -9,6 +9,7 @@ import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, Arena
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackState } from "./slack";
+import type { SlackCall } from "./slack-events";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
@@ -1050,6 +1051,14 @@ export interface Engine {
 	 * machine has no token to read it with.
 	 */
 	slackState(repository: string, bot: string, app: string | null, owner: string | null): Promise<SlackState>;
+	/**
+	 * Hear a Slack message that called an issue-mode bot (issue 671): its
+	 * socket runs in the main process on the machine holding its app's
+	 * tokens, the caller was the owner or listed, and the bot was on and
+	 * approved. The text becomes the issue's body (issue 673). Answer-mode
+	 * calls stay in the main process. Returns a function that stops listening.
+	 */
+	onSlackCall(listener: (call: SlackCall) => void): () => void;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the
