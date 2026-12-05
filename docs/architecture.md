@@ -6917,6 +6917,27 @@ each starts when it is shown.
   question says so: "A session is still running. Quitting stops it and
   everything running in it. It opens again when Timber does, and an agent
   goes back to its conversation."
+- **The quit sequence.** `src/bun/shutdown.ts` (issue 474) holds what the
+  main process does at `before-quit`, with no Electrobun import, so
+  `tests/shutdown.test.ts` runs it without a window. `src/bun/index.ts`
+  makes it with one named dependency per step and registers `beforeQuit`.
+  While the quit guard says no, the quit is vetoed and nothing stops.
+  Otherwise, synchronously and in this order: save which sessions run,
+  kill every terminal, stop generating text, the sign-in and plan limit
+  reads, the alerts, the typed-agent watch, the desktop notices (not
+  waited for), the sounds, the refresh policy, the listing pace, the
+  repository watcher, the chops watcher, close the file explorer's
+  folder watches, close the handoff and status folders, stop a running fetch,
+  save the window's size (not waited for), and stop the phone bridge. The
+  handoff and status folders are made after start, so `adopt` takes each
+  as it is ready, and closes one at once that is ready only after quitting
+  began. The two close in the order they were ready, not always the
+  handoff folder first as before the move; neither close depends on the
+  other. A quit that was allowed can still not happen, as when restarting
+  into an update cannot start its helper, so every allowed `before-quit`
+  runs every step again; each step can run twice. A step that throws
+  stops the ones after it, as before the move. The window's `will-close`
+  asks the quit guard in `src/bun/index.ts` and runs no step.
 - **After a restart.** Every worktree gets back a chip for each terminal and
   agent session it had running when the app quit, in the same order, with
   the same chip showing and the same worktree selected. A chip does not
@@ -6927,7 +6948,7 @@ each starts when it is shown.
     the app restarts itself and when it is uninstalled without its
     settings: right after the person agreed, or when the window could not
     ask, and before any session ends; with nothing running, as the app
-    quits (`guardQuit` in `src/bun/index.ts`). Never while the app runs: no
+    quits (the first step of `src/bun/shutdown.ts`). Never while the app runs: no
     timer and no write on a change. A crash, SIGKILL, or a power cut loses
     what changed since the last clean quit, and the older save opens
     instead. The conversations themselves are the agents' own and are kept
@@ -9262,7 +9283,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the `phonesChanged` rpc message sent on pair, connect, disconnect, and
   revoke, and `phoneStatusChanged` when the https address comes or goes (`src/shared/engine.ts`, `src/shared/rpc.ts`). The mock engine
   answers the same calls, with its mock phones in `src/mainview/engine/mock-phone.ts`.
-  The bridge stops in the branch of `guardQuit` where quitting goes ahead. A
+  The bridge stops last in the quit sequence (`src/bun/shutdown.ts`). A
   bridge that cannot start (no LAN address, port taken, page not built, a
   phone.json that cannot be read) says why in Settings, Phone and the app
   runs on.

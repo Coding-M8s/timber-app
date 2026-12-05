@@ -20,8 +20,9 @@ import { createEditorLauncher } from "./editor";
 import { createGitRunner } from "./fetch-git";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
-import { type HandoffFolder, forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
+import { forgetInheritedHandoff, openHandoffFolder } from "./handoffs";
 import { type StatusFolder, openStatusFolder } from "./status-files";
+import { type QuitEvent, createShutdown } from "./shutdown";
 import { createStatusHookFiles } from "./status-hook-files";
 import { STATUS_HOOK_NAME } from "../shared/status-hooks";
 import { createSavedForcePushes } from "./force-pushes";
@@ -532,36 +533,49 @@ void preferences.load().then(applyAlertPreferences, () => {
 	// The defaults stay: notifications on, no sound.
 });
 
+/*
+ * What the app does as it quits, in order (see ./shutdown.ts). Made before the handoff and status folders, which it
+ * closes at quit. Its steps reach constants made further down only when called, at quit, after everything is made.
+ */
+const shutdown = createShutdown({
+	mayQuit: () => quitGuard.mayQuit(),
+	save: () => sessionLayout.save(),
+	killAll: () => terminals.killAll(),
+	stopTextGeneration: () => textGenerator.stopAll(),
+	stopSignIns: () => signIns.stopAll(),
+	stopUsage: () => usage.stopAll(),
+	stopAlerts: () => alerts.stop(),
+	stopTypedWatch: () => stopTypedWatch(),
+	stopNotices: () => desktopNotices.stopAll(),
+	stopSounds: () => sounds.stopAll(),
+	stopRefreshPolicy: () => refreshPolicy.stop(),
+	stopPace: () => pace.stop(),
+	stopWatcher: () => watcher.stop(),
+	stopChopsWatcher: () => chopsWatcher.stop(),
+	closeWorktreeFolders: () => worktreeFolders.close(),
+	stopFetcher: () => fetcher.stop(),
+	flushWindowMemory: () => windowMemory.flush(),
+	stopPhoneBridge: () => stopPhoneBridgeNow(),
+});
+
 // Where `timber new` typed in one of the app's terminals hands over the worktree it created (see ./handoffs.ts).
 // Each record goes to the window, which opens a session only in a worktree the app lists.
-let handoffFolder: HandoffFolder | null = null;
-let quitting = false;
 const handoffReady: Promise<string | null> = openHandoffFolder({
 	parent: process.env.XDG_RUNTIME_DIR || tmpdir(),
 	onHandoff: handoff => tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff)),
 	onProblem: message => console.warn(message),
-}).then(folder => {
-	handoffFolder = folder;
-	// Made while the app was quitting: nothing will use it.
-	if (quitting) folder.close();
-	return folder.path;
-}, error => {
+}).then(folder => shutdown.adopt(folder).path, error => {
 	console.warn(`Could not make the handoff folder, so timber new in a terminal stays in that terminal: ${messageOf(error)}`);
 	return null;
 });
 
 // Where status hooks leave what their agent did, one file per session (see ./status-files.ts and ../shared/status-hooks.ts).
 // A line only ever sets the state of the session whose file it is in.
-let statusFolder: StatusFolder | null = null;
 const statusReady: Promise<StatusFolder | null> = openStatusFolder({
 	parent: process.env.XDG_RUNTIME_DIR || tmpdir(),
 	onLine: (session, line) => terminals.hookLine(session, line),
 	onProblem: message => console.warn(message),
-}).then(folder => {
-	statusFolder = folder;
-	if (quitting) folder.close();
-	return folder;
-}, error => {
+}).then(folder => shutdown.adopt(folder), error => {
 	console.warn(`Could not make the status folder, so status hooks report nothing: ${messageOf(error)}`);
 	return null;
 });
@@ -996,43 +1010,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 // Pass every reported change on to the interface, which reloads that repository.
 repositoryChanges.subscribe(path => tell(`a change in ${path}`, () => rpc.send.repositoryChanged({ path })));
 
-type Veto = { response?: { allow: boolean } };
-// Quitting while terminals run waits for the person (see ./quit-guard.ts). When it goes ahead, the open sessions are saved,
-// then every session ends with it.
-// SIGINT and SIGTERM arrive here as the same request: the app's code runs in a Worker, where signal listeners never run,
-// and Electrobun's native side turns the signal into a quit request. So they ask too.
-function guardQuit(event: unknown): void {
-	if (quitGuard.mayQuit()) {
-		// Saved before anything ends. After an agreed quit this was done already and does nothing; with nothing running it
-		// writes the empty layout, so closed sessions stay closed.
-		sessionLayout.save();
-		// The app goes away in a moment, so there is no time to wait for anything to end by itself.
-		terminals.killAll();
-		// Its agent is in a process group of its own, so it would outlive the app. So are the status commands.
-		textGenerator.stopAll();
-		signIns.stopAll();
-		usage.stopAll();
-		alerts.stop();
-		stopTypedWatch();
-		void desktopNotices.stopAll();
-		sounds.stopAll();
-		refreshPolicy.stop();
-		pace.stop();
-		watcher.stop();
-		chopsWatcher.stop();
-		worktreeFolders.close();
-		quitting = true;
-		handoffFolder?.close();
-		statusFolder?.close();
-		// Asks a running Git to stop, so it can remove its lock files before the app goes.
-		fetcher.stop();
-		// A resize from just before quitting is still waiting to be saved.
-		void windowMemory.flush();
-		stopPhoneBridgeNow();
-		return;
-	}
-	(event as Veto).response = { allow: false };
-}
 /**
  * A different newest Timber release, or another Timber chosen in Settings: look for Timber again, and tell the
  * window, which asks for the new answer.
@@ -1056,7 +1033,11 @@ const APP_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 setTimeout(() => void appUpdates.check(), APP_UPDATE_FIRST_LOOK_MS);
 setInterval(() => void appUpdates.check(), APP_UPDATE_INTERVAL_MS);
 
-Electrobun.events.on("before-quit", guardQuit);
+// Quitting while terminals run waits for the person (see ./quit-guard.ts). When it goes ahead, the open sessions are saved,
+// then every session ends with it, then everything else stops (see ./shutdown.ts).
+// SIGINT and SIGTERM arrive here as the same request: the app's code runs in a Worker, where signal listeners never run,
+// and Electrobun's native side turns the signal into a quit request. So they ask too.
+Electrobun.events.on("before-quit", event => shutdown.beforeQuit(event as QuitEvent));
 
 /*
  * The phone bridge (see docs/phone.md), only while phone.json says phones may connect (Settings, Phone). Otherwise
@@ -1225,5 +1206,5 @@ function applyZoom(zoom: number): void {
 applyZoom(startingPreferences.zoom);
 // Closing the last window quits the app, so it asks the same question first.
 mainWindow.on("will-close", event => {
-	if (!quitGuard.mayQuit()) (event as Veto).response = { allow: false };
+	if (!quitGuard.mayQuit()) (event as QuitEvent).response = { allow: false };
 });
