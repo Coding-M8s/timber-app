@@ -7,6 +7,7 @@ import type { IssueTracker } from "../../shared/model";
 import { BOARD_FILTER_LIMIT, type BoardFilter, type BoardFiltersResult, type FilterRef } from "../../shared/board-filters";
 import { boardTracker, shownList } from "../issue-board-format";
 import type { DetailsPanel } from "./issue-details";
+import type { IssuePeopleResult } from "../../shared/issue-people";
 
 /**
  * The issues board of one repository, as the store holds it, and what it
@@ -52,9 +53,17 @@ export interface IssueBoard {
 	statusesFresh: boolean;
 	/** The details panel beside the board, or null while it is closed (./issue-details.ts). */
 	details: DetailsPanel | null;
+	/**
+	 * Who an issue can be assigned to, by tracker: the latest answer, except
+	 * that a failed read keeps a list found before. Missing until the first
+	 * read answered.
+	 */
+	people: Readonly<Partial<Record<IssueTracker, IssuePeopleResult>>>;
+	/** The issues being assigned now, by `assignKey`: each runs one assignment at a time. */
+	assigning: readonly string[];
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [] });
 
 /** The reading key of the Project's Status options. */
 export const STATUSES_KEY = "statuses";
@@ -80,6 +89,25 @@ export const boardKey = (tracker: IssueTracker, list: IssueList, filters: readon
 
 /** The reading key of the custom filters. */
 export const FILTERS_KEY = "filters";
+
+/** The `reading` key of a tracker's people. */
+export const peopleKey = (tracker: IssueTracker) => `people:${tracker}`;
+
+/** The `assigning` key of an issue. Jira and Linear keys are compared without case, as Timber reads them. */
+export const assignKey = (tracker: IssueTracker, key: string) => `${tracker}:${tracker === "github" ? key : key.toUpperCase()}`;
+
+/** The board with a tracker's people answered. A failure keeps a list found before, so the menu keeps its people. */
+export function withPeople(board: IssueBoard, tracker: IssueTracker, result: IssuePeopleResult): IssueBoard {
+	const before = board.people[tracker];
+	const keep = !(result.ok && result.outcome === "found") && before?.ok === true && before.outcome === "found";
+	return { ...board, people: { ...board.people, [tracker]: keep ? before : result }, reading: board.reading.filter(key => key !== peopleKey(tracker)) };
+}
+
+/** The board with an issue's assignment started, or done. */
+export function withAssigning(board: IssueBoard, key: string, assigning: boolean): IssueBoard {
+	const others = board.assigning.filter(each => each !== key);
+	return { ...board, assigning: assigning ? [...others, key] : others };
+}
 
 /** The tracker and list of a `boardKey`, plain or of a filter. */
 function listOfKey(key: string): { tracker: string; list: string } {

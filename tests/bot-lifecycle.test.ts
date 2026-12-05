@@ -36,7 +36,7 @@ const listWith = (entry: BotWorktree, found: PullRequest | null, branch = entry.
 });
 
 const updated = (status: Extract<IssueUpdateResult, { outcome: "updated" }>["status"]): IssueUpdateResult => ({
-	outcome: "updated", key: "88", tracker: "github", status, labels: { added: [], removed: [] }, comment: "added", fields: [],
+	outcome: "updated", key: "88", tracker: "github", status, labels: { added: [], removed: [] }, comment: "added", fields: [], assignee: { outcome: "not-asked", id: null },
 });
 
 describe("the pure parts", () => {
@@ -94,7 +94,7 @@ describe("the pure parts", () => {
 	test("the done event counts as sent unless it failed before writing anything", () => {
 		expect(botEventSent(null)).toBe(true);
 		expect(botEventSent(updated({ outcome: "already-further", name: "Done" }))).toBe(true);
-		const detail = { key: "88", tracker: "github" as const, status: { outcome: "not-attempted" as const, name: "Done" }, labels: { added: [], removed: [] }, comment: "not-attempted" as const, fields: [] };
+		const detail = { key: "88", tracker: "github" as const, status: { outcome: "not-attempted" as const, name: "Done" }, labels: { added: [], removed: [] }, comment: "not-attempted" as const, fields: [], assignee: { outcome: "not-asked" as const, id: null } };
 		expect(botEventSent({ outcome: "failed", reason: "offline", message: "offline", detail: null })).toBe(false);
 		expect(botEventSent({ outcome: "failed", reason: "offline", message: "offline", detail })).toBe(false);
 		expect(botEventSent({ outcome: "failed", reason: "stopped", message: "stopped", detail: null })).toBe(true);

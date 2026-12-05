@@ -32,8 +32,8 @@ describe("issueAssignmentFor", () => {
 			fields: { assignment: { tracker: "github", key: "12", result: "not-attempted", me: "octo-sam", previous: ["someone"], diagnostic: null } },
 		};
 		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "assign" }))).toEqual(refusal);
-		// The mock never replaces an assignee, whatever it is asked: the app has no such request.
-		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "reassign" } as unknown as Partial<NewWorktreeRequest>))).toEqual(refusal);
+		// --reassign replaces them, as Timber does.
+		expect(issueAssignmentFor(issue({ assignee: "someone" }), request({ assign: "reassign" }))).toEqual({ assignment: { result: "reassigned", me: "octo-sam", previous: ["someone"], diagnostic: null } });
 	});
 
 	test("the assignment says whose the issue was", () => {

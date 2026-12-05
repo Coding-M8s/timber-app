@@ -9394,6 +9394,114 @@ pre:focus-visible {
 	white-space: nowrap;
 }
 
+/* Assigning (issue 633): the assignee as a button that opens the Assign to menu, and a card's Assign to me. */
+.assignee-menu-anchor {
+	min-width: 0;
+	display: inline-flex;
+}
+
+.issue-row-assignee,
+.issue-details-assignee {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 1px 4px 1px 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-3);
+	font: inherit;
+	cursor: pointer;
+}
+
+.issue-row-assignee:hover:not(:disabled),
+.issue-details-assignee:hover:not(:disabled) {
+	background: var(--fill-hover);
+}
+
+.issue-row-assignee:focus-visible,
+.issue-details-assignee:focus-visible,
+.issue-card-assign-me:focus-visible {
+	outline: 1px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.issue-row-assignee:disabled,
+.issue-details-assignee:disabled,
+.issue-card-assign-me:disabled {
+	cursor: default;
+	opacity: 0.7;
+}
+
+.assignee-menu-busy {
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.assignee-menu {
+	min-width: 220px;
+	max-width: min(360px, 80vw);
+}
+
+.assignee-menu-title {
+	padding: 4px 8px 2px;
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.assignee-menu-item[aria-checked="true"] .session-menu-label {
+	font-weight: 600;
+}
+
+.assignee-menu-note {
+	margin: 4px 8px 0;
+	font-size: 11.5px;
+	color: var(--text-3);
+}
+
+.assignee-menu-command {
+	margin: 6px 4px 2px;
+	padding: 2px 7px;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.issue-card-assign-me {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 1px 6px 1px 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-3);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.issue-card-assign-me:hover:not(:disabled) {
+	background: var(--fill-hover);
+	color: var(--text-2);
+}
+
+.issue-card-assign-me-mark {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border: 1px dashed currentColor;
+	border-radius: 50%;
+	font-size: 11px;
+}
+
 .person-initials {
 	flex: none;
 	display: inline-grid;

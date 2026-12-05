@@ -1,6 +1,7 @@
 import { ISSUE_TRACKERS } from "../shared/issue-trackers";
 import { APP_ISSUES_COMMAND } from "../shared/issue-search";
 import { type BoardFiltersRequest, type BoardFiltersResult, boardFiltersArguments, readBoardFiltersRecord } from "../shared/board-filters";
+import { type IssuePeopleRequest, type IssuePeopleResult, issuePeopleArguments, readIssuePeopleRecord } from "../shared/issue-people";
 import { ISSUE_LISTS, type IssueList, type IssueListRequest, type IssueListResult, UNSUPPORTED_LABEL_MESSAGE, intersectMySprint, isAssignedOptionUnknown, isLabelName, isLabelOptionUnknown, issueListArguments, readIssueListRecord, requestedBoardFilters } from "../shared/issue-lists";
 import type { IssueTracker, TimberStatus } from "../shared/model";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
@@ -28,6 +29,7 @@ export interface IssueListerOptions {
 export interface IssueLister {
 	list(request: IssueListRequest): Promise<IssueListResult>;
 	boardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
+	people(request: IssuePeopleRequest): Promise<IssuePeopleResult>;
 }
 
 /**
@@ -101,6 +103,33 @@ export async function listBoardFilters(
 	return readBoardFiltersRecord(output.record, output.diagnostic, output.exitCode, tracker);
 }
 
+/**
+ * Run `timber __app-issues people --tracker <tracker>` in a repository's
+ * primary checkout and read who an issue can be assigned to, the same way
+ * as a list: no shell, standard input closed, nothing changed, nothing
+ * logged.
+ */
+export async function listIssuePeople(
+	executable: string,
+	folder: string,
+	tracker: IssueTracker,
+	environment: Record<string, string | undefined> = process.env,
+	timeoutMs: number = LIST_ISSUES_TIMEOUT_MS,
+): Promise<IssuePeopleResult> {
+	const output = await runTimberRecord({
+		executable, arguments: issuePeopleArguments(tracker), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of people holds. Nothing was listed.",
+	});
+	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
+	return readIssuePeopleRecord(output.record, output.diagnostic, output.exitCode, tracker);
+}
+
+/** A request naming a repository and a tracker, as it came over the bridge, or null when it does not. */
+function repositoryAndTracker(request: unknown): { repository: string; tracker: IssueTracker } | null {
+	const { repository, tracker } = (typeof request === "object" && request !== null ? request : {}) as Partial<BoardFiltersRequest>;
+	return typeof repository === "string" && repository !== "" && knownTracker(tracker) ? { repository, tracker } : null;
+}
+
 const knownTracker = (tracker: unknown): tracker is IssueTracker => typeof tracker === "string" && (ISSUE_TRACKERS as readonly string[]).includes(tracker);
 
 /** A list request as it came over the bridge, its shape checked and not assumed, or what is wrong with it. */
@@ -123,6 +152,7 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 	const { timber, isListed, environment, timeoutMs } = options;
 	const fail = (message: string): IssueListResult => ({ ok: false, unsupported: false, message });
 	const failFilters = (message: string): BoardFiltersResult => ({ ok: false, unsupported: false, message });
+	const failPeople = (message: string): IssuePeopleResult => ({ ok: false, unsupported: false, message });
 	return {
 		async list(request) {
 			const checked = checkedListRequest(request);
@@ -140,6 +170,15 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the custom filters of ${repository}`, fail: failFilters,
 				run: executable => listBoardFilters(executable, repository, tracker, environment ?? process.env, timeoutMs),
+			});
+		},
+		async people(request) {
+			const checked = repositoryAndTracker(request);
+			if (checked === null) return failPeople("The people to assign name no repository, or no tracker this app knows.");
+			const { repository, tracker } = checked;
+			return withReadyTimber({
+				timber, isListed, repository, couldNot: `list the people who can be assigned in ${repository}`, fail: failPeople,
+				run: executable => listIssuePeople(executable, repository, tracker, environment ?? process.env, timeoutMs),
 			});
 		},
 	};

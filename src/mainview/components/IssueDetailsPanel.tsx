@@ -9,7 +9,7 @@ import {
 import { blockerLabel, describeBlock } from "../start-work-format";
 import type { DetailsPanel, DetailsTarget } from "../store/issue-details";
 import { Assignee, Initials, LabelChips } from "./IssueParts";
-import { DETAILS_PANEL_ID, type IssueActions, WorkActions } from "./IssueViews";
+import { AssigneeControl, DETAILS_PANEL_ID, type IssueActions, WorkActions } from "./IssueViews";
 
 /** Put the keyboard on the panel's title once it is drawn, as after a title or a blocker opened it. */
 export function focusDetailsTitle(): void {
@@ -120,7 +120,7 @@ function DetailsBody(props: DetailsPanelProps) {
 				</div>
 			)}
 			{panel.found !== null && <Description details={panel.found} onOpenLink={props.onOpenLink} />}
-			<ChipBar chips={chips} labels={listed?.labels ?? null} />
+			<ChipBar chips={chips} labels={listed?.labels ?? null} listed={listed} actions={props.actions} />
 			{panel.found !== null && <Comments details={panel.found} now={props.now} onOpenLink={props.onOpenLink} />}
 			{panel.found !== null && <CommentBox {...props} />}
 		</>
@@ -138,15 +138,23 @@ function Description({ details, onOpenLink }: { details: IssueDetails; onOpenLin
 	);
 }
 
-/** The fields, read-only: each chip names its field to screen readers and in its tooltip, then the labels. */
-function ChipBar({ chips, labels }: { chips: readonly DetailChip[]; labels: readonly string[] | null }) {
+/**
+ * The fields: each chip names its field to screen readers and in its
+ * tooltip, then the labels. Assignee opens the Assign to menu when the
+ * board lists the issue; the others are read-only until issues 631 and 634.
+ */
+function ChipBar({ chips, labels, listed, actions }: { chips: readonly DetailChip[]; labels: readonly string[] | null; listed: SuggestedIssue | null; actions: IssueActions }) {
 	return (
 		<div className="issue-details-chips">
 			<ul className="issue-details-chip-list" aria-label="Fields">
 				{chips.map(chip => (
 					<li key={chip.field} className={chip.category === undefined ? "issue-details-chip" : `issue-details-chip status ${chip.category}`} title={chip.field}>
 						<span className="visually-hidden">{chip.field}: </span>
-						{chip.field === "Assignee" ? <Assignee name={chip.value === "Unassigned" ? null : chip.value} /> : chip.value}
+						{chip.field !== "Assignee"
+							? chip.value
+							: listed === null
+								? <Assignee name={chip.value === "Unassigned" ? null : chip.value} />
+								: <AssigneeControl issue={{ ...listed, assignee: chip.value === "Unassigned" ? null : chip.value }} actions={actions} className="issue-details-assignee" />}
 					</li>
 				))}
 			</ul>

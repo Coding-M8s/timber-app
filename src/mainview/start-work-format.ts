@@ -13,11 +13,12 @@ import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
  * Start work runs `timber new <tracker>:<key>` with the whole selector that
  * `issueLinkSelector` makes, never a bare key, which Timber would read with
  * its default tracker. So the worktree is always linked to the issue, also
- * with a branch name the person typed (`--branch`). It always passes
- * `--assign`, so the issue is assigned to the person who started it, and
- * `-c` once they agreed to start work on a closed issue. It never passes
- * `--reassign`: a card someone else has offers no Start work, and the app
- * never takes an issue from its assignee.
+ * with a branch name the person typed (`--branch`). It passes `--assign`,
+ * so the issue is assigned to the person who started it, and `-c` once they
+ * agreed to start work on a closed issue. On an issue someone else has, it
+ * asks first: ticking "Assign to me, replacing ..." passes `--reassign`;
+ * left unticked, nothing is assigned and they keep the issue, so the
+ * person can help on it without taking it.
  *
  * The app never predicts the branch Timber generates: that is Timber's to
  * decide (Timber's ide-contract), so an empty Branch field means Timber's
@@ -52,20 +53,19 @@ export function startWorkChoice(issue: SuggestedIssue, githubRepository: string 
 		const here = link !== null && link.kind === "issues" && githubRepository !== null && sameRepository(link.repository, githubRepository);
 		if (!here) return { ok: false, reason: START_ELSEWHERE_REFUSAL };
 	}
-	// After the refusals above, which last: a block is lifted, or the assignee changed, in the tracker, and then work can start.
+	// After the refusals above, which last: a block is lifted in the tracker, and then work can start.
 	const block = describeBlock(issue);
 	if (block !== null) return { ok: false, reason: block.reason };
-	const assignee = otherAssignee(issue);
-	if (assignee !== null) return { ok: false, reason: `Assigned to ${displayText(assignee, 100)}. Unassign it in ${TRACKER_NAMES[issue.tracker]} to start work.` };
 	return { ok: true, selector };
 }
 
 /**
  * The assignee of an issue Timber says is someone else's, or null when it is
- * unassigned, the person's, or nobody can tell (`assignedToMe` null): then
- * Start work is offered, and Timber refuses `--assign` if someone else has it
- * by now (`assigneeRefusal`). The New worktree dialog's issue suggestions
- * leave out the issues this names, by the same rule.
+ * unassigned, the person's, or nobody can tell (`assignedToMe` null). Start
+ * work asks before replacing the one this names; when nobody can tell,
+ * Timber refuses `--assign` if someone else has it by now
+ * (`assigneeRefusal`), and the dialog asks then. The New worktree dialog's
+ * issue suggestions, which are yours or unassigned, leave these out.
  */
 export function otherAssignee(issue: Pick<SuggestedIssue, "assignedToMe" | "assignee">): string | null {
 	return issue.assignedToMe === false ? issue.assignee : null;
@@ -122,16 +122,41 @@ export function branchPrefix(tracker: IssueTracker, key: string): string {
 }
 
 /**
- * What the person must agree to before Start work runs: `closed` is the
- * closed or done status's name (`-c`), or null.
+ * What the person must agree to, or choose, before Start work runs:
+ * `closed` is the closed or done status's name (`-c`), or null; `others`
+ * names whoever else has the issue, or is null when nobody else does, and
+ * then `reassign` is whether to replace them (`--reassign`) or leave the
+ * assignee alone (no assign option).
  */
 export interface StartWorkQuestion {
 	closed: string | null;
+	others: string[] | null;
+	reassign: boolean;
 }
 
-/** What to ask from the card alone, as the dialog opens. */
+/** What to ask from the card alone, as the dialog opens. Replacing someone is never ticked for the person. */
 export function initialQuestion(issue: SuggestedIssue): StartWorkQuestion {
-	return { closed: issue.status.category === "closed" ? issue.status.name : null };
+	const other = otherAssignee(issue);
+	return { closed: issue.status.category === "closed" ? issue.status.name : null, others: other === null ? null : [other], reassign: false };
+}
+
+/** The assign option a question gives: `--assign` when nobody else has the issue, `--reassign` when they chose to replace them, else none. */
+export function assignOption(question: StartWorkQuestion): NewWorktreeRequest["assign"] {
+	if (question.others === null) return "assign";
+	return question.reassign ? "reassign" : undefined;
+}
+
+/** The checkbox that replaces whoever else has the issue, and what leaving it unticked does. Null when nobody else has it. */
+export function describeReassign(question: StartWorkQuestion, tracker: IssueTracker, key: string): { label: string; hint: string } | null {
+	if (question.others === null) return null;
+	const names = joinNames(question.others.map(name => displayText(name, 100)));
+	const label = issueKeyLabel(tracker, key);
+	return {
+		label: `Assign to me, replacing ${names}`,
+		hint: question.reassign
+			? `${label} becomes yours in ${TRACKER_NAMES[tracker]} (--reassign).`
+			: `${names} keeps ${label}, and the worktree is created without assigning it.`,
+	};
 }
 
 /**
@@ -155,11 +180,11 @@ export function assigneeRefusal(result: WorktreeCommandResult): string[] | null 
 
 /**
  * The failure the dialog shows in place of Timber's words when Timber refused
- * because someone else has the issue: Timber's own words offer `--reassign`,
- * which the app never runs.
+ * because someone else has the issue, which the board could not tell: the
+ * dialog now asks whether to replace them.
  */
 export function describeAssigneeRefusal(names: readonly string[], tracker: IssueTracker, key: string): string {
-	return `${issueKeyLabel(tracker, key)} is assigned to ${joinNames(names)}. Unassign it in ${TRACKER_NAMES[tracker]} to start work. Nothing was created or assigned.`;
+	return `${issueKeyLabel(tracker, key)} is assigned to ${joinNames(names)} in ${TRACKER_NAMES[tracker]}. Nothing was created or assigned. Choose whether to replace them, then start work again.`;
 }
 
 /** What the person typed in the Start work dialog, as typed. */
@@ -175,11 +200,13 @@ export interface StartWorkFields {
 /**
  * The `timber new` request: the issue's whole selector as the name, so the
  * link is never lost, the branch and base without the spaces around them
- * (empty means Timber's), always `--assign`, and `-c` for a closed issue.
+ * (empty means Timber's), the assign option the question gives
+ * (`assignOption`), and `-c` for a closed issue.
  */
 export function startWorkRequest(repository: string, selector: string, fields: Omit<StartWorkFields, "workflow">, question: StartWorkQuestion, workflow: string | null): NewWorktreeRequest {
 	const branch = fields.branch.trim();
 	const base = fields.base.trim();
+	const assign = assignOption(question);
 	return {
 		repository,
 		name: selector,
@@ -187,7 +214,7 @@ export function startWorkRequest(repository: string, selector: string, fields: O
 		...(workflow === null ? {} : { workflow }),
 		...(branch === "" ? {} : { branch }),
 		...(question.closed === null ? {} : { allowClosed: true as const }),
-		assign: "assign",
+		...(assign === undefined ? {} : { assign }),
 	};
 }
 
@@ -218,8 +245,9 @@ export function startWorkSubmitLabel(question: StartWorkQuestion): string {
  * whether it is a problem: a write that failed keeps the worktree, and the
  * toast says so.
  */
-export function describeAssignment(assignment: Assignment | undefined, tracker: IssueTracker, key: string): { text: string; problem: boolean } {
+export function describeAssignment(assignment: Assignment | undefined, tracker: IssueTracker, key: string, question?: StartWorkQuestion): { text: string; problem: boolean } {
 	const label = issueKeyLabel(tracker, key);
+	if (question !== undefined && assignOption(question) === undefined) return { text: `${joinNames(question.others ?? [])} keeps ${label}.`, problem: false };
 	if (assignment === undefined) return { text: `Timber did not say whether ${label} was assigned to you.`, problem: true };
 	const { me, previous } = assignment;
 	switch (assignment.result) {

@@ -62,6 +62,7 @@ import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
 import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
+import { type IssueUpdateResult, UNSUPPORTED_ASSIGNEE_MESSAGE } from "../../shared/bots";
 import { type IssueDetailsControls, createMockIssueDetails } from "./mock-issue-details";
 import { type IssueStatusControls, createMockIssueStatuses } from "./mock-issue-statuses";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
@@ -1387,9 +1388,9 @@ export function createMockEngine(
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
-	const issueLists = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
+	const { peopleSupported, assigned, assigneeOf, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
 	const issueStatuses = createMockIssueStatuses(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
-	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported());
+	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported(), assigneeOf);
 	const backups = createMockBackups({
 		listed: path => current.find(repository => repository.path === path && repository.available),
 		timber: () => currentTimber(),
@@ -1461,6 +1462,15 @@ export function createMockEngine(
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
 	const usage = createMockUsage(() => preferences.agents, () => terminals.locateAgents());
+	/** An update the pretend tracker took, with its assignee set as `--assignee` would; someone it would not take fails, and nothing was written. */
+	function assignInMock(repository: string, key: string, assignee: string, result: Extract<IssueUpdateResult, { outcome: "updated" }>): IssueUpdateResult {
+		const set = result.tracker === null ? undefined : assigned(repository, result.tracker, key, assignee);
+		if (set !== undefined) return { ...result, assignee: { outcome: "set", id: set.id } };
+		const { outcome: _updated, ...detail } = result;
+		const refused = { ...detail, assignee: { outcome: "unknown-person" as const, id: assignee }, comment: detail.comment === "added" ? "not-attempted" as const : detail.comment };
+		return { outcome: "failed", reason: "failed", message: `timber __app-issue-update failed: ${assignee} cannot be assigned ${key}. Nothing was written.`, detail: refused };
+	}
+
 	const engine: MockEngine = {
 		// As the main process does, from the latest listing: what the transcripts of the sample would say.
 		agentWorktreeParents: async repository => {
@@ -1470,10 +1480,13 @@ export function createMockEngine(
 		...terminals,
 		...arenas,
 		...bots,
-		// As the tracker would: a comment it took is listed by the next read of the issue's details.
+		// As the tracker would: a comment it took is listed by the next read of the issue's details, and an assignee shows on the next read.
 		async updateIssue(repository, key, update) {
-			const result = await bots.updateIssue(repository, key, update);
-			if (result.outcome === "updated" && result.comment === "added" && result.tracker !== null && typeof update.comment === "string") commented(repository, result.tracker, key, update.comment);
+			// A Timber without --assignee refuses the option before it reads or writes anything.
+			if (update.assignee !== undefined && !peopleSupported()) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null };
+			const updated = await bots.updateIssue(repository, key, update);
+			const result = updated.outcome === "updated" && typeof update.assignee === "string" ? assignInMock(repository, key, update.assignee, updated) : updated;
+			if (result.outcome === "updated" && result.tracker !== null && result.comment === "added" && typeof update.comment === "string") commented(repository, result.tracker, key, update.comment);
 			return result;
 		},
 		...statusHooks,

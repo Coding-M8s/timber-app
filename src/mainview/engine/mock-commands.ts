@@ -129,9 +129,10 @@ export function issueAssignmentFor(issue: Issue, request: NewWorktreeRequest): {
 	if (request.assign === undefined) return { assignment: undefined };
 	const me = sampleLogin[issue.tracker];
 	const previous = issue.assignee === null ? [] : [issue.assignee];
+	if (issue.assignee !== null && issue.assignee !== me && request.assign === "reassign") return { assignment: { result: "reassigned", me, previous, diagnostic: null } };
 	if (issue.assignee !== null && issue.assignee !== me) {
 		const notAttempted = { tracker: issue.tracker, key: issue.key, result: "not-attempted", me, previous, diagnostic: null };
-		// Timber's own words go on to offer --reassign, which the app never passes.
+		// Timber's own words go on to offer --reassign, which the app passes only once the person chose it.
 		return { refused: `${TRACKER_NAMES[issue.tracker]} issue ${id} is assigned to ${issue.assignee}. Nothing was created.\nTo replace them with you, rerun with --reassign.`, fields: { assignment: notAttempted } };
 	}
 	return { assignment: { result: issue.assignee === me ? "already-mine" : "assigned", me, previous, diagnostic: null } };

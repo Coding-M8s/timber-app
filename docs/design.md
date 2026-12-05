@@ -1068,7 +1068,8 @@ logins. The app never reads a tracker login and never signs in.
   open or closed, so columns add little: there it opens as a List. The
   List has a row per issue in Timber's order: the key with the Blocked
   mark and the control that opens it in the browser, the title, the
-  status, the assignee, every label, and the same Open worktree, Check out
+  status, the assignee as a button that opens the Assign to menu (below),
+  every label, and the same Open worktree, Check out
   PR, and Start work as a card. Its head stays in view while it scrolls.
   A milestone column and a priority mark wait for Timber to list them.
 - On a sprint, the line under the title shows how much of it is done
@@ -1108,7 +1109,10 @@ logins. The app never reads a tracker login and never signs in.
   words; a Project's options between the first and the last are in
   progress), a control that opens the issue in the browser, the title, its
   first three labels with "+N" for the rest, and the assignee as initials
-  in a circle and the name, or "Unassigned". A label is a chip: a dot in
+  in a circle and the name, or, when nobody has it, "Assign to me" (issue
+  633), which runs `timber __app-issue-update --tracker=<tracker>
+  --assignee=me -- <key>` at once, the command in its tooltip before it
+  runs. A label is a chip: a dot in
   one of the theme's five tag colors, always the same for a name in any
   case, then the name, which carries the label. Timber sends label names
   only, so the colors are not the tracker's. A label chip and the initials
@@ -1121,13 +1125,8 @@ logins. The app never reads a tracker login and never signs in.
   label to start work." When the blockers could not be read it says
   "Blocked in GitHub. Remove the blocked label or finish its blockers to
   start work." A card whose blocks Timber cannot tell keeps Start
-  work. A card Timber says is assigned to someone else has Start work
-  disabled too, with the tooltip "Assigned to <name>. Unassign it in
-  <tracker> to start work." The app never takes an issue from its
-  assignee; once the issue is unassigned in the tracker and the board is
-  read again, Start work comes back. A blocked card says its block first.
-  A card that is unassigned, the person's, or whose owner Timber cannot
-  tell keeps Start work. A card whose issue has a
+  work. A card someone else has keeps Start work and Check out PR too
+  (issue 633): Start work asks before taking it. A card whose issue has a
   worktree has an Open worktree pill that shows that worktree, with its
   branch in the tooltip. Every other card has Start work (below), and one
   whose issue has an open pull request also has Check out PR (below); a
@@ -1140,18 +1139,53 @@ logins. The app never reads a tracker login and never signs in.
   Branch starts empty, for the name Timber makes from the issue's title,
   with a hint naming the prefix a typed name needs (`GH-42-`, `ENG-42-`);
   a typed name adds `--branch <name>`. The app does not show Timber's name
-  ahead of time, since only Timber can make it. The command always has
-  `--assign`, so the issue becomes the person's, and never `--reassign`.
+  ahead of time, since only Timber can make it. The command has
+  `--assign`, so the issue becomes the person's. On an issue someone else
+  has, a box under the issue reads "Assign to me, replacing jo-park",
+  unticked, with "jo-park keeps #44, and the worktree is created without
+  assigning it." under it: unticked, the command has no assign option and
+  they keep it, so the person can help on it; ticked, it has
+  `--reassign` and the line says "#44 becomes yours in GitHub
+  (--reassign)."
   A closed or done issue asks first, in a box under the issue, and adds
   `-c`; the button reads "Start work anyway", and Cancel creates nothing.
   When the board could not tell whose the issue is, or someone took it
   since the board was read, Timber refuses, and the dialog shows the
-  failure "#44 is assigned to jo-park. Unassign it in GitHub to start
-  work. Nothing was created or assigned." It offers no way to replace
-  them; the card's own Check out PR stays for reviewing their work. A
-  worktree that worked closes the dialog as New worktree does;
-  the toast also says whom the issue was assigned to, or that Timber could
-  not assign it (the worktree stays).
+  failure "#44 is assigned to jo-park in GitHub. Nothing was created or
+  assigned. Choose whether to replace them, then start work again." with
+  the same box, unticked; the card's own Check out PR stays for reviewing
+  their work. A worktree that worked closes the dialog as New worktree
+  does; the toast also says whom the issue was assigned to, that they
+  keep it, or that Timber could not assign it (the worktree stays).
+- Assigning (issue 633). The List's assignee and the details panel's
+  Assignee chip are buttons that open an "Assign to" menu: the people
+  the tracker allows, from `timber __app-issues people`, sorted by name,
+  the signed-in one marked "(you)", then Unassigned. Who has the issue now
+  is checked and runs nothing. The menu takes the keyboard on that entry;
+  the arrows move and wrap, Home and End jump, Enter or a click assigns,
+  and Escape or Tab puts it away and gives the keyboard back to the
+  button, leaving the panel open. Under the entries, the exact command of
+  the entry with the keyboard or the pointer shows before it runs, such as
+  `timber __app-issue-update --tracker=github --assignee=jo-park -- 44`.
+  It replaces everyone assigned with that one person, or with nobody for
+  Unassigned; on GitHub, where an issue can have several assignees and
+  the board shows the first, the others are removed too. The people are
+  read when a menu first opens, and again on Refresh, so the menu shows
+  Me and Unassigned while they are read. When Timber cannot list them (a
+  Timber without `people` says "This Timber cannot list the people an
+  issue can be assigned to. A Timber built from its main branch can."),
+  or when Timber could not tell who is signed in, "Me" is offered, as
+  `--assignee=me`. A cut-off list, or an assignee who is not in it, is
+  said under the entries. One assignment of an issue runs at a time, never
+  retried, while its button says "Assigning"; a toast says "Assigned #44
+  to jo-park in GitHub.", "Unassigned #44 in GitHub.", that the tracker
+  would not take that person (nothing changed), or Timber's reason, and
+  "It may have been assigned" when the run was cut off. A Timber without
+  `--assignee` says "This Timber cannot assign issues. A Timber built from
+  its main branch can. Nothing was changed." The board's list, and the
+  panel when it shows the issue, are read again after any outcome. A GitHub
+  issue of another repository, which a Project can hold, cannot be
+  assigned here: its assignee is text and its card has no Assign to me.
 - Check out PR opens a pull request someone is already working on, for
   review. The pull requests are the ones the tracker itself links to the
   issue, as Timber lists them; the app never guesses them from branch
@@ -1237,8 +1271,9 @@ logins. The app never reads a tracker login and never signs in.
   description; the fields; then the comments, oldest first, and a box to
   post one. The fields are a row of read-only chips (the mock's chip bar):
   Status, Assignee, Priority when the tracker has one, the sprint when the
-  board shows it, then the labels. Editing them comes with the board's
-  status, assignee, and priority changes (issues 631, 633, and 634).
+  board shows it, then the labels. Assignee opens the Assign to menu
+  (above). Editing the others comes with the board's status and priority
+  changes (issues 631 and 634).
   Milestones wait for Timber to read them. What the board already knows
   shows at once; the rest comes from `timber __app-issue <key> --details`,
   read when the panel opens and on Refresh. The description and comments
@@ -2185,8 +2220,8 @@ logins. The app never reads a tracker login and never signs in.
   again when they are five minutes old, and New branch shows those at once
   while it reads them again behind the list. Another tracker picked in the
   dialog is read when picked. Issues Timber says are someone else's are
-  never suggested, as Start work refuses them, and issues whose assignee
-  nobody can tell are.
+  never suggested, since the list is of issues that are yours or
+  unassigned, and issues whose assignee nobody can tell are.
   While Name is empty, as when the dialog opens, they list under it, your
   issues in the current sprint first, then your other issues, then
   unassigned ones, under a line such as "Open issues in GitHub, yours or

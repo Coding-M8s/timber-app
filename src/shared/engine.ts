@@ -33,6 +33,7 @@ import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
+import type { IssuePeopleRequest, IssuePeopleResult } from "./issue-people";
 import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
 import type { IssueLookup, IssueRequest } from "./issues";
@@ -694,6 +695,17 @@ export interface Engine {
 	 * Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
 	listBoardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
+	/**
+	 * The people an issue of the tracker can be assigned to, for the issues
+	 * board's Assign to menu, sorted by name, each once, with the signed-in
+	 * account marked, read by `timber __app-issues people` with Timber's own
+	 * login (./issue-people.ts). Assigning one is `updateIssue` with their
+	 * `id` as `assignee`. Marked unsupported when the Timber found cannot
+	 * list them, and then the menu offers only Assign to me and Unassigned.
+	 * Names are text from the tracker: show them as text only. Read-only: no
+	 * file, ref, or issue changes. Safe to call again.
+	 */
+	listIssuePeople(request: IssuePeopleRequest): Promise<IssuePeopleResult>;
 	/**
 	 * Timber's recovery backups of a repository in the list, named by the path
 	 * of its primary checkout, read by `timber backup list --json`

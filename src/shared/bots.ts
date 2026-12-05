@@ -156,6 +156,12 @@ export interface IssueUpdateDetail {
 	labels: { added: string[]; removed: string[] };
 	comment: "added" | "not-asked" | "not-attempted";
 	fields: { name: string; outcome: "set" | "unknown-field" | "unsupported-type" | "unknown-user" | "not-attempted" }[];
+	/**
+	 * How `--assignee` went. `id` is the person asked for, `me` resolved once
+	 * read, and null for `none` or when not asked. A Timber older than the
+	 * option prints no such part, which reads as `not-asked`.
+	 */
+	assignee: { outcome: "set" | "unknown-person" | "not-asked" | "not-attempted"; id: string | null };
 }
 
 /** What one `timber __app-issue-update` did. A failed update may have written the parts `detail` says ran. */
@@ -177,6 +183,12 @@ export interface IssueUpdate {
 	removeLabels?: readonly string[];
 	fields?: Readonly<Record<string, string>>;
 	comment?: string | null;
+	/**
+	 * Who the issue is assigned to after the update, replacing everyone
+	 * assigned: `me`, `none`, or a person's ID from `listIssuePeople`.
+	 * Timber checks its shape for the tracker.
+	 */
+	assignee?: string;
 }
 
 /** What one `timber __app-bot take` did. */
@@ -269,6 +281,7 @@ function issueUpdateOptions(update: IssueUpdate, hidden: boolean): string[] {
 	if (update.close === true) options.push("--close");
 	for (const label of update.addLabels ?? []) options.push(`--add-label=${label}`);
 	for (const label of update.removeLabels ?? []) options.push(`--remove-label=${label}`);
+	if (typeof update.assignee === "string") options.push(`--assignee=${update.assignee}`);
 	for (const [name, value] of Object.entries(update.fields ?? {})) options.push(hidden ? `--field=${name}=<value>` : `--field=${name}=${value}`);
 	if (typeof update.comment === "string") options.push(hidden ? "--comment=<comment>" : `--comment=${update.comment}`);
 	return options;
@@ -303,12 +316,13 @@ function isUpdateFields(fields: unknown): boolean {
  */
 export function isIssueUpdate(value: unknown): value is IssueUpdate {
 	if (!isFields(value)) return false;
-	const { tracker, status, close, addLabels, removeLabels, fields, comment } = value;
+	const { tracker, status, close, addLabels, removeLabels, fields, comment, assignee } = value;
 	const labels = (list: unknown) => list === undefined || (Array.isArray(list) && list.every(isBotOperand));
 	if (!(tracker === undefined || tracker === null || isOneOf(BOT_TRACKERS, tracker))) return false;
 	if (!isAbsentOrText(status)) return false;
 	if (!(close === undefined || typeof close === "boolean") || !labels(addLabels) || !labels(removeLabels)) return false;
 	if (!isUpdateFields(fields) || !isAbsentOrText(comment)) return false;
+	if (!(assignee === undefined || isBotOperand(assignee))) return false;
 	const texts = [status, comment, ...Object.keys(fields ?? {}), ...Object.values((fields ?? {}) as Fields)].filter((text): text is string => typeof text === "string");
 	return !texts.some(text => text.includes("\0"));
 }
@@ -765,6 +779,12 @@ export function isBotCommandUnknown(stdout: string, stderr: string, exitCode: nu
 	return exitCode === 1 && stdout.trim() === "" && UNKNOWN_TO_TIMBER.test(stderr);
 }
 
+/** What a Timber older than `__app-issue-update --assignee` prints: nothing on standard output, and Commander's words. */
+const UNKNOWN_ASSIGNEE = /^error: unknown option '--assignee/m;
+
+/** What the app says for a Timber without `__app-issue-update --assignee`. Nothing was written: Commander refuses before any request. */
+export const UNSUPPORTED_ASSIGNEE_MESSAGE = "This Timber cannot assign issues. A Timber built from its main branch can. Nothing was changed.";
+
 /** What the app says for a Timber without a bot command. */
 export const UNSUPPORTED_BOTS_MESSAGE = "The Timber found has no bots for apps. Install a newer Timber.";
 
@@ -969,6 +989,13 @@ export function readBotCheck(stdout: string, stderr: string, exitCode: number | 
 const STATUS_OUTCOMES = ["moved", "already-there", "already-further", "no-transition", "not-asked", "not-attempted"] as const;
 const COMMENT_OUTCOMES = ["added", "not-asked", "not-attempted"] as const;
 const FIELD_OUTCOMES = ["set", "unknown-field", "unsupported-type", "unknown-user", "not-attempted"] as const;
+const ASSIGNEE_OUTCOMES = ["set", "unknown-person", "not-asked", "not-attempted"] as const;
+
+/** The record's assignee part; a record without one is from a Timber older than `--assignee`, which was not asked to assign. */
+function readAssigneePart(value: unknown): IssueUpdateDetail["assignee"] | null {
+	if (value === undefined) return { outcome: "not-asked", id: null };
+	return isFields(value) && isOneOf(ASSIGNEE_OUTCOMES, value.outcome) && isTextOrNull(value.id) ? { outcome: value.outcome, id: value.id } : null;
+}
 
 function readUpdateDetail(record: Fields): IssueUpdateDetail | null {
 	const { key, tracker, status, labels, comment } = record;
@@ -976,8 +1003,9 @@ function readUpdateDetail(record: Fields): IssueUpdateDetail | null {
 	if (!isFields(status) || !isOneOf(STATUS_OUTCOMES, status.outcome) || !isTextOrNull(status.name)) return null;
 	if (!isFields(labels) || !isTextList(labels.added) || !isTextList(labels.removed) || !isOneOf(COMMENT_OUTCOMES, comment)) return null;
 	const fields = readAll(record.fields, (value: unknown) => isFields(value) && typeof value.name === "string" && isOneOf(FIELD_OUTCOMES, value.outcome) ? { name: value.name, outcome: value.outcome } : null);
-	if (fields === null) return null;
-	return { key, tracker, status: { outcome: status.outcome, name: status.name }, labels: { added: [...labels.added], removed: [...labels.removed] }, comment, fields };
+	const assignee = readAssigneePart(record.assignee);
+	if (fields === null || assignee === null) return null;
+	return { key, tracker, status: { outcome: status.outcome, name: status.name }, labels: { added: [...labels.added], removed: [...labels.removed] }, comment, fields, assignee };
 }
 
 /**
@@ -998,6 +1026,7 @@ export function readIssueUpdateRecord(value: unknown, command: string): IssueUpd
 
 /** Read what one run of `timber __app-issue-update` printed. A failed update may have written the parts its detail says ran. */
 export function readIssueUpdate(stdout: string, stderr: string, exitCode: number | null, command: string): IssueUpdateResult {
+	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_ASSIGNEE.test(stderr)) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null };
 	const opened = open(stdout, stderr, exitCode, command, " What it changed is unknown.");
 	if (!opened.ok) return { outcome: "failed", ...opened.failure, detail: null };
 	const result = readIssueUpdateRecord(opened.record, command);

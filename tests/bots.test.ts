@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBotCommands } from "../src/bun/bots";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import {
-	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
+	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, UNSUPPORTED_ASSIGNEE_MESSAGE, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
 	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone, withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../src/shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../src/shared/timber-pr";
@@ -27,6 +27,11 @@ import { bunStandIn, readyAt } from "./support/timber";
  * `check-none`, `check-notify`, `take-taken`, `take-already-claimed`,
  * `take-failed-released`, `verify-verified`, `verify-mismatch`,
  * `verify-not-merged`, `issue-update-updated`, and `issue-update-failed`.
+ * For assigning (issue 633), `issue-update-assignee-bad-id.json` is Timber's
+ * main branch at d0a4b64 refusing `--assignee=-bad-` before any request, and
+ * `unknown-assignee-option-0.4.0.stderr` what the released 0.4.0 prints for
+ * `--assignee=me`; `issue-update-assignee-set` and
+ * `issue-update-assignee-unknown` were written by hand to the contract.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-bot", name), "utf8");
 const json = (name: string) => JSON.parse(fixture(name)) as Record<string, unknown>;
@@ -76,6 +81,9 @@ const ACCEPTED: [reader: keyof typeof READERS, file: string, exitCode: number, o
 	["update", "issue-update-updated.json", 0, "updated"],
 	["update", "issue-update-failed.json", 1, "failed"],
 	["update", "issue-update-not-configured.json", 1, "failed"],
+	["update", "issue-update-assignee-set.json", 0, "updated"],
+	["update", "issue-update-assignee-unknown.json", 1, "failed"],
+	["update", "issue-update-assignee-bad-id.json", 1, "failed"],
 ];
 
 const read = (reader: keyof typeof READERS, stdout: string, exitCode: number, bot?: string) =>
@@ -116,6 +124,21 @@ describe("bot record readers", () => {
 		expect(READERS.take(fixture("take-failed-released.json"), 1)).toMatchObject({ outcome: "failed", reason: "failed", released: true, worktree: null });
 		expect(READERS.verify(fixture("verify-mismatch.json"), 0)).toMatchObject({ mismatched: [{ path: "src/a.ts", expected: "content" }, { path: "src/old.ts", expected: "deleted" }] });
 		expect(READERS.update(fixture("issue-update-failed.json"), 1)).toMatchObject({ outcome: "failed", reason: "offline", detail: { status: { outcome: "moved" }, comment: "not-attempted" } });
+	});
+
+	test("an update reads its assignee part, and one from a Timber without it was not asked to assign", () => {
+		expect(READERS.update(fixture("issue-update-assignee-set.json"), 0)).toMatchObject({ outcome: "updated", assignee: { outcome: "set", id: "jo-park" } });
+		expect(READERS.update(fixture("issue-update-assignee-unknown.json"), 1)).toMatchObject({ outcome: "failed", reason: "failed", detail: { assignee: { outcome: "unknown-person", id: "5b10ac8d82e05b22cc7d4ef5" } } });
+		expect(READERS.update(fixture("issue-update-assignee-bad-id.json"), 1)).toMatchObject({ outcome: "failed", detail: { assignee: { outcome: "not-attempted", id: null } } });
+		expect(READERS.update(fixture("issue-update-updated.json"), 0)).toMatchObject({ outcome: "updated", assignee: { outcome: "not-asked", id: null } });
+		const record = json("issue-update-assignee-set.json");
+		expect(READERS.update(text({ ...record, assignee: { outcome: "taken", id: null } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+		expect(READERS.update(text({ ...record, assignee: { outcome: "set", id: 7 } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+	});
+
+	test("a Timber without --assignee, such as 0.4.0, cannot assign, and says what it needs", () => {
+		const answer = readIssueUpdate("", fixture("unknown-assignee-option-0.4.0.stderr"), 1, "timber __app-issue-update --assignee=me -- 12");
+		expect(answer).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null });
 	});
 
 	const DISAGREEING: [what: string, reader: keyof typeof READERS, record: Record<string, unknown>, exitCode: number, bot?: string][] = [
@@ -243,6 +266,15 @@ describe("issue update arguments", () => {
 			"__app-issue-update", "--tracker=jira", "--status=Done", "--close", "--add-label=-a", "--remove-label=bot:taken",
 			"--field=Changes=--x=1", "--field=Reviewer=me", "--comment=-- done", "--", "-12",
 		]);
+	});
+
+	test("an assignee is passed and shown as given: me, none, or a person's ID", () => {
+		expect(issueUpdateArguments("12", { tracker: "github", assignee: "-jo" })).toEqual(["__app-issue-update", "--tracker=github", "--assignee=-jo", "--", "12"]);
+		expect(issueUpdateCommand("ENG-4", { tracker: "jira", assignee: "none" })).toBe("timber __app-issue-update --tracker=jira --assignee=none -- ENG-4");
+		expect(isIssueUpdate({ assignee: "me" })).toBe(true);
+		expect(isIssueUpdate({ assignee: "" })).toBe(false);
+		expect(isIssueUpdate({ assignee: null })).toBe(false);
+		expect(isIssueUpdate({ assignee: "a\0b" })).toBe(false);
 	});
 
 	test("the command shown leaves out comment and field values", () => {
