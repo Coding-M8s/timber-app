@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { FileChange, FileChangeTarget, FileChangesResult, FileDiff, FileDiffResult } from "../src/shared/file-changes";
 import type { Repository, SyncState, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { MORE_CHANGED_NOTE, terminalNotice, terminalSubtitle, terminalTakesInput, branchLabel, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, groupLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, statusWord, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, terminalNotice, terminalSubtitle, terminalTakesInput, changeCounts, changedLabel, changesView, countMarks, diffNotice, diffView, fileRowText, areaLabel, phoneName, pullHeight, pullLabel, pullStart, repositoryProblem, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, syncMarks, waitingBanner, worktreeName, worktreeTag } from "../src/phone/phone-format";
 import { withTerminalChange } from "../src/phone/workspace-reads";
 import { withWaitingOrder } from "../src/mainview/waiting";
 import type { ProgramStatus } from "../src/shared/program-status";
@@ -17,11 +17,9 @@ const worktree = (change: Partial<Worktree> = {}): Worktree => ({
 const tracking = (ahead: number, behind: number): SyncState => ({ kind: "tracking", upstream: "origin/feat/x", ahead, behind });
 
 describe("a worktree row", () => {
-	test("is named after its folder, with its branch, or detached", () => {
+	test("is named after its folder", () => {
 		expect(worktreeName(worktree())).toBe("feat-x");
 		expect(worktreeName(worktree({ path: "C:\\work\\sample" }))).toBe("sample");
-		expect(branchLabel(worktree())).toBe("feat/x");
-		expect(branchLabel(worktree({ branch: null, detached: true }))).toBe("detached");
 	});
 
 	test("shows ahead and behind only while tracking, and only what is not zero", () => {
@@ -78,19 +76,19 @@ describe("live status (issue 452)", () => {
 	const status = (state: ProgramStatus["state"], more: Partial<ProgramStatus> = {}): ProgramStatus => ({ state, kind: null, progress: null, app: null, title: null, message: null, ...more });
 
 	test("each status in the desktop's words and color class", () => {
-		const cases: [TerminalSession, string, string, string][] = [
-			[session({ id: "a", status: status("working", { progress: 40 }) }), "status-working", "Working", "Working, 40%"],
-			[session({ id: "b", status: status("blocked", { kind: "permission" }) }), "status-needs-you", "Needs you", "Needs you: approval"],
-			[session({ id: "c", status: status("done") }), "status-done", "Done", "Done"],
-			[session({ id: "d", status: status("idle") }), "status-idle", "Idle", "Idle"],
-			[session({ id: "e", status: status("error") }), "status-error", "Error", "Error"],
-			[session({ id: "f", state: { kind: "exited", exitCode: 2, signal: null } }), "status-crashed", "Crashed", "Crashed, exit 2"],
-			[session({ id: "g", state: { kind: "exited", exitCode: 0, signal: null } }), "status-stopped", "Stopped", "Stopped"],
-			[session({ id: "h" }), "status-unknown", "Running", "Running"],
+		const cases: [TerminalSession, string, string][] = [
+			[session({ id: "a", status: status("working", { progress: 40 }) }), "status-working", "Working, 40%"],
+			[session({ id: "b", status: status("blocked", { kind: "permission" }) }), "status-needs-you", "Needs you: approval"],
+			[session({ id: "c", status: status("done") }), "status-done", "Done"],
+			[session({ id: "d", status: status("idle") }), "status-idle", "Idle"],
+			[session({ id: "e", status: status("error") }), "status-error", "Error"],
+			[session({ id: "f", state: { kind: "exited", exitCode: 2, signal: null } }), "status-crashed", "Crashed, exit 2"],
+			[session({ id: "g", state: { kind: "exited", exitCode: 0, signal: null } }), "status-stopped", "Stopped"],
+			[session({ id: "h" }), "status-unknown", "Running"],
 		];
-		for (const [each, className, word, full] of cases) {
+		for (const [each, className, full] of cases) {
 			const shown = sessionStatus(each)!;
-			expect([statusClass(shown.kind), statusWord(shown), describeShownStatus(shown)]).toEqual([className, word, full]);
+			expect([statusClass(shown.kind), describeShownStatus(shown)]).toEqual([className, full]);
 		}
 	});
 
@@ -102,19 +100,6 @@ describe("live status (issue 452)", () => {
 	test("a child that needs you makes its session need you, as on the desktop", () => {
 		const parent = session({ id: "p", status: status("working"), children: [{ id: "sub", ...status("blocked", { kind: "question" }) }] });
 		expect(sessionStatus(parent)?.kind).toBe("needs-you");
-	});
-
-	test("a worktree shows the most urgent of its sessions, and nothing without any", () => {
-		const here = (id: string, state: ProgramStatus["state"]) => session({ id, status: status(state) });
-		expect(worktreeStatus([], worktree())).toBeNull();
-		expect(worktreeStatus([session({ id: "s", kind: "terminal", shell: "/bin/zsh" })], worktree())).toBeNull();
-		expect(worktreeStatus([here("a", "idle"), here("b", "done")], worktree())?.kind).toBe("done");
-		expect(worktreeStatus([here("a", "idle"), here("b", "working"), here("c", "done")], worktree())?.kind).toBe("working");
-		expect(worktreeStatus([here("a", "working"), here("b", "error")], worktree())?.kind).toBe("error");
-		expect(worktreeStatus([here("a", "error"), session({ id: "b", state: { kind: "exited", exitCode: 1, signal: null } })], worktree())?.kind).toBe("crashed");
-		expect(worktreeStatus([here("a", "error"), here("b", "blocked")], worktree())?.kind).toBe("needs-you");
-		// Sessions of another worktree do not count.
-		expect(worktreeStatus([session({ id: "x", worktree: "id:/elsewhere", status: status("blocked") })], worktree())).toBeNull();
 	});
 
 	const listed: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "repository", fallbackBase: null, worktrees: [worktree(), worktree({ id: "id:/work/sample", path: "/work/sample", primary: true, branch: "main" })] };
@@ -189,7 +174,7 @@ describe("the Changes tab's words", () => {
 	test("the label counts the entries, and says 5,000+ when the list is cut off", () => {
 		expect(changedLabel(3, false)).toBe("Changed · 3");
 		expect(changedLabel(5000, true)).toBe("Changed · 5,000+");
-		expect(groupLabel("Staged", 2)).toBe("Staged · 2");
+		expect(areaLabel("Staged", 2)).toBe("Staged · 2");
 		expect(MORE_CHANGED_NOTE).toBe("Only the first 5,000 changed files are listed.");
 	});
 

@@ -20,6 +20,12 @@ import { EMPTY, confirmField, connectionShown, onScreen, pairWith, phone, reason
 
 setUpPhonePage();
 
+/** A whole worktree: the rows are the desktop's, which read every field of it. */
+const sampleWorktree: Worktree = {
+	id: "w1", path: "/work/sample", canonicalPath: "/work/sample", branch: "main", head: "abc1234", primary: true, detached: false, locked: false, prunable: false, pathExists: true,
+	changes: { kind: "known", modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+};
+
 describe.skipIf(browserPath === null)("the phone page's screens", () => {
 	test("the built page links its manifest and icons, which are served with the right types and parse", async () => {
 		const { origin } = startBridge({ handlers: EMPTY });
@@ -161,9 +167,9 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(sampleRepositories.map(repository => repository.name));
 		expect((await shownRows()).map(row => row.id)).toEqual(sampleRepositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const rows = Object.fromEntries((await shownRows()).map(row => [row.branch, row]));
-		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "↑2", behind: "" });
-		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "↑3", behind: "↓3" });
+		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
+		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });
+		expect(rows["fix/macos-portability"]).toMatchObject({ ahead: "3", behind: "3" });
 		expect(await phone!.evaluate(`[document.querySelector("[data-connection]").dataset.connection, document.querySelector("[data-connection]").textContent]`)).toEqual(["demo", "Demo"]);
 		const behind = await phone!.evaluate<string>(`(() => {
 			const probe = document.createElement("span");
@@ -256,7 +262,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 	});
 
 	test("Timber Light: System follows the phone as it changes, the sun button steps through System, Light, and Dark, and the choice is remembered", async () => {
-		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: { kind: "tracking", ahead: 1, behind: 2 } } as unknown as Worktree;
+		const worktree = { ...sampleWorktree, sync: { kind: "tracking", upstream: "origin/main", remote: "origin", upstreamRef: "refs/remotes/origin/main", ahead: 1, behind: 2 } } as Worktree;
 		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
 		const { link, origin } = startBridge({ handlers: { listRepositories: async () => [sample], listTerminals: async () => [], ...otherReads } });
 		await pairWith(link());
@@ -344,7 +350,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 	});
 
 	test("each agent session shows its agent's mark as the desktop draws it, and shells and unknown agents keep their icons", async () => {
-		const worktree = { id: "w1", path: "/work/sample", branch: "main", primary: true, sync: null } as unknown as Worktree;
+		const worktree = sampleWorktree;
 		const sample: Repository = { path: "/work/sample", name: "sample", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: [worktree] };
 		const base = { repository: "/work/sample", worktree: "w1", path: "/work/sample", command: "", state: { kind: "running" }, status: null, children: [] };
 		const sessions = [

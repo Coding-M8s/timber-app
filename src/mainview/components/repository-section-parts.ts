@@ -3,8 +3,9 @@ import { type ShownStatus, summarizeStatuses } from "../../shared/session-status
 import { type TagColor, headerColor } from "../../shared/worktree-tags";
 import { describeBackupsProblem } from "../backup-format";
 import { cleanUpUnavailableReason, mergedCandidates } from "../clean-up-format";
-import { type FetchMarker, describeFetchAction, describeFetchMarker, fetchUnavailable } from "../fetch-format";
-import { type PullRequestProblem, describeRepositoryPullRequestProblem } from "../pull-request-format";
+import type { FetchMarker } from "../fetch-format";
+import { describeRepositoryHead } from "../repository-head-format";
+import type { PullRequestProblem } from "../pull-request-format";
 import { unseenStatuses } from "../seen-status";
 import { type AppState, isBeingRemoved } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -55,14 +56,9 @@ export function sectionIds(idBase: string, index: number): SectionIds {
 	return { fetch: `${idBase}-fetch-${index}`, pulls: `${idBase}-pulls-${index}`, backups: `${idBase}-backups-${index}`, summary: `${idBase}-summary-${index}` };
 }
 
-/** What went wrong for the whole repository: its fetch, its pull request lookup, and its backups. Nothing for one that is unavailable. */
-function repositoryProblems({ state, repository, now }: SectionHeadInput) {
-	if (!repository.available) return { fetchMarker: null, pullProblem: null, backupProblem: null };
-	return {
-		fetchMarker: describeFetchMarker(state.fetches[repository.path], now),
-		pullProblem: describeRepositoryPullRequestProblem(state.pullRequests[repository.path]),
-		backupProblem: describeBackupsProblem(state.backups[repository.path]),
-	};
+/** What went wrong for the whole repository outside fetching and pull requests: its backups. Nothing for one that is unavailable. */
+function backupProblemOf({ state, repository }: SectionHeadInput) {
+	return repository.available ? describeBackupsProblem(state.backups[repository.path]) : null;
 }
 
 function cleanUpCountOf(state: AppState, repository: Repository): number {
@@ -77,13 +73,6 @@ function collapsedStatuses({ state, repository, open }: SectionHeadInput): Shown
 	return open ? [] : unseenStatuses(state.terminals.filter(session => session.repository === repository.path), state.seenStatuses);
 }
 
-/** The fetch button's words: a fetch that runs still shows as one; otherwise a repository whose branches track no remote says why there is nothing to fetch. */
-function fetchWords({ state, repository, now }: SectionHeadInput, fetching: boolean): { nothingToFetch: string | null; fetchLabel: string } {
-	if (fetching) return { nothingToFetch: null, fetchLabel: describeFetchAction(repository.name, { repository: repository.path, fetching: true, lastFetched: null, failure: null }, now) };
-	const nothingToFetch = fetchUnavailable(repository);
-	return { nothingToFetch, fetchLabel: nothingToFetch ?? describeFetchAction(repository.name, state.fetches[repository.path], now) };
-}
-
 /** The ids of what the header button is described by, in order, for those that show. */
 function describedByOf(ids: SectionIds, shown: { fetch: unknown; pulls: unknown; backups: unknown; summary: unknown }): string | undefined {
 	const joined = (["fetch", "pulls", "backups", "summary"] as const).filter(key => shown[key]).map(key => ids[key]).join(" ");
@@ -91,21 +80,24 @@ function describedByOf(ids: SectionIds, shown: { fetch: unknown; pulls: unknown;
 }
 
 export function describeSectionHead(input: SectionHeadInput): SectionHeadLook {
-	const { state, repository, idBase, index, fetchAsked } = input;
+	const { state, repository, idBase, index, fetchAsked, now } = input;
 	const ids = sectionIds(idBase, index);
-	const fetching = state.fetches[repository.path]?.fetching === true || fetchAsked;
-	const problems = repositoryProblems(input);
+	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel } = describeRepositoryHead({ repository, fetch: state.fetches[repository.path], pullRequests: state.pullRequests[repository.path], now, fetchAsked });
+	const backupProblem = backupProblemOf(input);
 	const statuses = collapsedStatuses(input);
 	const summary = summarizeStatuses(statuses);
 	return {
 		ids,
 		fetching,
-		...problems,
+		fetchMarker,
+		pullProblem,
+		backupProblem,
 		cleanUpCount: cleanUpCountOf(state, repository),
 		statuses,
 		summary,
-		describedBy: describedByOf(ids, { fetch: problems.fetchMarker, pulls: problems.pullProblem, backups: problems.backupProblem, summary }),
-		...fetchWords(input, fetching),
+		describedBy: describedByOf(ids, { fetch: fetchMarker, pulls: pullProblem, backups: backupProblem, summary }),
+		nothingToFetch,
+		fetchLabel,
 		color: headerColor(state.sidebarTags, { kind: "repository", path: repository.path }),
 	};
 }

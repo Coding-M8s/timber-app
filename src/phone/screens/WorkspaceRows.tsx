@@ -1,0 +1,227 @@
+import type { RepositoryFetch } from "../../shared/git-fetch";
+import type { Repository, Worktree } from "../../shared/model";
+import type { PullRequestList } from "../../shared/pull-requests";
+import type { RepositoryGroups } from "../../shared/repository-groups";
+import { webLink } from "../../shared/terminal";
+import type { TerminalSession } from "../../shared/terminal";
+import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
+import { OutArrow, SessionMark, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
+import { ProgressMark } from "../../mainview/components/ProgressMark";
+import { describeRepositoryHead } from "../../mainview/repository-head-format";
+import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
+import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
+import { repositoryProblem, worktreeTag } from "../phone-format";
+
+/**
+ * The Workspace list as the sidebar draws it (issue 464): repositories under
+ * their groups, each with its header and a row for every worktree. What every
+ * piece says comes from the desktop's own functions (see ../workspace-rows.ts
+ * and src/mainview/components/WorktreeRow.tsx); this only draws it, with the
+ * rows' controls beside the row's button, as the sidebar does, since a button
+ * cannot hold another.
+ */
+
+/** Open a pull request or issue in a new tab, when its address is a web link: the page cannot open anything else, and `javascript:` opens nothing. */
+export function openWebLink(url: string, open: (url: string, target: string, features: string) => unknown = (...args) => window.open(...args)): void {
+	const safe = webLink(url);
+	if (safe !== null) open(safe, "_blank", "noopener,noreferrer");
+}
+
+export interface WorkspaceListProps {
+	repositories: readonly Repository[];
+	sessions: readonly TerminalSession[];
+	tags: readonly Tag[];
+	sidebarTags: SidebarTags;
+	pullRequests: Record<string, PullRequestList>;
+	fetches: Record<string, RepositoryFetch>;
+	groups: RepositoryGroups;
+	/** The repositories Fetch was pressed for, whose answer has not come. */
+	fetchAsked: ReadonlySet<string>;
+	/** What a Fetch said that was not an answer, for the repository, such as that it may still have run. */
+	fetchNotes: Record<string, string>;
+	/** Whether the desktop can be asked now: Fetch and Push need it. */
+	connected: boolean;
+	/** The moment the header's words count from. */
+	now: number;
+	/** Open a worktree; with a session, its Terminal screen. */
+	onOpen: (worktreeId: string, sessionId?: string) => void;
+	onPush: (repository: Repository, worktree: Worktree) => void;
+	onFetch: (path: string) => void;
+}
+
+/** Every repository, the loose ones first, then each group with its repositories and subgroups. */
+export function WorkspaceList(props: WorkspaceListProps) {
+	const rows = props.repositories.map(repository => ({ repository, matches: [] as never[] }));
+	const { loose, grouped } = arrangeSidebar(rows, props.groups, [], "");
+	return (
+		<>
+			{loose.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
+			{grouped.map(group => <GroupSection key={group.group.id} shown={group} {...props} />)}
+		</>
+	);
+}
+
+/** A group: its name and how many repositories are inside it at any depth, then its repositories and subgroups. */
+function GroupSection({ shown, ...props }: WorkspaceListProps & { shown: ShownGroup<{ repository: Repository }> }) {
+	return (
+		<section className="repository-group" data-group={shown.group.id} aria-label={`Group ${shown.group.name}`}>
+			<div className="repository-group-header">
+				<span className="repository-group-name">{shown.group.name}</span>
+				<span className="repository-group-count">{shown.paths.length}</span>
+			</div>
+			{shown.items.map(row => <RepositorySection key={row.repository.path} repository={row.repository} {...props} />)}
+			{shown.children.map(child => <GroupSection key={child.group.id} shown={child} {...props} />)}
+		</section>
+	);
+}
+
+function FetchIcon() {
+	return (
+		<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M8 2v8M4.5 6.5 8 10l3.5-3.5" />
+			<path d="M2.5 11v2.5h11V11" />
+		</svg>
+	);
+}
+
+/** A repository's header: its name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, and Fetch. */
+function RepositoryHead({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
+	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch } = props;
+	const head = describeRepositoryHead({ repository, fetch: fetches[repository.path], pullRequests: pullRequests[repository.path], now, fetchAsked: fetchAsked.has(repository.path) });
+	const { fetching, fetchMarker, pullProblem, nothingToFetch, fetchLabel } = head;
+	const notes = [fetchMarker?.tooltip, pullProblem?.tooltip, fetchNotes[repository.path]].filter((note): note is string => note !== undefined);
+	return (
+		<>
+		<div className="repository-head">
+			<span className="repository-name">{repository.name}</span>
+			{fetching && <span className="group-flag fetching-word" role="status">fetching</span>}
+			{fetchMarker !== null && <span className="group-flag fetch-failed" title={fetchMarker.tooltip}>{fetchMarker.text}</span>}
+			{pullProblem !== null && <span className="group-flag pulls-failed" title={pullProblem.tooltip}>{pullProblem.text}</span>}
+			{repository.available
+				? <span className="group-count">{repository.worktrees.length}</span>
+				: <span className="group-flag">unavailable</span>}
+			{repository.available && (
+				<button
+					type="button"
+					className={fetching ? "icon-button group-fetch fetching" : "icon-button group-fetch"}
+					data-fetch={repository.path}
+					aria-label={fetchLabel}
+					title={fetchLabel}
+					aria-busy={fetching}
+					aria-disabled={fetching || nothingToFetch !== null || !connected}
+					onClick={() => {
+						if (!fetching && nothingToFetch === null && connected) onFetch(repository.path);
+					}}
+				>
+					<FetchIcon />
+				</button>
+			)}
+		</div>
+		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}
+		</>
+	);
+}
+
+function RepositorySection({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
+	const failed = repositoryProblem(repository);
+	return (
+		<section data-repository={repository.path}>
+			<RepositoryHead repository={repository} {...props} />
+			{failed !== null
+				? <p className="repository-problem">{failed}</p>
+				: repository.worktrees.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}
+		</section>
+	);
+}
+
+/** The pull request or issue leading the second line, or the kind of checkout. A link opens in a new tab when it can be one. */
+function Lead({ look }: { look: PhoneRowLook["look"] }) {
+	const { lead } = look;
+	const href = lead.kind === "plain" ? null : webLink(lead.url);
+	if (lead.kind === "plain" || href === null) return <span className="row-sub">{lead.text}</span>;
+	return (
+		<a className={`row-sub ${lead.kind === "pull-request" ? "row-pull-link" : "row-issue-link"} row-lead-link`} href={href} target="_blank" rel="noopener noreferrer" aria-label={lead.open} title={`${lead.open}.`} onClick={event => event.stopPropagation()}>
+			{lead.text}
+			<OutArrow />
+		</a>
+	);
+}
+
+/** One mark per agent, each opening its session's Terminal screen; "+N" and the count of other sessions open the worktree. */
+function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: Worktree; onOpen: WorkspaceListProps["onOpen"] }) {
+	const { running } = row.look;
+	if (running.marks.length === 0 && running.others === 0) return null;
+	return (
+		<span className="row-sessions">
+			{running.shown.map(mark => (
+				<button key={mark.id} type="button" className="row-agent-button" data-session={mark.id} aria-label={mark.words} title={mark.words} onClick={event => {
+						// Opening its session does not also open the worktree, as a tap elsewhere on the line does.
+						event.stopPropagation();
+						onOpen(worktree.id, mark.id);
+					}}>
+					<SessionMark mark={mark} />
+				</button>
+			))}
+			{running.hidden.count > 0 && <button type="button" className="row-agents-more" data-sessions-of={worktree.id} aria-label={running.hidden.words} title={running.hidden.words} onClick={() => onOpen(worktree.id)}>+{running.hidden.count}</button>}
+			{running.others > 0 && (
+				<button type="button" className="row-shells" data-sessions-of={worktree.id} aria-label={running.othersWords} title={running.othersWords} onClick={() => onOpen(worktree.id)}>
+					<span className="row-sessions-dot" />
+					{running.others}
+				</button>
+			)}
+		</span>
+	);
+}
+
+function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree }) {
+	const { sessions, tags, sidebarTags, pullRequests, connected, onOpen, onPush } = props;
+	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions);
+	const { look, push, replaced, problem } = row;
+	const tag = worktreeTag(tags, sidebarTags, repository, worktree);
+	const open = () => onOpen(worktree.id);
+	return (
+		<div className={`${look.itemClass} worktree-item${push === null ? "" : " has-push"}`} data-worktree-path={worktree.path} data-tag={tag.id}>
+			<button type="button" className="row worktree-row" data-worktree={worktree.id} data-path={worktree.path} data-tag={tag.id} aria-label={`${look.name} ${look.kind}`} onClick={open}>
+				<span className="stripe" aria-hidden="true" style={{ background: tagColorVariable(tag.color) }} />
+				<span className="row-text">
+					<span className="row-line">
+						<span className="row-name">{look.name}</span>
+						{drawMarkers(look, "branch", row.host, openWebLink, replaced)}
+					</span>
+				</span>
+			</button>
+			<div className="row-line row-meta" onClick={open}>
+				{look.progress !== null && <ProgressMark progress={look.progress} />}
+				<Lead look={look} />
+				<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} />
+				<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
+				{drawMarkers(look, "changes", row.host, openWebLink, replaced)}
+			</div>
+			{push !== null && (
+				<span className="row-sync">
+					<SyncActionButton
+						control={{ ...push.control, label: push.button.label, busy: push.control.busy || !connected, title: connected ? push.control.title : "Not connected to Timber, so nothing can be pushed." }}
+						onChoose={() => {
+							if (connected) onPush(repository, worktree);
+						}}
+						onFocus={() => undefined}
+						onBlur={() => undefined}
+					/>
+				</span>
+			)}
+		</div>
+	);
+}
+
+/** The markers on the second line, or why pull requests could not be read, in place of the pull request's. */
+function RowFlags({ row, problem, problemTooltip }: { row: PhoneRowLook; problem: string | null; problemTooltip: string | undefined }) {
+	const { look, replaced, host } = row;
+	const flags = [...drawMarkers(look, "state", host, openWebLink, replaced), ...drawMarkers(look, "pull-request", host, openWebLink, replaced)];
+	if (flags.length === 0 && problem === null) return null;
+	return (
+		<span className="row-flags">
+			{flags}
+			{problem !== null && <span className="row-flag failing row-pull-problem" title={problemTooltip}>{problem}</span>}
+		</span>
+	);
+}

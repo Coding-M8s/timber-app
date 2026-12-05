@@ -27,12 +27,15 @@ describe("the messages between the phone and the desktop", () => {
 });
 
 describe("the allowlist", () => {
-	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, and the new work of issue 455, and only typing and those write", () => {
+	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, and the reads and Fetch now of issue 464, and only typing, those writes, and Fetch now write", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
 			"commitStaged",
 			"createPullRequest",
+			"fetchNow",
+			"fetchStatuses",
 			"hello",
 			"listRepositories",
+			"listRepositoryGroups",
 			"listSidebarTags",
 			"listStartableAgents",
 			"listTags",
@@ -43,6 +46,7 @@ describe("the allowlist", () => {
 			"readFileChanges",
 			"readFileDiff",
 			"readHeadSubject",
+			"readPullRequests",
 			"readPullSetting",
 			"readSetupWait",
 			"readTerminal",
@@ -59,6 +63,7 @@ describe("the allowlist", () => {
 		expect(writes).toEqual([
 			"commitStaged",
 			"createPullRequest",
+			"fetchNow",
 			"newWorktree",
 			"openTerminal",
 			"rebaseWorktree",

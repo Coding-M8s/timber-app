@@ -43,7 +43,7 @@ import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
 import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
 import type { WorktreeHandoff } from "../../shared/handoff";
-import type { FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
+import { type FetchResult, type ForcePushSeen, type RepositoryFetch, fetchEnded } from "../../shared/git-fetch";
 import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
@@ -3691,8 +3691,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const before = state.fetches[status.repository];
 		update({ fetches: { ...state.fetches, [status.repository]: status } });
 		// A fetch that ended, well or not, is when pull requests are read again.
-		const ended = !status.fetching && (status.lastFetched !== (before?.lastFetched ?? null) || status.failure?.at !== before?.failure?.at);
-		if (ended) {
+		if (fetchEnded(before, status)) {
 			void refreshPullRequests(status.repository);
 			issuesDue(status.repository);
 			// The shown worktree's review is brought up to date with it: new rounds, others' decisions, and decisions not pushed yet.

@@ -1,4 +1,5 @@
 import type { Engine } from "../engine";
+import type { RepositoryFetch } from "../git-fetch";
 import type { TerminalChange, TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams } from "./changes-params";
 import { readHeadSubjectParams, readNewWorktreeParams, readOpenTerminalParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
@@ -42,6 +43,11 @@ import { readCommitParams, readIndexWriteParams, readSyncParams } from "./write-
  * request, and for a terminal only a shell, a saved agent, or setup with no
  * workflow. listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
+ *
+ * Issue 464 (the Workspace list as the sidebar): readPullRequests,
+ * fetchStatuses, and listRepositoryGroups are the window's own reads, and
+ * fetchNow is its own Fetch now. fetchNow writes: a fetch moves
+ * remote-tracking refs.
  */
 const none = (): { ok: true; value: undefined } => ({ ok: true, value: undefined });
 /** Runs a reader that throws on a shape it does not take, keeping its message as the reason. */
@@ -103,6 +109,11 @@ export const PHONE_METHODS = {
 	openTerminal: { kind: "engine", writes: true, params: (params: unknown) => checked(readOpenTerminalParams, params) },
 	rebaseWorktree: { kind: "engine", writes: true, params: (params: unknown) => checked(readRebaseParams, params) },
 	createPullRequest: { kind: "engine", writes: true, params: (params: unknown) => checked(readPullRequestParams, params) },
+	// Issue 464: the pull requests, the fetch status, and the groups of the repositories, and Fetch now.
+	readPullRequests: { kind: "engine", writes: false, params: path },
+	fetchStatuses: { kind: "engine", writes: false, params: none },
+	listRepositoryGroups: { kind: "engine", writes: false, params: none },
+	fetchNow: { kind: "engine", writes: true, params: path },
 } as const satisfies Record<string, { kind: "hello" | "engine" | "socket"; writes: boolean; params: (params: unknown) => { ok: true; value: unknown } | { ok: false; reason?: string } }>;
 
 export type PhoneMethod = keyof typeof PHONE_METHODS;
@@ -140,13 +151,14 @@ export const MAX_SUBSCRIPTIONS = 4;
 /**
  * The events the bridge passes on to a paired phone, by name, with what each
  * carries: the window's own `terminalChanged` and `repositoryChanged`, to
- * every paired phone; and, only to a phone that follows that terminal, each
+ * every paired phone, and `fetchChanged` (issue 464), the fetch status of a repository, also to every paired phone; and, only to a phone that follows that terminal, each
  * `terminalOutput` part (with `reset` when the phone fell too far behind and
  * gets a fresh snapshot) and each `terminalSize` change.
  */
 export interface PhoneEvents {
 	terminalChanged: TerminalChange;
 	repositoryChanged: { path: string };
+	fetchChanged: RepositoryFetch;
 	terminalOutput: TerminalOutput;
 	terminalSize: PhoneTerminalSize;
 }
@@ -154,10 +166,10 @@ export interface PhoneEvents {
 export type PhoneEventName = keyof PhoneEvents;
 
 /** The events every paired phone gets, through the bridge's `send`. */
-export type PhoneBroadcast = "terminalChanged" | "repositoryChanged";
+export type PhoneBroadcast = "terminalChanged" | "repositoryChanged" | "fetchChanged";
 
 /** The Engine's listeners for those events, which the phone page answers too. */
-export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput";
+export type PhoneEngineListener = "onTerminalChanged" | "onRepositoryChanged" | "onTerminalOutput" | "onFetchChanged";
 
 /**
  * The calls the bridge answers itself, as the page sees them: following a

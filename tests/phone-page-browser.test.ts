@@ -93,10 +93,11 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		const rows = await shownRows();
 		expect(rows.map(row => row.id)).toEqual(listed[0]!.worktrees.map(worktree => worktree.id));
 		const byName = Object.fromEntries(rows.map(row => [row.name, row]));
-		expect(Object.keys(byName).sort()).toEqual(["feat-x", "look", "sample"]);
-		expect(byName.sample).toMatchObject({ tag: "Work", branch: "main", ahead: "", behind: "" });
-		expect(byName["feat-x"]).toMatchObject({ branch: "feat/x", ahead: "↑2", behind: "↓1" });
-		expect(byName.look).toMatchObject({ branch: "detached", ahead: "", behind: "" });
+		expect(Object.keys(byName).sort()).toEqual(["detached at eda18d9".replace(/eda18d9/, listed[0]!.worktrees[2]!.head!.slice(0, 7)), "feat/x", "main"].sort());
+		expect(byName.main).toMatchObject({ tag: "work", lead: "Primary checkout", ahead: "", behind: "" });
+		// Ahead and behind at once: Git cannot push it, so the count stays a marker and no Push box shows.
+		expect(byName["feat/x"]).toMatchObject({ lead: "Worktree", ahead: "2", behind: "1" });
+		expect(await phone!.evaluate(`document.querySelectorAll(".row-sync-button").length`)).toBe(0);
 
 		// A worktree's sessions are the ones listTerminals answers for it.
 		const sessions = terminals.list();
@@ -132,7 +133,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		// Pull down to read the list again: a worktree made since shows.
 		git(primary, "worktree", "add", "-q", "-b", "feat/y", join(root, "sample-worktrees", "feat-y"));
 		await phone!.pullDown(".scroller", 300);
-		await phone!.until(`[...document.querySelectorAll(".row-name")].some(name => name.textContent === "feat-y")`, "the new worktree showed after a pull");
+		await phone!.until(`[...document.querySelectorAll(".row-name")].some(name => name.textContent === "feat/y")`, "the new worktree showed after a pull");
 
 		// Reloading the page connects again from the saved desktop, with no link.
 		await phone!.open(`${origin}/`);

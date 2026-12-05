@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { FileChanges } from "../src/bun/file-changes";
 import { type ChangeArea, type DiffLineKind, MAX_DIFF_LINES, MAX_LISTED_FILES } from "../src/shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, groupFileChanges } from "../src/mainview/changes-format";
-import { MORE_CHANGED_NOTE, changeCounts, changedLabel, groupLabel } from "../src/phone/phone-format";
+import { MORE_CHANGED_NOTE, changeCounts, changedLabel, areaLabel } from "../src/phone/phone-format";
 import { NO_LONGER_CHANGED_MS } from "../src/phone/screens/DiffScreen";
 import { browserPath } from "./support/browser";
 import { fingerprint, git, realTimber } from "./support/timber";
@@ -294,7 +294,7 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 		const before = [fingerprint(primary), fingerprint(worktree)];
 		await openChanges(worktree);
 		const groups = await shownGroups();
-		expect(groups[0]).toMatchObject({ area: "conflicted", label: groupLabel("Merge conflicts", 1) });
+		expect(groups[0]).toMatchObject({ area: "conflicted", label: areaLabel("Merge conflicts", 1) });
 		expect(groups[0]!.rows.map(row => [row.path, row.letter])).toEqual([["clash.txt", "!"]]);
 		expect(groups.map(group => group.area)).toEqual(["conflicted", "unstaged"]);
 

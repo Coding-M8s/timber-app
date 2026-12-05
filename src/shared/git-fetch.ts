@@ -23,6 +23,16 @@ export interface RepositoryFetch {
 	failure: FetchFailure | null;
 }
 
+/**
+ * Whether `status` says a fetch of its repository ended since `before`, the
+ * status known until now: it runs no more, and it worked or failed at a
+ * moment `before` did not know. Pull requests are read again then. The
+ * window's store and the phone's workspace both ask this.
+ */
+export function fetchEnded(before: RepositoryFetch | undefined, status: RepositoryFetch): boolean {
+	return !status.fetching && (status.lastFetched !== (before?.lastFetched ?? null) || status.failure?.at !== before?.failure?.at);
+}
+
 /** Why a fetch did not work, in a few plain words and with what Git said. */
 export interface FetchFailure {
 	kind: FetchFailureKind;

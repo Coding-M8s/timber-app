@@ -1,11 +1,20 @@
-import { useRef } from "react";
-import type { Repository } from "../../shared/model";
+import { useEffect, useRef, useState } from "react";
+import type { RepositoryFetch } from "../../shared/git-fetch";
+import type { Repository, Worktree } from "../../shared/model";
+import type { PhoneEngine } from "../../shared/phone/methods";
+import type { PullRequestList } from "../../shared/pull-requests";
+import type { RepositoryGroups } from "../../shared/repository-groups";
 import type { TerminalSession } from "../../shared/terminal";
-import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
-import { branchLabel, repositoryProblem, statusClass, statusWord, syncMarks, waitingBanner, worktreeName, worktreeStatus, worktreeTag } from "../phone-format";
+import type { SidebarTags, Tag } from "../../shared/worktree-tags";
+import { toneClass, syncButtons } from "../commit-plan";
+import type { FetchAnswer } from "../workspace-reads";
+import { waitingBanner, worktreeName } from "../phone-format";
 import { usePull } from "../use-pull";
+import { useSyncActions } from "../use-sync-actions";
 import { type PhoneAppearance, appearanceLabel } from "../appearance";
 import { ConnectionStatus, PullStrip, type Status, SunIcon, logo } from "./parts";
+import { SyncSheet } from "./SyncSheet";
+import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
 
 /** The footer's note: the demo says its rows are samples. */
 const FOOTER_TEXT: Record<Status, string> = {
@@ -20,6 +29,11 @@ export interface WorkspaceScreenProps {
 	sessions: readonly TerminalSession[];
 	tags: readonly Tag[];
 	sidebarTags: SidebarTags;
+	pullRequests: Record<string, PullRequestList>;
+	fetches: Record<string, RepositoryFetch>;
+	groups: RepositoryGroups;
+	/** The engine asked for Fetch and Push, or null while there is none. */
+	engine: PhoneEngine | null;
 	/** The sessions that need you, the one that has waited longest first. */
 	waitingOrder: readonly string[];
 	/** Why the last read failed, or null. */
@@ -29,7 +43,12 @@ export interface WorkspaceScreenProps {
 	notice: readonly string[];
 	refreshing: boolean;
 	onRefresh: () => void;
-	onOpen: (worktreeId: string) => void;
+	/** Open a worktree; with a session's id, its Terminal screen. */
+	onOpen: (worktreeId: string, sessionId?: string) => void;
+	/** Fetch now for a repository. Answers when the desktop has. */
+	onFetch: (path: string) => Promise<FetchAnswer | null>;
+	/** A Push ran, or tried to: read that repository and its pull requests again. */
+	onSynced: (path: string) => void;
 	onDisconnect: () => void;
 	/** The theme chosen with the sun button, which steps through System, Light, and Dark. */
 	appearance: PhoneAppearance;
@@ -37,8 +56,19 @@ export interface WorkspaceScreenProps {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onDisconnect, appearance, onChangeAppearance } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, fetches, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onFetch, onSynced, onDisconnect, appearance, onChangeAppearance } = props;
 	const scroller = useRef<HTMLDivElement>(null);
+	const [fetchAsked, setFetchAsked] = useState<ReadonlySet<string>>(new Set());
+	const [pushing, setPushing] = useState<Pushing | null>(null);
+	const [fetchNotes, setFetchNotes] = useState<Record<string, string>>({});
+	const fetchPressed = (path: string) => {
+		setFetchAsked(before => new Set(before).add(path));
+		setFetchNotes(({ [path]: _gone, ...rest }) => rest);
+		void onFetch(path).then(answer => {
+			// No answer is no failure: the fetch may still have run, and the desktop's fetch status will say how it ended.
+			if (answer?.outcome === "unheard") setFetchNotes(before => ({ ...before, [path]: `The fetch may still have run on the desktop: ${answer.message}` }));
+		}).finally(() => setFetchAsked(before => new Set([...before].filter(each => each !== path))));
+	};
 	// Pull down from the top to read the list again. The scroller keeps the browser's own pull (overscroll-behavior).
 	const { pull, touch } = usePull(scroller, onRefresh);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
@@ -58,8 +88,13 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				<NeedsYouBanner banner={banner} onOpen={onOpen} />
 				<Problem problem={problem} />
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
-				<Repositories repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} onOpen={onOpen} />
+				<Repositories
+					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} groups={groups}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={engine !== null && status !== "not-connected"} onOpen={onOpen} onFetch={fetchPressed}
+					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
+				/>
 			</div>
+			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 			<footer className="footer">
 				<span className="footer-text">{FOOTER_TEXT[status]}</span>
 				<button type="button" className="button-small" onClick={onDisconnect}>Disconnect</button>
@@ -88,52 +123,51 @@ function Problem({ problem }: { problem: string | null }) {
 	return problem === null ? null : <p className="repository-problem" role="alert">{problem}</p>;
 }
 
-type RepositoriesProps = Omit<RepositoryRowsProps, "repository"> & { repositories: Repository[] | null; problem: string | null };
+type RepositoriesProps = Omit<WorkspaceListProps, "repositories" | "now"> & { repositories: Repository[] | null; problem: string | null };
 
 /** Every repository's rows, or why there are none yet. */
-function Repositories({ repositories, problem, ...rows }: RepositoriesProps) {
+function Repositories({ repositories, problem, ...rest }: RepositoriesProps) {
 	if (repositories === null) return problem === null ? <p className="empty" data-loading="true">Loading your workspace…</p> : null;
 	if (repositories.length === 0) return <p className="empty">No repositories</p>;
-	return repositories.map(repository => <RepositoryRows key={repository.path} repository={repository} {...rows} />);
+	return <WorkspaceList repositories={repositories} now={Date.now()} {...rest} />;
 }
 
-interface RepositoryRowsProps {
+/** What a Push from the list is for: the worktree whose box was pressed. A key tells a new press from the last. */
+export interface Pushing {
+	key: number;
 	repository: Repository;
-	sessions: readonly TerminalSession[];
-	tags: readonly Tag[];
-	sidebarTags: SidebarTags;
-	onOpen: (worktreeId: string) => void;
+	worktree: Worktree;
 }
 
-function RepositoryRows({ repository, sessions, tags, sidebarTags, onOpen }: RepositoryRowsProps) {
-	const failed = repositoryProblem(repository);
+/** The Push sheet over the list, and after it a line saying how it ended (issue 464). The sheet is the Commit screen's. */
+export function PushSheetHost({ engine, pushing, onSynced, onClose }: { engine: PhoneEngine; pushing: Pushing; onSynced: (path: string) => void; onClose: () => void }) {
+	const { repository, worktree } = pushing;
+	const actions = useSyncActions({ engine, repository, worktree, onChanged: () => onSynced(repository.path) });
+	const { sync, sheet, outcome, problem, running } = actions;
+	const button = syncButtons(worktree).find(each => each.action === "push");
+	useEffect(() => {
+		if (button === undefined) onClose();
+		else sync(button);
+	}, []);
+	const told = outcome !== null && outcome.text !== "" ? outcome : null;
 	return (
-		<section data-repository={repository.path}>
-			<div className="repository-name">{repository.name}</div>
-			{failed !== null
-				? <p className="repository-problem">{failed}</p>
-				: repository.worktrees.map(worktree => {
-					const { ahead, behind } = syncMarks(worktree);
-					const tag = worktreeTag(tags, sidebarTags, repository, worktree);
-					const status = worktreeStatus(sessions, worktree);
-					return (
-						<button key={worktree.id} type="button" className="row worktree-row" data-worktree={worktree.id} data-path={worktree.path} data-tag={tag.id} onClick={() => onOpen(worktree.id)}>
-							<span className="stripe" aria-hidden="true" style={{ background: tagColorVariable(tag.color) }} />
-							<span className="row-text">
-								<span className="row-name">{worktreeName(worktree)}</span>
-								<span className="row-detail"><span className="tag-name">{tag.name}</span> · <span className="mono branch">{branchLabel(worktree)}</span></span>
-							</span>
-							{status !== null && (
-								<span className={`row-status ${statusClass(status.kind)}`} data-status={status.kind}>
-									<span className="status-dot" aria-hidden="true" />
-									{statusWord(status)}
-								</span>
-							)}
-							{ahead !== null && <span className="ahead">{ahead}</span>}
-							{behind !== null && <span className="behind">{behind}</span>}
-						</button>
-					);
-				})}
-		</section>
+		<>
+			{problem !== null && (
+				<p className="commit-problem" role="alert" data-problem="push">
+					{problem}
+					<button type="button" className="text-button" data-action="dismiss" onClick={onClose}>Dismiss</button>
+				</p>
+			)}
+			{sheet === null && told !== null && (
+				<p className={toneClass(told.tone)} role={told.tone === "done" ? "status" : "alert"} data-outcome={told.tone}>
+					{told.text}
+					<button type="button" className="text-button" data-action="dismiss" onClick={onClose}>Dismiss</button>
+				</p>
+			)}
+			{sheet !== null && <SyncSheet sheet={sheet} outcome={outcome} running={running} onRun={() => void actions.run(sheet)} onCancel={() => {
+				actions.closeSheet();
+				onClose();
+			}} />}
+		</>
 	);
 }
