@@ -75,6 +75,15 @@ export function detailChips(listed: SuggestedIssue | null, details: IssueDetails
 	return chips;
 }
 
+/**
+ * Whether a key closes the panel: Escape, not already handled, and not
+ * while a comment is being written (`typed` is the text of the box that has
+ * the keyboard, or null), so a draft is never thrown away by it.
+ */
+export function escapeCloses(key: string, handled: boolean, typed: string | null): boolean {
+	return key === "Escape" && !handled && (typed === null || typed.trim() === "");
+}
+
 /** The command a comment runs, as it is shown before it runs: the comment itself is left out. */
 export function commentCommand(tracker: IssueTracker, key: string): string {
 	return issueUpdateCommand(key, { tracker, comment: "" });

@@ -3,7 +3,7 @@ import type { IssueUpdateDetail, IssueUpdateResult } from "../src/shared/bots";
 import type { IssueDetails, IssueDetailsResult } from "../src/shared/issue-details";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import {
-	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, detailsHere,
+	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, detailsHere, escapeCloses,
 } from "../src/mainview/issue-details-format";
 import { commentOutcome, openedPanel, showsIssue, showsListed, withDetails, withPosted, withPosting } from "../src/mainview/store/issue-details";
 
@@ -49,6 +49,16 @@ describe("detailChips", () => {
 	test("a GitHub issue on a Project shows its Status option, colored by the option's category", () => {
 		const github = { ...details, tracker: "github" as const, key: "41", projectStatus: "In review", allowedStatuses: [{ name: "Todo", category: "open" as const }, { name: "In review", category: "in-progress" as const }, { name: "Done", category: "closed" as const }] };
 		expect(detailChips(null, github, null)[0]).toEqual({ field: "Status", value: "In review", category: "in-progress" });
+	});
+});
+
+describe("escapeCloses", () => {
+	test("Escape closes the panel, unless something handled it or a comment is being written", () => {
+		expect(escapeCloses("Escape", false, null)).toBe(true);
+		expect(escapeCloses("Escape", false, "  ")).toBe(true);
+		expect(escapeCloses("Escape", false, "a draft")).toBe(false);
+		expect(escapeCloses("Escape", true, null)).toBe(false);
+		expect(escapeCloses("Enter", false, null)).toBe(false);
 	});
 });
 

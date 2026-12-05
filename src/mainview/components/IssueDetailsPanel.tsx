@@ -3,7 +3,7 @@ import type { IssueComment, IssueDetails } from "../../shared/issue-details";
 import type { Blocker, SuggestedIssue } from "../../shared/issue-search";
 import { issueKeyLabel } from "../issue-format";
 import {
-	DETAILS_TEXT, type DetailChip, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments,
+	DETAILS_TEXT, type DetailChip, escapeCloses, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments,
 	describeOpenInTracker, describePanel, describeTitleAction, detailChips, detailsHere,
 } from "../issue-details-format";
 import { blockerLabel, describeBlock } from "../start-work-format";
@@ -47,9 +47,8 @@ export function IssueDetailsPanel(props: DetailsPanelProps) {
 	const { panel, listed, onClose } = props;
 	const { target, found } = panel;
 	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.key !== "Escape" || event.defaultPrevented) return;
-		// A comment being written is not thrown away by Escape.
-		if (event.target instanceof HTMLTextAreaElement && event.target.value.trim() !== "") return;
+		const typed = event.target instanceof HTMLTextAreaElement ? event.target.value : null;
+		if (!escapeCloses(event.key, event.defaultPrevented, typed)) return;
 		event.preventDefault();
 		onClose();
 	};
