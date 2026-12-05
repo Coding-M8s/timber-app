@@ -8,7 +8,7 @@ import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, t
 import type { RunningSession } from "../src/bun/terminals";
 import type { AgentSetting } from "../src/shared/agent";
 import type { Attention } from "../src/shared/attention";
-import { SLEEP_REFUSALS } from "../src/shared/sleep";
+import { SLEEP_REFUSALS, readsAsTyped, workflowSleepRefusal } from "../src/shared/sleep";
 import type { ForegroundProcess } from "../src/shared/typed-agent";
 
 const CLAUDE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
@@ -48,7 +48,7 @@ function layout(overrides: Partial<SessionLayoutDependencies> = {}) {
 }
 
 const session = (id: string, worktree: string, more: Partial<RunningSession> = {}): RunningSession => ({
-	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, ...more,
+	id, worktree, path: `/r/${worktree}`, kind: "terminal", agent: null, resumable: null, conversation: null, startedAt: 10_000, name: null, restored: null, program: null, conversationFolder: null, pid: 0, typed: null, attempt: false, workflow: null, ...more,
 });
 const claude = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: CLAUDE, conversationFolder: "/home/a/.claude", ...more });
 const codex = (id: string, worktree: string, more: Partial<RunningSession> = {}) => session(id, worktree, { kind: "agent", agent: "Codex", resumable: "codex", program: "codex", conversationFolder: "/home/a/.codex", ...more });
@@ -920,6 +920,105 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			expect(typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["a"], { attempts: true })).toEqual([{ id: "a", outcome: "kept", reason: SLEEP_REFUSALS.conversation }]);
 			live = [attempt("b", 301, "claude")];
 			expect(typedLayout({ 301: [program(301, ["claude"], { cwd: "/elsewhere" })] }, { byProcess: () => CLAUDE }).sleep(["b"], { attempts: true })).toEqual([{ id: "b", outcome: "kept", reason: SLEEP_REFUSALS.conversation }]);
+		});
+	});
+
+	describe("a workflow's own agent (issue 640)", () => {
+		/** The agent a workflow's own command started: the session's own process, with the workflow's arguments, named as its chip. */
+		const workflowAgent = (id: string, pid: number, program: "claude" | "codex", more: Partial<RunningSession> = {}) => session(id, "w1", {
+			kind: "agent", agent: null, pid, workflow: "loop-review", program, resumable: null, conversationFolder: `${HOME}/.${program}`, name: "loop-review", ...more,
+		});
+		const asleep = (program: "claude" | "codex", conversation: string, name = "loop-review") => ({ ...typed(program, conversation), name, asleep: true as const });
+		const refusal = workflowSleepRefusal("loop-review");
+
+		test("sleeps by hand as its agent typed into a Terminal chip, with its chip's name, in the conversation of its own process", () => {
+			live = [workflowAgent("a", 300, "claude")];
+			const processes = { 300: [program(300, ["claude", "/loop-review"])] };
+			expect(typedLayout(processes, { byProcess: () => CLAUDE }).sleepable(["a"])).toEqual({ a: null });
+			expect(typedLayout(processes, { byProcess: () => CLAUDE }).sleep(["a"])).toEqual([{ id: "a", outcome: "asleep", tag: { worktree: "w1", index: 0 }, saved: asleep("claude", CLAUDE) }]);
+			// Its own process is read alone, never as a terminal's foreground.
+			expect(seen.at(-1)).toEqual({ leaders: [], self: [300] });
+		});
+
+		test("its worktree snoozes, the idle timer puts it to sleep, and the sleeping chip is there after a restart", async () => {
+			live = [workflowAgent("a", 300, "claude"), session("s", "w1", { pid: 100 })];
+			const processes = { 300: [program(300, ["claude", "/loop-review"])] };
+			const first = typedLayout(processes, { byProcess: () => CLAUDE });
+			expect(first.sleep(["a", "s"], { snooze: "w1" }).map(outcome => outcome.outcome)).toEqual(["asleep", "asleep"]);
+			live = [];
+			first.save();
+			const worktree = (await saved())?.w1;
+			expect(worktree?.snoozed).toBe(true);
+			expect(worktree?.sessions[0]).toEqual(asleep("claude", CLAUDE));
+			live = [workflowAgent("b", 301, "claude")];
+			expect(typedLayout({ 301: [program(301, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["b"], { idle: 30 })).toMatchObject([{ id: "b", outcome: "asleep", saved: { ...asleep("claude", CLAUDE), idle: 30 } }]);
+		});
+
+		test("one whose conversation cannot be found, or that runs another program, stays running with a reason that names the workflow", () => {
+			live = [workflowAgent("a", 300, "codex")];
+			// A prompt among the workflow's arguments may pick a conversation, so the search is not trusted.
+			const kept = typedLayout({ 300: [program(300, ["codex", "/review"])] }, { findTyped: () => FOUND }).sleep(["a"], { snooze: "w1" });
+			expect(kept).toEqual([{ id: "a", outcome: "kept", reason: refusal }]);
+			expect(refusal).toBe("It runs the loop-review workflow's own command, and Timber could not find that agent's conversation.");
+			expect(typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).sleepable(["a"])).toEqual({ a: refusal });
+			live = [workflowAgent("b", 301, "claude", { program: null })];
+			expect(typedLayout({ 301: [program(301, ["claude"])] }, { byProcess: () => CLAUDE }).sleep(["b"])).toEqual([{ id: "b", outcome: "kept", reason: workflowSleepRefusal("loop-review") }]);
+		});
+
+		test("a Codex started with nothing after its name, alone in its worktree, is found by the search", () => {
+			live = [workflowAgent("a", 300, "codex")];
+			const outcomes = typedLayout({ 300: [program(300, ["codex"])] }, {
+				findTyped: (store, options) => (found.push({ store, cwd: options.cwd, since: options.since, taken: [...options.taken], unique: options.unique, folder: options.folder }), FOUND),
+			}).sleep(["a"]);
+			expect(outcomes).toMatchObject([{ id: "a", outcome: "asleep", saved: asleep("codex", FOUND) }]);
+			expect(found).toMatchObject([{ store: "codex-sessions", cwd: "/r/w1", folder: `${HOME}/.codex` }]);
+		});
+
+		test("two of the same program in one worktree never trade conversations", () => {
+			const other = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a12";
+			live = [workflowAgent("a", 300, "claude"), workflowAgent("b", 301, "claude", { name: "loop-review 2" })];
+			const processes = { 300: [program(300, ["claude"])], 301: [program(301, ["claude"])] };
+			// Each by its own process.
+			const byOwn = typedLayout(processes, { byProcess: (_store, process) => process.pid === 300 ? CLAUDE : other }).sleep(["a", "b"]);
+			expect(byOwn).toMatchObject([{ id: "a", saved: asleep("claude", CLAUDE) }, { id: "b", saved: asleep("claude", other, "loop-review 2") }]);
+			// One conversation for both is kept for neither.
+			expect(typedLayout(processes, { byProcess: () => CLAUDE }).sleep(["a", "b"])).toEqual([{ id: "a", outcome: "kept", reason: refusal }, { id: "b", outcome: "kept", reason: refusal }]);
+			// Two Codex: neither is alone, so the search never runs.
+			live = [workflowAgent("c", 302, "codex"), workflowAgent("d", 303, "codex", { name: "loop-review 2" })];
+			const searched = typedLayout({ 302: [program(302, ["codex"])], 303: [program(303, ["codex"])] }, {
+				findTyped: (store, options) => (found.push({ store, cwd: options.cwd, since: options.since, taken: [...options.taken], unique: options.unique, folder: options.folder }), FOUND),
+			}).sleep(["c", "d"]);
+			expect(searched.map(outcome => outcome.outcome)).toEqual(["kept", "kept"]);
+			expect(found).toEqual([]);
+		});
+
+		test("beside a Settings Claude Code in the same worktree, each keeps its own conversation", () => {
+			const other = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a12";
+			live = [workflowAgent("a", 300, "claude"), claude("b", "w1", { conversationFolder: `${HOME}/.claude` })];
+			const outcomes = typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => other }).sleep(["a", "b"]);
+			expect(outcomes).toMatchObject([{ id: "a", saved: asleep("claude", other) }, { id: "b", saved: { kind: "agent", agent: "Claude Code", conversation: CLAUDE, asleep: true } }]);
+		});
+
+		test("a workflow that runs a Settings agent sleeps as that agent, as before", () => {
+			live = [claude("a", "w1", { pid: 300 })];
+			expect(typedLayout({}).sleep(["a"])).toMatchObject([{ id: "a", outcome: "asleep", saved: { kind: "agent", agent: "Claude Code", conversation: CLAUDE, asleep: true } }]);
+		});
+
+		test("the shared decision reads a workflow's own agent, and an attempt's only when asked", () => {
+			const own = { kind: "agent", program: "claude", attempt: false, workflow: "loop-review" };
+			expect(readsAsTyped(own, { attempts: false, workflows: true })).toBe(true);
+			expect(readsAsTyped(own, { attempts: true, workflows: false })).toBe(false);
+			expect(readsAsTyped({ ...own, program: null }, { attempts: true, workflows: true })).toBe(false);
+			expect(readsAsTyped({ ...own, kind: "terminal" }, { attempts: true, workflows: true })).toBe(false);
+			expect(readsAsTyped({ ...own, workflow: null }, { attempts: false, workflows: true })).toBe(false);
+			expect(readsAsTyped({ ...own, workflow: null, attempt: true }, { attempts: true, workflows: false })).toBe(true);
+		});
+
+		test("at quit a running one is not saved, and its process is not read", async () => {
+			live = [workflowAgent("a", 300, "claude")];
+			typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).save();
+			expect(await saved()).toBeUndefined();
+			expect(seen).toEqual([]);
 		});
 	});
 });

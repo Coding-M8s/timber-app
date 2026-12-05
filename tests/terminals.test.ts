@@ -20,6 +20,7 @@ import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
 import { PROMPT_STILL_STARTING, promptNotReadyMessage } from "../src/shared/agent-prompt";
 import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
+import type { WorkflowList } from "../src/shared/workflows";
 
 /** A short review as it is pasted. */
 const PASTED = "Review notes\n\nsrc/a.ts:2\n> +x\nFix this.";
@@ -1569,6 +1570,29 @@ sleep 5
 				expect(await until(() => printed(result.session.id).includes("arena=unset\r\n"))).toBe(true);
 			});
 		});
+
+		describe("a workflow's own agent (issue 640)", () => {
+			const listing = (agent: unknown) => async () => ({ ok: true, workflows: [{ name: "loop-review", description: null, agent }] }) as WorkflowList;
+
+			test("is marked with its workflow and keeps its chip's name, until it ends and a shell goes on", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "command", command: "claude", args: ["/loop-review"] }) });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "agent", name: "loop-review", program: "claude" });
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: "loop-review", name: "loop-review", agent: null, program: "claude", attempt: false });
+				await seen(result.session.id, "claude args [/loop-review]");
+				sessions.write(result.session.id, "bye\r");
+				expect(await until(() => sessions.list()[0]?.kind === "terminal")).toBe(true);
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, name: null });
+			});
+
+			test("a workflow that starts an agent from Settings is no workflow's own agent", async () => {
+				sessions = startWithAgents({ workflows: listing({ kind: "not-set" }) });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, workflowAgent: { workflow: "loop-review", agent: "Claude Code" } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(sessions.running().find(session => session.id === result.session.id)).toMatchObject({ workflow: null, agent: "Claude Code", name: null });
+			});
+		});
 	});
 
 	describe("sessions that come back after a restart", () => {
@@ -1623,7 +1647,7 @@ sleep 5
 			const session = await openWith({ agent: "Claude Code" });
 			await shows(session.id, `ARGS:--session-id ${NEW} --model opus`);
 			expect(session.command).toBe(`'${join(root, "resume bin", "claude")}' --session-id ${NEW} --model opus`);
-			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null, attempt: false }]);
+			expect(sessions.running()).toEqual([{ id: session.id, worktree: `id:${worktree}`, path: worktree, kind: "agent", agent: "Claude Code", resumable: "claude", program: "claude", conversation: NEW, conversationFolder: join(root, ".claude"), startedAt: 1234, name: null, restored: null, pid: expect.any(Number), typed: null, attempt: false, workflow: null }]);
 		});
 
 		test("Claude Code goes back to a conversation that is there", async () => {
@@ -1950,6 +1974,15 @@ sleep 5
 				expect(printed(session.id)).not.toContain(NOT_BACK);
 				expect(printed(session.id)).not.toContain("--session-id");
 				expect(sessions.running()[0]).toMatchObject({ kind: "agent", agent: null, resumable: null, program: null, conversation: OLD, restored: tag(), typed: { program: "claude", row: null, executable: "claude" }, pid: expect.any(Number) });
+			});
+
+			test("a workflow's own agent put to sleep comes back by its own name in its conversation, without the workflow's arguments, under its chip's name (issue 640)", async () => {
+				startTyped({ program: "claude", executable: "claude", conversation: OLD });
+				const session = await openWith({ restore: tag(), name: "loop-review" });
+				// Exactly the resume words after the name: nothing of the workflow's command, such as /loop-review.
+				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
+				expect(session.name).toBe("loop-review");
+				expect(sessions.running()[0]).toMatchObject({ name: "loop-review", workflow: null, conversation: OLD, typed: { program: "claude", row: null, executable: "claude" } });
 			});
 
 			test("comes back from its row in Settings when the row adds nothing after its executable", async () => {

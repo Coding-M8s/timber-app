@@ -313,7 +313,7 @@ export interface RunningSession {
 	/** Where its agent keeps its conversations, as a full path, as it was when it started; null for an agent that keeps none the app reads. */
 	conversationFolder: string | null;
 	startedAt: number;
-	/** The session's name, only when the person gave it one. */
+	/** The session's name, only when the person gave it one, or the chip's name of a workflow's own agent, which keeps it when it sleeps. */
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored: RestoreTag | null;
@@ -323,6 +323,8 @@ export interface RunningSession {
 	typed: TypedRun | null;
 	/** It runs the agent of an arena attempt, as Timber started it (`OpenTerminalRequest.arenaAttempt`), which begins a new conversation. */
 	attempt: boolean;
+	/** The workflow whose own agent command it runs, as Timber reported it (issue 640); null for any other session, a workflow's Settings agent included. */
+	workflow: string | null;
 }
 
 /** A typed agent the app started again: which agent, the row it started from, and the name it was typed as. */
@@ -400,6 +402,8 @@ interface Live {
 	typed: TypedRun | null;
 	/** It runs an arena attempt's agent, until it ends. */
 	attempt: boolean;
+	/** The workflow whose own agent command it runs, until it ends. */
+	workflow: string | null;
 	/**
 	 * A prompt chop's text, or a review, still to send to a new agent, with
 	 * what tells when it is ready: whether it probed, and when it last
@@ -1155,6 +1159,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		live.conversationFolder = null;
 		live.typed = null;
 		live.attempt = false;
+		live.workflow = null;
 		// The note goes after what the agent printed and is kept with it, so drawing the session again shows it too.
 		live.pending += agentEndedNote(live.launchName, endedAgent, live.session.path);
 		flush(live);
@@ -1259,6 +1264,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return found.ok ? { ok: true, launch: null, agent: found.agent } : found;
 	}
 
+	/** The workflow whose own agent command a session starts, as `launchFor` picks it: no agent from Settings, attempt, or editor goes first. */
+	function workflowOfLaunch(plan: OpenPlan, start: { kind: string }): string | null {
+		if (plan.agent !== null || plan.attempt !== null || plan.editor !== undefined || plan.workflowLaunch === null || start.kind !== "agent") return null;
+		return plan.request.workflowAgent?.workflow ?? null;
+	}
+
 	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */
 	function launchFor(plan: OpenPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
 		if (plan.agent !== null) return launchOfSetting(plan.agent);
@@ -1335,6 +1346,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
+			workflow: workflowOfLaunch(plan, start),
 		};
 		keep(live, plan, start.missing, start.shellInstead === true);
 		return { outcome: "opened", session: { ...session } };
@@ -1550,8 +1562,9 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				id: session.id, worktree: session.worktree, path: session.path, kind: session.kind, agent: live.agent,
 				// A typed agent the app started again is told apart at quit by its own process, never as an agent of a row (see ./session-layout.ts).
 				resumable: live.typed === null ? live.resumable : null, program: live.typed === null ? live.program : null,
-				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed ? session.name : null, restored: live.restored,
-				pid: live.process.pid, typed: live.typed, attempt: live.attempt,
+				// A workflow's own agent keeps its chip's name when it sleeps as typed (issue 640).
+				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed || live.workflow !== null ? session.name : null, restored: live.restored,
+				pid: live.process.pid, typed: live.typed, attempt: live.attempt, workflow: live.workflow,
 			}];
 		}),
 		activity: () => [...sessions.values()].flatMap(live => {

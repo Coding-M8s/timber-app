@@ -8,7 +8,7 @@ import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, r
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
 import { type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
-import { SLEEP_REFUSALS, type SleepOutcome } from "../shared/sleep";
+import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
@@ -63,7 +63,10 @@ import type { RunningSession } from "./terminals";
  *   whole is not put to sleep: an agent whose conversation is not known
  *   (one given an id it never wrote is fine: it had none yet), or a
  *   Terminal chip with a program in front that is not a typed agent found
- *   in its conversation. Snoozed worktrees are kept with their sessions.
+ *   in its conversation. A workflow's own agent (issue 640) is read as its
+ *   agent typed into a Terminal chip by its own name, keeps its chip's name,
+ *   and when it cannot come back whole stays running with a reason that
+ *   names the workflow. Snoozed worktrees are kept with their sessions.
  *   As for the rest, the file is written only at quit.
  */
 
@@ -285,6 +288,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return ids.size === 1 ? [...ids][0]! : null;
 	}
 
+	const READ_NONE: Reading = { attempts: false, workflows: false };
+
 	/** `attempt`: an arena attempt's agent, which Timber started in a new conversation with arguments of its own. */
 	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean }
 
@@ -292,13 +297,13 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * The agent typed into each terminal, and each agent the app started from
 	 * a saved typed one, by session id, when it can come back: it has a way
 	 * back to a conversation, and the folder it uses is the one it would use
-	 * when started again. With `attempts`, also each arena attempt's agent,
-	 * read as if typed by its own name.
+	 * when started again. With `reading`, also each arena attempt's agent, or
+	 * each workflow's own agent (issue 640), read as if typed by its own name.
 	 */
-	function typedAgents(live: RunningSession[], fronted?: Set<string>, attempts = false): Map<string, Typed> {
-		const isAttempt = (session: RunningSession) => attempts && session.attempt && session.kind === "agent" && session.program !== null;
+	function typedAgents(live: RunningSession[], fronted?: Set<string>, reading: Reading = READ_NONE): Map<string, Typed> {
+		const isOwn = (session: RunningSession) => readsAsTyped(session, reading);
 		const leaders = live.filter(session => session.kind === "terminal" && session.typed === null).map(session => session.pid);
-		const self = live.filter(session => session.typed !== null || isAttempt(session)).map(session => session.pid);
+		const self = live.filter(session => session.typed !== null || isOwn(session)).map(session => session.pid);
 		const typed = new Map<string, Typed>();
 		if (leaders.length === 0 && self.length === 0) return typed;
 		const programs = foreground(leaders, self, FOLDER_VARIABLES);
@@ -308,15 +313,15 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		for (const session of live) {
 			const processes = programs.get(session.pid);
 			if (processes === undefined || processes.length === 0) continue;
-			const found = typedOf(session, processes, rows, isAttempt(session));
+			const found = typedOf(session, processes, rows, isOwn(session));
 			if (found !== null) typed.set(session.id, found);
 		}
 		return typed;
 	}
 
-	/** The agent typed into one session, the saved typed one it runs, or an arena attempt's agent, with the folder it uses, when it can come back; else null. */
-	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], attempt: boolean): Typed | null {
-		const found = typedFound(session, processes, rows, attempt);
+	/** The agent typed into one session, the saved typed one it runs, or an agent from Timber's own command (`own`), with the folder it uses, when it can come back; else null. */
+	function typedOf(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], own: boolean): Typed | null {
+		const found = typedFound(session, processes, rows, own);
 		if (found === null || agentById(found.program).resume === null) return null;
 		// It must run in the chip's worktree: started again, it starts there.
 		if (found.process.cwd === null || realFolder(found.process.cwd) !== realFolder(session.path)) return null;
@@ -325,14 +330,15 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		return { ...found, folder };
 	}
 
-	/** The agent a session runs as typed, before it is checked: the saved one, the one typed into a terminal, or an attempt's, which must be the agent Timber named. */
-	function typedFound(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], attempt: boolean): Omit<Typed, "folder"> | null {
+	/** The agent a session runs as typed, before it is checked: the saved one, the one typed into a terminal, or an attempt's or a workflow's own, which must be the agent Timber's command named. */
+	function typedFound(session: RunningSession, processes: readonly ForegroundProcess[], rows: readonly AgentSetting[], own: boolean): Omit<Typed, "folder"> | null {
 		if (session.typed !== null) return { ...session.typed, process: processes[0]!, attempt: false };
-		if (session.kind !== "terminal" && !attempt) return null;
-		// An attempt's agent is read as typed by its name, never as a row in Settings: Timber gave its command.
-		const typed = typedAgent(processes, attempt ? [] : rows, { process: processFolder, row: rowFolder });
-		if (typed === null || (attempt && typed.program !== session.program)) return null;
-		return { ...typed, attempt };
+		if (session.kind !== "terminal" && !own) return null;
+		// An agent from Timber's own command is read as typed by its name, never as a row in Settings: Timber gave its command.
+		const typed = typedAgent(processes, own ? [] : rows, { process: processFolder, row: rowFolder });
+		if (typed === null || (own && typed.program !== session.program)) return null;
+		// Only an attempt is known to start in a new conversation: a workflow's arguments are its own, and may pick one.
+		return { ...typed, attempt: own && session.attempt };
 	}
 
 	/** Whether a typed agent, started again, would use `folder`: from its row, which must still run it with nothing after its executable, or by its own name. */
@@ -348,8 +354,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	/** Every session with the conversation it is in, read again from the agent's own files where that is exact. `fronted` gets the Terminal chips with a program in front. */
-	function withConversations(all: RunningSession[], fronted?: Set<string>, attempts = false): RunningSession[] {
-		const typed = typedAgents(all, fronted, attempts);
+	function withConversations(all: RunningSession[], fronted?: Set<string>, reading: Reading = READ_NONE): RunningSession[] {
+		const typed = typedAgents(all, fronted, reading);
 		// A typed agent counts as a session of its agent, in its folder, so no other session takes its conversation; it is never searched for as a launched one.
 		const live = all.map(session => {
 			const found = typed.get(session.id);
@@ -469,12 +475,13 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * The running sessions asked for, each with the session as it would be
 	 * saved, and why it could not come back whole if it slept now, or null.
 	 * Every session is read, so the rules that tell conversations apart see
-	 * all of them, as at quit.
+	 * all of them, as at quit. A workflow's own agent is always read as typed
+	 * here (issue 640), never at quit: a running one is not saved.
 	 */
 	function inspect(ids: readonly string[], attempts = false): Inspected[] {
 		const all = running();
 		const fronted = new Set<string>();
-		const live = withConversations(all, fronted, attempts);
+		const live = withConversations(all, fronted, { attempts, workflows: true });
 		return ids.map(id => {
 			const before = all.find(session => session.id === id);
 			const after = live.find(session => session.id === id);
@@ -485,16 +492,22 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 
 	/** Why a session, as it runs (`before`) and as it would be saved (`after`), could not come back whole, or null. */
 	function sleepRefusal(before: RunningSession, after: RunningSession, fronted: boolean): string | null {
-		// A typed agent that comes back in its conversation is whole, and so is an arena attempt's agent read as one.
+		// A typed agent that comes back in its conversation is whole, and so is an arena attempt's or a workflow's own agent read as one.
 		const typedWhole = after.typed != null && after.conversation !== null;
-		if (before.kind === "agent" && !(before.attempt && typedWhole)) return agentSleepRefusal(before, after);
+		if (before.kind === "agent") return ownCommandWhole(before, typedWhole) ? null : agentSleepRefusal(before, after);
 		if (typedWhole) return null;
 		// Anything else in front of the shell would be lost.
 		return fronted || before.typed !== null ? SLEEP_REFUSALS.program : null;
 	}
 
-	/** Why an agent the app started, as it runs and as it would be saved, could not come back whole, or null. */
+	/** Whether an agent from Timber's own command, an arena attempt's or a workflow's, was read as typed and found in its conversation. */
+	function ownCommandWhole(before: RunningSession, typedWhole: boolean): boolean {
+		return typedWhole && (before.attempt || before.workflow !== null);
+	}
+
+	/** Why an agent the app started, as it runs and as it would be saved, could not come back whole, or null. A workflow's own agent's reason names the workflow. */
 	function agentSleepRefusal(before: RunningSession, after: RunningSession): string | null {
+		if (before.workflow !== null) return workflowSleepRefusal(before.workflow);
 		if (after.agent === null) return SLEEP_REFUSALS.conversation;
 		if (after.conversation !== null) return null;
 		// An id the app gave that the agent never wrote: it had no conversation yet, so nothing is lost.
