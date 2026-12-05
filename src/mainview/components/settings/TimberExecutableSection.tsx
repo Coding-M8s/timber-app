@@ -1,9 +1,9 @@
 import { useId } from "react";
 import type { TimberChoice } from "../../../shared/timber-choice";
-import { TIMBER_CHOICE_OPTIONS, type TimberChoiceDraft, describeTimberInUse, timberDraftModel, timberDraftOf } from "../../timber-choice-format";
+import { TIMBER_CHOICE_OPTIONS, TIMBER_EXECUTABLE_TEXT, type TimberChoiceDraft, describeTimberInUse, timberDraftModel, timberDraftOf } from "../../timber-choice-format";
 import { useAppState } from "../../store/react";
 import type { TimberState } from "../../store/state";
-import { type SectionSave, SettingsSection, useDraftSection } from "./SettingsSection";
+import { FieldNote, type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 export interface TimberExecutableSectionViewProps {
 	draft: TimberChoiceDraft;
@@ -14,10 +14,14 @@ export interface TimberExecutableSectionViewProps {
 	onSave: () => void;
 }
 
-/** The Executable section as drawn from its data, so it can be tested without a window. */
+/**
+ * The Executable section as drawn from its data, so it can be tested without
+ * a window: "In use", the Timber the app runs now, first, as status, then
+ * "Which Timber", the choice and, for a Timber of your own, its Path.
+ */
 export function TimberExecutableSectionView({ draft, saved, timber, save, onChange, onSave }: TimberExecutableSectionViewProps) {
 	const pathId = useId();
-	const hintId = useId();
+	const noteId = useId();
 	const model = timberDraftModel(draft, saved);
 	return (
 		<SettingsSection
@@ -27,43 +31,45 @@ export function TimberExecutableSectionView({ draft, saved, timber, save, onChan
 			canSave={model.canSave}
 			onSave={onSave}
 		>
-			<fieldset className="settings-choice">
-				<legend className="field-label">Timber</legend>
-				{TIMBER_CHOICE_OPTIONS.map(option => (
-					<label key={option.kind} className="check">
-						<input type="radio" name="timber-choice" value={option.kind} checked={draft.kind === option.kind} onChange={() => onChange({ ...draft, kind: option.kind })} />
-						<span className="check-text">
-							{option.label}
-							<span className="check-hint">{option.hint}</span>
-						</span>
-					</label>
-				))}
-			</fieldset>
-			{draft.kind === "file" && (
-				<div className="field">
-					<label className="field-label" htmlFor={pathId}>Path</label>
-					<input
-						id={pathId}
-						className="field-input mono"
-						type="text"
-						spellCheck={false}
-						autoComplete="off"
-						placeholder="/usr/local/bin/timber"
-						aria-describedby={hintId}
-						aria-invalid={model.error !== null}
-						value={draft.path}
-						onChange={event => onChange({ ...draft, path: event.target.value })}
-					/>
-					<span id={hintId} className="field-hint">The executable itself. Nothing else is tried when it does not answer.</span>
-				</div>
-			)}
-			{model.error !== null && (
-				<div className="sidebar-error" role="alert">
-					<p className="sidebar-error-title">This path cannot be used</p>
-					<p className="sidebar-error-text">{model.error}</p>
-				</div>
-			)}
-			<p className="dialog-note">{describeTimberInUse(timber)}</p>
+			<SettingsGroup title={TIMBER_EXECUTABLE_TEXT.inUseTitle}>
+				<SettingsRows>
+					<p className="dialog-note" role="status">{describeTimberInUse(timber)}</p>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title={TIMBER_EXECUTABLE_TEXT.choiceTitle} description={TIMBER_EXECUTABLE_TEXT.choiceText}>
+				<SettingsRows>
+					{/* A div, not a fieldset: the group's heading names the choice, so it needs no legend of its own. */}
+					<div className="settings-choice">
+						{TIMBER_CHOICE_OPTIONS.map(option => (
+							<label key={option.kind} className="check">
+								<input type="radio" name="timber-choice" value={option.kind} checked={draft.kind === option.kind} onChange={() => onChange({ ...draft, kind: option.kind })} />
+								<span className="check-text">
+									{option.label}
+									<span className="check-hint">{option.hint}</span>
+								</span>
+							</label>
+						))}
+					</div>
+					{draft.kind === "file" && (
+						<div className="field">
+							<label className="field-label" htmlFor={pathId}>Path</label>
+							<input
+								id={pathId}
+								className="field-input mono"
+								type="text"
+								spellCheck={false}
+								autoComplete="off"
+								placeholder="/usr/local/bin/timber"
+								aria-describedby={noteId}
+								aria-invalid={model.error !== null}
+								value={draft.path}
+								onChange={event => onChange({ ...draft, path: event.target.value })}
+							/>
+							<FieldNote id={noteId} error={model.error} hint={TIMBER_EXECUTABLE_TEXT.pathHint} alert />
+						</div>
+					)}
+				</SettingsRows>
+			</SettingsGroup>
 		</SettingsSection>
 	);
 }
