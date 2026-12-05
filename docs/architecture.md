@@ -2455,6 +2455,35 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   ready to save again. Saved preferences that could not be read on start are
   reported at the top of the dialog. Nothing in the dialog runs Timber, so it
   has no command footer.
+- **The search.** The field at the top of the list (issue 660) searches
+  `SETTINGS_SEARCH_ITEMS` in `src/mainview/settings-search-format.ts`: what
+  each section shows, a setting's label or a group's heading, each with the
+  heading of the group it is in. A new setting adds its label there;
+  `tests/settings-search-browser.test.ts` fails on a heading, label, or
+  switch a section shows over the mock engine that the list leaves out,
+  and on a listed label no section shows, apart from those it names as
+  shown only in another state. `settingsSearch` matches by the words of
+  `wordsOf` (`src/shared/issue-search.ts`), case ignored, every word found,
+  and answers null while nothing is typed. The dialog's part is in
+  `SettingsDialog.tsx` (`useDialogSearch`) and
+  `components/settings/SettingsSearch.tsx`; a picked result is found in its
+  section's panel by `src/mainview/settings-search-target.ts`, by its group's
+  heading first, then its label's own text, so a label two groups share is
+  found in the right one, and it gives the keyboard to the label's control,
+  a choice's chosen option, or the first control in the group. While only
+  its group shows, such as while Timber reads, a `MutationObserver` waits
+  for the label until a key or the pointer is pressed in the dialog.
+  Ctrl+F is heard by a window listener in the capture phase, so it works
+  while a saving section's fields are disabled; `takesSearchFocusKey`
+  leaves it to a shortcut field and to a dialog shown over Settings.
+  Escape in the field with text typed is kept from the dialog by the
+  field's key handler, which prevents the key's default, the dialog's
+  cancel; the dialog closes only through the shared rule
+  (`useDialogDismiss`), as every dialog does. A link from one section to another (`SettingsLinks`)
+  clears the search, so the full list is back and the section's entry can
+  take the keyboard. The pure parts (`applySearchKey`,
+  `takesSearchFocusKey`, `searchKeyPlace`, `followPick`) are unit tested,
+  since the browser test's coverage does not reach Fallow.
 - **Sections today.** Layout: the side of the sidebar, left by default,
   where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), and the zoom

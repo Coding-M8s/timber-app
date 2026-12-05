@@ -96,7 +96,7 @@ export interface SuggestedIssue extends Issue {
 }
 
 /** Words of a text as Timber matches them: letters and digits, in lower case. */
-const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word !== "");
+export const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word !== "");
 
 /**
  * How an issue matches typed text, roughly as Timber's search matches it:

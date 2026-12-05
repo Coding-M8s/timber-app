@@ -2493,7 +2493,47 @@ logins. The app never reads a tracker login and never signs in.
   button under it.
   The dialog keeps one size. The list down its side, each section with an
   icon, groups them under Appearance, Workflow, Activity, and Timber, with
-  About on its own at the foot. A section opens with its title and what it
+  About on its own at the foot. The groups read as headings (issue 660):
+  12px, semibold, in the main text color, in capitals, with 16px above
+  each. A group's sections are set in 10px beside a thin rule in the line
+  color, and the chosen section thickens its stretch of the rule. In a
+  narrow window the list is a row of sections, with no headings, indent, or
+  rule.
+  A search field sits at the top of the list, under "Settings": "Search
+  settings", with a magnifier and a key hint at its end, Ctrl F (⌘F on
+  macOS), which reads Esc once something is typed. It finds section names,
+  the list's group names, the headings of the groups in a section (such as
+  "Background fetching" or "Issue tracking"), and setting labels, in every
+  section, Timber's Machine and Repository included. Case is ignored and
+  every typed word must be found, as in the app's other filters; a setting
+  needs one of the words in its own label, and the others may be in its
+  group, section, or the list's group, so "timber" finds Timber's sections
+  without every setting in them. While something is typed, the results
+  take the list's place: a count ("4 results"), then a row each, sections
+  first, with the section's icon, the label with the typed words in bold
+  and underlined, and its place under it, such as "Activity › Fetching" or
+  "Timber › Repository › Issue tracking". The first is active; Down and Up
+  move, keeping the active one in sight, and Enter or a click picks one. A
+  screen reader hears the count as it changes. Picking clears the search, shows
+  the full list with that section chosen and in sight, and scrolls the
+  setting to the middle of the section with the keyboard on it; a section
+  gives its entry in the list the keyboard. A setting shown only in some
+  states, such as Jira's fields with another tracker chosen, shows its
+  group instead. A disabled setting, such as the interval while
+  background fetching is off, is scrolled to, and the keyboard goes to the
+  next control in its field, or else to its section's entry.
+  While a section saves, a result in another section is dimmed, says
+  "Another section is saving" in its tooltip, and does nothing, as the
+  list's other entries are disabled. A section's link to another section,
+  followed while results show, clears the search too. No
+  match says "No settings match", with nothing to pick. Ctrl+F (Cmd+F on
+  macOS) anywhere in Settings focuses the search and selects what is in
+  it, except in a shortcut field, which is setting a key, and in a dialog
+  over Settings. Escape in the search clears it and gives back the full
+  list; Escape with it empty, or with the keyboard elsewhere in Settings,
+  closes Settings, as before. Focus still starts
+  on the chosen section's entry.
+  A section opens with its title and what it
   is for, sets its settings in one panel a row each, shows a choice of a
   few as chips and an on or off setting as a switch, and keeps its Save in
   a bar along the bottom while the rest scrolls.

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import {
-	CHOP_SHORTCUT_IDS, SHORTCUT_LABELS, SHORTCUT_WORDS, type Chord, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, defaultChord, describeChord,
-	pressedKeyProblem, reservedReason, resetShortcut, sameShortcuts, shortcutChord, shortcutProblem, withShortcut,
+	SHORTCUT_LABELS, SHORTCUT_WORDS, type Chord, type ChordKeys, type ShortcutContext, type ShortcutId, type ShortcutSettings, chordOf, defaultChord, describeChord,
+	type ShortcutGroup, pressedKeyProblem, reservedReason, resetShortcut, sameShortcuts, shortcutChord, shortcutGroups, shortcutProblem, withShortcut,
 } from "../../../shared/shortcuts";
 import type { ZoomStep } from "../../../shared/zoom";
 import { isMac } from "../../platform";
@@ -77,24 +77,6 @@ export function resetShortcutChange(id: ShortcutId, settings: ShortcutSettings, 
 	const fallback = defaultChord(id);
 	const problem = fallback === null ? null : shortcutProblem(id, fallback, settings, context);
 	return { problem, next: problem === null ? resetShortcut(settings, id) : null };
-}
-
-/** A group of shortcuts in Settings, Shortcuts: its heading and its keys, in the order shown. */
-export interface ShortcutGroup {
-	title: string;
-	ids: readonly ShortcutId[];
-}
-
-const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
-	{ title: "General", ids: ["palette", "quick-open", "settings", "next-waiting", "next-working", "session-chips"] },
-	{ title: "Panels", ids: ["files-panel", "changes-panel"] },
-	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
-	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },
-];
-
-/** The groups Settings, Shortcuts shows, in order. While "Use chops" is off the Chops group lists no keys and says where they went. */
-export function shortcutGroups(useChops: boolean): ShortcutGroup[] {
-	return SHORTCUT_GROUPS.map(group => ({ title: group.title, ids: useChops ? group.ids : group.ids.filter(id => !CHOP_SHORTCUT_IDS.includes(id)) }));
 }
 
 /** The app's keys that cannot be changed, as Settings lists them in Fixed keys, under the ones that can. */

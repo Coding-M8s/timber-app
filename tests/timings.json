@@ -558,6 +558,10 @@
     "tests/phone-action-plan.test.ts": 100,
     "tests/phone-action-screens.test.tsx": 300,
     "tests/phone-actions-browser.test.ts": 11000,
-    "tests/phone-setup-waits.test.ts": 100
+    "tests/phone-setup-waits.test.ts": 100,
+    "tests/settings-search-format.test.ts": 60,
+    "tests/settings-search-target.test.ts": 40,
+    "tests/settings-search-view.test.tsx": 100,
+    "tests/settings-search-browser.test.ts": 8000
   }
 }

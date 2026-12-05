@@ -349,3 +349,21 @@ export function writeShortcuts(settings: ShortcutSettings): Record<string, strin
 	for (const id of SHORTCUT_IDS) if (settings[id] !== undefined) written[id] = settings[id]!;
 	return written;
 }
+
+/** A group of shortcuts in Settings, Shortcuts: its heading and its keys, in the order shown. */
+export interface ShortcutGroup {
+	title: string;
+	ids: readonly ShortcutId[];
+}
+
+const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+	{ title: "General", ids: ["palette", "quick-open", "settings", "next-waiting", "next-working", "session-chips"] },
+	{ title: "Panels", ids: ["files-panel", "changes-panel"] },
+	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
+	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },
+];
+
+/** The groups Settings, Shortcuts shows, in order. While "Use chops" is off the Chops group lists no keys and says where they went. */
+export function shortcutGroups(useChops: boolean): ShortcutGroup[] {
+	return SHORTCUT_GROUPS.map(group => ({ title: group.title, ids: useChops ? group.ids : group.ids.filter(id => !CHOP_SHORTCUT_IDS.includes(id)) }));
+}
