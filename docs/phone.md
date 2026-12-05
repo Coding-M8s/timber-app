@@ -273,9 +273,12 @@ The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
 `listRepositories`, `listTerminals`, `listSidebarTags`, `listTags`, and
 `loadRepository` (issue 452), `readFileChanges` and `readFileDiff` (issue
 453), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
-450), and `readPullSetting` (issue 454). It also holds the writes
-`writeTerminal` (issue 450), and `stageFiles`, `unstageFiles`,
-`commitStaged`, and `runSyncAction` (issue 454), each marked `writes: true`.
+450), and `readPullSetting` (issue 454), and `readPullRequests`, `fetchStatuses`, and
+`listRepositoryGroups` (issue 464). It also holds the writes
+`writeTerminal` (issue 450), `stageFiles`, `unstageFiles`,
+`commitStaged`, and `runSyncAction` (issue 454), and `fetchNow` (issue 464),
+each marked `writes: true`. `fetchNow` writes because a fetch moves
+remote-tracking refs; on the page it waits as long as a write does.
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
@@ -286,7 +289,9 @@ reads in flight.
 
 The reads change nothing on the desktop beyond the housekeeping the window's
 own list does: forgetting the tags and saved worktree order of worktrees that
-are no longer listed, and the force-push marks it shows.
+are no longer listed, and the force-push marks it shows. `readPullRequests`
+runs `timber __app-pr` for a listed repository, as the window's does, and may
+take up to 30 s, so the page gives it the Changes reads' longer wait.
 
 **Typing is running commands.** `writeTerminal` types into a session as a
 person at the desktop would, so a paired phone can run any command in any
@@ -327,8 +332,8 @@ for the screens.
 
 ## Live updates (issue 452)
 
-The desktop passes on its own `terminalChanged` and `repositoryChanged` to
-every connected phone, inside its encrypted session, and the page reads a
+The desktop passes on its own `terminalChanged`, `repositoryChanged`, and
+`fetchChanged` (issue 464) to every connected phone, inside its encrypted session, and the page reads a
 changed repository again. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
@@ -337,6 +342,61 @@ change, the phone's beside the window's. Desktop notifications still go by
 the window alone. The Workspace screen says "Live", shows a banner for the
 session that has needed you longest, and each worktree's status and tag; see
 [design](design.md#phone). Push notifications are not part of it.
+
+## Issue 464: the Workspace list as the sidebar
+
+The Workspace list shows what the desktop's sidebar shows, from the same
+functions, imported from `src/mainview` and `src/shared`; no row helper is
+copied into `src/phone` (`tests/phone-rows.test.tsx` fails if one is defined
+there). A row is the output of the desktop's own `describeWorktreeRow`:
+
+- Under the name: the kind ("Primary checkout" or "Worktree"), or the pull
+  request or issue leading it ("PR #447" with an arrow, a link that opens in
+  a new tab through `webLink`, plain text when the address is not a web
+  link), the progress mark, and the markers (base counts, "checks pass",
+  "review required", "merged", "local only", "upstream gone"). The primary
+  checkout's pull request is the marker "#447 open", a button that opens it
+  the same way (an address that is not a web link opens nothing). The old
+  row's tag name and branch line are gone, as on the desktop: the tag stays
+  as the stripe at the row's left edge. Pull requests that
+  cannot be read show the desktop's problem text on the repository's header
+  and on each row.
+- On the right: the uncommitted counts ("1M 1U"), one mark per agent session
+  (a mark opens that session's Terminal screen, issue 450, and Back returns
+  to its worktree), "+N" past three marks and the count of other sessions
+  (both open the worktree), and the Push box.
+- The Push box takes the place of the ahead count when the branch can be
+  pushed or published (`describeSyncControls`, its push control only: the
+  behind marker stays, since Pull is on the Commit screen). It opens the Push
+  sheet of issue 454, the same sheet and the same run logic
+  (`src/phone/use-sync-actions.ts`), over the list. A Push that worked leaves
+  a line on the list saying so, with Dismiss. Afterwards the repository and
+  its pull requests are read again, as the window does after a sync action.
+- The repository header: the name, a quiet word for a failed fetch and for
+  unreadable pull requests, each with its sentence written in full under the
+  header (a touch screen has no tooltip), a "fetching" word and a colored
+  arrow while a fetch runs, and a note that a Fetch whose answer was not
+  heard may still have run (the status stays as known; `fetchChanged`
+  brings the truth), the worktree count ("unavailable" for a missing
+  folder), and Fetch, which runs `fetchNow` and shows the fetch status, as
+  `describeRepositoryHead` says for both headers. Repositories sit under
+  their groups, with the count the sidebar shows (the repositories inside at
+  any depth); `listRepositoryGroups` is read with the list and has no event.
+- Pull requests are read after the list has answered, only for a repository
+  with no list yet for this engine (refreshing the page reads none), without
+  the list waiting for them, two repositories at a
+  time (the bridge answers "busy" past 8 reads in flight), and again for a
+  repository when a fetch of it ended (`fetchEnded`, which the window's
+  store uses too). A failed read is that repository's problem text, never the
+  list's. The event `fetchChanged`, the desktop's `onFetchChanged`, goes to
+  every paired phone; a fetch heard before `fetchStatuses` answers is newer
+  than the answer.
+
+What stays at the row's defaults, since the phone has no such input: snooze,
+removals, sleeping agents' chips, port clashes, bots, arena labels, nested
+agents' rows, what a person has seen (so Done and Error show unseen), and
+collapsed groups. The repository header's + (New worktree) is not drawn yet;
+New worktree opens from a worktree's Actions tab (issue 455).
 
 ## Issue 453: changes and read-only diffs
 
@@ -809,7 +869,7 @@ tailnet.
 
 ## Not yet
 
-Done and discard (458). Watching and typing in terminals (450),
+Done and discard (458), and the + on the repository header. Watching and typing in terminals (450),
 committing (454), new worktrees and actions (455), Timber Light and agent
 marks (457) are above. Scanning the QR code with a real iPhone and Android phone
 is for a person after merge, and is recorded in

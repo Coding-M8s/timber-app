@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { FileChange, FileChangeTarget, FileChangesResult } from "../../shared/file-changes";
 import { AREA_TITLES, KIND_LETTERS, fileKey, groupFileChanges, kindTone } from "../../mainview/changes-format";
 import { commitRows } from "../commit-plan";
-import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, groupLabel } from "../phone-format";
+import { MORE_CHANGED_NOTE, changedLabel, changesView, countMarks, fileRowText, areaLabel } from "../phone-format";
 import type { Read } from "../use-read";
 import { usePull } from "../use-pull";
 import { PullStrip } from "./parts";
@@ -58,7 +58,7 @@ function Files({ files, more, onOpen }: { files: FileChange[]; more: boolean; on
 			<div className="repository-name" data-label="changed">{changedLabel(files.length, more)}</div>
 			{groupFileChanges(files).map(group => (
 				<section key={group.area} data-area={group.area}>
-					<div className="group-name">{groupLabel(AREA_TITLES[group.area], group.files.length)}</div>
+					<div className="group-name">{areaLabel(AREA_TITLES[group.area], group.files.length)}</div>
 					{group.files.map(file => <FileRow key={fileKey(file)} file={file} onOpen={onOpen} />)}
 				</section>
 			))}

@@ -9356,6 +9356,27 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   answered yet, shared ones included, over every socket, since a read runs on
   after its socket closes; one over `MAX_READS_IN_FLIGHT` (8) is answered with an error without calling
   the handler and the socket stays open.
+- **The Workspace list as the sidebar (issue 464).** `readPullRequests`,
+  `fetchStatuses`, and `listRepositoryGroups` are reads and `fetchNow` is a
+  write (a fetch moves remote-tracking refs, so the page waits for it as for
+  any write), each answered by the window's own function through
+  `phoneHandlers`. `fetchChanged`, the fetcher's `onStatus`, is a broadcast
+  like `repositoryChanged`; the page checks its shape before it passes it on.
+  A row's text is `describeWorktreeRow(withRowDefaults(...))`, called from
+  `src/phone/workspace-rows.ts` (`phoneRowLook`) with the pull request entry,
+  the host, and the worktree's sessions, plus the push control of
+  `describeSyncControls` and the label of `syncButtons`. `markersAt` and
+  `drawMarkers` in `WorktreeRow.tsx` choose and draw the markers for both
+  lists, as `Marker`, `SessionMark`, `SyncActionButton`, and `OutArrow` draw
+  their parts. A repository's header words are `describeRepositoryHead`
+  (`src/mainview/repository-head-format.ts`), which the sidebar's
+  `describeSectionHead` calls too, and whether a fetch ended is `fetchEnded`
+  (`src/shared/git-fetch.ts`), which the store and the page's
+  `workspace-reads.ts` both ask. The page reads each repository's pull
+  requests after the list answered, two at a time, one read per repository
+  at once, and a failed read is that repository's `{ ok: false, message }`,
+  as the store keeps it. Pull and Push on the page share one hook,
+  `useSyncActions`, between the Commit screen and the list's Push sheet.
 - **Changes reads (issue 453).** `readFileChanges` and `readFileDiff` are
   on the list, both reads. Their `params` in `src/shared/phone/methods.ts`
   are `readChangesParams` and `readDiffParams` from

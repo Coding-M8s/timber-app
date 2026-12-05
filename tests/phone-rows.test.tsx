@@ -1,0 +1,285 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRepositoryReader } from "../src/bun/repository-reader";
+import { describeRepositoryHead } from "../src/mainview/repository-head-format";
+import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
+import { describeRepositoryPullRequestProblem, describeWorktreePullRequestProblem } from "../src/mainview/pull-request-format";
+import { pullRequestStateWord } from "../src/mainview/row-progress-format";
+import { WorkspaceList, type WorkspaceListProps, openWebLink } from "../src/phone/screens/WorkspaceRows";
+import { phoneRowLook } from "../src/phone/workspace-rows";
+import type { Repository, Worktree } from "../src/shared/model";
+import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
+import { emptyGroups } from "../src/shared/repository-groups";
+import type { TerminalSession } from "../src/shared/terminal";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+import { windows } from "./support/runtime";
+import { git, isolatedEnvironment, ready, realTimber } from "./support/timber";
+
+/*
+ * The Workspace list's rows against the desktop's (issue 464): real temporary repositories, the rows the phone draws,
+ * and the look the desktop's own `describeWorktreeRow(withRowDefaults(...))` works out for the same worktree. What a
+ * row says must be what the desktop's look says, so the test reads the look's own parts, not words of its own.
+ */
+
+const ISOLATED = {
+	GIT_CONFIG_GLOBAL: "", GIT_CONFIG_NOSYSTEM: "1",
+	GIT_AUTHOR_NAME: "Timber Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Timber Test", GIT_COMMITTER_EMAIL: "test@example.invalid",
+};
+Object.assign(process.env, ISOLATED);
+
+const pull = (number: number): PullRequest => ({
+	number, url: `https://github.com/example/mine/pull/${number}`, title: "Add the sample", state: "open", baseBranch: "main",
+	checks: { summary: "passing", passing: 2, failing: 0, pending: 0, runs: [] }, review: "review-required", reviewers: [], reviewersComplete: true, description: "",
+});
+
+const agent = (worktree: Worktree, id: string, name: string): TerminalSession => ({
+	id, kind: "agent", name, repository: "", worktree: worktree.id, path: worktree.path, shell: "/bin/sh", command: "claude",
+	state: { kind: "running" }, status: { state: "working", kind: null, progress: null, app: null, title: null, message: null }, children: [],
+}) as unknown as TerminalSession;
+
+/** The visible text of markup: its tags gone, its spaces folded. */
+const textOf = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+const attributes = (markup: string, attribute: string) => [...markup.matchAll(new RegExp(`${attribute}="([^"]*)"`, "g"))].map(found => found[1]!);
+
+describe.skipIf(windows || realTimber === null)("the phone's rows say what the desktop's rows say", () => {
+	let folder: string;
+	let mine: string;
+	let feature: string;
+	let local: string;
+	let idle: string;
+	let gone: string;
+	let before: string[];
+	let repository: Repository;
+
+	const commit = (cwd: string, file: string, text: string) => {
+		writeFileSync(join(cwd, file), text);
+		git(cwd, "add", file);
+		git(cwd, "commit", "-q", "-m", `Change ${file}`);
+	};
+
+	// Made once: it creates the home folder Timber runs with.
+	let made: Record<string, string | undefined> | undefined;
+	const environment = () => (made ??= isolatedEnvironment(folder));
+	/** The repository as the app's loader reads it, with the installed Timber: its saved bases, base counts, sync, and uncommitted changes. */
+	const listed = async (): Promise<Repository> => (await createRepositoryReader(async () => ready(realTimber!), environment()).reload(mine))!;
+	const timber = (...args: string[]) => {
+		const run = Bun.spawnSync([realTimber!, ...args], { cwd: mine, env: environment(), stdout: "pipe", stderr: "pipe" });
+		if (run.exitCode !== 0) throw new Error(`timber ${args.join(" ")} failed: ${run.stderr.toString()}`);
+	};
+	const worktreeOf = (branch: string) => repository.worktrees.find(worktree => worktree.branch === branch)!;
+	/** Every ref and every worktree's status: what reading must leave as it was. */
+	const fingerprint = () => [git(mine, "for-each-ref", "--format=%(refname) %(objectname)"), ...[mine, feature, local, idle, gone].map(path => git(path, "status", "--porcelain"))];
+
+	beforeAll(async () => {
+		folder = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-rows-")));
+		const remote = join(folder, "remote.git");
+		const theirs = join(folder, "theirs");
+		mine = join(folder, "mine");
+		feature = join(folder, "mine-feature");
+		local = join(folder, "mine-local");
+		idle = join(folder, "mine-idle");
+		gone = join(folder, "mine-gone");
+		git(folder, "init", "-q", "--bare", "-b", "main", remote);
+		git(folder, "clone", "-q", remote, theirs);
+		git(theirs, "checkout", "-q", "-b", "main");
+		commit(theirs, "readme.md", "one\n");
+		git(theirs, "push", "-q", "origin", "main", "main:feature");
+		git(folder, "clone", "-q", remote, mine);
+		git(mine, "branch", "-q", "--track", "feature", "origin/feature");
+		git(mine, "worktree", "add", "-q", feature, "feature");
+		// A branch ahead of its upstream, one never published, and uncommitted changes in the primary checkout.
+		commit(feature, "feature.md", "ahead\n");
+		git(mine, "worktree", "add", "-q", "-b", "local", local, "main");
+		commit(local, "local.md", "local only\n");
+		git(mine, "worktree", "add", "-q", "-b", "idle", idle, "main");
+		// A branch whose upstream was deleted on the remote and pruned here.
+		git(mine, "worktree", "add", "-q", "-b", "gone", gone, "main");
+		git(gone, "push", "-q", "-u", "origin", "gone");
+		git(mine, "push", "-q", "origin", "--delete", "gone");
+		git(mine, "fetch", "-q", "--prune", "origin");
+		// The base moves after the feature branch was made from it, which has its own commit: one ahead, one behind its saved base.
+		commit(mine, "moved.md", "base moved\n");
+		repository = await listed();
+		timber("base", "--set", "refs/heads/main", "feature");
+		writeFileSync(join(mine, "readme.md"), "changed\n");
+		writeFileSync(join(mine, "new.txt"), "new\n");
+		before = fingerprint();
+		repository = await listed();
+	});
+	afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
+	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
+		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, groups: emptyGroups(),
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onPush: () => undefined, onFetch: () => undefined, ...over,
+	});
+	/** One worktree's markup of the list. */
+	const rowMarkup = (markup: string, worktree: Worktree) => {
+		const start = markup.indexOf(`data-worktree-path="${worktree.path}"`);
+		const next = markup.indexOf('data-worktree-path="', start + 1);
+		return markup.slice(start, next === -1 ? undefined : next);
+	};
+
+	/** What the desktop's look says, in the order the phone draws it: the name and its markers, the second line, then the push box. */
+	function expectedText(look: RowLook, replaced: ReadonlySet<string>, push: string | null): string {
+		const markerText = (marker: ReturnType<typeof markersAt>[number]) => {
+			if (marker.kind !== "pull-request" || look.pullMarker === null) return marker.text;
+			const word = pullRequestStateWord(look.pullMarker.state, look.progress);
+			return word === null ? `#${look.pullMarker.number}` : `#${look.pullMarker.number} ${word}`;
+		};
+		const at = (place: Parameters<typeof markersAt>[1]) => markersAt(look, place, new Set()).filter(marker => !replaced.has(marker.kind)).map(markerText);
+		// An agent's mark is its icon or its letters; a count follows for the rest and for the other sessions.
+		const { shown, hidden, others } = look.running;
+		const marks = [...shown.map(mark => mark.initial), ...(hidden.count > 0 ? [`+${hidden.count}`] : []), ...(others > 0 ? [String(others)] : [])].filter(word => word !== "");
+		return [look.name, ...at("branch"), look.lead.text, ...at("state"), ...at("pull-request"), ...marks, ...at("changes"), ...(push === null ? [] : [push])].join(" ");
+	}
+
+	test("each row's text is the desktop look's name, lead, shown markers and push control, over real repositories", () => {
+		const sessions = [agent(worktreeOf("feature"), "s1", "Claude Code")];
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ sessions })} />);
+		for (const worktree of repository.worktrees) {
+			const row = phoneRowLook(worktree, found(), sessions);
+			// The desktop's own look, built the way its row builds it, with the sync controls the sidebar's row has.
+			const desktop = describeWorktreeRow(withRowDefaults({ worktree, selected: false, onSelect: () => undefined, pullRequest: row.entry, pullRequestHost: "github", sessions: row.sessions, onSyncAction: () => undefined }));
+			const push = desktop.syncControls.find(control => control.action === "push");
+			expect(row.push?.control.text).toBe(push?.text);
+			expect(attributes(rowMarkup(markup, worktree), "data-worktree-path")).toEqual([worktree.path]);
+			const sessionWords = attributes(rowMarkup(markup, worktree), 'class="row-agent-button" data-session="[^"]*" aria-label');
+			expect(sessionWords).toEqual(desktop.running.shown.map(mark => mark.words));
+			// The pull control the sidebar shows beside a row's behind marker is not on the phone: its behind marker stays.
+			const phoneReplaced = new Set(push === undefined ? [] : ["ahead"]);
+			const phoneText = textOf(rowMarkup(markup, worktree));
+			// Markup folds every kind of space, as a reader sees it: so does the expectation.
+			const wanted = expectedText(desktop, phoneReplaced, push?.text ?? null).replace(/\s+/g, " ");
+			expect(phoneText).toContain(wanted);
+		}
+		// The kinds, the local-only note, the uncommitted counts, and the push box really are in the rows.
+		const [primary, linked, idled, goneRow] = ["main", "feature", "idle", "gone"].map(branch => textOf(rowMarkup(markup, worktreeOf(branch))));
+		expect(primary).toContain("Primary checkout");
+		expect(primary).toContain("1M 1U");
+		expect(linked).toContain("PR #447");
+		expect(linked).toContain("checks pass");
+		expect(idled).toContain("local only");
+		// What only the real loader reads: the base counts against a saved base, and an upstream that is gone.
+		expect(worktreeOf("feature").baseCounts).toEqual({ kind: "counted", ahead: 1, behind: 1 });
+		expect(linked).toContain("1 ahead, 1 behind base");
+		expect(goneRow).toContain("upstream gone");
+		// Reading and drawing leave every ref and every folder as they were.
+		expect(fingerprint()).toEqual(before);
+	});
+
+	test("the push box opens the Push sheet, and says Publish for a branch never published", () => {
+		const [linked, unpublished, idled] = ["feature", "local", "idle"].map(worktreeOf);
+		const box = (worktree: Worktree) => phoneRowLook(worktree, found(), []).push;
+		expect(box(linked!)?.button.label).toBe("Push");
+		expect(box(unpublished!)?.button.label).toBe("Publish");
+		// The primary checkout moved its base by a commit that is not pushed: it has a Push box too.
+		expect(box(worktreeOf("main"))?.control.text).toBe("1");
+		// Never published and nothing to publish: only the note says so.
+		expect(box(idled!)).toBeNull();
+		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
+		expect(markup.match(/row-sync-button/g)).toHaveLength(3);
+		expect(rowMarkup(markup, linked!)).toContain('aria-label="Push"');
+		expect(rowMarkup(markup, unpublished!)).toContain('aria-label="Publish"');
+	});
+
+	test("pull requests that cannot be read show the desktop's problem text, on the header and on each row", () => {
+		const list: PullRequestList = { ok: false, message: "Timber is not ready." };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: list } })} />);
+		const header = describeRepositoryPullRequestProblem(list)!;
+		expect(markup).toContain(`<span class="group-flag pulls-failed" title="${header.tooltip}">${header.text}</span>`);
+		for (const worktree of repository.worktrees) {
+			const problem = describeWorktreePullRequestProblem(list, null)!;
+			expect(textOf(rowMarkup(markup, worktree))).toContain(problem.text);
+		}
+		// Read, and none found for a worktree: no problem.
+		expect(renderToStaticMarkup(<WorkspaceList {...props()} />)).not.toContain("pulls-failed");
+	});
+
+	test("the header says what the desktop's does: the worktree count, a failed fetch, and Fetch for the repository", () => {
+		const fetches = { [mine]: { repository: mine, fetching: false, lastFetched: 1000, failure: { kind: "offline" as const, message: "no route", at: 2000 } } };
+		const now = 3000;
+		const head = describeRepositoryHead({ repository, fetch: fetches[mine], pullRequests: found(), now, fetchAsked: false });
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ fetches, now })} />);
+		expect(markup).toContain(`<span class="group-count">${repository.worktrees.length}</span>`);
+		expect(head.fetchMarker?.text).toBe("offline");
+		expect(markup).toContain(`<span class="group-flag fetch-failed" title="${head.fetchMarker!.tooltip}">offline</span>`);
+		expect(markup).toContain(`data-fetch="${mine}" aria-label="${head.fetchLabel}"`);
+		const fetching = renderToStaticMarkup(<WorkspaceList {...props({ fetchAsked: new Set([mine]) })} />);
+		expect(fetching).toContain('aria-busy="true" aria-disabled="true"');
+		expect(renderToStaticMarkup(<WorkspaceList {...props({ connected: false })} />)).toContain('aria-disabled="true"');
+		expect(renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, available: false, worktrees: [] }] })} />)).toContain("unavailable");
+	});
+
+	test("repositories sit under their groups with the desktop's count", () => {
+		const other = { ...repository, path: `${mine}-other`, name: "other" };
+		const groups = { groups: [{ id: "g1", name: "Work", parent: null }, { id: "g2", name: "Inner", parent: "g1" }], membership: { [mine]: "g1", [other.path]: "g2" } } as unknown as ReturnType<typeof emptyGroups>;
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [repository, other], groups })} />);
+		expect(attributes(markup, "data-group")).toEqual(["g1", "g2"]);
+		// The count is the repositories inside at any depth, as the sidebar's header says.
+		expect(markup).toContain('<span class="repository-group-name">Work</span><span class="repository-group-count">2</span>');
+		expect(markup).toContain('<span class="repository-group-name">Inner</span><span class="repository-group-count">1</span>');
+		expect(markup.indexOf('data-group="g2"')).toBeGreaterThan(markup.indexOf(`data-repository="${mine}"`));
+	});
+
+	test("the primary checkout's pull request is a button that opens it, and an address that is not a web link opens nothing", () => {
+		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
+		const primary = rowMarkup(markup, worktreeOf("main"));
+		expect(primary).toContain('class="row-flag pr row-pull"');
+		expect(primary).toContain('class="row-pull-link"');
+		expect(primary).toContain("#12");
+		const opened: string[][] = [];
+		const spy = (...args: string[]) => void opened.push(args);
+		openWebLink("https://github.com/example/mine/pull/12", spy);
+		openWebLink("javascript:alert(1)", spy);
+		openWebLink("not a link", spy);
+		expect(opened).toEqual([["https://github.com/example/mine/pull/12", "_blank", "noopener,noreferrer"]]);
+	});
+
+	test("what a touch screen cannot hover is written under the header: the failed fetch, the unreadable pull requests, a fetch that may still have run, and a fetch that runs", () => {
+		const fetches = { [mine]: { repository: mine, fetching: false, lastFetched: 1000, failure: { kind: "offline" as const, message: "no route", at: 2000 } } };
+		const list: PullRequestList = { ok: false, message: "Timber is not ready." };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ fetches, pullRequests: { [mine]: list }, fetchNotes: { [mine]: "The fetch may still have run on the desktop: busy" }, now: 3000 })} />);
+		const written = [...markup.matchAll(/<p class="repository-note" data-note="repository">([^<]*)<\/p>/g)].map(found => found[1]!.replace(/&#x27;/g, "'"));
+		expect(written).toEqual([
+			describeRepositoryHead({ repository, fetch: fetches[mine], pullRequests: list, now: 3000, fetchAsked: false }).fetchMarker!.tooltip,
+			describeRepositoryPullRequestProblem(list)!.tooltip,
+			"The fetch may still have run on the desktop: busy",
+		]);
+		const fetching = renderToStaticMarkup(<WorkspaceList {...props({ fetchAsked: new Set([mine]) })} />);
+		expect(fetching).toContain('class="group-flag fetching-word" role="status">fetching</span>');
+		expect(fetching).toContain('class="icon-button group-fetch fetching"');
+		expect(renderToStaticMarkup(<WorkspaceList {...props()} />)).not.toContain("repository-note");
+	});
+
+	test("the Push box is marked off, with its reason, while the phone is not connected", () => {
+		const connected = rowMarkup(renderToStaticMarkup(<WorkspaceList {...props()} />), worktreeOf("feature"));
+		expect(connected).not.toContain('aria-disabled="true"');
+		const off = rowMarkup(renderToStaticMarkup(<WorkspaceList {...props({ connected: false })} />), worktreeOf("feature"));
+		expect(off).toContain('aria-disabled="true"');
+		expect(off).toContain('title="Not connected to Timber, so nothing can be pushed."');
+	});
+
+	test("a link opens in a new tab only when it is a web link", () => {
+		const markup = renderToStaticMarkup(<WorkspaceList {...props()} />);
+		expect(rowMarkup(markup, worktreeOf("feature"))).toContain('href="https://github.com/example/mine/pull/447" target="_blank" rel="noopener noreferrer"');
+		const odd: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: { ...pull(5), url: "javascript:alert(1)" } }] };
+		const unsafe = renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: odd } })} />);
+		expect(unsafe).not.toContain("javascript:");
+	});
+});
+
+describe("no row helper is copied into src/phone", () => {
+	const names = ["describeRowMarkers", "describeChanges", "describeWorktreeKind", "describeBaseCounts", "describePullRequestMarkers", "describeWorktreePullRequestProblem", "describeWorktreeRow", "describeRowLead", "describeRowSessions", "describeSyncControls", "describeFetchMarker"];
+	const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)]);
+
+	test("the phone defines none of the desktop's row helpers, it imports them", () => {
+		for (const file of files(join(import.meta.dir, "..", "src", "phone")).filter(path => /\.tsx?$/.test(path))) {
+			const source = readFileSync(file, "utf8");
+			for (const name of names) expect(source).not.toMatch(new RegExp(`(function|const|let|var)\\s+${name}\\b`));
+		}
+	});
+});

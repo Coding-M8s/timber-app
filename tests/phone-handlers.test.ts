@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { phoneHandlers } from "../src/bun/phone-handlers";
 import type { Repository } from "../src/shared/model";
+import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 /** The phone's handler table as src/bun/index.ts builds it, over stand-ins that count what they are asked. */
@@ -12,6 +13,8 @@ describe("the phone's handlers", () => {
 	const typed: [string, string][] = [];
 	const writesAsked: Array<[string, unknown]> = [];
 	const actionsAsked: Array<[string, unknown]> = [];
+	const fetchAsked: string[] = [];
+	const pullsAsked: string[] = [];
 	const handlers = phoneHandlers({
 		listRepositories: async () => [listed],
 		listTerminals: () => [],
@@ -42,6 +45,10 @@ describe("the phone's handlers", () => {
 			headSubject: async request => (actionsAsked.push(["subject", request]), "Subject"),
 		},
 		sidebarTags: { setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }) },
+		listRepositoryGroups: async () => emptyGroups(),
+		readPullRequests: async path => (pullsAsked.push(path), { ok: true, worktrees: [] }),
+		fetchStatuses: async () => [{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }],
+		fetchNow: async path => (fetchAsked.push(path), { outcome: "not-listed", message: "none" }),
 	});
 
 	test("read one repository again only when it is in the app's list, so no other folder is ever read", async () => {
@@ -107,5 +114,21 @@ describe("the phone's handlers", () => {
 		const own = { repository: listed.path, worktree: `${listed.path}-feat`, tag: "work" };
 		expect(await handlers.setWorktreeTag(own)).toMatchObject({ outcome: "saved" });
 		expect(actionsAsked.at(-1)).toEqual(["tag", own]);
+	});
+
+	test("the pull requests, the fetch status and the groups are the window's own reads, and Fetch now is its own", async () => {
+		expect(await handlers.listRepositoryGroups(undefined)).toEqual(emptyGroups());
+		expect(await handlers.fetchStatuses(undefined)).toEqual([{ repository: listed.path, fetching: false, lastFetched: 5, failure: null }]);
+		expect(await handlers.readPullRequests(listed.path)).toEqual({ ok: true, worktrees: [] });
+		expect(await handlers.fetchNow(listed.path)).toEqual({ outcome: "not-listed", message: "none" });
+		expect([pullsAsked, fetchAsked]).toEqual([[listed.path], [listed.path]]);
+	});
+
+	test("a path that is not in the app's list never reaches Fetch now or the pull request reader, which answer as they do for one they do not list", async () => {
+		pullsAsked.length = 0;
+		fetchAsked.length = 0;
+		expect(await handlers.fetchNow("/home/someone/secret-project")).toEqual({ outcome: "not-listed", message: "/home/someone/secret-project is not a repository in this app's list. Nothing was fetched." });
+		expect(await handlers.readPullRequests("/home/someone/secret-project")).toEqual({ ok: false, message: "/home/someone/secret-project is not a repository in this app's list." });
+		expect([pullsAsked, fetchAsked]).toEqual([[], []]);
 	});
 });

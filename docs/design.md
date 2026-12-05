@@ -2918,13 +2918,20 @@ at least 44px, except the 36px Disconnect button the design asks for.
   longest (sessions already waiting when the page connects or reloads are
   taken in the order they started, as on the desktop after a reload),
   tapping it opens that session's worktree, and it goes away once
-  nothing needs you. Each repository's name as a small uppercase label, then
-  a 60px row per worktree: a 3px stripe at its left edge in its tag's color
-  (`--tag-1` to `--tag-5`), its folder name, under it the tag's name in
-  Geist and the branch in mono (or "detached"), then on the right an 8px
-  dot and the worktree's status, the most urgent of its sessions', and `↑n`
-  in the ahead color and `↓n` in the behind color while it tracks an
-  upstream. No session with a status means no status. "Loading your
+  nothing needs you. Repositories sit under their groups, as in the sidebar,
+  each with a header: its name, a quiet word for a failed fetch or
+  unreadable pull requests (its sentence written in full under the header,
+  for touch has no tooltip), the worktree count, and Fetch, whose arrow is
+  in the working color with the word "fetching" while it runs, and still
+  for reduced motion. Then a row per worktree as the desktop draws it
+  (`describeWorktreeRow`): a 3px stripe in its tag's color (the tag's name
+  and the branch line are gone), its folder name, under it the pull request
+  or issue leading it, the progress mark, and the markers (base counts,
+  checks, review, "local only", "upstream gone"); on the right the
+  uncommitted counts, one mark per agent session (opening its Terminal
+  screen), and the Push box in place of the ahead count when a branch can be
+  pushed or published. The Push box opens the Push sheet over the list; a
+  failed or finished Push leaves a line with Dismiss. "Loading your
   workspace…", "No repositories", and a repository's failure in its place.
   Pull down to read the list again. The footer is one row: "Updates as you
   work" and Disconnect. In the demo the connection is an amber `behind` dot

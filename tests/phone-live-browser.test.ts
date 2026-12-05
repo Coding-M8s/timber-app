@@ -161,7 +161,12 @@ async function startDesktop(): Promise<string> {
 }
 
 const row = (path: string) => `button[data-path="${path}"]`;
-const rowText = (path: string, part: string) => phone!.evaluate<string | null>(`document.querySelector(${JSON.stringify(`${row(path)} ${part}`)})?.textContent ?? null`);
+/** A worktree's whole item: its row's button, the second line with the session marks, and the Push box beside them (issue 464). */
+const item = (path: string) => `[data-worktree-path="${path}"]`;
+const rowText = (path: string, part: string) => phone!.evaluate<string | null>(`document.querySelector(${JSON.stringify(`${item(path)} ${part}`)})?.textContent ?? null`);
+/** The session marks of a worktree's item: each one's words and the state class of its outline. */
+const marksOf = (path: string) => phone!.evaluate<{ words: string; status: string }[]>(`[...document.querySelectorAll(${JSON.stringify(`${item(path)} .row-agent-button`)})].map(button => ({ words: button.getAttribute("aria-label"), status: [...button.querySelector(".row-agent").classList].find(name => name.startsWith("status-")) }))`);
+const markStatuses = async (path: string) => (await marksOf(path)).map(mark => mark.status);
 const bannerText = () => phone!.evaluate<string | null>(`document.querySelector(".needs-you .needs-you-text")?.textContent ?? null`);
 /** The computed color of an element, and of a theme variable, to compare. */
 const colorOf = (selector: string) => phone!.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
@@ -193,14 +198,15 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		// The Live badge, the footer, and the tags: feat-x on Review in its color, the others on Work.
 		expect(await phone.evaluate(`document.querySelector("[data-connection]").textContent`)).toBe("Live");
 		expect(await phone.evaluate(`document.querySelector(".footer-text").textContent`)).toBe("Updates as you work");
-		expect(await rowText(linked, ".tag-name")).toBe("Review");
-		expect(await rowText(linked, ".branch")).toBe("feat/x");
-		expect(await rowText(primary, ".tag-name")).toBe("Work");
+		expect(await phone.evaluate(`document.querySelector(${JSON.stringify(row(linked))}).dataset.tag`)).toBe("review");
+		expect(await rowText(linked, ".row-name")).toBe("feat/x");
+		expect(await phone.evaluate(`document.querySelector(${JSON.stringify(row(primary))}).dataset.tag`)).toBe("work");
 		expect(await phone.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(`${row(linked)} .stripe`)})).backgroundColor`)).toBe(await variableColor("--tag-2"));
 		expect(await phone.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(`${row(primary)} .stripe`)})).width`)).toBe("3px");
-		expect(await rowText(linked, ".ahead")).toBe("↑1");
-		// No sessions, no status, and nothing needs you.
-		expect(await rowText(linked, ".row-status")).toBeNull();
+		// The push box shows the commit ahead, where the sidebar's does.
+		expect(await rowText(linked, ".row-sync-button")).toBe("1");
+		// No sessions, no marks, and nothing needs you.
+		expect(await marksOf(linked)).toEqual([]);
 		expect(await bannerText()).toBeNull();
 
 		// Two agents start on the desktop: their rows say Running in the working color, at once.
@@ -211,8 +217,9 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		};
 		const first = await open(detached);
 		const second = await open(primary);
-		await phone.until(`document.querySelector(${JSON.stringify(`${row(primary)} .row-status`)})?.textContent === "Running"`, "the new sessions showed");
-		expect(await colorOf(`${row(detached)} .row-status`)).toBe(await variableColor("--ahead"));
+		await phone.until(`document.querySelector(${JSON.stringify(`${item(primary)} .row-sessions`)}) && document.querySelector(${JSON.stringify(`${item(detached)} .row-sessions`)})`, "the new sessions showed");
+		expect(await marksOf(primary)).toEqual([{ words: "Prober: Running", status: "status-unknown" }]);
+		expect(await colorOf(`${item(detached)} .row-agent`)).toBe(await variableColor("--ahead"));
 
 		// The second needs you, then the first, which started earlier: the banner names the second, which waited longest, and counts the first.
 		second.write(report("blocked"));
@@ -222,8 +229,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		await phone.until(`document.querySelector(".needs-you-more")?.textContent === " +1 more"`, "the first was counted");
 		expect(await bannerText()).toBe(`${second.name} in sample needs you +1 more`);
 		expect(await phone.evaluate(`document.querySelector(".needs-you-open").textContent`)).toBe("Open");
-		expect(await rowText(detached, ".row-status")).toBe("Needs you");
-		expect(await colorOf(`${row(detached)} .row-status`)).toBe(await variableColor("--behind"));
+		expect(await markStatuses(detached)).toEqual(["status-needs-you"]);
+		expect(await colorOf(`${item(detached)} .row-agent`)).toBe(await variableColor("--behind"));
 		expect(await colorOf(".needs-you-open")).toBe(await variableColor("--behind"));
 
 		// The second goes back to work: the first is the only one; it goes back to work too, and then the second is done, and the banner goes.
@@ -232,18 +239,26 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		expect(await bannerText()).toBe(`${first.name} in look needs you`);
 		first.write(report("working"));
 		await phone.until(`!document.querySelector(".needs-you")`, "nothing waited");
-		expect(await rowText(detached, ".row-status")).toBe("Working");
+		expect(await markStatuses(detached)).toEqual(["status-working"]);
 		second.write(report("done"));
 		expect(await bannerText()).toBeNull();
-		await phone.until(`document.querySelector(${JSON.stringify(`${row(primary)} .row-status`)})?.textContent === "Done"`, "done showed");
-		expect(await rowText(primary, ".row-status")).toBe("Done");
-		expect(await colorOf(`${row(primary)} .row-status`)).toBe(await variableColor("--untracked"));
+		await phone.until(`document.querySelector(${JSON.stringify(`${item(primary)} .row-agent.status-done`)})`, "done showed");
+		expect(await colorOf(`${item(primary)} .row-agent`)).toBe(await variableColor("--untracked"));
 		first.write(report("error"));
-		await phone.until(`document.querySelector(${JSON.stringify(`${row(detached)} .row-status`)})?.textContent === "Error"`, "the error showed");
-		expect(await colorOf(`${row(detached)} .row-status`)).toBe(await variableColor("--error"));
+		await phone.until(`document.querySelector(${JSON.stringify(`${item(detached)} .row-agent.status-error`)})`, "the error showed");
+		expect(await colorOf(`${item(detached)} .row-agent`)).toBe(await variableColor("--error"));
 		second.write(report("idle"));
-		await phone.until(`document.querySelector(${JSON.stringify(`${row(primary)} .row-status`)})?.textContent === "Idle"`, "idle showed");
-		expect(await colorOf(`${row(primary)} .row-status`)).toBe(await variableColor("--text-3"));
+		await phone.until(`document.querySelector(${JSON.stringify(`${item(primary)} .row-agent.status-idle`)})`, "idle showed");
+		expect(await colorOf(`${item(primary)} .row-agent`)).toBe(await variableColor("--text-3"));
+
+		// A session's mark on its row opens that session's Terminal screen, and Back returns to its worktree.
+		await phone.tap(`${item(primary)} .row-agent-button`);
+		await phone.until(`document.querySelector("[data-screen=terminal]")`, "the mark opened the Terminal screen");
+		expect(await phone.evaluate(`document.querySelector("[data-screen=terminal]").dataset.session`)).toBe(second.id);
+		await phone.tap(`button[aria-label="Back to sample"]`);
+		await phone.until(`document.querySelector("[data-screen=worktree]")`, "back on the worktree");
+		await phone.tap(`button[aria-label="Back to Workspace"]`);
+		await phone.until(`document.querySelector("[data-screen=workspace]")`, "back on Workspace after the Terminal");
 
 		// Tapping the banner opens the worktree of the session that waited longest, whose line says its status.
 		second.write(report("blocked"));
@@ -262,7 +277,7 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 		writeFileSync(join(linked, "two.txt"), "two\n");
 		git(linked, "add", "two.txt");
 		git(linked, "commit", "-q", "-m", "two");
-		await phone.until(`document.querySelector(${JSON.stringify(`${row(linked)} .ahead`)})?.textContent === "↑2"`, "the commit reached the phone");
+		await phone.until(`document.querySelector(${JSON.stringify(`${item(linked)} .row-sync-button`)})?.textContent === "2"`, "the commit reached the phone");
 
 		// A worktree made on the desktop shows, and goes when it is removed.
 		const made = join(root, "sample-worktrees", "feat-z");
@@ -273,7 +288,7 @@ describe.skipIf(browserPath === null || realTimber === null)("the live phone wor
 
 		await terminals.close(first.id);
 		await terminals.close(second.id);
-		await phone.until(`!document.querySelector(".row-status")`, "the closed sessions left");
+		await phone.until(`!document.querySelector(".row-agent-button")`, "the closed sessions left");
 
 		// The phone only reads: reading everything again, as after the phone was locked, changes no file or ref.
 		const settled = fingerprint(primary);

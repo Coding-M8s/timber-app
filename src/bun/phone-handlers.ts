@@ -13,7 +13,7 @@ import type { WorktreeCommands } from "./worktree-commands";
  * same functions the window's calls run. Kept apart from src/bun/index.ts so
  * the tests build the table the app builds.
  */
-export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait"> {
+export interface PhoneHandlerSources extends Pick<Engine, "listRepositories" | "listSidebarTags" | "listTags" | "listStartableAgents" | "readSetupWait" | "listRepositoryGroups" | "readPullRequests" | "fetchStatuses" | "fetchNow"> {
 	listTerminals(): ReturnType<Engine["listTerminals"]> | Awaited<ReturnType<Engine["listTerminals"]>>;
 	/** Whether `path` is the primary checkout of a repository in the app's list. */
 	includes(path: string): Promise<boolean>;
@@ -39,6 +39,12 @@ export function phoneHandlers(sources: PhoneHandlerSources): PhoneHandlers {
 		listTerminals: async () => sources.listTerminals(),
 		listSidebarTags: () => sources.listSidebarTags(),
 		listTags: () => sources.listTags(),
+		// The window's own reads and Fetch now (issue 464).
+		listRepositoryGroups: () => sources.listRepositoryGroups(),
+		// A path not in the app's list never reaches the source, with the answers the fetcher and the reader give themselves for one.
+		readPullRequests: async path => await sources.includes(path) ? sources.readPullRequests(path) : { ok: false, message: `${path} is not a repository in this app's list.` },
+		fetchStatuses: () => sources.fetchStatuses(),
+		fetchNow: async path => await sources.includes(path) ? sources.fetchNow(path) : { outcome: "not-listed", message: `${path} is not a repository in this app's list. Nothing was fetched.` },
 		// Only a repository in the app's list, so a phone never makes Timber or Git read any other folder.
 		loadRepository: async path => await sources.includes(path) ? sources.loadRepository(path) : null,
 		// The bridge checked the request already (readChangesParams, readDiffParams): uncommitted only.

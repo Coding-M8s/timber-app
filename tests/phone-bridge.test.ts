@@ -245,7 +245,7 @@ describe("choosing the address and the handlers", () => {
 		expect(PHONE_METHODS.readFileDiff.writes).toBe(false);
 		expect(PHONE_METHODS.readTerminal.writes).toBe(false);
 		expect(PHONE_METHODS.subscribeTerminal.writes).toBe(false);
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["commitStaged", "createPullRequest", "fetchNow", "newWorktree", "openTerminal", "rebaseWorktree", "runSyncAction", "setWorktreeTag", "stageFiles", "unstageFiles", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -779,10 +779,12 @@ describe("live events (issue 452)", () => {
 		const pairing = await connect(started.socketUrl, scan(started), { ready: false });
 		started.bridge.send("terminalChanged", change);
 		started.bridge.send("repositoryChanged", { path: "/work/sample" });
-		const events = [{ event: "terminalChanged", data: change }, { event: "repositoryChanged", data: { path: "/work/sample" } }];
+		const fetch = { repository: "/work/sample", fetching: false, lastFetched: 5, failure: null };
+		started.bridge.send("fetchChanged", fetch);
+		const events = [{ event: "terminalChanged", data: change }, { event: "repositoryChanged", data: { path: "/work/sample" } }, { event: "fetchChanged", data: fetch }];
 		expect(one.frames.join("")).not.toContain("/work/sample");
-		expect(await heard(one, 2)).toEqual(events);
-		expect(await heard(two, 2)).toEqual(events);
+		expect(await heard(one, 3)).toEqual(events);
+		expect(await heard(two, 3)).toEqual(events);
 		await Bun.sleep(20);
 		expect(pairing.frames).toEqual([]);
 	});

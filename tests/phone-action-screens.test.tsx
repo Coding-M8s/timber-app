@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Worktree } from "../src/shared/model";
 import type { PhoneEngine } from "../src/shared/phone/methods";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
+import { emptyGroups } from "../src/shared/repository-groups";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import type { ActionOutcome } from "../src/phone/action-plan";
 import { ActionOutcomeView, ActionSheet } from "../src/phone/screens/ActionSheet";
@@ -93,7 +94,7 @@ describe("the New worktree screen", () => {
 describe("Workspace after a new worktree", () => {
 	test("says what did not start, one line each", () => {
 		const markup = renderToStaticMarkup(
-			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onDisconnect={ignore} appearance="light" onChangeAppearance={ignore} />,
+			<WorkspaceScreen repositories={[repository]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} groups={emptyGroups()} engine={null} waitingOrder={[]} problem={null} status="demo" notice={["Codex did not start."]} refreshing={false} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onSynced={ignore} onDisconnect={ignore} appearance="light" onChangeAppearance={ignore} />,
 		);
 		expect(markup).toContain('data-note="new-worktree"');
 		expect(markup).toContain("Codex did not start.");

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { describeSectionHead, sectionHeaderTitle, sectionIds } from "../src/mainview/components/repository-section-parts";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -49,6 +50,36 @@ describe("what a repository header shows", () => {
 		expect(look.pullProblem).toBeNull();
 		expect(look.backupProblem).toBeNull();
 		expect(look.describedBy).toBeUndefined();
+	});
+});
+
+describe("the words both headers share, from the fetch status and the pull requests alone (issue 464)", () => {
+	const repository = { path: "/work/a", name: "a", available: true as boolean };
+	const failed = { repository: "/work/a", fetching: false, lastFetched: 1000, failure: { kind: "offline" as const, message: "no route", at: 2000 } };
+
+	test("the sidebar's header says exactly what the shared function says", async () => {
+		const state = await startedState();
+		const listed = state.repositories.find(candidate => candidate.available)!;
+		const fetches = { ...state.fetches, [listed.path]: { ...failed, repository: listed.path } };
+		const pullRequests = { ...state.pullRequests, [listed.path]: { ok: false as const, message: "Timber is not ready." } };
+		const look = describeSectionHead({ state: { ...state, fetches, pullRequests }, repository: listed, open: true, now: 3000, idBase: "g", index: 0, fetchAsked: false });
+		const shared = describeRepositoryHead({ repository: listed, fetch: fetches[listed.path], pullRequests: pullRequests[listed.path], now: 3000, fetchAsked: false });
+		expect(look).toMatchObject({ fetching: shared.fetching, fetchMarker: shared.fetchMarker, pullProblem: shared.pullProblem, nothingToFetch: shared.nothingToFetch, fetchLabel: shared.fetchLabel });
+		expect(shared.fetchMarker?.text).toBe("offline");
+		expect(shared.pullProblem).not.toBeNull();
+	});
+
+	test("a fetch that runs or was asked for shows as one, and a repository whose branches track no remote says why there is nothing to fetch", () => {
+		expect(describeRepositoryHead({ repository, fetch: { ...failed, fetching: true }, pullRequests: undefined, now: 3000, fetchAsked: false })).toMatchObject({ fetching: true, fetchMarker: null, nothingToFetch: null });
+		expect(describeRepositoryHead({ repository, fetch: undefined, pullRequests: undefined, now: 3000, fetchAsked: true }).fetching).toBe(true);
+		const none = describeRepositoryHead({ repository: { ...repository, nothingToFetch: true as const }, fetch: undefined, pullRequests: undefined, now: 3000, fetchAsked: false });
+		expect(none.nothingToFetch).not.toBeNull();
+		expect(none.fetchLabel).toBe(none.nothingToFetch!);
+	});
+
+	test("an unavailable repository says nothing went wrong", () => {
+		const head = describeRepositoryHead({ repository: { ...repository, available: false }, fetch: failed, pullRequests: { ok: false, message: "x" }, now: 3000, fetchAsked: false });
+		expect(head).toMatchObject({ fetchMarker: null, pullProblem: null });
 	});
 });
 

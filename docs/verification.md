@@ -11611,3 +11611,80 @@ Run on Linux x64 with Bun 1.4.5, with Chrome for the browser tests:
 - Not run: a real phone against a real desktop, an agent that waits for setup
   in the real app (it is run through a fake desktop and the mock), and
   Windows and macOS.
+
+Run for the phone's Workspace list matching the desktop sidebar (issue 464),
+on 2026-12-04, Linux x64 (Hyprland 0.57.2), Bun 1.4.5, headless Google
+Chrome from the system:
+
+- `tests/phone-rows.test.tsx` builds a bare remote, a clone, and worktrees of
+  it with real Git: a branch ahead of its upstream, a branch never published
+  with a commit, a branch never published with none, and uncommitted
+  changes in the primary checkout. For each worktree it compares what the
+  phone's row says with the desktop's own
+  `describeWorktreeRow(withRowDefaults(...))` look: name, kind, lead, the
+  shown markers, the push control's text (Push for the branch with an
+  upstream, Publish for one never published), and the agent marks' words. It
+  also checks that pull requests that cannot be read show the desktop's
+  problem text on the header and each row, that the header's count, fetch
+  marker, and Fetch label are `describeRepositoryHead`'s, that repositories
+  sit under groups with the sidebar's count, that a pull request link opens
+  in a new tab only for a web link, and that `src/phone` defines none of
+  eleven row helpers.
+- `tests/phone-workspace-reads.test.ts` (21 tests): pull requests are read
+  after the list answered, two at a time, a failed read is that
+  repository's problem and not the list's, a fetch that ended reads its
+  pull requests again and one that did not does not, reads of one
+  repository do not overlap, a fetch event heard before the statuses is
+  newer, Fetch now shows its answer, a call that threw is not made a failed
+  fetch, a pull request list that could not be read is read again by the
+  next whole read, and a failed groups read keeps the groups.
+- `tests/phone-live-browser.test.ts`, with the real Timber: the desktop's
+  statuses reach the phone as session marks, the push box shows the commit
+  ahead and 2 after another, and a session's mark opens its Terminal screen
+  and Back returns to the worktree. `tests/phone-commit-browser.test.ts`
+  (the demo): the Push box opens the Push sheet over the list, Cancel closes
+  it, Run closes it and leaves "Pushed ..." with Dismiss; Fetch shows the
+  fetch status and a row leads with a pull request link that opens in a new
+  tab. `tests/phone-page-browser.test.ts`: the rows' names, tags, ahead and
+  behind counts, with a branch both ahead and behind showing no Push box.
+- `bun run test tests/phone-rows.test.tsx tests/phone-workspace-reads.test.ts
+  tests/phone-socket-engine.test.ts tests/phone-handlers.test.ts
+  tests/phone-bridge.test.ts tests/phone-demo-engine.test.ts
+  tests/phone-commit-screens.test.tsx tests/phone-live-browser.test.ts
+  tests/phone-commit-browser.test.ts tests/phone-page-browser.test.ts
+  tests/repository-section-parts.test.ts tests/git-fetch.test.ts
+  tests/worktree-row-parts.test.tsx tests/store.test.ts
+  tests/phone-writes.test.ts tests/phone-format.test.ts
+  tests/phone-app-parts.test.ts tests/phone-terminal-browser.test.ts
+  tests/timings.test.ts`: 358 passed, 0 failed, in 19 files.
+- After review: `tests/phone-rows.test.tsx` now reads its repository with
+  the app's own loader and the installed Timber (a saved base, so "1 ahead,
+  1 behind base", and a deleted, pruned upstream, so "upstream gone") and
+  checks `git for-each-ref` and each folder's `git status --porcelain` are
+  unchanged after reading and drawing; it also checks the primary
+  checkout's pull request button, `openWebLink` refusing a `javascript:`
+  address, the notes under the header, and the Push box off with its
+  reason when not connected. `tests/phone-workspace-reads.test.ts` covers a
+  read that threw keeping the list, reads only for repositories with no list,
+  `load` not waiting, a new engine starting from nothing, and a Fetch now
+  that threw not becoming a failure. `tests/phone-handlers.test.ts`: an
+  unlisted path never reaches `fetchNow` or `readPullRequests`.
+  `syncMarks`, `statusWord`, `worktreeStatus`, and `branchLabel` and their
+  tests were removed from `src/phone/phone-format.ts`.
+- `bun run build:phone` (gzip): index 142.98 kB (main: 127.11), mock 90.98
+  (94.88), xterm 83.01 (83.01), css 3.87 (3.07): 12.8 kB more in all, under
+  the 15 kB bar, so the row code stays in `WorktreeRow.tsx`. Main was built
+  in a temporary worktree, removed afterwards.
+- `bun run typecheck`: no errors. `bunx --no-install fallow audit --base
+  origin/main`: exit 0, warnings only (2 clone groups, one in `store.ts`
+  and one between `.welcome` and `.confirm`, both existing). `bun run
+  check:fallow:quick`: no issues, after the phone's Changes `groupLabel`
+  was renamed `areaLabel`: CI's `check:fallow` counted it a duplicate
+  export of `src/shared/repository-groups.ts`'s `groupLabel` once the phone
+  imported that module.
+- After rebasing onto main (8bfada0, then ec935da), the 19 files above and
+  `tests/endless-animations.test.ts`: 369 passed, 0 failed. One earlier run
+  after the first rebase had 1 failure out of 369 that was not captured;
+  the two runs since passed. `bun run typecheck`: no errors.
+- Not run: the installed desktop app with a real phone, and the repository
+  header's + (not drawn yet; New worktree opens from Actions, issue 455).

@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
-import type { PullConfirmSetting } from "../../shared/pull-confirm-setting";
 import {
-	type CommitPlan, type CommitRow, type ReadChanges, type SyncButton, type SyncOutcome, type SyncSheet as Sheet,
-	asksFirst, commitPlan, toneClass, commitRows, isTicked, runCommit, runSync, syncButtons, syncSheet, toggle,
+	type CommitPlan, type CommitRow, type ReadChanges, type SyncButton, type SyncOutcome,
+	commitPlan, toneClass, commitRows, isTicked, runCommit, syncButtons, toggle,
 } from "../commit-plan";
+import { useSyncActions } from "../use-sync-actions";
 import { worktreeName } from "../phone-format";
 import { Chevron, ConnectionStatus, type Status } from "./parts";
 import { SyncSheet } from "./SyncSheet";
@@ -23,9 +23,6 @@ export interface CommitScreenProps {
 	/** After any action: read the Changes list and the repository again. */
 	onChanged: () => void;
 }
-
-/** The pull setting when the desktop cannot say: ask first. */
-const ASKING: PullConfirmSetting = { ask: true, skip: [] };
 
 /** Commit to one worktree: a box per file, the message, the commands it will run on the desktop, and Pull and Push. */
 export function CommitScreen({ engine, repository, worktree, read, status, onBack, onCommitted, onChanged }: CommitScreenProps) {
@@ -73,19 +70,10 @@ interface CommitActionsInput {
 	clearTicks: () => void;
 }
 
-/** What Commit, Pull, and Push do, and what they said: whether one is running, the problem, the open sheet, and how the last one ended. */
+/** What Commit, Pull, and Push do, and what they said: Pull and Push are the shared `useSyncActions`, and Commit is added to it. */
 function useCommitActions({ engine, repository, worktree, plan, message, onCommitted, onChanged, clearTicks }: CommitActionsInput) {
-	const [running, setRunning] = useState(false);
-	const [problem, setProblem] = useState<string | null>(null);
-	const [sheet, setSheet] = useState<Sheet | null>(null);
-	const [outcome, setOutcome] = useState<SyncOutcome | null>(null);
-	const setting = useRef<Promise<PullConfirmSetting> | null>(null);
-
-	const begin = () => {
-		setRunning(true);
-		setProblem(null);
-		setOutcome(null);
-	};
+	const sync = useSyncActions({ engine, repository, worktree, onChanged });
+	const { begin, setRunning, setProblem } = sync;
 
 	// A commit that stopped shows why, and the list is read again so the boxes show the index as it is now.
 	const commit = async () => {
@@ -98,32 +86,7 @@ function useCommitActions({ engine, repository, worktree, plan, message, onCommi
 		clearTicks();
 	};
 
-	// Whatever happened, the list and the branch are read again: an action with no answer may still have run.
-	const run = async (ready: Sheet) => {
-		begin();
-		const told = await runSync(engine, worktree, ready.request);
-		setRunning(false);
-		onChanged();
-		setOutcome(told);
-		if (told.tone === "done") setSheet(null);
-	};
-
-	const sync = async (button: SyncButton) => {
-		const ready = syncSheet(button.action, repository.path, worktree, button.label);
-		if (ready === null) return setProblem(`${button.label} has nothing to sync with.`);
-		begin();
-		setting.current ??= engine.readPullSetting().catch(() => ASKING);
-		const asked = asksFirst(button.action, await setting.current, repository.path);
-		setRunning(false);
-		return asked ? setSheet(ready) : run(ready);
-	};
-
-	const closeSheet = () => {
-		setSheet(null);
-		setOutcome(null);
-	};
-
-	return { running, problem, sheet, outcome, commit: () => void commit(), run, sync: (button: SyncButton) => void sync(button), closeSheet };
+	return { running: sync.running, problem: sync.problem, sheet: sync.sheet, outcome: sync.outcome, commit: () => void commit(), run: sync.run, sync: sync.sync, closeSheet: sync.closeSheet };
 }
 
 /** A box per entry of the Changes list, each starting as the index is. */
