@@ -6,6 +6,7 @@ import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-stat
 import type { IssueTracker } from "../../shared/model";
 import { BOARD_FILTER_LIMIT, type BoardFilter, type BoardFiltersResult, type FilterRef } from "../../shared/board-filters";
 import { boardTracker, shownList } from "../issue-board-format";
+import type { DetailsPanel } from "./issue-details";
 
 /**
  * The issues board of one repository, as the store holds it, and what it
@@ -49,9 +50,11 @@ export interface IssueBoard {
 	foundStatuses: readonly AllowedStatus[] | null;
 	/** Whether `statuses` is of the current trackers: a Refresh makes it stale, and the next Project list reads it again. */
 	statusesFresh: boolean;
+	/** The details panel beside the board, or null while it is closed (./issue-details.ts). */
+	details: DetailsPanel | null;
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null });
 
 /** The reading key of the Project's Status options. */
 export const STATUSES_KEY = "statuses";

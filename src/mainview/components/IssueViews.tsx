@@ -3,6 +3,7 @@ import { CHECK_OUT_LABEL } from "../check-out-format";
 import { describeOpenIssue, issueKeyLabel } from "../issue-format";
 import type { AllowedStatus } from "../../shared/issue-statuses";
 import { type ShownColumn, issueStatusShown } from "../issue-view-format";
+import { describeTitleAction } from "../issue-details-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
 import { Assignee, LabelChips } from "./IssueParts";
 
@@ -10,7 +11,8 @@ import { Assignee, LabelChips } from "./IssueParts";
  * The issues board's two views of one list: a Board of columns of cards,
  * and a List of rows. Both offer the same per-issue actions: open the issue
  * in the browser, open its worktree, check out its pull request, or start
- * work on it.
+ * work on it. An issue's title opens its details beside the board
+ * (./IssueDetailsPanel.tsx).
  */
 
 /** An action of an issue: what it does, or why it cannot, as its tooltip. */
@@ -25,6 +27,32 @@ export interface IssueActions {
 	onJump: (issue: SuggestedIssue) => (() => void) | null;
 	onCheckOut: (issue: SuggestedIssue) => CardAction | null;
 	onStart: (issue: SuggestedIssue) => CardAction | null;
+	/** Open the issue's details beside the board. */
+	onDetails: (issue: SuggestedIssue) => void;
+	/** Whether the details beside the board are this issue's. */
+	shown: (issue: SuggestedIssue) => boolean;
+	/** Whether the issue's details open beside the board; else its title opens it in the browser. */
+	detailsHere: (issue: SuggestedIssue) => boolean;
+}
+
+/** The id of the details panel, which every title controls. */
+export const DETAILS_PANEL_ID = "issue-details";
+
+/** An issue's title, a button that opens its details beside the board, or the issue in the browser when its details are not read here. */
+function IssueTitle({ issue, actions, className }: { issue: SuggestedIssue; actions: IssueActions; className: string }) {
+	const here = actions.detailsHere(issue);
+	const shown = here && actions.shown(issue);
+	return (
+		<button
+			type="button"
+			className={className}
+			data-issue-url={issue.url}
+			aria-expanded={here ? shown : undefined}
+			aria-controls={shown ? DETAILS_PANEL_ID : undefined}
+			title={describeTitleAction(here)}
+			onClick={() => here ? actions.onDetails(issue) : actions.onOpen(issue)}
+		>{issue.title}</button>
+	);
 }
 
 function OpenInBrowser({ issue, onOpen }: { issue: SuggestedIssue; onOpen: () => void }) {
@@ -45,7 +73,7 @@ function BlockedMark({ issue }: { issue: SuggestedIssue }) {
 }
 
 /** The Open worktree pill when the issue has a worktree; else Check out PR and Start work, as each applies. */
-function WorkActions({ issue, actions }: { issue: SuggestedIssue; actions: IssueActions }) {
+export function WorkActions({ issue, actions }: { issue: SuggestedIssue; actions: IssueActions }) {
 	if (issue.worktree !== null) {
 		const jump = actions.onJump(issue);
 		return (
@@ -87,14 +115,14 @@ function StatusMark({ issue, options }: { issue: SuggestedIssue; options: readon
 
 function IssueCard({ issue, actions, showStatus }: { issue: SuggestedIssue; actions: IssueActions; showStatus: boolean }) {
 	return (
-		<li className="issue-card">
+		<li className={actions.shown(issue) ? "issue-card shown" : "issue-card"}>
 			<div className="issue-card-line">
 				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 				<BlockedMark issue={issue} />
 				{showStatus ? <StatusMark issue={issue} options={null} /> : <span className="issue-card-status" />}
 				<OpenInBrowser issue={issue} onOpen={() => actions.onOpen(issue)} />
 			</div>
-			<p className="issue-card-title">{issue.title}</p>
+			<IssueTitle issue={issue} actions={actions} className="issue-card-title" />
 			<LabelChips labels={issue.labels} limit={3} />
 			<div className="issue-card-line issue-card-actions">
 				<span className="issue-card-assignee"><Assignee name={issue.assignee} /></span>
@@ -143,13 +171,13 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 				</thead>
 				<tbody>
 					{issues.map(issue => (
-						<tr key={issue.url} className="issue-row">
+						<tr key={issue.url} className={actions.shown(issue) ? "issue-row shown" : "issue-row"}>
 							<td className="issue-row-key">
 								<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 								<BlockedMark issue={issue} />
 								<OpenInBrowser issue={issue} onOpen={() => actions.onOpen(issue)} />
 							</td>
-							<td className="issue-row-title">{issue.title}</td>
+							<td className="issue-row-title"><IssueTitle issue={issue} actions={actions} className="issue-row-title-button" /></td>
 							<td><StatusMark issue={issue} options={options} /></td>
 							<td><Assignee name={issue.assignee} /></td>
 							<td><LabelChips labels={issue.labels} /></td>

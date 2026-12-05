@@ -33,6 +33,7 @@ import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
+import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
@@ -669,6 +670,19 @@ export interface Engine {
 	 */
 	readIssueStatuses(request: IssueStatusesRequest): Promise<IssueStatusesResult>;
 	/**
+	 * One issue's details for the issues board's details panel: its title,
+	 * status, assignee, Markdown description, priority, the statuses it can
+	 * move to, and its latest 50 comments oldest first, read by `timber
+	 * __app-issue <key> --details` with Timber's own tracker login
+	 * (./issue-details.ts). The answer is found, failed with Timber's reason,
+	 * or a failure with a message, marked unsupported when the Timber found
+	 * has no `--details`. Every text is from the tracker: show it as text,
+	 * and render Markdown without raw HTML. A comment is posted with
+	 * `updateIssue`. Read-only: no file, ref, or issue changes. Safe to call
+	 * again.
+	 */
+	readIssueDetails(request: IssueDetailsRequest): Promise<IssueDetailsResult>;
+	/**
 	 * The custom filters (Jira's quick filters) of the repository's
 	 * `[jira].board`, for the issues board's Custom filters menu, in board
 	 * order, each once, read by `timber __app-issues board-filters` with
@@ -836,7 +850,8 @@ export interface Engine {
 	 * a comment, in that order. The command shown leaves out comment and
 	 * field values (`issueUpdateCommand` in ./bots.ts). Not gated by a bot's
 	 * approval: send a bot's event text only from a bot listed as approved.
-	 * A comment sent again is added twice.
+	 * The issues board's details panel posts a comment with it, with the
+	 * board's tracker. A comment sent again is added twice.
 	 */
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
 	/**

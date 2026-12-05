@@ -23,6 +23,9 @@ import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
 import { type CardAction, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
+import { IssueDetailsPanel, focusDetailsTitle } from "./IssueDetailsPanel";
+import { type DetailsPanel, type DetailsTarget, showsListed } from "../store/issue-details";
+import { detailsHere } from "../issue-details-format";
 import { boardSummary, boardWord } from "./issues-board-parts";
 
 /** The view of one repository's board, as the store holds it now. */
@@ -188,18 +191,33 @@ function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: I
 	return issuesBody(parts, good, list, tracker);
 }
 
+/** Open an issue in the details panel, with the keyboard on its title. */
+function showDetails({ store, repository }: BoardParts, target: DetailsTarget): void {
+	void store.openIssueDetails(repository, target);
+	focusDetailsTitle();
+}
+
+/** What each issue offers, on its card or row and in the details panel. */
+function issueActions(parts: BoardParts): IssueActions {
+	const { store, board, githubRepository } = parts;
+	return {
+		onOpen: issue => void store.openLink(issue.url),
+		onJump: issue => jumpTo(parts, issue),
+		onCheckOut: issue => checkOut(parts, issue),
+		onStart: issue => startWork(parts, issue),
+		onDetails: issue => showDetails(parts, { tracker: issue.tracker, key: issue.key, url: issue.url, title: issue.title }),
+		shown: issue => showsListed(board.details, issue),
+		detailsHere: issue => detailsHere(issue.tracker, issue.url, githubRepository),
+	};
+}
+
 /** The issues of a list that found some, under the quick filters, as a Board or a List. */
 function issuesBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
 	const shown = shownIssues(good, parts.label, parts.quick);
 	if (shown.issues.length === 0) return <Quiet title={QUICK_FILTERS_TEXT.noMatch.title} text={QUICK_FILTERS_TEXT.noMatch.text} />;
 	const { issues, truncated } = shown;
 	const listed = good.result.outcome === "found" ? good.result : null;
-	const actions: IssueActions = {
-		onOpen: issue => void parts.store.openLink(issue.url),
-		onJump: issue => jumpTo(parts, issue),
-		onCheckOut: issue => checkOut(parts, issue),
-		onStart: issue => startWork(parts, issue),
-	};
+	const actions = issueActions(parts);
 	// The columns are of the whole list, so a filter never takes a Project's Status column away.
 	const statuses = tracker === "github" ? projectStatusesFor(listed?.issues ?? [], parts.board.foundStatuses) : null;
 	return (
@@ -391,8 +409,44 @@ export function IssuesBoard({ repository }: { repository: string }) {
 				{view.tracker !== null && quickFiltersBar(parts)}
 				{headerHints(parts, hints, bodyLinks)}
 			</header>
-			<div className="board-body">{body}</div>
+			<div className="board-main">
+				<div className="board-body">{body}</div>
+				{parts.board.details !== null && detailsPanel(parts, parts.board.details)}
+			</div>
 		</main>
+	);
+}
+
+/**
+ * The details panel beside the board. The issue as the board's list has it
+ * now gives its actions, blockers, and labels; the sprint is named when the
+ * list shown is the sprint the issue is in.
+ */
+function detailsPanel(parts: BoardParts, panel: DetailsPanel) {
+	const { store, repository, view, now } = parts;
+	const found = view.good?.result.outcome === "found" ? view.good.result : null;
+	const listed = found?.issues.find(issue => showsListed(panel, issue)) ?? null;
+	const sprint = listed !== null && view.list !== null && isSprintList(view.list) ? found?.sprint?.name ?? null : null;
+	const close = () => {
+		store.closeIssueDetails(repository);
+		// The keyboard goes back to the title that opened it, when it is still on the board.
+		const title = [...document.querySelectorAll<HTMLElement>(".issues-board [data-issue-url]")].find(element => element.dataset.issueUrl === panel.target.url);
+		title?.focus();
+	};
+	return (
+		<IssueDetailsPanel
+			key={repository}
+			panel={panel}
+			listed={listed}
+			githubRepository={parts.githubRepository}
+			sprint={sprint}
+			actions={issueActions(parts)}
+			now={now}
+			onOpenLink={url => void store.openLink(url)}
+			onOpenIssue={target => showDetails(parts, target)}
+			onClose={close}
+			onComment={body => store.postIssueComment(repository, body)}
+		/>
 	);
 }
 

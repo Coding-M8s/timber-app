@@ -46,6 +46,7 @@ import { createSavedLayout } from "./layout";
 import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
+import { createIssueDetailsReader } from "./issue-details";
 import { createIssueStatusReader } from "./issue-statuses";
 import { createIssueReader } from "./issues";
 import { createReviewerReader } from "./reviewers";
@@ -428,6 +429,7 @@ const reviewers = createReviewerReader({ timber: () => timber.current(), isListe
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const issueDetails = createIssueDetailsReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // A terminal editor starts in a session of its own, so it reaches the terminals, which are made below.
 const editor = createEditorLauncher({
 	preferences: () => preferences.load(),
@@ -842,6 +844,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listBoardFilters: request => issueLists.boardFilters(request),
 			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
 			readIssueStatuses: request => issueStatuses.read(request),
+			// Read-only, as listIssues: one issue's description, comments, and priority for its details panel (see ./issue-details.ts).
+			readIssueDetails: request => issueDetails.read(request),
 			readBackups: ({ repository }) => backups.list(repository),
 			// Restores into a new folder and branch; Timber never changes the backup or its source (see ./backups.ts).
 			restoreBackup: request => backups.restore(request),

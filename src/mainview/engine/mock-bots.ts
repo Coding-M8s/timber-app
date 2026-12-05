@@ -2,7 +2,7 @@ import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
 	BOT_TEMPLATES, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
-	type BotFinishResult, type BotPullRequestResult, type BotWorktree, type BotWorktrees, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
+	type BotFinishResult, type BotPullRequestResult, type BotWorktree, type BotWorktrees, type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
 	botPullRequestRequest, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone,
 	withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../../shared/bots";
@@ -199,8 +199,9 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		const milliseconds = delay();
 		if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
 	};
-	const doneUpdate = (key: string): IssueUpdateResult => ({
-		outcome: "updated", key, tracker: "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: "not-asked", fields: [],
+	/** An update that changed nothing but what it asked for: its tracker (GitHub by default) and a comment it carried. */
+	const doneUpdate = (key: string, update?: IssueUpdate): IssueUpdateResult => ({
+		outcome: "updated", key, tracker: update?.tracker ?? "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: typeof update?.comment === "string" ? "added" : "not-asked", fields: [],
 	});
 
 	/** The `pr` bot that took a worktree, on and approved, as the main process requires one before its own pull request and done. */
@@ -395,7 +396,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			const problem = problemOf(repository);
 			if (problem) return { outcome: "failed", ...problem, detail: null };
 			if (!isIssueUpdate(update)) return { outcome: "failed", reason: "refused", message: "The request to update an issue is not complete. Nothing was written.", detail: null };
-			return structuredClone(updates ?? doneUpdate(key));
+			return structuredClone(updates ?? doneUpdate(key, update));
 		},
 
 		async newBot(repository, template, name) {

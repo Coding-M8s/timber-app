@@ -5,8 +5,8 @@ import { type MarkdownLink, decodeEntities, headingIds, markdownLink, markdownTo
 interface Actions {
 	/** A web address, for the person's browser. */
 	onOpenLink(url: string): void;
-	/** A file of the same worktree, relative to it. */
-	onOpenFile(path: string): void;
+	/** A file of the same worktree, relative to it. Left out for text that is not a file, such as an issue's: then a path is not followed. */
+	onOpenFile?: ((path: string) => void) | undefined;
 }
 
 export interface Context extends Actions {
@@ -22,7 +22,9 @@ export interface Context extends Actions {
  * nothing in it runs. Links are never followed by the page itself: a click
  * opens a web page in the browser, another file of the worktree in the File
  * tab, or scrolls to a heading; any other link is shown and not followed.
- * Images are not loaded; their description shows in their place.
+ * Images are not loaded; their description shows in their place. Without
+ * `onOpenFile`, as for an issue's text from a tracker, a path is shown and
+ * not followed either.
  */
 export function MarkdownView({ text, path, onOpenLink, onOpenFile }: { text: string; path: string } & Actions) {
 	const root = useRef<HTMLDivElement>(null);
@@ -144,13 +146,13 @@ function inline(tokens: readonly Token[] | undefined, context: Context): ReactNo
 				return checkbox(token as Tokens.Checkbox, key);
 			case "link": {
 				const link = token as Tokens.Link;
-				return <MarkdownAnchor key={key} target={markdownLink(link.href, context.path)} href={link.href} context={context}>{inline(link.tokens, context)}</MarkdownAnchor>;
+				return <MarkdownAnchor key={key} target={linkOf(link.href, context)} href={link.href} context={context}>{inline(link.tokens, context)}</MarkdownAnchor>;
 			}
 			case "image": {
 				// Never loaded: no request leaves the app for a file's images. A web image can be opened in the browser.
 				const image = token as Tokens.Image;
 				const description = plainText(image.tokens) || image.href;
-				const target = markdownLink(image.href, context.path);
+				const target = linkOf(image.href, context);
 				const label = <span className="markdown-image">Image: {description}</span>;
 				return target.kind === "web" || target.kind === "file"
 					? <MarkdownAnchor key={key} target={target} href={image.href} context={context}>{label}</MarkdownAnchor>
@@ -163,6 +165,12 @@ function inline(tokens: readonly Token[] | undefined, context: Context): ReactNo
 				return "tokens" in token && Array.isArray(token.tokens) ? <span key={key}>{inline(token.tokens, context)}</span> : String(token.raw ?? "");
 		}
 	});
+}
+
+/** Where a link leads from the text shown: a file only when files can be opened from it. */
+function linkOf(href: string, context: Context): MarkdownLink {
+	const target = markdownLink(href, context.path);
+	return target.kind === "file" && context.onOpenFile === undefined ? { kind: "none" } : target;
 }
 
 const LINK_TITLES: Record<MarkdownLink["kind"], (target: MarkdownLink, href: string) => string> = {
@@ -183,7 +191,7 @@ export function MarkdownAnchor({ target, href, context, children }: { target: Ma
 	if (target.kind === "none") return <span className="markdown-link-off" title={title}>{children}</span>;
 	const follow = () => {
 		if (target.kind === "web") context.onOpenLink(target.url);
-		else if (target.kind === "file") context.onOpenFile(target.path);
+		else if (target.kind === "file") context.onOpenFile?.(target.path);
 		else context.scrollTo(target.id);
 	};
 	const onClick = (event: MouseEvent) => {
