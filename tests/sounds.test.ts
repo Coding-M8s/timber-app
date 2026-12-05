@@ -13,6 +13,7 @@ import {
 	playerCommand,
 	systemSoundFiles,
 } from "../src/bun/sounds";
+import { BUNDLED_SOUNDS } from "../src/shared/sound-setting";
 
 /**
  * The file name of a pretend player. Bun.which finds a file on Windows only
@@ -167,6 +168,27 @@ describe("sounds", () => {
 		started[1]!.end(0);
 		expect(await second).toEqual({ outcome: "played" });
 		expect(writes).toEqual([join(cache, "ping.wav")]);
+	});
+
+	test("every sound that comes with the app is written and played on Linux, macOS, and Windows", async () => {
+		const platforms = [
+			{ platform: "linux" as const, bin: bins.all!, player: "pw-play" },
+			{ platform: "darwin" as const, bin: bins.mac!, player: "afplay" },
+			{ platform: "win32" as const, bin: bins.windows!, player: "powershell.exe" },
+		];
+		for (const { platform, bin, player: playerName } of platforms) {
+			for (const name of BUNDLED_SOUNDS) {
+				const { player, started, writes } = setUp({ platform, path: bin });
+				const played = player.play({ kind: "bundled", name });
+				const file = join(cache, `${name}.wav`);
+				expect(writes).toEqual([file]);
+				expect(started[0]!.argv[0]).toBe(join(bin, stub(playerName)));
+				// PowerShell reads the file from the environment; the others take it as the last argument.
+				expect(platform === "win32" ? started[0]!.environment?.[WINDOWS_SOUND_VARIABLE] : started[0]!.argv.at(-1)).toBe(file);
+				started[0]!.end(0);
+				expect(await played).toEqual({ outcome: "played" });
+			}
+		}
 	});
 
 	test("nothing is written before the first play", () => {

@@ -5,7 +5,7 @@
  */
 import { ALERT_STATES, type AlertState } from "./status-notices";
 
-export const BUNDLED_SOUNDS = ["chime", "ping", "knock"] as const;
+export const BUNDLED_SOUNDS = ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"] as const;
 export type BundledSound = (typeof BUNDLED_SOUNDS)[number];
 
 /** Names to show for the sounds that come with the app. */
@@ -13,6 +13,14 @@ export const BUNDLED_SOUND_LABELS: Record<BundledSound, string> = {
 	chime: "Chime",
 	ping: "Ping",
 	knock: "Knock",
+	bell: "Bell",
+	pop: "Pop",
+	rise: "Rise",
+	fall: "Fall",
+	blip: "Blip",
+	puppy: "Puppy",
+	cat: "Cat",
+	sonar: "Sonar",
 };
 
 export type SoundChoice =

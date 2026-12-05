@@ -941,7 +941,8 @@ change them here first when they change.
   goes away once it no longer holds, such as when its worktree comes on
   screen. A sound can say it too, each state its own: none until one is
   chosen. Settings, Notifications chooses which states notify and, for each
-  state, its sound: one of three that come with the app, the system's, a
+  state, its sound: one of the eleven that come with the app (Chime, Ping,
+  Knock, Bell, Pop, Rise, Fall, Blip, Puppy, Cat, and Sonar), the system's, a
   file of the person's own, or none, with Play to hear it.
 - Right-clicking a worktree row, or Shift+F10 or the context menu key on a
   focused row, opens a menu for that worktree, whichever one is selected.

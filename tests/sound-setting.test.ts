@@ -23,6 +23,33 @@ describe("sound setting", () => {
 		for (const name of BUNDLED_SOUNDS) expect(BUNDLED_SOUND_LABELS[name].length).toBeGreaterThan(0);
 	});
 
+	test("the sounds that come with the app keep the first three at the top", () => {
+		expect(BUNDLED_SOUNDS).toEqual(["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"]);
+		expect(BUNDLED_SOUNDS.map(name => BUNDLED_SOUND_LABELS[name])).toEqual(["Chime", "Ping", "Knock", "Bell", "Pop", "Rise", "Fall", "Blip", "Puppy", "Cat", "Sonar"]);
+	});
+
+	test("every sound that comes with the app survives writing and reading, alone and as a state's sound", () => {
+		for (const name of BUNDLED_SOUNDS) {
+			const choice: SoundChoice = { kind: "bundled", name };
+			expect(readSoundChoice(writeSoundChoice(choice))).toEqual(choice);
+			const sounds = { ...defaultStateSounds(), done: choice };
+			expect(readStateSounds(writeStateSounds(sounds))).toEqual(sounds);
+		}
+	});
+
+	test("saved names read as written, old and new", () => {
+		for (const name of ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"]) {
+			expect(readSoundChoice({ kind: "bundled", name })).toEqual({ kind: "bundled", name } as SoundChoice);
+		}
+		expect(readStateSounds({ "needs-you": { kind: "bundled", name: "knock" }, done: { kind: "bundled", name: "sonar" }, error: null, crashed: { kind: "bundled", name: "chime" } })).toEqual({
+			"needs-you": { kind: "bundled", name: "knock" },
+			done: { kind: "bundled", name: "sonar" },
+			error: null,
+			crashed: { kind: "bundled", name: "chime" },
+		});
+		expect(readSoundChoice({ kind: "bundled", name: "Bell" })).toBeUndefined();
+	});
+
 	test("each kind of choice survives writing and reading", () => {
 		const choices: SoundChoice[] = [
 			{ kind: "bundled", name: "knock" },

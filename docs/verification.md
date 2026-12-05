@@ -12129,3 +12129,41 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
   clicked on macOS, with the app open or closed (the scheme is registered
   only by Electrobun on macOS, and only for an app in /Applications, so a
   development build there may not get it); Windows.
+
+## More sounds that come with the app (issue 682)
+
+On 2026-12-05, Pop!_OS 24.04 on Linux x64 with Bun 1.4.5.
+
+The app now comes with eleven sounds, in this order in every sound picker:
+Chime, Ping, Knock, Bell, Pop, Rise, Fall, Blip, Puppy, Cat, and Sonar. All
+are made from notes in `src/shared/tones.ts`. Puppy and Cat are tone
+sketches of a yip and a meow; recorded animal sounds are left to a later
+issue. Sonar was shaped after measuring the pitch and fall of Orca's sonar
+sound (about 1000 Hz, a fast fall, a faint echo near 0.19 s; ours comes at
+0.18 s); nothing
+of that file is in the app. Notes can now bend up and back down
+(`middleFrequency`) and carry several partials (`harmonics`, which replaces
+`overtone`); Chime, Ping, and Knock come out byte for byte as on main.
+
+- `bun run test tests/tones.test.ts tests/sound-setting.test.ts
+  tests/sounds.test.ts tests/agent-status.test.tsx
+  tests/chop-sounds.test.tsx`: 112 passed, 0 failed. Each sound is under
+  0.6 s, its loudest sample is `TONE_PEAK` (within 16-bit rounding), its
+  first and last samples are 0, and all eleven differ; the order and
+  labels; every sound round-trips alone and as a state's sound, and saved
+  names old and new read back; each is written as `<name>.wav` and handed
+  to `pw-play` on Linux, `afplay` on macOS, and PowerShell (by the
+  environment variable) on Windows, with a pretend spawn; Settings >
+  Notifications draws all eleven in each state's picker, a pick of each
+  sets it, and Play reaches the engine with each of them; the chop editor
+  offers all eleven in order.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues (one duplication in `src/shared/sound-setting.ts`
+  is from main).
+- Every sound written by `toneWav` to WAV files from a scratch script and
+  played through `pw-play`, which exited 0 each time; a person listened to
+  them, and Puppy, Cat, and Sonar were tuned by ear.
+- Not run: the desktop window on any platform; hearing the new sounds on
+  macOS (`afplay`) or Windows (PowerShell's `SoundPlayer`). The files are
+  the same 16-bit mono PCM WAV as the first three sounds.

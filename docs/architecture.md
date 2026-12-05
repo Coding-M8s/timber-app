@@ -9318,9 +9318,10 @@ What the agent prints on screen is still never read, parsed, or answered.
     while another plays is lost, not held, so a Needs you sound can be lost
     behind another session's Done sound, and Settings' Play on a second row
     while the first plays says another sound is still playing. A sound still playing after 4 seconds is stopped, so a long
-    file cannot hold back the next. The three
-    that come with the app are tones the app makes itself
-    (`src/shared/tones.ts`), written to the cache folder the first time
+    file cannot hold back the next. The eleven
+    that come with the app are tones the app makes itself from notes
+    (`src/shared/tones.ts`), each note able to slide or bend in pitch and to
+    carry partials above it, written to the cache folder the first time
     they play, and again when the file went missing. The system's is the
     freedesktop theme's `message-new-instant.oga` on Linux; when no player
     found reads it, such as with only `aplay`, the first tone plays. A file of the person's own comes

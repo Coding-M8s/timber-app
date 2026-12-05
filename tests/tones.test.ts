@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SOUNDS } from "../src/shared/sound-setting";
-import { TONE_PEAK, TONE_SAMPLE_RATE, toneWav, wavFile } from "../src/shared/tones";
+import { TONE_PEAK, TONE_SAMPLE_RATE, toneSamples, toneWav, wavFile } from "../src/shared/tones";
 
 function text(bytes: Uint8Array, at: number, length: number): string {
 	return String.fromCharCode(...bytes.slice(at, at + length));
@@ -40,16 +40,17 @@ describe("bundled tones", () => {
 			expect(count / TONE_SAMPLE_RATE).toBeLessThan(0.6);
 			const samples = Array.from({ length: count }, (_, index) => view.getInt16(44 + index * 2, true) / 32767);
 			const loudest = Math.max(...samples.map(Math.abs));
-			expect(loudest).toBeGreaterThan(TONE_PEAK * 0.9);
-			expect(loudest).toBeLessThanOrEqual(TONE_PEAK + 1e-4);
-			expect(Math.abs(samples[0]!)).toBeLessThan(0.01);
-			expect(Math.abs(samples[count - 1]!)).toBeLessThan(0.01);
+			// As loud as every other sound: the loudest sample is TONE_PEAK, give or take the 16-bit rounding.
+			expect(Math.abs(loudest - TONE_PEAK)).toBeLessThanOrEqual(1 / 32767);
+			expect(Math.max(...Array.from(toneSamples(name), Math.abs))).toBeCloseTo(TONE_PEAK, 12);
+			// It starts and ends at zero, so there is no click.
+			expect(view.getInt16(44, true)).toBe(0);
+			expect(view.getInt16(44 + (count - 1) * 2, true)).toBe(0);
 		});
 	}
 
-	test("the sounds differ from each other", () => {
-		const [chime, ping, knock] = BUNDLED_SOUNDS.map(toneWav);
-		expect(Bun.hash(chime!)).not.toBe(Bun.hash(ping!));
-		expect(Bun.hash(ping!)).not.toBe(Bun.hash(knock!));
+	test("every sound differs from every other", () => {
+		const hashes = BUNDLED_SOUNDS.map(name => Bun.hash(toneWav(name)));
+		expect(new Set(hashes).size).toBe(BUNDLED_SOUNDS.length);
 	});
 });
