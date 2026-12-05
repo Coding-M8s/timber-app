@@ -122,7 +122,7 @@ describe("the board's words for custom filters", () => {
 });
 
 describe("the board's model with custom filters", () => {
-	const jira = () => ({ ...emptyBoard(), trackers: { ok: true as const, available: ["jira" as const], defaultTracker: "jira" as const, githubRepository: null } });
+	const jira = () => ({ ...emptyBoard(), trackers: { ok: true as const, available: ["jira" as const], defaultTracker: "jira" as const, githubRepository: null, githubProject: null } });
 
 	test("a list's key holds the ticked IDs in one order, so the same filters ticked another way read the same", () => {
 		expect(boardKey("jira", "open")).toBe("jira open");

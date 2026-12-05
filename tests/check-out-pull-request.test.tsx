@@ -41,7 +41,7 @@ const pr = (number: number, branch: string, change: Partial<LinkedPullRequest> =
 
 const issue = (change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "42", url: `https://github.com/${HERE}/issues/42`, title: "Title", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [pr(48, "feat/header")], assignedToMe: false, blockedBy: [], blocked: false, ...change,
+	worktree: null, pullRequests: [pr(48, "feat/header")], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, ...change,
 });
 
 /** The keys of the cards on screen that offer Check out PR, and those that show a worktree's pill. */
@@ -118,6 +118,7 @@ describe("Check out PR on the board", () => {
 	test("shows on a card with an open pull request and no worktree, never on a done card or one with a worktree", async () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		const markup = render(store);
 		// 41 has a worktree and a pull request: it keeps its pill. 7 is done. 42 and 44 have pull requests.
@@ -130,6 +131,7 @@ describe("Check out PR on the board", () => {
 	test("links that could not be read leave the card as it is", async () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		await store.pickBoardList(TIMBER, "open");
 		await settle();
@@ -148,6 +150,7 @@ describe("Check out PR on the board", () => {
 			return openWorktree(request);
 		};
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		const listed = store.getState().issueBoards[TIMBER]!.good;
 		const card = Object.values(listed).flatMap(read => read.result.ok && read.result.outcome === "found" ? read.result.issues : []).find(one => one.key === "42")!;
@@ -163,6 +166,7 @@ describe("Check out PR on the board", () => {
 	test("checking out selects the worktree on its Pull request tab, runs the setup Timber left, and the card then shows its pill", async () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		const choice = checkOutChoice(issue({ url: "https://github.com/example/timber/issues/42", pullRequests: [pr(48, "feat/linked-issue-header")] }), HERE)!;
 		const outcome = await runCheckOut(store, checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest), choice.options[0]!.pullRequest);
@@ -174,6 +178,7 @@ describe("Check out PR on the board", () => {
 		expect(state.terminals.map(session => session.name)).toEqual(["Setup"]);
 
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		const markup = render(store);
 		expect(cards(markup)).toEqual({ checkOut: ["#44"], pill: ["#41", "#42"] });
@@ -190,6 +195,7 @@ describe("Check out PR on the board", () => {
 	test("a branch that cannot be opened keeps Timber's reason in the dialog, and nothing else changes", async () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		const outcome = await runCheckOut(store, { repository: TIMBER, selector: "feat/gone", issue: "github:42" }, pr(48, "feat/gone"));
 		expect(outcome).toMatchObject({ ok: false, failure: { diagnostic: expect.stringContaining('No existing branch or worktree matches "feat/gone"') } });
@@ -200,6 +206,7 @@ describe("Check out PR on the board", () => {
 	test("a worktree the list read afterwards does not show: the toast says so, and no tab or setup starts", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		engine.failTimber(TIMBER, "Timber could not list the worktrees.");
 		const outcome = await runCheckOut(store, { repository: TIMBER, selector: "feat/linked-issue-header", issue: "github:42" }, pr(48, "feat/linked-issue-header"));
@@ -212,6 +219,7 @@ describe("Check out PR on the board", () => {
 	test("a worktree Timber kept although it stopped: the failure stays in the dialog, and the worktree is selected in the list", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		engine.endCommands("stops-after-create");
 		const outcome = await runCheckOut(store, { repository: TIMBER, selector: "feat/linked-issue-header", issue: "github:42" }, pr(48, "feat/linked-issue-header"));
@@ -337,6 +345,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 		const { openTerminal } = engine;
 		engine.openTerminal = request => (requests.push(structuredClone(request)), openTerminal(request));
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		expect(await run(store, "review")).toEqual({ ok: true, toast: `Checked out #48 in ${BRANCH}.` });
 		expect(store.getState().tab).toBe("pull-request");
@@ -369,6 +378,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 	test("a worktree Timber created before it stopped is kept with the workflow, and the next run finishes it: setup and the agent start", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		engine.endCommands("stops-after-create");
 		let kept: KeptWorktree | null = null;
@@ -409,6 +419,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 	test("the kept run's agent starts on the retry even when the list can no longer say what the workflow sets", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		engine.endCommands("stops-after-create");
 		const agent = startingAgent(checkOutPlan(listed, "review"));
@@ -423,6 +434,7 @@ describe("Check out PR with a workflow (issue 539)", () => {
 	test("not in the list afterwards: the toast names the setup and the agent that did not start", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		engine.failTimber(TIMBER, "Timber could not list the worktrees.");
 		expect(await run(store, "review")).toEqual({ ok: true, toast: `Checked out #48 in ${BRANCH}. ${describeUnlisted(true, "the review workflow's agent")}` });

@@ -1,5 +1,6 @@
 import { ISSUE_LISTS, type IssueList, type IssueListResult, isSprintList, listOf, togglesOf } from "../../shared/issue-lists";
 import type { IssueTrackers } from "../../shared/issue-trackers";
+import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
 import type { IssueTracker } from "../../shared/model";
 import { BOARD_FILTER_LIMIT, type BoardFilter, type BoardFiltersResult, type FilterRef } from "../../shared/board-filters";
 import { boardTracker, shownList } from "../issue-board-format";
@@ -40,9 +41,29 @@ export interface IssueBoard {
 	foundFilters: readonly BoardFilter[] | null;
 	/** The names of the ticked filters that turned out to be gone, for the hint, until the ticks change. */
 	goneFilters: readonly string[];
+	/** The latest answer about the GitHub Project's Status options. Undefined until the first read answered. */
+	statuses: IssueStatusesResult | undefined;
+	/** The Status options of the latest read that found them, kept on screen when a later read failed. */
+	foundStatuses: readonly AllowedStatus[] | null;
+	/** Whether `statuses` is of the current trackers: a Refresh makes it stale, and the next Project list reads it again. */
+	statusesFresh: boolean;
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [] });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false });
+
+/** The reading key of the Project's Status options. */
+export const STATUSES_KEY = "statuses";
+
+/** The board with the latest answer about the Project's Status options kept. A failure leaves the options found before as they were. */
+export function withStatuses(board: IssueBoard, result: IssueStatusesResult): IssueBoard {
+	return {
+		...board,
+		statuses: result,
+		foundStatuses: result.ok && result.outcome === "found" ? result.statuses : board.foundStatuses,
+		statusesFresh: true,
+		reading: board.reading.filter(key => key !== STATUSES_KEY),
+	};
+}
 
 /**
  * Where the board keeps the answers of one list: of a tracker, and of the
@@ -172,7 +193,7 @@ export function boardView(board: IssueBoard, remembered: IssueList | undefined, 
 	if (list === null) {
 		// Every list is not set up: the latest of the remembered one says why.
 		const latest = board.latest[boardKey(tracker, remembered ?? "sprint")] ?? null;
-		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(key => key !== FILTERS_KEY), filters };
+		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(key => key !== FILTERS_KEY && key !== STATUSES_KEY), filters };
 	}
 	const key = boardKey(tracker, list, filterIds(filters));
 	return {

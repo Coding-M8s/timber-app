@@ -80,7 +80,7 @@ describe("createIssueTrackerReader", () => {
 		const asked: TimberSettingsRequest[] = [];
 		const before = fingerprint(folder);
 		const reader = createIssueTrackerReader({ readSettings: settingsRead({ remote: "upstream", default_tracker: "github" }, asked) });
-		expect(await reader.read(folder)).toEqual({ ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "a/b" });
+		expect(await reader.read(folder)).toEqual({ ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "a/b", githubProject: null });
 		expect(asked).toEqual([{ scope: "repository", repository: folder }]);
 		expect(fingerprint(folder)).toBe(before);
 	});
@@ -88,7 +88,7 @@ describe("createIssueTrackerReader", () => {
 	test("uses origin when Timber names no remote", async () => {
 		const folder = repositoryWith("origin-only", { origin: ["https://gitlab.com/group/project.git"], upstream: ["https://github.com/a/b.git"] });
 		const reader = createIssueTrackerReader({ readSettings: settingsRead({}) });
-		expect(await reader.read(folder)).toEqual({ ok: true, defaultTracker: null, available: ["jira"], githubRepository: null });
+		expect(await reader.read(folder)).toEqual({ ok: true, defaultTracker: null, available: ["jira"], githubRepository: null, githubProject: null });
 	});
 
 	test("answers Timber's diagnostic when its read failed, and runs no Git", async () => {

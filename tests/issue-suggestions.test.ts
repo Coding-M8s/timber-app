@@ -9,7 +9,7 @@ import { manualClock } from "./support/clock";
 const settle = () => Bun.sleep(0);
 
 const issue = (key: string, worktree: SuggestedIssue["worktree"] = null): SuggestedIssue => ({
-	tracker: "jira", key, url: `https://example.atlassian.net/browse/${key}`, title: `Title of ${key}`, status: { name: "To Do", category: "open" }, assignee: null, worktree, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false,
+	tracker: "jira", key, url: `https://example.atlassian.net/browse/${key}`, title: `Title of ${key}`, status: { name: "To Do", category: "open" }, assignee: null, worktree, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null,
 });
 const found = (...keys: string[]): IssueSearchResult => ({ ok: true, outcome: "found", issues: keys.map(key => issue(key)), truncated: false });
 
@@ -31,10 +31,10 @@ function setUp() {
 
 describe("which tracker and which text", () => {
 	test("the picked tracker, else the default, else the only one set up", () => {
-		expect(suggestionTracker({ ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber" }, "jira")).toBe("jira");
-		expect(suggestionTracker({ ok: true, defaultTracker: "jira", available: ["github", "jira"], githubRepository: "example/timber" }, null)).toBe("jira");
-		expect(suggestionTracker({ ok: true, defaultTracker: null, available: ["github"], githubRepository: "example/timber" }, null)).toBe("github");
-		expect(suggestionTracker({ ok: true, defaultTracker: null, available: ["github", "jira"], githubRepository: "example/timber" }, null)).toBeNull();
+		expect(suggestionTracker({ ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber", githubProject: null }, "jira")).toBe("jira");
+		expect(suggestionTracker({ ok: true, defaultTracker: "jira", available: ["github", "jira"], githubRepository: "example/timber", githubProject: null }, null)).toBe("jira");
+		expect(suggestionTracker({ ok: true, defaultTracker: null, available: ["github"], githubRepository: "example/timber", githubProject: null }, null)).toBe("github");
+		expect(suggestionTracker({ ok: true, defaultTracker: null, available: ["github", "jira"], githubRepository: "example/timber", githubProject: null }, null)).toBeNull();
 		expect(suggestionTracker({ ok: false, message: "unreadable" }, null)).toBeNull();
 		expect(suggestionTracker(undefined, null)).toBeNull();
 	});

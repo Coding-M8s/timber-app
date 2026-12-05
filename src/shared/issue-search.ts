@@ -1,7 +1,7 @@
 import { type Issue, readIssueValue } from "./issues";
 import { isHttpsLink } from "./timber-ls";
 import type { IssueTracker } from "./model";
-import { describeExit, failureText, type Fields, isFields, openRecord } from "./timber-record";
+import { describeExit, displayText, failureText, type Fields, isFields, openRecord } from "./timber-record";
 
 /**
  * Searching a tracker's issues with `timber __app-issues search`, version 1
@@ -76,6 +76,14 @@ export interface Blocker {
  * an open issue blocks it or it has a label named `blocked`, false when
  * neither, and null when Timber could not tell or is older than the field.
  * So `blocked: true` with no blocker listed means the label.
+ *
+ * `labels` holds the tracker's label names in its order, `[]` when the
+ * issue has none, null when they could not be read or Timber is older than
+ * the field. `projectStatus` is the Status option of the issue's item in
+ * the GitHub Project `[github].project` names, set only on a GitHub sprint
+ * read from a Project iteration (null for an item with no Status), and
+ * null on every other list and tracker. Both are tracker text, made safe
+ * to show with `displayText`.
  */
 export interface SuggestedIssue extends Issue {
 	worktree: { path: string; branch: string | null } | null;
@@ -83,6 +91,8 @@ export interface SuggestedIssue extends Issue {
 	assignedToMe: boolean | null;
 	blockedBy: Blocker[] | null;
 	blocked: boolean | null;
+	labels: string[] | null;
+	projectStatus: string | null;
 }
 
 /** Words of a text as Timber matches them: letters and digits, in lower case. */
@@ -150,6 +160,14 @@ function readBlocker(value: unknown): Blocker | null {
 	return { key, title, url };
 }
 
+/** Timber takes label and status names of at most 100 characters. */
+const NAME_LIMIT = 100;
+
+/** A label or status name, made safe to show. Null when it is not text, or blank. */
+function readName(value: unknown): string | null {
+	return typeof value === "string" && value.trim() !== "" ? displayText(value, NAME_LIMIT) : null;
+}
+
 /**
  * A list of links read leniently, as the pull requests and the blockers
  * are: Timber never fails a list over its links and an older Timber leaves
@@ -175,6 +193,8 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 		assignedToMe: typeof value.assignedToMe === "boolean" ? value.assignedToMe : null,
 		blockedBy: readLinks(value.blockedBy, readBlocker),
 		blocked: typeof value.blocked === "boolean" ? value.blocked : null,
+		labels: readLinks(value.labels, readName),
+		projectStatus: readName(value.projectStatus),
 	};
 	if (worktree === null) return { ...issue, worktree: null, ...additive };
 	if (!isFields(worktree) || typeof worktree.path !== "string" || worktree.path === "") return null;

@@ -33,6 +33,7 @@ import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
+import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { PortsRequest, PortsResult } from "./ports";
@@ -651,6 +652,18 @@ export interface Engine {
 	 * only. Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
 	listIssues(request: IssueListRequest): Promise<IssueListResult>;
+	/**
+	 * The statuses one issue can move to, read by `timber __app-issue <key>
+	 * --details` with Timber's own tracker login (./issue-statuses.ts). The
+	 * issues board reads them once for a GitHub Project, where they are the
+	 * options of its Status field in board order, and shows them as its
+	 * columns. The answer is found, failed with Timber's reason (`forbidden`
+	 * without the `read:project` scope), or a failure with a message, marked
+	 * unsupported when the Timber found has no `--details`. Names are text
+	 * from the tracker: show them as text only. Read-only: no file, ref, or
+	 * issue changes. Safe to call again.
+	 */
+	readIssueStatuses(request: IssueStatusesRequest): Promise<IssueStatusesResult>;
 	/**
 	 * The custom filters (Jira's quick filters) of the repository's
 	 * `[jira].board`, for the issues board's Custom filters menu, in board

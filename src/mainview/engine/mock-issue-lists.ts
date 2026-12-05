@@ -182,8 +182,39 @@ export const sampleLogin: Readonly<Record<IssueTracker, string>> = { github: "oc
 /** Whether a sample issue is assigned to the signed-in person of its tracker, as Timber's `assignedToMe` says. */
 export const sampleAssignedToMe = (issue: Pick<Issue, "tracker" | "assignee">): boolean => issue.assignee === sampleLogin[issue.tracker];
 
-/** A sample issue as a list holds it, before worktrees are marked. */
-const listed = (issue: Issue): SuggestedIssue => ({ ...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue) });
+/** The labels of the sample issues, by tracker and key, besides `blocked`, which `LABELED_BLOCKED` adds. Every other issue has none. */
+const SAMPLE_LABELS: Readonly<Record<string, readonly string[]>> = {
+	"github:41": ["enhancement", "area: issues"],
+	"github:42": ["ui"],
+	"github:44": ["bug", "area: arena"],
+	"github:7": ["bug"],
+	"github:46": ["ui", "area: issues"],
+	"github:45": ["area: diff"],
+	"jira:TIM-91": ["proxy", "bug"],
+	"jira:TIM-90": ["filters"],
+	"jira:TIM-88": ["macos"],
+	"jira:TIM-95": ["ports"],
+	"jira:TIM-96": ["proxy"],
+	"linear:API-23": ["webhooks"],
+	"linear:API-22": ["webhooks"],
+	"linear:API-21": ["security"],
+	"linear:API-19": ["webhooks"],
+};
+
+/** The labels Timber would list for a sample issue, in the tracker's order. */
+export function sampleLabels(issue: Pick<Issue, "tracker" | "key">): string[] {
+	const key = `${issue.tracker}:${issue.key}`;
+	return [...(SAMPLE_LABELS[key] ?? []), ...(LABELED_BLOCKED.has(key) ? ["blocked"] : [])];
+}
+
+/** The Status of the GitHub sample sprint's issues on the sample Project, for a sprint read from a Project iteration. 42 has none. */
+const SAMPLE_PROJECT_STATUS: Readonly<Record<string, string>> = { "41": "In progress", "44": "In review", "7": "Done" };
+
+/** A sample issue as a list holds it, before worktrees are marked. `fromProject` is a GitHub sprint read from a Project iteration, whose issues carry their Project Status. */
+const listed = (issue: Issue, fromProject = false): SuggestedIssue => ({
+	...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue),
+	labels: sampleLabels(issue), projectStatus: fromProject ? SAMPLE_PROJECT_STATUS[issue.key] ?? null : null,
+});
 
 /** Linear's sprint and open issues need its team, which the samples do not set until one is saved. */
 const NOT_CONFIGURED: IssueListResult = { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No Linear team is configured. Set [linear].team to a team key." };
@@ -197,10 +228,17 @@ const NO_JIRA_SPRINT: IssueListResult = { ok: true, outcome: "failed", reason: "
  * sprint JQL has no sprint. Without settings, or without a Jira site, the
  * samples stand as they are.
  */
+/** The sample GitHub sprint under these settings: a Project's iteration before a milestone, as Timber reads them. */
+function githubSprintUnder(github: TimberValues["github"]): { sprint: Sprint; issues: Issue[] } | null | "no-github-sprint" {
+	if (typeof github !== "object") return "no-github-sprint";
+	if (github.project !== undefined) return { sprint: { name: "Iteration 3", source: "github-iteration" }, issues: sampleSprints.github!.issues };
+	return github.milestone !== undefined ? sampleSprints.github : "no-github-sprint";
+}
+
 function sprintUnder(tracker: IssueTracker, settings: TimberValues | null): { sprint: Sprint; issues: Issue[] } | null | "no-jira-sprint" | "no-github-sprint" {
 	if (settings === null) return sampleSprints[tracker];
 	const { jira, github, linear } = settings;
-	if (tracker === "github" && !(typeof github === "object" && (github.project !== undefined || github.milestone !== undefined))) return "no-github-sprint";
+	if (tracker === "github") return githubSprintUnder(github);
 	if (tracker === "linear" && typeof linear === "object" && linear.team !== undefined) {
 		return { sprint: { name: `${linear.team.toUpperCase()} Cycle 7`, source: "linear-cycle" }, issues: sampleOpen.linear };
 	}
@@ -216,7 +254,8 @@ export function sampleSprintList(list: "sprint" | "my-sprint", tracker: IssueTra
 	if (under === "no-github-sprint") return NO_GITHUB_SPRINT;
 	if (under === null) return NOT_CONFIGURED;
 	const issues = list === "my-sprint" ? under.issues.filter(issue => issue.assignee === sampleLogin[tracker]) : under.issues;
-	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: under.sprint };
+	const fromProject = under.sprint.source === "github-iteration";
+	return { ok: true, outcome: "found", issues: issues.map(issue => listed(issue, fromProject)), truncated: false, sprint: under.sprint };
 }
 
 /** What Timber would answer for the open issues, or those assigned to me, of one sample tracker. */
@@ -227,7 +266,7 @@ export function sampleOpenList(list: Exclude<IssueList, "sprint" | "my-sprint">,
 	const all = [...new Set([...sampleOpen[tracker], ...((sprint ?? sampleSprints[tracker])?.issues ?? [])])].filter(issue => issue.status.category !== "closed");
 	if (list === "open" && tracker === "linear" && !teamSet) return NOT_CONFIGURED;
 	const issues = list === "assigned" ? all.filter(issue => issue.assignee === sampleLogin[tracker]) : all;
-	return { ok: true, outcome: "found", issues: issues.map(listed), truncated: false, sprint: null };
+	return { ok: true, outcome: "found", issues: issues.map(issue => listed(issue)), truncated: false, sprint: null };
 }
 
 /** What Timber would answer for one list of one sample tracker, before worktrees are marked. `settings` are the repository's settings after inheritance. */
@@ -248,7 +287,7 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 		const status = tracker === "github" ? (index % 3 === 0 ? { name: "Closed", category: "closed" as const } : { name: "Open", category: "open" as const }) : STATUSES[index % STATUSES.length]!;
 		const key = tracker === "github" ? String(number) : `TIM-${number}`;
 		const url = tracker === "github" ? `https://github.com/example/timber/issues/${number}` : `https://example.atlassian.net/browse/TIM-${number}`;
-		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false };
+		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false, labels: index % 5 === 0 ? [] : [WORDS[index % WORDS.length]!.toLowerCase()], projectStatus: null };
 	});
 	return { ok: true, outcome: "found", issues, truncated: false, sprint: { name: "Big sprint", source: tracker === "github" ? "github-milestone" : "jira-board" } };
 }
@@ -338,8 +377,8 @@ export function createMockIssueLists(
 		const answer = structuredClone(chosen.get(list) ?? chosen.get("every") ?? sample());
 		// A sample filter is named as the filters answered now name it, as Jira would, so a rename in the samples shows on both.
 		if (!chosen.has(list) && !chosen.has("every")) nameAsListed(answer, boardFilters);
-		// An older Timber's records have no assignedToMe, and no blocks either.
-		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null });
+		// An older Timber's records have no assignedToMe, and no blocks, labels, or Project status either.
+		if (!assignedOption && answer.ok && answer.outcome === "found") for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null });
 		return answer;
 	};
 	/** Why Timber cannot answer for this repository now, as the main process says, or null when it can. */

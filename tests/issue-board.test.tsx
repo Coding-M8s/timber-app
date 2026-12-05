@@ -44,7 +44,7 @@ function toggleIn(markup: string, label: "Current sprint" | "Assigned to me") {
 }
 
 const card = (key: string, category: "open" | "in-progress" | "closed", name: string, tracker: SuggestedIssue["tracker"] = "jira"): SuggestedIssue => ({
-	tracker, key, url: `https://example.atlassian.net/browse/${key}`, title: key, status: { name, category }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false,
+	tracker, key, url: `https://example.atlassian.net/browse/${key}`, title: key, status: { name, category }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null,
 });
 
 describe("boardColumns", () => {
@@ -192,7 +192,7 @@ describe("which list and tracker the board shows", () => {
 	});
 
 	test("both sprint lists are not set up when the newer of their answers says so, and Refresh asks only as sprint", () => {
-		let board: IssueBoard = { ...emptyBoard(), trackers: { ok: true, defaultTracker: "jira", available: ["jira"], githubRepository: null } };
+		let board: IssueBoard = { ...emptyBoard(), trackers: { ok: true, defaultTracker: "jira", available: ["jira"], githubRepository: null, githubProject: null } };
 		const notSetUp = (diagnostic: string): IssueListResult => ({ ok: true, outcome: "failed", reason: "not-configured", diagnostic });
 		const found: IssueListResult = { ok: true, outcome: "found", issues: [], truncated: false, sprint: { name: "S", source: "jira-board" } };
 		board = withRead(board, boardKey("jira", "my-sprint"), { result: notSetUp("No Jira sprint."), at: 1 });
@@ -220,18 +220,18 @@ describe("which list and tracker the board shows", () => {
 	});
 
 	test("the tracker picked, else Timber's default, else the first set up; the field shows with two or more", () => {
-		const two = { ok: true as const, defaultTracker: null, available: ["github" as const, "linear" as const], githubRepository: "example/timber" };
+		const two = { ok: true as const, defaultTracker: null, available: ["github" as const, "linear" as const], githubRepository: "example/timber", githubProject: null };
 		expect(boardTracker(two, null)).toBe("github");
 		expect(boardTracker({ ...two, defaultTracker: "linear" }, null)).toBe("linear");
 		expect(boardTracker(two, "linear")).toBe("linear");
 		expect(boardTracker(two, "jira")).toBe("github");
-		expect(boardTracker({ ok: true, defaultTracker: null, available: [], githubRepository: null }, null)).toBeNull();
+		expect(boardTracker({ ok: true, defaultTracker: null, available: [], githubRepository: null, githubProject: null }, null)).toBeNull();
 		expect(boardTrackerChoices(two)).toEqual(["github", "linear"]);
-		expect(boardTrackerChoices({ ok: true, defaultTracker: null, available: ["jira"], githubRepository: null })).toEqual([]);
+		expect(boardTrackerChoices({ ok: true, defaultTracker: null, available: ["jira"], githubRepository: null, githubProject: null })).toEqual([]);
 	});
 
 	test("a failed read keeps the last good list, and a list not set up is read again on Refresh", () => {
-		let board: IssueBoard = { ...emptyBoard(), trackers: { ok: true, defaultTracker: "jira", available: ["jira"], githubRepository: null } };
+		let board: IssueBoard = { ...emptyBoard(), trackers: { ok: true, defaultTracker: "jira", available: ["jira"], githubRepository: null, githubProject: null } };
 		const found: IssueListResult = { ok: true, outcome: "found", issues: [], truncated: false, sprint: { name: "S", source: "jira-board" } };
 		board = withRead(board, boardKey("jira", "sprint"), { result: found, at: 1 });
 		board = withRead(board, boardKey("jira", "sprint"), { result: { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" }, at: 2 });
@@ -277,6 +277,8 @@ describe("blocked issues on the board", () => {
 	test("a link-blocked or label-blocked card shows the mark, and its Start work is disabled and says why", async () => {
 		const { store } = await startedStore();
 		store.openBoard(TIMBER);
+		// A GitHub repository without a Project opens as a List; these are its cards.
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		await store.pickBoardList(TIMBER, "open");
 		await settle();
@@ -313,6 +315,8 @@ describe("blocked issues on the board", () => {
 		const { store, engine } = await startedStore();
 		engine.setAssignedOption(false);
 		store.openBoard(TIMBER);
+		// A GitHub repository without a Project opens as a List; these are its cards.
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		await store.pickBoardList(TIMBER, "open");
 		await settle();
@@ -396,6 +400,8 @@ describe("the board in the window", () => {
 	test("both toggles on list only my issues in the current sprint, done ones too, and are remembered", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
+		// A GitHub repository without a Project opens as a List; these are its cards.
+		store.pickBoardView(TIMBER, "board");
 		await settle();
 		await store.pickBoardList(TIMBER, "my-sprint");
 		expect(engine.issueListReads().at(-1)).toEqual({ repository: TIMBER, list: "my-sprint", tracker: "github" });

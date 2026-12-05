@@ -21,10 +21,13 @@ export const ISSUE_TRACKERS: readonly IssueTracker[] = ["github", "jira", "linea
  * a bare issue number or key with, or null when it reads none.
  * `githubRepository` is the "owner/name" of the github.com repository Timber
  * looks GitHub issues up in, or null when there is none: a `github:<n>`
- * selector names issue n there and nowhere else.
+ * selector names issue n there and nowhere else. `githubProject` is the
+ * GitHub Project `[github].project` names, as `owner/number`, or null when
+ * none is set: without one, GitHub issues are only open or closed, so the
+ * issues board opens a GitHub list as a List rather than a Board.
  */
 export type IssueTrackers =
-	| { ok: true; defaultTracker: IssueTracker | null; available: IssueTracker[]; githubRepository: string | null }
+	| { ok: true; defaultTracker: IssueTracker | null; available: IssueTracker[]; githubRepository: string | null; githubProject: string | null }
 	| { ok: false; message: string };
 
 /** The parts of Timber's settings record the trackers come from. */
@@ -111,7 +114,13 @@ export function issueTrackersOf(settings: TrackerSettings, githubRepository: str
 		jira: jira.configured && (jira.state === "saved" || jira.environmentOverride),
 		linear: linear.state === "saved" || linear.environmentOverride,
 	};
-	return { ok: true, defaultTracker: defaultTrackerOf(settings), available: ISSUE_TRACKERS.filter(tracker => setUp[tracker]), githubRepository };
+	return { ok: true, defaultTracker: defaultTrackerOf(settings), available: ISSUE_TRACKERS.filter(tracker => setUp[tracker]), githubRepository, githubProject: githubProjectOf(settings) };
+}
+
+/** The GitHub Project Timber reads the sprint from, when one is set. `[github]` may be turned off as a whole (`false`). */
+function githubProjectOf({ effective }: TrackerSettings): string | null {
+	const { github } = effective;
+	return typeof github === "object" && typeof github.project === "string" && github.project.trim() !== "" ? github.project : null;
 }
 
 function defaultTrackerOf({ effective }: TrackerSettings): IssueTracker | null {

@@ -36,6 +36,13 @@ export interface Layout {
 	 * here has none ticked. They narrow the list `issueLists` names.
 	 */
 	issueFilters: Record<string, FilterRef[]>;
+	/**
+	 * Whether each repository's issues board shows its issues as a Board of
+	 * columns or a List, by the path of its primary checkout, once the person
+	 * chose. A repository not named here opens as the board decides: a List
+	 * for GitHub without a Project, else a Board.
+	 */
+	issueViews: Record<string, IssueView>;
 	/** The repository groups that are folded, each named by its id. */
 	collapsedGroups: string[];
 	/**
@@ -56,6 +63,10 @@ export interface Layout {
 	/** How the diff tab lays out a diff's lines, for every worktree: one column, or old and new side by side. */
 	diffLayout: DiffLayout;
 }
+
+/** How the issues board shows a list: as a Board of columns, or as a List of rows. */
+export type IssueView = "board" | "list";
+export const ISSUE_VIEWS: readonly IssueView[] = ["board", "list"];
 
 /** How the lines of a diff are laid out: one column, old above new, or Split, old on the left and new on the right. */
 export type DiffLayout = "unified" | "split";
@@ -90,6 +101,7 @@ export function defaultLayout(): Layout {
 		uncommittedChanges: [],
 		issueLists: {},
 		issueFilters: {},
+		issueViews: {},
 		collapsedGroups: [],
 		openAgentLists: [],
 		chopsOpen: false,
@@ -123,7 +135,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, issueViews, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -134,6 +146,7 @@ export function readLayout(value: unknown): Layout {
 	layout.uncommittedChanges = readPaths(uncommittedChanges);
 	layout.issueLists = readIssueLists(issueLists);
 	layout.issueFilters = readIssueFilters(issueFilters);
+	layout.issueViews = readIssueViews(issueViews);
 	layout.collapsedGroups = readPaths(collapsedGroups);
 	layout.openAgentLists = readPaths(openAgentLists);
 	return layout;
@@ -149,8 +162,19 @@ function readIssueLists(value: unknown): Record<string, IssueList> {
 	return lists;
 }
 
-const sameIssueLists = (one: Readonly<Record<string, IssueList>>, other: Readonly<Record<string, IssueList>>) =>
-	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, list]) => other[path] === list);
+/** The views remembered for each repository. A path that is empty, or a view this app does not know, is left out. */
+function readIssueViews(value: unknown): Record<string, IssueView> {
+	const views: Record<string, IssueView> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return views;
+	for (const [path, view] of Object.entries(value)) {
+		if (path !== "" && (ISSUE_VIEWS as readonly unknown[]).includes(view)) views[path] = view as IssueView;
+	}
+	return views;
+}
+
+/** Whether two records of plain values by path hold the same. */
+const sameByPath = <Value>(one: Readonly<Record<string, Value>>, other: Readonly<Record<string, Value>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, value]) => other[path] === value);
 
 /** One remembered filter, or null without a valid ID and a name. */
 function readFilterRef(value: unknown): FilterRef | null {
@@ -201,8 +225,9 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.collapsed, other.collapsed)
 		&& samePaths(one.setupDismissed, other.setupDismissed)
 		&& samePaths(one.uncommittedChanges, other.uncommittedChanges)
-		&& sameIssueLists(one.issueLists, other.issueLists)
+		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
+		&& sameByPath(one.issueViews, other.issueViews)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
 		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& one.chopsOpen === other.chopsOpen
@@ -243,6 +268,11 @@ export function chooseIssueList(layout: Layout, repository: string, list: IssueL
 	return layout.issueLists[repository] === list ? layout : { ...layout, issueLists: { ...layout.issueLists, [repository]: list } };
 }
 
+/** The layout with this view remembered for the repository's issues board. */
+export function chooseIssueView(layout: Layout, repository: string, view: IssueView): Layout {
+	return layout.issueViews[repository] === view ? layout : { ...layout, issueViews: { ...layout.issueViews, [repository]: view } };
+}
+
 /** The layout with these custom filters ticked on the repository's issues board; none forgets the repository's entry. */
 export function chooseIssueFilters(layout: Layout, repository: string, filters: readonly FilterRef[]): Layout {
 	const now = layout.issueFilters[repository];
@@ -257,16 +287,18 @@ export function chooseIssueFilters(layout: Layout, repository: string, filters: 
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.issueViews;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
+	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
 	return {
 		...layout,
 		collapsed: layout.collapsed.filter(path => path !== repository),
 		setupDismissed: layout.setupDismissed.filter(path => path !== repository),
 		issueLists,
 		issueFilters,
+		issueViews,
 	};
 }
 

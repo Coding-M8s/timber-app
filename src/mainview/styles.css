@@ -8589,6 +8589,65 @@ pre:focus-visible {
 	padding: 0 10px;
 }
 
+/* Board or List (issue 629), first among the pickers. */
+.board-view-switch {
+	display: inline-flex;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+}
+
+.board-view-choice {
+	height: 22px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-2);
+	font-size: 12.5px;
+}
+
+.board-view-choice:hover {
+	color: var(--text);
+}
+
+.board-view-choice[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+	font-weight: 500;
+}
+
+/* The summary, and on a sprint how much of it is done. */
+.board-summary-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 14px;
+}
+
+.board-progress {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.board-progress-bar {
+	display: block;
+	width: 120px;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--fill-hover);
+	overflow: hidden;
+}
+
+.board-progress-done {
+	display: block;
+	height: 100%;
+	background: var(--untracked);
+}
+
 .board-pickers {
 	display: flex;
 	flex-wrap: wrap;
@@ -8754,6 +8813,71 @@ pre:focus-visible {
 	min-height: 0;
 	display: grid;
 	gap: 12px;
+	/* A Project with many Status options scrolls sideways rather than squeezing its columns. */
+	overflow-x: auto;
+}
+
+/* The List (issue 629): one row per issue. The table scrolls, and its head stays in view. */
+.issue-table-scroll {
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+.issue-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12.5px;
+}
+
+.issue-table th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 4px 8px 6px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-pane);
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.issue-table td {
+	padding: 7px 8px;
+	border-bottom: 1px solid var(--line);
+	vertical-align: middle;
+}
+
+.issue-row:hover {
+	background: var(--fill-hover);
+}
+
+.issue-row-key {
+	white-space: nowrap;
+}
+
+.issue-row-key > * + * {
+	margin-left: 6px;
+}
+
+.issue-row-title {
+	min-width: 240px;
+	overflow-wrap: anywhere;
+}
+
+.issue-row .issue-card-status {
+	margin-left: 0;
+}
+
+.issue-row-actions {
+	white-space: nowrap;
+	text-align: right;
+}
+
+.issue-row-actions > * + * {
+	margin-left: 6px;
 }
 
 /* Each column scrolls on its own. */
@@ -8870,15 +8994,83 @@ pre:focus-visible {
 .issue-card-assignee {
 	flex: 1 1 0;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	display: flex;
+}
+
+/* An assignee (issue 629): initials in a circle, then the name, or "Unassigned". On cards and in the List. */
+.issue-assignee {
+	min-width: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	font-size: 12px;
+	color: var(--text-2);
+}
+
+.issue-assignee.unassigned {
+	font-style: italic;
 	color: var(--text-3);
 }
 
-.issue-card-assignee.unassigned {
-	font-style: italic;
+.issue-assignee-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.person-initials {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--fill-selected);
+	color: var(--text);
+	font-size: 9.5px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+/* Label chips (issue 629): a dot in the label's tag color, then its name, which carries the label. */
+.label-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	min-width: 0;
+}
+
+.label-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 160px;
+	height: 18px;
+	padding: 0 7px;
+	border: 1px solid var(--line);
+	border-radius: 9px;
+	font-size: 11px;
+	color: var(--text-2);
+}
+
+.label-chip-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+}
+
+.label-chip-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.label-chip-more {
+	color: var(--text-3);
+	cursor: default;
 }
 
 .issue-card-worktree,

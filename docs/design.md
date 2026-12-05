@@ -1023,15 +1023,51 @@ logins. The app never reads a tracker login and never signs in.
 - A Tracker field shows only when two or more trackers are set up. It starts
   on Timber's default tracker, else the first set up, and a pick lasts for
   the run.
-- Columns are Open, In progress, and Done, each with the tracker's own
+- The board shows its list as a Board of columns or a List of rows (issue
+  629), chosen with Board and List, two buttons first among the pickers,
+  and remembered per repository. A repository opens as a Board, except on
+  GitHub without a Project (`[github].project`), whose issues are only
+  open or closed, so columns add little: there it opens as a List. The
+  List has a row per issue in Timber's order: the key with the Blocked
+  mark and the control that opens it in the browser, the title, the
+  status, the assignee, every label, and the same Open worktree, Check out
+  PR, and Start work as a card. Its head stays in view while it scrolls.
+  A milestone column and a priority mark wait for Timber to list them.
+- On a sprint, the line under the title shows how much of it is done
+  beside the summary: a thin bar and "3 of 12 done" ("12+" when the sprint
+  was cut off), counting the listed issues the tracker calls done. Laid
+  out by a Project's Status, done is the last column, the Project's own
+  done, even while GitHub has the issue open. Timber
+  does not say a sprint's dates yet, so none show.
+- With a GitHub Project set, a sprint read from its iteration is laid out
+  by the Project's Status options, in the Project's order, one column
+  each, empty ones too, as on GitHub. An issue with no Status, or one the
+  Project no longer has, goes in "No status", first. The options are read
+  once per Refresh, from the details of an issue of this repository on the
+  Project. Their cards leave the status out, since the column is it, and
+  more columns than fit scroll sideways. When they cannot be read, the
+  Board shows Open and Done, with a line under the pickers: a Timber
+  without `__app-issue --details` "Columns by the Project's Status need a
+  Timber built from its main branch, with timber __app-issue --details.
+  The board shows Open and Done.", anything else Timber's reason, such as
+  a login without the `read:project` scope. Open issues and Assigned to me
+  on GitHub read the repository, not the Project, so they keep Open.
+- Otherwise columns are Open, In progress, and Done, each with the tracker's own
   status names beside it. GitHub issues are only open or closed, so a
   GitHub board has Open and Done. Done shows only with Current sprint on:
   Assigned to me alone and Open issues hold only issues that are not done,
   with custom filters ticked too. An issue whose
   status falls elsewhere still gets its column; none is ever left out.
-- Each card shows the key, the tracker's status (blue while in progress,
-  always with its words), a control that opens the issue in the browser,
-  the title, and the assignee, or "Unassigned". A card whose issue is
+- Each card shows the key, the status (the Project's Status when the issue
+  has one, else the tracker's; blue while in progress, always with its
+  words; a Project's options between the first and the last are in
+  progress), a control that opens the issue in the browser, the title, its
+  first three labels with "+N" for the rest, and the assignee as initials
+  in a circle and the name, or "Unassigned". A label is a chip: a dot in
+  one of the theme's five tag colors, always the same for a name in any
+  case, then the name, which carries the label. Timber sends label names
+  only, so the colors are not the tracker's. A label chip and the initials
+  are their own parts, for the issue's details and menus to use again. A card whose issue is
   blocked, by an open issue the tracker links as blocking it or by a
   `blocked` label, has a Blocked mark beside its key, in words and not only
   color, whose tooltip names the open blockers' keys or says "Labeled

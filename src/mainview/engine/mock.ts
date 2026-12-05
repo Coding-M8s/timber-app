@@ -62,6 +62,7 @@ import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
 import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
+import { type IssueStatusControls, createMockIssueStatuses } from "./mock-issue-statuses";
 import { type MockSignInControls, createMockSignIns } from "./mock-sign-in";
 import { type MockUsageControls, createMockUsage } from "./mock-usage";
 import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
@@ -452,7 +453,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, IssueListControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, IssueListControls, IssueStatusControls, BackupControls, ArenaControls, BotControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, StatusHookControls, MockGenerateControls, MockSignInControls, MockUsageControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -1386,6 +1387,7 @@ export function createMockEngine(
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const issueLists = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
+	const issueStatuses = createMockIssueStatuses(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
 	const backups = createMockBackups({
 		listed: path => current.find(repository => repository.path === path && repository.available),
 		timber: () => currentTimber(),
@@ -1483,6 +1485,7 @@ export function createMockEngine(
 		...issues,
 		...reviewers,
 		...issueLists,
+		...issueStatuses,
 		...backups,
 		// As a Linux machine where Auto left the renderer on.
 		appInfo: async () => ({ version: APP_VERSION, rendering: { applies: true, dmabuf: true, decidedBy: "auto", choice: "auto" } }),
