@@ -31,6 +31,7 @@ const MACHINE: TimberValues = { remote: "upstream", jira: { site_url: "https://m
 const CREDENTIALS: TimberCredentialStates = {
 	jira: { configured: true, state: "saved", environmentOverride: false },
 	linear: { state: "saved", environmentOverride: false },
+	bitbucket: { state: "none", environmentOverride: false },
 };
 
 /** The markup with each React id renamed by the order it first shows in. */

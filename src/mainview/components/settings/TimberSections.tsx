@@ -10,10 +10,10 @@ import type { AppState } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
 	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
-	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUPS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
+	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
 	GIT_BLANK_HINT, GITHUB_LOGIN_HINT, JIRA_SITE_HINT, SCRIPTS_HINT, TIMBER_SCOPE_TEXT, WORKTREE_FOLDER_HINT,
 	credentialsToCheck, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
-	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
+	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopeGroups, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
 	type JiraSprintSource,
 } from "../../timber-settings-format";
 import {
@@ -25,6 +25,10 @@ import { SettingsSavingContext } from "./settings-saving";
 import { SettingsLinks } from "./SettingsLinks";
 import { SettingsCard, SettingsGroup as SettingsGroupView, SettingsGroupHead, SettingsPage, SettingsRows } from "./SettingsSection";
 import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
+import {
+	type BitbucketDraft, BITBUCKET_LOGIN_DESCRIPTION, BITBUCKET_LOGIN_UNKNOWN, EMPTY_BITBUCKET_DRAFT, bitbucketChanged, bitbucketCheckCredentials, bitbucketCredentials,
+	bitbucketMessages, describeBitbucketLogin, settledBitbucketDraft,
+} from "../../bitbucket-login-format";
 
 /** What a connection check asks about: the scope, and its values with the tracking group as typed. */
 interface CheckTarget {
@@ -974,7 +978,7 @@ interface ScopeParts {
 }
 
 /** Once, when the settings first show: the group asked for scrolls into view and takes the focus on its title. Answers where the titles are kept. */
-function useFocusGroupOnce(focusGroup: TimberGroup | null, readOk: boolean) {
+function useFocusGroupOnce(focusGroup: SettingsGroup | null, readOk: boolean) {
 	const focused = useRef(false);
 	const groupTitles = useRef<Partial<Record<SettingsGroup, HTMLHeadingElement | null>>>({});
 	useEffect(() => {
@@ -1201,6 +1205,112 @@ function trackingFields(parts: ScopeParts) {
 	);
 }
 
+/**
+ * The Bitbucket login of the machine (issue 661): whether one is saved, the
+ * email and token to save or replace it, removing it, and its check. What
+ * was typed is kept here until it is saved, and never shown again after.
+ * A save sends the machine settings as read, so only the login changes.
+ */
+function BitbucketLoginGroup({ parts }: { parts: ScopeParts }) {
+	const login = parts.settings.credentials.bitbucket;
+	if (login === null) {
+		return (
+			<SettingsGroupView title={SETTINGS_GROUP_TITLES.bitbucket}>
+				<p className="dialog-note">{BITBUCKET_LOGIN_UNKNOWN}</p>
+			</SettingsGroupView>
+		);
+	}
+	return <BitbucketLoginForm parts={parts} login={login} />;
+}
+
+type BitbucketLogin = NonNullable<TimberSettingsSnapshot["credentials"]["bitbucket"]>;
+
+/** Save the login as typed, unless a save is running. `cleared` runs once it went through. */
+function saveBitbucketLogin(parts: ScopeParts, draft: BitbucketDraft, cleared: () => void) {
+	if (parts.running.current) return;
+	const { scope, repository, settings } = parts;
+	void runSave(parts, "bitbucket", { scope, repository, revision: settings.revision, values: settings.values, credentials: bitbucketCredentials(draft), editTracked: false }, () => {}, cleared);
+}
+
+/** Typing puts a past outcome of the group away, as in every group. */
+function putAwayOnTyping(parts: ScopeParts, group: SettingsGroup, outcome: GroupOutcome) {
+	if (typingPutsAway(outcome)) parts.setOutcome(group, IDLE);
+}
+
+/** The Bitbucket login as a form, once Timber said whether one is saved. What was typed and its check live here. */
+function BitbucketLoginForm({ parts, login }: { parts: ScopeParts; login: BitbucketLogin }) {
+	const [typed, setDraft] = useState<BitbucketDraft>(EMPTY_BITBUCKET_DRAFT);
+	const [check, setCheck] = useState<CheckOutcome | undefined>(undefined);
+	const draft = settledBitbucketDraft(typed, login.state);
+	const group = "bitbucket";
+	const outcome = parts.outcomes.bitbucket ?? IDLE;
+	const changed = bitbucketChanged(draft);
+	const messages = bitbucketMessages(outcome);
+	const change = (next: BitbucketDraft) => {
+		setDraft(next);
+		setCheck(undefined);
+		putAwayOnTyping(parts, group, outcome);
+	};
+	// What was typed is never shown again, and a check of it no longer says what is saved.
+	const cleared = () => {
+		setDraft(EMPTY_BITBUCKET_DRAFT);
+		setCheck(undefined);
+	};
+	const runCheck = async () => {
+		setCheck({ state: "checking" });
+		const result = await parts.store.checkTimberConnection({ scope: parts.scope, repository: parts.repository, integration: "bitbucket", values: parts.settings.values, ...bitbucketCheckCredentials(draft) });
+		setCheck({ state: "done", result });
+	};
+	return (
+		<TimberGroupForm
+			group={group}
+			scope={parts.scope}
+			outcome={outcome}
+			canSave={changed}
+			blocked={groupBlocked(changed, false, waitsFor(parts, outcome))}
+			editTracked={false}
+			onSave={() => saveBitbucketLogin(parts, draft, cleared)}
+			onReadAgain={() => readAgainFor(parts, group)}
+			rest={messages.rest}
+			titleRef={titleRefFor(parts, group)}
+			description={BITBUCKET_LOGIN_DESCRIPTION}
+		>
+			<BitbucketLoginFields login={login} draft={draft} onChange={change} messages={messages.login} check={check} onCheck={() => void runCheck()} busy={parts.anySaving} />
+		</TimberGroupForm>
+	);
+}
+
+export interface BitbucketLoginFieldsProps {
+	login: BitbucketLogin;
+	draft: BitbucketDraft;
+	onChange: (draft: BitbucketDraft) => void;
+	/** Timber's messages about the login, shown at the token. */
+	messages: readonly string[];
+	check: CheckOutcome | undefined;
+	onCheck: () => void;
+	/** Nothing may start while a save runs. */
+	busy: boolean;
+}
+
+/** Whether a Bitbucket login is saved, the email and token to save one, removing it, and its check. */
+export function BitbucketLoginFields({ login, draft, onChange, messages, check, onCheck, busy }: BitbucketLoginFieldsProps) {
+	const set = (change: Partial<BitbucketDraft>) => onChange({ ...draft, ...change });
+	return (
+		<SettingsRows>
+			<p className="dialog-note">{describeBitbucketLogin(login)}</p>
+			<TextField label="Bitbucket email" value={draft.email} onChange={email => set({ email, remove: false })} messages={[]} mono={false} kind="email" hint="Your Atlassian account email." />
+			<TextField label="Bitbucket API token" value={draft.token} onChange={token => set({ token, remove: false })} messages={messages} kind="secret" hint="Kept by Timber in its private store, for every repository on this machine." />
+			{login.state === "saved" && (
+				<label className="check">
+					<input type="checkbox" checked={draft.remove} onChange={event => set({ remove: event.target.checked, email: "", token: "" })} />
+					<span className="check-text">Remove the saved Bitbucket login</span>
+				</label>
+			)}
+			<ConnectionTest integration="bitbucket" scope="machine" outcome={check} onCheck={onCheck} busy={busy} />
+		</SettingsRows>
+	);
+}
+
 /** The fields of each of Timber's own groups, by group. */
 const GROUP_FIELDS: Record<TimberGroup, (parts: ScopeParts) => ReactNode> = {
 	editor: parts => <SettingsRows><LauncherFields kind="editor" {...groupProps(parts, "editor")} /></SettingsRows>,
@@ -1248,7 +1358,7 @@ function timberGroup(parts: ScopeParts, group: TimberGroup) {
 }
 
 /** What a scope keeps while it shows: what was typed, the outcomes of saves, the say-so for a tracked file, and the titles that can take the focus. */
-function useScopeEditing(focusGroup: TimberGroup | null, readOk: boolean) {
+function useScopeEditing(focusGroup: SettingsGroup | null, readOk: boolean) {
 	const drafting = useTimberDrafts();
 	// The named workflows as edited, kept until saved as the other groups' fields are, and the workflow form, which is not.
 	// `base` is the read the edits started from, so they can be put back onto a newer read by name.
@@ -1293,7 +1403,7 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	scope: TimberConfigScope;
 	repository: string | null;
 	/** A group to bring into view and focus once the settings are read, such as Issue tracking when opened from the Issues board. */
-	focusGroup?: TimberGroup | null;
+	focusGroup?: SettingsGroup | null;
 }) {
 	const store = useStore();
 	const state = useAppState();
@@ -1311,16 +1421,19 @@ export function TimberScopeSettings({ scope, repository, focusGroup = null }: {
 	return (
 		<>
 			{fileGroup(parts, wizardRepository(state, scope, repository))}
-			{SETTINGS_GROUPS.map(group => group === "workflows" ? workflowsGroup(parts) : timberGroup(parts, group))}
+			{scopeGroups(scope).map(group => group === "workflows" ? workflowsGroup(parts) : group === "bitbucket" ? <BitbucketLoginGroup key={group} parts={parts} /> : timberGroup(parts, group))}
 		</>
 	);
 }
 
 /** Timber's defaults for every repository on this machine, read and saved through Timber. */
 export function MachineSection() {
+	const { dialog } = useAppState();
+	// Opened at a group, such as the Bitbucket login from a worktree's "PRs need Bitbucket sign-in": that group takes the focus once read.
+	const focusGroup = dialog?.kind === "settings" && dialog.section === "machine" ? dialog.group ?? null : null;
 	return (
 		<SettingsPage title="Machine" description={TIMBER_SCOPE_TEXT.machine}>
-			<TimberScopeSettings scope="machine" repository={null} />
+			<TimberScopeSettings scope="machine" repository={null} focusGroup={focusGroup} />
 		</SettingsPage>
 	);
 }

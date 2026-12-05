@@ -35,7 +35,7 @@ function settingsRead(effective: TimberValues, asked: TimberSettingsRequest[] = 
 			command: "timber __app-config read --scope repository",
 			settings: {
 				scope: "repository", path: `${request.repository}/.timber.toml`, exists: false, tracked: false, revision: null, values: {}, effective,
-				credentials: { jira: { configured: true, state: "saved", environmentOverride: false }, linear: { state: "none", environmentOverride: false } },
+				credentials: { jira: { configured: true, state: "saved", environmentOverride: false }, linear: { state: "none", environmentOverride: false }, bitbucket: null },
 			},
 		};
 	};

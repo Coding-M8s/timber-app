@@ -21,7 +21,9 @@ export function textFieldLook(
 /** Timber's messages no field of the group shows, after a save it refused. A group that works them out itself gives them as `given`. */
 export function groupRest(group: SettingsGroup, outcome: GroupOutcome, given: readonly string[] | undefined): readonly string[] {
 	if (outcome.state !== "invalid") return [];
-	return given ?? (group === "workflows" ? outcome.fields : groupMessages(outcome.fields, DRAWN_PATHS[group]).rest);
+	if (given !== undefined) return given;
+	if (group === "workflows" || group === "bitbucket") return outcome.fields;
+	return groupMessages(outcome.fields, DRAWN_PATHS[group]).rest;
 }
 
 /** What holds a changed group's Save back besides its own fields: the tracked file's say-so, or another group's save. */

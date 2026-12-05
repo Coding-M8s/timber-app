@@ -398,9 +398,10 @@ export type DialogRequest =
 	 * The app's settings, open at one section, or at the first when none is
 	 * named. The Repository section can be opened at one repository, named by
 	 * the path of its primary checkout, and at one group of its settings, such
-	 * as Issue tracking from the Issues board.
+	 * as Issue tracking from the Issues board. The Machine section can be
+	 * opened at its Bitbucket login, from "PRs need Bitbucket sign-in".
 	 */
-	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: "tracking" }
+	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: "tracking" | "bitbucket" }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/** Set, change, or remove the icon of a repository or a group, from its menu. */

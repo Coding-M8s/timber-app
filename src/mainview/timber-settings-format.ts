@@ -48,9 +48,14 @@ export const LAUNCHER_COMMAND_HINT = "The executable only: a name found on the P
  * and the named workflows, which only Settings edits (see
  * ./workflow-settings-format.ts).
  */
-export const SETTINGS_GROUPS = [...TIMBER_GROUPS, "workflows"] as const;
+export const SETTINGS_GROUPS = [...TIMBER_GROUPS, "bitbucket", "workflows"] as const;
 export type SettingsGroup = typeof SETTINGS_GROUPS[number];
-export const SETTINGS_GROUP_TITLES: Record<SettingsGroup, string> = { ...TIMBER_GROUP_TITLES, workflows: "Workflows" };
+export const SETTINGS_GROUP_TITLES: Record<SettingsGroup, string> = { ...TIMBER_GROUP_TITLES, bitbucket: "Bitbucket login", workflows: "Workflows" };
+
+/** The groups of one scope, in order. The Bitbucket login is one for the whole machine, so a repository has none (issue 661). */
+export function scopeGroups(scope: TimberConfigScope): readonly SettingsGroup[] {
+	return scope === "machine" ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter(group => group !== "bitbucket");
+}
 
 /** What Scripts' commands are, said once: the Scripts group's line in Settings, and in the setup wizard above the scripts. */
 export const SCRIPTS_HINT = "Trusted shell commands, run with your permissions. Each entry is one command, and may span lines.";
@@ -570,6 +575,9 @@ const STATE_WORDS: Record<TimberCredentialStates["linear"]["state"], string> = {
 	unreadable: "Timber's login store failed its checks (owner, permissions, or format), so it cannot tell. Fix or remove it before saving a login.",
 };
 
+/** Whether a login is saved, in words, without anything secret. */
+export const loginStateWords = (state: TimberCredentialStates["linear"]["state"]): string => STATE_WORDS[state];
+
 /** What is saved for Jira, without anything secret. */
 export function describeJiraLogin(states: TimberCredentialStates): string {
 	const { jira } = states;
@@ -583,7 +591,7 @@ export function describeLinearLogin(states: TimberCredentialStates): string {
 	return states.linear.environmentOverride ? `${saved} LINEAR_API_KEY is set for the app, and replaces the saved key when Timber runs.` : saved;
 }
 
-export const INTEGRATION_LABELS: Record<Integration, string> = { github: "GitHub", jira: "Jira", linear: "Linear" };
+export const INTEGRATION_LABELS: Record<Integration, string> = { github: "GitHub", jira: "Jira", linear: "Linear", bitbucket: "Bitbucket" };
 
 const SOURCE_WORDS: Record<NonNullable<ConnectionCheck["source"]>, string> = {
 	draft: "the login typed here",

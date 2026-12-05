@@ -132,14 +132,14 @@ describe("describePullRequestTab", () => {
 		expect(describePullRequestTab({ ok: true, host: "bitbucket", worktrees: [none] }, none, BRANCH)).toMatchObject({ text: "Bitbucket has no pull request for feat/github-issue-lookup." });
 	});
 
-	test("a Bitbucket failure names Bitbucket and how to sign in through Timber", () => {
+	test("a Bitbucket failure names Bitbucket and where to save its login", () => {
 		const failed = (reason: "offline" | "sign-in-needed"): PullRequestEntry => ({ path: LOOKUP, branch: BRANCH, outcome: "failed", reason, diagnostic: "Timber's words" });
 		const tab = (reason: "offline" | "sign-in-needed") => describePullRequestTab({ ok: true, host: "bitbucket", worktrees: [failed(reason)] }, failed(reason), BRANCH);
 		expect(tab("offline")).toMatchObject({ title: "Bitbucket could not be reached" });
 		expect(tab("sign-in-needed")).toEqual({
 			kind: "problem",
 			title: "Bitbucket sign-in needed",
-			text: "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks: sign in once with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN. Timber says: Timber's words.",
+			text: "Pull requests could not be read: Timber has no Bitbucket login, or Bitbucket refused it. The app never asks for it: save one in Settings, Machine, Bitbucket login, or with timber setup in a terminal, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN. Timber says: Timber's words.",
 		});
 	});
 

@@ -40,8 +40,8 @@ export function machineConfigPath(environment: Record<string, string | undefined
 	return base ? join(base, ".config", "timber", "config.toml") : null;
 }
 
-/** The services Timber can look up issues in, and check a login for. */
-export const INTEGRATIONS = ["github", "jira", "linear"] as const;
+/** The services Timber can check a login for: the issue trackers, and Bitbucket, where it reads and opens pull requests. */
+export const INTEGRATIONS = ["github", "jira", "linear", "bitbucket"] as const;
 export type Integration = typeof INTEGRATIONS[number];
 
 export const TRACKERS = ["github", "linear", "jira", "none"] as const;
@@ -118,6 +118,11 @@ export interface TimberCredentialStates {
 	/** `configured` is false when no Jira site applies; `state` is for the login of the site that applies. */
 	jira: { configured: boolean; state: CredentialState; environmentOverride: boolean };
 	linear: { state: CredentialState; environmentOverride: boolean };
+	/**
+	 * The one Bitbucket login `timber pr` uses for bitbucket.org. Null from a
+	 * Timber older than 0.1.4, whose settings commands leave it out.
+	 */
+	bitbucket: { state: CredentialState; environmentOverride: boolean } | null;
 }
 
 /** What `timber __app-config read` answered for one scope. Never holds a credential. */
@@ -154,6 +159,14 @@ export type TimberSettingsReadResult =
 export interface TimberCredentialsDraft {
 	jira?: { email: string; token: string } | null;
 	linear?: { token: string } | null;
+	bitbucket?: { email: string; token: string } | null;
+}
+
+/** What a save did to each login. A Timber older than 0.1.4 says nothing of Bitbucket's, which it left alone. */
+export interface CredentialChanges {
+	jira: CredentialChange;
+	linear: CredentialChange;
+	bitbucket: CredentialChange;
 }
 
 export interface TimberSettingsSaveRequest extends TimberSettingsRequest {
@@ -173,7 +186,7 @@ export interface TimberSettingsSaveRequest extends TimberSettingsRequest {
 }
 
 export type TimberSettingsSaveResult =
-	| { outcome: "saved"; command: string; revision: string | null; credentials: { jira: CredentialChange; linear: CredentialChange } }
+	| { outcome: "saved"; command: string; revision: string | null; credentials: CredentialChanges }
 	/** `invalidFields` name each rejected field, such as "editor.command is invalid", and never a value. */
 	| { outcome: "invalid"; invalidFields: string[]; failure: TimberFailure }
 	/** The file, its Git state, or a credential store changed since the read. */
@@ -306,18 +319,21 @@ export function readSettingsOutput(text: string, scope: TimberConfigScope): Read
 
 /** Which logins are saved, as the `credentials` of a read says it, or null when it does not say. */
 function readLogins(credentials: unknown): TimberCredentialStates | null {
-	if (!isTable(credentials) || !isTable(credentials.jira) || !isTable(credentials.linear)) return null;
-	const { jira, linear } = credentials;
-	const jiraState = readCredentialState(jira.state);
-	const linearState = readCredentialState(linear.state);
-	if (jiraState === null || linearState === null || typeof jira.configured !== "boolean"
-		|| typeof jira.environmentOverride !== "boolean" || typeof linear.environmentOverride !== "boolean") {
-		return null;
-	}
-	return {
-		jira: { configured: jira.configured, state: jiraState, environmentOverride: jira.environmentOverride },
-		linear: { state: linearState, environmentOverride: linear.environmentOverride },
-	};
+	if (!isTable(credentials)) return null;
+	const jira = readLogin(credentials.jira);
+	const linear = readLogin(credentials.linear);
+	// Left out by a Timber older than 0.1.4.
+	const bitbucket = credentials.bitbucket === undefined ? null : readLogin(credentials.bitbucket);
+	const configured = isTable(credentials.jira) ? credentials.jira.configured : undefined;
+	if (jira === null || linear === null || typeof configured !== "boolean" || (credentials.bitbucket !== undefined && bitbucket === null)) return null;
+	return { jira: { configured, ...jira }, linear, bitbucket };
+}
+
+/** One login's state and whether the environment replaces it, or null when it is not said in that shape. */
+function readLogin(value: unknown): { state: CredentialState; environmentOverride: boolean } | null {
+	if (!isTable(value) || typeof value.environmentOverride !== "boolean") return null;
+	const state = readCredentialState(value.state);
+	return state === null ? null : { state, environmentOverride: value.environmentOverride };
 }
 
 /** The `config` part of a save's result record. */
@@ -326,7 +342,7 @@ export interface ConfigRecord {
 	path: string | null;
 	revision: string | null;
 	invalidFields: string[];
-	credentials: { jira: CredentialChange; linear: CredentialChange };
+	credentials: CredentialChanges;
 }
 
 const isChange = (value: unknown): value is CredentialChange => value === "saved" || value === "removed" || value === "unchanged";
@@ -339,7 +355,10 @@ export function readConfigRecord(value: unknown, scope: TimberConfigScope): Conf
 	if (value.scope !== timberScopeName(scope)) return null;
 	if ((path !== null && !isText(path)) || (revision !== null && !isText(revision)) || !isTextList(invalidFields)) return null;
 	if (!isTable(credentials) || !isChange(credentials.jira) || !isChange(credentials.linear)) return null;
-	return { result, path, revision, invalidFields: [...invalidFields], credentials: { jira: credentials.jira, linear: credentials.linear } };
+	// A Timber older than 0.1.4 leaves Bitbucket out: it never changes that login.
+	const bitbucket = credentials.bitbucket === undefined ? "unchanged" : credentials.bitbucket;
+	if (!isChange(bitbucket)) return null;
+	return { result, path, revision, invalidFields: [...invalidFields], credentials: { jira: credentials.jira, linear: credentials.linear, bitbucket } };
 }
 
 /** What `timber __app-config check` printed, checked against the integration that was asked for. */
@@ -367,12 +386,18 @@ function readScopeRequest(request: Table): string | null {
 	return null;
 }
 
+/** Left out, null to remove, or exactly an email and a token. */
+function isEmailLogin(value: unknown): boolean {
+	return value === undefined || value === null || (isTable(value) && isText(value.email) && isText(value.token) && Object.keys(value).length === 2);
+}
+
 function readCredentialsDraft(value: unknown): string | null {
 	if (value === undefined) return null;
 	if (!isTable(value)) return "Its credentials are not a table.";
-	for (const key of Object.keys(value)) if (key !== "jira" && key !== "linear") return "Its credentials name a service this app does not know.";
-	const { jira, linear } = value;
-	if (jira !== undefined && jira !== null && !(isTable(jira) && isText(jira.email) && isText(jira.token) && Object.keys(jira).length === 2)) return "Its Jira login is not an email and a token.";
+	for (const key of Object.keys(value)) if (key !== "jira" && key !== "linear" && key !== "bitbucket") return "Its credentials name a service this app does not know.";
+	const { jira, linear, bitbucket } = value;
+	if (!isEmailLogin(jira)) return "Its Jira login is not an email and a token.";
+	if (!isEmailLogin(bitbucket)) return "Its Bitbucket login is not an email and a token.";
 	if (linear !== undefined && linear !== null && !(isTable(linear) && isText(linear.token) && Object.keys(linear).length === 1)) return "Its Linear login is not a key.";
 	return null;
 }

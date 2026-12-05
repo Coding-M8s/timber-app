@@ -10,6 +10,7 @@ function settings(change: { effective?: TrackerSettings["effective"]; jira?: Par
 		credentials: {
 			jira: { configured: false, state: "none", environmentOverride: false, ...change.jira },
 			linear: { state: "none", environmentOverride: false, ...change.linear },
+			bitbucket: null,
 		},
 	};
 }

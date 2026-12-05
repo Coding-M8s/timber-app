@@ -184,7 +184,7 @@ describe("a group of Timber's settings as data", () => {
 
 	test("Timber's answer to a save becomes the group's outcome", () => {
 		const failure = { command: "timber config apply", diagnostic: "No.", output: null };
-		const credentials = { jira: "unchanged", linear: "unchanged" } as const;
+		const credentials = { jira: "unchanged", linear: "unchanged", bitbucket: "unchanged" } as const;
 		expect(outcomeOfSave({ outcome: "saved", command: "timber config apply", revision: null, credentials })).toEqual({ state: "saved" });
 		expect(outcomeOfSave({ outcome: "invalid", invalidFields: ["editor.command is invalid"], failure })).toEqual({ state: "invalid", fields: ["editor.command is invalid"], failure });
 		expect(outcomeOfSave({ outcome: "conflict", failure })).toEqual({ state: "conflict", failure });
@@ -204,6 +204,7 @@ describe("a group of Timber's settings as data", () => {
 const CREDENTIALS: TimberCredentialStates = {
 	jira: { configured: true, state: "saved", environmentOverride: false },
 	linear: { state: "none", environmentOverride: true },
+	bitbucket: { state: "saved", environmentOverride: false },
 };
 
 describe("the fields of a group on screen", () => {

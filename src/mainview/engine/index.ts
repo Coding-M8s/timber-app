@@ -66,7 +66,9 @@ export async function createEngine(): Promise<Engine> {
 	// and timberMock.forcePush("/work/timber", "main") acts out a fetch that found a rewritten upstream.
 	// For Timber's settings: timberMock.setTimberConfig("/work/timber", { remote: "origin" }) acts out a change made
 	// outside the app (a save based on the earlier read is then a conflict), timberMock.breakTimberConfig(path, "Invalid TOML")
-	// a file Timber cannot read, and timberMock.setConnection(false) a login check that fails.
+	// a file Timber cannot read, and timberMock.setConnection(false) a login check that fails. Removing the Bitbucket login in
+	// Settings, Machine makes /work/billing's pull requests need Bitbucket sign-in, and saving one reads them again;
+	// timberMock.setBitbucketLoginUnknown(true) acts out a Timber that says nothing of a Bitbucket login.
 	// For workflows: timberMock.setWorkflows("/work/timber", { ok: false, message: "..." }), or null for the sample.
 	// For the New worktree Tracker field: timber has GitHub and Jira, api-server GitHub only. timberMock.setGithubRemote(path, false)
 	// takes GitHub away (null for the sample), and saving or removing a Jira or Linear login in Settings adds or takes away that tracker.

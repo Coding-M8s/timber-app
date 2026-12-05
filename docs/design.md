@@ -880,7 +880,11 @@ change them here first when they change.
   repository on Bitbucket), "not on GitHub" (on neither GitHub nor
   Bitbucket), "PRs failed", or "PRs unknown" when Timber's answer could not
   be read. The reason is in its tooltip, naming the host. Never a dialog,
-  and never a prompt to sign in.
+  and the app never opens one by itself to ask for a login. In the
+  workspace header, "PRs need Bitbucket sign-in" is a quiet link-styled
+  button that opens Settings, Machine at its Bitbucket login, where Timber
+  saves one (issue 661); beside the repository's name, inside its button,
+  it stays a word.
 - An agent's state comes from the Program Status Protocol (OSC 7501) it
   writes to its terminal: Working, Needs you (approval, question, or
   sign-in), Done, Idle, Error, Stopped, or crashed with its code. Each has
@@ -2649,8 +2653,9 @@ logins. The app never reads a tracker login and never signs in.
   tracker in a panel, then a card each for GitHub, Jira, and Linear, with
   what names the sprint on top and the login, its line, and Test connection
   below; while the Jira site is not set here, why the sprint and project
-  are missing is the site choice's hint), and Workflows. The setup wizard
-  draws the same fields as before, with no groups or cards.
+  are missing is the site choice's hint), in Machine only "Bitbucket
+  login" (issue 661), and Workflows. The setup wizard draws the same fields
+  as before, with no groups or cards, and no Bitbucket login.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,
@@ -2746,6 +2751,18 @@ logins. The app never reads a tracker login and never signs in.
   GitHub project or milestone, a Linear team. The Issues board's "not set
   up", no tracker, and sign-in needed lines offer "Open Issue tracking
   settings", which opens that group for the board's repository.
+  Machine has a "Bitbucket login" group after Issue tracking (issue 661),
+  for the one login `timber pr` uses on bitbucket.org: "A login is saved."
+  or "No login is saved." (never a value), and, when BITBUCKET_EMAIL or
+  BITBUCKET_API_TOKEN is set for the app, that it replaces the saved one,
+  as for Jira; Bitbucket email and a hidden Bitbucket API token, never
+  filled in; "Remove the saved Bitbucket login" when one is saved; Test
+  connection with its command; and its own Save, held while both fields
+  are empty. One field typed sends both, and Timber says which login it
+  refuses at the token. Its line says a save writes the machine file as
+  `timber setup` does, and creates it when there is none. A Timber that
+  does not say whether a Bitbucket login is saved shows a note in place of
+  the group, to update Timber or use `timber setup`.
   A Workflows group, in both sections and not in the setup wizard, lists
   the named workflows the scope sets, one row each with its description and
   what it does (setup commands, editor, agent), and in a repository the

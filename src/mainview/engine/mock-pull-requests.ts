@@ -133,9 +133,13 @@ export const samplePullRequestFailures: Readonly<Record<string, { reason: PullRe
 	},
 };
 
-/** What Timber would answer for a repository from the samples. */
-export function sampleAnswer(repository: Repository): PullRequestList {
-	const failure = samplePullRequestFailures[repository.path];
+/** What Timber says of each worktree on bitbucket.org with no Bitbucket login. */
+const NO_BITBUCKET_LOGIN = { reason: "sign-in-needed", diagnostic: "No usable Bitbucket login. Run timber setup to save an Atlassian email and Bitbucket API token, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN." } as const;
+
+/** What Timber would answer for a repository from the samples. One on bitbucket.org needs a Bitbucket login, which `bitbucketLogin` says is saved. */
+export function sampleAnswer(repository: Repository, bitbucketLogin = true): PullRequestList {
+	const loginNeeded = !bitbucketLogin && samplePullRequestHosts[repository.path] === "bitbucket";
+	const failure = loginNeeded ? NO_BITBUCKET_LOGIN : samplePullRequestFailures[repository.path];
 	const worktrees = repository.worktrees.map((worktree): PullRequestEntry => {
 		const { path, branch } = worktree;
 		if (branch === null) return { path, branch, outcome: "none" };
@@ -151,9 +155,11 @@ export function sampleAnswer(repository: Repository): PullRequestList {
 /**
  * Pull requests acted out from sample data, for the browser build and tests.
  * As the main process does, a repository must be in the list and Timber must
- * be ready, with the main process's words for when it is not.
+ * be ready, with the main process's words for when it is not. A repository
+ * on bitbucket.org reads as needing sign-in while `bitbucketLogin` says the
+ * mock's Timber has no Bitbucket login, as Settings, Machine can save one.
  */
-export function createMockPullRequests(listed: (path: string) => Repository | undefined, timber: () => TimberStatus): PullRequestCapabilities & PullRequestControls & PullRequestOpening {
+export function createMockPullRequests(listed: (path: string) => Repository | undefined, timber: () => TimberStatus, bitbucketLogin: () => boolean = () => true): PullRequestCapabilities & PullRequestControls & PullRequestOpening {
 	const chosen = new Map<string, PullRequestList>();
 	const reads = new Map<string, number>();
 	// Pull requests the acted `timber pr` opened or found, by repository and then worktree path.
@@ -176,7 +182,7 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 			if (!found) return { ok: false, message: `${repository} is not a repository in the app's list.` };
 			const notReady = timberNotReady(timber());
 			if (notReady !== null) return { ok: false, message: notReady };
-			return structuredClone(withOpened(repository, chosen.get(repository) ?? sampleAnswer(found)));
+			return structuredClone(withOpened(repository, chosen.get(repository) ?? sampleAnswer(found, bitbucketLogin())));
 		},
 		openedPullRequest(repository, worktree, pull) {
 			const mine = opened.get(repository) ?? new Map<string, PullRequest>();

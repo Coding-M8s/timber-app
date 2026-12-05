@@ -1,0 +1,1 @@
+{"schemaVersion":1,"integration":"bitbucket","ok":false,"source":"saved","account":null,"diagnostic":"Bitbucket login is missing. Run timber setup to save an Atlassian email and Bitbucket API token, or supply BITBUCKET_EMAIL and BITBUCKET_API_TOKEN."}

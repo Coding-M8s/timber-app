@@ -18,7 +18,7 @@ const snapshot = (values: TimberSettingsSnapshot["values"], effective: TimberSet
 	revision: "r1",
 	values,
 	effective,
-	credentials: { jira: { configured: false, state: "none", environmentOverride: false }, linear: { state: "none", environmentOverride: false } },
+	credentials: { jira: { configured: false, state: "none", environmentOverride: false }, linear: { state: "none", environmentOverride: false }, bitbucket: null },
 });
 
 describe("textFieldLook", () => {

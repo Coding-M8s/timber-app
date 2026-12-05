@@ -35,6 +35,8 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
 			"Default issue tracker", "Project", "Milestone", "Jira site", "Site address", "Cloud ID", "Current sprint from", "Board ID", "Sprint JQL",
 			"Jira project", "Jira email", "Jira API token", "Remove the saved Jira login", "Team", "Linear API key", "Remove the saved Linear key",
 		]),
+		// The Bitbucket login is the machine's alone (issue 661).
+		...repository ? [] : inGroup(SETTINGS_GROUP_TITLES.bitbucket, ["Bitbucket email", "Bitbucket API token", "Remove the saved Bitbucket login"]),
 		{ label: SETTINGS_GROUP_TITLES.workflows },
 	];
 }

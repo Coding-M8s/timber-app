@@ -11666,3 +11666,65 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and headless Chrome:
 - Not run: the Electrobun window on any platform, where Escape's default
   in the webview may differ from Chrome's, and Windows and macOS (Cmd+F is checked only as pure logic
   and markup).
+
+## Settings: save, replace, and check the Bitbucket login (issue 661)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5:
+
+- Fixtures, with local folders written `/work/...`: the `*bitbucket*`
+  files in `tests/fixtures/timber-config` are what Timber main 78d8952,
+  run with Bun from source, printed and wrote for
+  `timber __app-config read`, `apply`, and `check bitbucket` in the
+  machine scope, with a private HOME and XDG_CONFIG_HOME and no credential
+  variables except for `read-machine-bitbucket-environment.json`, which had
+  BITBUCKET_EMAIL and BITBUCKET_API_TOKEN set to made-up values. The login
+  saved was a made-up email and token; `check-bitbucket-rejected.json` is
+  Bitbucket refusing a made-up draft login. No result file holds either.
+  The older fixtures, from a 0.1.2 build, leave the Bitbucket login out and
+  stand for a Timber that does not say it.
+- Observed with Timber main: a save that sends only `credentials.bitbucket`
+  with `values: {}` and no machine file writes Timber's commented
+  `config.toml`, so the group's line says a save writes the machine file.
+- `bun run test tests/bitbucket-login.test.tsx tests/timber-config.test.ts tests/settings-timber-browser.test.ts tests/pull-request-markers.test.tsx tests/pull-request-tab.test.tsx tests/timber-settings.test.tsx tests/mock-timber-config.test.ts tests/timber-sections-parts.test.ts tests/issue-trackers.test.ts tests/issue-trackers-reader.test.ts tests/setup-wizard-fields.test.tsx tests/setup-wizard.test.ts tests/setup-wizard-dialog-parts.test.ts tests/setup-prompt.test.tsx tests/setup-state.test.ts tests/setup-wait.test.ts tests/cli-first-setup.test.ts tests/agent-registry.test.ts tests/issue-board.test.tsx tests/pull-request-create.test.tsx tests/reviewer-suggestions.test.tsx tests/store.test.ts tests/timber-settings-format.test.ts tests/workflow-settings-format.test.ts tests/issue-link.test.tsx tests/timings.test.ts`:
+  567 passed, 0 failed, 26 files, browser tests included.
+- CI's first run failed tests/settings-buttons-browser.test.ts, which
+  counted three Test connection buttons in Global; it now expects four
+  there. `bun run test tests/settings-buttons-browser.test.ts
+  tests/settings-buttons-light-browser.test.ts
+  tests/settings-buttons-dark-browser.test.ts tests/jira-token-browser.test.ts
+  tests/workflow-settings-browser.test.ts tests/settings-browser.test.ts`:
+  36 passed, 0 failed.
+- CI's Fallow job, with measured coverage, scored the group's component
+  untested (browser tests give no coverage), so its fields are now
+  `BitbucketLoginFields`, rendered in tests/bitbucket-login.test.tsx
+  (15 passed, 0 failed), with the rest in small functions.
+  `bun run test tests/settings-timber-browser.test.ts
+  tests/settings-buttons-browser.test.ts`: 33 passed, 0 failed. The audit
+  again finds no introduced issues.
+- CI's test-windows failed once with `EBUSY: resource busy or locked` in
+  WorktreeCommands.pullRequest, which this change does not touch.
+- `bun run typecheck`, `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main` ("No introduced
+  issues") pass.
+- tests/timber-config.test.ts reads the recorded reads (none, saved, the
+  environment's), an older read as null, the save records (saved, removed,
+  invalid, an older one as unchanged), the checks, and the window's requests.
+- tests/bitbucket-login.test.tsx: what a save and a check send, what is said
+  of a saved login and the environment's, Timber's message at the token, the
+  machine's groups, the mock acting the login out, the pull requests read
+  again after a save changed it and not after one that did not, and the
+  header's button.
+- tests/settings-timber-browser.test.ts, in headless Chrome: Machine's
+  groups with "Bitbucket login" after Issue tracking; saving and removing a
+  login with its fields never filled in; Test connection with nothing typed;
+  "PRs need Bitbucket sign-in" in a worktree's header opening Settings,
+  Machine with the group's title holding the keyboard; and a Timber that
+  says nothing of the login showing a note in place of the group.
+- After rebasing onto the settings search (issue 660), the Bitbucket
+  login's group heading and labels join `SETTINGS_SEARCH_ITEMS` for
+  Machine. The targeted files above, the settings browser tests, the
+  settings search tests, tests/settings-nav.test.ts,
+  tests/app-shell.test.tsx, and tests/issue-tracking-link-browser.test.ts:
+  704 passed, 0 failed, 38 files; typecheck, `check:fallow:quick`, and the
+  audit pass.
+- Not run: the real app with a real Bitbucket login, and Windows and macOS.

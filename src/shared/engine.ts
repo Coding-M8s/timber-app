@@ -575,7 +575,7 @@ export interface Engine {
 	 */
 	saveTimberSettings(request: TimberSettingsSaveRequest): Promise<TimberSettingsSaveResult>;
 	/**
-	 * Check that Timber can sign in to GitHub, Jira, or Linear with `timber
+	 * Check that Timber can sign in to GitHub, Jira, Linear, or Bitbucket with `timber
 	 * __app-config check`, using the drafted settings and any login typed but
 	 * not saved. Saves nothing, whatever the answer. The command is
 	 * `connectionCheckArguments` in ./timber-config.ts.

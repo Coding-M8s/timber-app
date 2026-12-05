@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createTimberSettings } from "../src/bun/timber-settings";
 import {
-	type TimberSettingsSaveRequest, type TimberValues, checkConnectionRequest, checkSaveRequest, invalidFieldPath, invalidFieldsAt, readConnectionCheck, readSettingsOutput,
+	type TimberSettingsSaveRequest, type TimberValues, checkConnectionRequest, checkSaveRequest, invalidFieldPath, readConfigRecord, invalidFieldsAt, readConnectionCheck, readSettingsOutput,
 	readTimberValues, settingsInput, shownApplyArguments, shownCheckArguments,
 } from "../src/shared/timber-config";
 import { describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
@@ -32,7 +32,7 @@ describe("what Timber's settings commands print", () => {
 				revision: "222f601cc704ea0c5d41d925ec0fc5d049ca1f1f58e2f54bbc3cbd1602573218",
 				values: { agent: { command: "claude", args: [], enabled: true } },
 				effective: { agent: { command: "claude", args: [], enabled: true } },
-				credentials: { jira: { configured: false, state: "none", environmentOverride: false }, linear: { state: "none", environmentOverride: false } },
+				credentials: { jira: { configured: false, state: "none", environmentOverride: false }, linear: { state: "none", environmentOverride: false }, bitbucket: null },
 			},
 		});
 		const repository = readSettingsOutput(recordedConfig.reads.repository, "repository");
@@ -128,6 +128,54 @@ describe("what Timber's settings commands print", () => {
 		expect(checkConnectionRequest({ scope: "machine", repository: null, integration: "linear", values: {}, credentials: { linear: { token: SECRET } } })).toBeNull();
 	});
 
+	test("a read says whether a Bitbucket login is saved and whether the environment replaces it, and a Timber without one says nothing", () => {
+		const login = (text: string) => {
+			const read = readSettingsOutput(text, "machine");
+			if (!read.ok) throw new Error(read.message);
+			return read.value.credentials.bitbucket;
+		};
+		expect(login(recordedConfig.bitbucket.reads.none)).toEqual({ state: "none", environmentOverride: false });
+		expect(login(recordedConfig.bitbucket.reads.saved)).toEqual({ state: "saved", environmentOverride: false });
+		expect(login(recordedConfig.bitbucket.reads.environment)).toEqual({ state: "saved", environmentOverride: true });
+		// Timber 0.1.2 left it out: the app says it needs a newer Timber.
+		expect(login(recordedConfig.reads.machine)).toBeNull();
+		// Said in a shape this app does not know, the read is not used.
+		expect(readSettingsOutput(recordedConfig.bitbucket.reads.saved.replace('"bitbucket":{"state":"saved"', '"bitbucket":{"state":"kept"'), "machine")).toMatchObject({ ok: false });
+		expect(readSettingsOutput(recordedConfig.bitbucket.reads.saved.replace(/"bitbucket":\{[^}]*\}/, '"bitbucket":true'), "machine")).toMatchObject({ ok: false });
+	});
+
+	test("a save's record says what became of the Bitbucket login, and an older record that leaves it out left it alone", () => {
+		const change = (text: string) => {
+			const result = readTimberResult("config", text, 0);
+			return result.record === null ? null : readConfigRecord(result.record.fields.config, "machine")?.credentials;
+		};
+		expect(change(recordedConfig.bitbucket.results.saved)).toEqual({ jira: "unchanged", linear: "unchanged", bitbucket: "saved" });
+		expect(change(recordedConfig.bitbucket.results.removed)).toEqual({ jira: "unchanged", linear: "unchanged", bitbucket: "removed" });
+		expect(readTimberResult("config", recordedConfig.bitbucket.results.invalid, 1)).toMatchObject({ outcome: "failed", record: { fields: { config: { result: "invalid", invalidFields: ["credentials.bitbucket is invalid"] } } } });
+		const older = readTimberResult("config", recordedConfig.results.saved, 0);
+		expect(older.record === null ? null : readConfigRecord(older.record.fields.config, "repository")?.credentials).toEqual({ jira: "unchanged", linear: "unchanged", bitbucket: "unchanged" });
+		expect(change(recordedConfig.bitbucket.results.saved.replace('"bitbucket":"saved"', '"bitbucket":"kept"'))).toBeUndefined();
+	});
+
+	test("a Bitbucket check says whether the login was accepted, never with the login in it", () => {
+		expect(readConnectionCheck(recordedConfig.bitbucket.checks.missing, "bitbucket")).toMatchObject({ ok: true, value: { integration: "bitbucket", ok: false, source: "saved", account: null, diagnostic: expect.stringContaining("Bitbucket login is missing") } });
+		expect(readConnectionCheck(recordedConfig.bitbucket.checks.rejected, "bitbucket")).toMatchObject({ ok: true, value: { ok: false, source: "draft", diagnostic: expect.stringContaining("did not accept the login") } });
+		expect(recordedConfig.bitbucket.checks.rejected).not.toContain("ATATT");
+		expect(readConnectionCheck(recordedConfig.bitbucket.checks.missing, "jira")).toMatchObject({ ok: false });
+		expect(describeTimberCommand(shownCheckArguments("bitbucket", "machine"))).toBe("timber __app-config check bitbucket --scope global --input-file <settings draft>");
+	});
+
+	test("a Bitbucket login from the window is an email and a token, or null to remove it", () => {
+		const good: TimberSettingsSaveRequest = { scope: "machine", repository: null, revision: REVISION, values: {}, editTracked: false };
+		expect(checkSaveRequest({ ...good, credentials: { bitbucket: { email: "sam@example.invalid", token: SECRET } } })).toBeNull();
+		expect(checkSaveRequest({ ...good, credentials: { bitbucket: null } })).toBeNull();
+		const wrong = checkSaveRequest({ ...good, credentials: { bitbucket: { token: SECRET } } });
+		expect(wrong).toBe("Its Bitbucket login is not an email and a token.");
+		expect(checkSaveRequest({ ...good, credentials: { bitbucket: { email: "sam@example.invalid", token: SECRET, extra: 1 } } })).not.toBeNull();
+		expect(checkConnectionRequest({ scope: "machine", repository: null, integration: "bitbucket", values: {}, credentials: { bitbucket: { email: "sam@example.invalid", token: SECRET } } })).toBeNull();
+		expect(JSON.parse(settingsInput(REVISION, {}, { bitbucket: null }))).toEqual({ schemaVersion: 1, revision: REVISION, values: {}, credentials: { bitbucket: null } });
+	});
+
 	test("Timber's messages are put at the field they name", () => {
 		expect(invalidFieldPath("hooks.post_create.1 is invalid")).toBe("hooks.post_create.1");
 		expect(invalidFieldPath("credentials.jira needs a configured Jira site")).toBe("credentials.jira");
@@ -214,7 +262,8 @@ describe("running Timber's settings commands", () => {
 			outcome: "saved",
 			command: "timber __app-config apply --scope repository --input-file <settings draft> --result-file <temporary file>",
 			revision: "52441784169784f4e58405d1d51e5979b4cc3552f4e87ef5c4aa8dc5af13e679",
-			credentials: { jira: "unchanged", linear: "unchanged" },
+			// Timber 0.1.2 says nothing of Bitbucket, whose login it never changes.
+			credentials: { jira: "unchanged", linear: "unchanged", bitbucket: "unchanged" },
 		});
 		const notes = timber.notes();
 		expect(notes.arguments).toEqual(["__app-config", "apply", "--scope", "repository", "--input-file", notes.inputFile!, "--result-file", notes.resultFile!]);
