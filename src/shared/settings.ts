@@ -299,6 +299,8 @@ function writeLayout(layout: Layout) {
 		issueLists: { ...layout.issueLists },
 		// Written only once a custom filter was ticked, so an older file stays as it was.
 		...recordWhenAny("issueFilters", layout.issueFilters),
+		// Written only once a saved filter was ticked, so an older file stays as it was.
+		...recordWhenAny("savedIssueFilters", layout.savedIssueFilters),
 		// Written only once Board or List was chosen, so an older file stays as it was.
 		...recordWhenAny("issueViews", layout.issueViews),
 		// Written only once a quick filter was set, so an older file stays as it was.

@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { filterMenuNote } from "../src/mainview/components/CustomFiltersMenu";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { sampleBoardFilterList, sampleBoardFilters, sampleFilteredList } from "../src/mainview/engine/mock-issue-lists";
 import {
 	EMPTY_FILTERED, FILTER_LIMIT_NOTE, NO_BOARD_FILTERS, OPEN_TRACKING_SETTINGS, READING_FILTERS, boardColumns, describeFiltersButton, describeFiltersNotRead,
-	describeGoneFilters, describeListSummary, describeNoFilterMatch, matchingFilters, quotedNames,
+	describeFilterMenuNote, describeGoneFilters, describeListSummary, describeNoFilterMatch, matchingFilters, quotedNames,
 } from "../src/mainview/issue-board-format";
-import { boardKey, boardView, emptyBoard, filterMenu, goneFilters, hiddenLists, listsToRead, shownFilters, toggledFilters, withFilters, withRead } from "../src/mainview/store/issue-board";
+import { boardKey, boardView, emptyBoard, filterMenu, goneFilters, hiddenLists, listsToRead, shownFilters, toggledFilters, withFilters, withRead, withSavedFilters } from "../src/mainview/store/issue-board";
 import { createAppStore } from "../src/mainview/store/store";
 import type { BoardFiltersResult, FilterRef } from "../src/shared/board-filters";
 import type { IssueListResult } from "../src/shared/issue-lists";
@@ -63,7 +62,7 @@ const NO_BOARD: BoardFiltersResult = { ok: true, outcome: "failed", reason: "not
 
 describe("the ticked filters in the layout", () => {
 	test("are read as a list per repository with their names, each once; the old single saved filter is read as none", () => {
-		const read = readLayout({ issueFilters: {
+		const read = readLayout({ savedIssueFilters: {}, issueFilters: {
 			"/a": [{ id: "101", name: " To Do " }, { id: "0", name: "x" }, { id: "7" }, { id: "101", name: "Again" }, "104"],
 			"/b": { id: "10010", name: "Release 3.2 blockers" },
 			"/c": [],
@@ -71,7 +70,7 @@ describe("the ticked filters in the layout", () => {
 		} });
 		expect(read.issueFilters).toEqual({ "/a": [TO_DO] });
 		const many = Array.from({ length: 25 }, (_, index) => ({ id: String(index + 1), name: `F${index}` }));
-		expect(readLayout({ issueFilters: { "/a": many } }).issueFilters["/a"]).toHaveLength(20);
+		expect(readLayout({ savedIssueFilters: {}, issueFilters: { "/a": many } }).issueFilters["/a"]).toHaveLength(20);
 	});
 
 	test("are chosen, compared in order, and forgotten when none are left or with the repository", () => {
@@ -126,8 +125,8 @@ describe("the board's model with custom filters", () => {
 
 	test("a list's key holds the ticked IDs in one order, so the same filters ticked another way read the same", () => {
 		expect(boardKey("jira", "open")).toBe("jira open");
-		expect(boardKey("jira", "open", ["104", "101"])).toBe(boardKey("jira", "open", ["101", "104"]));
-		expect(boardKey("jira", "open", ["101"])).not.toBe(boardKey("jira", "open"));
+		expect(boardKey("jira", "open", { board: ["104", "101"], saved: [] })).toBe(boardKey("jira", "open", { board: ["101", "104"], saved: [] }));
+		expect(boardKey("jira", "open", { board: ["101"], saved: [] })).not.toBe(boardKey("jira", "open"));
 	});
 
 	test("the ticked filters apply on Jira only, once the board's filters were read, and not when unsupported or not set up", () => {
@@ -140,7 +139,7 @@ describe("the board's model with custom filters", () => {
 		// A read that failed for another reason still applies them as ticked.
 		expect(shownFilters(withFilters(jira(), { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" }), "jira", [TO_DO])).toEqual([TO_DO]);
 		expect(boardView(board, "open", [TO_DO]).filters).toEqual([{ id: "101", name: "Renamed" }]);
-		expect(listsToRead(board, "open", [BUGS, TO_DO])).toEqual([{ list: "open", filters: ["105", "101"] }]);
+		expect(listsToRead(board, "open", [BUGS, TO_DO])).toEqual([{ list: "open", filters: { board: ["105", "101"], saved: [] } }]);
 	});
 
 	test("under custom filters only the sprint can be missing: plain Open issues not set up does not move the board", () => {
@@ -162,30 +161,33 @@ describe("the board's model with custom filters", () => {
 		expect(toggledFilters(board, twenty, twenty[0]!)).toHaveLength(19);
 	});
 
-	test("the menu: hidden off Jira, unsupported, or not set up; reading, found, and failed keep ticked ones offered", () => {
-		const board = jira();
+	test("the menu: hidden off Jira, or with neither kind offered; reading, found, and failed keep ticked ones offered", () => {
+		// The saved filters answered unsupported, so the board group alone decides.
+		const board = withSavedFilters(jira(), { ok: false, unsupported: true, message: "old" });
+		const boardGroup = (menu: ReturnType<typeof filterMenu>) => menu.kind === "choices" ? menu.board : menu;
 		expect(filterMenu(board, "github", [])).toEqual({ kind: "hidden" });
 		expect(filterMenu(withFilters(board, UNSUPPORTED), "jira", [])).toEqual({ kind: "hidden" });
 		expect(filterMenu(withFilters(board, NO_BOARD), "jira", [TO_DO])).toEqual({ kind: "hidden" });
-		expect(filterMenu(board, "jira", [TO_DO])).toEqual({ kind: "choices", filters: [TO_DO], state: "reading", reason: "" });
-		const all = filterMenu(withFilters(board, filtersFound()), "jira", [TO_DO]);
+		expect(boardGroup(filterMenu(board, "jira", [TO_DO]))).toEqual({ kind: "choices", filters: [TO_DO], state: "reading", reason: "" });
+		const all = boardGroup(filterMenu(withFilters(board, filtersFound()), "jira", [TO_DO]));
 		expect(all.kind === "choices" && all.filters.map(filter => filter.name)).toEqual(sampleBoardFilters.map(filter => filter.name));
 		const offline: BoardFiltersResult = { ok: true, outcome: "failed", reason: "offline", diagnostic: "Could not reach Jira." };
-		expect(filterMenu(withFilters(board, offline), "jira", [TO_DO])).toEqual({ kind: "choices", filters: [TO_DO], state: "failed", reason: "Could not reach Jira." });
+		expect(boardGroup(filterMenu(withFilters(board, offline), "jira", [TO_DO]))).toEqual({ kind: "choices", filters: [TO_DO], state: "failed", reason: "Could not reach Jira." });
 		// A later failure keeps the filters found before.
-		expect(filterMenu(withFilters(withFilters(board, filtersFound()), offline), "jira", [])).toMatchObject({ state: "found" });
+		expect(boardGroup(filterMenu(withFilters(withFilters(board, filtersFound()), offline), "jira", []))).toMatchObject({ state: "found" });
 	});
 
-	test("the menu's line: reading, not read, none on the board, no match, and the cap", () => {
-		const choices = (filters: FilterRef[], state: "found" | "reading" | "failed", reason = "") => ({ kind: "choices" as const, filters, state, reason });
-		expect(filterMenuNote(choices([], "reading"), 0, "", 0)).toBe(READING_FILTERS);
-		expect(filterMenuNote(choices([TO_DO], "reading"), 1, "", 1)).toBe(READING_FILTERS);
-		expect(filterMenuNote(choices([TO_DO], "failed", "No login."), 1, "", 1)).toBe(describeFiltersNotRead("No login."));
-		expect(filterMenuNote(choices([], "failed", "No login."), 0, "", 0)).toBe(describeFiltersNotRead("No login."));
-		expect(filterMenuNote(choices([], "found"), 0, "", 0)).toBe(NO_BOARD_FILTERS);
-		expect(filterMenuNote(choices([TO_DO], "found"), 0, "zz", 0)).toBe(describeNoFilterMatch("zz"));
-		expect(filterMenuNote(choices([TO_DO], "found"), 1, "", 20)).toBe(FILTER_LIMIT_NOTE);
-		expect(filterMenuNote(choices([TO_DO], "found"), 1, "", 1)).toBe("");
+	test("the menu's line for board filters alone: reading, not read, none on the board, no match, and the cap", () => {
+		const choices = (total: number, shown: number, ticked: number, state: "found" | "reading" | "failed", reason = "") => ({ kind: "choices" as const, total, shown, ticked, state, reason });
+		const hidden = { kind: "hidden" as const };
+		expect(describeFilterMenuNote(choices(0, 0, 0, "reading"), hidden, "")).toBe(READING_FILTERS);
+		expect(describeFilterMenuNote(choices(1, 1, 1, "reading"), hidden, "")).toBe(READING_FILTERS);
+		expect(describeFilterMenuNote(choices(1, 1, 1, "failed", "No login."), hidden, "")).toBe(describeFiltersNotRead("No login."));
+		expect(describeFilterMenuNote(choices(0, 0, 0, "failed", "No login."), hidden, "")).toBe(describeFiltersNotRead("No login."));
+		expect(describeFilterMenuNote(choices(0, 0, 0, "found"), hidden, "")).toBe(NO_BOARD_FILTERS);
+		expect(describeFilterMenuNote(choices(1, 0, 0, "found"), hidden, "zz")).toBe(describeNoFilterMatch("zz"));
+		expect(describeFilterMenuNote(choices(1, 1, 20, "found"), hidden, "")).toBe(FILTER_LIMIT_NOTE);
+		expect(describeFilterMenuNote(choices(1, 1, 1, "found"), hidden, "")).toBe("");
 	});
 
 	test("only a found read says which ticked filters are gone", () => {
@@ -205,11 +207,11 @@ describe("the mock engine's custom filters", () => {
 	});
 
 	test("a list keeps the board's issues matching every filter, names them in board order, and an unknown one is not found", () => {
-		expect(keys(sampleFilteredList("open", "jira", ["101"]))).toEqual(["TIM-96", "TIM-91", "TIM-90", "TIM-8"]);
-		expect(keys(sampleFilteredList("open", "jira", ["104", "101"]))).toEqual(["TIM-96", "TIM-91", "TIM-8"]);
-		expect(sampleFilteredList("open", "jira", ["104", "101"])).toMatchObject({ boardFilters: [TO_DO, ATTENTION] });
-		expect(keys(sampleFilteredList("sprint", "jira", ["101", "104"]))).toEqual(["TIM-91", "TIM-8"]);
-		expect(sampleFilteredList("open", "jira", ["999"])).toMatchObject({ ok: true, outcome: "failed", reason: "not-found" });
+		expect(keys(sampleFilteredList("open", "jira", { board: ["101"], saved: [] }))).toEqual(["TIM-96", "TIM-91", "TIM-90", "TIM-8"]);
+		expect(keys(sampleFilteredList("open", "jira", { board: ["104", "101"], saved: [] }))).toEqual(["TIM-96", "TIM-91", "TIM-8"]);
+		expect(sampleFilteredList("open", "jira", { board: ["104", "101"], saved: [] })).toMatchObject({ boardFilters: [TO_DO, ATTENTION] });
+		expect(keys(sampleFilteredList("sprint", "jira", { board: ["101", "104"], saved: [] }))).toEqual(["TIM-91", "TIM-8"]);
+		expect(sampleFilteredList("open", "jira", { board: ["999"], saved: [] })).toMatchObject({ ok: true, outcome: "failed", reason: "not-found" });
 	});
 });
 
@@ -348,9 +350,10 @@ describe("the board on the mock engine", () => {
 		expect(store.getState().layout.issueFilters[TIMBER]).toEqual([{ id: "101", name: "Backlog" }]);
 	});
 
-	test("a Timber without board-filters hides the button and never sends a filter: the board works as before", async () => {
+	test("a Timber without board-filters, and so without saved filters, hides the button and never sends a filter: the board works as before", async () => {
 		const engine = createMockEngine();
 		engine.setBoardFilters(UNSUPPORTED);
+		engine.setSavedFilters({ ok: false, unsupported: true, message: "old" });
 		const { store } = await jiraBoard(engine);
 		await store.toggleBoardFilter(TIMBER, TO_DO);
 		await store.refreshBoard(TIMBER);
@@ -358,7 +361,7 @@ describe("the board on the mock engine", () => {
 		const markup = render(store);
 		expect(buttonIn(markup)).toBeNull();
 		expect(summaryIn(markup)).toBe("TIM Sprint 14, Jira board, 7 issues");
-		expect(engine.issueListReads().every(read => read.boardFilters === undefined)).toBe(true);
+		expect(engine.issueListReads().every(read => read.boardFilters === undefined && read.savedFilters === undefined)).toBe(true);
 	});
 
 	test("filters that could not be read say so in a hint, and the ticked ones still apply", async () => {

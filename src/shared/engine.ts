@@ -34,6 +34,7 @@ import type { RestartPlan, RestartResult } from "./restart";
 import type { IssueSearchRequest, IssueSearchResult } from "./issue-search";
 import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
+import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
 import type { IssuePeopleRequest, IssuePeopleResult } from "./issue-people";
 import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
@@ -721,6 +722,19 @@ export interface Engine {
 	 * Read-only: no file, ref, or issue changes. Safe to call again.
 	 */
 	listBoardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
+	/**
+	 * The saved Jira filters the login can see, for the issues board's
+	 * Custom filters menu: starred, then owned, then shared, each with its
+	 * owner, read by `timber __app-issues filters` with Timber's own login
+	 * (./saved-filters.ts). The ticked ones narrow a list through
+	 * `listIssues` with their IDs in `savedFilters`. Other trackers answer
+	 * `not-configured`. Marked unsupported when the Timber found cannot list
+	 * them in this shape (0.4.0, or one without the query), and then the
+	 * menu's Saved filters group is hidden. Names are text from the tracker:
+	 * show them as text only. Read-only: no file, ref, or issue changes. Safe
+	 * to call again.
+	 */
+	listSavedFilters(request: SavedFiltersRequest): Promise<SavedFiltersResult>;
 	/**
 	 * The people an issue of the tracker can be assigned to, for the issues
 	 * board's Assign to menu, sorted by name, each once, with the signed-in

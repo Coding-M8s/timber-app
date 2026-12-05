@@ -851,6 +851,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listIssues: request => issueLists.list(request),
 			// Read-only, as listIssues: the custom filters of the repository's Jira board (see ./issue-lists.ts).
 			listBoardFilters: request => issueLists.boardFilters(request),
+			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
+			listSavedFilters: request => issueLists.savedFilters(request),
 			// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
 			listIssuePeople: request => issueLists.people(request),
 			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).

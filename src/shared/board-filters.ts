@@ -125,7 +125,12 @@ function readFoundFilters({ boardFilters, issues, sprint, truncated, reason, dia
 	return { ok: true, outcome: "found", filters };
 }
 
-function readFailedFilters({ reason, diagnostic }: Fields): BoardFiltersResult {
-	if (typeof reason !== "string" || !(REASONS as readonly string[]).includes(reason) || typeof diagnostic !== "string") return unreadable("its fields do not match its outcome");
+function readFailedFilters(record: Fields): BoardFiltersResult {
+	return readFilterFailure(record) ?? unreadable("its fields do not match its outcome");
+}
+
+/** A failed filters record's reason and diagnostic, or null when they cannot be read. Shared with the saved filters (./saved-filters.ts). */
+export function readFilterFailure({ reason, diagnostic }: Fields): { ok: true; outcome: "failed"; reason: IssueListFailureReason; diagnostic: string } | null {
+	if (typeof reason !== "string" || !(REASONS as readonly string[]).includes(reason) || typeof diagnostic !== "string") return null;
 	return { ok: true, outcome: "failed", reason: reason as IssueListFailureReason, diagnostic: failureText(diagnostic, DIAGNOSTIC_LIMIT) };
 }

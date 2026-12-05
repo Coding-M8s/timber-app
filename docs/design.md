@@ -1004,7 +1004,7 @@ logins. The app never reads a tracker login and never signs in.
   sprint and Assigned to me: only the board's issues that match every
   ticked filter show, so Open issues and Assigned to me then read the
   board, not the Jira project, and still leave done work out. The menu
-  says so under the list. Timber takes at most 20; at 20 the other boxes
+  says so under the Board filters group. Timber takes at most 20; at 20 the other boxes
   are disabled and a line says to untick one first. The button shows how
   many are ticked, and a screen reader hears "Custom filters, 2 ticked".
   The summary names them before the count, the first three and then how
@@ -1018,7 +1018,8 @@ logins. The app never reads a tracker login and never signs in.
   keyboard leaving it closes it too. While the filters are read for the
   first time the menu says "Reading the board's custom filters...", under
   any ticked ones; a board with none says "This
-  Jira board has no custom filters." The ticked filters are remembered per
+  Jira board has no custom filters. A team-managed board has none." (with
+  saved filters, see below). The ticked filters are remembered per
   repository beside the toggles, in board order, and apply once the
   board's filters were read in this run, so the board reads those first
   when it opens with filters ticked. Filters that could not be read leave
@@ -1031,9 +1032,59 @@ logins. The app never reads a tracker login and never signs in.
   that answer can also come from a wrong site or board. A renamed filter
   is remembered by its new name. The single saved filter an earlier
   version remembered is read as none. GitHub and Linear boards have no
-  button, and neither does a Jira board without `[jira].board` or a Timber
-  that cannot list custom filters (0.4.0 and before); the board then works
-  as without it.
+  button, and neither does a Timber that cannot list custom filters or
+  saved filters (0.4.0 and before); the board then works as without it.
+- The same menu lists saved Jira filters (issue 664): the filters the
+  login can see in Jira, its own, starred, and those shared with it
+  through a project, a group, or everyone signed in, such as "Needs My
+  attention". A team-managed board has no custom filters Timber can read,
+  so saved filters are where such a team keeps them. The menu has two
+  headed groups, "Board filters" in board order and "Saved filters"
+  starred first, then the person's own, then shared ones, as Jira lists
+  them. Under each saved filter's name it says "Starred", and "Shared by
+  <owner>" for one that is not the person's own ("Shared" when Jira names
+  no owner), so a starred filter of a teammate says both. The search box
+  narrows both groups, and a group with no match loses its heading; a
+  group with no filters beside one with filters shows nothing. Ticking a
+  saved filter narrows Open, In progress, and Done together with the
+  toggles and any custom filters: only issues matching every ticked filter
+  show. Without a custom filter the list is read through Jira's search, not
+  the board, so the summary says "Open issues in Jira, matching “Needs My
+  attention”, 3 issues"; with one it says "on the Jira board" and names
+  both kinds. Timber takes 20 of each; at 20 the group's other boxes are
+  disabled and the line says so for that group ("Timber applies at most 20
+  saved filters at once. Untick one to tick another."). The ticks are remembered per repository, apart from the custom
+  filters, in the order ticked, and apply once the saved filters were read
+  in this run: opening the board with ticks of either kind reads both
+  kinds of filters first, so the list is read once. A narrowed list with
+  nothing in it says "Nothing matches the ticked filters", and, with a
+  saved filter ticked, that a saved filter may cover other projects than
+  this repository's. The menu's one line under the groups says what it is
+  reading, what could not be read, "No custom filters match “...”." for a
+  search, and when there are no filters at all: "This Jira board has no
+  custom filters, and Jira has no saved filters of yours or shared with
+  you. A team-managed board has no custom filters: save a filter in Jira
+  to use it here." Without `[jira].board` the menu shows the saved filters
+  alone (it says "Jira has no saved filters of yours, and none shared with
+  you." when there are none), and with a Timber that has custom filters but
+  not saved filters it shows the custom filters alone ("This Jira board has
+  no custom filters. A team-managed board has none."), with no error. The
+  foot of the menu shows the command the list shown is read with, such as
+  `timber __app-issues open --tracker jira --limit 50 --filter 10174`, with
+  a `--board-filter` and a `--filter` per ticked filter that applies; it
+  changes with each tick, and leaves out the separate `--label` read of a
+  cut-off list. A saved filter no longer among those Jira lists is
+  unticked, and a line names it: "“Team triage” is no longer a saved
+  filter you can see in Jira, so it is no longer ticked." Only a whole list
+  says so: Timber lists at most 200, and a ticked filter past that stays
+  ticked and offered, with no mark; the menu's line then adds "Jira has
+  more saved filters than Timber lists. Star one in Jira to list it here.",
+  since starred ones are listed first. Saved filters that could not be read
+  leave a line under the pickers with Timber's reason, and the ticked ones
+  still apply. A Timber whose `filters` is the older list of 0.4.0, or one
+  without it, hides the group; 0.4.0, which has neither kind, is not asked
+  for saved filters again in that run until a Refresh finds custom
+  filters, so a Timber updated meanwhile shows them on that Refresh.
 - Under the pickers, one row of quick filters narrows the list already
   read (issue 630): a search box ("Search title or key"), which matches
   any part of a key, with or without `#`, so "123" finds ABU-123, or every
@@ -1247,9 +1298,9 @@ logins. The app never reads a tracker login and never signs in.
   not. When the list read afterwards does not show the worktree, the toast
   says so, and neither its tab nor setup starts.
 - The board reads when it opens, when a toggle is turned, a tracker is
-  picked, or a custom filter is ticked or unticked, and on Refresh; on a
-  Jira board opening, a tracker picked, and Refresh also read the board's
-  custom filters. There is no timer. "Read 2 minutes ago" says when. Each
+  picked, or a custom or saved filter is ticked or unticked, and on
+  Refresh; on a Jira board opening, a tracker picked, and Refresh also read
+  the board's custom filters and the saved filters. There is no timer. "Read 2 minutes ago" says when. Each
   column scrolls on its own and a long sprint draws only the cards in view.
   A sprint comes whole, up to Timber's 500, with or without Assigned to me;
   without Current sprint the board shows the first 50, and a cut-off list

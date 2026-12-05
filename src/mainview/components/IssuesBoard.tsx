@@ -6,14 +6,14 @@ import { allRefused, checkOutChoice } from "../check-out-format";
 import { describeAgo } from "../fetch-format";
 import { TRACKER_NAMES } from "../issue-format";
 import {
-	EMPTY_FILTERED, ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
-	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeHiddenList, describeListFailure,
+	ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
+	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeGoneSavedFilters, describeHiddenList, describeListCommand, describeSavedFiltersNotRead, emptyFiltered, describeListFailure,
 	describeFiltersNotRead, describePartial, describeTruncated, offersTrackingSettings, shownList, sprintLabel,
 } from "../issue-board-format";
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns, trackerColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
 import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
 import { QuickFiltersBar } from "./QuickFiltersBar";
@@ -36,7 +36,7 @@ import { boardStatuses, moveInputs, withMovesShown } from "../store/issue-moves"
 /** The view of one repository's board, as the store holds it now. */
 function useBoard(repository: string): BoardView {
 	const state = useAppState();
-	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository]);
+	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository]);
 }
 
 /** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
@@ -184,12 +184,12 @@ function noListBody({ view, openTrackingSettings }: BoardParts, tracker: IssueTr
 
 /** The board's body for the last good list: its columns, or why it is empty. */
 function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: IssueTracker) {
-	const filtered = parts.view.filters.length > 0;
+	const filtered = parts.view.filters.length > 0 || parts.view.savedFilters.length > 0;
 	if (good.result.outcome === "none") {
 		return isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
 	}
 	if (good.result.issues.length === 0) {
-		const empty = filtered ? EMPTY_FILTERED : describeEmptyList(list, tracker);
+		const empty = filtered ? emptyFiltered(parts.view.savedFilters.length > 0) : describeEmptyList(list, tracker);
 		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
 		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
 	}
@@ -324,13 +324,35 @@ function boardHints({ view, board }: BoardParts): BoardHint[] {
 /** The custom filters ticked for the repository, as remembered. */
 const tickedFilters = ({ state, repository }: BoardParts) => state.layout.issueFilters[repository] ?? [];
 
-/** The hint about custom filters, apart from the lists' hints, since Issue tracking settings cannot add a filter: ticked ones gone, or why they could not be read. */
+/** The saved filters ticked for the repository, as remembered. */
+const tickedSavedFilters = ({ state, repository }: BoardParts) => state.layout.savedIssueFilters[repository] ?? [];
+
+/** The menu of the board's custom and saved filters. */
+const boardFilterMenu = (parts: BoardParts) => filterMenu(parts.board, parts.view.tracker, tickedFilters(parts), tickedSavedFilters(parts));
+
+/** The list command with the filters that apply now, as the menu's foot shows it, or null while no list is shown. */
+function boardListCommand({ view }: BoardParts): string | null {
+	if (view.tracker === null || view.list === null) return null;
+	return describeListCommand(view.list, view.tracker, filterIds(view.filters), filterIds(view.savedFilters));
+}
+
+/**
+ * The hint about filters, apart from the lists' hints, since Issue tracking
+ * settings cannot add a filter: for each kind, ticked ones gone, or why
+ * they could not be read.
+ */
 function boardFilterHint(parts: BoardParts): string | null {
 	const { board, view } = parts;
 	if (view.tracker !== "jira") return null;
-	if (board.goneFilters.length > 0) return describeGoneFilters(board.goneFilters);
-	const menu = filterMenu(board, view.tracker, tickedFilters(parts));
-	return menu.kind === "choices" && menu.state === "failed" ? describeFiltersNotRead(menu.reason) : null;
+	const menu = boardFilterMenu(parts);
+	const failed = (group: FilterGroup) => menu.kind === "choices" && group.kind === "choices" && group.state === "failed" ? group.reason : null;
+	const boardReason = menu.kind === "choices" ? failed(menu.board) : null;
+	const savedReason = menu.kind === "choices" ? failed(menu.saved) : null;
+	const lines = [
+		board.goneFilters.length > 0 ? describeGoneFilters(board.goneFilters) : boardReason === null ? null : describeFiltersNotRead(boardReason),
+		board.goneSavedFilters.length > 0 ? describeGoneSavedFilters(board.goneSavedFilters) : savedReason === null ? null : describeSavedFiltersNotRead(savedReason),
+	].filter(line => line !== null);
+	return lines.length === 0 ? null : lines.join(" ");
 }
 
 function boardTitleLine({ store, repository, view, now }: BoardParts) {
@@ -387,7 +409,7 @@ function boardPickers(parts: BoardParts, hints: readonly BoardHint[], tracker: I
 			<div className="board-toggles" role="group" aria-label="Filter">
 				{(["sprint", "assigned"] as const).map(which => boardToggle(parts, hints, tracker, toggles[which], which))}
 			</div>
-			<CustomFiltersMenu repository={repository} menu={filterMenu(board, tracker, tickedFilters(parts))} board={board} ticked={tickedFilters(parts)} />
+			<CustomFiltersMenu repository={repository} menu={boardFilterMenu(parts)} board={board} ticked={tickedFilters(parts)} tickedSaved={tickedSavedFilters(parts)} command={boardListCommand(parts)} />
 			{choices.length > 0 && (
 				<label className="board-tracker">
 					<span>Tracker</span>
