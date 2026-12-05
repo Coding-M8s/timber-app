@@ -2840,6 +2840,21 @@ pre:focus-visible {
 	opacity: 0.55;
 }
 
+/*
+ * Settings, Pull: a card per repository. While Ask before pulling is off the
+ * switches are disabled, and each card's name and path are dimmed with them;
+ * the card itself keeps its border, so it still reads as a card. A path is
+ * long, so it wraps inside its card.
+ */
+.pull-cards .check:has(> input:disabled) > .check-text {
+	opacity: 0.55;
+}
+
+.pull-cards .check-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 /* One choice of a few: each choice a chip, the chosen one marked, in a row that wraps. */
 .settings-dialog fieldset:has(> .check > input[type="radio"]) {
 	flex-direction: row;

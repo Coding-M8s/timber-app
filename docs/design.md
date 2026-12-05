@@ -813,13 +813,16 @@ change them here first when they change.
   also in the row's menu and the command palette while it applies.
 - The Pull dialog can be skipped, because Pull runs Git, never a Timber
   command. Its "Don't ask before pulling in <repository>" box, ticked when
-  Pull is submitted, turns on that repository's "Skip pull confirmation";
-  Cancel saves nothing. Settings, Pull has "Ask before pulling", on by
-  default, and each repository's switch. The dialog shows only while the
-  first is on and the repository's switch is off. Otherwise Pull runs at
+  Pull is submitted, turns on that repository's card under "Skip for these
+  repositories" in Settings, Pull; Cancel saves nothing. Settings, Pull has
+  "Ask before pulling", on by default, and each repository's switch. The
+  dialog shows only while the first is on and the repository's switch is
+  off. Otherwise Pull runs at
   once from the row, the menu, and the palette, with a toast when it
   worked; a refusal or a failure opens the dialog with what Git said and
   the commands that ran. Push always shows its dialog.
+  While Ask is off the repositories' switches are disabled and keep what
+  they are set to.
 - A branch that is ahead and not behind gets a Push control in place of its
   up arrow and count, drawn the same way. It opens a dialog that shows
   `timber publish --result-file <temporary file> -- <worktree>` before it
@@ -2291,7 +2294,7 @@ logins. The app never reads a tracker login and never signs in.
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
   of setting; Agents, Chops, Editor, Fetching, Layout, Notifications,
-  Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
+  Pull, Rendering, Shortcuts, Tags, Terminal, and Theme follow them, and each other section adopts them in its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
     `SettingsSection.tsx`): a heading in sentence case, then a short
     description in the hint color, a line or two at most. A screen reader
@@ -2427,6 +2430,19 @@ logins. The app never reads a tracker login and never signs in.
   so none of them moves, and the switch is described by it too. When the
   grid's panel is 560px wide or less, each state's Play and Choose file go
   on a line under its sound, so the grid fits.
+  Settings, Pull (issue 600) has two groups: "Confirmation" ("Push always
+  shows its dialog."), with "Ask before pulling" and its hint under it,
+  then "Skip for these repositories", whose line is the hint for the list
+  ("Pull runs at once in each repository turned on here.", or while Ask is
+  off that no repository asks and these take effect when it is on again),
+  then a card per repository, in a list named "Repositories": a switch
+  with the repository's name and, under it, its path, so two repositories
+  with the same name are told apart. While Ask is off every card's switch
+  is disabled, its name and path dimmed, and each keeps what it is set to;
+  saving is as before. With no repositories the group has no
+  line and says "No repositories are in the app yet." in place of the list. The section's
+  description is one sentence, what it changes and where it is kept, with
+  nothing of a hint repeated.
   Timber's own settings are edited in a Machine and a Repository section,
   in groups (editor, coding assistant, branch and remote and folder,
   scripts, issue tracking) that each have their own Save and show the exact
