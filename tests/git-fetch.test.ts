@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	MAX_FAILURE_CHARACTERS, parseRemoteRefs, parseTrackedBranches, readFetchFailure, readForcePushMarks, remoteTrackingRefspecs, trackedRemotes, withForcePushes,
+	MAX_FAILURE_CHARACTERS, fetchEnded, parseRemoteRefs, parseTrackedBranches, readFetchFailure, readForcePushMarks, remoteTrackingRefspecs, trackedRemotes, withForcePushes,
 	withoutCredentials,
 } from "../src/shared/git-fetch";
 import type { Repository, Worktree } from "../src/shared/model";
@@ -202,5 +202,23 @@ describe("force-push marks", () => {
 			.toEqual([{ branch: "main", at: 7 }]);
 		// A branch with no worktree is not listed, so its mark is left for the fetcher.
 		expect(withForcePushes(repository([]), { main: mark }).stale).toEqual([]);
+	});
+});
+
+describe("fetchEnded", () => {
+	const status = (over: Partial<Parameters<typeof fetchEnded>[1]> = {}) => ({ repository: "/r", fetching: false, lastFetched: null, failure: null, ...over });
+
+	test("a fetch that runs has not ended, and one that ended is one that worked or failed at a moment not known before", () => {
+		expect(fetchEnded(undefined, status({ fetching: true }))).toBe(false);
+		expect(fetchEnded(status({ lastFetched: 1 }), status({ fetching: true, lastFetched: 2 }))).toBe(false);
+		expect(fetchEnded(status({ lastFetched: 1 }), status({ lastFetched: 2 }))).toBe(true);
+		expect(fetchEnded(undefined, status({ lastFetched: 2 }))).toBe(true);
+		expect(fetchEnded(status({ lastFetched: 1 }), status({ lastFetched: 1, failure: { kind: "offline", message: "x", at: 5 } }))).toBe(true);
+	});
+
+	test("the same status again is not an end, and a first status with nothing in it is not either", () => {
+		const failed = status({ lastFetched: 1, failure: { kind: "failed", message: "x", at: 5 } });
+		expect(fetchEnded(failed, { ...failed })).toBe(false);
+		expect(fetchEnded(undefined, status())).toBe(false);
 	});
 });

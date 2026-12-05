@@ -171,16 +171,20 @@ export function startBridge(options: { handlers?: PhoneHandlers; build?: string;
 	return { bridge, pairing, origin, port: bridge.port, link };
 }
 
-export interface ShownRow { id: string; name: string; tag: string; branch: string; ahead: string; behind: string }
+/** A worktree's item as the Workspace list draws it (issue 464): its name and tag, the ahead count, in the Push box or beside the name when the branch is also behind, the behind marker's, and the kind or pull request leading its second line. */
+export interface ShownRow { id: string; name: string; tag: string; ahead: string; behind: string; lead: string }
 
-export const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorAll("[data-screen=workspace] button[data-worktree]")].map(row => ({
-	id: row.dataset.worktree,
-	name: row.querySelector(".row-name").textContent,
-	tag: row.querySelector(".tag-name").textContent,
-	branch: row.querySelector(".branch").textContent,
-	ahead: row.querySelector(".ahead")?.textContent ?? "",
-	behind: row.querySelector(".behind")?.textContent ?? "",
-}))`);
+export const shownRows = () => phone!.evaluate<ShownRow[]>(`[...document.querySelectorAll("[data-screen=workspace] button[data-worktree]")].map(row => {
+	const item = row.closest(".worktree-item");
+	return {
+		id: row.dataset.worktree,
+		name: row.querySelector(".row-name").textContent,
+		tag: row.dataset.tag,
+		ahead: item.querySelector(".sync.ahead")?.textContent ?? "",
+		behind: item.querySelector(".sync.behind")?.textContent ?? "",
+		lead: item.querySelector(".row-sub").textContent,
+	};
+})`);
 
 export const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 export const connectionShown = () => phone!.evaluate<string>(`document.querySelector("[data-connection]").textContent`);

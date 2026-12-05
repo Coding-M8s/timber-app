@@ -596,6 +596,7 @@
     "tests/folder-actions-browser.test.ts": 2960,
     "tests/folder-actions-store.test.ts": 70,
     "tests/file-manager.test.ts": 45,
-    "tests/folder-actions-format.test.ts": 6
+    "tests/folder-actions-format.test.ts": 6,
+    "tests/phone-rows.test.tsx": 430
   }
 }

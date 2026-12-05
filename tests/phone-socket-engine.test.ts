@@ -49,6 +49,10 @@ const answers: Record<string, unknown> = {
 	unstageFiles: { outcome: "written", command: "git restore --staged -- a.txt" },
 	commitStaged: { outcome: "committed", command: "git commit -F -", commit: "abc123", short: "abc" },
 	runSyncAction: { outcome: "done", action: "pull", moved: true, fetchFailure: null },
+	readPullRequests: { ok: true, worktrees: [] },
+	fetchStatuses: [{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }],
+	listRepositoryGroups: { groups: [], membership: {} },
+	fetchNow: { outcome: "not-listed", message: "none" },
 };
 const methodsAsked: string[] = [];
 /** The params of each request the fake desktop was asked. */
@@ -191,6 +195,33 @@ describe("the page's Engine over the secure socket", () => {
 		expect(await engine.runSyncAction(sync)).toMatchObject({ outcome: "done", action: "pull" });
 		expect(asked).toEqual([undefined, index, index, commit, sync]);
 		engine.close();
+	});
+
+	test("the pull requests, the fetch statuses, the groups, and Fetch now go over the socket and return the handler's answers", async () => {
+		const fake = fakeDesktop("pair");
+		const engine = engineFor(fake.origin);
+		await engine.connect();
+		asked.length = 0;
+		expect(await engine.readPullRequests("/work/sample")).toEqual({ ok: true, worktrees: [] });
+		expect(await engine.fetchStatuses()).toEqual([{ repository: "/work/sample", fetching: false, lastFetched: 5, failure: null }]);
+		expect(await engine.listRepositoryGroups()).toEqual({ groups: [], membership: {} });
+		expect(await engine.fetchNow("/work/sample")).toEqual({ outcome: "not-listed", message: "none" });
+		expect(asked).toEqual(["/work/sample", undefined, undefined, "/work/sample"]);
+		engine.close();
+	});
+
+	test("the pull requests wait for readTimeoutMs, Fetch now is a write that says it may still have run, and the statuses wait for timeoutMs only", async () => {
+		const fake = fakeDesktop("pair", desktop, 300);
+		const engine = engineFor(fake.origin, { timeoutMs: 100, readTimeoutMs: 2000, writeTimeoutMs: 2000 });
+		expect(await engine.connect()).toEqual({ state: "connected" });
+		expect(await engine.readPullRequests("/work/sample")).toEqual({ ok: true, worktrees: [] });
+		expect(await engine.fetchNow("/work/sample")).toMatchObject({ outcome: "not-listed" });
+		await expect(engine.fetchStatuses()).rejects.toThrow("Timber did not answer in time.");
+		engine.close();
+		const slow = engineFor(fakeDesktop("pair", desktop, 300).origin, { writeTimeoutMs: 100 });
+		await slow.connect();
+		await expect(slow.fetchNow("/work/sample")).rejects.toThrow(writeUnknown("Timber did not answer in time."));
+		slow.close();
 	});
 
 	test("the writes wait for writeTimeoutMs, past timeoutMs and readTimeoutMs, and the Pull setting waits for timeoutMs only", async () => {
@@ -389,6 +420,30 @@ describe("live events (issue 452)", () => {
 		tell({ event: "repositoryChanged", data: { path: "/work/other" } });
 		await until(() => paths.length === 2);
 		expect(changes).toHaveLength(1);
+		engine.close();
+	});
+
+	test("a fetch status is heard through onFetchChanged, and one that is not a status is dropped", async () => {
+		const { engine, tell } = await connected();
+		const heard: unknown[] = [];
+		const stop = engine.onFetchChanged(status => heard.push(status));
+		const failure = { kind: "offline", message: "no route", at: 9 };
+		tell({ event: "fetchChanged", data: { repository: "/work/sample", fetching: false, lastFetched: null, failure: null } });
+		tell({ event: "fetchChanged", data: { repository: "/work/sample", fetching: false, lastFetched: 4, failure } });
+		tell({ event: "fetchChanged", data: { repository: 7, fetching: false, lastFetched: null, failure: null } });
+		tell({ event: "fetchChanged", data: { repository: "/x", fetching: "yes", lastFetched: null, failure: null } });
+		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: "now", failure: null } });
+		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: null, failure: { kind: "boom", message: "m", at: 1 } } });
+		tell({ event: "fetchChanged", data: { repository: "/x", fetching: false, lastFetched: null } });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(heard).toEqual([
+			{ repository: "/work/sample", fetching: false, lastFetched: null, failure: null },
+			{ repository: "/work/sample", fetching: false, lastFetched: 4, failure },
+		]);
+		stop();
+		tell({ event: "fetchChanged", data: { repository: "/y", fetching: true, lastFetched: null, failure: null } });
+		expect(await engine.listTerminals()).toEqual(sessions as never);
+		expect(heard).toHaveLength(2);
 		engine.close();
 	});
 

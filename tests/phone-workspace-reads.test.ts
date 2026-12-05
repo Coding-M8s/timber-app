@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { FetchResult, RepositoryFetch } from "../src/shared/git-fetch";
 import type { Repository } from "../src/shared/model";
+import type { PullRequestList } from "../src/shared/pull-requests";
+import { emptyGroups } from "../src/shared/repository-groups";
 import type { TerminalSession } from "../src/shared/terminal";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 import { EMPTY, type ReadingEngine, type Workspace, createWorkspaceReads } from "../src/phone/workspace-reads";
@@ -16,12 +19,29 @@ function held<T>() {
 }
 
 const repository = (path: string, name = path): Repository => ({ path, name, worktrees: [] }) as unknown as Repository;
+const available = (path: string): Repository => ({ path, name: path, available: true, worktrees: [] }) as unknown as Repository;
+const fetchOf = (path: string, over: Partial<RepositoryFetch> = {}): RepositoryFetch => ({ repository: path, fetching: false, lastFetched: null, failure: null, ...over });
+const found: PullRequestList = { ok: true, worktrees: [] };
 const session = (id: string): TerminalSession => ({ id }) as unknown as TerminalSession;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /** An engine whose every read waits until the test answers it, counting what was asked. */
 function heldEngine() {
-	const asked = { repositories: [] as ReturnType<typeof held<Repository[]>>[], terminals: [] as ReturnType<typeof held<TerminalSession[]>>[], loads: [] as { path: string; read: ReturnType<typeof held<Repository | null>> }[] };
+	const asked = {
+		repositories: [] as ReturnType<typeof held<Repository[]>>[],
+		terminals: [] as ReturnType<typeof held<TerminalSession[]>>[],
+		loads: [] as { path: string; read: ReturnType<typeof held<Repository | null>> }[],
+		statuses: [] as ReturnType<typeof held<RepositoryFetch[]>>[],
+		pulls: [] as { path: string; read: ReturnType<typeof held<PullRequestList>> }[],
+		fetches: [] as { path: string; read: ReturnType<typeof held<FetchResult>> }[],
+		/** How many pull request reads were in flight at the most. */
+		mostPulls: 0,
+		pullsNow: 0,
+		/** Whether the groups read fails. */
+		groupsFail: false,
+		/** Whether the fetch statuses wait for the test; they answer none at once otherwise. */
+		holdStatuses: false,
+	};
 	const engine: ReadingEngine = {
 		listRepositories: () => {
 			const read = held<Repository[]>();
@@ -40,6 +60,28 @@ function heldEngine() {
 			asked.loads.push({ path, read });
 			return read.promise;
 		},
+		listRepositoryGroups: async () => {
+			if (asked.groupsFail) throw new Error("no groups");
+			return emptyGroups();
+		},
+		fetchStatuses: () => {
+			if (!asked.holdStatuses) return Promise.resolve([]);
+			const read = held<RepositoryFetch[]>();
+			asked.statuses.push(read);
+			return read.promise;
+		},
+		readPullRequests: path => {
+			const read = held<PullRequestList>();
+			asked.pulls.push({ path, read });
+			asked.pullsNow += 1;
+			asked.mostPulls = Math.max(asked.mostPulls, asked.pullsNow);
+			return read.promise.finally(() => void (asked.pullsNow -= 1));
+		},
+		fetchNow: path => {
+			const read = held<FetchResult>();
+			asked.fetches.push({ path, read });
+			return read.promise;
+		},
 	};
 	return { engine, asked };
 }
@@ -54,7 +96,7 @@ function reading(start: Workspace = EMPTY) {
 		update: change => void (workspace = change(workspace)),
 		shown: () => workspace.repositories,
 	});
-	return { engine, asked, reads, workspace: () => workspace, replace: () => void (current = heldEngine().engine) };
+	return { engine, asked, reads, workspace: () => workspace, current: () => current, replace: () => { const next = heldEngine(); current = next.engine; return next; } };
 }
 
 describe("reading the whole workspace", () => {
@@ -182,5 +224,221 @@ describe("reading one repository again", () => {
 		await loaded;
 		expect(page.workspace().repositories?.[0]?.name).toBe("listed");
 		expect(page.asked.loads).toHaveLength(2);
+	});
+});
+
+describe("the pull requests, the fetch status, and the groups", () => {
+	type Page = ReturnType<typeof reading>;
+	/** A page whose list answered with these repositories; the pull request reads it asked are held. */
+	async function listed(paths: string[], hold = false) {
+		const page = reading();
+		page.asked.holdStatuses = hold;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer(paths.map(available));
+		await loaded;
+		await settle();
+		return page;
+	}
+	/** Answer every pull request read asked so far, and those asked after, until none is left. */
+	async function answerAll(page: Page, list: PullRequestList = found) {
+		let answered = 0;
+		for (let round = 0; round < 8; round += 1) {
+			await settle();
+			for (const each of page.asked.pulls.slice(answered)) each.read.answer(list);
+			answered = page.asked.pulls.length;
+		}
+	}
+
+	test("reads each repository's pull requests after the list has answered, two at a time, never all at once, and load does not wait for them", async () => {
+		const page = await listed(["/a", "/b", "/c", "/d"]);
+		expect(page.workspace().repositories).toHaveLength(4);
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a", "/b"]);
+		page.asked.pulls[0]!.read.answer(found);
+		await settle();
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a", "/b", "/c"]);
+		await answerAll(page);
+		expect(Object.keys(page.workspace().pullRequests).sort()).toEqual(["/a", "/b", "/c", "/d"]);
+		expect(page.asked.mostPulls).toBe(2);
+	});
+
+	test("one repository's read that answered it cannot is its own problem text and never fails the list; one that threw with no list yet is too", async () => {
+		const page = await listed(["/a", "/b"]);
+		page.asked.pulls[0]!.read.fail(new Error("Timber is not ready"));
+		page.asked.pulls[1]!.read.answer({ ok: false, message: "Not signed in." });
+		await settle();
+		expect(page.workspace().pullRequests).toEqual({ "/a": { ok: false, message: "Timber is not ready" }, "/b": { ok: false, message: "Not signed in." } });
+		expect(page.workspace().problem).toBeNull();
+	});
+
+	test("a read that threw leaves the list kept before as it was; a newer answer that says it cannot read replaces it", async () => {
+		const page = await listed(["/a"]);
+		await answerAll(page);
+		const first = page.reads.readPulls(page.engine, "/a");
+		await settle();
+		page.asked.pulls[1]!.read.fail(new Error("Timber did not answer in time."));
+		await first;
+		expect(page.workspace().pullRequests["/a"]).toEqual(found);
+		const second = page.reads.readPulls(page.engine, "/a");
+		await settle();
+		page.asked.pulls[2]!.read.answer({ ok: false, message: "Not signed in." });
+		await second;
+		expect(page.workspace().pullRequests["/a"]).toEqual({ ok: false, message: "Not signed in." });
+	});
+
+	test("a whole list read again reads pull requests only for a repository that has none yet", async () => {
+		const page = await listed(["/a", "/b"]);
+		await answerAll(page);
+		expect(page.asked.pulls).toHaveLength(2);
+		const again = page.reads.load();
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer(["/a", "/b", "/c"].map(available));
+		await again;
+		await answerAll(page);
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a", "/b", "/c"]);
+		// A repository that left forgets its list, and comes back with a read of its own.
+		const third = page.reads.load();
+		page.asked.terminals[2]!.answer([]);
+		page.asked.repositories[2]!.answer(["/a"].map(available));
+		await third;
+		expect(Object.keys(page.workspace().pullRequests)).toEqual(["/a"]);
+	});
+
+	test("a whole list read again reads pull requests again for a repository whose list could not be read", async () => {
+		const page = await listed(["/a", "/b"]);
+		page.asked.pulls[0]!.read.fail(new Error("The desktop is busy."));
+		page.asked.pulls[1]!.read.answer({ ok: false, message: "Timber is not ready" });
+		await settle();
+		const again = page.reads.load();
+		page.asked.terminals[1]!.answer([]);
+		page.asked.repositories[1]!.answer(["/a", "/b"].map(available));
+		await again;
+		await answerAll(page);
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a", "/b", "/a", "/b"]);
+		expect(page.workspace().pullRequests).toEqual({ "/a": found, "/b": found });
+	});
+
+	test("reads pull requests of no repository that is unavailable", async () => {
+		const page = reading();
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([available("/a"), { ...available("/b"), available: false }]);
+		await loaded;
+		await settle();
+		expect(page.asked.pulls.map(each => each.path)).toEqual(["/a"]);
+	});
+
+	test("a fetch that ended reads that repository's pull requests again, one that is not over or that changed nothing does not", async () => {
+		const page = await listed(["/a"]);
+		await answerAll(page);
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { fetching: true }));
+		expect(page.asked.pulls).toHaveLength(1);
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 5 }));
+		await settle();
+		expect(page.asked.pulls).toHaveLength(2);
+		page.asked.pulls[1]!.read.answer({ ok: false, message: "later" });
+		await settle();
+		expect(page.workspace().pullRequests["/a"]).toEqual({ ok: false, message: "later" });
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 5 }));
+		expect(page.asked.pulls).toHaveLength(2);
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 5, failure: { kind: "offline", message: "no", at: 9 } }));
+		await settle();
+		expect(page.asked.pulls).toHaveLength(3);
+		expect(page.workspace().fetches["/a"]?.failure?.kind).toBe("offline");
+	});
+
+	test("reads of one repository never overlap: one asked meanwhile runs after, once", async () => {
+		const page = await listed(["/a"]);
+		await answerAll(page);
+		const first = page.reads.readPulls(page.engine, "/a");
+		await settle();
+		void page.reads.readPulls(page.engine, "/a");
+		void page.reads.readPulls(page.engine, "/a");
+		expect(page.asked.pulls).toHaveLength(2);
+		page.asked.pulls[1]!.read.answer(found);
+		await settle();
+		expect(page.asked.pulls).toHaveLength(3);
+		page.asked.pulls[2]!.read.answer(found);
+		await first;
+		expect(page.asked.pulls).toHaveLength(3);
+	});
+
+	test("an engine that replaced another starts from nothing: its reads are never swallowed by one the old engine still has running, and the old lists and fetches go", async () => {
+		const page = await listed(["/a"]);
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 3 }));
+		await settle();
+		// The old engine's read of /a is still running when the new engine reads the same repository.
+		expect(page.asked.pulls).toHaveLength(1);
+		const fresh = page.replace();
+		const loaded = page.reads.load();
+		fresh.asked.terminals[0]!.answer([]);
+		fresh.asked.repositories[0]!.answer([available("/a")]);
+		await loaded;
+		await settle();
+		expect(page.workspace().pullRequests).toEqual({});
+		expect(page.workspace().fetches).toEqual({});
+		expect(fresh.asked.pulls.map(each => each.path)).toEqual(["/a"]);
+		fresh.asked.pulls[0]!.read.answer(found);
+		await settle();
+		expect(page.workspace().pullRequests["/a"]).toEqual(found);
+		// What the old engine answers late counts for nothing.
+		for (const each of page.asked.pulls) each.read.answer({ ok: false, message: "old" });
+		await settle();
+		expect(page.workspace().pullRequests["/a"]).toEqual(found);
+	});
+
+	test("a fetch event heard before the statuses answer is newer than they are", async () => {
+		const page = reading();
+		page.asked.holdStatuses = true;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer(["/a", "/b"].map(available));
+		await settle();
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 20 }));
+		page.asked.statuses[0]!.answer([fetchOf("/a", { lastFetched: 10 }), fetchOf("/b", { lastFetched: 10 })]);
+		await loaded;
+		await settle();
+		expect(page.workspace().fetches["/a"]?.lastFetched).toBe(20);
+		expect(page.workspace().fetches["/b"]?.lastFetched).toBe(10);
+	});
+
+	test("Fetch now shows the status of its answer, and one the desktop says it could not run as a failed fetch", async () => {
+		const page = await listed(["/a"]);
+		await answerAll(page);
+		const fetched = page.reads.fetchNow(page.engine, "/a");
+		page.asked.fetches[0]!.read.answer({ outcome: "fetched", fetch: fetchOf("/a", { lastFetched: 7 }) });
+		expect(await fetched).toMatchObject({ outcome: "fetched" });
+		expect(page.workspace().fetches["/a"]?.lastFetched).toBe(7);
+		await settle();
+		expect(page.asked.pulls).toHaveLength(2);
+		page.asked.pulls[1]!.read.answer(found);
+
+		const refused = page.reads.fetchNow(page.engine, "/a");
+		page.asked.fetches[1]!.read.answer({ outcome: "not-listed", message: "Not in the list." });
+		expect(await refused).toMatchObject({ outcome: "not-listed" });
+		expect(page.workspace().fetches["/a"]).toMatchObject({ fetching: false, lastFetched: 7, failure: { kind: "failed", message: "Not in the list." } });
+	});
+
+	test("a Fetch now that threw is not a failed fetch: the status stays as it was known, and the answer says it was not heard", async () => {
+		const page = await listed(["/a"]);
+		await answerAll(page);
+		page.reads.fetchChanged(page.engine, fetchOf("/a", { lastFetched: 7 }));
+		await settle();
+		const before = page.workspace().fetches["/a"];
+		const lost = page.reads.fetchNow(page.engine, "/a");
+		page.asked.fetches[0]!.read.fail(new Error("Not connected to Timber."));
+		expect(await lost).toEqual({ outcome: "unheard", message: "Not connected to Timber." });
+		expect(page.workspace().fetches["/a"]).toBe(before);
+	});
+
+	test("the groups are read with the list, and kept when their read fails", async () => {
+		const page = reading();
+		page.asked.groupsFail = true;
+		const loaded = page.reads.load();
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([]);
+		await loaded;
+		expect(page.workspace().groups).toEqual(emptyGroups());
+		expect(page.workspace().problem).toBeNull();
 	});
 });

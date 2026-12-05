@@ -3,14 +3,12 @@ import type { Repository, Worktree } from "../shared/model";
 import { type TerminalSession, describeTerminalExit } from "../shared/terminal";
 import { describeDiffNotice, splitPath } from "../mainview/changes-format";
 import { folderName } from "../mainview/format";
-import { type ShownStatus, type ShownStatusKind, alertStatus, describeShownStatus, hasStatusMark, urgencyRank } from "../shared/session-status";
+import { type ShownStatus, type ShownStatusKind, alertStatus, hasStatusMark } from "../shared/session-status";
 import { type SidebarTags, type Tag, tagOf, worktreeTagId } from "../shared/worktree-tags";
 
 /** What the phone's rows say, kept pure so it is tested without a page. */
 
 export const worktreeName = (worktree: Worktree): string => folderName(worktree.path);
-
-export const branchLabel = (worktree: Worktree): string => worktree.branch ?? "detached";
 
 /** `↑n` and `↓n`, each only when not zero, and only for a branch that tracks an upstream. */
 export function syncMarks(worktree: Worktree): { ahead: string | null; behind: string | null } {
@@ -50,34 +48,6 @@ export function sessionStatus(session: TerminalSession): ShownStatus | null {
 
 /** The class that colors a status, as on the desktop: `status-working`, `status-needs-you`, and so on. */
 export const statusClass = (kind: ShownStatusKind): string => `status-${kind}`;
-
-/** A status's word on a row, as the desktop says it, without the progress, the reason, or the exit code. */
-export function statusWord(status: ShownStatus): string {
-	switch (status.kind) {
-		case "working":
-			return describeShownStatus({ kind: "working", progress: null });
-		case "needs-you":
-			return describeShownStatus({ kind: "needs-you", reason: null });
-		case "crashed":
-			return describeShownStatus({ kind: "crashed", exitCode: null, signal: null });
-		default:
-			return describeShownStatus(status);
-	}
-}
-
-/**
- * The status a worktree's row shows: the most urgent of its sessions', in the
- * desktop's order (`urgencyRank`: needs you, crashed, error, working, done,
- * idle, then the rest). Null when none of its sessions has a status.
- */
-export function worktreeStatus(sessions: readonly TerminalSession[], worktree: Worktree): ShownStatus | null {
-	let best: ShownStatus | null = null;
-	for (const session of sessionsIn(sessions, worktree)) {
-		const status = sessionStatus(session);
-		if (status !== null && (best === null || urgencyRank(status.kind) < urgencyRank(best.kind))) best = status;
-	}
-	return best;
-}
 
 /** What the banner above the repositories says: the session that has waited longest, its worktree, and how many more wait. */
 export interface WaitingBanner {
@@ -135,7 +105,7 @@ export function changedLabel(count: number, more: boolean): string {
 }
 
 /** The label of one group of the list, such as "Staged · 2". */
-export const groupLabel = (title: string, count: number): string => `${title} \u00b7 ${count}`;
+export const areaLabel = (title: string, count: number): string => `${title} \u00b7 ${count}`;
 
 /** Said at the end of a list that was cut off. */
 export const MORE_CHANGED_NOTE = `Only the first ${MAX_LISTED_FILES.toLocaleString("en-US")} changed files are listed.`;

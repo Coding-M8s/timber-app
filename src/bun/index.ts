@@ -342,7 +342,10 @@ const gitRunner = createGitRunner();
 const fetcher = createFetcher({
 	runGit: gitRunner,
 	onChanged: heard,
-	onStatus: status => tell("where fetching stands", () => rpc.send.fetchChanged(status)),
+	onStatus: status => {
+		tell("where fetching stands", () => rpc.send.fetchChanged(status));
+		tellPhone("fetchChanged", status);
+	},
 	marks: await savedForcePushes.load(),
 	saveMarks: marks => void savedForcePushes.save(marks),
 });
@@ -1212,6 +1215,10 @@ function startPhoneBridgeNow(): void {
 			terminals,
 			runSyncAction: request => syncActions.run(request),
 			readPullSetting: async () => (await preferences.load()).pull,
+			listRepositoryGroups: () => repositories.listGroups(),
+			readPullRequests: repository => pullRequests.read(repository),
+			fetchStatuses: async () => fetcher.statuses(),
+			fetchNow: repository => fetcher.fetchNow(repository),
 		}),
 		// Read once: whether a pseudo terminal can start is fixed for the platform while the app runs.
 		terminals: { snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported() },

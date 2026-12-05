@@ -23,7 +23,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
 import { ASKING_SYNC, type SyncControl, type SyncOptions, describeSyncControls } from "../sync-action-format";
 
-function Arrow({ direction }: { direction: "up" | "down" }) {
+export function Arrow({ direction }: { direction: "up" | "down" }) {
 	return (
 		<svg aria-hidden="true" width="9" height="10" viewBox="0 0 9 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
 			<path d={direction === "down" ? "M4.5 1.5v7M1.5 5.5l3 3 3-3" : "M4.5 8.5v-7M1.5 4.5l3-3 3 3"} />
@@ -66,7 +66,7 @@ const markerClass: Record<RowMarkerKind, string> = {
  * cannot take focus or a role of its own: it is hidden from assistive
  * technology, which gets every marker's sentence as the row's description.
  */
-function Marker({ marker }: { marker: RowMarker }) {
+export function Marker({ marker }: { marker: RowMarker }) {
 	return (
 		<span className={markerClass[marker.kind]} title={marker.tooltip} aria-hidden="true">
 			{marker.kind === "behind" && <Arrow direction="down" />}
@@ -77,7 +77,7 @@ function Marker({ marker }: { marker: RowMarker }) {
 }
 
 /** The small arrow after a pull request's or issue's number: it opens elsewhere, in the browser. */
-function OutArrow() {
+export function OutArrow() {
 	return (
 		<svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
 			<path d="M2.5 1.5h4v4M6.5 1.5 1.5 6.5" />
@@ -93,7 +93,7 @@ function OutArrow() {
  * line, outside the row's own button. Without a way to open it, the number
  * and word are one marker, as any other.
  */
-function PullRequestMarker({ marker, pull, host, progress, onOpen }: { marker: RowMarker; pull: PullRequest; host: PullRequestHost | undefined; progress: RowProgress | null; onOpen: ((url: string) => void) | undefined }) {
+export function PullRequestMarker({ marker, pull, host, progress, onOpen }: { marker: RowMarker; pull: PullRequest; host: PullRequestHost | undefined; progress: RowProgress | null; onOpen: ((url: string) => void) | undefined }) {
 	const word = pullRequestStateWord(pull.state, progress);
 	if (onOpen === undefined) return <Marker marker={{ ...marker, text: word === null ? `#${pull.number}` : `#${pull.number} ${word}` }} />;
 	const open = describeOpenPullRequest(pull, host);
@@ -161,7 +161,7 @@ function layOutLead(worktree: Worktree, markers: readonly RowMarker[], pull: Pul
  * tooltip and part of the row's description. A sleeping chip's agent (issue
  * 554) shows dimmed, with a moon in place of the state and no state color.
  */
-function SessionMark({ mark }: { mark: RowSessionMark }) {
+export function SessionMark({ mark }: { mark: RowSessionMark }) {
 	if (mark.asleep) {
 		return (
 			<span className={`row-agent asleep${mark.brand ? " branded" : ""}`} title={mark.words} aria-hidden="true">
@@ -253,13 +253,13 @@ interface WorktreeRowProps {
 }
 
 /** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. */
-const syncMarker: Record<SyncActionKind, RowMarkerKind> = { pull: "behind", push: "ahead" };
+export const syncMarker: Record<SyncActionKind, RowMarkerKind> = { pull: "behind", push: "ahead" };
 
 /** The arrow each sync action's control draws, as its marker does. */
 const syncArrow: Record<SyncActionKind, "up" | "down"> = { pull: "down", push: "up" };
 
 /** A sync action's control: the arrow and count of the marker it replaces, as a button of its own. */
-function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: SyncControl; onChoose: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }) {
+export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: SyncControl; onChoose: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }) {
 	return (
 		<button
 			type="button"
@@ -324,7 +324,7 @@ export function describeWorktreeRow(p: ResolvedRowProps): RowLook {
 	return p.snooze?.snoozed === true ? describeSnoozedRow(p) : describeAwakeRow(p);
 }
 
-type RowLook = ReturnType<typeof describeAwakeRow>;
+export type RowLook = ReturnType<typeof describeAwakeRow>;
 
 function describeAwakeRow(p: ResolvedRowProps) {
 	const { worktree, pullRequest, pullRequestHost, removal, sessions, seen, tag, portClash, bot, movable, onSyncAction, syncOptions } = p;
@@ -440,13 +440,23 @@ function useSyncControlFocus(controls: number, button: RefObject<HTMLButtonEleme
 	return onSyncControl;
 }
 
-/** The markers that show at `place`, less those a sync control took the place of. */
-function at({ p, look }: RowParts, place: RowMarker["place"]) {
-	const { shown, replaced, pullMarker, progress } = look;
-	return shown.filter(marker => marker.place === place && !replaced.has(marker.kind)).map(marker =>
+/** The markers of a row's look that show at `place`, less those a sync control took the place of (`replaced`, the look's own unless given). The phone's rows ask it too. */
+export function markersAt(look: Pick<RowLook, "shown" | "replaced">, place: RowMarker["place"], replaced: ReadonlySet<RowMarkerKind> = look.replaced): RowMarker[] {
+	return look.shown.filter(marker => marker.place === place && !replaced.has(marker.kind));
+}
+
+/** The markers of a look at `place`, drawn: the primary checkout's pull request with its button when `onOpen` can open it. The phone's rows draw theirs with it too. */
+export function drawMarkers(look: RowLook, place: RowMarker["place"], host: PullRequestHost | undefined, onOpen: ((url: string) => void) | undefined, replaced: ReadonlySet<RowMarkerKind> = look.replaced) {
+	const { pullMarker, progress } = look;
+	return markersAt(look, place, replaced).map(marker =>
 		marker.kind === "pull-request" && pullMarker !== null
-			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={p.pullRequestHost} progress={progress} onOpen={p.onOpenLink} />
+			? <PullRequestMarker key={marker.kind} marker={marker} pull={pullMarker} host={host} progress={progress} onOpen={onOpen} />
 			: <Marker key={marker.kind} marker={marker} />);
+}
+
+/** The markers that show at `place`, drawn. */
+function at({ p, look }: RowParts, place: RowMarker["place"]) {
+	return drawMarkers(look, place, p.pullRequestHost, p.onOpenLink);
 }
 
 function rowButton(parts: RowParts) {

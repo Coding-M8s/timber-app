@@ -1217,3 +1217,360 @@ button {
 	color: var(--text);
 	text-decoration: underline;
 }
+
+/*
+ * The Workspace list as the sidebar draws it (issue 464). The class names are the desktop's, so one description of a
+ * row serves both; the sizes are the phone's, with controls a thumb can press. Nothing here moves, so there is
+ * nothing to hold still for reduced motion.
+ */
+.repository-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 12px 0 0;
+}
+
+.repository-head .repository-name {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.group-flag {
+	flex: none;
+	font-size: 11px;
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+.group-flag.fetch-failed,
+.group-flag.pulls-failed {
+	color: var(--behind);
+}
+
+.group-count,
+.repository-group-count {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-3);
+}
+
+.icon-button {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-2);
+}
+
+.icon-button[aria-disabled="true"] {
+	opacity: 0.4;
+}
+
+/* A repository's group: its name and count, its repositories indented under it. */
+.repository-group {
+	margin-bottom: 4px;
+}
+
+.repository-group > .repository-group {
+	margin-left: 12px;
+}
+
+.repository-group-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 18px 20px 4px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.repository-group-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A worktree's item: its row, the second line, and the Push box beside them. */
+.worktree-item {
+	position: relative;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.worktree-item .row {
+	min-height: 36px;
+	border-bottom: none;
+}
+
+.worktree-item .row .row-text {
+	padding: 10px 0 2px 14px;
+}
+
+.row-line {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.row-meta {
+	flex-wrap: wrap;
+	align-items: center;
+	padding: 0 20px 10px 17px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.row-sub {
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.row-pull-link,
+.row-issue-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	color: var(--text-2);
+	text-decoration: none;
+}
+
+.row-pull-state {
+	margin-left: 5px;
+}
+
+.row-flags {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	gap: 2px 8px;
+	min-width: 0;
+}
+
+.row-flag {
+	max-width: 100%;
+	overflow: hidden;
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-2);
+}
+
+.row-flag::before {
+	content: "\00b7";
+	margin-right: 6px;
+	color: var(--text-3);
+}
+
+.row-flag.row-pull {
+	overflow: visible;
+}
+
+.row-flag.base-counts {
+	white-space: normal;
+}
+
+.row-flag.failing {
+	color: var(--error);
+}
+
+.row-progress {
+	flex: none;
+	display: inline-flex;
+}
+
+.progress-open {
+	color: var(--untracked);
+}
+
+.progress-draft,
+.progress-upstream-gone {
+	color: var(--text-3);
+}
+
+.progress-merged {
+	color: var(--merged, var(--text-2));
+}
+
+.progress-closed {
+	color: var(--error);
+}
+
+.progress-force-pushed {
+	color: var(--behind);
+}
+
+.sync {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.sync.behind {
+	color: var(--behind);
+}
+
+.sync.ahead {
+	color: var(--ahead);
+}
+
+.sync-note {
+	flex: none;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.count {
+	flex: none;
+	font-size: 12px;
+	font-family: var(--mono);
+}
+
+.count.modified {
+	color: var(--modified);
+}
+
+.count.untracked {
+	color: var(--untracked);
+}
+
+/* The Push box takes the place of the ahead count, at the right of the name. */
+.row-sync {
+	position: absolute;
+	top: 4px;
+	right: 12px;
+}
+
+.row-sync-button {
+	min-width: 44px;
+	min-height: 36px;
+	justify-content: center;
+	padding: 0 8px;
+	border: 1px solid currentColor;
+	border-radius: 8px;
+	background: transparent;
+}
+
+/* Marks of the sessions: each agent's state and mark, "+N" past three, and the other sessions as a count. */
+.row-sessions {
+	flex: none;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--ahead);
+}
+
+.row-agent-button,
+.row-agents-more,
+.row-shells {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 32px;
+	min-height: 32px;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.row-agent {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 1px 3px 1px 2px;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	font-weight: 500;
+	line-height: 1;
+}
+
+.row-agent.branded {
+	gap: 3px;
+}
+
+.row-agent.seen,
+.status-glyph.seen,
+.row-agent.asleep,
+.status-glyph.not-started {
+	color: var(--text-3);
+}
+
+.row-agent.seen {
+	border-style: dashed;
+}
+
+.row-agent.asleep {
+	border-style: dotted;
+}
+
+.row-agent .agent-icon {
+	color: var(--text);
+}
+
+.status-glyph,
+.agent-icon {
+	flex: none;
+	display: block;
+}
+
+.row-sessions-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--ahead);
+}
+
+.row-agents-more {
+	color: var(--text-2);
+}
+
+.text-button {
+	margin-left: 8px;
+	padding: 4px 8px;
+	border: none;
+	background: transparent;
+	color: inherit;
+	text-decoration: underline;
+	font: inherit;
+}
+
+.worktree-item.has-push .row {
+	padding-right: 72px;
+}
+
+/* A fetch that runs: its arrow takes the working color and the word says so. Nothing turns, so there is no motion to hold still. */
+.group-fetch.fetching {
+	color: var(--ahead);
+}
+
+.fetching-word {
+	color: var(--ahead);
+}
+
+/* What the header's quiet words say in full, as the desktop's tooltips do, for a touch screen has no hover. */
+.repository-note {
+	margin: 0;
+	padding: 0 20px 6px 17px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--text-2);
+}

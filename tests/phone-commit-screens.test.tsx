@@ -7,7 +7,10 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { type ReadChanges, TOO_LARGE, commitPlan, commitRows } from "../src/phone/commit-plan";
 import { ChangesPanel } from "../src/phone/screens/ChangesPanel";
 import { CommitFiles, CommitFooter, CommitScreen } from "../src/phone/screens/CommitScreen";
+import { PushSheetHost, WorkspaceScreen } from "../src/phone/screens/WorkspaceScreen";
 import { WorktreeScreen } from "../src/phone/screens/WorktreeScreen";
+import { emptyGroups } from "../src/shared/repository-groups";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 /**
  * The Commit screen and the Changes tab as they first draw, in Bun, so the
@@ -84,5 +87,31 @@ describe("the Changes tab and the worktree", () => {
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");
+	});
+
+	test("a session asked to open that is not in the list shows the worktree's sessions (the Terminal screen itself draws in the browser tests)", () => {
+		const markup = renderToStaticMarkup(
+			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onNewWorktree={ignore} />,
+		);
+		expect(markup).toContain('data-screen="worktree"');
+	});
+});
+
+describe("the Workspace list's screen and Push sheet", () => {
+	const listProps = { repositories: sampleRepositories, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, groups: emptyGroups(), engine, waitingOrder: [], problem: null, status: "connected" as const, notice: [], refreshing: false, appearance: "light" as const };
+
+	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
+		const markup = renderToStaticMarkup(
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onFetch={async () => null} onSynced={ignore} onDisconnect={ignore} onChangeAppearance={ignore} />,
+		);
+		expect(markup).toContain('data-screen="workspace"');
+		expect(markup).toContain(`data-fetch="${repository.path}"`);
+		expect(markup.match(/data-worktree="/g)).toHaveLength(sampleRepositories.reduce((total, each) => total + each.worktrees.length, 0));
+		expect(markup).not.toContain('data-sheet="sync"');
+	});
+
+	test("the Push host draws nothing until the sheet is built", () => {
+		const markup = renderToStaticMarkup(<PushSheetHost engine={engine} pushing={{ key: 1, repository, worktree }} onSynced={ignore} onClose={ignore} />);
+		expect(markup).toBe("");
 	});
 });

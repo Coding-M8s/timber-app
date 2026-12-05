@@ -98,7 +98,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 	const waiting = new Map<number, Waiting>();
 	const listeners = new Set<(connection: Connection) => void>();
 	const heard: { [Name in PhoneEventName]: Set<(data: PhoneEvents[Name]) => void> } = {
-		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(),
+		terminalChanged: new Set(), repositoryChanged: new Set(), terminalOutput: new Set(), terminalSize: new Set(), fetchChanged: new Set(),
 	};
 	function listen<Name extends PhoneEventName>(event: Name, listener: (data: PhoneEvents[Name]) => void): () => void {
 		(heard[event] as Set<typeof listener>).add(listener);
@@ -319,6 +319,13 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		openTerminal: request => write("openTerminal", request) as ReturnType<PhoneEngine["openTerminal"]>,
 		rebaseWorktree: request => write("rebaseWorktree", request) as ReturnType<PhoneEngine["rebaseWorktree"]>,
 		createPullRequest: request => write("createPullRequest", request) as ReturnType<PhoneEngine["createPullRequest"]>,
+		listRepositoryGroups: () => call("listRepositoryGroups") as ReturnType<PhoneEngine["listRepositoryGroups"]>,
+		// `timber __app-pr` may take as long as a Changes read.
+		readPullRequests: path => call("readPullRequests", path, readTimeoutMs) as ReturnType<PhoneEngine["readPullRequests"]>,
+		fetchStatuses: () => call("fetchStatuses") as ReturnType<PhoneEngine["fetchStatuses"]>,
+		// A fetch changes remote-tracking refs and may take as long as a Pull's: it is a write, so one with no answer says it may have run.
+		fetchNow: path => write("fetchNow", path) as ReturnType<PhoneEngine["fetchNow"]>,
+		onFetchChanged: listener => listen("fetchChanged", listener),
 	};
 }
 
@@ -347,7 +354,24 @@ const EVENT_READERS: { [Name in PhoneEventName]: (data: unknown) => PhoneEvents[
 	},
 	terminalOutput: data => readTerminalOutput(data),
 	terminalSize: data => readTerminalSize(data),
+	fetchChanged: data => readRepositoryFetch(data),
 };
+
+/** A fetch failure as the desktop sends it: one of the three kinds, what Git said, and when. */
+function isFetchFailure(value: unknown): boolean {
+	const failure = value as { kind?: unknown; message?: unknown; at?: unknown } | null;
+	return typeof failure === "object" && failure !== null && FAILURE_KINDS.includes(failure.kind as string) && typeof failure.message === "string" && typeof failure.at === "number";
+}
+
+/** A fetch status as the desktop sends it: the repository, whether it fetches, when it last worked, and why the last failed or null. Anything else is null. */
+function readRepositoryFetch(data: unknown): PhoneEvents["fetchChanged"] | null {
+	const fetch = data as { repository?: unknown; fetching?: unknown; lastFetched?: unknown; failure?: unknown } | null;
+	if (typeof fetch?.repository !== "string" || typeof fetch.fetching !== "boolean") return null;
+	if (fetch.lastFetched !== null && typeof fetch.lastFetched !== "number") return null;
+	return fetch.failure === null || isFetchFailure(fetch.failure) ? data as PhoneEvents["fetchChanged"] : null;
+}
+
+const FAILURE_KINDS: readonly string[] = ["offline", "authentication", "failed"];
 
 /** A terminal change as the desktop sends it: an id, and the session or null. Anything else is null. */
 function readTerminalChange(data: unknown): PhoneEvents["terminalChanged"] | null {
