@@ -491,10 +491,15 @@ export interface Engine {
 	 * at most once in 5 minutes, and answers "no-key" without a request when
 	 * there is none. The last reading is answered in between. With `fresh`,
 	 * as on the readout's Refresh, every account is asked now, whatever the 5
-	 * minutes. Only the windows are answered, never what a client printed or
-	 * Cursor sent. Safe to call again.
+	 * minutes; with `fresh` and `name`, as on a section's own Refresh, only
+	 * the account whose first saved row is named `name`, and none when no
+	 * account's is. A reading's `readAt` is when the client says its numbers
+	 * are from, when that is earlier, and `stale` says they were 5 minutes
+	 * old or more when read (Claude Code, issue 677). Only the windows and
+	 * that time are answered, never what a client printed or Cursor sent.
+	 * Safe to call again.
 	 */
-	agentUsage(request?: { fresh?: boolean }): Promise<AgentUsage[]>;
+	agentUsage(request?: { fresh?: boolean; name?: string }): Promise<AgentUsage[]>;
 	/**
 	 * Use one of the free resets of the account the saved row `name` reads
 	 * (Codex, `account/rateLimitResetCredit/consume`): its own executable is

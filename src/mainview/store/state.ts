@@ -658,12 +658,17 @@ export interface AppState {
 	 * The plan limits of the saved agents whose clients give them, one for
 	 * each account, as the engine last said (`Engine.agentUsage`). Null until
 	 * it has answered. Asked at start, when the window gets the focus back,
-	 * when the readout opens or is refreshed, and after Settings changed the
+	 * when the readout opens or is refreshed, all of it or one section, and after Settings changed the
 	 * agents; the main process asks each client at most once in 5 minutes.
 	 */
 	agentUsage: readonly AgentUsage[] | null;
 	/** Whether the engine is being asked for `agentUsage`. */
 	agentUsageLoading: boolean;
+	/**
+	 * While `agentUsageLoading`, the row name of the one section whose own
+	 * Refresh asked, or null when every section is being read.
+	 */
+	agentUsageRefreshing: string | null;
 	/**
 	 * The resets the person used from the readout (Codex), by the name of
 	 * the row whose section shows it: whether one is under way, and what the
@@ -993,6 +998,7 @@ export const initialState: AppState = {
 	agentSignIns: null,
 	agentUsage: null,
 	agentUsageLoading: false,
+	agentUsageRefreshing: null,
 	usageResets: {},
 	agentUsageKeys: null,
 	statusHooks: null,

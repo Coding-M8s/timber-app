@@ -3,7 +3,7 @@ import type { AgentSetting } from "../shared/agent";
 import type { AgentLookup } from "../shared/agent-lookup";
 import type { AgentClientUsage, AgentId } from "../shared/agent-registry";
 import type { AgentSignIn } from "../shared/agent-sign-in";
-import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, type UsageResetOutcome, usageSetting } from "../shared/agent-usage";
+import { type AgentUsage, UNAVAILABLE, USAGE_FLOOR_MILLISECONDS, USAGE_MILLISECONDS, USAGE_PROTOCOLS, type UsageReading, type UsageResetOutcome, usageSetting, usageTime } from "../shared/agent-usage";
 import { type UsageRequest, cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../shared/cursor-usage";
 import { type RowAgent, findRowAgent, inEmptyFolder } from "./agent-ask";
 import { agentRunEnvironment, runOnce } from "./run-agent";
@@ -42,10 +42,14 @@ export interface UsageReader {
 	 * same config folder share one. A client is asked only when its last
 	 * question is 5 minutes old or more; otherwise the last reading is
 	 * answered. With `fresh`, as on Refresh, every account is asked now
-	 * whatever its last question; one being asked shares that question.
-	 * Rejects only when the saved agents cannot be read.
+	 * whatever its last question; one being asked shares that question. With
+	 * `fresh` and `name`, as on a section's own Refresh, only the account
+	 * whose first saved row is named `name` is asked now, and none when no
+	 * account's is; the others are read as without `fresh`. A reading's time
+	 * is when the client says its numbers are from, when earlier
+	 * (`usageTime`). Rejects only when the saved agents cannot be read.
 	 */
-	read(request?: { fresh?: boolean }): Promise<AgentUsage[]>;
+	read(request?: { fresh?: boolean; name?: string }): Promise<AgentUsage[]>;
 	/**
 	 * The agent's key was saved or removed in Settings: its last reading is
 	 * dropped, and a question under way is stopped and keeps nothing. A new
@@ -167,7 +171,7 @@ async function askCursor(fetcher: NonNullable<UsageReaderDependencies["fetch"]>,
 /** What is known of one account: when it was last asked, what it said, and a question under way. */
 interface Account {
 	askedAt: number | null;
-	reading: { readAt: number; reading: UsageReading } | null;
+	reading: { readAt: number; reading: UsageReading; stale: boolean } | null;
 	running: Promise<void> | null;
 	/** A reset under way, which a second ask shares. */
 	resetting: Promise<UsageResetOutcome> | null;
@@ -290,7 +294,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		const saved = recipe.source === "key" ? key(entry.row.agent.id) : null;
 		if (recipe.source === "key" && saved === null) {
 			// Nothing to ask with: said at once, without a request, and the 5 minutes do not start.
-			account.reading = { readAt: now(), reading: { state: "no-key" } };
+			account.reading = { readAt: now(), reading: { state: "no-key" }, stale: false };
 			return Promise.resolve();
 		}
 		if (account.running !== null) return account.running;
@@ -301,7 +305,7 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 		const asking = recipe.source === "key" ? probeKey(saved!, account) : probeClient(entry.asked, entry.row, recipe, entry.env, account);
 		const running: Promise<void> = asking
 			.then(reading => {
-				if (account.generation === generation && !stopped) account.reading = { readAt: now(), reading };
+				if (account.generation === generation && !stopped) account.reading = { ...usageTime(reading, now()), reading };
 			})
 			.finally(() => {
 				// A question stopped by a change of key is no longer the account's.
@@ -320,14 +324,18 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 	}
 
 	return {
-		async read({ fresh = false } = {}) {
+		async read({ fresh = false, name } = {}) {
 			if (stopped) return [];
 			const wanted = accountsOf(await agents(), locate, environment);
 			// An account no row wants on, because its limits are off or its rows are gone, keeps nothing and asks nothing.
 			for (const [name, account] of accounts) if (!wanted.has(name)) reset(account);
 			const entries = [...wanted].map(([name, entry]) => ({ ...entry, account: accountOf(name) }));
-			await Promise.all(entries.map(entry => refresh(entry, entry.account, fresh)));
-			return entries.flatMap(({ setting, row, account }) => account.reading === null ? [] : [{ setting: { ...setting }, agent: row.agent.id, ...account.reading }]);
+			await Promise.all(entries.map(entry => refresh(entry, entry.account, fresh && (name === undefined || entry.setting.name === name))));
+			return entries.flatMap(({ setting, row, account }) => {
+				if (account.reading === null) return [];
+				const { readAt, reading, stale } = account.reading;
+				return [{ setting: { ...setting }, agent: row.agent.id, readAt, reading, ...(stale ? { stale } : {}) }];
+			});
 		},
 		async useReset(name, attempt) {
 			if (stopped) return "failed";

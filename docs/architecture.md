@@ -8243,7 +8243,7 @@ host.
 
 | Agent | Run | Sent on standard input | Answer |
 | --- | --- | --- | --- |
-| Claude Code 2.1.334 | `claude -p --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose` | one `control_request` with `subtype` `get_usage` | a `control_response` line: `rate_limits_available`, and `rate_limits` with `five_hour`, `seven_day`, and `model_scoped` windows, each `utilization` (0 to 100) and `resets_at` |
+| Claude Code 2.1.337 | `claude -p --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose` | one `control_request` with `subtype` `get_usage` and `skip_behaviors: true` | a `control_response` line: `rate_limits_available`, and `rate_limits` with `five_hour`, `seven_day`, and `model_scoped` windows, each `utilization` (0 to 100) and `resets_at`, and `seven_day_breakdown.as_of`, the server's time for the numbers |
 | Codex CLI 0.172.0 | `codex app-server` | JSON-RPC lines: `initialize`, `initialized`, `account/rateLimits/read` | `rateLimitsByLimitId` (`codex` is the plan's, others a model's) and `rateLimits`, each with `primary` and `secondary` windows: `usedPercent`, `windowDurationMins`, `resetsAt` in seconds |
 
 Run on Linux on 2026-12-02. Claude Code with these arguments ran no hooks,
@@ -8345,13 +8345,47 @@ the team's pooled use, so it shows no On-demand window.
   neither the key nor the token follows a redirect to another host, an
   answer is read only until it passes 64 KiB, which is then not used, and both requests share the same 20
   seconds; a failure is `unavailable`.
+- **Claude Code's last numbers** (issue 677). Claude Code's usage request
+  (`GET /api/oauth/usage`, made by the client, never the app) answers 429
+  when many readers share one login, and Claude Code then does not ask
+  again for 300 seconds. A fresh `-p` process then answers the last numbers
+  it kept, up to an hour old, as a success with `rate_limits_available:
+  true` and no flag. Only `rate_limits.seven_day_breakdown.as_of` says how
+  old they are. `readClaudeUsage` gives it on the reading as `asOf`, when it
+  can be read, and `usageTime` (`src/shared/agent-usage.ts`, which the mock
+  engine shares) makes it the reading's `readAt` when it is before the
+  moment of the read; a missing, unreadable, or later time is ignored and
+  `readAt` is that moment. A reading whose numbers were 5 minutes old or
+  more when read (`USAGE_STALE_MILLISECONDS`, kept apart from the floor) is
+  `stale`, and the readout says so. Codex and Cursor give no such time.
+  The time comes from the client's own answer: the app reads none of the
+  agent's files. Running sessions show newer numbers because they read the
+  rate-limit headers of each reply, which the app cannot get without
+  sending a prompt, which it never does. `get_usage` is sent with
+  `skip_behaviors: true`, which skips Claude Code's scan of a week of
+  transcripts that the app never reads; an older client ignores it. On
+  2026-12-05 Claude Code 2.1.337 answered with `"behaviors": null`, and two
+  fresh answers a few minutes apart had an `as_of` 15 and about 40 seconds
+  old, so a fresh reading is not taken for stale. Whether the server can
+  give an older `as_of` on a fresh answer is not checked. The server's time
+  is compared with this computer's clock: a clock 5 minutes or more ahead
+  marks fresh readings stale, and one behind can hide old numbers, since a
+  time after the read is ignored. `as_of` is read only as an ISO date and
+  time.
 - **The 5-minute floor.** Each account is asked at most once in 5 minutes,
   whatever came of it: an answer, a failure, a timeout, or the limits turned
   off and on. In between the last reading is answered. A read during another
   shares its question. The readout's Refresh is the person's own ask: it
   reads with `fresh` (`Engine.agentUsage({ fresh: true })`, through
   `AppStore.refreshAgentUsage`), which asks every account at once, and the
-  5 minutes start again from it. Opening the readout, the window's focus
+  5 minutes start again from it. A section's own Refresh reads with `fresh`
+  and the row `name` of its section (`refreshAgentUsage(name)`), which asks
+  only the account whose first saved row has that name, and none when no
+  account's has (a row renamed meanwhile); the others are read as without
+  `fresh`. `AppState.agentUsageRefreshing` holds that name while it is
+  asked. A used Codex reset asks its own account again the same way, so the
+  other agents are not asked before their 5 minutes. The floor counts from
+  the question, never from a reading's `readAt`. Opening the readout, the window's focus
   back, and a save still wait the 5 minutes. One more exception: a new Cursor key (`UsageReader.keyChanged`)
   drops the reading and stops a question under way, which then keeps
   nothing, and is asked at the next read, since it may be another account;
@@ -8360,12 +8394,12 @@ the team's pooled use, so it shows no On-demand window.
 - **Off.** Turning a row's limits off drops its reading, kills a question
   under way, and keeps nothing it answers. The store drops it from the
   readout at once.
-- **What leaves.** Only the windows. What a client printed or Cursor
+- **What leaves.** Only the windows, and the time a client gives for them. What a client printed or Cursor
   answered stays in the main process's memory, is never logged or stored,
   and no part of it is in the answer.
 - **When.** The store (`agentUsage`) asks at start, when the window gets the
   focus back and it last asked 5 minutes ago or more, when the readout opens
-  (the same), on Refresh (with `fresh`, past the 5 minutes), and after a save that changed the agents or their
+  (the same), on Refresh (with `fresh`, past the 5 minutes, for every account or one section's), and after a save that changed the agents or their
   switches. Never on a timer. Saving only a switch does not look for the
   agents again or ask whether they are signed in. After a key is saved or removed
   (`setAgentUsageKey`), the agent's reading leaves the readout at once and

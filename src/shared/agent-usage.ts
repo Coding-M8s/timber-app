@@ -5,8 +5,9 @@ import type { AgentClientUsage, AgentDefinition, AgentId } from "./agent-registr
  * An agent's plan limits, as its own client reports them (issue 555), or,
  * for Cursor, as Cursor answers a key the person pasted (issue 556, see
  * ./cursor-usage.ts). Pure: the main process runs the client or makes the
- * request (src/bun/agent-usage.ts), and only the windows read here leave it,
- * never what the client printed or Cursor answered.
+ * request (src/bun/agent-usage.ts), and only the windows read here, and the
+ * time a client says they are from, leave it, never what the client printed
+ * or Cursor answered.
  *
  * The app never reads an agent's credentials. It asks the agent's own
  * executable, which makes any request it needs; the one request the app
@@ -19,6 +20,8 @@ import type { AgentClientUsage, AgentDefinition, AgentId } from "./agent-registr
 export const USAGE_FLOOR_MILLISECONDS = 5 * 60_000;
 /** How long the agent's client may take to answer before it is killed, in milliseconds. */
 export const USAGE_MILLISECONDS = 20_000;
+/** A reading this much older than the moment it was read says it is a client's last numbers (issue 677). */
+export const USAGE_STALE_MILLISECONDS = 5 * 60_000;
 /** At this percent used or more, a window warns. */
 export const USAGE_WARNING_PERCENT = 80;
 
@@ -47,7 +50,19 @@ export interface UsageResets {
 
 /** What asking an agent's client came to. */
 export type UsageReading =
-	| { state: "read"; windows: UsageWindow[]; resets?: UsageResets }
+	| {
+		state: "read";
+		windows: UsageWindow[];
+		resets?: UsageResets;
+		/**
+		 * When the client's vendor gave these numbers, in milliseconds since
+		 * the epoch, when the client says (Claude Code, issue 677). A client
+		 * that could not ask may answer its last numbers, up to an hour old.
+		 * The main process and the mock engine take it as the reading's time
+		 * (`usageTime`); it stays on the reading.
+		 */
+		asOf?: number;
+	}
 	| { state: "not-signed-in" }
 	/** An agent read with a key (./cursor-usage.ts) that has none in Settings. Nothing was asked. */
 	| { state: "no-key" }
@@ -60,9 +75,28 @@ export type UsageReading =
 export interface AgentUsage {
 	setting: AgentSetting;
 	agent: AgentId;
-	/** When it was read, in milliseconds since the epoch. */
+	/**
+	 * When its numbers are from, in milliseconds since the epoch: when the
+	 * client says, if that is before it was read, else when it was read.
+	 */
 	readAt: number;
 	reading: UsageReading;
+	/**
+	 * True when the client answered numbers 5 minutes old or more: it could
+	 * not ask for newer ones and gave its last (issue 677).
+	 */
+	stale?: boolean;
+}
+
+/**
+ * A reading's time, read at `at`: the client's own time for its numbers when
+ * it gives one before `at`, else `at`. A time that is not before `at` is
+ * ignored. Stale once its numbers were 5 minutes old or more when read.
+ */
+export function usageTime(reading: UsageReading, at: number): { readAt: number; stale: boolean } {
+	const asOf = reading.state === "read" ? reading.asOf : undefined;
+	const readAt = asOf !== undefined && Number.isFinite(asOf) && asOf < at ? asOf : at;
+	return { readAt, stale: at - readAt >= USAGE_STALE_MILLISECONDS };
 }
 
 /**
@@ -176,7 +210,21 @@ function claudeWindow(value: unknown, label: string, model: string | null): Usag
 	return percentUsed === null ? [] : [{ label, percentUsed, resetsAt: isoOf(value.resets_at), model }];
 }
 
-/** Claude Code's answer: the 5-hour and weekly windows, then each model's own weekly window. */
+/**
+ * When Claude Code's numbers are from: `seven_day_breakdown.as_of`, the
+ * server's time for them, or undefined when it is missing or cannot be read.
+ * When its usage request is refused (a 429), Claude Code answers the last
+ * numbers it kept, as a success, and only this time says how old they are.
+ */
+function claudeAsOf(limits: Json): number | undefined {
+	const breakdown = limits.seven_day_breakdown;
+	// Only an ISO time with a date and a time of day: Date.parse would take "2026" or "1" too.
+	if (!isRecord(breakdown) || typeof breakdown.as_of !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(breakdown.as_of)) return undefined;
+	const time = Date.parse(breakdown.as_of);
+	return Number.isFinite(time) ? time : undefined;
+}
+
+/** Claude Code's answer: the 5-hour and weekly windows, then each model's own weekly window, and when they are from. */
 export function readClaudeUsage(out: string): UsageReading {
 	const answer = claudeAnswer(out);
 	const response = isRecord(answer?.response) ? answer.response : null;
@@ -189,7 +237,9 @@ export function readClaudeUsage(out: string): UsageReading {
 		...claudeWindow(limits.seven_day, "Weekly", null),
 		...scoped.flatMap(entry => isRecord(entry) && typeof entry.display_name === "string" && entry.display_name.trim() !== "" ? claudeWindow(entry, "Weekly", entry.display_name.trim()) : []),
 	];
-	return windows.length === 0 ? UNAVAILABLE : { state: "read", windows };
+	if (windows.length === 0) return UNAVAILABLE;
+	const asOf = claudeAsOf(limits);
+	return asOf === undefined ? { state: "read", windows } : { state: "read", windows, asOf };
 }
 
 /* Codex: `account/rateLimits/read` of `codex app-server`, over JSON-RPC lines. */
@@ -276,7 +326,8 @@ const jsonInput = (messages: readonly object[]): string => messages.map(message 
 /** Each protocol a usage recipe can name. A new agent's client adds its own here. */
 export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol> = {
 	"claude-control": {
-		input: `${JSON.stringify({ type: "control_request", request_id: CLAUDE_REQUEST, request: { subtype: "get_usage" } })}\n`,
+		// `skip_behaviors` skips Claude Code's scan of a week of transcripts, which the app never reads; an older client ignores it.
+		input: `${JSON.stringify({ type: "control_request", request_id: CLAUDE_REQUEST, request: { subtype: "get_usage", skip_behaviors: true } })}\n`,
 		answered: out => claudeAnswer(out) !== null,
 		read: readClaudeUsage,
 	},

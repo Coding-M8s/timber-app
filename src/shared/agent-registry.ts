@@ -317,7 +317,7 @@ const ROWS = [
 			source: "client",
 			arguments: ["-p", "--tools", "", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
 			protocol: "claude-control",
-			checked: "Claude Code 2.1.334 on Linux on 2026-12-02",
+			checked: "Claude Code 2.1.337 on Linux on 2026-12-05",
 		},
 		status: { source: "osc-7501", app: "claude", reports: ["working", "blocked", "done"] },
 	},

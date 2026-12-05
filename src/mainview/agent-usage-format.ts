@@ -81,6 +81,12 @@ export function readAgo(readAt: number, now: number): string {
 	return `Read ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
+/** What a section says when its client answered its last numbers, 5 minutes old or more when read (issue 677). */
+export const staleText = (agentName: string): string => `${agentName} could not ask for newer limits; these are its last ones.`;
+
+/** The tooltip of that line. */
+export const staleHint = (agentName: string): string => `A running ${agentName} session can show newer numbers.`;
+
 /** The status said for a reading without numbers, with what to do, or null when it has numbers. */
 export function readingStatus(reading: UsageReading, agentName: string): { title: string; hint: string } | null {
 	if (reading.state === "not-signed-in") return { title: "Not signed in", hint: `Sign in to ${agentName} in a terminal. The app asks again in 5 minutes.` };

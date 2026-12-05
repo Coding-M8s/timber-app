@@ -2,14 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
-import { USAGE_PROTOCOLS, mainWindows, readClaudeUsage, readCodexReset, readCodexUsage, windowLabel } from "../src/shared/agent-usage";
+import { USAGE_PROTOCOLS, USAGE_STALE_MILLISECONDS, mainWindows, readClaudeUsage, readCodexReset, readCodexUsage, usageTime, windowLabel } from "../src/shared/agent-usage";
 import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../src/shared/cursor-usage";
 
 /*
  * What Claude Code 2.1.334 and Codex CLI 0.172.0 printed on Linux on
  * 2026-12-02, with ids, paths, and the host's name replaced. The Free, Go,
  * model-scoped, and missing rate limits answers are the recorded ones edited
- * to that shape.
+ * to that shape. claude-get-usage-skip-behaviors.jsonl is what Claude Code
+ * 2.1.337 answered on Linux on 2026-12-05 to `get_usage` with
+ * `skip_behaviors`, as it came, with no ids in it; claude-get-usage-cached.jsonl
+ * is the same answer with its `as_of` moved 17 minutes before 21:08:25 UTC,
+ * the shape of the last numbers Claude Code answers when its usage request
+ * is refused, which could not be made to happen on purpose.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "agent-usage", name), "utf8");
 
@@ -22,7 +27,35 @@ describe("Claude Code's get_usage answer", () => {
 				{ label: "Weekly", percentUsed: 52, resetsAt: "2026-12-05T19:00:00.629Z", model: null },
 				{ label: "Weekly", percentUsed: 50, resetsAt: "2026-12-05T18:59:59.629Z", model: "Fable" },
 			],
+			asOf: Date.parse("2026-12-02T21:15:17.651Z"),
 		});
+	});
+
+	test("when the numbers are from: seven_day_breakdown.as_of, as Claude Code answers its last ones", () => {
+		const reading = readClaudeUsage(fixture("claude-get-usage-cached.jsonl"));
+		expect(reading).toMatchObject({ state: "read", asOf: Date.parse("2026-12-05T20:51:25Z") });
+		expect(reading.state === "read" ? reading.windows.map(window => window.label) : []).toEqual(["5-hour", "Weekly", "Weekly"]);
+		// Asked with skip_behaviors, Claude Code 2.1.337 answers no behaviors, and the windows read as before.
+		expect(readClaudeUsage(fixture("claude-get-usage-skip-behaviors.jsonl"))).toMatchObject({ state: "read", asOf: Date.parse("2026-12-05T22:54:44.917Z") });
+	});
+
+	test("an as_of that is missing or cannot be read gives no time", () => {
+		const answer = (breakdown: unknown) => JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "timber-usage", response: { rate_limits_available: true, rate_limits: { five_hour: { utilization: 5 }, seven_day_breakdown: breakdown } } } });
+		for (const breakdown of [undefined, null, "2026-12-05", { as_of: "soon" }, { as_of: "2026" }, { as_of: "1" }, { as_of: "2026-12-05" }, { as_of: 1_765_000_000 }, { as_of: null }, {}]) {
+			const reading = readClaudeUsage(answer(breakdown));
+			expect(reading).toEqual({ state: "read", windows: [{ label: "5-hour", percentUsed: 5, resetsAt: null, model: null }] });
+		}
+	});
+
+	test("an older client's answer, recorded from 2.1.334 before skip_behaviors was sent, reads as before", () => {
+		expect(readClaudeUsage(fixture("claude-get-usage.jsonl"))).toMatchObject({ state: "read" });
+	});
+
+	test("it is sent with skip_behaviors, and its input stays open until the answer is there", () => {
+		const protocol = USAGE_PROTOCOLS["claude-control"];
+		expect(JSON.parse(protocol.input)).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage", skip_behaviors: true } });
+		expect(protocol.answered("")).toBe(false);
+		expect(protocol.answered(fixture("claude-get-usage-skip-behaviors.jsonl"))).toBe(true);
 	});
 
 	test("signed out, or with an API key: rate_limits_available is false", () => {
@@ -152,6 +185,18 @@ describe("Codex's account/rateLimitResetCredit/consume", () => {
 		expect(readCodexReset(JSON.stringify({ id: 2, error: { code: -32600, message: "authentication required" } }))).toBe("failed");
 		expect(readCodexReset("")).toBe("failed");
 	});
+});
+
+test("a reading's time: the client's own when before it was read, else when read; stale at 5 minutes old", () => {
+	const windows = [{ label: "5-hour", percentUsed: 5, resetsAt: null, model: null }];
+	const at = Date.parse("2026-12-05T21:08:25Z");
+	const asOf = (time: number | undefined) => ({ state: "read" as const, windows, ...(time === undefined ? {} : { asOf: time }) });
+	expect(usageTime(asOf(at - 17 * 60_000), at)).toEqual({ readAt: at - 17 * 60_000, stale: true });
+	expect(usageTime(asOf(at - USAGE_STALE_MILLISECONDS), at)).toEqual({ readAt: at - USAGE_STALE_MILLISECONDS, stale: true });
+	expect(usageTime(asOf(at - USAGE_STALE_MILLISECONDS + 1), at)).toEqual({ readAt: at - USAGE_STALE_MILLISECONDS + 1, stale: false });
+	// None, in the future, or the moment itself: when it was read.
+	for (const time of [undefined, at + 60_000, at, Number.NaN]) expect(usageTime(asOf(time), at)).toEqual({ readAt: at, stale: false });
+	expect(usageTime({ state: "unavailable" }, at)).toEqual({ readAt: at, stale: false });
 });
 
 test("a window's label from its length", () => {
