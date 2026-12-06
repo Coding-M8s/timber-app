@@ -1144,7 +1144,8 @@ logins. The app never reads a tracker login and never signs in.
   Linear project. It offers All milestones, each open milestone in
   Timber's order (by due date, undated last) with its open count, "v0.5
   (4 open)", or its name alone when the tracker gave no count, then No
-  milestone. Unlike the other quick filters it does not filter the list
+  milestone. A milestone with no open issue is left out, so the menu does
+  not have to be scrolled past them, unless it is the one picked. Unlike the other quick filters it does not filter the list
   already read: a pick reads the list again with `--milestone`, on every
   list and with the custom filters, so issues past the first 50 are not
   missed, and an empty result says "No issues in v0.5". The milestones come
