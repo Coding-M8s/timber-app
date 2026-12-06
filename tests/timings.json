@@ -175,6 +175,8 @@
     "tests/fallback-base.test.ts": 46,
     "tests/desktop-notices.test.ts": 14,
     "tests/issue-lists-parse.test.ts": 44,
+    "tests/issue-milestones-parse.test.ts": 25,
+    "tests/milestone-board.test.tsx": 450,
     "tests/issue-board-views.test.tsx": 326,
     "tests/issue-statuses-parse.test.ts": 10,
     "tests/issue-statuses.test.ts": 846,
