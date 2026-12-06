@@ -1,3 +1,4 @@
+import { type AgentSkillAction, type AgentSkillResult, type AgentSkillView, agentSkillCommand } from "../../shared/agent-skill";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
@@ -496,6 +497,14 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * engine cannot answer, what was known stays.
 	 */
 	loadStatusHooks(): Promise<void>;
+	/**
+	 * Read Timber's agent skill again (`agentSkill`). An answer older than the
+	 * one shown is dropped. Never throws: when the engine cannot answer, what
+	 * was known stays.
+	 */
+	loadAgentSkill(): Promise<void>;
+	/** Run Install (and Update) or Remove for the agent skill, and show the skill as read after. Never throws. */
+	changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult>;
 	/** Turn on, or take out, an agent's status hook as last shown, and show every row as found after. Never throws. */
 	installStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
 	removeStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
@@ -2481,6 +2490,38 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			shownHookLook = ticket;
 			update({ statusHooks: result.hooks });
 		}
+		return result;
+	}
+
+	let lastSkillLook = 0;
+	let shownSkillLook = 0;
+
+	/** Show a reading of the agent skill unless a later one is shown already. */
+	function showAgentSkill(ticket: number, agentSkill: AgentSkillView): void {
+		if (ticket < shownSkillLook) return;
+		shownSkillLook = ticket;
+		update({ agentSkill });
+	}
+
+	async function loadAgentSkill(): Promise<void> {
+		const ticket = ++lastSkillLook;
+		try {
+			showAgentSkill(ticket, await engine.agentSkill());
+		} catch {
+			// What was known stays.
+		}
+	}
+
+	async function changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult> {
+		const ticket = ++lastSkillLook;
+		const command = agentSkillCommand(action);
+		let result: AgentSkillResult;
+		try {
+			result = await engine.changeAgentSkill(action);
+		} catch (error) {
+			return { outcome: "failed", command, said: [], failure: { command, diagnostic: `The app could not answer: ${messageOf(error)}`, output: null }, view: state.agentSkill ?? { kind: "unsupported" } };
+		}
+		showAgentSkill(ticket, result.view);
 		return result;
 	}
 
@@ -6443,6 +6484,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		loadAgentUsageKeys,
 		setAgentUsageKey,
 		loadStatusHooks,
+		loadAgentSkill,
+		changeAgentSkill,
 		installStatusHook: request => changeStatusHook(request, "install"),
 		removeStatusHook: request => changeStatusHook(request, "remove"),
 		saveChopOrder,

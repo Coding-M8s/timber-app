@@ -1762,7 +1762,7 @@ logins. The app never reads a tracker login and never signs in.
   review agents through Timber and kept on the branch's review ref,
   `refs/timber/reviews/<branch>`, beside Pull request. It shows only for a
   worktree whose branch has a review, and only with a Timber that has
-  `__app-review` (main today; 0.4.0 and the pinned 0.3.0 do not); without
+  `__app-review` (0.5.0, the pinned one, and later; 0.4.0 and 0.3.0 do not); without
   one, About says "Reviews: Not available". Chosen and then gone, the
   Workspace tab shows. Its text has one root size, with the rest in em.
   - The lead: "Code review · issue <n> · round" with a picker of the
@@ -2858,16 +2858,40 @@ logins. The app never reads a tracker login and never signs in.
     explains how something is read goes behind a disclosure.
   - The order on screen is the keyboard order: no group or field is moved
     by CSS.
-  Settings, Agents has five groups, in this order: "Your agents" ("The
+  Settings, Agents has six groups, in this order: "Your agents" ("The
   executable first, then its words, as you would type them. Nothing is
   added to it.", then "How the command is read" folded, the Add buttons,
   and a card per agent, with Name, Command, and Remove, then Agent and
   Config folder, and below them the command it runs, where it was found,
   Sign-in, its status hook, Show plan limits, and, in the first Cursor card,
   the Cursor API key); "Sessions" (Put idle agents to sleep); "Writing text"
-  (Generate text with); "Per repository"; and "Plan limits" (only a key
-  saved for an agent no row runs). "Too many
+  (Generate text with); "Per repository"; "Plan limits" (only a key
+  saved for an agent no row runs); and "Agent skill" (issue 687). "Too many
   agents" shows under the cards. A group with nothing to show is left out.
+  "Agent skill" says "A short skill that tells coding agents to make and
+  open worktrees with Timber, so the app sees them. Timber writes it to
+  each agent's skills folder in your home folder." It lists each folder
+  from `timber skills status --global --json`: the label ("Shared folder",
+  or the agents that read it, such as "Claude Code") in `--text-2`, then
+  "Installed.", "Not installed.", "Not installed. <agent> was not found, so
+  Install skips it.", or, in the error color, "From an older Timber. Update
+  replaces it." or "Changed by hand, or not written by Timber, so Timber
+  leaves it alone."; the shared folder adds "Read by <agents>."; the path
+  is under it, in code. Then each button with the command it runs above it
+  (`timber skills install --global` or `timber skills remove --global`):
+  Update when a stub is from an older Timber, else Install when a found
+  agent's is missing, and Remove when a stub Timber wrote is there (an
+  edited one Timber leaves alone). While one runs its
+  label says Installing…, Updating…, or Removing…, and every button waits.
+  What Timber said shows under the buttons, and a failure shows as every
+  Timber failure does, with its command. After an app update that bumps
+  the bundled Timber, an outdated stub adds one line above the list,
+  "Timber was updated to <version>, and the agent skill is from an older
+  one. Update it to match.", never a dialog. A Timber without `skills`, or
+  none ready, hides the group and says nothing; the Timber section says
+  what is wrong. A status that cannot be read shows "Could not read the
+  agent skill" with the command, and no buttons. The group is read again
+  each time the section shows.
   Settings, Layout has three groups, in this order: "Window" (Sidebar side,
   then Zoom), "Plan limits" ("Where the limits show": in the title bar or
   at the foot of the sidebar, and "Usage colors", with one picker for each

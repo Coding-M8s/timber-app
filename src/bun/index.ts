@@ -85,6 +85,7 @@ import { carryAlert } from "./alert-actions";
 import { createThemeFiles } from "./theme-files";
 import { themePreload } from "./theme-preload";
 import { createTimberSettings } from "./timber-settings";
+import { createAgentSkill } from "./agent-skill";
 import { createUninstaller } from "./uninstall";
 import { createWindowMemory } from "./window-memory";
 import { applyWindowIcon, windowIconFile } from "./window-icon";
@@ -468,6 +469,8 @@ const resolveRebaseConflicts = createRebaseAgent({
 	repositoryAgent: checkout => repositories.agentOf(checkout),
 });
 // Timber reads and writes its own settings and logins. The app never opens those files (see ./timber-settings.ts).
+// Timber writes the agent skill's files; the app only runs `timber skills` and shows what it says (see ./agent-skill.ts).
+const agentSkill = createAgentSkill({ timber: () => timber.current() });
 const timberSettings = createTimberSettings({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // Runs Timber's settings read and keeps only the workflows. What it prints is private: never log it (see ./workflows.ts).
 const workflows = createWorkflowReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -907,6 +910,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			statusHooks: () => statusHooks.list(),
 			installStatusHook: request => statusHooks.install(request),
 			removeStatusHook: request => statusHooks.remove(request),
+			agentSkill: () => agentSkill.read(),
+			changeAgentSkill: ({ action }) => agentSkill.change(action),
 			exportTheme: ({ theme }) => themeFiles.exportTheme(theme),
 			importTheme: () => themeFiles.importTheme(),
 			// Answers the path the person picked, which is private: never log it.

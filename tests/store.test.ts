@@ -1,3 +1,4 @@
+import { createMockAgentSkill } from "../src/mainview/engine/mock-agent-skill";
 import { describe, expect, test } from "bun:test";
 import { createMockStatusHooks } from "../src/mainview/engine/mock-status-hooks";
 import { createMockSignIns } from "../src/mainview/engine/mock-sign-in";
@@ -93,6 +94,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.
 		...createMockSlack(),
+		// The agent skill as the mock acts it out. Its own tests are in agent-skill-ui.test.tsx.
+		...createMockAgentSkill(),
 		// No repository names a default agent. Their own tests are in repository-agents.test.tsx.
 		listRepositoryAgents: async () => ({}),
 		// No agent made a worktree. Their own tests are in agent-worktrees-store.test.ts.

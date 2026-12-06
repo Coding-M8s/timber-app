@@ -109,6 +109,36 @@ shell). A Timber newer than 0.3.0 leaves setup to the app, which then runs
 the Setup terminal first, as above. Timber 0.3.0 runs setup in the terminal
 you typed in, and the app starts the agent after.
 
+Sessions know the Timber the app runs (issue 687). With the bundled
+Timber, its folder comes first on the session's `PATH` (`Path` on
+Windows), and your own folders follow in their order, so `timber` there is
+the app's. A Timber chosen in Settings, Timber, or found on `PATH` leaves
+`PATH` as it is, as its folder may hold other programs. Either way,
+`TIMBER_CLI` names the app's Timber, and the agent skill below runs that
+one first. A shell startup file that puts folders in front of `PATH` can
+still put another `timber` ahead.
+
+### The agent skill
+
+Coding agents make worktrees with `git worktree add` unless told otherwise,
+and the app never sees those. Timber 0.5.0 and later can install a short
+skill that tells them to use `timber new` instead. Settings, Agents, "Agent
+skill" shows each folder Timber writes it to (the shared `~/.agents/skills`
+folder, and Claude Code's), whether it is installed, from an older Timber,
+or edited by hand, and runs:
+
+```text
+timber skills install --global
+timber skills remove --global
+```
+
+each shown before it runs. Install also updates a skill from an older
+Timber; neither replaces one you edited, so Remove is offered only for
+stubs Timber wrote. Timber writes the files, never the app. With an older
+Timber the group is not shown. Claude Code's folder follows the app's own
+`CLAUDE_CONFIG_DIR`: an agent row with its own Config folder reads its
+skills from there, where Install does not write.
+
 ## Run setup again
 
 Run setup, in a worktree's menu (right-click its row) and in the command

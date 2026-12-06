@@ -6630,6 +6630,28 @@ pre:focus-visible {
 	gap: 8px;
 }
 
+/* Settings, Agents, Agent skill: a line per folder with its path under it, then each button with the command it runs above it. */
+.agent-skill-targets {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.agent-skill-targets p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-skill-action {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+
 /* Settings, Agents, Per repository: a row per repository, its name and path on the left and its agent on the right. */
 .agent-default {
 	display: grid;

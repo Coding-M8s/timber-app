@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { TimberSource, TimberStatus } from "../shared/model";
 import type { TimberChoice } from "../shared/timber-choice";
 import { timberExecutableName, timberTarget } from "../shared/timber-pin";
@@ -31,7 +31,44 @@ async function askVersion(executable: string, environment: Environment): Promise
 
 /** Windows spells the variable "Path", and a copied environment is case-sensitive. */
 function searchPath(environment: Environment): string {
-	return environment.PATH ?? environment.Path ?? "";
+	return environment[searchPathKey(environment)] ?? "";
+}
+
+/** The name the environment gives its search path, read in the order `searchPath` reads it: `PATH`, else `Path`, else `PATH`. */
+export function searchPathKey(environment: Environment): "PATH" | "Path" {
+	return environment.PATH === undefined && environment.Path !== undefined ? "Path" : "PATH";
+}
+
+/**
+ * A search path with `folder` first and every folder it had after, in their
+ * order. An empty or missing one gets no separator after the folder: an
+ * empty entry means the current folder on POSIX.
+ */
+export function withFolderFirst(folder: string, searchPathText: string | undefined, delimiter: string): string {
+	return searchPathText === undefined || searchPathText === "" ? folder : `${folder}${delimiter}${searchPathText}`;
+}
+
+/** Where Timber's agent skill looks for the CLI before `timber` on PATH. */
+export const TIMBER_CLI_VARIABLE = "TIMBER_CLI";
+
+/** What a session learns of the Timber the app runs (see `sessionEnvironment` in ./terminals.ts). */
+export interface SessionTimber {
+	/** The folder put first on the search path, or null to leave the search path as it is. */
+	folder: string | null;
+	/** The executable, for `TIMBER_CLI`. */
+	cli: string;
+}
+
+/**
+ * What a session gets of the Timber the app runs, or null while none is
+ * ready. Only the bundled Timber's folder goes first on the search path:
+ * it is the app's own and holds nothing else, while the folder of a Timber
+ * chosen in Settings or on PATH may hold other programs the person's order
+ * should decide. Every ready Timber is named in `TIMBER_CLI`.
+ */
+export function sessionTimberOf(status: TimberStatus): SessionTimber | null {
+	if (status.state !== "ready") return null;
+	return { folder: status.source === "bundled" ? dirname(status.path) : null, cli: status.path };
 }
 
 /** The Timber the app will ask: where it came from, and its path, or null when there is no timber on PATH. */

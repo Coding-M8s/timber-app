@@ -223,7 +223,8 @@ export function createTimberSettings(dependencies: TimberSettingsDependencies): 
 	return { read, save, check };
 }
 
-function safeHome(): string {
+/** The home folder, or the root when there is none. */
+export function safeHome(): string {
 	try {
 		return homedir() || "/";
 	} catch {
