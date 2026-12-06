@@ -5136,7 +5136,7 @@ pre:focus-visible {
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 100%;
-	height: var(--chip-line);
+	height: 26px;
 	margin-left: auto;
 	box-sizing: border-box;
 	display: flex;
@@ -5161,13 +5161,11 @@ pre:focus-visible {
  * the height left, and fits itself again when the strip gains or loses a line.
  */
 .session-strip {
-	--chip-line: 26px;
-	--chip-gap: 4px;
 	flex: none;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-start;
-	gap: var(--chip-gap);
+	gap: 4px;
 	min-height: 36px;
 	box-sizing: border-box;
 	padding: 5px 6px;
@@ -5185,11 +5183,12 @@ pre:focus-visible {
 	flex: 1 1 50%;
 	min-width: 0;
 	max-width: max-content;
-	max-height: calc(3 * var(--chip-line) + 2 * var(--chip-gap));
+	/* Three 26px lines and the two 4px gaps between them. */
+	max-height: calc(3 * 26px + 2 * 4px);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--chip-gap);
+	gap: 4px;
 	overflow-x: hidden;
 	overflow-y: auto;
 	scrollbar-width: thin;
@@ -5203,7 +5202,7 @@ pre:focus-visible {
 .session-chip {
 	flex: none;
 	max-width: 100%;
-	height: var(--chip-line);
+	height: 26px;
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
@@ -5302,7 +5301,7 @@ pre:focus-visible {
 	flex: none;
 	width: 160px;
 	max-width: 100%;
-	height: var(--chip-line);
+	height: 26px;
 	box-sizing: border-box;
 	padding: 0 8px;
 	border: 1px solid var(--line);
@@ -5327,8 +5326,8 @@ pre:focus-visible {
 }
 
 .session-add {
-	width: var(--chip-line);
-	height: var(--chip-line);
+	width: 26px;
+	height: 26px;
 	font-size: 16px;
 }
 
