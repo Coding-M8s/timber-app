@@ -13016,3 +13016,39 @@ Run on Linux on 2026-12-06.
   of `src/bun/slack-setup.ts` that were there before.
 - Not run: a real Slack workspace end to end, the full suite (CI runs it),
   macOS, and Windows.
+
+## Test files run without a hand-edited tests/timings.json (issue 704)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5 (CI pins 1.4.4).
+
+- A probe of `bun test` with four files, two in the timings file: under
+  `--shard=1/2`, shard 1 ran only the two known files and shard 2 both
+  unknown ones: Bun runs a file without a duration, but with no weight in
+  the balance. An entry for a file that is gone
+  caused no error. Without `--shard`, `--update-timings` wrote back every
+  entry it read, measured or not.
+- `tests/test-run.test.ts`, "timings": a known file keeps its duration, a new
+  file gets the median of the known ones and a gone file is dropped; an even
+  count takes the rounded mean of the middle two; with nothing known a new
+  file gets no entry; a guessed duration Bun kept without running the file is
+  not written back; the test files are those Bun finds by name, outside
+  node_modules and dot folders, in any case, and a folder that cannot be
+  read finds none; `--timings=<path>` and `--timings <path>` both name the
+  copy, a duration that is not a number is skipped, and an unreadable
+  timings file, or one without a "files" object, stops the run with its name; `tests/timings.json` parses with a duration for each file.
+  End to end, in a project with files `a`, `b`, and `new` and a timings file
+  that knows `a` (4000) and `b` (2000) and `gone`: a full run, shards 1/2
+  and 2/2, and a run of only `a`, each with `--update-timings`, write back
+  measured durations only, never `gone`, and `new` only when it ran; shard
+  1/2 ran `a` alone and 2/2 ran `b` and `new`, at the median 3000. A run
+  without `--update-timings` leaves the file byte for byte.
+- `bun run test --update-timings tests/test-run.test.ts` in this repository:
+  19 passed; `tests/timings.json` came back with the measured duration for
+  that file, the others as they were (reordered slowest first by Bun, as
+  before), and without `tests/timings.test.ts`, which this change removes.
+  The file was then restored.
+- `bun run test tests/test-run.test.ts tests/release-workflow.test.ts`: 37
+  passed, 0 failed. `bun run typecheck`: no errors. `bun run
+  check:fallow:quick`: no issues. `bunx --no-install fallow audit --base
+  origin/main`: exit 0.
+- Not run: the full suite and five CI shards (CI runs them), Windows, macOS.

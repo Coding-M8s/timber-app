@@ -172,6 +172,9 @@ work in the folder, name it, or have it as TMPDIR: a terminal's shell leads a
 session of its own, which a process group does not reach. Then it removes the
 folder. A run killed outright leaves its folder until the next run, which
 first removes the folders, and processes, of runs whose process is gone.
+Given `--timings`, it also gives `bun test` a copy of that file in the
+folder, with a duration for every test file there is (issue 704;
+CONTRIBUTING.md, "Running tests").
 
 This is done outside the tests because it cannot be done inside them: the
 workers of `bun test --parallel` are stopped without running an exit or
