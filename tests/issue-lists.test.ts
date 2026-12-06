@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createIssueLister, listBoardFilters, listIssuePeople, listIssues, listSavedFilters } from "../src/bun/issue-lists";
+import { createIssueLister, listBoardFilters, listIssuePeople, listIssues, listMilestones, listSavedFilters } from "../src/bun/issue-lists";
 import { UNSUPPORTED_LABEL_MESSAGE } from "../src/shared/issue-lists";
 import { createMockEngine, sampleTimberStatuses } from "../src/mainview/engine/mock";
 import { REAL_TIMBER_TIMEOUT_MS, bunStandIn, fingerprint, git, readyAt, realTimber, standIn } from "./support/timber";
@@ -294,6 +294,60 @@ describe("the people an issue can be assigned to, with a stand-in Timber", () =>
 	});
 });
 
+describe("milestones, with a stand-in Timber (issue 636)", () => {
+	test("lists the open milestones with milestones and the tracker, in the repository folder, with standard input closed", async () => {
+		const timber = standIn(root, "milestones", { stdout: fixture("milestones-github.json") });
+		const result = await listMilestones(timber.path, folder, "github");
+		expect(result).toMatchObject({ ok: true, outcome: "found", truncated: false });
+		expect(result.ok && result.outcome === "found" && result.milestones[15]).toEqual({ id: "16", name: "16 Notifications", dueOn: null, openIssues: 1 });
+		const notes = timber.notes()!;
+		expect(notes.arguments).toEqual(["__app-issues", "milestones", "--tracker", "github"]);
+		expect(realpathSync(notes.cwd)).toBe(folder);
+		expect(notes.input).toBe(0);
+	});
+
+	test("a Timber without milestones, such as 0.4.0, cannot list them, and a tracker that is not set up is Timber's reason", async () => {
+		const old = standIn(root, "milestones-old", { stdout: fixture("milestones-unknown-query-0.4.0.json"), exitCode: 1 });
+		expect(await listMilestones(old.path, folder, "github")).toMatchObject({ ok: false, unsupported: true });
+		const linear = standIn(root, "milestones-linear", { stdout: fixture("milestones-linear-not-configured.json"), exitCode: 1 });
+		expect(await listMilestones(linear.path, folder, "linear")).toMatchObject({ ok: true, outcome: "failed", reason: "not-configured" });
+	});
+
+	test("a list narrowed to a milestone asks with --milestone, last, as its own argument", async () => {
+		const timber = standIn(root, "open-milestone", { stdout: fixture("open-milestone.json") });
+		const result = await listIssues(timber.path, folder, "open", "github", undefined, undefined, [], null, [], "16");
+		expect(result).toMatchObject({ ok: true, outcome: "found", issues: [{ key: "123", milestone: { id: "16", name: "16 Notifications" } }] });
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50", "--milestone", "16"]);
+		const unknown = standIn(root, "open-milestone-unknown", { stdout: fixture("open-milestone-not-found.json"), exitCode: 1 });
+		expect(await listIssues(unknown.path, folder, "open", "github", undefined, undefined, [], null, [], "9999")).toMatchObject({ ok: true, outcome: "failed", reason: "not-found" });
+	});
+
+	test("my issues in the sprint narrowed to a milestone never fall back to the whole sprint on a Timber without --assigned", async () => {
+		const timber = standIn(root, "my-sprint-milestone", { stderr: fixture("unknown-option-0.1.4.stderr"), exitCode: 1 });
+		const result = await listIssues(timber.path, folder, "my-sprint", "github", undefined, undefined, [], null, [], "none");
+		expect(result.ok).toBe(false);
+		expect(timber.notes()!.arguments).toEqual(["__app-issues", "sprint", "--tracker", "github", "--assigned", "--milestone", "none"]);
+	});
+
+	test("the lister refuses a milestone in another tracker's shape, and a milestones request without a repository or a known tracker, and Timber is not run", async () => {
+		const timber = standIn(root, "milestone-shapes", { stdout: fixture("milestones-github.json") });
+		const lister = createIssueLister({ timber: async () => ready(timber.path), isListed: async path => path === folder });
+		for (const milestone of ["v1", "016", "", "0b6f3f0e-6c1e-4a8e-9f00-1d2e3f4a5b6c", 16]) {
+			expect((await lister.list({ repository: folder, list: "open", tracker: "github", milestone } as never)).ok).toBe(false);
+		}
+		expect((await lister.list({ repository: folder, list: "open", tracker: "linear", milestone: "16" })).ok).toBe(false);
+		for (const request of [null, {}, { repository: folder }, { repository: folder, tracker: "gitlab" }, { repository: join(root, "elsewhere"), tracker: "github" }]) {
+			expect((await lister.milestones(request as never)).ok).toBe(false);
+		}
+		expect(timber.notes()).toBeNull();
+		expect(await lister.milestones({ repository: folder, tracker: "github" })).toMatchObject({ ok: true, outcome: "found" });
+		const listing = standIn(root, "milestone-list", { stdout: fixture("open-milestone-none.json") });
+		const listLister = createIssueLister({ timber: async () => ready(listing.path), isListed: async () => true });
+		expect(await listLister.list({ repository: folder, list: "open", tracker: "github", milestone: "none" })).toEqual({ ok: true, outcome: "found", issues: [], truncated: false, sprint: null });
+		expect(listing.notes()!.arguments).toEqual(["__app-issues", "open", "--tracker", "github", "--limit", "50", "--milestone", "none"]);
+	});
+});
+
 describe("open issues with a label, with a stand-in Timber", () => {
 	test("asks for the label as one argument with the option, so a name starting with - is never read as an option", async () => {
 		const timber = standIn(root, "label", { stdout: fixture("open-label.json") });
@@ -449,6 +503,16 @@ describe.skipIf(!canListIssues(realTimber))("with a real Timber that has __app-i
 		// Timber 0.4.0 has no people query; one built from main says Linear has no team set up.
 		expect(linear.ok ? linear.outcome === "failed" && linear.reason : linear.unsupported).toBe(linear.ok ? "not-configured" : true);
 		const jira = await listIssuePeople(realTimber!, repository, "jira", environment);
+		expect(jira.ok ? jira.outcome : jira.unsupported).toBe(jira.ok ? "failed" : true);
+		expect([fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")]).toEqual(before);
+	});
+
+	test("milestones with nothing set up are not-configured, or unsupported by a Timber without the query, and nothing changes a file or a ref", async () => {
+		const before = [fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")];
+		const linear = await listMilestones(realTimber!, repository, "linear", environment);
+		// Timber 0.4.0 has no milestones query; one built from main says Linear has no team set up.
+		expect(linear.ok ? linear.outcome === "failed" && linear.reason : linear.unsupported).toBe(linear.ok ? "not-configured" : true);
+		const jira = await listMilestones(realTimber!, repository, "jira", environment);
 		expect(jira.ok ? jira.outcome : jira.unsupported).toBe(jira.ok ? "failed" : true);
 		expect([fingerprint(repository), fingerprint(join(work, "one")), git(repository, "for-each-ref")]).toEqual(before);
 	});

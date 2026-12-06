@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 import { initialsOf, labelColor, shownLabels } from "../issue-view-format";
+import type { IssueMilestoneField } from "../../shared/issue-milestone";
+import { MILESTONE_TEXT, describeIssueMilestone } from "../milestone-format";
 
 /**
  * The small parts an issue is shown with: a label chip and a person's
@@ -27,6 +29,25 @@ export function LabelChips({ labels, limit }: { labels: readonly string[] | null
 		<span className="label-chips" aria-label={`Labels: ${(labels ?? []).join(", ")}`}>
 			{shown.map(name => <LabelChip key={name} name={name} />)}
 			{more > 0 && <span className="label-chip label-chip-more" title={rest.join(", ")}>+{more}</span>}
+		</span>
+	);
+}
+
+/**
+ * An issue's milestone (issue 636): a flag, then its name. `quiet` leaves
+ * out an issue in none, as a card does; the List says No milestone. Nothing
+ * when this Timber does not say.
+ */
+export function IssueMilestone({ milestone, quiet = false }: { milestone: IssueMilestoneField; quiet?: boolean }) {
+	const words = describeIssueMilestone(milestone);
+	if (words === "" || (quiet && milestone === "none")) return null;
+	return (
+		<span className={milestone === "none" ? "issue-milestone none" : "issue-milestone"} title={`${MILESTONE_TEXT.label}: ${words}`}>
+			<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M2 9V1.5h5.5L6.5 3.5l1 2H2" />
+			</svg>
+			<span className="visually-hidden">{MILESTONE_TEXT.label}: </span>
+			<span className="issue-milestone-name">{words}</span>
 		</span>
 	);
 }

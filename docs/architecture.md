@@ -4486,6 +4486,51 @@ Each repository's board lists issues that Timber reads with its own logins.
   matches a label without case and answers none when no issue has it,
   records the label among its reads, and `setLabelOption(false)` acts out
   a Timber without `--label`.
+- **Milestones (issue 636).** One idea of a milestone across trackers: a
+  GitHub milestone, a Jira fix version, or a Linear project.
+  `listMilestones` on the `Engine` runs `timber __app-issues milestones
+  --tracker <t>` (`listMilestones` in `src/bun/issue-lists.ts`, the lister's
+  `milestones`, the same way as the people) and `readMilestonesRecord` in
+  `src/shared/issue-milestones.ts` reads `{ id, name, dueOn, openIssues }`
+  each once, in Timber's order, with `truncated`; a Timber without the query
+  (0.4.0) answers a record with `query: null`, read as unsupported with
+  `UNSUPPORTED_MILESTONES_MESSAGE`. Each listed issue carries `milestone`,
+  read leniently by `readIssueMilestone` (`src/shared/issue-milestone.ts`):
+  `{ id, name }`, `"none"` for Timber's null, and null, unknown, when an
+  older Timber leaves the field out or sends a shape the app cannot read;
+  the app never filters on it, since a Jira issue can be in several fix
+  versions and names only one. `IssueListRequest.milestone`, an ID or
+  `none`, adds `--milestone <id>` last (`issueListArguments`) on every
+  list; the lister checks it with `isMilestoneFilter` against the tracker's
+  shape, as Timber does (GitHub 1 to 10 digits, Jira 1 to 18, Linear a
+  lowercase UUID), before anything runs, and `my-sprint` narrowed by one
+  never falls back to joining two lists. A narrowed list with no issue is
+  `found` and empty. The layout's `issueMilestones` keeps the pick per
+  repository as `{ tracker, id, name }` (`chooseIssueMilestone`, written to
+  the settings file only once one is picked). The board keeps each
+  tracker's latest answer in `milestones` and the last found list in
+  `foundMilestones` (`withMilestones`, reading key `milestones:<tracker>`).
+  `shownMilestone` applies the pick only on its tracker, once that
+  tracker's milestones were read this run, and not when they are
+  unsupported or not set up, so a Timber without `--milestone` is never sent
+  it; the milestone is part of `ListFilters` and so of `boardKey`, which
+  adds `milestone:<id>`, the label's key, and `narrowedBy`. `readBoardLists`
+  reads the milestones with the custom and saved filters, and when a pick
+  is remembered for the tracker and its milestones were never read, waits
+  for them, so the list is read once, with `--milestone`.
+  `milestonesOnBoard` drops a pick that `isMilestoneGone` says is gone (a
+  found list that is not cut off and leaves it out; `none` never is), names
+  it in `goneMilestone` for the hint until another is picked, and reads the
+  shown list again without it; it also keeps the pick's name as the
+  tracker names it now. `milestoneMenu` is what the select offers:
+  `unsupported`, `not-set-up` with Timber's reason, or the choices found
+  (with the pick when they do not list it) and whether they are found,
+  being read, or failed. `pickBoardMilestone` remembers a pick, or null for
+  All milestones, and reads the list shown. `MilestoneSelect` draws it in
+  `QuickFiltersBar`'s slot after Label, whose Clear filters also clears
+  the milestone; the words are in `src/mainview/milestone-format.ts`. A
+  card and the List's Milestone column draw it with `IssueMilestone`
+  (`IssueParts.tsx`).
 - **Showing.** `IssuesBoard` and `IssuesRow` in
   `src/mainview/components/IssuesBoard.tsx`; `state.board` names the
   repository whose board replaces the workspace, and `select` clears it.
@@ -4647,7 +4692,14 @@ tracker's sample people (`samplePeople`, the signed-in one marked), and
 show (`me` and `none` too); someone not among the sample people is
 `unknown-person` and changes nothing. `setIssuePeople` replaces the
 people, and `setPeopleOption(false)` acts out a Timber without `people`
-and `--assignee` for both. `readMoveSupport`
+and `--assignee` for both. `listMilestones` answers each tracker's
+sample milestones (`src/mainview/engine/mock-issue-milestones.ts`): GitHub
+v0.3 (41, 42, 44, and the closed 7) and v0.4 (46), Jira fix versions 1.2
+and 1.3, and Linear projects only once a team is saved; each counts its
+open sample issues. A list with `milestone` keeps the issues in it, or in
+none, and an unknown ID is not found (`inMilestone`). `setMilestones`
+replaces the answer, and `setMilestoneOption(false)` acts out a Timber
+without milestones, which refuses `--milestone`. `readMoveSupport`
 (`src/mainview/engine/mock-issue-moves.ts`) answers `any-direction`;
 `setMoveSupport` acts out a forward-only or unsupported Timber, or a
 failed read. An `updateIssue` that states `anyDirection`, as the board's

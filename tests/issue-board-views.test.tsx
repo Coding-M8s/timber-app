@@ -31,7 +31,7 @@ describe("the remembered Board or List in the layout", () => {
 
 const issue = (key: string, change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/example/timber/issues/${key}`, title: `Issue ${key}`, status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, ...change,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...change,
 });
 const trackers = (githubProject: string | null): IssueTrackers => ({ ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber", githubProject });
 

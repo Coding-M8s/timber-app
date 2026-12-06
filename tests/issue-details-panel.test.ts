@@ -9,7 +9,7 @@ import { commentOutcome, openedPanel, showsIssue, showsListed, withDetails, with
 
 const listed: SuggestedIssue = {
 	tracker: "jira", key: "TIM-90", url: "https://example.atlassian.net/browse/TIM-90", title: "Keep the filter text", status: { name: "Selected for Dev", category: "open" },
-	assignee: "Sam Okafor", worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: ["ui"], projectStatus: null,
+	assignee: "Sam Okafor", worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: ["ui"], projectStatus: null, milestone: "none",
 };
 const details: IssueDetails = {
 	tracker: "jira", key: "TIM-90", url: listed.url, title: listed.title, status: { name: "In Progress", category: "in-progress" }, assignee: "Alex Doe",

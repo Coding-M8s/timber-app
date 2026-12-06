@@ -117,7 +117,7 @@ describe("the details panel in the window", () => {
 		const { store, engine } = await boardOn();
 		const listed = (url: string, title: string): SuggestedIssue => ({
 			tracker: "github", key: "41", url, title, status: { name: "Open", category: "open" }, assignee: null,
-			worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null,
+			worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
 		});
 		engine.setIssueList({ ok: true, outcome: "found", truncated: false, sprint: null, issues: [listed(target41.url, "Ours"), listed("https://github.com/other/timber/issues/41", "Theirs")] }, "open");
 		await store.refreshBoard(TIMBER);

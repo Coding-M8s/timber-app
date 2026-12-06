@@ -66,12 +66,16 @@ export const LIST_LIMIT = 50;
  * `(filter = <id>)` to the list's Jira query for each, in the order given. A
  * label limits `open` to the issues carrying it. It is one argument with
  * the option, `--label=<name>`, so a name that starts with `-` is never
- * read as an option, and only `open` takes it.
+ * read as an option, and only `open` takes it. A milestone, an ID or
+ * `none` (./issue-milestones.ts), adds `--milestone`, on every list, and
+ * Timber then asks the tracker for that milestone's issues alone, so none
+ * past the first 50 is missed.
  */
-export function issueListArguments(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = [], label: string | null = null, savedFilters: readonly string[] = []): string[] {
+export function issueListArguments(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[] = [], label: string | null = null, savedFilters: readonly string[] = [], milestone: string | null = null): string[] {
 	const options = list === "my-sprint" ? ["--assigned"] : list === "sprint" ? [] : ["--limit", String(LIST_LIMIT)];
 	const labelled = label !== null && list === "open" ? [`--label=${label}`] : [];
-	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options, ...labelled, ...boardFilters.flatMap(id => ["--board-filter", id]), ...savedFilters.flatMap(id => ["--filter", id])];
+	const inMilestone = milestone === null ? [] : ["--milestone", milestone];
+	return ["__app-issues", queryOf(list), "--tracker", tracker, ...options, ...labelled, ...boardFilters.flatMap(id => ["--board-filter", id]), ...savedFilters.flatMap(id => ["--filter", id]), ...inMilestone];
 }
 
 /** Timber takes a label name of at most this many characters (Unicode code points). */
@@ -111,6 +115,8 @@ export interface IssueListRequest {
 	savedFilters?: string[];
 	/** Only on `open`: the issues carrying this label, as the tracker matches it, without case (see `isLabelName`). */
 	label?: string;
+	/** The issues in one milestone, by its ID, or in none, `none`, in the shape the tracker takes (see `isMilestoneFilter`). */
+	milestone?: string;
 }
 
 /**

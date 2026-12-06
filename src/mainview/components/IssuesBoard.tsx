@@ -13,10 +13,12 @@ import {
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns, trackerColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, shownIssues } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, milestoneMenu, shownIssues } from "../store/issue-board";
 import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
 import { QuickFiltersBar } from "./QuickFiltersBar";
+import { MilestoneSelect } from "./MilestoneSelect";
+import { describeGoneMilestone, describeMilestonesNotRead, emptyInMilestone } from "../milestone-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -36,7 +38,7 @@ import { boardStatuses, moveInputs, withMovesShown } from "../store/issue-moves"
 /** The view of one repository's board, as the store holds it now. */
 function useBoard(repository: string): BoardView {
 	const state = useAppState();
-	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository]);
+	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]);
 }
 
 /** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
@@ -189,7 +191,8 @@ function goodBody(parts: BoardParts, good: GoodRead, list: IssueList, tracker: I
 		return isSprintList(list) ? <Quiet title={NO_CURRENT_SPRINT.title} text={NO_CURRENT_SPRINT.text} /> : <Quiet {...describeEmptyList(list, tracker)} />;
 	}
 	if (good.result.issues.length === 0) {
-		const empty = filtered ? emptyFiltered(parts.view.savedFilters.length > 0) : describeEmptyList(list, tracker);
+		const { milestone } = parts.view;
+		const empty = filtered ? emptyFiltered(parts.view.savedFilters.length > 0) : milestone !== null ? emptyInMilestone(milestone) : describeEmptyList(list, tracker);
 		// Joined from two lists by a Timber without --assigned: an empty board may still be missing some of mine.
 		return <Quiet title={empty.title} text={good.result.partial ? describePartial(tracker) : empty.text} />;
 	}
@@ -333,7 +336,7 @@ const boardFilterMenu = (parts: BoardParts) => filterMenu(parts.board, parts.vie
 /** The list command with the filters that apply now, as the menu's foot shows it, or null while no list is shown. */
 function boardListCommand({ view }: BoardParts): string | null {
 	if (view.tracker === null || view.list === null) return null;
-	return describeListCommand(view.list, view.tracker, filterIds(view.filters), filterIds(view.savedFilters));
+	return describeListCommand(view.list, view.tracker, filterIds(view.filters), filterIds(view.savedFilters), view.milestone?.id ?? null);
 }
 
 /**
@@ -456,12 +459,39 @@ function statusesHint({ board, view, issueView }: BoardParts): string | null {
 }
 
 /** The quick filters, once a list was read: their choices are its issues, and those of the label's own read, which can go past where the list was cut off. */
-function quickFiltersBar({ store, repository, view, quick, label }: BoardParts) {
-	if (view.good === null) return null;
-	const listed = view.good.result.outcome === "found" ? view.good.result.issues : [];
+function quickFiltersBar(parts: BoardParts) {
+	const { store, repository, view, quick, label } = parts;
+	// A picked milestone keeps the bar while its list is read, or when that read failed, so the pick can be changed or cleared.
+	if (view.good === null && view.milestone === null) return null;
+	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
 	const labelled = label?.good?.result.outcome === "found" ? label.good.result.issues.filter(one => !listed.some(other => other.url === one.url)) : [];
 	const issues = [...listed, ...labelled];
-	return <QuickFiltersBar filters={quick} issues={issues} onChange={filters => void store.setQuickFilters(repository, filters)} />;
+	return (
+		<QuickFiltersBar
+			filters={quick}
+			issues={issues}
+			onChange={filters => void store.setQuickFilters(repository, filters)}
+			milestone={milestoneSelect(parts)}
+			milestoneSet={view.milestone !== null}
+			onClearMilestone={() => void store.pickBoardMilestone(repository, null)}
+			waiting={view.good === null}
+		/>
+	);
+}
+
+/** The Milestone filter of the tracker shown, with the milestone remembered for the repository. */
+function milestoneSelect({ store, state, repository, view, board }: BoardParts) {
+	if (view.tracker === null) return null;
+	const picked = state.layout.issueMilestones[repository];
+	return <MilestoneSelect menu={milestoneMenu(board, view.tracker, picked)} tracker={view.tracker} picked={picked} onPick={milestone => void store.pickBoardMilestone(repository, milestone)} />;
+}
+
+/** The hint about the Milestone filter: the picked milestone is no longer open, or the milestones could not be read. */
+function milestoneHint({ state, repository, view, board }: BoardParts): string | null {
+	if (board.goneMilestone !== null) return describeGoneMilestone(board.goneMilestone);
+	if (view.tracker === null) return null;
+	const menu = milestoneMenu(board, view.tracker, state.layout.issueMilestones[repository]);
+	return menu.kind === "choices" && menu.state === "failed" ? describeMilestonesNotRead(menu.reason) : null;
 }
 
 /** "Showing N of M" beside the summary while a quick filter is set. */
@@ -547,7 +577,8 @@ function summaryLine(parts: BoardParts) {
 /** The lines under the pickers: the label asked of the tracker, the lists not set up, the custom filters, and the Project's statuses. */
 function headerHints(parts: BoardParts, hints: readonly BoardHint[], bodyLinks: boolean) {
 	const { view } = parts;
-	const filterHint = boardFilterHint(parts);
+	// The custom filters' line, then the milestone's.
+	const filterHints = [boardFilterHint(parts), milestoneHint(parts)].filter(line => line !== null);
 	const statusHint = statusesHint(parts);
 	const labelHint = view.tracker === null || view.good?.result.outcome !== "found" ? null : describeLabelRead(parts.label, view.tracker, view.good.result.issues.length);
 	const note = parts.board.moveNote;
@@ -556,7 +587,7 @@ function headerHints(parts: BoardParts, hints: readonly BoardHint[], bodyLinks: 
 			{note !== null && <p className={note.failed ? "board-hint board-move-note failed" : "board-hint board-move-note"} role={note.failed ? "alert" : "status"}>{note.text}</p>}
 			{labelHint !== null && <p className="board-hint" role="status">{labelHint}</p>}
 			{hints.map(hint => <p key={hint.id} id={hint.id} className="board-hint">{hint.text}</p>)}
-			{filterHint !== null && <p className="board-hint">{filterHint}</p>}
+			{filterHints.map(line => <p key={line} className="board-hint">{line}</p>)}
 			{statusHint !== null && <p className="board-hint">{statusHint}</p>}
 			{hints.length > 0 && !bodyLinks && (
 				<div><button type="button" className="button quiet board-settings" onClick={parts.openTrackingSettings}>{OPEN_TRACKING_SETTINGS}</button></div>

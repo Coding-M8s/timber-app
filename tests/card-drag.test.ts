@@ -7,7 +7,7 @@ import { type MoveChoices, moveChoices } from "../src/mainview/issue-move-format
 
 const card = (): SuggestedIssue => ({
 	tracker: "jira", key: "TIM-88", url: "https://example.atlassian.net/browse/TIM-88", title: "A title", status: { name: "In Review", category: "in-progress" },
-	assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null,
+	assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
 });
 
 describe("a press on a card", () => {

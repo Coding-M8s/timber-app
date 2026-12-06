@@ -36,6 +36,7 @@ import type { IssueListRequest } from "./issue-lists";
 import type { BoardFiltersRequest } from "./board-filters";
 import type { SavedFiltersRequest } from "./saved-filters";
 import type { IssuePeopleRequest } from "./issue-people";
+import type { MilestonesRequest } from "./issue-milestones";
 import type { IssueDetailsRequest } from "./issue-details";
 import type { IssueStatusesRequest } from "./issue-statuses";
 import type { IssueRequest } from "./issues";
@@ -166,6 +167,7 @@ export type AppRPC = {
 			listSavedFilters: { params: SavedFiltersRequest; response: Answer<"listSavedFilters"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			listIssuePeople: { params: IssuePeopleRequest; response: Answer<"listIssuePeople"> };
+			listMilestones: { params: MilestonesRequest; response: Answer<"listMilestones"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readBackups: { params: { repository: string }; response: Answer<"readBackups"> };
 			/** Answers only when Timber has ended, after it copied every file back, so the caller must not time it out. */

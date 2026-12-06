@@ -12,7 +12,7 @@ import { type BoardMoves, boardStatuses, moveInputs, moveStatusKey, movesOn, nee
 
 const issue = (tracker: SuggestedIssue["tracker"], key: string, status: AllowedStatus, projectStatus: string | null = null): SuggestedIssue => ({
 	tracker, key, url: tracker === "github" ? `https://github.com/example/timber/issues/${key}` : `https://example.atlassian.net/browse/${key}`, title: "A title", status,
-	assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus,
+	assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus, milestone: "none",
 });
 const JIRA: AllowedStatus[] = [{ name: "To Do", category: "open" }, { name: "In Progress", category: "in-progress" }, { name: "In Review", category: "in-progress" }, { name: "Done", category: "closed" }];
 const PROJECT: AllowedStatus[] = [{ name: "Todo", category: "open" }, { name: "In progress", category: "in-progress" }, { name: "Done", category: "closed" }];

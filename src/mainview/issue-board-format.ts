@@ -269,10 +269,10 @@ function noFiltersNote(board: FilterGroupNote, saved: FilterGroupNote): string {
  * The command that lists what the board shows, as the menu's foot shows
  * it: `timber` and the list's arguments with the filters that apply now, a
  * `--board-filter` per ticked custom filter and a `--filter` per ticked
- * saved filter.
+ * saved filter, and `--milestone` for the milestone picked.
  */
-export function describeListCommand(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[], savedFilters: readonly string[]): string {
-	return describeCommandLine(["timber", ...issueListArguments(list, tracker, boardFilters, null, savedFilters)]);
+export function describeListCommand(list: IssueList, tracker: IssueTracker, boardFilters: readonly string[], savedFilters: readonly string[], milestone: string | null = null): string {
+	return describeCommandLine(["timber", ...issueListArguments(list, tracker, boardFilters, null, savedFilters, milestone)]);
 }
 
 /** The hint under the pickers when the custom filters could not be read, with Timber's reason. */

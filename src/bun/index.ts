@@ -945,6 +945,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listSavedFilters: request => issueLists.savedFilters(request),
 			// Read-only, as listIssues: who an issue can be assigned to, for the board's Assign to menu (see ./issue-lists.ts).
 			listIssuePeople: request => issueLists.people(request),
+			listMilestones: request => issueLists.milestones(request),
 			// Read-only, as listIssues: the statuses an issue can move to, a GitHub Project's Status options (see ./issue-statuses.ts).
 			readIssueStatuses: request => issueStatuses.read(request),
 			// Changes nothing: Timber refuses --any-direction without --status before reading a login (see ./issue-moves.ts).

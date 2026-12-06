@@ -8900,14 +8900,16 @@ pre:focus-visible {
 	font-size: 12.5px;
 }
 
-.quick-label .field-input {
+.quick-label .field-input,
+.quick-milestone .field-input {
 	width: auto;
 	max-width: 220px;
 	height: 26px;
 	font-size: 12.5px;
 }
 
-.quick-label .field-input.on {
+.quick-label .field-input.on,
+.quick-milestone .field-input.on {
 	border-color: var(--text-3);
 	color: var(--text);
 	font-weight: 500;
@@ -9928,6 +9930,44 @@ pre:focus-visible {
 	font-size: 9.5px;
 	font-weight: 600;
 	letter-spacing: 0.02em;
+}
+
+/* An issue's milestone (issue 636): a flag, then its name, quieter than the labels. */
+.issue-milestone {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	max-width: 100%;
+	font-size: 11px;
+	color: var(--text-2);
+}
+
+.issue-milestone svg {
+	flex: none;
+}
+
+.issue-milestone-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.issue-milestone.none {
+	color: var(--text-3);
+}
+
+/* The List keeps each row's milestone and labels on one line; the table scrolls sideways when they are many. */
+.issue-row-milestone {
+	white-space: nowrap;
+}
+
+.issue-row-milestone .issue-milestone {
+	max-width: 180px;
+}
+
+.issue-row .label-chips {
+	flex-wrap: nowrap;
 }
 
 /* Label chips (issue 629): a dot in the label's tag color, then its name, which carries the label. */

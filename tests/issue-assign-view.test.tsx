@@ -51,7 +51,7 @@ describe("the assign controls on the board", () => {
 		const { store, engine } = await boardOn("board");
 		const theirs: SuggestedIssue = {
 			tracker: "github", key: "42", url: "https://github.com/other/timber/issues/42", title: "Theirs", status: { name: "Open", category: "open" }, assignee: null,
-			worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null,
+			worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
 		};
 		engine.setIssueList({ ok: true, outcome: "found", truncated: false, sprint: null, issues: [theirs] }, "open");
 		await store.refreshBoard(TIMBER);

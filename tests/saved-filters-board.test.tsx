@@ -156,9 +156,9 @@ describe("the words", () => {
 
 describe("the board's model with saved filters", () => {
 	test("a list's key holds both kinds apart, sorted, so the same IDs of the other kind never share answers", () => {
-		expect(boardKey("jira", "open", { board: [], saved: ["10300", "10174"] })).toBe("jira open saved:10174,10300");
-		expect(boardKey("jira", "open", { board: ["101"], saved: ["10174"] })).toBe("jira open filters:101 saved:10174");
-		expect(boardKey("jira", "open", { board: ["10174"], saved: [] })).not.toBe(boardKey("jira", "open", { board: [], saved: ["10174"] }));
+		expect(boardKey("jira", "open", { board: [], saved: ["10300", "10174"], milestone: null })).toBe("jira open saved:10174,10300");
+		expect(boardKey("jira", "open", { board: ["101"], saved: ["10174"], milestone: null })).toBe("jira open filters:101 saved:10174");
+		expect(boardKey("jira", "open", { board: ["10174"], saved: [], milestone: null })).not.toBe(boardKey("jira", "open", { board: [], saved: ["10174"], milestone: null }));
 	});
 
 	test("the ticked saved filters apply on Jira only, once read, and not when unsupported; named as the latest read names them", () => {
@@ -169,7 +169,7 @@ describe("the board's model with saved filters", () => {
 		expect(shownSavedFilters(withSavedFilters(jira(), SAVED_UNSUPPORTED), "jira", [ATTENTION])).toEqual([]);
 		expect(shownSavedFilters(withSavedFilters(jira(), { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" }), "jira", [ATTENTION])).toEqual([ATTENTION]);
 		expect(boardView(board, "open", [], [ATTENTION]).savedFilters).toEqual([{ id: "10174", name: "Renamed" }]);
-		expect(listsToRead(board, "open", [], [BLOCKERS, ATTENTION])).toEqual([{ list: "open", filters: { board: [], saved: ["10300", "10174"] } }]);
+		expect(listsToRead(board, "open", [], [BLOCKERS, ATTENTION])).toEqual([{ list: "open", filters: { board: [], saved: ["10300", "10174"], milestone: null } }]);
 	});
 
 	test("under saved filters, Open issues not set up plain does not move the board: Timber needs no project with --filter", () => {
