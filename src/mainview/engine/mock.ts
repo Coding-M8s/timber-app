@@ -56,7 +56,7 @@ import type { CreatePullRequestResult } from "../../shared/timber-pr";
 import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, modifiedSample } from "./mock-file-changes";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
-import { type MockSampleAgent, startSampleAgents } from "./mock-sample-agents";
+import { type MockSampleAgent, type SampleTerminals, startSampleAgents } from "./mock-sample-agents";
 import { type AppUpdateInstallRequest, type AppUpdateState, UPDATES_FROM_SOURCE } from "../../shared/app-update";
 import type { MockSessionStorage } from "./mock-session-storage";
 import { type TimberConfigControls, createMockTimberConfig } from "./mock-timber-config";
@@ -1465,7 +1465,15 @@ export function createMockEngine(
 		},
 	});
 	if (options.sampleAgents) {
-		startSampleAgents(terminals, options.sampleAgents, id => terminals.leaveOutOfSave(id)).catch(() => {
+		const sampleTerminals: SampleTerminals = {
+			openTerminal: request => terminals.openTerminal(request),
+			agentStatus: (id, report) => terminals.agentStatus(id, report),
+			editFiles(repository, worktree, paths) {
+				for (const path of paths) markModified(repository, worktree, path);
+				announce(repository);
+			},
+		};
+		startSampleAgents(sampleTerminals, options.sampleAgents, id => terminals.leaveOutOfSave(id)).catch(() => {
 			// Then the build starts with the samples that opened, or none.
 		});
 	}

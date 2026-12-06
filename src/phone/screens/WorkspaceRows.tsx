@@ -5,7 +5,7 @@ import type { RepositoryGroups } from "../../shared/repository-groups";
 import { webLink } from "../../shared/terminal";
 import type { TerminalSession } from "../../shared/terminal";
 import { type SidebarTags, type Tag, tagColorVariable } from "../../shared/worktree-tags";
-import { OutArrow, SessionMark, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
+import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
 import { type ShownGroup, arrangeSidebar } from "../../mainview/sidebar-groups";
@@ -159,7 +159,7 @@ function RowSessions({ row, worktree, onOpen }: { row: PhoneRowLook; worktree: W
 						event.stopPropagation();
 						onOpen(worktree.id, mark.id);
 					}}>
-					<SessionMark mark={mark} />
+					<AgentMarks mark={mark} />
 				</button>
 			))}
 			{running.hidden.count > 0 && <button type="button" className="row-agents-more" data-sessions-of={worktree.id} aria-label={running.hidden.words} title={running.hidden.words} onClick={() => onOpen(worktree.id)}>+{running.hidden.count}</button>}

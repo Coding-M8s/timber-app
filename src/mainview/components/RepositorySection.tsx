@@ -5,7 +5,7 @@ import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from
 import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent } from "../../shared/session-status";
-import { type AppState, type Removal, botOfWorktree, chipsOf, isBeingRemoved, isSnoozed, removalAt, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
 import { snoozeEntry } from "../sleep-format";
 import type { AppStore } from "../store/store";
 import { describeRemovalFailed } from "../done-format";
@@ -292,6 +292,7 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			issue={state.issues[worktree.id]}
 			removal={removal?.status ?? null}
 			sessions={rowSessionsOf(state, worktree.id)}
+			edited={editedThisTurnOf(state, worktree)}
 			seen={state.seenStatuses}
 			tag={tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path))}
 			tags={state.preferences.tags}

@@ -13193,3 +13193,67 @@ prompt, and text drawn as printed, are not nudged. No key is written.
 - Not run: the desktop app (acceptance by hiding and showing Claude Code,
   Codex, a typed `claude`, a shell, and vim in the window is not yet seen),
   the full suite (CI runs it), Windows, and macOS.
+
+## Subagents, review, and editing marks on the worktree row (issue 559)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5 and Chrome 157:
+
+- `bun run test` on the test files that import the changed modules
+  (every file under `tests/` that imports `row-activity-format`,
+  `turn-edits`, `ActivityMarks`, `mock-sample-agents`, `WorkspaceRows`,
+  `terminal-format`, `components/WorktreeRow`, `session-status`,
+  `store/state`, `RepositorySection`, `refresh-policy`, or
+  `shared/attention`), plus `tests/working-agents.test.tsx`,
+  `tests/pull-request-create.test.tsx`, `tests/reviewer-suggestions.test.tsx`,
+  `tests/watched-attention.test.ts`, and
+  `tests/row-activity-marks-browser.test.ts`: 2339 passed, 0 failed, across
+  104 files. Before the change, the row and child-task tests among them
+  passed 141 of 141.
+- `tests/row-activity-format.test.ts` (new): the subagents mark's count,
+  status, tooltip, and sentence, with a child named by its path, a child
+  that needs you, and one in error; the reviewer names (`review`,
+  `reviewer`, `code_review`, `codeReview`, `ReviewAgent`, `REVIEWER`, and a
+  path such as `agent-3/review` count; `preview` and `reviews` do not); a
+  Done or Error reviewer does not review; the editing mark's words.
+- `tests/turn-edits.test.ts` (new): a turn's start is taken when an agent
+  starts working, kept through Needs you, dropped at Done, Idle, Error,
+  exit, or close; a shell or an agent that reports nothing starts none; a
+  start not known yet is filled by the first known read; the count shows
+  only while an agent is Working.
+- `tests/row-activity-marks.test.tsx` (new): the row draws the agent, its
+  subagents, its review, then the editing mark before the changed-file
+  counts, with no count inside the agent's outline; each mark's tooltip;
+  the description's words, no `aria-live`, and the tag as before; the
+  Needs you diamond, an error child's cross, and a question's raised hand;
+  an agent behind "+N" keeping its words; a snoozed row with no editing
+  mark; the phone drawing the same `AgentMarks`; over the mock engine, an
+  agent's turn counting two new files, the engine told the worktree is
+  busy, and both cleared at Done; the browser build's samples reporting
+  their subagents and making their edits after the delay.
+- `tests/refresh-policy.test.ts`: busy worktrees are checked in turn
+  besides the selected one, not twice when selected, a changed stamp
+  announces their repository, a failed read keeps the last stamp, they stop
+  at the end of the turn and while hidden, a busy worktree again starts
+  from a new baseline, and a change of attention during a slow check does
+  not hurry the next one (this test failed with that guard taken out).
+  `tests/watched-attention.test.ts`: `sameAttention` compares the busy
+  worktrees.
+- `tests/row-activity-marks-browser.test.ts` (new) in headless Chrome, in
+  Timber Light: a Codex session reporting a reviewer and a test runner,
+  with two files changed in its worktree, shows the subagents mark ("2"),
+  the review mark (solid outline), and the editing mark ("2"), each drawn,
+  on one line in that order before the changed-file count, the first two
+  in the agent's Working color and the editing mark in the changed-file
+  color; a reviewer that needs you turns both marks to the Needs you color
+  with the diamond; Done with the subagents cleared removes all three.
+- `bun run dev:web` in headless Chrome: Issue lookup shows two subagents,
+  the review mark, and an editing mark of 3 once its edits land;
+  Portability shows three subagents and a review that needs you, as the
+  approved mock does.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, verdict
+  pass, no introduced finding and no function made more complex.
+- No em dashes in the changed files.
+- Not run: the full suite (CI runs it), the desktop app with a real agent
+  (so the main process's busy checks ran only in their unit tests),
+  Windows, and macOS.

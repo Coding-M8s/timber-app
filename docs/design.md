@@ -976,10 +976,51 @@ change them here first when they change.
   is its maker's trademark, shown only to say which agent a session runs.
   An agent that reports nothing shows as running.
 - An agent's tasks (subagents and background tasks) that still run, or
-  reported an error, show as a small count beside its mark, on the row and
-  the chip, in the shape and color of the most urgent one, so a task that
-  needs you shows its diamond. An agent that says Done or Idle while tasks
-  run says "tasks still running".
+  reported an error, show as a small count beside its mark on its chip, in
+  the shape and color of the most urgent one, so a task that needs you shows
+  its diamond. An agent that says Done or Idle while tasks run says "tasks
+  still running".
+- On the sidebar row (issue 559), the same tasks show as a subagents mark
+  right after the agent's outline, outside it: a fan (one task to two) and
+  the count, in the most urgent task's color, with that state's shape when
+  it is not Working, so a task that needs you is amber with the diamond and
+  one in error red with its cross. It has no outline: the solid outline is
+  the agent's, and a dashed one means seen. Its tooltip sums them up and
+  names each by its title, or its path without one, such as "Portability:
+  3 subagents, 1 needs you." then "review: needs you: approval",
+  "explore: working", and "agent-2/lint: working". The row calls them all
+  subagents, though a task can also be a background shell or server: the
+  protocol does not say which, and the chip keeps saying "tasks".
+- A running task whose title, or path without one, has the word "review" or
+  "reviewer", in any case, also gets a review mark after the subagents mark:
+  a thin outline in its state's color around a magnifier and the word
+  "review", with the Needs you shape when it waits. It still counts among
+  the subagents. A task carries no role, so its name is the only sign that
+  works for every agent; a reviewer named otherwise shows only in the count.
+  Its tooltip says "Issue lookup: reviewing." or "Portability: the review
+  needs you.", then each reviewer with its status and what it said.
+- While an agent on the worktree is Working, a pencil and a count after the
+  agents, before the changed-file counts, in the color of changed files, say
+  how many files changed this turn: files changed now that were not changed
+  when the turn started. It shows only while an agent is Working, keeps its
+  count through a Needs you in the turn, and goes at Done, Idle, Error, or
+  when the session ends. The repository watcher cannot tell an agent's
+  edits from the person's, so while an agent works every change counts as
+  its edits, and the tooltip says so: "Editing: 3 files changed this turn.
+  While an agent works, every change in the worktree counts as its edits:
+  Timber cannot tell them from yours." A file already changed when the turn
+  started does not count again, and a commit in the turn takes its files
+  out of the count. Agents on one worktree share one count, from when the
+  first started working until the last stopped, since the watcher cannot
+  tell whose edit it is. An agent that says Done while its subagents still
+  run ends its turn, and the mark goes with it.
+- These marks are said in words in the row's tooltip and description, such
+  as "Issue lookup: Working. Reading the issue. 2 subagents running: review
+  working; tests working. Reviewing. Editing: 3 files changed this turn.",
+  never by glyph or color alone. The description is no live region, so a
+  change of a count is not spoken. They leave the worktree's tag as it is.
+  The phone's Workspace rows show the subagents and review marks too, but
+  no editing mark.
 - Once the person has seen a Done, Error, or crashed agent, its mark turns
   quiet: the same shape in the theme's quietest text color, with a dashed
   outline on the row, and its tooltip and description say "seen", such as

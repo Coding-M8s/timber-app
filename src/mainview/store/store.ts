@@ -112,6 +112,7 @@ import { wantTerminalFocus } from "../terminal-focus";
 import { wantSidebarReveal } from "../sidebar-reveal";
 import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
+import { withTurnStarts } from "../turn-edits";
 import { mergeOverlapping } from "./merge";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
@@ -141,7 +142,7 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
@@ -1429,12 +1430,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (!attending) return;
 		const found = selectedWorktree(state);
 		const selected = found && timberReady(state) ? found : null;
+		const shown = selected ? { repository: selected.repository.path, worktree: selected.worktree.path, id: selected.worktree.id } : null;
 		const next: Attention = {
 			...windowState,
-			selected: selected ? { repository: selected.repository.path, worktree: selected.worktree.path, id: selected.worktree.id } : null,
+			selected: shown,
 			// The main process keeps the shown chip of each worktree from these, for the save at quit. Only once a chip was
 			// chosen there: until then the first one shows by default, and the saved choice still opening must not lose to it.
 			session: selected && Object.hasOwn(state.shownSessions, selected.worktree.id) ? shownSession(state, selected.worktree.id)?.id ?? null : null,
+			...busyWorktrees(state, shown),
 		};
 		if (attended && sameAttention(attended, next)) return;
 		attended = next;
@@ -1599,6 +1602,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (waitingOrder !== state.waitingOrder) state = { ...state, waitingOrder };
 	}
 
+	/** An agent that starts a turn keeps its worktree's changed files as the turn's start, and one whose turn ended lets them go (issue 559). */
+	function settleTurnStarts(change: Partial<AppState>): void {
+		if (!change.terminals && !change.repositories) return;
+		const turnStarts = withTurnStarts(state.turnStarts, state.repositories.flatMap(repository => repository.worktrees), state.terminals);
+		if (turnStarts !== state.turnStarts) state = { ...state, turnStarts };
+	}
+
 	/** Mark what the session on screen has been seen to do, given the sessions and the one on screen before the change. */
 	function markSeen(terminalsBefore: AppState["terminals"], shownBefore: string | null): void {
 		// A finished session joins the end of its order, and leaves once it was seen: on screen, then not.
@@ -1675,6 +1685,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (change.repositories) settleRemovals();
 		if (change.terminals) settleWaitingOrder();
 		if (change.terminals) wakeRunningSnoozes();
+		settleTurnStarts(change);
 		markSeen(terminalsBefore, shownBefore);
 		for (const listener of [...listeners]) listener();
 		attend();

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createWatching } from "../src/bun/watching";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { type Attention, watchedAttention } from "../src/shared/attention";
+import { type Attention, sameAttention, watchedAttention } from "../src/shared/attention";
 
 describe("what the background refresh goes by (issue 452)", () => {
 	const selected = { repository: "/work/sample", worktree: "/work/sample", id: "id:/work/sample" };
@@ -10,6 +10,16 @@ describe("what the background refresh goes by (issue 452)", () => {
 	test("a paired phone counts as watching while the window is hidden, and focus and selection stay the window's", () => {
 		expect(watchedAttention(hidden, true)).toEqual({ ...hidden, visible: true });
 		expect(watchedAttention(hidden, false)).toBe(hidden);
+	});
+
+	test("attention is the same only with the same busy worktrees, in the same order, none and left out alike (issue 559)", () => {
+		const base: Attention = { visible: true, focused: true, selected: null, session: null };
+		const one = { repository: "/work/a", worktree: "/work/a-worktrees/x", id: "x" };
+		const two = { repository: "/work/a", worktree: "/work/a-worktrees/y", id: "y" };
+		expect(sameAttention(base, { ...base, busy: [] })).toBe(true);
+		expect(sameAttention({ ...base, busy: [one, two] }, { ...base, busy: [{ ...one }, { ...two }] })).toBe(true);
+		expect(sameAttention({ ...base, busy: [one] }, base)).toBe(false);
+		expect(sameAttention({ ...base, busy: [one, two] }, { ...base, busy: [two, one] })).toBe(false);
 	});
 
 	test("a window that shows is shown whether or not a phone is paired", () => {

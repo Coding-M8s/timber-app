@@ -13,11 +13,12 @@ import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags"
 import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
 import { AgentIcon } from "./AgentIcon";
-import { ChildBadge } from "./ChildTasks";
+import { EditingMark, ReviewMark, SubagentsMark } from "./ActivityMarks";
 import { describeOpenPullRequest } from "../pull-request-format";
 import { type RowLead, describeRowLead, markersBesideLead } from "../row-lead-format";
 import { type RowProgress, describeRowProgress, pullRequestStateWord } from "../row-progress-format";
 import { ProgressMark } from "./ProgressMark";
+import { describeEditing } from "../row-activity-format";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
@@ -175,8 +176,22 @@ export function SessionMark({ mark }: { mark: RowSessionMark }) {
 		<span className={`row-agent status-${mark.status.kind}${mark.brand ? " branded" : ""}${mark.seen ? " seen" : ""}`} title={mark.words} aria-hidden="true">
 			<StatusGlyph status={mark.status} seen={mark.seen} />
 			{mark.brand ? <AgentIcon brand={mark.brand} /> : <span className="row-agent-letters">{mark.initial}</span>}
-			{mark.badge !== null && <ChildBadge badge={mark.badge} />}
 		</span>
+	);
+}
+
+/**
+ * An agent's mark with what it is doing beside it (issue 559): its subagents
+ * and a subagent that reviews, each a mark of its own after the agent's
+ * outline. The phone's rows draw them too.
+ */
+export function AgentMarks({ mark }: { mark: RowSessionMark }) {
+	return (
+		<>
+			<SessionMark mark={mark} />
+			{mark.subagents !== null && <SubagentsMark subagents={mark.subagents} />}
+			{mark.review !== null && <ReviewMark review={mark.review} />}
+		</>
 	);
 }
 
@@ -213,6 +228,12 @@ interface WorktreeRowProps {
 	seen?: SeenStatuses;
 	/** The worktree's tag (issue 409), washed over the row in its color and said in its tooltip and description. Work unless given. */
 	tag?: Tag;
+	/**
+	 * How many files the turn of an agent on the worktree changed (issue 559,
+	 * see ../turn-edits.ts), or null when it shows none. The row shows an
+	 * editing mark for more than none.
+	 */
+	edited?: number | null;
 	/** The saved tags, for the Tag entry of the row's menu. No Tag entry when left out. */
 	tags?: readonly Tag[];
 	/** Whether the row can be moved among its repository's rows: it says so in its tooltip and `aria-keyshortcuts`. The keys and the drag are the list's. */
@@ -282,7 +303,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 }
 
 /** The props a row reads, with the defaults of those left out. */
-export type ResolvedRowProps = WorktreeRowProps & Required<Pick<WorktreeRowProps, "pullRequest" | "removal" | "sessions" | "seen" | "tag" | "portClash" | "bot" | "movable" | "syncOptions">>;
+export type ResolvedRowProps = WorktreeRowProps & Required<Pick<WorktreeRowProps, "pullRequest" | "removal" | "sessions" | "seen" | "tag" | "portClash" | "bot" | "movable" | "syncOptions" | "edited">>;
 
 export function withRowDefaults(props: WorktreeRowProps): ResolvedRowProps {
 	return {
@@ -296,6 +317,7 @@ export function withRowDefaults(props: WorktreeRowProps): ResolvedRowProps {
 		bot: props.bot ?? null,
 		movable: props.movable ?? false,
 		syncOptions: props.syncOptions ?? ASKING_SYNC,
+		edited: props.edited ?? null,
 	};
 }
 
@@ -331,18 +353,20 @@ function describeAwakeRow(p: ResolvedRowProps) {
 	const markers = describeRowMarkers(worktree, pullRequest, removal, pullRequestHost);
 	const linked = describeIssue(worktree.issue, p.issue);
 	const running = describeRowSessions(sessions, seen);
+	const editing = describeEditing(p.edited);
 	const removing = rowRemoving(removal);
 	const syncControls = onSyncAction && !removing ? describeSyncControls(worktree, syncOptions) : [];
 	const progress = describeRowProgress(markers, pullRequest);
 	const pull = pullRequest?.outcome === "found" ? pullRequest.pullRequest : null;
 	return {
 		running,
+		editing,
 		removing,
 		syncControls,
 		progress,
 		// The tag is said in words too, so it is never told by color alone.
 		// After the row's state, which matters more.
-		description: [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, `${describeTag(tag)}.`].filter(Boolean).join(" "),
+		description: [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, editing && `${editing.sentence}.`, `${describeTag(tag)}.`].filter(Boolean).join(" "),
 		// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
 		replaced: new Set(syncControls.map(control => syncMarker[control.action])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
@@ -359,6 +383,7 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 	const { worktree, movable, tag } = p;
 	return {
 		running: describeRowSessions([], p.seen),
+		editing: null,
 		removing: rowRemoving(p.removal),
 		syncControls: [],
 		progress: null,
@@ -511,10 +536,10 @@ function otherSessions(running: RowParts["look"]["running"]) {
 function rowSessions(running: RowParts["look"]["running"]) {
 	if (running.marks.length === 0 && running.others === 0) return false;
 	return (
-		// Each agent's state as a shape and a color, past a few the rest as "+4", then the other sessions as a count.
+		// Each agent's state as a shape and a color with its subagents and review beside it, past a few the rest as "+4", then the other sessions as a count.
 		// Every sentence, the counted agents' too, is in the row's description.
 		<span className="row-sessions" aria-hidden="true">
-			{running.shown.map(mark => <SessionMark key={mark.id} mark={mark} />)}
+			{running.shown.map(mark => <AgentMarks key={mark.id} mark={mark} />)}
 			{running.hidden.count > 0 && <span className="row-agents-more" title={running.hidden.words}>+{running.hidden.count}</span>}
 			{otherSessions(running)}
 		</span>
@@ -540,6 +565,7 @@ function rowMeta(parts: RowParts) {
 			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
 			{rowFlags(parts, flags)}
 			{rowSessions(look.running)}
+			{look.editing !== null && <EditingMark editing={look.editing} />}
 			{at(parts, "changes")}
 		</div>
 	);

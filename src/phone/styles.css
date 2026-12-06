@@ -1602,6 +1602,31 @@ button {
 	display: block;
 }
 
+/* An agent's subagents and a subagent that reviews, beside its mark (issue 559), as on the desktop's rows. */
+.row-subagents,
+.row-review {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	line-height: 1;
+	font-size: 10px;
+	font-weight: 600;
+}
+
+.row-subagents .status-glyph,
+.row-review .status-glyph {
+	width: 8px;
+	height: 8px;
+}
+
+.row-review {
+	padding: 1px 4px 1px 3px;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	font-family: "Geist", system-ui, sans-serif;
+	font-weight: 500;
+}
+
 .row-sessions-dot {
 	width: 6px;
 	height: 6px;

@@ -84,6 +84,26 @@ export function runningChildren(session: Pick<TerminalSession, "state"> & Partia
 	return (session.children ?? []).filter(child => child.state === "working" || child.state === "blocked");
 }
 
+/**
+ * Whether a child's name says it reviews (issue 559): one of its words is
+ * "review" or "reviewer", in any case, where words are split at anything
+ * but a letter and where a lower-case letter meets an upper-case one, so
+ * `code_review`, `codeReview`, and `agent-2/review` count, and `preview` and
+ * `reviews` do not.
+ */
+function namesReviewer(name: string): boolean {
+	return name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).some(word => word === "review" || word === "reviewer");
+}
+
+/**
+ * The running children that review, by their name (`childName`): a child
+ * record carries no role, so its title, or its path without one, is the only
+ * sign that works for every agent. One named otherwise is only counted.
+ */
+export function reviewChildren(session: Pick<TerminalSession, "state"> & Partial<Pick<TerminalSession, "children">>): ChildStatus[] {
+	return runningChildren(session).filter(child => namesReviewer(childName(child)));
+}
+
 /** The words for a number of child records, such as "1 task" or "3 tasks". A child can be a subagent or any background task, and the protocol does not say which. */
 export function describeTaskCount(count: number): string {
 	return count === 1 ? "1 task" : `${count} tasks`;
@@ -352,11 +372,6 @@ export function describeSessionState(session: Pick<TerminalSession, "state" | "s
 }
 
 /**
- * One session's status in words, with its name, such as "Codex: Needs you:
- * approval, approve Write: src/a.ts. 2 tasks: 2 working", or "Codex: Done,
- * seen" once the person has seen it.
- */
-/**
  * What words about a session's status call it. A shell an agent left behind
  * (`endedAgent`) is a numbered terminal on its chip, but the agent's crash or
  * stop is still the agent's, so it is named by the agent while the shell has no
@@ -366,11 +381,16 @@ export function statusName(session: Pick<TerminalSession, "name" | "state" | "st
 	return session.state.kind === "running" && session.status === null && session.endedAgent !== undefined ? session.endedAgent.name : session.name;
 }
 
-export function describeSessionStatus(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>, seen = false): string {
+/**
+ * One session's status in words, with its name, such as "Codex: Needs you:
+ * approval, approve Write: src/a.ts. 2 tasks: 2 working", or "Codex: Done,
+ * seen" once the person has seen it. `children` takes the place of the
+ * words for its children, as the sidebar row's own (issue 559).
+ */
+export function describeSessionStatus(session: Pick<TerminalSession, "name" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "endedAgent">>, seen = false, children = describeNotableChildren(session)): string {
 	const words = describeSessionState(session, seen);
 	const full = session.state.kind === "running" ? session.status?.message ?? null : null;
 	const message = full === null ? null : shortMessage(full);
-	const children = describeNotableChildren(session);
 	return [`${statusName(session)}: ${words}`, message, children].filter(Boolean).join(". ");
 }
 
