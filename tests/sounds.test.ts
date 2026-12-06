@@ -1,19 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import {
+	BUNDLED_SOUND_FILES,
 	MAX_SOUND_MILLISECONDS,
 	type SoundPlayerDependencies,
 	type SoundProcess,
 	WINDOWS_SOUND_SCRIPT,
 	WINDOWS_SOUND_VARIABLE,
+	bundledSoundsFolder,
 	chooseSoundFile,
 	createSoundPlayer,
 	playerCommand,
 	systemSoundFiles,
 } from "../src/bun/sounds";
-import { BUNDLED_SOUNDS } from "../src/shared/sound-setting";
+import { BUNDLED_SOUNDS, FILE_SOUNDS, type FileSound, isFileSound } from "../src/shared/sound-setting";
+import { TONE_PEAK } from "../src/shared/tones";
 
 /**
  * The file name of a pretend player. Bun.which finds a file on Windows only
@@ -26,6 +29,14 @@ function stub(name: string): string {
 
 /** The pretend cache folder, in this system's path form, as the player joins file names to it. */
 const cache = join("/cache", "sounds");
+
+/** The pretend folder of the app's recorded sounds, in this system's path form. */
+const soundsFolder = join("/app", "sounds");
+
+/** Where a recorded sound that comes with the app is, in the pretend sounds folder. */
+function recording(name: FileSound): string {
+	return join(soundsFolder, BUNDLED_SOUND_FILES[name]);
+}
 
 /** A pretend player the test ends by hand. */
 function pretend() {
@@ -107,6 +118,7 @@ describe("sounds", () => {
 		const player = createSoundPlayer({
 			path: bins.all!,
 			cacheFolder: cache,
+			soundsFolder,
 			platform: "linux",
 			spawn,
 			isRegularFile: path => files.has(path),
@@ -170,7 +182,7 @@ describe("sounds", () => {
 		expect(writes).toEqual([join(cache, "ping.wav")]);
 	});
 
-	test("every sound that comes with the app is written and played on Linux, macOS, and Windows", async () => {
+	test("every sound that comes with the app is played on Linux, macOS, and Windows", async () => {
 		const platforms = [
 			{ platform: "linux" as const, bin: bins.all!, player: "pw-play" },
 			{ platform: "darwin" as const, bin: bins.mac!, player: "afplay" },
@@ -178,10 +190,12 @@ describe("sounds", () => {
 		];
 		for (const { platform, bin, player: playerName } of platforms) {
 			for (const name of BUNDLED_SOUNDS) {
-				const { player, started, writes } = setUp({ platform, path: bin });
+				const recorded = isFileSound(name);
+				const { player, started, writes } = setUp({ platform, path: bin, files: FILE_SOUNDS.map(recording) });
 				const played = player.play({ kind: "bundled", name });
-				const file = join(cache, `${name}.wav`);
-				expect(writes).toEqual([file]);
+				// A sound made from notes is written to the cache; a recording plays where the app keeps it.
+				const file = recorded ? recording(name) : join(cache, `${name}.wav`);
+				expect(writes).toEqual(recorded ? [] : [file]);
 				expect(started[0]!.argv[0]).toBe(join(bin, stub(playerName)));
 				// PowerShell reads the file from the environment; the others take it as the last argument.
 				expect(platform === "win32" ? started[0]!.environment?.[WINDOWS_SOUND_VARIABLE] : started[0]!.argv.at(-1)).toBe(file);
@@ -189,6 +203,84 @@ describe("sounds", () => {
 				expect(await played).toEqual({ outcome: "played" });
 			}
 		}
+	});
+
+	test("a recording that comes with the app plays by its full path, and nothing is written", async () => {
+		const { player, started, writes } = setUp({ files: [recording("log-split")] });
+		const played = player.play({ kind: "bundled", name: "log-split" });
+		expect(started[0]!.argv).toEqual([join(bins.all!, stub("pw-play")), "--", join(soundsFolder, "log-splitting.wav")]);
+		started[0]!.end(0);
+		expect(await played).toEqual({ outcome: "played" });
+		expect(writes).toEqual([]);
+	});
+
+	test("a recording that is not there plays the chime, for an alert and for Play", async () => {
+		for (const options of [{ fallBackToChime: true }, {}]) {
+			const { player, started, writes } = setUp();
+			const played = player.play({ kind: "bundled", name: "wood-split" }, options);
+			expect(started.map(entry => entry.argv.at(-1))).toEqual([join(cache, "chime.wav")]);
+			expect(writes).toEqual([join(cache, "chime.wav")]);
+			started[0]!.end(0);
+			expect(await played).toEqual({ outcome: "played" });
+		}
+	});
+
+	test("a recording no player can play, such as a damaged file, plays the chime after", async () => {
+		const { player, started } = setUp({ files: [recording("cat")] });
+		const played = player.play({ kind: "bundled", name: "cat" });
+		// pw-play, paplay, and aplay each fail on the recording at once, then the chime plays.
+		for (let index = 0; index < 3; index += 1) {
+			await Bun.sleep(0);
+			expect(started[index]!.argv.at(-1)).toBe(recording("cat"));
+			started[index]!.end(1);
+		}
+		await Bun.sleep(0);
+		expect(started.map(entry => entry.argv.at(-1))).toHaveLength(4);
+		expect(started[3]!.argv).toEqual([join(bins.all!, stub("pw-play")), "--", join(cache, "chime.wav")]);
+		started[3]!.end(0);
+		expect(await played).toEqual({ outcome: "played" });
+	});
+
+	test("on macOS and Windows a recording whose player fails at once plays the chime through the same player", async () => {
+		for (const { platform, bin } of [{ platform: "darwin" as const, bin: bins.mac! }, { platform: "win32" as const, bin: bins.windows! }]) {
+			const { player, started } = setUp({ platform, path: bin, files: [recording("puppy")] });
+			const played = player.play({ kind: "bundled", name: "puppy" });
+			const file = (index: number) => platform === "win32" ? started[index]!.environment?.[WINDOWS_SOUND_VARIABLE] : started[index]!.argv.at(-1);
+			expect(file(0)).toBe(recording("puppy"));
+			started[0]!.end(1);
+			await Bun.sleep(0);
+			expect(started).toHaveLength(2);
+			expect(started[1]!.argv[0]).toBe(started[0]!.argv[0]);
+			expect(file(1)).toBe(join(cache, "chime.wav"));
+			started[1]!.end(0);
+			expect(await played).toEqual({ outcome: "played" });
+		}
+	});
+
+	test("a recording that played for a while before its player failed is not followed by the chime", async () => {
+		const { player, started, advance } = setUp({ files: [recording("drums")] });
+		const played = player.play({ kind: "bundled", name: "drums" });
+		advance(2000);
+		started[0]!.end(1);
+		expect(await played).toEqual({ outcome: "played" });
+		expect(started).toHaveLength(1);
+	});
+
+	test("a recording with no player at all says so, after trying the chime", async () => {
+		const { player, started } = setUp({ path: "/nowhere", files: [recording("monkey")] });
+		expect(await player.play({ kind: "bundled", name: "monkey" })).toEqual({ outcome: "no-player" });
+		expect(started).toEqual([]);
+	});
+
+	test("a custom file whose players all fail at once is not followed by the chime", async () => {
+		const { player, started } = setUp({ files: ["/home/me/bell.wav"] });
+		const played = player.play({ kind: "custom", path: "/home/me/bell.wav" }, { fallBackToChime: true });
+		for (let index = 0; index < 3; index += 1) {
+			await Bun.sleep(0);
+			started[index]!.end(1);
+		}
+		expect(await played).toEqual({ outcome: "failed" });
+		expect(started).toHaveLength(3);
 	});
 
 	test("nothing is written before the first play", () => {
@@ -355,4 +447,43 @@ describe("choosing a sound file", () => {
 		expect(await chooseSoundFile(pick("/home/me/notes.txt"), () => true)).toEqual({ outcome: "refused", message: "The app cannot play notes.txt. Choose a WAV, Ogg, FLAC, MP3, or AIFF file." });
 		expect(await chooseSoundFile(pick("/home/me/folder.wav"), () => false)).toEqual({ outcome: "refused", message: "folder.wav is not a file the app can read." });
 	});
+});
+
+describe("the recorded sounds that come with the app", () => {
+	const folder = join(import.meta.dir, "..", "sounds");
+
+	test("the app looks for them in a sounds folder beside its own bun folder, where the build puts them", () => {
+		expect(bundledSoundsFolder()).toBe(join(import.meta.dir, "..", "src", "bun", "..", "sounds"));
+	});
+
+	test("the sounds folder holds exactly the files the app names, one per recording", () => {
+		expect(Object.keys(BUNDLED_SOUND_FILES)).toEqual([...FILE_SOUNDS]);
+		// Only WAV files count, so a .DS_Store or Thumbs.db a system left there does not.
+		expect(readdirSync(folder).filter(file => file.endsWith(".wav")).sort()).toEqual(Object.values(BUNDLED_SOUND_FILES).sort());
+	});
+
+	for (const name of FILE_SOUNDS) {
+		test(`${name} is a short mono 16-bit PCM WAV, as loud as the chime`, () => {
+			const path = join(folder, BUNDLED_SOUND_FILES[name]);
+			expect(statSync(path).size).toBeLessThanOrEqual(300 * 1024);
+			const bytes = new Uint8Array(readFileSync(path));
+			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+			const text = (at: number) => String.fromCharCode(...bytes.slice(at, at + 4));
+			expect([text(0), text(8), text(12), text(36)]).toEqual(["RIFF", "WAVE", "fmt ", "data"]);
+			expect(view.getUint16(20, true)).toBe(1); // PCM
+			expect(view.getUint16(22, true)).toBe(1); // mono
+			expect(view.getUint16(34, true)).toBe(16); // bits per sample
+			const rate = view.getUint32(24, true);
+			const count = view.getUint32(40, true) / 2;
+			expect(bytes.length).toBe(44 + count * 2);
+			expect(count / rate).toBeGreaterThan(0.1);
+			expect(count / rate).toBeLessThanOrEqual(3);
+			let loudest = 0;
+			for (let index = 0; index < count; index += 1) loudest = Math.max(loudest, Math.abs(view.getInt16(44 + index * 2, true) / 32767));
+			// Its loudest sample is the chime's, give or take the 16-bit rounding.
+			expect(Math.abs(loudest - TONE_PEAK)).toBeLessThanOrEqual(1 / 32767);
+			// It ends at zero, so there is no click.
+			expect(view.getInt16(44 + (count - 1) * 2, true)).toBe(0);
+		});
+	}
 });

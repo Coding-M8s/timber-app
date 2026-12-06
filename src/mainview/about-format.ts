@@ -67,6 +67,10 @@ export const ABOUT_LICENSES: readonly AboutLicense[] = [
 		text: "The Timber logo is copyright Coding-M8s, all rights reserved. The license of the app's code does not cover it.",
 	},
 	{
+		name: "Sounds",
+		text: "The recorded sounds are other people's recordings, each under its own license, which the license of the app's code does not cover. Where each one came from, and its license, are in the licenses folder.",
+	},
+	{
 		name: "Bundled Timber",
 		text: "The Timber that comes with the app is copyright Coding-M8s, under the MIT License with the Commons Clause condition. The libraries built into it keep their own licenses, listed in its third-party notices.",
 	},

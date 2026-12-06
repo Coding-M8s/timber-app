@@ -941,9 +941,12 @@ change them here first when they change.
   goes away once it no longer holds, such as when its worktree comes on
   screen. A sound can say it too, each state its own: none until one is
   chosen. Settings, Notifications chooses which states notify and, for each
-  state, its sound: one of the eleven that come with the app (Chime, Ping,
-  Knock, Bell, Pop, Rise, Fall, Blip, Puppy, Cat, and Sonar), the system's, a
-  file of the person's own, or none, with Play to hear it.
+  state, its sound: one of the sixteen that come with the app, first the
+  ones made from notes (Chime, Ping, Knock, Bell, Pop, Rise, Fall, Blip, and
+  Sonar), then the recordings (Oh no, Wood split, Log split, Puppy, Cat,
+  Monkey, and Drums), the system's, a file of the person's own, or none,
+  with Play to hear it. A recording that is missing or cannot be played
+  plays the chime instead.
 - Right-clicking a worktree row, or Shift+F10 or the context menu key on a
   focused row, opens a menu for that worktree, whichever one is selected.
   It holds Done, which opens the same Done dialog as the workspace header's More menu.
@@ -2906,7 +2909,8 @@ logins. The app never reads a tracker login and never signs in.
   updating stands, Check for updates, and Restart to update, in a panel),
   "Licenses" ("The full texts are in the licenses folder inside the
   installed app, and Timber's beside it in the timber folder.", then a
-  card each for the fonts, the themes, the logo, and the bundled Timber),
+  card each for the fonts, the themes, the logo, the recorded sounds, and
+  the bundled Timber),
   and "Uninstall", a danger zone whose panel is edged in the error color,
   described by what uninstalling removes. Version and Updates have no
   line: Updates' status already says when the app looks. The buttons in

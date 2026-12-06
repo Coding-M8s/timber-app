@@ -12167,3 +12167,72 @@ of that file is in the app. Notes can now bend up and back down
 - Not run: the desktop window on any platform; hearing the new sounds on
   macOS (`afplay`) or Windows (PowerShell's `SoundPlayer`). The files are
   the same 16-bit mono PCM WAV as the first three sounds.
+
+## Sounds from audio files that come with the app (issue 683)
+
+On 2026-12-05, Pop!_OS 24.04 on Linux x64 with Bun 1.4.5.
+
+The app now comes with sixteen sounds: the nine made from notes (Chime,
+Ping, Knock, Bell, Pop, Rise, Fall, Blip, and Sonar), then seven recordings
+kept as WAV files in `sounds/` (Oh no, Wood split, Log split, Puppy, Cat,
+Monkey, and Drums). Puppy and Cat keep their ids and are now
+recordings; their notes, and `middleFrequency`, which only they used, are
+gone from `src/shared/tones.ts`. Each file is named for what it sounds like
+(`BUNDLED_SOUND_FILES`); settings keep the id.
+
+Sources: two of the four MP3s attached to the issue, `oh-no-...-epic-stock-media`
+and `timber-male-dan-barracuda`, are from Uppbeat, whose license does not
+allow redistributing the audio, so they were not used. Oh no is a CC0
+recording from Freesound instead, chosen by ear from three. Timber is left
+out: the only two free shouted "Timber!" recordings found (Freesound
+819307, CC BY 4.0, and 393344, CC0) were turned down by ear, and Pixabay,
+Wikimedia Commons, OpenGameArt, BigSoundBank, SoundBible, Mixkit,
+Zapsplat, and Sonniss had none under a license that allows shipping it.
+Wood split (Pixabay Content License) and
+Log split (CC0, from Freesound by way of Pixabay) are the attached files.
+Puppy, Cat, Monkey, and Drums are CC0 recordings from Freesound. Each
+source page and license is in `licenses/sounds.txt`.
+
+Conversion, with a scratch Bun script (no ffmpeg or sox on the machine; the
+script and its MP3 decoder are not in the repository): decoded, mixed to
+mono, resampled to 44100 Hz, trimmed below 1% of the peak at both ends
+(3% at the end for Wood split), faded in over 2 ms and out over 10 ms, and
+scaled to a peak of 0.3 (`TONE_PEAK`). Oh no, Wood split, Log split, and
+Monkey were soft-limited so their loudest 50 ms is about 0.12 RMS, near the
+chime's 0.14; scaled by peak alone, Wood split was 0.04 and Log split 0.07.
+Lengths: Oh no 0.42 s, Wood split 1.88 s, Log split 0.98 s, Puppy 0.14 s,
+Cat 0.51 s, Monkey 0.73 s, Drums 1.91 s; the largest file is Drums at
+168,366 bytes.
+
+- `bun run test tests/sounds.test.ts tests/sound-setting.test.ts
+  tests/tones.test.ts tests/chop-sounds.test.tsx tests/agent-status.test.tsx
+  tests/app-identity.test.tsx`: 150 passed, 0 failed.
+  `bun run test tests/settings-about-browser.test.ts`: 3 passed, 0 failed
+  (About now shows five license cards). The order and labels;
+  every sound, old names and new, read back alone and as a state's sound;
+  a recording handed to `pw-play`, `afplay`, and PowerShell by its full path
+  in the sounds folder with nothing written to the cache, with a pretend
+  spawn; a missing recording playing the chime for an alert and for Play; a
+  recording every player fails on at once followed by the chime, on Linux,
+  macOS, and Windows, but not one
+  that played a while first, and not a person's own file; every file in
+  `sounds/` a mono 16-bit PCM WAV of at most 3 s and 300 KB with its peak at
+  `TONE_PEAK`, and the folder holding exactly the named files; the sounds
+  folder beside the `bun` folder; the build copying `sounds` and the
+  licenses naming each file; About's Sounds card.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues (the duplication in `src/shared/sound-setting.ts` and
+  `playChoice`'s complexity are from main).
+- `bun run build`: exit 0. The bundle holds `Resources/app/sounds` beside
+  `bun`, with the seven files, and `licenses/sounds.txt`.
+- From the unpacked bundle's `sounds` folder, the real player (real spawn,
+  `pw-play`) played each of the seven: each answered "played" and was
+  heard. With the sounds folder gone, Puppy played the chime. With Puppy's
+  file unreadable (mode 000), `pw-play`, `paplay`, and `aplay` each failed
+  and the chime played. A file of random bytes is not caught: `aplay` plays
+  it as raw audio and exits 0.
+- Not run: the desktop window on any platform, so `bundledSoundsFolder`
+  inside a running installed app was not exercised; macOS (`afplay`) and
+  Windows (PowerShell's `SoundPlayer`) with the built app. The files are 16-bit mono
+  PCM WAV, which both read.

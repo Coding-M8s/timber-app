@@ -1,0 +1,84 @@
+Recorded sounds that come with the app
+
+The WAV files in the sounds folder are recordings by other people. They are
+not covered by the MIT License that covers the source code of this app; each
+keeps the license named below. The sounds the app makes from notes (Chime,
+Ping, Knock, Bell, Pop, Rise, Fall, Blip, and Sonar) are part of the app's
+code and are not listed here.
+
+Each file was made from the source named below: decoded, mixed to mono,
+resampled to 44100 Hz, trimmed of silence at both ends, given a short fade
+in and out, and scaled so its loudest sample is the chime's (0.3 of full
+scale), as 16-bit PCM WAV. Oh no, Wood split, Log split, and Monkey were
+also gently soft-limited before scaling, so they sound about as loud as the
+chime.
+
+
+Oh no: oh-no-male-voice.wav
+
+  Title:    Fear - ohno ohno ohno
+  Author:   Sadiquecat
+  Source:   https://freesound.org/people/Sadiquecat/sounds/801386/
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+  Only the first of the three "oh no"s is used.
+
+
+Wood split: axe-splitting-wood.wav
+
+  Title:    Splitting wood SFX
+  Author:   OxidVideos
+  Source:   https://pixabay.com/sound-effects/splitting-wood-sfx-628728/
+  License:  Pixabay Content License
+            https://pixabay.com/service/license-summary/
+            https://pixabay.com/service/terms/
+  The Pixabay Content License allows using and modifying the sound in a new
+  work, such as this app, without attribution. It does not allow selling or
+  distributing the sound on its own.
+
+
+Log split: log-splitting.wav
+
+  Title:    Log Split
+  Author:   Veridiansunrise
+  Source:   https://freesound.org/people/Veridiansunrise/sounds/177045/
+            (also on Pixabay as https://pixabay.com/sound-effects/log-split-88986/,
+            uploaded by freesound_community, which is where this copy came from)
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+
+Puppy: puppy-bark.wav
+
+  Title:    Small Dog Bark
+  Author:   SecureSubset
+  Source:   https://freesound.org/people/SecureSubset/sounds/800278/
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+
+Cat: cat-meow.wav
+
+  Title:    Cat Meow
+  Author:   Mafon2
+  Source:   https://freesound.org/people/Mafon2/sounds/436541/
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+
+Monkey: monkey-call.wav
+
+  Title:    Primates - Vervet Monkey, Take 3
+  Author:   TheKingOfGeeks360
+  Source:   https://freesound.org/people/TheKingOfGeeks360/sounds/867543/
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+
+Drums: drum-fill.wav
+
+  Title:    snare drum and rack tom_fill_master processed_48_24.wav
+  Author:   Fedor_Ogon
+  Source:   https://freesound.org/people/Fedor_Ogon/sounds/663324/
+  License:  Creative Commons CC0 1.0 Universal (public domain dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/

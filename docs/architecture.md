@@ -9384,11 +9384,34 @@ What the agent prints on screen is still never read, parsed, or answered.
     while another plays is lost, not held, so a Needs you sound can be lost
     behind another session's Done sound, and Settings' Play on a second row
     while the first plays says another sound is still playing. A sound still playing after 4 seconds is stopped, so a long
-    file cannot hold back the next. The eleven
-    that come with the app are tones the app makes itself from notes
-    (`src/shared/tones.ts`), each note able to slide or bend in pitch and to
-    carry partials above it, written to the cache folder the first time
-    they play, and again when the file went missing. The system's is the
+    file cannot hold back the next. Of the
+    sounds that come with the app (`BUNDLED_SOUNDS`), the ones made from
+    notes come first (`TONE_SOUNDS`): tones the app makes itself
+    (`src/shared/tones.ts`), each note able to slide in pitch and to carry
+    partials above it, written to the cache folder the first time they
+    play, and again when the file went missing. The recordings come after
+    them (`FILE_SOUNDS`): WAV files kept in the repository's `sounds/`
+    folder, each named for what it sounds like (`BUNDLED_SOUND_FILES` in
+    `src/bun/sounds.ts` maps each id to its file; the id is what settings
+    keep, and the folder is never listed). The build copies the folder into
+    the app as `sounds`, beside the main process's `bun` folder, where
+    `bundledSoundsFolder` looks, and a recording plays by its full path
+    there; nothing is written to the cache for it. A recording that is not
+    there, that no player found reads, or that every player fails on at
+    once, such as a damaged file, plays the chime instead, for an alert and
+    for Play alike; when the chime then plays, the outcome is the chime's.
+    Only a player that fails within 1.5 seconds counts as failing, so where
+    a player is slow to start, such as PowerShell on Windows, a damaged
+    recording may not be followed by the chime. A file that is not WAV at
+    all can still be "played": `aplay` plays it as raw audio.
+    Each is 16-bit mono PCM WAV, since `aplay` and
+    PowerShell's `SoundPlayer` play only WAV, at most 3 seconds and 300 KB,
+    trimmed of silence, with its loudest sample at the tones' `TONE_PEAK`,
+    and soft-limited where needed to sound about as loud as the chime.
+    `tests/sounds.test.ts` checks every file in the folder against these
+    limits, and that the folder holds exactly the files the app names.
+    Where each came from and its license are in `licenses/sounds.txt`,
+    which the build copies into the app with the other licenses. The system's is the
     freedesktop theme's `message-new-instant.oga` on Linux; when no player
     found reads it, such as with only `aplay`, the first tone plays. A file of the person's own comes
     from `chooseSoundFile`, the system's file dialog in the main process; a
@@ -10229,7 +10252,9 @@ None of it should have to change after a first release.
   the packages it uses, of Material Icon Theme, whose icons the Files
   panel shows, and the notice for
   the logo, which is copyright Coding-M8s with all rights
-  reserved and is not covered by the MIT license of the code. The build
+  reserved and is not covered by the MIT license of the code, and
+  `sounds.txt`, the source and license of each recorded sound in `sounds/`,
+  which keep their own licenses (CC0 and the Pixabay Content License). The build
   copies the folder into the app, to `Resources/app/licenses`.
 
 ## Installing the Linux build
