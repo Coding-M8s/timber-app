@@ -148,3 +148,13 @@ export function sessionMenuPlace(button: { top: number; bottom: number; left: nu
 		: { left: Math.max(SESSION_MENU_MARGIN, window.width - SESSION_MENU_MARGIN - widest) };
 	return { ...vertical, ...horizontal, maxHeight: Math.max(0, Math.min(SESSION_MENU_HEIGHT, up ? above : below)) };
 }
+
+/**
+ * Whether an event may have moved "+", so its menu, placed where "+" was,
+ * closes: the window changed size, or something that holds "+" scrolled.
+ * Another scroll, such as a terminal's output or the menu's own list, does not move it.
+ */
+export function sessionMenuMoved(type: string, scrolled: { contains(node: Node): boolean } | null, button: Node | null): boolean {
+	if (type !== "scroll") return true;
+	return scrolled !== null && button !== null && scrolled.contains(button);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -159,5 +159,25 @@ describe("where the + menu opens", () => {
 
 	test("with too little room either way, it takes the side with more", () => {
 		expect(sessionMenuPlace({ top: 100, bottom: 126, left: 100, right: 126 }, { width: 1200, height: 260 })).toEqual({ top: 130, left: 100, maxHeight: 122 });
+	});
+});
+
+describe("when the + menu closes because + may have moved", () => {
+	const button = {} as Node;
+	const holds = { contains: (node: Node) => node === button };
+	const other = { contains: () => false };
+
+	test("the window changing size closes it", () => {
+		expect(sessionMenuMoved("resize", null, button)).toBe(true);
+	});
+
+	test("a scroll of something that holds +, such as the chips or the page, closes it", () => {
+		expect(sessionMenuMoved("scroll", holds, button)).toBe(true);
+	});
+
+	test("a scroll of something else, such as a terminal, the sidebar, or the menu's own list, leaves it open", () => {
+		expect(sessionMenuMoved("scroll", other, button)).toBe(false);
+		expect(sessionMenuMoved("scroll", null, button)).toBe(false);
+		expect(sessionMenuMoved("scroll", holds, null)).toBe(false);
 	});
 });

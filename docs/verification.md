@@ -12507,5 +12507,22 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   test files that read the stylesheet, with
   `tests/session-chips-wrap-browser.test.ts` and
   `tests/terminal-panel-parts.test.ts`: 258 passed, 0 failed.
+- CI's fallow job then found the "+" menu's scroll handler too complex for
+  what the unit tests reach (CRAP 30); its decision moved to
+  `sessionMenuMoved` in `terminal-panel-parts.ts`, with tests. With the
+  run's own shard coverage downloaded and merged as CI does
+  (`bun scripts/lcov-to-istanbul.ts` on `lcov-1` to `lcov-5`),
+  `bunx --no-install fallow audit --base origin/main --coverage
+  coverage/coverage-final.json`: exit 0, no introduced issues in 10 changed
+  files (its one clone group, `useSessionMenuClosing` and `ChildTasks.tsx`,
+  is inherited from main); `bun run check:fallow --coverage
+  coverage/coverage-final.json`: exit 0, 0 above threshold.
+- CI's test shard 3 failed twice in `tests/phone-terminal-browser.test.ts`
+  ("Never happened: the sessions showed"). Locally, that file with
+  `tests/phone-page-browser.test.ts`, `tests/phone-screens-browser.test.ts`,
+  and `tests/quick-open-browser.test.ts` under `--parallel=4` failed 1 run
+  of 4 with this change's browser test added and 1 of 4 without it; the
+  phone page has its own stylesheet and none of this change. A third run
+  of the shard passed.
 - Not run: the desktop window on any system, and a screen reader on the
   tablist (its name was read from Chrome's accessibility tree only).

@@ -16,7 +16,7 @@ import type { AppStore } from "../store/store";
 import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
@@ -652,9 +652,7 @@ function useClosesWhenMoved(open: boolean, button: RefObject<HTMLButtonElement |
 	useEffect(() => {
 		if (!open) return;
 		const moved = (event: Event) => {
-			const scrolled = event.target;
-			if (event.type === "scroll" && !(scrolled instanceof Node && button.current !== null && scrolled.contains(button.current))) return;
-			setOpen(false);
+			if (sessionMenuMoved(event.type, event.target instanceof Node ? event.target : null, button.current)) setOpen(false);
 		};
 		document.addEventListener("scroll", moved, true);
 		window.addEventListener("resize", moved);
