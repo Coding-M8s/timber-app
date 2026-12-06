@@ -1017,8 +1017,9 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	/**
 	 * Clean up merged: remove these worktrees of one repository one at a
 	 * time, each approving its own preview, so scripts that run before
-	 * deletion never compete. A second run in the same repository starts once
-	 * the first ended. All of them are queued (`waiting`) at once, so
+	 * deletion never compete. A second run, in this repository or any other,
+	 * starts once the one before ended, so a group's Clean up merged, one run
+	 * per repository, removes one worktree at a time across all of them. All of them are queued (`waiting`) at once, so
 	 * their actions are off until their turn. Before each turn the worktree
 	 * is looked up in the list as it is then: one that left it is passed
 	 * over. Running sessions do not hold one back: as for Done, they end once
@@ -4874,8 +4875,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
-	/** The run of Clean up merged in each repository, by its path, so a second run waits for the first. */
-	const cleanUps = new Map<string, Promise<void>>();
+	/**
+	 * The last run of Clean up merged, in any repository, so the next one waits
+	 * for it: removals never run side by side, so scripts that run before
+	 * deletion never compete, even across repositories (issue 690).
+	 */
+	let lastCleanUp: Promise<void> | null = null;
 
 	type CleanUpItems = readonly { worktree: Worktree; preview: string; shown: DonePreview }[];
 	const toastOf = (worktree: Worktree, shown: DonePreview) => describeDone(worktreeLabel(worktree), shown);
@@ -4884,7 +4889,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const { repository } = request;
 		const items = request.items.filter(item => !isBeingRemoved(state, repository, item.worktree.path));
 		if (items.length === 0) return Promise.resolve();
-		// Queued at once, so their actions are off even while an earlier run in the repository still works.
+		// Queued at once, so their actions are off even while an earlier run, in this repository or another, still works.
 		const paths = new Set(items.map(item => item.worktree.path));
 		update({
 			removals: [
@@ -4892,12 +4897,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				...items.map((item): Removal => ({ repository, worktree: item.worktree, toast: toastOf(item.worktree, item.shown), status: { kind: "waiting" } })),
 			],
 		});
-		const before = cleanUps.get(repository);
-		// With nothing before it, it starts right away, so its first removal shows as running at once.
-		const run = before ? before.then(() => runCleanUp(repository, items)) : runCleanUp(repository, items);
-		cleanUps.set(repository, run);
-		void run.finally(() => {
-			if (cleanUps.get(repository) === run) cleanUps.delete(repository);
+		const before = lastCleanUp;
+		// With nothing before it, it starts right away, so its first removal shows as running at once. A run before that failed never holds this one back.
+		const run = before ? before.catch(() => {}).then(() => runCleanUp(repository, items)) : runCleanUp(repository, items);
+		lastCleanUp = run;
+		void run.catch(() => {}).finally(() => {
+			if (lastCleanUp === run) lastCleanUp = null;
 		});
 		return run;
 	}

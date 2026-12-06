@@ -13052,3 +13052,54 @@ Run on 2026-12-06, Linux x64 with Bun 1.4.5 (CI pins 1.4.4).
   check:fallow:quick`: no issues. `bunx --no-install fallow audit --base
   origin/main`: exit 0.
 - Not run: the full suite and five CI shards (CI runs them), Windows, macOS.
+
+## Clean up merged for a whole group (issue 690)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- `bun run test tests/clean-up-merged-group.test.tsx
+  tests/clean-up-merged.test.tsx tests/clean-up-merged-group-browser.test.ts
+  tests/clean-up-merged-browser.test.ts tests/palette.test.ts
+  tests/repository-menu-format.test.ts tests/repository-menu.test.tsx
+  tests/repository-groups.test.ts tests/repository-groups-sidebar.test.tsx
+  tests/repository-groups-browser.test.ts tests/worktree-tags-ui.test.tsx
+  tests/dialogs-parts.test.tsx tests/menu-tooltips-browser.test.ts
+  tests/repository-header-look-browser.test.ts
+  tests/sidebar-icons-browser.test.ts tests/tag-color-picker-browser.test.ts
+  tests/worktree-tags-browser.test.ts tests/settings-buttons-browser.test.ts
+  tests/sidebar-look.test.ts`: 307 passed, 0 failed.
+  Before the change, the single-repository Clean up merged, palette, menu,
+  and group tests among them passed 139 of 139.
+- `tests/clean-up-merged-group.test.tsx` (new), over the mock engine: a
+  group's repositories at any depth, in sidebar order; the reasons for an
+  empty group, every folder missing, pull requests not read (or failed),
+  and nothing merged; the group menu's first entry, enabled or disabled
+  with the reason, and the menu as before without it; one palette entry
+  per qualifying group, named "Shop › Admin" for a subgroup, with how many
+  merged, and none for a group that does not qualify; shared previews never
+  more than the limit at once, `clear` and `drop` answering only waiting
+  ones, a throw reaching its session; a session's `limit`; two sections of
+  20 candidates previewing 20 and 12; sections only for repositories with
+  candidates; a section dropped when its folder goes or it leaves the list,
+  and kept out when it comes back; Remove starting nothing at none ticked,
+  and one run per repository otherwise; only ticked worktrees removed, one
+  at a time across repositories, with a toast per repository; a run whose
+  engine threw not holding back the next.
+- `tests/clean-up-merged-group-browser.test.ts` (new) in headless Chrome,
+  three runs in a row: from the folded group's More button, Clean up merged
+  comes first and takes the keyboard; the dialog has a section for
+  storefront and one for storefront-admin, not for timber or the missing
+  folder; Select none and Select all act on all five rows; with one box
+  left in each repository, Remove reads "Remove 2 worktrees", shows two
+  `apply` commands, and removes only those two. Removing storefront-admin
+  from the list drops its section and its rows from Remove's count;
+  removing storefront closes the dialog.
+- `tests/repository-groups-browser.test.ts`: the group menu's first entry
+  is now Clean up merged, so the rename test steps down to Rename.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, warnings
+  only: `otherDialog` in `src/mainview/components/Dialogs.tsx` went from
+  cyclomatic 17 to 18 for the new dialog kind, and the new test page
+  repeats the setup lines every test page has.
+- No em dashes in the changed files.
+- Not run: the full suite (CI runs it), the desktop app, Windows, and macOS.

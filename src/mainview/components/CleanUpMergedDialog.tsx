@@ -1,11 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import type { Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
-import { CLEAN_UP_LIMIT, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
+import { describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
 import { BEING_REMOVED_REASON, CLEAN_UP_REVIEWS_NOTE, DONE_REMOTE_NOTE } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
-import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, readyRows, tickedRows } from "../store/clean-up-session";
+import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
 import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
 import { OperationDialog } from "./OperationDialog";
 
@@ -52,6 +52,117 @@ function SkippedRow({ row, beingRemoved, onOpenDone }: { row: Extract<CleanUpRow
 }
 
 /**
+ * The dialog around Clean up merged's rows, for one repository or a group:
+ * Remove counts the ticked Ready rows, `ticked` their paths, and is off at
+ * none or while a preview is still asked for.
+ */
+export function CleanUpFrame({ title, ticked, ready, loading, onRemove, onClose, children }: { title: string; ticked: readonly string[]; ready: number; loading: number; onRemove: () => void; onClose: () => void; children: ReactNode }) {
+	return (
+		<OperationDialog
+			title={title}
+			command={describeCleanUpCommands(ticked, ready)}
+			submission={{ running: false, failure: null }}
+			submitLabel={describeCleanUpSubmit(ticked.length)}
+			runningLabel="Starting the removals"
+			failureTitle="Nothing was removed"
+			canSubmit={ticked.length > 0 && loading === 0}
+			destructive
+			onSubmit={onRemove}
+			onClose={onClose}
+		>
+			<div className="done-preview clean-up" aria-live="polite">
+				{children}
+			</div>
+		</OperationDialog>
+	);
+}
+
+/** How many worktrees are still being previewed, or nothing once none is. */
+export function CleanUpLoading({ count }: { count: number }) {
+	if (count === 0) return null;
+	return (
+		<p className="done-line" role="status">
+			Asking Timber what removing {count === 1 ? "1 worktree" : `${count} worktrees`} would do. Nothing is removed by asking.
+		</p>
+	);
+}
+
+/** The Ready title with its count, and Select all and Select none while there is a Ready row. `label` names the buttons' group. */
+export function CleanUpReadyHead({ count, label, onTickAll }: { count: number; label: string; onTickAll: (ticked: boolean) => void }) {
+	return (
+		<div className="clean-up-ready-head">
+			<p className="done-files-title">Ready ({count})</p>
+			{/* Never disabled: a button that disabled itself on a key press would drop the keyboard. */}
+			{count > 0 && (
+				<div className="clean-up-select" role="group" aria-label={label}>
+					<button type="button" className="text-button" onClick={() => onTickAll(true)}>Select all</button>
+					<button type="button" className="text-button" onClick={() => onTickAll(false)}>Select none</button>
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** The Ready rows of one session, each with its box, or why there is none. `label` names the list. */
+export function CleanUpReadyList({ session, label, loading, runningSessions, onTick }: { session: CleanUpSessionState; label: string; loading: boolean; runningSessions: (worktree: Worktree) => number; onTick: (path: string, ticked: boolean) => void }) {
+	const ready = readyRows(session);
+	if (ready.length === 0) return <p className="done-line">{loading ? "None yet." : "None. Every worktree below needs its own look."}</p>;
+	return (
+		<ul className="clean-up-list" aria-label={label}>
+			{ready.map(row => {
+				const sessions = describeReadySessions(runningSessions(row.worktree));
+				return (
+					<li key={row.worktree.path} className="clean-up-row">
+						<label className="done-check clean-up-name">
+							<input type="checkbox" checked={!session.unticked.has(row.worktree.path)} onChange={event => onTick(row.worktree.path, event.target.checked)} />
+							<span>{worktreeLabel(row.worktree)}</span>
+						</label>
+						<span className="path">{row.worktree.path}</span>
+						<span className="clean-up-reason">{describeReadyEffect(row.worktree)}</span>
+						{row.warning && <span className="done-warning">{row.warning}</span>}
+						{sessions && <span className="done-warning">{sessions}</span>}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
+
+/** The Skipped rows of one session, with their title, or nothing when there is none. `label` names the list. */
+export function CleanUpSkippedList({ session, label, beingRemoved, onOpenDone }: { session: CleanUpSessionState; label: string; beingRemoved: (path: string) => boolean; onOpenDone: (row: CleanUpRow) => void }) {
+	const skipped = session.rows.filter((row): row is Extract<CleanUpRow, { kind: "skipped" }> => row.kind === "skipped");
+	if (skipped.length === 0) return null;
+	return (
+		<>
+			<p className="done-files-title">Skipped ({skipped.length})</p>
+			<ul className="clean-up-list" aria-label={label}>
+				{skipped.map(row => (
+					<SkippedRow key={row.worktree.path} row={row} beingRemoved={beingRemoved(row.worktree.path)} onOpenDone={() => onOpenDone(row)} />
+				))}
+			</ul>
+		</>
+	);
+}
+
+/** What the dialog says under the rows: what Remove does and ends, how long the previews hold, and every preview command. */
+export function CleanUpFoot({ sessionsTotal, previewed, loading, onRefresh }: { sessionsTotal: string | null; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
+	return (
+		<>
+			<p className="done-line">Ignored files in each folder are deleted with it, as Done does by default.</p>
+			<p className="done-line">{DONE_REMOTE_NOTE}</p>
+			<p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p>
+			<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
+			{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
+			<p className="done-hint">Timber accepts each preview for {DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.</p>
+			<div className="done-preview-foot">
+				<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, DEFAULT_DONE_OPTIONS)).join("\n")}</pre>
+				{!loading && <button type="button" className="button quiet done-refresh" onClick={onRefresh}>Preview again</button>}
+			</div>
+		</>
+	);
+}
+
+/**
  * What the Clean up merged dialog shows for a given state. It holds no state
  * of its own (see `CleanUpMergedDialog` below for that).
  *
@@ -67,85 +178,16 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 	const ticked = tickedRows(session);
 	// Remove leaves an unticked worktree, so its sessions keep running.
 	const sessionsTotal = describeCleanUpSessionsTotal(ticked.reduce((total, row) => total + runningSessions(row.worktree), 0));
-	const skipped = session.rows.filter((row): row is Extract<CleanUpRow, { kind: "skipped" }> => row.kind === "skipped");
-	const loading = session.rows.filter(row => row.kind === "loading");
-	const previewed = session.rows.slice(0, CLEAN_UP_LIMIT);
+	const loading = session.rows.filter(row => row.kind === "loading").length;
 
 	return (
-		<OperationDialog
-			title={describeCleanUpTitle(repository)}
-			command={describeCleanUpCommands(ticked.map(row => row.worktree.path), ready.length)}
-			submission={{ running: false, failure: null }}
-			submitLabel={describeCleanUpSubmit(ticked.length)}
-			runningLabel="Starting the removals"
-			failureTitle="Nothing was removed"
-			canSubmit={ticked.length > 0 && loading.length === 0}
-			destructive
-			onSubmit={onRemove}
-			onClose={onClose}
-		>
-			<div className="done-preview clean-up" aria-live="polite">
-				{loading.length > 0 && (
-					<p className="done-line" role="status">
-						Asking Timber what removing {loading.length === 1 ? "1 worktree" : `${loading.length} worktrees`} would do. Nothing is removed by asking.
-					</p>
-				)}
-
-				<div className="clean-up-ready-head">
-					<p className="done-files-title">Ready ({ready.length})</p>
-					{/* Never disabled: a button that disabled itself on a key press would drop the keyboard. */}
-					{ready.length > 0 && (
-						<div className="clean-up-select" role="group" aria-label="Ready worktrees">
-							<button type="button" className="text-button" onClick={() => onTickAll(true)}>Select all</button>
-							<button type="button" className="text-button" onClick={() => onTickAll(false)}>Select none</button>
-						</div>
-					)}
-				</div>
-				{ready.length === 0
-					? <p className="done-line">{loading.length > 0 ? "None yet." : "None. Every worktree below needs its own look."}</p>
-					: (
-						<ul className="clean-up-list" aria-label="Ready">
-							{ready.map(row => {
-								const sessions = describeReadySessions(runningSessions(row.worktree));
-								return (
-									<li key={row.worktree.path} className="clean-up-row">
-										<label className="done-check clean-up-name">
-											<input type="checkbox" checked={!session.unticked.has(row.worktree.path)} onChange={event => onTick(row.worktree.path, event.target.checked)} />
-											<span>{worktreeLabel(row.worktree)}</span>
-										</label>
-										<span className="path">{row.worktree.path}</span>
-										<span className="clean-up-reason">{describeReadyEffect(row.worktree)}</span>
-										{row.warning && <span className="done-warning">{row.warning}</span>}
-										{sessions && <span className="done-warning">{sessions}</span>}
-									</li>
-								);
-							})}
-						</ul>
-					)}
-
-				{skipped.length > 0 && (
-					<>
-						<p className="done-files-title">Skipped ({skipped.length})</p>
-						<ul className="clean-up-list" aria-label="Skipped">
-							{skipped.map(row => (
-								<SkippedRow key={row.worktree.path} row={row} beingRemoved={beingRemoved(row.worktree.path)} onOpenDone={() => onOpenDone(row)} />
-							))}
-						</ul>
-					</>
-				)}
-
-				<p className="done-line">Ignored files in each folder are deleted with it, as Done does by default.</p>
-				<p className="done-line">{DONE_REMOTE_NOTE}</p>
-				<p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p>
-				<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
-				{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
-				<p className="done-hint">Timber accepts each preview for {DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.</p>
-				<div className="done-preview-foot">
-					<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, DEFAULT_DONE_OPTIONS)).join("\n")}</pre>
-					{loading.length === 0 && <button type="button" className="button quiet done-refresh" onClick={onRefresh}>Preview again</button>}
-				</div>
-			</div>
-		</OperationDialog>
+		<CleanUpFrame title={describeCleanUpTitle(repository)} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
+			<CleanUpLoading count={loading} />
+			<CleanUpReadyHead count={ready.length} label="Ready worktrees" onTickAll={onTickAll} />
+			<CleanUpReadyList session={session} label="Ready" loading={loading > 0} runningSessions={runningSessions} onTick={onTick} />
+			<CleanUpSkippedList session={session} label="Skipped" beingRemoved={beingRemoved} onOpenDone={onOpenDone} />
+			<CleanUpFoot sessionsTotal={sessionsTotal} previewed={previewedRows(session)} loading={loading > 0} onRefresh={onRefresh} />
+		</CleanUpFrame>
 	);
 }
 

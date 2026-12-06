@@ -216,6 +216,23 @@ export function itemsWithin<Item>(arranged: ArrangedGroup<Item>): Item[] {
 	return [...arranged.items, ...arranged.children.flatMap(itemsWithin)];
 }
 
+/**
+ * The items inside a group, at any depth, in the order the sidebar shows
+ * them: its own first, then each subgroup's (issue 690). Empty for a group
+ * that is not known. Pass the whole list, whatever a filter shows.
+ */
+export function itemsInGroup<Item extends { path: string }>(items: readonly Item[], groups: RepositoryGroups, id: string): Item[] {
+	const find = (arranged: readonly ArrangedGroup<Item>[]): ArrangedGroup<Item> | undefined => {
+		for (const candidate of arranged) {
+			const found = candidate.group.id === id ? candidate : find(candidate.children);
+			if (found) return found;
+		}
+		return undefined;
+	};
+	const group = find(arrange(items, groups).grouped);
+	return group ? itemsWithin(group) : [];
+}
+
 /** The paths in the order the sidebar shows them: arrange(), flattened. */
 export function shownOrder(paths: readonly string[], groups: RepositoryGroups): string[] {
 	const { loose, grouped } = arrange(paths.map(path => ({ path })), groups);
