@@ -7847,7 +7847,25 @@ each starts when it is shown.
 - **Copy, paste, links.** Ctrl+Shift+C and Ctrl+Shift+V on Linux and
   Windows, Cmd+C and Cmd+V on macOS, through the system clipboard in the
   main process (`writeClipboard`, `readClipboard`), so Ctrl+C and Ctrl+V stay
-  the program's. Pasting marks the text as pasted for programs that ask. A
+  the program's. Pasting marks the text as pasted for programs that ask.
+  Copy on select (issue 415, `src/mainview/copy-on-select.ts`), while the
+  `copyOnSelect` preference is on: a left press on a terminal, in the
+  capture phase, decides whether it may copy (no mouse tracking, or a
+  selection xterm forces, Shift outside macOS), and a `mouseup` listener on
+  the window, which runs after xterm's own on the document, copies what is
+  selected then, but only a selection the press made: xterm cleared the old
+  one as the press started (checked by a listener on the host that runs
+  after xterm's), or the press moved it, as Shift extends it. A press xterm
+  never handled, such as one beside its rows, copies nothing. xterm's
+  `onSelectionChange` is not used: it stays quiet when a drag selects what
+  was selected before. The rest of the center
+  (`#workspace-panel`) is watched once from the window: the press records
+  the editor's selection (CodeMirror state, read whole, not the drawn
+  lines) or the page's, and the release copies only when it changed and
+  stays in the center. Presses in a terminal, a field, a dialog, a menu, or
+  the editor's search bar are left alone. Nothing is deferred: the click
+  that follows a release, such as the search bar's Next, must not be
+  copied. Both use `writeClipboard`. A
   link opens with Ctrl+click, or Cmd+click on macOS, and only an `http` or
   `https` link with no spaces or control characters in it, in the person's
   browser (`openLink`, `src/bun/open-link.ts`). The link goes, as the URL

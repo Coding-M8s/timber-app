@@ -34,6 +34,7 @@ import { setTerminalAppearance } from "./terminal-look";
 import { applySavedTheme } from "./theme-apply";
 import { applyMergedName } from "./merged-name-apply";
 import { isMac } from "./platform";
+import { watchCopyOnSelect } from "./copy-on-select";
 
 function Body() {
 	const store = useStore();
@@ -186,6 +187,19 @@ function ZoomKeys() {
 }
 
 /**
+ * Copy on select in the workspace center, outside its terminals (issue 415,
+ * ./copy-on-select.ts), while the setting is on. Draws nothing.
+ */
+function CopyOnSelect() {
+	const store = useStore();
+	useEffect(() => watchCopyOnSelect({
+		enabled: () => store.getState().preferences.copyOnSelect,
+		copy: text => void store.copyText(text),
+	}), [store]);
+	return null;
+}
+
+/**
  * Every part below reads the one store it is given. See docs/architecture.md.
  * `children` sit over the window, inside the store: the browser build uses
  * that for its sample dialog.
@@ -217,6 +231,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<TerminalLookKeeper />
 				<MergedNameKeeper />
 				<ZoomKeys />
+				<CopyOnSelect />
 				<FocusReturn />
 			</div>
 		</StoreProvider>

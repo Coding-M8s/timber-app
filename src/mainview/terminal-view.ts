@@ -19,6 +19,7 @@ import { createDrawWriter } from "./terminal-replies";
 import { createRedrawNudge, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
+import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
 
 /**
  * The drawn terminal of one session.
@@ -187,6 +188,32 @@ function createView(store: AppStore, id: string): TerminalView {
 		}
 		return true;
 	});
+	// Copy on select (issue 415): what a press selected is copied once, as the button is released.
+	// A press that started while a program takes the mouse, without Shift, copies nothing: the program copies by itself.
+	// Only a selection the press made counts: xterm cleared the old one as the press started, or the press moved it, as Shift extends it.
+	// A press xterm never saw, such as one under the last row, leaves an old selection alone, so it is not copied again over something copied since.
+	let press: TerminalPress | null = null;
+	host.addEventListener("mousedown", event => {
+		press = null;
+		if (event.button !== 0 || !store.getState().preferences.copyOnSelect) return;
+		if (!terminalCopies(terminal.modes.mouseTrackingMode, forcesSelection(event, mac))) return;
+		press = { before: terminal.getSelectionPosition() ?? null, cleared: false };
+	}, { capture: true });
+	// Heard after xterm's own listener on its element, unless a press on a link was kept from the program.
+	host.addEventListener("mousedown", () => {
+		if (press !== null) press.cleared = !terminal.hasSelection();
+	});
+	// The window hears the release after xterm's own listener on the document has ended the selection.
+	const onRelease = (event: MouseEvent) => {
+		if (event.button !== 0 || press === null) return;
+		const made = press;
+		press = null;
+		const after = terminal.getSelectionPosition() ?? null;
+		if (!terminal.hasSelection() || !pressMadeSelection(made, after)) return;
+		const text = textToCopy(terminal.getSelection());
+		if (text !== null) void store.copyText(text);
+	};
+	window.addEventListener("mouseup", onRelease);
 	let opened = false;
 	/**
 	 * The WebGL drawing, held only while the terminal is on screen, because a
@@ -291,6 +318,7 @@ function createView(store: AppStore, id: string): TerminalView {
 		},
 		dispose() {
 			disposed = true;
+			window.removeEventListener("mouseup", onRelease);
 			draws.stop();
 			stopRedrawRequests();
 			redraw.dispose();

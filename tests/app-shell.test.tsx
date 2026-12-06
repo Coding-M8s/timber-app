@@ -474,7 +474,7 @@ describe("settings dialog", () => {
 		expect(zoomList).not.toMatch(/<option value="1" selected="">/);
 	});
 
-	test("Layout has one sentence, then Window, Plan limits, Files, and Issues board as labelled groups, with the fields in that order", async () => {
+	test("Layout has one sentence, then Window, Plan limits, Files, Issues board, and Workspace as labelled groups, with the fields in that order", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings", section: "layout" });
 		const markup = render(store);
@@ -484,11 +484,11 @@ describe("settings dialog", () => {
 		expect(description.match(/\.(\s|$)/g)).toHaveLength(1);
 		expect(description.endsWith(".")).toBe(true);
 		const groups = [...section.matchAll(/<div role="group" class="settings-group" aria-labelledby="([^"]+)"[^>]*><div class="settings-group-head"><h4 id="\1" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[2]);
-		expect(groups).toEqual(["Window", "Plan limits", "Files", "Issues board"]);
+		expect(groups).toEqual(["Window", "Plan limits", "Files", "Issues board", "Workspace"]);
 		expect(section).toContain("Where each agent&#x27;s 5-hour plan limit shows. Turn an agent&#x27;s limits on or off in Agents.");
 		expect(section).toContain('<legend class="field-label">Where the limits show</legend>');
 		// Each group's fields sit in a panel of its own.
-		expect(section.match(/class="settings-rows"/g)).toHaveLength(4);
+		expect(section.match(/class="settings-rows"/g)).toHaveLength(5);
 		// The keyboard reaches the fields in the order they are drawn: no CSS moves them.
 		const at = (pattern: string) => section.indexOf(pattern);
 		const order = [
@@ -501,6 +501,8 @@ describe("settings dialog", () => {
 			at(">Show ignored files<"),
 			at(">Issues board</h4>"),
 			at(">Show the new worktree after Start work<"),
+			at(">Workspace</h4>"),
+			at(">Copy text when it is selected<"),
 			at('type="submit"'),
 		];
 		expect(order.every(index => index > -1)).toBe(true);

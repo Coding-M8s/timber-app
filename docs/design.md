@@ -1631,6 +1631,29 @@ logins. The app never reads a tracker login and never signs in.
   tab's tooltip ends in "(unsaved)", and assistive technology hears the same
   word after the name. Saving or discarding the edits, or undoing them all,
   takes it away.
+- Copy on select (issue 415). Text selected with the mouse anywhere in
+  the workspace center is copied when the button is released, as Claude
+  Code and Codex do: a terminal or agent session, the File tab (Edit, and a
+  Markdown file's Rendered and Source), the diff tab, the Pull request
+  tab, and the Review tab. A drag copies once, on release, never while it
+  is held; a double click copies the word and a triple click the line.
+  Only a selection the press itself made counts: a click that leaves an
+  older selection where it was copies nothing, so it never writes over
+  something copied since. A selection made by search, by the editor's
+  search bar and its buttons, or by code copies nothing, and so does one
+  that is empty or only white space, one in a text field, and one that
+  ends outside the center. The sidebar, the side panel, the title bar,
+  dialogs, and the palette never copy on select. While a program in a
+  terminal takes the mouse, the app writes nothing: Claude Code, Codex,
+  and OpenCode in full screen copy by themselves, and the app never writes
+  over what they copied. Under one that takes the mouse without copying,
+  such as Gemini CLI or Copilot CLI, Shift+drag selects and copies. On
+  macOS xterm forces a selection only with Option and an option the app
+  leaves off, so nothing copies there while a program takes the mouse.
+  Ctrl+Shift+C, and Cmd+C on macOS, still copy. In Edit mode, selecting a
+  word and pasting over it pastes the word itself back, since selecting
+  copied it: turn the setting off for that. The setting is Settings,
+  Layout, Workspace, "Copy text when it is selected", on by default.
 - A session's terminal draws only while it shows (issue 604), so agents
   working behind other chips cost the window no drawing. Shown again, it
   draws what was printed meanwhile in one go and keeps its scrollback and
@@ -3070,11 +3093,12 @@ logins. The app never reads a tracker login and never signs in.
   what is wrong. A status that cannot be read shows "Could not read the
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows.
-  Settings, Layout has four groups, in this order: "Window" (Sidebar side,
+  Settings, Layout has five groups, in this order: "Window" (Sidebar side,
   then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
-  range and "Restore default colors"), "Files" (Show ignored files), and
-  "Issues board" (Show the new worktree after Start work, issue 701). The
+  range and "Restore default colors"), "Files" (Show ignored files),
+  "Issues board" (Show the new worktree after Start work, issue 701), and
+  "Workspace" (Copy text when it is selected, issue 415, on by default). The
   colors take effect and save as they are picked. Restoring the defaults
   makes the ranges follow the active theme again. A custom color with too
   little contrast stays on the meter fill, and the percentage uses the
