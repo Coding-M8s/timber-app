@@ -1314,10 +1314,17 @@ logins. The app never reads a tracker login and never signs in.
   the exact command of the entry with the keyboard or the pointer shows
   under the entries before it runs, such as `timber __app-issue-update
   --tracker=jira --priority=High -- TIM-90`. Priority offers Linear's five
-  priorities on Linear; Timber lists no tracker's priorities, so on GitHub
-  and Jira it offers the priorities seen on the board's issues and the
-  issue's own, most pressing first, and says to open the issue in the
-  tracker for another. Sprint offers the current sprint, by name, and no
+  priorities on Linear and Jira's five defaults (Highest to Lowest) on
+  Jira, with any other priority seen on the board's issues and the issue's
+  own, most pressing first; Timber lists no tracker's priorities, so a
+  Jira site's own names, or a GitHub Project's options, show only once an
+  issue on the board has them, and the menu says to open the issue in the
+  tracker for another. A renamed Jira default is refused by Timber, and
+  nothing changes. Each card shows its priority as the mock draws it: three
+  bars of rising height beside the key, more filled and warmer the more
+  pressing (red for Urgent or Highest, orange for High, gray below), its
+  name the tooltip; the List has a Priority column with the bars and the
+  name. An issue with none, or a Timber that does not say, has no mark. Sprint offers the current sprint, by name, and no
   sprint ("Backlog" on Jira, "No cycle" on Linear, "No iteration" on
   GitHub), as `--sprint=current` or `--sprint=none`; it is checked only on
   a sprint list, where the board knows the issue is in the sprint, and

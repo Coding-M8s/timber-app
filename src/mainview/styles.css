@@ -10011,8 +10011,59 @@ pre:focus-visible {
 }
 
 /* The List keeps each row's milestone and labels on one line; the table scrolls sideways when they are many. */
-.issue-row-milestone {
+.issue-row-milestone,
+.issue-row-priority {
 	white-space: nowrap;
+}
+
+/* An issue's priority (issue 634): three bars of rising height, filled and colored by how pressing it is, as the mock draws it. */
+.issue-priority {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-3);
+}
+
+.issue-priority.urgent {
+	color: var(--error);
+}
+
+.issue-priority.high {
+	color: var(--behind);
+}
+
+.issue-priority.medium {
+	color: var(--text-2);
+}
+
+.issue-priority-bars {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 1.5px;
+}
+
+.issue-priority-bar {
+	width: 3px;
+	height: 5px;
+	border-radius: 1px;
+	background: currentColor;
+	opacity: 0.25;
+}
+
+.issue-priority-bar:nth-child(2) {
+	height: 8px;
+}
+
+.issue-priority-bar:nth-child(3) {
+	height: 11px;
+}
+
+.issue-priority-bar.on {
+	opacity: 1;
+}
+
+.issue-priority-name {
+	font-size: 12px;
 }
 
 .issue-row-milestone .issue-milestone {

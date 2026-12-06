@@ -7,7 +7,7 @@ import { type ShownColumn, issueStatusShown } from "../issue-view-format";
 import { describeTitleAction } from "../issue-details-format";
 import type { EditableField, FieldMenu, IssueFieldChange } from "../issue-fields-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
-import { Assignee, IssueMilestone, LabelChips } from "./IssueParts";
+import { Assignee, IssueMilestone, LabelChips, PriorityMark } from "./IssueParts";
 import { type AssignActions, AssigneeMenuButton, AssignToMe } from "./AssigneeMenu";
 import { type CardDrag, type DragMoves, ColumnHint, DragGhost, useCardDrag } from "./BoardDrag";
 import { MoveMenu } from "./MoveMenu";
@@ -184,6 +184,7 @@ function IssueCard({ issue, actions, showStatus, dragged, handlers }: { issue: S
 	return (
 		<li className={cardClass(issue, actions, dragged)} aria-busy={actions.moves.moving(issue) || undefined} {...handlers}>
 			<div className="issue-card-line">
+				<PriorityMark priority={issue.priority} />
 				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 				<BlockedMark issue={issue} />
 				{showStatus ? <StatusMark issue={issue} options={null} /> : <span className="issue-card-status" />}
@@ -258,9 +259,9 @@ export function IssueColumns({ columns, showStatus, actions }: { columns: readon
 }
 
 /** The List's column headings before its actions, whose heading only screen readers read. */
-const TABLE_HEADINGS = ["Issue", "Title", "Status", "Assignee", "Milestone", "Labels"];
+const TABLE_HEADINGS = ["Issue", "Title", "Status", "Assignee", "Priority", "Milestone", "Labels"];
 
-/** The List: one row per issue, in the tracker's order, with its milestone and every label. */
+/** The List: one row per issue, in the tracker's order, with its priority, milestone, and every label. */
 export function IssueTable({ issues, options, actions }: { issues: readonly SuggestedIssue[]; options: readonly AllowedStatus[] | null; actions: IssueActions }) {
 	return (
 		<div className="issue-table-scroll">
@@ -287,6 +288,7 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 								</IssueMoveMenu>
 							</td>
 							<td><AssigneeControl issue={issue} actions={actions} className="issue-row-assignee" /></td>
+							<td className="issue-row-priority"><PriorityMark priority={issue.priority} named /></td>
 							<td className="issue-row-milestone"><IssueMilestone milestone={issue.milestone} /></td>
 							<td><LabelChips labels={issue.labels} /></td>
 							<td className="issue-row-actions"><WorkActions issue={issue} actions={actions} /></td>

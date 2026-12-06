@@ -256,7 +256,7 @@ describe("the board on the mock engine", () => {
 		expect(engine.issueListReads().at(-1)).toMatchObject({ list: "open", milestone: "3" });
 	});
 
-	test("cards show an issue's milestone, and the List has a Milestone column before Labels", async () => {
+	test("cards show an issue's milestone, and the List has Priority and Milestone columns before Labels", async () => {
 		const { store } = await githubBoard();
 		store.pickBoardView(TIMBER, "board");
 		let markup = render(store);
@@ -266,7 +266,7 @@ describe("the board on the mock engine", () => {
 		store.pickBoardView(TIMBER, "list");
 		markup = render(store);
 		const headings = [...markup.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(match => match[1]);
-		expect(headings).toEqual(["Issue", "Title", "Status", "Assignee", "Milestone", "Labels"]);
+		expect(headings).toEqual(["Issue", "Title", "Status", "Assignee", "Priority", "Milestone", "Labels"]);
 		expect(markup).toContain('class="issue-milestone none"');
 	});
 });
