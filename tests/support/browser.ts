@@ -294,6 +294,20 @@ async function builtFile(folder: string, pathname: string): Promise<Response> {
 type Send = <Result = unknown>(method: string, params?: Record<string, unknown>) => Promise<Result>;
 
 /**
+ * What Chrome answers a call to a page that is navigating, such as one that
+ * reloads itself while a check is on its way: the document asked is gone.
+ */
+const NAVIGATION_ERROR = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/;
+
+/** A catch handler that answers `value` for a navigation error and throws anything else again. */
+function notWhileNavigating<Value>(value: Value): (error: unknown) => Value {
+	return error => {
+		if (error instanceof Error && NAVIGATION_ERROR.test(error.message)) return value;
+		throw error;
+	};
+}
+
+/**
  * How long a page load may take. The pages are built once per run (see
  * ./test-pages.ts), and the first file to open one waits for that build,
  * about 2 seconds, while four files at once, each with a browser, compete
@@ -439,12 +453,23 @@ async function connect(browser: ChildProcessByStdio<null, null, Readable>, stop:
 		return nodes[0]?.name?.value ?? "";
 	}
 
+	/**
+	 * A page that loads itself again, as the phone page does for another build, answers a check in flight with a
+	 * navigation error: that check is not yet true. The last such error is named if it never is, since a tab that
+	 * closed or crashed answers the same.
+	 */
 	async function until(expression: string, what: string): Promise<void> {
+		let navigation: string | null = null;
 		for (let round = 0; round < 200; round += 1) {
-			if (await evaluate<boolean>(`Boolean(${expression})`)) return;
+			const answer = await evaluate<boolean>(`Boolean(${expression})`).catch((error: unknown) => {
+				const navigating = notWhileNavigating(null)(error);
+				navigation = (error as Error).message;
+				return navigating;
+			});
+			if (answer === true) return;
 			await Bun.sleep(25);
 		}
-		throw new Error(`Never happened: ${what}`);
+		throw new Error(`Never happened: ${what}${navigation === null ? "" : ` (last, Chrome said: ${navigation})`}`);
 	}
 
 	// A network change can come in a burst, so a dropped load is tried again after a pause, for as long as PAGE_LOAD_WAIT lasts.
@@ -501,7 +526,10 @@ export interface PhonePage {
 	until(expression: string, what: string): Promise<void>;
 	/** Open another address in the same tab. */
 	open(url: string): Promise<void>;
-	/** A real tap with a finger on the middle of the first element that matches. */
+	/**
+	 * A real tap with a finger on the middle of the first element that matches. When the page moved it between
+	 * measuring and touching, the click is stopped and the tap is made again where it is now (see TAP_GUARD).
+	 */
 	tap(selector: string): Promise<void>;
 	/** A finger put down on the first element that matches and drawn down by `distance` pixels, then lifted. */
 	pullDown(selector: string, distance: number): Promise<void>;
@@ -513,6 +541,44 @@ export interface PhonePage {
 	colorScheme(scheme: "light" | "dark"): Promise<void>;
 	close(): Promise<void>;
 }
+
+/**
+ * The page's side of `PhonePage.tap` (issue 697). A tap measures an element
+ * and then touches that point, in two calls, so a page that moves its content
+ * between them, as the Workspace list does when a late answer adds a note above
+ * the rows, takes the click somewhere else: a tap meant for one worktree
+ * opened the one above it. Before touching, the tap names its element in
+ * `window.timberTestTap`. This listener, which runs before any of the page's
+ * own, judges the first click after that once, at once (the click often
+ * removes its own target): inside the element is a hit; anywhere else is a
+ * miss, and the page never hears that click, so the tap can be made again.
+ * The element under the finger still had its touch and pointer events.
+ * Unarmed, or once judged, it lets every click through untouched.
+ */
+const TAP_GUARD = `window.timberTestTap = null;
+	addEventListener("click", event => {
+		const tap = window.timberTestTap;
+		if (!tap || tap.verdict !== null) return;
+		const wanted = document.querySelector(tap.selector);
+		if (wanted !== null && event.target instanceof Node && wanted.contains(event.target)) {
+			tap.verdict = "hit";
+			return;
+		}
+		tap.verdict = event.target instanceof Element ? event.target.outerHTML.slice(0, 160) : String(event.target);
+		event.stopImmediatePropagation();
+		event.preventDefault();
+	}, true);`;
+
+/** How many times a tap is made before a tap that keeps landing elsewhere fails. */
+const TAP_ATTEMPTS = 5;
+
+/**
+ * How long a tap waits for its click. A disabled control gets none, so the
+ * tap then gives up its claim on the next click and returns; every other tap
+ * returns as soon as its click is judged. Generous, so that a click that comes
+ * late under load is still judged against its own tap and not the next one.
+ */
+const TAP_CLICK_WAIT = 1000;
 
 /** A phone's user agent: Safari on an iPhone. */
 export const PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -536,7 +602,8 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 		source: `delete Crypto.prototype.subtle; delete Crypto.prototype.randomUUID;
 			window.sentFrames = [];
 			const realSend = WebSocket.prototype.send;
-			WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };`,
+			WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };
+			${TAP_GUARD}`,
 	});
 	// Script that runs before the page's own, when a test needs to watch what the page does (a WebSocket, say).
 	if (options.before !== undefined) await send("Page.addScriptToEvaluateOnNewDocument", { source: options.before });
@@ -559,6 +626,23 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 
 	const touch = (type: string, points: { x: number; y: number }[]) => send("Input.dispatchTouchEvent", { type, touchPoints: points });
 
+	/**
+	 * What the last tap's click landed on instead of its element, or null when it landed on it, or when there was
+	 * none: no click within TAP_CLICK_WAIT, or a new document, as when the click made the page load itself again.
+	 */
+	async function clickMissed(): Promise<string | null> {
+		const deadline = performance.now() + TAP_CLICK_WAIT;
+		while (performance.now() < deadline) {
+			const verdict = await evaluate<string | null>(`window.timberTestTap === null ? "gone" : window.timberTestTap.verdict`).catch(notWhileNavigating(null));
+			if (verdict === "hit" || verdict === "gone") return null;
+			if (verdict !== null) return verdict;
+			await Bun.sleep(10);
+		}
+		// No click came: the next click is no longer this tap's to judge.
+		await evaluate(`window.timberTestTap = null`).catch(notWhileNavigating(null));
+		return null;
+	}
+
 	try {
 		await open(url);
 	} catch (error) {
@@ -570,9 +654,15 @@ export async function openPhonePage(url: string, options: { before?: string; fla
 		until,
 		open,
 		async tap(selector) {
-			const at = await middle(selector);
-			await touch("touchStart", [at]);
-			await touch("touchEnd", []);
+			for (let attempt = 1; attempt <= TAP_ATTEMPTS; attempt += 1) {
+				await evaluate(`window.timberTestTap = { selector: ${JSON.stringify(selector)}, verdict: null }, true`);
+				const at = await middle(selector);
+				await touch("touchStart", [at]);
+				await touch("touchEnd", []);
+				const missed = await clickMissed();
+				if (missed === null) return;
+				if (attempt === TAP_ATTEMPTS) throw new Error(`A tap on ${selector} landed elsewhere ${TAP_ATTEMPTS} times, last on ${missed}`);
+			}
 		},
 		async pullDown(selector, distance) {
 			const from = await middle(selector);
