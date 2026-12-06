@@ -2135,7 +2135,8 @@ pure functions in `src/mainview/shell.ts`.
   dropping it once it stops. The mock engine stamps the same way. The field
   rides on `TerminalSession`, so the RPC schema needs no change. The window
   keeps no order of its own, unlike `waitingOrder`: `workingOrder` in
-  `src/mainview/working-agents.ts` sorts the running agent sessions that
+  `src/mainview/working-agents.ts` sorts the running agent sessions, and
+  the Terminal chips with a typed agent (`typedAgentName`, issue 693), that
   are Working by `workingSince` (one with none after, ties in start order),
   and `workingSessions` in `src/mainview/store/state.ts` keeps those whose
   worktree the list has, so the order and the times hold after a reload.
@@ -2154,6 +2155,23 @@ pure functions in `src/mainview/shell.ts`.
   the `sampleAgents` option of `createMockEngine`), which the mock leaves
   out of the save at quit (`leaveOutOfSave`) so a reload starts them
   afresh. Not verified in the desktop window.
+  A typed agent (issue 693) needs no change to the order, the selectors,
+  the menu, or the shortcut: `isWorkingAgent` accepts it, and only
+  while the main process's foreground watch keeps its `typed` mark. When
+  the watch sets, changes, or clears the mark, `markTyped` in
+  `src/bun/terminals.ts` applies
+  the records' prompt rule (a `prompt` event: working, blocked, and idle
+  end; done and error stay) and sends the records again, so Working and
+  `workingSince` end with the agent and a later typed agent does not
+  inherit a stale Working. An agent that gives the terminal to a program
+  of its own, such as an editor, loses its Working until it reports again;
+  the same agent run again within one poll keeps the mark and is not seen
+  as new. The mock's pretend typed agent mirrors this: a
+  line it hears reports Working, `done` reports Done, and `exit` ends the
+  transient records. The palette's "Go to agent:" entry and the menu entry
+  add the agent's name for a typed agent. Other agent-only rules, such as
+  the fetch after an agent's turn (`agentTurnEnded`), sleeping, the
+  arena, and the phone, still read `kind === "agent"` only.
 - **Bringing a session's row into sight.** `revealSession` in
   `src/mainview/store/store.ts`, which every jump to a session goes through
   (the next session that needs you, a notification click, a session just

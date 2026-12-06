@@ -486,6 +486,45 @@ describe.skipIf(!posix)("terminal sessions in a real temporary repository", () =
 		expect(sessions.list()[0]!.typed).toEqual(mark);
 	});
 
+	test("a typed agent that leaves ends what it reported working on, so typing it again does not count as working (issue 693)", async () => {
+		start();
+		const { session } = await opened();
+		const mark = { program: "codex" as const, executable: "codex" };
+		sessions.markTyped(session.id, mark);
+		await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent1", "sent1\r\n");
+		expect(await until(() => sessions.list()[0]!.status?.state === "working")).toBe(true);
+		expect(sessions.list()[0]!.workingSince).toBeNumber();
+		// It quits mid-turn: its shell is in front again, and Working ends with it, its time too.
+		sessions.markTyped(session.id, null);
+		expect(sessions.list()[0]).toMatchObject({ status: null });
+		expect(changes.at(-1)!.session).toMatchObject({ status: null });
+		expect("workingSince" in changes.at(-1)!.session!).toBe(false);
+		// Typed again, it is not Working until it says so.
+		sessions.markTyped(session.id, mark);
+		expect(sessions.list()[0]).toMatchObject({ typed: mark, status: null });
+		// Done stays when it leaves, as it does at a new prompt.
+		await run(session.id, "printf '\\033]7501;state=done\\007'; echo sent2", "sent2\r\n");
+		expect(await until(() => sessions.list()[0]!.status?.state === "done")).toBe(true);
+		sessions.markTyped(session.id, null);
+		expect(sessions.list()[0]!.status).toMatchObject({ state: "done" });
+	});
+
+	test("a typed agent does not take on the Working of what ran before it, a program or another agent (issue 693)", async () => {
+		start();
+		const { session } = await opened();
+		// A program of the shell's reports working and leaves no prompt mark; then Codex is typed.
+		await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent1", "sent1\r\n");
+		expect(await until(() => sessions.list()[0]!.status?.state === "working")).toBe(true);
+		sessions.markTyped(session.id, { program: "codex", executable: "codex" });
+		expect(sessions.list()[0]).toMatchObject({ typed: { program: "codex" }, status: null });
+		expect("workingSince" in changes.at(-1)!.session!).toBe(false);
+		// Codex works, then Claude Code takes its place within one look, with no shell between.
+		await run(session.id, "printf '\\033]7501;state=working\\007'; echo sent2", "sent2\r\n");
+		expect(await until(() => sessions.list()[0]!.status?.state === "working")).toBe(true);
+		sessions.markTyped(session.id, { program: "claude", executable: "claude" });
+		expect(sessions.list()[0]).toMatchObject({ typed: { program: "claude" }, status: null });
+	});
+
 	test("a shell that exits drops its typed agent, and a mark after that is ignored", async () => {
 		start();
 		const { session } = await opened();

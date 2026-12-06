@@ -1,5 +1,5 @@
 import { type AgentSetting } from "../shared/agent";
-import type { TypedMark } from "../shared/terminal";
+import { type TypedMark, sameTypedMark } from "../shared/terminal";
 import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
 
 /**
@@ -29,11 +29,6 @@ export interface TypedWatch {
 	start(intervalMs?: number): () => void;
 }
 
-/** The same agent typed as the same name. */
-function same(one: TypedMark | null, other: TypedMark | null): boolean {
-	return one?.program === other?.program && one?.executable === other?.executable;
-}
-
 /** The agent in front of a shell, if its foreground is one. */
 function markOf(processes: readonly ForegroundProcess[], rows: readonly AgentSetting[]): TypedMark | null {
 	const found = processes.length === 0 ? null : typedAgent(processes, rows);
@@ -52,7 +47,7 @@ export function createTypedWatch(deps: TypedWatchDependencies): TypedWatch {
 
 	/** Mark a chip, only when its agent changed. */
 	function update(id: string, typed: TypedMark | null): void {
-		if (same(typed, marked.get(id) ?? null)) return;
+		if (sameTypedMark(typed, marked.get(id))) return;
 		if (typed === null) marked.delete(id);
 		else marked.set(id, typed);
 		deps.mark(id, typed);

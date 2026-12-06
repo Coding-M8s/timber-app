@@ -12614,3 +12614,44 @@ On 2026-12-06, Pop!_OS 24.04 (COSMIC) on Linux x64 with Bun 1.4.5, Git
   itself, and a new session's agent asked to make a worktree was not
   watched running `timber new` with the app selecting it. Windows (`Path`,
   `;`) is covered by tests only; macOS is untried.
+
+## Working agents: agents typed into a Terminal chip (issue 693)
+
+Run for agents typed into a Terminal chip among the working agents (issue
+693), on 2026-12-06, Linux x64 with Bun 1.4.5, against the mock engine and
+the main process's terminal sessions:
+
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues in 12 changed files, nothing worse than base.
+- `bun run test` with the 85 test files that import a changed module
+  (src/mainview/working-agents.ts, src/mainview/palette.ts,
+  src/mainview/components/WorkingAgents.tsx, src/bun/terminals.ts,
+  src/bun/typed-watch.ts, src/shared/terminal.ts, and
+  src/mainview/engine/mock-terminals.ts), plus
+  tests/working-agents-browser.test.ts, tests/typed-agent-chip.test.tsx,
+  and tests/terminal-format.test.ts: 1850 passed, 0 failed.
+  - `tests/working-agents.test.tsx`: a typed Terminal chip counts while it
+    works and not while quiet, done, asking, left by its agent, exited, or
+    an editor; beside a launched agent each is listed once. On the mock
+    engine, in another repository: an idle shell and `pwd` stay out,
+    `codex` typed but quiet stays out, a line it hears makes it work, the
+    shortcut and the palette's "Go to agent: Terminal (Codex)" entry reveal
+    it in its own worktree, `done` takes it out, and `exit` mid-turn takes
+    it out with its time, and typing `codex` again does not bring it back.
+  - `tests/terminals.test.ts`: when the mark clears, Working and
+    `workingSince` end and done stays; when the mark is set over a
+    program's Working, or changes from Codex to Claude Code with no shell
+    between, the new agent starts with no status.
+  - `tests/working-agents-browser.test.ts` (headless Chrome): the typed
+    agent's menu entry has its mark and ", running Codex" in its name,
+    Enter shows its terminal, and it leaves the count when it exits.
+- Repair beside it: `tests/session-chips-wrap-browser.test.ts` failed in
+  CI three times in a row ("with one chip, the + menu opens inside the
+  window", the last entry read as hidden right after the scroll), and
+  locally once in seven runs with `--coverage` (Escape pressed before the
+  menu had the keyboard). It now waits for the menu to hold the keyboard
+  and for its last entry to show. With `--coverage`, 8 runs: 0 failed.
+- Typed agents are read from the foreground on Linux only, so they count
+  on Linux only. Not run: the full suite (CI runs it), the desktop window,
+  macOS, and Windows.

@@ -677,16 +677,24 @@ export function createMockTerminals(
 		return found === null ? null : { program: found.program, executable: found.executable };
 	}
 
-	/** A line typed to the pretend agent: exit or /exit leaves it, and the shell goes on. */
+	/**
+	 * A line typed to the pretend agent: exit or /exit leaves it, and the
+	 * shell goes on with what the agent was doing ended, as the main process
+	 * ends it (issue 693). done finishes its turn; any other line starts one,
+	 * which it reports as Working until done or exit.
+	 */
 	function typeToAgent(acted: Acted, typed: TypedMark, name: string | undefined): void {
 		if (name === "exit" || name === "/exit") {
+			acted.records.apply({ type: "prompt" });
 			const { typed: _left, ...shell } = acted.session;
-			acted.session = shell;
+			acted.session = withWorkingSince(acted.session, { ...shell, ...recordsForWindow(acted.records) }, Date.now());
 			announce({ id: acted.session.id, session: acted.session });
 			print(acted, `\r\n${prompt(acted)}`);
 			return;
 		}
-		print(acted, `\r\nA pretend ${agentById(typed.program).name} heard that. Type exit to leave it.\r\n`);
+		const agent = agentById(typed.program).name;
+		if (name === "done") print(acted, `\r\n${osc7501("state=done")}A pretend ${agent} finished. Type exit to leave it.\r\n`);
+		else print(acted, `\r\n${osc7501(`state=working:msg=${base64("Working on it")}`)}A pretend ${agent} is working on that. Type done to finish, or exit to leave it.\r\n`);
 	}
 
 	/** Starts the pretend agent a Terminal chip's command names, if it names one. True when it did. */
@@ -694,7 +702,9 @@ export function createMockTerminals(
 		if (acted.session.kind !== "terminal" || acted.session.state.kind !== "running") return false;
 		const typed = agentTyped(acted, command);
 		if (typed === null) return false;
-		acted.session = { ...acted.session, typed };
+		// What ran before ends, as the main process ends it when the mark comes (issue 693).
+		acted.records.apply({ type: "prompt" });
+		acted.session = withWorkingSince(acted.session, { ...acted.session, ...recordsForWindow(acted.records), typed }, Date.now());
 		announce({ id: acted.session.id, session: acted.session });
 		print(acted, `\r\nA pretend ${agentById(typed.program).name} typed in the browser. Type exit to leave it.\r\n`);
 		return true;

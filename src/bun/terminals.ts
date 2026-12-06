@@ -12,7 +12,7 @@ import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
 	type TerminalSnapshot, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
-	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
+	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark,
 } from "../shared/terminal";
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_STILL_STARTING, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
@@ -273,7 +273,8 @@ export interface TerminalSessions {
 	/**
 	 * Say which agent the person typed into a running Terminal chip, or null
 	 * once none runs (see ./typed-watch.ts). Does nothing for any other session
-	 * or one that ended, and announces only a change.
+	 * or one that ended, and announces only a change. A change ends what the
+	 * program before reported doing, as a new prompt does (issue 693).
 	 */
 	markTyped(id: string, typed: TypedMark | null): void;
 	/**
@@ -1678,10 +1679,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		markTyped(id, typed) {
 			const live = sessions.get(id);
 			if (!live || live.session.state.kind !== "running" || live.session.kind !== "terminal") return;
-			const now = live.session.typed;
-			if (now?.program === typed?.program && now?.executable === typed?.executable) return;
+			if (sameTypedMark(live.session.typed, typed)) return;
 			const { typed: _old, ...plain } = live.session;
-			changed(live, typed === null ? plain : { ...plain, typed });
+			// What runs in front changed, as at a new prompt: what the program before said it was doing ends (working, needs you, idle), so neither the chip nor the working agents keep a turn it never finished, and an agent typed next starts with none (issue 693). Done and error stay, as they do at a prompt. An agent that hands the terminal to a program of its own, such as an editor, loses its Working until it reports again: the watch cannot tell that from leaving.
+			live.records.apply({ type: "prompt" });
+			live.native = false;
+			changed(live, { ...plain, ...recordsForWindow(live.records), ...(typed === null ? {} : { typed }) });
 		},
 		endedAgents: () => new Map(agentsEnded),
 	};

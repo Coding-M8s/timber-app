@@ -109,7 +109,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 
 	test("with one chip, the + menu opens inside the window, and stays open while something else scrolls", async () => {
 		await page.click(".session-add");
-		await page.until(`document.querySelector(".session-menu.placed") !== null`, "the + menu opened");
+		// Placed and given the keyboard after it opens, which a loaded machine can take a while to do.
+		await page.until(`document.querySelector(".session-menu.placed")?.contains(document.activeElement)`, "the + menu opened with the keyboard in it");
 		const box = await page.evaluate<{ left: number; right: number; bottom: number }>(`(() => {
 			const { left, right, bottom } = document.querySelector(".session-menu.placed").getBoundingClientRect();
 			return { left, right, bottom };
@@ -123,7 +124,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		// Held to the room below "+", the menu scrolls to its last entry.
 		await page.evaluate(`(() => { const menu = document.querySelector(".session-menu.placed"); menu.scrollTop = menu.scrollHeight; menu.dispatchEvent(new Event("scroll")); })()`);
 		expect(await page.evaluate<boolean>(`document.querySelector(".session-menu.placed") !== null`)).toBe(true);
-		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:last-child"]))).toEqual([]);
+		// The scroll is drawn at the next frame: waited for, not read at once.
+		await page.until(`${hidden([".session-menu.placed .session-menu-item:last-child"])}.length === 0`, "the menu's last entry scrolled into sight");
+		await page.until(`document.querySelector(".session-menu.placed")?.contains(document.activeElement)`, "the keyboard is still in the menu");
 		await page.press("Escape");
 		await page.until(`document.querySelector(".session-menu.placed") === null`, "Escape closed the menu");
 	});

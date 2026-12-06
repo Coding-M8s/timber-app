@@ -5,6 +5,7 @@ import { useAppState, useStore } from "../store/react";
 import { timberReady, workingAgents } from "../store/state";
 import { WORKING_MENU_LABEL, describeWorking, describeWorkingButton, describeWorkingFor, describeWorkingWhere, workingHint } from "../working-agents";
 import { StatusGlyph } from "./StatusGlyph";
+import { typedAgentName } from "../terminal-format";
 import { chipKind, focusSoon, focusedItem, useSessionMenuClosing } from "./TerminalPanel";
 
 /** The clock while `ticking`, once a second, so the times in the open menu go on. Read again before the menu is first painted, so no time shows short. */
@@ -22,9 +23,10 @@ function useNow(ticking: boolean): number {
 /**
  * The title bar's working agents (issue 561): "3 working" with the Working
  * glyph, beside the Needs you / Done button and apart from it, shown while
- * any agent works. A click opens a menu of every working agent in every
- * repository, the one that has worked longest first, each with its agent's
- * icon, its name, its repository and branch, and how long it has worked.
+ * any agent works, an agent typed into a Terminal chip too (issue 693). A
+ * click opens a menu of every working agent in every repository, the one
+ * that has worked longest first, each with its agent's icon, its name, its
+ * repository and branch, and how long it has worked.
  * Choosing one reveals it as a notification's click does. The menu takes the
  * keyboard at its first entry: the arrows move and wrap, Home and End jump,
  * Enter chooses, and Escape closes it and gives the keyboard back to the
@@ -116,6 +118,8 @@ export function WorkingAgents({ mac }: { mac: boolean }) {
 					{agents.map(({ session, repository, branch }, index) => {
 						const where = describeWorkingWhere(repository, branch);
 						const time = describeWorkingFor(session.workingSince, now);
+						// An agent typed into a Terminal chip shows by its mark; its name is said, as the chip says it (issue 693).
+						const typed = typedAgentName(session);
 						return (
 							<button
 								key={session.id}
@@ -129,6 +133,7 @@ export function WorkingAgents({ mac }: { mac: boolean }) {
 							>
 								{chipKind(session)}
 								<span className="session-menu-label">{session.name}</span>
+								{typed !== null && <span className="visually-hidden">, running {typed}</span>}
 								<span className="session-menu-detail working-menu-where">{where}</span>
 								<span className="working-menu-time">{time}</span>
 							</button>
