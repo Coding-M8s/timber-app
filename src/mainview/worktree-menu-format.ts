@@ -1,7 +1,7 @@
 import type { Repository, Worktree } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
 import { menuIndexAfterKey } from "./agent-format";
-import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason } from "./clean-up-format";
+import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, GROUP_CLEAN_UP_TITLE, cleanUpUnavailableReason, groupCleanUpUnavailableReason } from "./clean-up-format";
 import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./done-format";
 import { worktreeLabel } from "./format";
 import { ADOPT_LABEL, adoptHint } from "./adopt-format";
@@ -131,6 +131,15 @@ export function tagOfMenuItem(id: string): string | null {
 export function cleanUpMenuItems(repository: Repository, pullRequests: PullRequestList | undefined): WorktreeMenuItem[] {
 	const reason = cleanUpUnavailableReason(repository, pullRequests);
 	return [{ id: "clean-up-merged", label: CLEAN_UP_LABEL, disabled: reason !== null, note: reason, description: reason === null ? CLEAN_UP_TITLE : null }];
+}
+
+/**
+ * Clean up merged in a group's menu (issue 690), for the repositories in it
+ * and its subgroups at any depth: enabled once one of them can run it.
+ */
+export function groupCleanUpMenuItem(repositories: readonly Repository[], pullRequests: Readonly<Record<string, PullRequestList | undefined>>): WorktreeMenuItem {
+	const reason = groupCleanUpUnavailableReason(repositories, pullRequests);
+	return { id: "clean-up-merged", label: CLEAN_UP_LABEL, disabled: reason !== null, note: reason, description: reason === null ? GROUP_CLEAN_UP_TITLE : null };
 }
 
 /** The dialog choosing an entry of a repository's menu opens. Null for a disabled entry, which does nothing. */

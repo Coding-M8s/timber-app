@@ -57,6 +57,37 @@ export function cleanUpUnavailableReason(repository: Repository, pullRequests: P
 	return mergedCandidates(repository, pullRequests).length === 0 ? NO_MERGED_REASON : null;
 }
 
+/** What Clean up merged for a group does, as its description wherever it is offered (issue 690). */
+export const GROUP_CLEAN_UP_TITLE = "Remove the worktrees whose pull request merged, in every repository of this group and its subgroups, after a preview of each";
+
+export const EMPTY_GROUP_REASON = "No repository is in this group or its subgroups.";
+export const GROUP_UNAVAILABLE_REASON = "The folder of every repository in this group is missing, so nothing in them can be removed.";
+export const GROUP_PULL_REQUESTS_UNREAD_REASON = "The pull requests of a repository in this group have not been read, and no other has a merged one.";
+export const NO_MERGED_IN_GROUP_REASON = "No linked worktree in a repository of this group or its subgroups has a merged pull request.";
+
+/** The words of Clean up merged for a group, named as the sidebar names it ("Work › Client A"). */
+export function describeGroupCleanUpLabel(group: string): string {
+	return `${CLEAN_UP_LABEL} in ${group}`;
+}
+
+/** The repositories among these that Clean up merged can run in, in their order. */
+export function cleanUpRepositories<Item extends Repository>(repositories: readonly Item[], pullRequests: Readonly<Record<string, PullRequestList | undefined>>): Item[] {
+	return repositories.filter(repository => cleanUpUnavailableReason(repository, pullRequests[repository.path]) === null);
+}
+
+/**
+ * Why Clean up merged cannot be chosen for a group whose repositories, at
+ * any depth, are these, or null when one of them can run it.
+ */
+export function groupCleanUpUnavailableReason(repositories: readonly Repository[], pullRequests: Readonly<Record<string, PullRequestList | undefined>>): string | null {
+	if (repositories.length === 0) return EMPTY_GROUP_REASON;
+	if (cleanUpRepositories(repositories, pullRequests).length > 0) return null;
+	const available = repositories.filter(repository => repository.available);
+	if (available.length === 0) return GROUP_UNAVAILABLE_REASON;
+	if (available.some(repository => cleanUpUnavailableReason(repository, pullRequests[repository.path]) === PULL_REQUESTS_UNREAD_REASON)) return GROUP_PULL_REQUESTS_UNREAD_REASON;
+	return NO_MERGED_IN_GROUP_REASON;
+}
+
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /**

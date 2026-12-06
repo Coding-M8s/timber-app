@@ -167,6 +167,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 		await page.until(`${ACTIVE} === "group header Work"`, "the new group's header took the keyboard");
 		await page.press("F10", "shift");
 		await page.until(MENU_OPEN, "the group's menu opened");
+		// Clean up merged comes first, disabled while nothing in the group has merged (issue 690).
+		await page.until(`${ACTIVE} === "Clean up merged"`, "the first entry took the keyboard");
+		await page.press("ArrowDown");
 		await page.until(`${ACTIVE} === "Rename"`, "Rename took the keyboard");
 		await page.press("Enter");
 		await page.until(`${FIELD} === document.activeElement`, "the name field took the keyboard");
@@ -287,7 +290,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("repositor
 	async function chooseFromGroupMenu(group: string, entry: string) {
 		await page.click(more(`group ${group}`));
 		await page.until(MENU_OPEN, "the group's menu opened");
-		await page.until(`${ACTIVE} === "Rename"`, "the first entry took the keyboard");
+		await page.until(`${ACTIVE} === "Clean up merged"`, "the first entry took the keyboard");
 		for (let step = 0; step < 12 && await active() !== entry; step++) await page.press("ArrowDown");
 		expect(await active()).toBe(entry);
 		await page.press("Enter");

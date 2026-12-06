@@ -434,6 +434,8 @@ export type DialogRequest =
 	| { kind: "set-base"; repository: string; worktree: string }
 	/** Remove every linked worktree of one repository whose pull request merged. `repository` is the path of the primary checkout. */
 	| { kind: "clean-up-merged"; repository: string }
+	/** The same for every repository in a group and its subgroups, at any depth, in one dialog (issue 690). `group` is the group's id. */
+	| { kind: "clean-up-merged-group"; group: string }
 	/**
 	 * Restore or delete one backup. `backup` is the backup as the person chose
 	 * it, kept as it was: a later read of the list never changes what the

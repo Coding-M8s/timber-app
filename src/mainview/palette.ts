@@ -4,7 +4,8 @@ import { type Fuzzy, fuzzy } from "./fuzzy";
 import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
 import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
-import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, cleanUpUnavailableReason, mergedCandidates } from "./clean-up-format";
+import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, GROUP_CLEAN_UP_TITLE, cleanUpRepositories, cleanUpUnavailableReason, describeGroupCleanUpLabel, mergedCandidates } from "./clean-up-format";
+import { groupLabel, itemsInGroup, preorder } from "../shared/repository-groups";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
 import { ADOPT_LABEL, adoptHint } from "./adopt-format";
@@ -244,6 +245,7 @@ function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	return [
 		...(selection ? selectedEntries(state, selection, mac) : idleEntries(state, mac)),
 		...cleanUpEntries(state),
+		...groupCleanUpEntries(state),
 		...appEntries(state, mac),
 	];
 }
@@ -439,6 +441,23 @@ function cleanUpEntries(state: AppState): PaletteEntry[] {
 		return actionEntry(inRepository("clean-up", repository), `clean-up:${repository.path}`, CLEAN_UP_LABEL, `${CLEAN_UP_TITLE}.`, cleanUpUnavailableReason(repository, pullRequests),
 			{ kind: "dialog", request: { kind: "clean-up-merged", repository: repository.path } }, ["remove", "merged", "pull request", "done", "worktrees", repository.name],
 			merged > 0 ? `${merged} merged` : "");
+	});
+}
+
+/**
+ * One Clean up merged entry per group that one of its repositories, at any
+ * depth, can run it in (issue 690), in the order the sidebar shows the
+ * groups. A group that cannot is left out, rather than listed with a reason.
+ */
+function groupCleanUpEntries(state: AppState): PaletteEntry[] {
+	const { groups } = state.repositoryGroups;
+	return preorder(groups).flatMap(group => {
+		const qualified = cleanUpRepositories(itemsInGroup(state.repositories, state.repositoryGroups, group.id), state.pullRequests);
+		if (qualified.length === 0) return [];
+		const merged = qualified.reduce((total, repository) => total + mergedCandidates(repository, state.pullRequests[repository.path]).length, 0);
+		const label = groupLabel(groups, group.id);
+		return [actionEntry(inApp("clean-up"), `clean-up-group:${group.id}`, describeGroupCleanUpLabel(label), `${GROUP_CLEAN_UP_TITLE}.`, null,
+			{ kind: "dialog", request: { kind: "clean-up-merged-group", group: group.id } }, ["remove", "merged", "pull request", "done", "worktrees", "group", group.name], `${merged} merged`)];
 	});
 }
 

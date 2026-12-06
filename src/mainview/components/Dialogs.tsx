@@ -8,6 +8,7 @@ import { SlackCallersDialog } from "./SlackCallersDialog";
 import { SlackConnectDialog } from "./SlackConnectDialog";
 import { CheckOutPullRequestDialog } from "./CheckOutPullRequestDialog";
 import { CleanUpMergedDialog } from "./CleanUpMergedDialog";
+import { CleanUpMergedGroupDialog } from "./CleanUpMergedGroupDialog";
 import { ArenaCompareDialog } from "./ArenaCompareDialog";
 import { CommandPalette } from "./CommandPalette";
 import { RunChopDialog } from "./RunChopDialog";
@@ -139,6 +140,9 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 		case "clean-up-merged":
 			// It closes itself when the repository is not listed or not there, so the request never lingers unseen.
 			return <CleanUpMergedDialog key={dialog.repository} request={dialog} />;
+		case "clean-up-merged-group":
+			// It closes itself when the group is not known or none of its repositories has a merged worktree.
+			return <CleanUpMergedGroupDialog key={`group:${dialog.group}`} request={dialog} />;
 		case "palette":
 			return <CommandPalette />;
 		case "open-review-link":

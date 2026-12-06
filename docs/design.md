@@ -1023,6 +1023,14 @@ change them here first when they change.
   it can run. While there are merged
   worktrees, the header also shows a Clean up merged button before Fetch
   now, with how many there are, not counting those already being removed.
+- A group header's menu (its More button, a right-click, or Shift+F10 or
+  the context menu key on it) has Clean up merged first too (issue 690),
+  for every repository in the group and its subgroups, at any depth. It is
+  disabled with the reason until one of them, with its folder there, has a
+  linked worktree with a merged pull request, and works the same while the
+  group is folded. The command palette has "Clean up merged in Shop" (or
+  "Shop › Admin" for a subgroup) for each group that qualifies, with how
+  many merged; a group that does not is not listed.
 - Timber's backups are listed below a repository's worktrees, under
   "Backups", with their branch, how long ago they were made, and their
   size. Each has Restore, and Delete unless Timber protects it, which says
@@ -2762,6 +2770,15 @@ logins. The app never reads a tracker login and never signs in.
   Remove closes the dialog and the removals run one at a time; queued rows
   say "waiting to be removed", each ends as for Done, and one toast sums
   the run up.
+  For a group (issue 690), one dialog, "Clean up merged worktrees in Shop",
+  holds a section per repository with candidates, named and in sidebar
+  order, each with its own Ready and Skipped rows as above; repositories
+  without candidates, or whose folder is missing, are not listed. Select all
+  and Select none, the Ready count, "Remove N worktrees", the sessions total,
+  and the `apply` commands cover every section. Removals run one at a time
+  across all repositories, with one toast per repository. A repository that
+  leaves the list or loses its folder while the dialog is open drops its
+  section, and the dialog closes once no section is left.
 - **Settings, Repository, Reviews** (issue 688), under Timber's groups:
   "Delete my review on Done", "When the PR merged" (the default) or
   "Always", for this repository, kept in the app's settings and saved as it

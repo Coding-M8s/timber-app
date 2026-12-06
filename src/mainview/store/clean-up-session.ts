@@ -46,6 +46,12 @@ export interface CleanUpSessionDependencies {
 	beingRemoved(path: string): boolean;
 	/** Start the removals, one at a time, in the background (`cleanUpMerged` in ./store.ts). */
 	apply(items: readonly CleanUpItem[]): void;
+	/**
+	 * How many candidates it previews at most, the first ones in the list;
+	 * the rest are Skipped as over the limit. `CLEAN_UP_LIMIT` by default. A
+	 * dialog for a group shares that limit among its repositories (issue 690).
+	 */
+	limit?: number;
 	/** How the session waits for a preview to expire. Tests pass their own clock. */
 	schedule?: Schedule;
 	/** The time in Unix milliseconds. */
@@ -101,13 +107,61 @@ export function tickedRows(state: CleanUpSessionState): Extract<CleanUpRow, { ki
 	return readyRows(state).filter(row => !state.unticked.has(row.worktree.path));
 }
 
+/** The rows that were previewed, or are being: every row but those over the limit. */
+export function previewedRows(state: CleanUpSessionState): CleanUpRow[] {
+	return state.rows.filter(row => row.kind !== "skipped" || row.reason !== OVER_LIMIT_REASON);
+}
+
+/** A preview handed to a session in place of the store's, which waits its turn (`sharePreviews`). */
+export interface SharedPreviews {
+	preview(request: DonePreviewRequest): Promise<DonePreviewResult>;
+	/** Answer every preview still waiting its turn as failed, without asking Timber. For a dialog that closed. */
+	clear(): void;
+	/** The same for the previews of one repository only, by its path. For a section that dropped out. */
+	drop(repository: string): void;
+}
+
+/**
+ * Let several sessions share `atOnce` previews running at a time, as one
+ * session runs its own (issue 690). The rest wait their turn in the order
+ * asked.
+ */
+export function sharePreviews(preview: (request: DonePreviewRequest) => Promise<DonePreviewResult>, atOnce: number = CLEAN_UP_PREVIEWS_AT_ONCE): SharedPreviews {
+	let running = 0;
+	type Turn = { request: DonePreviewRequest; resolve: (result: DonePreviewResult) => void; reject: (error: unknown) => void };
+	const waiting: Turn[] = [];
+	const run = ({ request, resolve, reject }: Turn): void => {
+		running++;
+		// A preview that throws, even before it returns a promise, throws to its session, which skips its row with the reason.
+		void Promise.resolve().then(() => preview(request)).then(resolve, reject).finally(() => {
+			running--;
+			const next = waiting.shift();
+			if (next) run(next);
+		});
+	};
+	const answerWaiting = (which: (turn: Turn) => boolean): void => {
+		const answered = waiting.filter(which);
+		waiting.splice(0, waiting.length, ...waiting.filter(turn => !which(turn)));
+		for (const { resolve } of answered) resolve({ outcome: "failed", failure: { command: null, diagnostic: "The dialog closed before Timber was asked.", output: null } });
+	};
+	return {
+		preview: request => new Promise((resolve, reject) => {
+			const turn = { request, resolve, reject };
+			if (running < atOnce) run(turn);
+			else waiting.push(turn);
+		}),
+		clear: () => answerWaiting(() => true),
+		drop: repository => answerWaiting(turn => turn.request.repository === repository),
+	};
+}
+
 const skipped = (worktree: Worktree, reason: string, failure: TimberFailure | null = null): CleanUpRow => ({ worktree, kind: "skipped", reason, failure });
 const GONE_REASON = "It is no longer in the list.";
 
 export function createCleanUpSession(dependencies: CleanUpSessionDependencies): CleanUpSession {
-	const { repository, schedule = scheduleWithTimer, now = Date.now } = dependencies;
-	const previewed = dependencies.candidates.slice(0, CLEAN_UP_LIMIT);
-	const over = dependencies.candidates.slice(CLEAN_UP_LIMIT).map(worktree => skipped(worktree, OVER_LIMIT_REASON));
+	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT } = dependencies;
+	const previewed = dependencies.candidates.slice(0, limit);
+	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, OVER_LIMIT_REASON));
 	let state: CleanUpSessionState = { rows: [...previewed.map((worktree): CleanUpRow => ({ worktree, kind: "loading" })), ...over], unticked: new Set() };
 	const listeners = new Set<() => void>();
 	let ticket = 0;

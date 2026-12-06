@@ -289,6 +289,27 @@ export const sampleMergedRepository: Repository = {
 };
 
 /**
+ * A second repository with merged pull requests, for Clean up merged across
+ * a group (issue 690): two clean merged worktrees, on branches the sample's
+ * merged pull requests name, and one with an open pull request. Only tests
+ * list it.
+ */
+export const sampleMergedAdminRepository: Repository = {
+	path: "/work/storefront-admin",
+	name: "storefront-admin",
+	available: true,
+	failure: null,
+	setup: "repository",
+	fallbackBase: "refs/remotes/origin/main",
+	worktrees: [
+		worktree("storefront-admin", "main", { primary: true }),
+		worktree("storefront-admin", "feat/coupons", { sync: { kind: "gone", upstream: "origin/feat/coupons" } }),
+		worktree("storefront-admin", "chore/ci-cache", { sync: { kind: "tracking", upstream: "origin/chore/ci-cache", ahead: 0, behind: 0 } }),
+		worktree("storefront-admin", "feat/wishlist", { sync: { kind: "tracking", upstream: "origin/feat/wishlist", ahead: 0, behind: 0 } }),
+	],
+};
+
+/**
  * Removals that Timber refuses in the sample, by worktree path, with its own
  * words: here the deleted upstream was seen again between preview and
  * removal. `refuseRemovals` changes them.

@@ -91,7 +91,7 @@ export function repositoryMenuItems(groups: RepositoryGroups, repository: string
 	];
 }
 
-export type GroupMenuChoice = { kind: "rename" } | { kind: "icon" } | { kind: "color"; color: TagColor | null } | { kind: "custom-color" } | { kind: "new-subgroup" } | { kind: "step"; step: -1 | 1 } | { kind: "move"; parent: string | null } | { kind: "delete" };
+export type GroupMenuChoice = { kind: "clean-up-merged" } | { kind: "rename" } | { kind: "icon" } | { kind: "color"; color: TagColor | null } | { kind: "custom-color" } | { kind: "new-subgroup" } | { kind: "step"; step: -1 | 1 } | { kind: "move"; parent: string | null } | { kind: "delete" };
 
 export interface GroupMenuItem {
 	id: string;
@@ -108,7 +108,9 @@ export interface GroupMenuItem {
 }
 
 /**
- * The entries of a group header's menu: Rename, Icon..., New subgroup..., Move up and
+ * The entries of a group header's menu: Clean up merged first, when the
+ * sidebar gives it (`groupCleanUpMenuItem` in worktree-menu-format.ts), for
+ * every repository in the group and its subgroups (issue 690), then Rename, Icon..., New subgroup..., Move up and
  * Move down among the groups with the same parent, each only where there is a
  * place to go, then Move into each other group it can go inside, in the order shown and named with
  * the groups around it, then Move to the top level when it sits inside one,
@@ -117,7 +119,7 @@ export interface GroupMenuItem {
  * or beside a group with its name, shows disabled with the reason. Deleting
  * never asks, because it only ungroups.
  */
-export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, color?: TagColor | null): GroupMenuItem[] {
+export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, color?: TagColor | null, cleanUp?: WorktreeMenuItem): GroupMenuItem[] {
 	const group = groups.find(known => known.id === id);
 	const inside = new Set([id, ...descendantsOf(groups, id)]);
 	const why = (parent: string | null): { disabled?: true; note?: string } => {
@@ -131,6 +133,7 @@ export function groupMenuItems(groups: readonly RepositoryGroup[], id: string, c
 		.map(target => ({ id: `move-${target.id}`, label: `Move into ${groupLabel(groups, target.id)}`, ...why(target.id), choice: { kind: "move", parent: target.id } }));
 	const deepest = depthOf(groups, id) >= MAX_GROUP_DEPTH;
 	return [
+		...(cleanUp ? [{ id: cleanUp.id, label: cleanUp.label, description: cleanUp.description, disabled: cleanUp.disabled, note: cleanUp.note, choice: { kind: "clean-up-merged" } } satisfies GroupMenuItem] : []),
 		{ id: "rename", label: "Rename", choice: { kind: "rename" } },
 		{ id: "icon", label: "Icon...", description: "Set, change, or remove the icon before its name", choice: { kind: "icon" } },
 		...(color !== undefined ? [colorMenuItem<GroupMenuChoice>(group?.name ?? "the group", color, picked => ({ kind: "color", color: picked }), { kind: "custom-color" })] : []),

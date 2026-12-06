@@ -707,7 +707,8 @@ review is left to Done and Settings, Repository, Reviews.
   `src/mainview/worktree-menu-format.ts`) and one command palette entry per
   repository. Both are disabled with the reason unless at least one linked
   worktree has a merged pull request (`cleanUpUnavailableReason` in
-  `src/mainview/clean-up-format.ts`). There is no global version. While it
+  `src/mainview/clean-up-format.ts`). There is no version for every
+  repository at once, but there is one per group (below). While it
   is available, the header also shows a button before Fetch now, with the
   number of merged worktrees that no removal has taken yet
   (`describeCleanUpButton`). The button is gone once that number is zero.
@@ -772,8 +773,10 @@ review is left to Done and Settings, Repository, Reviews.
   dialog. The store queues them all as `waiting` removals, which turns their
   actions off as a running removal does, and removes them one at a time
   through `removeWorktree`, so scripts that run before deletion never
-  compete. A second run in the same repository is queued the same way and
-  starts once the first ended. Before each turn it looks the worktree up again: one that left
+  compete. A second run, in the same repository or any other, is queued
+  the same way and starts once the one before it ended (`lastCleanUp`), so
+  removals never run side by side across repositories either; a run that
+  rejected never holds the next one back. Before each turn it looks the worktree up again: one that left
   the list is passed over. A running session never holds a turn back: each
   removal goes through `applyDone`, which closes the worktree's sessions
   (`closeTerminalsOf`) only once Timber reports it removed, so a worktree
@@ -785,6 +788,31 @@ review is left to Done and Settings, Repository, Reviews.
   changed) and a partial failure. One failure never stops the others. One
   toast says how many were removed and how many did not finish. The records
   stay after the dialog closed, and the sidebar shows the list as it is.
+- **For a group** (issue 690). A group header's menu has Clean up merged
+  first (`groupCleanUpMenuItem` in `src/mainview/worktree-menu-format.ts`,
+  passed to `groupMenuItems`), and the palette one entry per group that
+  qualifies (`groupCleanUpEntries` in `src/mainview/palette.ts`, in the
+  "app" section, named with `groupLabel`). Both read the group's
+  repositories at any depth, in sidebar order, from the whole list
+  (`itemsInGroup` in `src/shared/repository-groups.ts`), and a repository
+  counts when `cleanUpUnavailableReason` is null for it
+  (`cleanUpRepositories`). `groupCleanUpUnavailableReason` says why not:
+  an empty group, every folder missing, pull requests not read, or nothing
+  merged. The dialog request is `{ kind: "clean-up-merged-group", group }`;
+  `CleanUpMergedGroupDialog` (`src/mainview/components/CleanUpMergedGroupDialog.tsx`)
+  makes one `createCleanUpSession` per qualifying repository when it opens
+  (`openGroupCleanUp`), and reuses the single dialog's parts
+  (`CleanUpFrame`, the Ready and Skipped lists, and the foot). The sessions
+  share the 32 previews a run may hold (`limit`, handed out in sidebar
+  order; the rest are Skipped as over the limit) and the four previews at a
+  time (`sharePreviews`, whose `clear` answers the waiting ones when the
+  dialog closes). Remove calls each session's `remove`, then
+  `cleanUpMerged` once per repository in sidebar order; the store's single
+  chain runs them one after the other. A section whose repository leaves
+  the list or loses its folder is dropped for good (`sectionsNow`), its
+  session stopped and its waiting previews answered without asking
+  (`drop`), and the dialog closes once none is left, or at once for a group not known
+  or with nothing to clean up.
 
 ### Creating and opening worktrees
 
@@ -2103,7 +2131,8 @@ pure functions in `src/mainview/shell.ts`.
   and how typing narrows it are pure functions in `src/mainview/palette.ts`:
   the actions first (New worktree, Open existing branch, Fetch now, Rebase,
   Done, Open in editor, Open terminal, Start each saved agent, Show next
-  session that needs you or is done, Clean up merged for each repository,
+  session that needs you or is done, Clean up merged for each repository
+  and for each group that qualifies,
   Show or hide chops and Run a chop while chops are in use, Show or hide
   files and changes, Collapse all folders while the files show, Settings,
   Add repository), then every worktree of every available repository. An entry's optional `shortcut` comes from the same

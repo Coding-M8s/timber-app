@@ -4,8 +4,8 @@ import { SETTINGS_LABEL, describeLayoutProblem } from "../shell";
 import { type GroupDropPlace, MOVE_REPOSITORY_SHORTCUTS, draggingPress, dropPlace, groupDropPlace, moveStep, pressBy, sameGroupDropPlace } from "../repository-drag";
 import { type GroupMenuChoice, describeGroupMenu, describeRepositoryMenu, groupMenuItems, repositoryMenuItems } from "../repository-menu-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, arrangeSidebar, canDragRepositories, chooseFromRepositoryMenu, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, groupNeedsLook, repositoryDropMark } from "../sidebar-groups";
-import { type RepositoryGroup, ancestorsOf } from "../../shared/repository-groups";
-import { opensWorktreeMenu, cleanUpMenuItems } from "../worktree-menu-format";
+import { type RepositoryGroup, ancestorsOf, itemsInGroup } from "../../shared/repository-groups";
+import { opensWorktreeMenu, cleanUpMenuItems, groupCleanUpMenuItem } from "../worktree-menu-format";
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, isRunning } from "../store/state";
@@ -483,6 +483,9 @@ function groupHeaderButton(view: SidebarView, { group, open, paths }: ShownGroup
 
 /** What each entry of a group's menu does, for the group it is the menu of. */
 const GROUP_MENU_CHOICES: { [Kind in GroupMenuChoice["kind"]]: (view: SidebarView, group: RepositoryGroup, choice: Extract<GroupMenuChoice, { kind: Kind }>) => void } = {
+	"clean-up-merged"(view, group) {
+		view.store.openDialog({ kind: "clean-up-merged-group", group: group.id });
+	},
 	rename(view, group) {
 		startNaming(view, { kind: "rename", id: group.id });
 	},
@@ -519,10 +522,13 @@ function chooseFromGroupMenu(view: SidebarView, group: RepositoryGroup, choice: 
 }
 
 function groupMenu(view: SidebarView, group: RepositoryGroup, at: MenuPlace) {
+	const { state, repositoryGroups } = view;
+	// Every repository inside it at any depth, whatever a filter shows, so a folded group offers it too.
+	const cleanUp = groupCleanUpMenuItem(itemsInGroup(state.repositories, repositoryGroups, group.id), state.pullRequests);
 	return (
 		<RepositoryMenu
 			label={describeGroupMenu(group.name)}
-			items={groupMenuItems(view.repositoryGroups.groups, group.id, headerColor(view.state.sidebarTags, { kind: "group", id: group.id }))}
+			items={groupMenuItems(repositoryGroups.groups, group.id, headerColor(state.sidebarTags, { kind: "group", id: group.id }), cleanUp)}
 			at={at}
 			onClose={backToOpener => closeMenu(view, backToOpener)}
 			onChoose={choice => chooseFromGroupMenu(view, group, choice)}
