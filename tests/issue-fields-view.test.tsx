@@ -68,6 +68,25 @@ describe("the field chips of the details panel", () => {
 	});
 });
 
+describe("priority on the board", () => {
+	test("each Jira card shows its priority as bars beside the key, and the List has a Priority column with the name", async () => {
+		const { store } = await boardOn("sprint", "jira");
+		store.pickBoardView(TIMBER, "board");
+		const cards = render(store);
+		expect(cards).toMatch(/<span class="issue-priority high" title="High priority"><span class="issue-priority-bars" aria-hidden="true">(<span class="issue-priority-bar on"><\/span>){3}<\/span><span class="visually-hidden">High priority<\/span><\/span><span class="issue-card-key">TIM-91<\/span>/);
+		expect(cards).toContain('<span class="issue-priority medium" title="Medium priority">');
+		store.pickBoardView(TIMBER, "list");
+		const list = render(store);
+		expect(list).toContain('<th scope="col">Priority</th>');
+		expect(list).toMatch(/<td class="issue-row-priority"><span class="issue-priority medium" title="Medium priority">[\s\S]*?<span class="issue-priority-name">Medium<\/span>/);
+	});
+
+	test("a GitHub issue with no priority has no mark", async () => {
+		const { store } = await boardOn();
+		expect(render(store)).not.toContain('class="issue-priority ');
+	});
+});
+
 describe("setting fields through the store", () => {
 	test("on a Jira sprint, sets the priority the details show, and takes the issue out of the sprint, which the board then lists without it", async () => {
 		const { store, engine } = await boardOn("sprint", "jira");

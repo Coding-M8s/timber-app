@@ -47,6 +47,12 @@ export const NO_MILESTONE_LABEL = "No milestone";
 /** Linear's priorities, as `issuePriorityValues` labels them: the same on every workspace. */
 const LINEAR_PRIORITIES = ["Urgent", "High", "Medium", "Low", NO_PRIORITY];
 
+/** Jira's default priorities. A site can rename them; Timber then answers that it has no such priority, and nothing changes. */
+const JIRA_PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"];
+
+/** The priorities a tracker usually has, offered before any issue shows them. GitHub's are a Project field's own options. */
+const KNOWN_PRIORITIES: Record<IssueTracker, readonly string[]> = { github: [], jira: JIRA_PRIORITIES, linear: LINEAR_PRIORITIES };
+
 /** Common priority names, most pressing first, to order the names seen; any other name comes after them, by name. */
 const PRIORITY_ORDER = ["blocker", "critical", "urgent", "highest", "p0", "high", "p1", "medium", "p2", "low", "p3", "lowest", "p4", "trivial", "no priority"];
 
@@ -65,20 +71,45 @@ function distinct(names: readonly string[]): string[] {
 
 /**
  * The Priority menu of an issue whose priority is `current` (null for
- * none), from the priorities seen on the board's issues. Timber lists no
- * tracker's priorities, so only Linear's, which are fixed, are all
- * offered; on GitHub and Jira the menu holds the names the board has seen
- * and says so. Timber has no way to clear a priority but Linear's No
- * priority.
+ * none): the tracker's usual priorities (Linear's fixed five, Jira's
+ * defaults) and every other one seen on the board's issues. Timber lists
+ * no tracker's priorities, so a Jira site's own or a GitHub Project's
+ * options show only once an issue on the board has them, and the menu
+ * says so. Timber has no way to clear a priority but Linear's No priority.
  */
 export function priorityMenu(current: string | null, seen: readonly (string | null | undefined)[], tracker: IssueTracker): FieldMenu {
 	const named = seen.filter((name): name is string => typeof name === "string");
-	const known = tracker === "linear" ? LINEAR_PRIORITIES : [];
+	const known = KNOWN_PRIORITIES[tracker];
 	const names = distinct([...known, ...(current === null ? [] : [current]), ...named]).sort(byPriority);
 	const now = current ?? (tracker === "linear" ? NO_PRIORITY : null);
 	const choices = names.map(name => ({ value: name, name, current: now !== null && sameLabel(name, now) }));
-	const note = tracker === "linear" ? null : `Only the priorities seen on the board are listed. Open the issue in ${TRACKER_NAMES[tracker]} to set another.`;
+	const note = tracker === "linear" ? null : tracker === "jira"
+		? "Jira's default priorities and those seen on the board are listed. Open the issue in Jira to set another."
+		: `Only the priorities seen on the board are listed. Open the issue in ${TRACKER_NAMES[tracker]} to set another.`;
 	return { field: "priority", title: FIELD_NAMES.priority, choices, note, multiple: false };
+}
+
+/** How pressing a priority is, for its mark on a card and in the List: its color and how many of its three bars are filled. */
+export type PriorityLevel = "urgent" | "high" | "medium" | "low";
+
+const LEVELS: Readonly<Record<string, PriorityLevel>> = {
+	blocker: "urgent", critical: "urgent", urgent: "urgent", highest: "urgent", p0: "urgent",
+	high: "high", p1: "high",
+	medium: "medium", p2: "medium", normal: "medium",
+	low: "low", lowest: "low", p3: "low", p4: "low", trivial: "low", minor: "low",
+};
+const BARS: Record<PriorityLevel, number> = { urgent: 3, high: 3, medium: 2, low: 1 };
+
+/**
+ * An issue's priority mark, as the mock draws it beside the key: its name,
+ * how pressing it is, and how many bars are filled. A name this does not
+ * know is drawn as medium, its name still said; none (or No priority, or a
+ * Timber that does not say) has no mark.
+ */
+export function priorityMark(priority: string | null | undefined): { name: string; level: PriorityLevel; bars: number } | null {
+	if (typeof priority !== "string" || sameLabel(priority, NO_PRIORITY)) return null;
+	const level = LEVELS[priority.trim().toLowerCase()] ?? "medium";
+	return { name: priority, level, bars: BARS[level] };
 }
 
 /** What the board knows of the issue and the current sprint: the sprint its list is of, and whether the issue is in it (null when unknown). */

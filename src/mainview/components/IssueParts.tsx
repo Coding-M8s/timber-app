@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { initialsOf, labelColor, shownLabels } from "../issue-view-format";
 import type { IssueMilestoneField } from "../../shared/issue-milestone";
 import { MILESTONE_TEXT, describeIssueMilestone } from "../milestone-format";
+import { priorityMark } from "../issue-fields-format";
 
 /**
  * The small parts an issue is shown with: a label chip and a person's
@@ -29,6 +30,26 @@ export function LabelChips({ labels, limit }: { labels: readonly string[] | null
 		<span className="label-chips" aria-label={`Labels: ${(labels ?? []).join(", ")}`}>
 			{shown.map(name => <LabelChip key={name} name={name} />)}
 			{more > 0 && <span className="label-chip label-chip-more" title={rest.join(", ")}>+{more}</span>}
+		</span>
+	);
+}
+
+/**
+ * An issue's priority as three bars of rising height, as the mock draws it
+ * beside the key (issue 634): more filled and warmer the more pressing,
+ * with its name as the tooltip and for screen readers. Nothing when it has
+ * none or Timber does not say; with `named`, the name follows, as the List
+ * shows it.
+ */
+export function PriorityMark({ priority, named = false }: { priority: string | null | undefined; named?: boolean }) {
+	const mark = priorityMark(priority);
+	if (mark === null) return null;
+	return (
+		<span className={`issue-priority ${mark.level}`} title={`${mark.name} priority`}>
+			<span className="issue-priority-bars" aria-hidden="true">
+				{[1, 2, 3].map(bar => <span key={bar} className={bar <= mark.bars ? "issue-priority-bar on" : "issue-priority-bar"} />)}
+			</span>
+			{named ? <span className="issue-priority-name">{mark.name}</span> : <span className="visually-hidden">{mark.name} priority</span>}
 		</span>
 	);
 }

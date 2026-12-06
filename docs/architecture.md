@@ -4249,7 +4249,10 @@ Each repository's board lists issues that Timber reads with its own logins.
   `labelsMenu`), the change an entry makes (`changeOf`, `fieldUpdate`),
   the command shown, and the toast (`describeFieldChanged`); Timber lists
   no tracker's priorities or labels, so those menus hold what the board's
-  lists hold, plus Linear's fixed priorities. `fieldActions` in
+  lists hold, plus Linear's fixed priorities and Jira's defaults
+  (`KNOWN_PRIORITIES`). `priorityMark` turns a priority name into a level
+  and filled bars for `PriorityMark` (`IssueParts.tsx`), drawn on each card
+  and in the List's Priority column. `fieldActions` in
   `IssuesBoard.tsx` builds the menus only where `detailsHere` is true,
   with `sprintStateOf` saying where the issue is (in the sprint on a
   sprint list, else unknown) and `sprintNotSettable` keeping a sprint read

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { FIELD_PARTS_NOT_ASKED, type IssueUpdateDetail, type IssueUpdateResult, UNSUPPORTED_FIELDS_MESSAGE } from "../src/shared/bots";
 import type { MilestonesResult } from "../src/shared/issue-milestones";
 import {
-	changeOf, choiceRuns, describeFieldButton, describeFieldChanged, describeFieldMenuCommand, describeSprint, fieldCommand, fieldUpdate, labelsMenu, milestoneFieldMenu, priorityMenu,
+	changeOf, choiceRuns, describeFieldButton, describeFieldChanged, describeFieldMenuCommand, describeSprint, fieldCommand, fieldUpdate, labelsMenu, milestoneFieldMenu, priorityMark, priorityMenu,
 	sprintMenu, sprintNotSettable,
 } from "../src/mainview/issue-fields-format";
 
@@ -18,12 +18,32 @@ describe("priorityMenu", () => {
 		expect(names(priorityMenu("high", [], "linear"))).toEqual(["Urgent", "[High]", "Medium", "Low", "No priority"]);
 	});
 
-	test("Jira and GitHub offer the priorities seen on the board and the issue's own, most pressing first, each once, and say why others are missing", () => {
-		const menu = priorityMenu("Medium", ["Low", null, undefined, "Highest", "low", "Sev 2"], "jira");
-		expect(names(menu)).toEqual(["Highest", "[Medium]", "Low", "Sev 2"]);
-		expect(menu.note).toBe("Only the priorities seen on the board are listed. Open the issue in Jira to set another.");
+	test("Jira offers its default priorities with any other seen on the board, even when no issue has one yet", () => {
+		const menu = priorityMenu("Medium", ["Low", null, undefined, "lowest", "Sev 2"], "jira");
+		expect(names(menu)).toEqual(["Highest", "High", "[Medium]", "Low", "Lowest", "Sev 2"]);
+		expect(menu.note).toBe("Jira's default priorities and those seen on the board are listed. Open the issue in Jira to set another.");
+		expect(names(priorityMenu(null, [], "jira"))).toEqual(["Highest", "High", "Medium", "Low", "Lowest"]);
+	});
+
+	test("GitHub offers the priorities seen on the board and the issue's own, most pressing first, each once, and says why others are missing", () => {
+		const menu = priorityMenu("P2", ["P1", null, "p2"], "github");
+		expect(names(menu)).toEqual(["P1", "[P2]"]);
+		expect(menu.note).toBe("Only the priorities seen on the board are listed. Open the issue in GitHub to set another.");
 		expect(names(priorityMenu(null, ["P1", "P0"], "github"))).toEqual(["P0", "P1"]);
 		expect(priorityMenu(null, [], "github").choices).toEqual([]);
+	});
+});
+
+describe("priorityMark", () => {
+	test("the bars and color follow how pressing the name is; an unknown name is drawn as medium, and none has no mark", () => {
+		expect(priorityMark("Highest")).toEqual({ name: "Highest", level: "urgent", bars: 3 });
+		expect(priorityMark("High")).toEqual({ name: "High", level: "high", bars: 3 });
+		expect(priorityMark("P2")).toEqual({ name: "P2", level: "medium", bars: 2 });
+		expect(priorityMark("Lowest")).toEqual({ name: "Lowest", level: "low", bars: 1 });
+		expect(priorityMark("Sev 2")).toEqual({ name: "Sev 2", level: "medium", bars: 2 });
+		expect(priorityMark("No priority")).toBeNull();
+		expect(priorityMark(null)).toBeNull();
+		expect(priorityMark(undefined)).toBeNull();
 	});
 });
 
@@ -86,8 +106,8 @@ describe("labelsMenu", () => {
 
 describe("changes and their commands", () => {
 	test("each entry's change, and the option it runs, shown before it runs", () => {
-		const priority = priorityMenu(null, ["High"], "jira");
-		expect(fieldCommand("jira", "TIM-90", changeOf(priority, priority.choices[0]!))).toBe("timber __app-issue-update --tracker=jira --priority=High -- TIM-90");
+		const priority = priorityMenu(null, [], "jira");
+		expect(fieldCommand("jira", "TIM-90", changeOf(priority, priority.choices[1]!))).toBe("timber __app-issue-update --tracker=jira --priority=High -- TIM-90");
 		const sprint = sprintMenu({ sprint: null, inSprint: null }, "jira");
 		expect(fieldUpdate("jira", changeOf(sprint, sprint.choices[1]!))).toEqual({ tracker: "jira", sprint: "none" });
 		expect(fieldUpdate("jira", changeOf(sprint, sprint.choices[0]!))).toEqual({ tracker: "jira", sprint: "current" });
@@ -98,11 +118,11 @@ describe("changes and their commands", () => {
 	});
 
 	test("the foot of the menu shows the command of the entry shown; what the issue has now runs nothing, except a label, which comes off", () => {
-		const priority = priorityMenu("Low", ["High"], "jira");
-		expect(describeFieldMenuCommand("jira", "TIM-90", priority, priority.choices[0])).toBe("Runs timber __app-issue-update --tracker=jira --priority=High -- TIM-90");
-		expect(describeFieldMenuCommand("jira", "TIM-90", priority, priority.choices[1])).toBe("Low is set now. Choosing it runs nothing.");
+		const priority = priorityMenu("Low", [], "jira");
+		expect(describeFieldMenuCommand("jira", "TIM-90", priority, priority.choices[1])).toBe("Runs timber __app-issue-update --tracker=jira --priority=High -- TIM-90");
+		expect(describeFieldMenuCommand("jira", "TIM-90", priority, priority.choices[3])).toBe("Low is set now. Choosing it runs nothing.");
 		expect(describeFieldMenuCommand("jira", "TIM-90", priority, undefined)).toBe("");
-		expect(choiceRuns(priority, priority.choices[1]!)).toBe(false);
+		expect(choiceRuns(priority, priority.choices[3]!)).toBe(false);
 		const labels = labelsMenu(["ui"], [], "github");
 		expect(describeFieldMenuCommand("github", "41", labels, labels.choices[0])).toBe("Runs timber __app-issue-update --tracker=github --remove-label=ui -- 41");
 		expect(choiceRuns(labels, labels.choices[0]!)).toBe(true);
