@@ -12460,9 +12460,13 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
 
 - `bun run test tests/session-chips-wrap-browser.test.ts`, headless Chrome
   on Linux over the mock engine, at 480 by 700 (the stacked layout) and
-  then 1400 by 700: 9 passed, 0 failed, and 9 passed in each of three
+  then 1400 by 700: 11 passed, 0 failed, and 11 passed in each of two
   more runs. It checks the tablist keeps its name with `display: contents`;
-  one chip takes one 26px line and six take two; with 14 the area is 86px
+  one chip takes one 26px line, with "+" and the controls on the same line
+  (the strip 36px tall) and nothing covered; with one chip the "+" menu
+  opens inside the window, held to the room below "+" so it scrolls to its
+  last entry, and stays open while the sidebar, the terminal, or its own
+  list scrolls; six chips take two lines; with 14 the area is 86px
   (three lines and two gaps), scrolls up and down, and is never wider than
   it shows; "+" follows the tablist and nothing covers it once scrolled to;
   the shown chip lies inside the area after `showSession`, ArrowLeft from
@@ -12483,16 +12487,18 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   lines and a scrollbar, "+" after the last chip, and the controls on their
   own line at 480 and beside the first line at 1100.
 - `bun run test tests/terminal-panel-parts.test.ts tests/sessions.test.tsx`:
-  47 passed, 0 failed, with the "+" menu's placement (below, hanging left, held in the
-  window, above when the room is there) and the strip's styles.
+  48 passed, 0 failed, with the "+" menu's placement (below, hanging left,
+  kept inside the window's edges when "+" is near the left of a narrow
+  window, held in the window's height, above when the room is there) and
+  the strip's styles.
 - `bun run test` on every test file that names the strip, the chips' area,
   "+", its menu, the controls, or `.terminal-screen` (20 files, browser ones
   included, such as `tests/workspace-keys-browser.test.ts`,
   `tests/menu-tooltips-browser.test.ts`, `tests/path-drop-browser.test.ts`,
   `tests/terminal-wrapped-path-browser.test.ts`, and
-  `tests/issue-assign-browser.test.ts`): 211 passed, 0 failed.
+  `tests/issue-assign-browser.test.ts`): 214 passed, 0 failed.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: exit 0, no
-  introduced issues in the 7 changed files.
+  introduced issues in the 9 changed files.
 - Not run: the desktop window on any system, and a screen reader on the
   tablist (its name was read from Chrome's accessibility tree only).

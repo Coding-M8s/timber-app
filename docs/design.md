@@ -1563,12 +1563,14 @@ logins. The app never reads a tracker login and never signs in.
   take over the pane; the shown chip is scrolled into view however it was
   chosen: a click, the arrow keys (which keep reading order across lines),
   a shortcut, or the sidebar. The shown session's controls (shell, state,
-  tasks, Sleep, Rename, and close) sit at the right of the first line while
-  the chips keep at least half the strip, and otherwise take a line of their
-  own below the chips, where the shell and state shorten first. The "+" menu
-  opens on the window from where "+" is, below it or above it when there is
-  more room there, so the scrolling chip area never cuts it off; it closes
-  when the chips scroll or the window changes size. The terminal gets the
+  tasks, Sleep, Rename, and close) sit at the right of the first line, beside
+  the chips' area, which takes what its chips need up to half the strip; when
+  both do not fit on one line, the controls take a line of their own below
+  the chips, where the shell and state shorten first. The "+" menu opens on
+  the window from where "+" is, below it or above it when there is more room
+  there, and inside the window's edges, so the scrolling chip area never cuts
+  it off; it closes when something that holds "+" scrolls or the window
+  changes size, and stays open while a terminal or the sidebar scrolls. The terminal gets the
   height left below the strip and fits itself again when the strip gains or
   loses a line, in the stacked layout of a narrow window too, where the page
   no longer scrolls to hold a terminal sized from its rows.

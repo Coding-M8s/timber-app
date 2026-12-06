@@ -643,13 +643,17 @@ export function useSessionMenuClosing(open: boolean, disabled: boolean, menu: Re
 	}, [disabled]);
 }
 
-/** The "+" menu stays where it opened, so it closes when "+" may move: the chips scroll or the window changes size. */
-function useClosesWhenMoved(open: boolean, menu: RefObject<HTMLDivElement | null>, setOpen: (open: boolean) => void) {
+/**
+ * The "+" menu stays where it opened, so it closes when "+" moves: something
+ * that holds "+" scrolls, such as the chips, or the window changes size.
+ * Another scroll, such as a terminal's output or the menu's own list, leaves it open.
+ */
+function useClosesWhenMoved(open: boolean, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
 	useEffect(() => {
 		if (!open) return;
 		const moved = (event: Event) => {
-			// Its own list scrolls when it is long.
-			if (event.target instanceof Node && menu.current?.contains(event.target)) return;
+			const scrolled = event.target;
+			if (event.type === "scroll" && !(scrolled instanceof Node && button.current !== null && scrolled.contains(button.current))) return;
 			setOpen(false);
 		};
 		document.addEventListener("scroll", moved, true);
@@ -832,7 +836,7 @@ function SessionMenu(props: SessionMenuProps) {
 	const itemId = (index: number) => `${menuId}-item-${index}`;
 	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace });
 	useSessionMenuClosing(open, disabled, menu, button, setOpen);
-	useClosesWhenMoved(open, menu, setOpen);
+	useClosesWhenMoved(open, button, setOpen);
 
 	return (
 		<div className="session-menu-anchor">

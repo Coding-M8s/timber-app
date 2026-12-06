@@ -5129,7 +5129,7 @@ pre:focus-visible {
 /*
  * The shown session's shell, state, Rename, and Close, at the right of the chips' first line.
  * They keep their width, so the chips wrap onto more lines beside them instead.
- * When they need more than half the strip, they move to a line of their own,
+ * When they and the chips' area do not fit on one line, they move to a line of their own,
  * where the shell and state shorten before Sleep, Rename, and Close.
  */
 .session-controls {
@@ -5177,11 +5177,14 @@ pre:focus-visible {
 /*
  * The chips and "+" right after the last one wrap onto up to three lines, then
  * scroll up and down here, never sideways. It takes the room the controls leave,
- * and at least half the strip, or the controls move to their own line.
+ * and at least half the strip, or the controls move to their own line. With
+ * chips that need less than half, it claims only what they need, so the
+ * controls stay beside a few chips.
  */
 .session-chip-area {
 	flex: 1 1 50%;
 	min-width: 0;
+	max-width: max-content;
 	max-height: calc(3 * var(--chip-line) + 2 * var(--chip-gap));
 	display: flex;
 	flex-wrap: wrap;

@@ -142,6 +142,12 @@ describe("where the + menu opens", () => {
 		expect(sessionMenuPlace({ top: 44, bottom: 70, left: 400, right: 426 }, { width: 480, height: 800 })).toEqual({ top: 74, right: 54, maxHeight: 360 });
 	});
 
+	test("in a narrow window with + near the left, it stays inside the window's edges", () => {
+		// The widest it gets here is 80% of 480: 384px. Neither from the left of + nor hanging from its right fits.
+		expect(sessionMenuPlace({ top: 44, bottom: 70, left: 127, right: 153 }, { width: 480, height: 800 })).toEqual({ top: 74, left: 88, maxHeight: 360 });
+		expect(sessionMenuPlace({ top: 44, bottom: 70, left: 100, right: 126 }, { width: 300, height: 800 })).toEqual({ top: 74, left: 52, maxHeight: 360 });
+	});
+
 	test("below, it is never taller than the room left above the window's bottom edge", () => {
 		expect(sessionMenuPlace({ top: 474, bottom: 500, left: 100, right: 126 }, { width: 1200, height: 800 })).toEqual({ top: 504, left: 100, maxHeight: 288 });
 	});
