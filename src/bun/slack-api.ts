@@ -59,6 +59,8 @@ export interface SlackApi {
 	post(botToken: string, message: { channel: string; text: string; threadTs?: string }): Promise<{ ts: string }>;
 	/** `chat.postEphemeral`: seen only by one person. */
 	postEphemeral(botToken: string, message: { channel: string; user: string; text: string; threadTs?: string }): Promise<void>;
+	/** `chat.getPermalink`: a message's link. */
+	permalink(botToken: string, message: { channel: string; ts: string }): Promise<string>;
 	/** `reactions.add`. */
 	react(botToken: string, reaction: { channel: string; ts: string; name: string }): Promise<void>;
 	/** `conversations.replies`, one page. */
@@ -167,6 +169,10 @@ export function createSlackApi(options: { fetch?: SlackFetch; timeoutMs?: number
 		},
 		async postEphemeral(botToken, { channel, user, text: message, threadTs }) {
 			await call("chat.postEphemeral", botToken, { channel, user, text: message, thread_ts: threadTs });
+		},
+		async permalink(botToken, { channel, ts }) {
+			const answer = await call("chat.getPermalink", botToken, { channel, message_ts: ts }, true);
+			return need("chat.getPermalink", text(answer.permalink));
 		},
 		async react(botToken, { channel, ts, name }) {
 			await call("reactions.add", botToken, { channel, timestamp: ts, name });

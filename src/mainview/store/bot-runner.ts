@@ -1,6 +1,7 @@
 import {
-	type BotCheck, type BotIssue, type BotItem, type BotList, type BotSettings, type BotTake, botCheckArguments, botCommand, botTakeArguments,
+	type BotCheck, type BotIssue, type BotItem, type BotList, type BotSettings, type BotTake, type TakeBotOptions, botCheckArguments, botCommand, botTakeArguments,
 } from "../../shared/bots";
+import type { SlackItemState } from "../../shared/slack-items";
 
 /**
  * The bot runner: checks each bot that is on and approved on this machine,
@@ -9,6 +10,11 @@ import {
  * each answer; the store does the rest (the log, the skip list, the items,
  * the setup and agent sessions). Every wait goes through `schedule`, so tests
  * move the clock by hand.
+ *
+ * An issue-mode bot also takes the issues Slack calls made (issue 673), from
+ * its Slack queue, before each check and whenever a call or a freed slot asks
+ * (`slack`), with `--slack`, within the same cap and never at the same time
+ * as its check.
  *
  * Timber decides which issues match and takes them; nothing here repeats a
  * rule of Timber's. The runner runs only while the app is open, also while
@@ -50,6 +56,23 @@ export function newMatches(remembered: ReadonlySet<string>, check: Pick<Extract<
 	return { fresh, remember: new Set(check.truncated ? [...remembered, ...keys] : keys) };
 }
 
+/** An issue a Slack call made, waiting to be taken: made (`new`), told it is queued, or left `taking` by a take that was asked again. */
+export interface SlackWaiting extends BotIssue {
+	state: Extract<SlackItemState, "new" | "queued" | "taking">;
+}
+
+/** A bot's Slack queue, kept by the store (./slack-items.ts). */
+export interface SlackQueue {
+	/** The bot's issues waiting to be taken, oldest first. */
+	waiting(repository: string, bot: string): Promise<SlackWaiting[]>;
+	/** A take is about to run: kept, so a restart meanwhile does not take it again blindly. */
+	taking(repository: string, bot: string, issue: SlackWaiting): Promise<void>;
+	/** No slot is free: say once that it is queued behind `ahead`. */
+	queued(repository: string, bot: string, issue: SlackWaiting, ahead: number): Promise<void>;
+	/** A take that neither took nor failed: claimed meanwhile, or refused until the bot is approved again. */
+	untaken(repository: string, bot: string, issue: SlackWaiting, take: Exclude<BotTake, { outcome: "taken" | "failed" }>): Promise<void>;
+}
+
 export interface BotRunnerDependencies {
 	schedule: RunnerSchedule;
 	now: () => number;
@@ -59,7 +82,8 @@ export interface BotRunnerDependencies {
 	/** Read a repository's bots, through the store, so the Bots view shows the same list. The store hands each answer to `listed`. */
 	readBots(repository: string): Promise<BotList>;
 	checkBot(repository: string, name: string, skip: string[]): Promise<BotCheck>;
-	takeBot(repository: string, name: string, key: string): Promise<BotTake>;
+	takeBot(repository: string, name: string, key: string, options?: TakeBotOptions): Promise<BotTake>;
+	slackQueue: SlackQueue;
 	/** The bot's skip list now. */
 	skip(repository: string, bot: string): string[];
 	/** How many of the bot's worktrees still count against its cap. */
@@ -86,6 +110,8 @@ export interface BotRunner {
 	 * repository is read again, also one whose Timber had no bots for apps.
 	 */
 	look(again?: boolean): void;
+	/** Take a bot's waiting Slack issues now, as far as its cap allows: after a call, or once a slot may have freed. Waits for a check on its way. */
+	slack(repository: string, bot: string): void;
 	/** Stop every timer. A check or take on its way ends, and nothing follows it. */
 	stop(): void;
 }
@@ -103,8 +129,10 @@ interface Running {
 	matched: Set<string>;
 	/** Whether the log already says the bot waits for Timber. */
 	waiting: boolean;
-	/** The check on its way, with its takes, or null. */
+	/** The check on its way, with its takes, or the Slack queue being taken, or null. */
 	running: Promise<void> | null;
+	/** The Slack queue was asked for while busy: taken once more before the bot rests. */
+	slackAgain: boolean;
 }
 
 const entryKey = (repository: string, name: string) => `${repository}\0${name}`;
@@ -189,7 +217,7 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 				Object.assign(entry, { settings, digest: bot.digest, workflowDigest: bot.workflowDigest });
 				continue;
 			}
-			const fresh: Running = { repository, name, settings, digest: bot.digest, workflowDigest: bot.workflowDigest, cancel: null, busy: false, failures: 0, matched: new Set(), waiting: false, running: null };
+			const fresh: Running = { repository, name, settings, digest: bot.digest, workflowDigest: bot.workflowDigest, cancel: null, busy: false, failures: 0, matched: new Set(), waiting: false, running: null, slackAgain: false };
 			bots.set(entryKey(repository, name), fresh);
 			// A bot that may run checks at once, then every `every`; one turned off and on during a run waits for that run to end.
 			const before = draining.get(entryKey(repository, name));
@@ -202,7 +230,14 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 
 	async function tick(entry: Running): Promise<void> {
 		entry.cancel = null;
-		if (!live(entry) || entry.busy) return;
+		if (!live(entry)) return;
+		// The Slack queue is being taken: the check runs once it ended.
+		if (entry.busy) {
+			void entry.running?.finally(() => {
+				if (live(entry) && entry.cancel === null && !entry.busy) later(entry, 0);
+			});
+			return;
+		}
 		const { repository, name } = entry;
 		if (!deps.timberReady()) {
 			if (!entry.waiting) deps.log(repository, name, "Waiting for Timber to be ready before the next check.");
@@ -211,23 +246,77 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 			return;
 		}
 		entry.waiting = false;
-		entry.busy = true;
 		const started = deps.now();
-		const running = (async () => {
+		await busyWith(entry, async () => {
 			try {
 				await run(entry);
 			} catch (error) {
 				entry.failures += 1;
 				deps.log(repository, name, `The check stopped: ${error instanceof Error ? error.message : String(error)}`);
 			}
+		});
+		// Never two at once: the next check is set only once this one ended.
+		if (!live(entry) || entry.cancel !== null) return;
+		later(entry, entry.failures > 0 ? nextCheckDelay(entry.settings.everyMs, entry.failures) : started + entry.settings.everyMs - deps.now());
+	}
+
+	/** Run `work` as the bot's one thing at a time, then the Slack queue again if it was asked for meanwhile. */
+	async function busyWith(entry: Running, work: () => Promise<void>): Promise<void> {
+		entry.busy = true;
+		const running = (async () => {
+			await work();
+			while (entry.slackAgain && live(entry)) {
+				entry.slackAgain = false;
+				if (!await takeSlackQueue(entry)) break;
+			}
 		})();
 		entry.running = running;
 		await running;
 		entry.running = null;
 		entry.busy = false;
-		// Never two at once: the next check is set only once this one ended.
-		if (!live(entry) || entry.cancel !== null) return;
-		later(entry, entry.failures > 0 ? nextCheckDelay(entry.settings.everyMs, entry.failures) : started + entry.settings.everyMs - deps.now());
+	}
+
+	/** Take the queue, saying why it stopped in the log; never throws. False when the bot must wait: it needs approval again. */
+	async function takeSlackQueue(entry: Running): Promise<boolean> {
+		try {
+			return await drainSlack(entry);
+		} catch (error) {
+			deps.log(entry.repository, entry.name, `The Slack queue stopped: ${error instanceof Error ? error.message : String(error)}`);
+			return true;
+		}
+	}
+
+	/**
+	 * Take the bot's waiting Slack issues, oldest first, while a slot is free
+	 * (the cap less its running worktrees, counted again before each take);
+	 * each one left is told once that it is queued, behind the running
+	 * worktrees and the issues before it. A take the file or approval no
+	 * longer allows stops the rest.
+	 */
+	async function drainSlack(entry: Running): Promise<boolean> {
+		const { repository, name } = entry;
+		const waiting = await deps.slackQueue.waiting(repository, name);
+		let ahead = 0;
+		for (const issue of waiting) {
+			if (!live(entry)) return true;
+			const running = deps.running(repository, name);
+			if (freeSlots(entry.settings.cap, running) === 0) {
+				if (issue.state === "new") {
+					deps.log(repository, name, `Queued ${issue.key}: all ${entry.settings.cap} worktrees of the cap are running.`);
+					await deps.slackQueue.queued(repository, name, issue, running + ahead);
+				}
+				ahead += 1;
+				continue;
+			}
+			await deps.slackQueue.taking(repository, name, issue);
+			deps.log(repository, name, `Taking ${issue.key}: ${botCommand(botTakeArguments(name, issue.key, entry, true))}`);
+			const take = await deps.takeBot(repository, name, issue.key, { slack: true, issue: { title: issue.title, url: issue.url } });
+			if (stopped) return true;
+			const goOn = await tookOne(entry, issue, take);
+			if (take.outcome !== "taken" && take.outcome !== "failed") await deps.slackQueue.untaken(repository, name, issue, take);
+			if (!goOn) return false;
+		}
+		return true;
 	}
 
 	async function run(entry: Running): Promise<void> {
@@ -235,6 +324,8 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 		// Work already taken goes on first, at each check, so a step that failed is tried again at the bot's pace.
 		await deps.advance(repository, entry.settings);
 		if (!live(entry)) return;
+		// Issues Slack calls made come before what the check finds: they were asked for by name.
+		if (!await takeSlackQueue(entry) || !live(entry)) return;
 		const skip = deps.skip(repository, name);
 		deps.log(repository, name, `${BOT_CHECKING}${botCommand(botCheckArguments(name, skip))}`);
 		const check = await deps.checkBot(repository, name, skip);
@@ -247,19 +338,26 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 			return;
 		}
 		entry.failures = 0;
+		if (!stillApproved(entry, check)) return;
+		if (entry.settings.level === "notify") notifyMatches(entry, check);
+		else await takeCandidates(entry, check.candidates);
+	}
+
+	/** Whether a check found the bot on and approved with the pair it was listed with; otherwise it stops, or the list is read again. */
+	function stillApproved(entry: Running, check: Extract<BotCheck, { outcome: "found" | "none" }>): boolean {
+		const { repository, name } = entry;
 		if (!check.on || check.approval !== "approved") {
 			deps.log(repository, name, check.on ? "Paused: the file or its workflow settings changed since they were approved. Approve it again to go on." : "Stopped: the bot is off on this machine.");
 			drop(entry);
 			void read(repository);
-			return;
+			return false;
 		}
 		if (check.digest !== entry.digest || check.workflowDigest !== entry.workflowDigest) {
 			// Approved again since the list was read: read it again for the settings that go with the new pair.
 			void read(repository);
-			return;
+			return false;
 		}
-		if (entry.settings.level === "notify") notifyMatches(entry, check);
-		else await takeCandidates(entry, check.candidates);
+		return true;
 	}
 
 	/** A notify bot's check: an item for each match that is new since the last one. */
@@ -318,6 +416,19 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 	return {
 		listed,
 		sync: repository => void read(repository),
+		slack(repository, bot) {
+			const entry = bots.get(entryKey(repository, bot));
+			if (entry === undefined || !live(entry) || !deps.timberReady()) return;
+			// A run of the bot turned off and on is still ending: its first check, once that run ended, takes the queue.
+			if (entry.busy || draining.has(entryKey(repository, bot))) {
+				entry.slackAgain = true;
+				return;
+			}
+			void busyWith(entry, async () => void await takeSlackQueue(entry)).then(() => {
+				// A check that came due meanwhile, or none set yet, runs now.
+				if (live(entry) && entry.cancel === null && !entry.busy) later(entry, 0);
+			});
+		},
 		look(again = false) {
 			if (stopped) return;
 			if (again) known.clear();

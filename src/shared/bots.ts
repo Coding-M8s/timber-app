@@ -610,7 +610,7 @@ export function withBotEnabled(approvals: BotApprovals, repository: string, bot:
  * repository, the later of two with the same `same` key, at most `limit`, the
  * oldest dropped first. A repository left with none has no entry.
  */
-function readByRepository<Entry>(value: unknown, readOne: (entry: unknown) => Entry | null, same: (one: Entry, other: Entry) => boolean, limit: number): Record<string, Entry[]> {
+export function readByRepository<Entry>(value: unknown, readOne: (entry: unknown) => Entry | null, same: (one: Entry, other: Entry) => boolean, limit: number): Record<string, Entry[]> {
 	if (!isFields(value)) return {};
 	const kept: Record<string, Entry[]> = {};
 	for (const [repository, entries] of Object.entries(value)) {

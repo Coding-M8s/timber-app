@@ -5118,7 +5118,9 @@ app consumers" and "Issue updates for app consumers" in Timber's
 from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
 `verifyBot`, `updateIssue`, `newBot`, `approveBot`, `setBotEnabled`,
 `botRecords`, `retryBotKey`, `startBotAgent`, `notifyBot`,
-`openBotPullRequest`, `finishBot`, and `createIssue`.
+`openBotPullRequest`, `finishBot`, and `createIssue`; issue mode adds
+`slackReply`, `slackItems`, `putSlackItem`, and `removeSlackItem` (see
+"Slack").
 The side panel's Bots view (#374) shows and controls them, the runner
 (#375) checks and takes on a timer, and a `pr` bot opens its pull request,
 checks the merge, and marks the issue done (#376).
@@ -5336,8 +5338,8 @@ checks the merge, and marks the issue done (#376).
   approval; new digests that are approved read the list for the new
   settings. A notify bot remembers its matches in memory and raises an
   item for each new one; a truncated check keeps the keys it remembered.
-  Other levels take the candidates, newest first, up to the cap less the
-  bot's running worktrees; `stale-digest` or `not-approved` stops the
+  Other levels take the bot's Slack queue first (issue mode, below), then the
+  candidates, newest first, up to the cap less the bot's running worktrees; `stale-digest` or `not-approved` stops the
   rest and reads the list again. After `taken` the store reloads the
   repository and the records, runs setup in a visible session first when
   Timber skipped it (`timberWorktreeSetup` with the bot's workflow, one
@@ -5430,8 +5432,8 @@ own Slack app, made from the app and owned by one person, and only the
 owner's machine holds its tokens and talks to Slack. There is no relay: the
 main process calls Slack's Web API itself, and while the app is closed,
 nothing answers. Issue 669 adds the tokens, the Web API, and Connect Slack;
-issue 671 the socket and who may call a bot; issue mode, answer mode, and the
-Bots tab's controls follow.
+issue 671 the socket and who may call a bot; issue 673 issue mode; answer
+mode and the Bots tab's controls follow.
 
 - **Tokens.** `src/bun/slack-tokens.ts` keeps `slack-tokens.json` beside the
   settings file, mode `0600`, written to a temporary file that is renamed
@@ -5448,7 +5450,8 @@ Bots tab's controls follow.
 - **Web API.** `src/bun/slack-api.ts` calls Slack over `fetch`, with no Slack
   SDK: `rotate` (`tooling.tokens.rotate`), `createApp`
   (`apps.manifest.create`), `authTest`, `botInfo`, `post`, `postEphemeral`,
-  `react`, `replies`, `users`, `user`, and `openConnection`
+  `permalink` (`chat.getPermalink`), `react`, `replies`, `users`, `user`, and
+  `openConnection`
   (`apps.connections.open`). The token goes in the Authorization header,
   never in an address, and in a body only for `tooling.tokens.rotate`,
   whose refresh token Slack takes as a form field; a redirect is refused; each call gives up
@@ -5568,10 +5571,76 @@ Bots tab's controls follow.
 - **A call.** In a thread at its bot limit (below) a call does nothing but
   post the stop message once; a thread that cannot be read calls nothing.
   Otherwise the message gets an `eyes` reaction, and `SlackCall = {
-  repository, bot, mode, caller, channel, ts, threadTs, text }` is handed on:
-  to the window for `issue` mode (`onSlackCall`, the `slackCall` message; the
-  text becomes the issue's body, issue 673), kept in the main process for
-  `answer` mode (issue 674).
+  repository, bot, mode, caller, channel, ts, threadTs, text, permalink }` is
+  handed on: to the window for `issue` mode (`onSlackCall`, the `slackCall`
+  message; the text becomes the issue's body, below), kept in the main process
+  for `answer` mode (issue 674). `permalink` is the message's link
+  (`chat.getPermalink`), read for issue mode only; when Slack gives none the
+  call goes on with null.
+- **Issue mode** (issue 673). The window makes the issue and takes it, through
+  the runner (`src/mainview/store/slack-items.ts`, pure parts in
+  `src/shared/slack-items.ts`); the main process relays the call in and the
+  replies out.
+  - A call to a bot that is not a valid `start`, `stage`, or `pr` bot listed on
+    and approved here makes nothing and replies "Failed: <why>". A message with
+    nothing but blanks makes no issue and gets "Say what you need after
+    @<bot>." Otherwise `createIssue` runs with the bot's tracker, logged first
+    with `issueCreateCommand` (title and body left out): the title is the
+    message's first line that is not blank, which Timber cleans and cuts to
+    255 with "…"; the body is the message, a blank line, and "From Slack:
+    <permalink>". No label and no claim are asked for, so the trigger never
+    matches it and teammates' machines never pick it up. A create that failed,
+    or a Timber without `__app-issue-create`, replies "Failed: <reason>".
+  - A made issue is kept as `SlackItem = { bot, key, url, title, channel,
+    threadTs, state, note }` (`title` as Timber made it, for the take; `note`
+    the last "Needs a person" reason said), then "Made <key>: <url>" is
+    posted, then the runner is asked to take it. Kept before posting, so a
+    restart between the two still takes it. Of the message only the title
+    Timber made is kept.
+  - The runner takes a bot's Slack queue, oldest first, at the start of each
+    check (after the lifecycle's step, before the check), right after a
+    call, when a bot worktree's agent finished, and when its pull request
+    opened, never at the same time as the bot's check (a check due meanwhile
+    runs once the queue was taken, and a bot turned off and on while its old
+    run ends takes the queue at its first check).
+    Each take runs `__app-bot take --slack` with the issue's title and link
+    (`takeBot(..., { slack: true, issue })`, in the repository's turn), logged
+    with `--slack` first, and only while the cap less the bot's running
+    worktrees leaves a slot. The item is kept as `taking` before the take. An
+    item with no slot is told "Queued behind <n>." once, n being the bot's
+    running worktrees and the queued items before it.
+  - Each step is said once, only when the item went further: "Worktree ready
+    for <key>; it waits for someone to start the agent." (`stage`), "Agent
+    started on <key>." (`start` and `pr`, also when the person starts it from
+    a staged item after the agent failed to start), "Pull request: <url>"
+    (`pr`, from `bot-lifecycle.ts`'s `stepped`), "Done: <key> merged and
+    checked.", and "Needs a person: <reason>" once per reason (no agent
+    started, no commits, a merge that does not hold, a closed pull request, a
+    take claimed by someone else, which lets the item go). An item is let go
+    after its level's last line (`staged`, `started`, or `done`). A failed
+    take goes on the skip list with its `take-failed` item as any take's does
+    and replies "Failed: <Timber's reason>"; Retry puts the item back in the
+    queue, so its take runs again and says how it went, and dismissing the
+    item lets the Slack item go. A take refused until the bot is approved
+    again (`stale-digest`, `not-approved`) leaves it queued, says nothing,
+    and stops the queue and the check.
+  - Saved items: `src/bun/slack-items.ts` keeps them in the settings file
+    (`slackItems`, by primary checkout, at most 200 each), one change at a
+    time in the file's turn, through `slackItems`, `putSlackItem`, and
+    `removeSlackItem`; the window changes them one at a time per repository,
+    so they are kept in order. After a restart the store reads them again
+    and the runner takes the queue at the bot's first check. An item left
+    `taking` whose take Timber's records show ran (a worktree or a skip for
+    it) is not taken again: it says "Needs a person: The app stopped while it
+    was taking <key>. ..." once and is kept as failed, so Retry takes it
+    again and dismissing its item lets it go.
+  - `slackReply` posts through the same thread limit as every reply. The
+    main process posts, and keeps an item, only in a thread it handed a call
+    on for since it started, or one a saved item holds, for that bot; any
+    other is refused. A reply that fails, or a thread at its limit, is
+    logged in the bot's log and not tried again.
+  - Not done: items whose worktree was removed, or whose bot left the list,
+    are kept until their level's last line, Retry, or dismiss.
 - **Loop limit.** Every call and every reply goes through the same check, one
   at a time per bot (replies through the manager's `reply`): it reads the
   thread (`conversations.replies`, up to 10 pages) and counts bot messages,
@@ -5587,8 +5656,10 @@ Bots tab's controls follow.
   steps with the shared checks and messages, keeps no token text, and has
   controls for a saved configuration token (`setSlackConfigSaved`), a
   failing step (`failSlackStep`), the calls made (`slackCalls`), a lost
-  socket (`setSlackLost`), and a call to hand to `onSlackCall` listeners
-  (`callSlackBot`). The sample's `slack-fixer` is held here, connected, from
+  socket (`setSlackLost`), a call to hand to `onSlackCall` listeners
+  (`callSlackBot`, whose thread may then be replied in), the lines posted
+  (`slackReplies`), and failing replies (`failSlackReplies`); it keeps issue
+  mode's items with the same thread rule as the main process. The sample's `slack-fixer` is held here, connected, from
   the start, and finishing Connect Slack writes the app and owner into the
   mock bot's `slack` block, as the main process does, so its digest changes
   and an approved bot stays approved.

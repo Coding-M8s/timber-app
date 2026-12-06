@@ -2,6 +2,7 @@ import type { BotList, ListedBot } from "../shared/bots";
 import { messageOf } from "../shared/error-message";
 import type { BotSlack } from "../shared/slack";
 import { SLACK_REFUSE_EVERY_MS, type SlackBotSelf, type SlackCall, type SlackDecision, type SlackEvent, decideSlackEvent, readSlackEvent, threadLimit, SLACK_THREAD_STOP } from "../shared/slack-events";
+import type { SlackReplyResult } from "../shared/slack-items";
 import type { SlackApi, SlackMessage } from "./slack-api";
 import { type SlackSocket, type SlackSocketOptions, createSlackSocket } from "./slack-socket";
 import type { SlackTokens } from "./slack-tokens";
@@ -40,12 +41,6 @@ export interface SlackBotsOptions {
 	log?: (line: string) => void;
 	now?: () => number;
 }
-
-export type SlackReplyResult =
-	| { outcome: "posted"; ts: string }
-	/** The thread reached its bot limit: the stop message was posted now, or before. */
-	| { outcome: "stopped" }
-	| { outcome: "failed"; message: string };
 
 export interface SlackBots {
 	/** Open and close sockets for one repository's bots as listed. A list that failed changes nothing. */
@@ -195,7 +190,14 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		await api.react(entry.botToken, { channel: decision.channel, ts: decision.ts, name: "eyes" })
 			.catch(error => log(`Slack: ${entry.bot} could not react: ${messageOf(error)}`));
 		const { caller, channel, ts, threadTs, text } = decision;
-		const handed: SlackCall = { repository: entry.repository, bot: entry.bot, mode: entry.slack.mode, caller, channel, ts, threadTs, text };
+		// The issue's body links back to the message; without the link it still holds the text.
+		const permalink = entry.slack.mode === "issue"
+			? await api.permalink(entry.botToken, { channel, ts }).catch(error => {
+				log(`Slack: ${entry.bot} could not read a message's link: ${messageOf(error)}`);
+				return null;
+			})
+			: null;
+		const handed: SlackCall = { repository: entry.repository, bot: entry.bot, mode: entry.slack.mode, caller, channel, ts, threadTs, text, permalink };
 		if (handed.mode === "issue") onIssueCall(handed);
 		else onAnswerCall?.(handed);
 	}

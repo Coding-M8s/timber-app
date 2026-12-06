@@ -36,6 +36,7 @@ import { agentTurnEnded, shownStatus } from "../../shared/session-status";
 import { pushSeen } from "../../shared/push-seen";
 import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
+import { createSlackItems } from "./slack-items";
 import type { SessionsSlept, SleepOutcome } from "../../shared/sleep";
 import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
@@ -3090,6 +3091,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		log: (repositoryPath, bot, text) => noteBot(repositoryPath, bot, text),
 		items: (repositoryPath, items) => addBotItems(repositoryPath, items),
 		settled: (repositoryPath, bot, key) => changeBots(repositoryPath, view => withoutBotItem(view, bot, key)),
+		stepped(repositoryPath, link, step) {
+			void slackItems.step(repositoryPath, link.bot, link.key, step);
+			// An opened pull request frees its worktree's slot: the Slack queue need not wait for the next check.
+			if (step.kind === "pr") botRunner?.slack(repositoryPath, link.bot);
+		},
+	});
+
+	/** Issue mode: the issues Slack calls made, their queue, and what their threads hear (see ./slack-items.ts). */
+	const slackItems = createSlackItems({
+		engine,
+		bot: runnableBot,
+		links: (repositoryPath, bot) => (state.bots[repositoryPath]?.worktrees ?? []).filter(link => link.bot === bot),
+		skipped: (repositoryPath, bot) => state.bots[repositoryPath]?.skip[bot] ?? [],
+		log: (repositoryPath, bot, text) => noteBot(repositoryPath, bot, text),
+		drain: (repositoryPath, bot) => botRunner?.slack(repositoryPath, bot),
 	});
 
 	/** The settings of a bot that may run now: listed valid, on, and approved here. */
@@ -3109,6 +3125,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const path = repository?.worktrees.find(worktree => worktree.id === worktreeId)?.path;
 		if (repository === undefined || path === undefined) return;
 		const link = listedBotWorktrees(repository.path).find(each => each.worktree === path);
+		// A bot's agent that finished frees a slot for its Slack queue at once, not at the next check.
+		if (link !== undefined && botWorktreeFinished(repository.path, link)) botRunner?.slack(repository.path, link.bot);
 		const bot = link === undefined ? null : runnableBot(repository.path, link.bot);
 		if (link === undefined || bot === null || bot.level !== "pr" || botFinishSeen.has(path) || !botWorktreeFinished(repository.path, link)) return;
 		botFinishSeen.add(path);
@@ -3166,22 +3184,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const staged = (detail: string): SharedBotItem => ({ bot: bot.name, key: take.key, kind: "staged", detail, worktree: path, url: issue.url });
 		if (!listed) {
 			noteBot(repositoryPath, bot.name, `${take.worktree.branch} is not listed after the take, so nothing started in it.`);
+			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "needs-person", reason: `${take.worktree.branch} is not listed after the take, so nothing started in it.` });
 			return;
 		}
 		// Setup runs first, in a session the person can see, as New worktree runs it; the agent is asked for once it is there.
 		if (take.setupSkipped) await openTerminalInTurn({ repository: repositoryPath, worktree: path, cols: 80, rows: 24, timberWorktreeSetup: bot.workflow === null ? {} : { workflow: bot.workflow } });
 		if (bot.level === "stage") {
 			addBotItems(repositoryPath, [staged(issue.title)]);
+			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "staged" });
 			return;
 		}
 		const started = await startBotAgentIn(repositoryPath, path, bot.agent);
 		if (started.ok) {
 			noteBot(repositoryPath, bot.name, `Started the agent for ${take.key}.`);
 			changeBots(repositoryPath, view => withoutBotItem(view, bot.name, take.key));
+			await slackItems.step(repositoryPath, bot.name, take.key, { kind: "started" });
 			return;
 		}
 		noteBot(repositoryPath, bot.name, `No agent started for ${take.key}: ${started.message}`);
 		addBotItems(repositoryPath, [staged(started.message)]);
+		await slackItems.step(repositoryPath, bot.name, take.key, { kind: "needs-person", reason: `No agent started for ${take.key}: ${started.message}` });
 	}
 
 	function changeBots(repositoryPath: string, change: (view: BotsView | undefined) => BotsView): void {
@@ -6022,7 +6044,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			timberReady: () => timberReady(state),
 			readBots,
 			checkBot: (repository, name, skip) => engine.checkBot(repository, name, skip),
-			takeBot: (repository, name, key) => engine.takeBot(repository, name, key),
+			takeBot: (repository, name, key, options) => options === undefined ? engine.takeBot(repository, name, key) : engine.takeBot(repository, name, key, options),
+			slackQueue: slackItems,
 			skip: (repository, bot) => [...(state.bots[repository]?.skip[bot] ?? [])],
 			running: botRunning,
 			log: noteBot,
@@ -6031,6 +6054,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			failed(repository, bot, issue, take) {
 				changeBots(repository, view => withSkippedKey(view, bot, issue.key));
 				addBotItems(repository, [{ bot, key: issue.key, kind: "take-failed", detail: take.message, worktree: take.worktree?.path ?? null, url: issue.url }]);
+				void slackItems.step(repository, bot, issue.key, { kind: "failed", reason: take.message });
 				// The engine kept the skip list, and the worktree a failed take left: read them again.
 				void readBotRecords(repository);
 			},
@@ -6230,6 +6254,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),
 				engine.onAppUpdateChanged(appUpdateChanged),
+				// A Slack message called an issue-mode bot: make its issue and take it (issue 673).
+				engine.onSlackCall(call => void slackItems.called(call)),
 				engine.onFetchChanged(status => {
 					heardFetches.add(status.repository);
 					showFetch(status);
@@ -6579,12 +6605,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		retryBotKey(repository, bot, key) {
 			changeBots(repository, view => withoutSkippedKey(view, bot, key));
+			// An issue a Slack call made matches no check, so its take is asked for again here, and its thread hears how it went.
+			slackItems.retry(repository, bot, key);
 			// The engine keeps the skip list, so a restart does not bring the key back.
 			void engine.retryBotKey(repository, bot, key).then(result => {
 				if (!result.ok) showToast(result.message, true);
 			}, error => showToast(notHeard(`back about retrying ${key}`, error, "."), true));
 		},
-		dismissBotItem: (repository, bot, key) => changeBots(repository, view => withoutBotItem(view, bot, key)),
+		dismissBotItem(repository, bot, key) {
+			changeBots(repository, view => withoutBotItem(view, bot, key));
+			slackItems.dismiss(repository, bot, key);
+		},
 		async startBotItem(repository, item, _size) {
 			const listed = state.repositories.find(candidate => candidate.path === repository);
 			const worktree = item.worktree === null ? undefined : listed?.worktrees.find(candidate => candidate.path === item.worktree);
@@ -6608,6 +6639,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// Put away only once an agent started: a refusal leaves the item to try again.
 			changeBots(repository, view => withoutBotItem(view, item.bot, item.key));
 			noteBot(repository, item.bot, `Started the agent for ${item.key}.`);
+			// A start or pr bot's Slack thread hears it; a stage bot's item was let go once its worktree was ready.
+			void slackItems.step(repository, item.bot, item.key, { kind: "started" });
 			void readBotRecords(repository);
 		},
 		noteBotLog: (repository, bot, text) => changeBots(repository, view => withBotLog(view, bot, { at: Date.now(), text })),

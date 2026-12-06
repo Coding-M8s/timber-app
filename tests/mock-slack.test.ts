@@ -3,7 +3,7 @@ import { createMockSlack } from "../src/mainview/engine/mock-slack";
 import type { SlackCall } from "../src/shared/slack-events";
 
 const token = (kind: string, rest: string) => `${kind}-${rest}`;
-const CALL: SlackCall = { repository: "/work/project", bot: "ticket-bot", mode: "issue", caller: "U0CALLER01", channel: "C0SECURITY", ts: "1.1", threadTs: "1.1", text: "the login page is broken" };
+const CALL: SlackCall = { repository: "/work/project", bot: "ticket-bot", mode: "issue", caller: "U0CALLER01", channel: "C0SECURITY", ts: "1.1", threadTs: "1.1", text: "the login page is broken", permalink: "https://example.slack.com/archives/C0SECURITY/p11" };
 
 describe("the mock's Slack sockets", () => {
 	test("hands a call to every listener until it stops listening", () => {

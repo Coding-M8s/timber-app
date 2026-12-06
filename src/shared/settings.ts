@@ -7,6 +7,7 @@ import { isAgentName } from "./repository-agents";
 import { type PortAddresses, readPortAddresses } from "./port-addresses";
 import { type Preferences, readPreferences, writePreferences } from "./preferences";
 import { type SidebarIcons, hasIcons, readIcons, writeIcons } from "./sidebar-icons";
+import { type SlackItemsByRepository, readSlackItems } from "./slack-items";
 import { type SavedWindow, readSavedWindow } from "./window-frame";
 import { type TagColor, isTagColor, readWorktreeTags } from "./worktree-tags";
 
@@ -96,6 +97,8 @@ export interface Settings {
 	botWorktrees?: BotWorktrees;
 	/** Each bot's skipped issues, by the repository's primary checkout (see `BotSkips` in ./bots.ts). Absent when there are none. */
 	botSkips?: BotSkips;
+	/** The issues Slack calls made on this machine, with their threads, by the repository's primary checkout (see `SlackItem` in ./slack-items.ts). Absent when there are none. */
+	slackItems?: SlackItemsByRepository;
 	/**
 	 * The icons of repositories, by primary checkout, and of groups, by id,
 	 * each a bundled icon or an image kept here in base64. Absent when there
@@ -242,14 +245,16 @@ function windowFields(value: Record<string, unknown>): Pick<Settings, "window" |
 }
 
 /** What a settings file keeps about bots, each part read as it would be from the file and left out when it holds none. */
-function botFields(value: Partial<Record<"botApprovals" | "botWorktrees" | "botSkips", unknown>>): Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips"> {
-	const fields: Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips"> = {};
+function botFields(value: Partial<Record<"botApprovals" | "botWorktrees" | "botSkips" | "slackItems", unknown>>): Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips" | "slackItems"> {
+	const fields: Pick<Settings, "botApprovals" | "botWorktrees" | "botSkips" | "slackItems"> = {};
 	const botApprovals = readBotApprovals(value.botApprovals);
 	if (Object.keys(botApprovals).length > 0) fields.botApprovals = botApprovals;
 	const botWorktrees = readBotWorktrees(value.botWorktrees);
 	if (Object.keys(botWorktrees).length > 0) fields.botWorktrees = botWorktrees;
 	const botSkips = readBotSkips(value.botSkips);
 	if (Object.keys(botSkips).length > 0) fields.botSkips = botSkips;
+	const slackItems = readSlackItems(value.slackItems);
+	if (Object.keys(slackItems).length > 0) fields.slackItems = slackItems;
 	return fields;
 }
 

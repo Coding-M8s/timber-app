@@ -101,6 +101,7 @@ import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
 import { createSlackApi } from "./slack-api";
 import { createSlackBots } from "./slack-bots";
+import { createSavedSlackItems } from "./slack-items";
 import { createSlackSetup } from "./slack-setup";
 import { createSlackTokens, slackTokensFilePath } from "./slack-tokens";
 import { createRepositoryTurns } from "./repository-turns";
@@ -288,6 +289,8 @@ const bots = createBotCommands({
 // put in an agent's environment, never logged.
 const slackTokens = createSlackTokens(slackTokensFilePath(settingsFile));
 const slackApi = createSlackApi();
+// Issue mode's items and their threads, kept in the settings file so a queue survives a restart (issue 673).
+const slackItems = createSavedSlackItems(settings);
 // The Slack bots this machine answers for, one socket each. Every list of a repository's bots opens and closes them.
 const slackBots = createSlackBots({
 	tokens: slackTokens,
@@ -296,7 +299,11 @@ const slackBots = createSlackBots({
 	slackOf: bot => bot.settings?.slack ?? null,
 	ownerName: (repository, bot) => slackSetup.ownerName(repository, bot),
 	relist: repository => listBots(repository),
-	onIssueCall: call => tell("a Slack call", () => rpc.send.slackCall(call)),
+	// The window makes the issue and replies in the call's thread, which only now may be written to (./slack-items.ts).
+	onIssueCall: call => {
+		slackItems.relayed(call);
+		tell("a Slack call", () => rpc.send.slackCall(call));
+	},
 	// No onAnswerCall until issue 674, so answer bots get no socket and nobody waits on an answer that never comes.
 });
 /** Timber's list of a repository's bots, which also opens and closes their Slack sockets. */
@@ -1015,6 +1022,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				return result;
 			},
 			slackState: ({ repository, bot, app, owner }) => slackSetup.state(repository, bot, app, owner),
+			// Issue mode (see ./slack-items.ts): a reply only in a thread a call was handed on for, or an item holds.
+			slackReply: async ({ repository, bot, thread, text }) => await slackItems.knows(repository, bot, thread, text)
+				? slackBots.reply(repository, bot, { channel: thread.channel, threadTs: thread.threadTs }, text)
+				: { outcome: "failed", message: `${bot} was not called in that Slack thread, so nothing was posted.` },
+			slackItems: ({ repository }) => slackItems.load(repository),
+			putSlackItem: ({ repository, item }) => slackItems.put(repository, item),
+			removeSlackItem: ({ repository, bot, key }) => slackItems.remove(repository, bot, key),
 			notifyBot: async notice => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });
