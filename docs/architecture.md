@@ -566,15 +566,37 @@ decides, both when it previews and again when it removes.
   while Timber removes the worktree, both are disabled with the reason. Timber refuses the primary checkout anyway, and the main
   process does not rely on the interface's check.
 - **Preview.** Opening the dialog runs
-  `timber __ide-done preview [--keep-branch] [--keep-ignored] [--base=<ref>] -- <registered path>`
+  `timber __ide-done preview [--keep-branch] [--keep-ignored] [--delete-review | --keep-review] [--base=<ref>] -- <registered path>`
   in the primary checkout (`src/bun/done.ts`). It runs no script and removes
   nothing, and it is stopped after 30 seconds. Standard output is the
   preview, read by the pure `readDonePreview` in `src/shared/timber-done.ts`:
   one version 1 record with a snapshot, `expiresAt`, the repository, the
   worktree with its modified, untracked, and ignored files, and the options
-  as Timber understood them. A refusal exits with 1 and says why on standard
+  as Timber understood them, with `review`, the review on the review remote
+  the removal may delete and when (`always` or `merged-author`), or null.
+  Timber prints `deleteReview` and `keepReview` only when given, and the
+  approval file hands each back the same way. A refusal exits with 1 and says why on standard
   error, and that line is shown as it is. A preview for another path or other
   options than were asked for is not used.
+- **The branch's review** (issue 688). Timber 0.5.0 deletes a branch's
+  review, with every reviewer's decisions, for everyone, only for the pull
+  request's author by default, and with `--delete-review` for anyone.
+  `DoneOptions.review` is `keep` (`--keep-review`, the default, and the only
+  value Clean up merged uses), `delete`, or `default` (no flag). Only
+  `doneReviewOption` in `src/shared/timber-done.ts` gives anything but
+  `keep`, and only `doneReviewStart` in
+  `src/mainview/components/done-dialog-parts.ts` calls it with a switch: for
+  a worktree whose `__app-pr` entry says `viewerIsAuthor: true`, read once
+  as the dialog opens, starting as the `reviewDelete` preference says
+  (`src/shared/review-delete-setting.ts`). The main process does not check
+  authorship again before a preview: that would cost a GitHub read per
+  preview, and the options come from the window, which the app trusts as
+  it trusts its other requests. The done record's `reviewCleanup` is read
+  by `readDoneReviewOutcome` into `DoneApplyResult.review`; the store adds
+  it to the toast after a removal (`withReviewOutcome` in
+  `src/mainview/done-format.ts`), or names the review first in the failure
+  when the remote refused the deletion, which Timber reports after the
+  worktree and branch are gone.
 - **Which worktrees.** Both commands act only on a repository in the app's
   list (`RepositoryList.find`) and on a path that `timber ls --json` lists
   for it at that moment. That registered path, verbatim, goes after `--`.
@@ -673,7 +695,9 @@ decides, both when it previews and again when it removes.
 Clean up merged removes every linked worktree of one repository whose pull
 request merged, with the same preview and approval as Done, one worktree at
 a time. It adds no Engine capability: it is `previewDone` and `applyDone`
-once per worktree.
+once per worktree. It always passes `--keep-review`
+(`DEFAULT_DONE_OPTIONS`): one confirmation covers many rows, so deleting a
+review is left to Done and Settings, Repository, Reviews.
 
 - **Entry.** The repository header's menu (right-click, Shift+F10, or the
   context menu key; `cleanUpMenuItems` in
@@ -1105,15 +1129,17 @@ Nothing that depends on Timber is offered until a usable one is found.
   the window (`timberChanged`), with no restart.
 - The app requires the newest Timber release (see
   [the newest Timber release is required](#the-newest-timber-release-is-required)),
-  and never less than 0.3.0, the first release with the machine interface,
+  and never less than 0.5.0, the first release with the machine interface,
   `__app-config`, one-off workflows, `__app-pr` with each pull request's
   reviewers, Jira and Linear keys in any case, `new --branch` and
   `--assign`, which starting work on an issue runs, and `__app-reviewers`
   with Bitbucket account IDs for `pr --reviewer`, which the Reviewers field
-  builds on (0.1.1
+  builds on, and `done --keep-review`, `review list` and `review delete`,
+  which Done and Settings, Repository, Reviews pass and run (0.1.1
   had only the first; 0.1.2 had no `__app-pr`; 0.1.3 read only uppercase
   keys; 0.1.4 had no `--branch` or `--assign`; 0.2.0 had no
-  `__app-reviewers` and refused `--reviewer` on Bitbucket). The
+  `__app-reviewers` and refused `--reviewer` on Bitbucket; 0.4.0 had no
+  `--keep-review`, so every Done would be refused). The
   number and the comparison live in `src/shared/timber-version.ts`. A
   pre-release sorts before its release.
 - The `Engine` contract reports one of three states: ready (path and version),
@@ -3590,7 +3616,7 @@ form that runs `timber pr --result-file`. Timber publishes the branch with the
 rules of `timber publish` and opens the pull request on github.com, or
 since Timber 0.1.4 on bitbucket.org, with its own login; the form's note
 names the host the pull requests were read from. The app never pushes and
-never calls GitHub or Bitbucket. The release the app requires, 0.3.0, has
+never calls GitHub or Bitbucket. The release the app requires, 0.5.0, has
 `timber pr --reviewer` with the record's `reviewers` field
 (Coding-M8s/timber#174), takes a Bitbucket account ID there, and has
 `timber __app-reviewers` (Coding-M8s/timber#240), so none of this has a
@@ -3797,6 +3823,39 @@ version gate of its own.
   with an older one it still checks that nothing changed.
   `tests/pull-request-create.test.tsx` covers the form, the store, and the
   mock endings.
+
+## Deleting a review
+
+Settings, Repository, Reviews (issue 688) lists a repository's reviews on
+its review remote and deletes one, for the pull request's author only. Two
+Engine capabilities, both answered by `src/bun/reviews.ts` for a repository
+in the list and a ready Timber, run in the primary checkout as an
+executable plus an argument array with standard input closed, stopped
+after two minutes, nothing printed logged, and never retried:
+
+- **`listReviews`** runs `timber review list --json`. Timber lists
+  `refs/timber/reviews/*` on the review remote, fetches them into a private
+  namespace to count rounds, deletes that namespace, and reads every
+  branch's pull request in one GitHub lookup. `readReviewList` in
+  `src/shared/timber-reviews.ts` reads version 1 as a whole: exit code 0,
+  each review's branch, ref, rounds, pull request and `viewerIsAuthor`, and
+  whether the pull requests were read; a review remote it could not read is
+  Timber's line from standard error. The interface lists only
+  `viewerIsAuthor: true`, and reads the list only when asked, since it
+  fetches every review.
+- **`deleteReview`** runs `timber review delete --branch <branch> --yes
+  --json` after the interface asked the person, showing that command.
+  `--yes` skips Timber's own question, never its author check: it refuses
+  anyone but the pull request's author, with a reason. A branch that starts
+  with a dash is refused before Timber runs. `readReviewDelete` reads the
+  record whatever the exit code, which must agree with the outcome (0 for
+  deleted, absent, cancelled; 1 for refused, failed, or a local review ref
+  left behind). One stopped at the time limit says the deletion may have
+  landed. The list is read again after every outcome.
+
+The mock (`src/mainview/engine/mock-reviews.ts`) prints what Timber would
+and reads it with the same parsers, with controls for unread authorship, an
+unreadable remote, and each deletion ending.
 
 ## Who can review
 

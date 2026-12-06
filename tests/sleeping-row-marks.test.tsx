@@ -117,7 +117,7 @@ describe("the sidebar after a restart", () => {
 		const { engine, store } = await afterRestart();
 		const preview = await engine.previewDone({ repository: "/work/timber", path: FEATURE, options: DEFAULT_DONE_OPTIONS });
 		if (preview.outcome !== "previewed") throw new Error(preview.failure.diagnostic);
-		expect(await store.applyDone({ repository: "/work/timber", path: FEATURE, preview: preview.id })).toEqual({ outcome: "removed" });
+		expect(await store.applyDone({ repository: "/work/timber", path: FEATURE, preview: preview.id })).toEqual({ outcome: "removed", review: null });
 		await settle();
 		expect(rowOf(store).marks).toEqual([]);
 		expect(chipsOf(store.getState(), featureId)).toEqual([]);

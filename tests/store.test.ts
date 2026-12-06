@@ -142,6 +142,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Issue trackers as the mock acts them out. Their own tests are in new-worktree-tracker.test.tsx.
 		readIssueTrackers: async () => ({ ok: false, message: "Not read in these tests." }),
 		readReviewers: async () => ({ ok: false, message: "Not read in these tests." }),
+		listReviews: async () => ({ ok: false, message: "Not read in these tests." }),
+		deleteReview: async () => ({ ok: false, message: "Not run in these tests." }),
 		readReview: async () => ({ ok: false, reason: null, message: "Not read in these tests.", unsupported: false }),
 		decideReview: async () => ({ ok: false, reason: null, message: "Not read in these tests.", unsupported: false }),
 		syncReview: async () => ({ ok: false, reason: null, message: "Not read in these tests.", unsupported: false }),
@@ -1208,8 +1210,8 @@ describe("removing a worktree", () => {
 
 	test("a preview is passed on as it is, and reads nothing again", async () => {
 		const { store, previews, loads } = await loadedStore();
-		const asked = store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: true, keepIgnored: false, base: null } });
-		expect(previews[0]!.request).toEqual({ repository: TIMBER, path: FEATURE, options: { keepBranch: true, keepIgnored: false, base: null } });
+		const asked = store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } });
+		expect(previews[0]!.request).toEqual({ repository: TIMBER, path: FEATURE, options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } });
 		previews[0]!.resolve({ outcome: "failed", failure });
 		expect(await asked).toEqual({ outcome: "failed", failure });
 		expect(loads.length).toBe(0);
@@ -1217,7 +1219,7 @@ describe("removing a worktree", () => {
 
 	test("a preview that the engine could not answer is a failed preview, not an error", async () => {
 		const { store, previews } = await loadedStore();
-		const asked = store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null } });
+		const asked = store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null, review: "keep" } });
 		previews[0]!.reject(new Error("The request timed out"));
 		expect(await asked).toEqual({ outcome: "failed", failure: { command: null, diagnostic: "The preview did not answer: The request timed out", output: null } });
 	});
@@ -1230,14 +1232,14 @@ describe("removing a worktree", () => {
 		expect(applies.map(apply => apply.request)).toEqual([request]);
 		expect(loads.length).toBe(0);
 
-		applies[0]!.resolve({ outcome: "removed" });
+		applies[0]!.resolve({ outcome: "removed", review: null });
 		await settle();
 		// The list is asked for, and the answer waits for it.
 		expect(loads.map(load => load.path)).toEqual([TIMBER]);
 		expect(answer).toBeNull();
 		loads[0]!.resolve(without(FEATURE));
 		await asked;
-		expect(answer).toEqual({ outcome: "removed" });
+		expect(answer).toEqual({ outcome: "removed", review: null });
 		expect(repositoryIn([...store.getState().repositories], TIMBER).worktrees.some(worktree => worktree.path === FEATURE)).toBe(false);
 		expect(store.getState().selection).toEqual({ repository: TIMBER, worktree: TIMBER_ID });
 		// One removal and one reload of that repository, and nothing else.
@@ -1287,10 +1289,10 @@ describe("removing a worktree", () => {
 	test("a reload that fails after the removal does not hide how the removal ended", async () => {
 		const { store, applies, loads } = await loadedStore();
 		const asked = store.applyDone(request);
-		applies[0]!.resolve({ outcome: "removed" });
+		applies[0]!.resolve({ outcome: "removed", review: null });
 		await settle();
 		loads[0]!.reject(new Error("Git is busy"));
-		expect(await asked).toEqual({ outcome: "removed" });
+		expect(await asked).toEqual({ outcome: "removed", review: null });
 		expect(store.getState().error).toEqual({ repository: TIMBER, message: "Git is busy" });
 	});
 });

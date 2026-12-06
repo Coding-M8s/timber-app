@@ -39,6 +39,8 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
 		// The Bitbucket login is the machine's alone (issue 661).
 		...repository ? [] : inGroup(SETTINGS_GROUP_TITLES.bitbucket, ["Bitbucket email", "Bitbucket API token", "Remove the saved Bitbucket login"]),
 		{ label: SETTINGS_GROUP_TITLES.workflows },
+		// The app's own, under Timber's groups: one repository's reviews (issue 688).
+		...repository ? inGroup("Reviews", ["Delete my review on Done"]) : [],
 	];
 }
 

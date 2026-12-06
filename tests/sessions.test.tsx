@@ -322,7 +322,7 @@ describe("several sessions in one worktree", () => {
 
 	test("Done ends every session of the removed worktree", async () => {
 		const { engine, store, one, two, three } = await withThreeSessions();
-		const preview = await store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null } });
+		const preview = await store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null, review: "keep" } });
 		if (preview.outcome !== "previewed") throw new Error("No preview");
 		await store.applyDone({ repository: TIMBER, path: FEATURE, preview: preview.id });
 		await settle();

@@ -105,7 +105,7 @@ describe("tags in the sidebar", () => {
 	test("a worktree removed with Done loses its tag, so one made later at its path is Work", async () => {
 		const { store, engine } = await startedStore();
 		await store.setWorktreeTag(TIMBER, LOOKUP, "review");
-		const preview = await engine.previewDone({ repository: TIMBER, path: LOOKUP, options: { keepBranch: false, keepIgnored: false, base: null } });
+		const preview = await engine.previewDone({ repository: TIMBER, path: LOOKUP, options: { keepBranch: false, keepIgnored: false, base: null, review: "keep" } });
 		if (preview.outcome !== "previewed") throw new Error("no preview");
 		expect((await store.applyDone({ repository: TIMBER, path: LOOKUP, preview: preview.id })).outcome).toBe("removed");
 		expect((await engine.listSidebarTags()).worktrees).toEqual({});

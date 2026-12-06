@@ -262,6 +262,10 @@ export const recordedDone = {
 		everyOption: doneFixture("preview-keep-branch-keep-ignored-base.json"),
 		detached: doneFixture("preview-detached.json"),
 		unpublished: doneFixture("preview-unpublished.json"),
+		// Timber 0.5.0, in a repository whose review remote is origin: plain, --delete-review, and --keep-review (issue 688).
+		reviewMergedAuthor: doneFixture("preview-review-merged-author.json"),
+		reviewDelete: doneFixture("preview-review-delete.json"),
+		reviewKeep: doneFixture("preview-review-keep.json"),
 	},
 	refusals: JSON.parse(doneFixture("refusals.json")) as Record<"primary" | "locked" | "keep-ignored" | "missing-base" | "own-base" | "not-a-worktree" | "relative-path", string>,
 	results: {
@@ -270,6 +274,8 @@ export const recordedDone = {
 		otherTarget: doneFixture("result-other-target.json"),
 		primary: doneFixture("result-primary.json"),
 		partial: doneFixture("result-partial.json"),
+		// Timber 0.5.0: --delete-review with a review on origin.
+		reviewDeleted: doneFixture("result-review-delete-requested.json"),
 	},
 };
 

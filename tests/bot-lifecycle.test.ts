@@ -28,7 +28,7 @@ const link = (change: Partial<BotWorktree> = {}): BotWorktree => ({
 
 const pull = (state: PullRequestState, url = PR_URL): PullRequest => ({
 	number: Number(url.split("/").at(-1)), url, title: "88: Fix crash on resize", state, baseBranch: "main",
-	checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "",
+	checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null,
 });
 
 const listWith = (entry: BotWorktree, found: PullRequest | null, branch = entry.branch): PullRequestList => ({

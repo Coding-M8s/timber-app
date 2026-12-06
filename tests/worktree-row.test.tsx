@@ -198,7 +198,7 @@ describe("what leads the second line (issue 477)", () => {
 	const github: Worktree = { ...clean, issue: { kind: "linked", tracker: "github", key: "230", url: "https://github.com/example/app/issues/230" } };
 	const jira: Worktree = { ...clean, issue: { kind: "linked", tracker: "jira", key: "ENG-12", url: "https://example.atlassian.net/browse/ENG-12" } };
 	const pull = (outcome: "found" | "none" | "failed" = "found"): PullRequestEntry => outcome === "found"
-		? { path: clean.path, branch: "feat/x", outcome, pullRequest: { number: 241, url: "https://github.com/example/app/pull/241", title: "Make x", state: "open", baseBranch: "main", checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "" } }
+		? { path: clean.path, branch: "feat/x", outcome, pullRequest: { number: 241, url: "https://github.com/example/app/pull/241", title: "Make x", state: "open", baseBranch: "main", checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }
 		: outcome === "none" ? { path: clean.path, branch: "feat/x", outcome } : { path: clean.path, branch: "feat/x", outcome, reason: "offline", diagnostic: "offline" };
 	const open = () => {};
 	const draw = (worktree: Worktree, entry: PullRequestEntry | null = null, issue?: IssueEntry) =>

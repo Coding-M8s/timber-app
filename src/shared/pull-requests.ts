@@ -100,6 +100,13 @@ export interface PullRequest {
 	reviewersComplete: boolean;
 	/** The body as written, made safe to show as plain text: line breaks and tabs kept, other control characters replaced. Never trusted markup. May be empty. */
 	description: string;
+	/**
+	 * Whether the signed-in GitHub login opened it: GitHub's `viewerDidAuthor`,
+	 * from Timber 0.5.0. Null when it is not known: on Bitbucket, which does
+	 * not report it, and from an older Timber. Only `true` lets the app offer
+	 * to delete the branch's review (issue 688).
+	 */
+	viewerIsAuthor: boolean | null;
 }
 
 /** What Timber found for one worktree, named by its Git-registered path, as in `timber ls --json`. */
@@ -188,6 +195,9 @@ function readReviewers(value: unknown): Reviewer[] | null {
 	return reviewers;
 }
 
+/** Whether the signed-in login opened it. Absent from a Timber before 0.5.0. Anything but a boolean is not known, never a yes. */
+const readViewerIsAuthor = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
+
 /** Null when the value is not one pull request. Fields this app does not use are ignored. */
 function readPullRequest(value: unknown): PullRequest | null {
 	if (!isFields(value)) return null;
@@ -199,7 +209,7 @@ function readPullRequest(value: unknown): PullRequest | null {
 	const checks = readChecks(value.checks);
 	const reviewers = readReviewers(value.reviewers);
 	if (checks === null || reviewers === null) return null;
-	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description) };
+	return { number, url, title: displayText(title.trim()), state, baseBranch: displayText(baseBranch), checks, review, reviewers, reviewersComplete, description: descriptionText(description), viewerIsAuthor: readViewerIsAuthor(value.viewerIsAuthor) };
 }
 
 /** Null when the value is not one entry, or its fields do not agree with its outcome. */

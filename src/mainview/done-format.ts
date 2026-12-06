@@ -1,5 +1,5 @@
 import type { SyncState } from "../shared/model";
-import { DONE_PREVIEW_MINUTES, type DonePreview } from "../shared/timber-done";
+import { DONE_PREVIEW_MINUTES, type DonePreview, type DoneReviewKeptReason, type DoneReviewOutcome } from "../shared/timber-done";
 
 /**
  * The wording of the Done dialog. Pure. It only puts into words what Timber's
@@ -12,8 +12,70 @@ import { DONE_PREVIEW_MINUTES, type DonePreview } from "../shared/timber-done";
  * only said of what stops existing with the folder: its files and its branch.
  */
 
-/** Said in every preview: Timber's cleanup works on local state only. */
+/** Said in a preview that deletes no review: Timber's cleanup then works on local state only. */
 export const DONE_REMOTE_NOTE = "Nothing on a remote is touched. Remote branches and remote-tracking refs stay as they are.";
+
+/** Clean up merged keeps every branch's review (`--keep-review`): deleting one is decided one review at a time, by its author. */
+export const CLEAN_UP_REVIEWS_NOTE = "Each branch's review stays on the remote. Its pull request's author can delete it from Done, or from Settings, Repository, Reviews.";
+
+/** The label of the author's switch (issue 688). */
+export const DONE_REVIEW_SWITCH_LABEL = "Delete the review for everyone";
+
+/** What the author's switch does, under its label. */
+export const DONE_REVIEW_SWITCH_HINT = "Removes the branch's review from the review remote, with every reviewer's decisions, for everyone.";
+
+/** Why the author's switch is off while the branch is kept: Timber deletes a review only with its branch. */
+export const DONE_REVIEW_KEEP_BRANCH_HINT = "Keeping the local branch keeps its review too.";
+
+/** Said instead of the switch to anyone but the pull request's author, or when the author is not known. */
+export const DONE_REVIEW_STAYS = "The review stays on the remote for its author.";
+
+/**
+ * What the preview says of remote refs: nothing is touched, or the branch's
+ * review is deleted for everyone, always or on the condition Timber checks.
+ * `asked` is true when the person turned the author's switch on, so a
+ * review that Timber keeps anyway is said to be kept.
+ */
+export function describeRemoteEffect(preview: DonePreview, asked: boolean): string {
+	const { review } = preview;
+	const rest = "Nothing else on a remote is touched.";
+	if (review === null) {
+		const kept = asked && preview.worktree.branch !== null && !preview.options.keepBranch;
+		return kept ? `Timber keeps the branch's review for this repository (its delete_review_after_merge setting, or no review remote). ${DONE_REMOTE_NOTE}` : DONE_REMOTE_NOTE;
+	}
+	const target = `the review ${review.ref} on ${review.remote}, with every reviewer's decisions,`;
+	if (review.when === "always") return `After the branch is deleted, ${target} is deleted for everyone. ${rest}`;
+	return `If your pull request merged this branch's last commit, ${target} is deleted for everyone after the branch is. Otherwise it stays. ${rest}`;
+}
+
+const KEPT_WORDS: Record<DoneReviewKeptReason, string> = {
+	"not-author": "the pull request is someone else's",
+	"not-merged": "the pull request has not merged",
+	"different-commit": "the pull request merged a different commit than the branch's last one",
+	"no-pull-request": "no pull request from the branch was found",
+	offline: "the review remote or GitHub could not be reached",
+	"sign-in-needed": "GitHub needs a sign-in",
+	"not-github": "the review remote is not on GitHub",
+	"lookup-failed": "the pull request could not be read",
+	setting: "Timber's delete_review_after_merge setting keeps it",
+};
+
+/** What became of the branch's review, as the done record says it (issue 688). */
+export function describeReviewOutcome(outcome: DoneReviewOutcome): string {
+	switch (outcome.kind) {
+		case "deleted":
+			return "Review deleted for everyone";
+		case "kept":
+			return `Review kept: ${KEPT_WORDS[outcome.reason]}`;
+		case "failed":
+			return `Couldn't delete the review: ${outcome.ref}`;
+	}
+}
+
+/** A toast with the review's outcome after it, when there is one. */
+export function withReviewOutcome(toast: string, outcome: DoneReviewOutcome | null | undefined): string {
+	return outcome ? `${toast}. ${describeReviewOutcome(outcome)}` : toast;
+}
 
 export const DONE_EXPIRED_NOTE = `This preview expired. Timber accepts a preview for ${DONE_PREVIEW_MINUTES} minutes, so ask for a new one.`;
 

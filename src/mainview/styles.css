@@ -4730,6 +4730,39 @@ pre:focus-visible {
 	gap: 8px;
 }
 
+/* The author's "Delete the review for everyone" switch, with its hint (issue 688). */
+.done-review {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.done-review .done-hint {
+	margin: 0 0 0 24px;
+}
+
+/* Settings, Repository, Reviews (issue 688). */
+.review-card-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow-wrap: anywhere;
+}
+
+.review-confirm {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.review-confirm-actions,
+.review-list-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+
 .done-line,
 .done-warning,
 .done-note {

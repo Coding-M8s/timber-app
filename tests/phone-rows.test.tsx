@@ -32,7 +32,7 @@ Object.assign(process.env, ISOLATED);
 
 const pull = (number: number): PullRequest => ({
 	number, url: `https://github.com/example/mine/pull/${number}`, title: "Add the sample", state: "open", baseBranch: "main",
-	checks: { summary: "passing", passing: 2, failing: 0, pending: 0, runs: [] }, review: "review-required", reviewers: [], reviewersComplete: true, description: "",
+	checks: { summary: "passing", passing: 2, failing: 0, pending: 0, runs: [] }, review: "review-required", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null,
 });
 
 const agent = (worktree: Worktree, id: string, name: string): TerminalSession => ({

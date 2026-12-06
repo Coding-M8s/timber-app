@@ -24,6 +24,7 @@ import { TimberFailureDetails } from "../TimberFailureDetails";
 import { SettingsSavingContext } from "./settings-saving";
 import { SettingsLinks } from "./SettingsLinks";
 import { SettingsCard, SettingsGroup as SettingsGroupView, SettingsGroupHead, SettingsPage, SettingsRows } from "./SettingsSection";
+import { ReviewsGroup } from "./ReviewsGroup";
 import { groupBlocked, groupRest, loginsToSave, scopeWorkflows, textFieldLook, workflowsBlocked } from "./timber-sections-parts";
 import {
 	type BitbucketDraft, BITBUCKET_LOGIN_DESCRIPTION, BITBUCKET_LOGIN_UNKNOWN, EMPTY_BITBUCKET_DRAFT, bitbucketChanged, bitbucketCheckCredentials, bitbucketCredentials,
@@ -1477,7 +1478,12 @@ export function RepositorySection() {
 			{repository === null
 				? <p className="dialog-note">{TIMBER_SCOPE_TEXT.noRepository}</p>
 				// A new repository starts afresh: nothing typed for another one carries over.
-				: <TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} />}
+				: (
+					<>
+						<TimberScopeSettings key={repository} scope="repository" repository={repository} focusGroup={focusGroup} />
+						<ReviewsGroup key={`reviews:${repository}`} repository={repository} />
+					</>
+				)}
 		</SettingsPage>
 	);
 }

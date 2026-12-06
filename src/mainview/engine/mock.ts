@@ -31,14 +31,16 @@ import { notFoundOnPath } from "../../shared/search-path";
 import { type Preferences, applyPreferenceChange, defaultPreferences } from "../../shared/preferences";
 import { type RepositoryAgents, forgetRepositoryAgent, pickOf, readRepositoryAgentChange, repositoryAgentsOf, withRepositoryAgents } from "../../shared/repository-agents";
 import { forgetPullRepository } from "../../shared/pull-confirm-setting";
+import { forgetReviewDeleteRepository } from "../../shared/review-delete-setting";
 import {
-	type DoneApplyResult, type DoneOptions, type DonePreviewResult, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview, readDonePreview,
+	type DoneApplyResult, type DoneOptions, type DonePreviewResult, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview, readDoneApply, readDonePreview,
 } from "../../shared/timber-done";
+import type { PullRequestEntry } from "../../shared/pull-requests";
 import type { FetchFailureKind, FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import type { RebaseResult } from "../../shared/timber-rebase";
 import type { ResolveRebaseConflictsRequest } from "../../shared/rebase-agent";
 import type { SetBaseResult } from "../../shared/timber-base";
-import { failureOf, readTimberResult } from "../../shared/timber-result";
+import { readTimberResult } from "../../shared/timber-result";
 import { APP_VERSION } from "../../shared/app-info";
 import { type AvailableUninstallPlan, UNINSTALL_ARGUMENTS, type UninstallRequest } from "../../shared/uninstall";
 import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
@@ -64,6 +66,7 @@ import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
 import { type IssueControls, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type ReviewArtifactControls, createMockReviewArtifacts } from "./mock-review-artifacts";
 import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
+import { type ReviewControls, createMockReviews } from "./mock-reviews";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
 import { createMockIssueFields } from "./mock-issue-fields";
 import { type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_ASSIGNEE_MESSAGE, UNSUPPORTED_FIELDS_MESSAGE } from "../../shared/bots";
@@ -462,7 +465,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls {
+export interface MockEngine extends Engine, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Report that a repository changed, as the main process would. */
@@ -590,6 +593,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	 * The worktree stays. Starts from `sampleRemovalRefusals`.
 	 */
 	refuseRemovals(path: string, diagnostic: string | null): void;
+	/** Make the pretend review remote refuse to delete this branch's review on Done, with these words, or pass null to let it. */
+	refuseReviewDeletion(branch: string, diagnostic: string | null): void;
 	/**
 	 * Decide how "Open in editor" ends from now on, for an editor that is set
 	 * and a worktree that is listed: "opens" (the start), "not-found" (the
@@ -767,7 +772,39 @@ export function donePreviewRefusal(target: Worktree, ignoredHere: readonly strin
 		return `Base branch ${options.base} is missing or ambiguous. Select an exact branch.`;
 	}
 	if (!options.keepBranch && target.branch !== null && target.branch === options.base) return "The cleanup target is the base branch and cannot be deleted.";
+	if (options.review === "delete") {
+		if (options.keepBranch) return "Cannot combine --keep-branch and --delete-review; the review is deleted only with its branch.";
+		if (target.branch === null) return "--delete-review needs a worktree on a branch; this worktree has a detached HEAD.";
+	}
 	return null;
+}
+
+/** The review on the remote a preview says the removal may delete, as Timber 0.5.0 prints it: the sample repositories all review on origin. */
+export function donePreviewReview(target: Worktree, options: DoneOptions): { remote: string; ref: string; when: "always" | "merged-author" } | null {
+	if (target.branch === null || options.keepBranch || options.review === "keep") return null;
+	return { remote: "origin", ref: `refs/timber/reviews/${target.branch}`, when: options.review === "delete" ? "always" : "merged-author" };
+}
+
+/**
+ * What the acted `timber done` records of the branch's review once the
+ * branch is deleted, as Timber decides it: kept on request, deleted on
+ * request, and otherwise deleted only for the author of a merged pull request.
+ */
+export function doneReviewCleanup(branch: string, options: DoneOptions, entry: PullRequestEntry | null) {
+	const ref = `refs/timber/reviews/${branch}`;
+	const pullRequest = entry?.outcome === "found" ? { number: entry.pullRequest.number, url: entry.pullRequest.url, state: entry.pullRequest.state } : null;
+	const remote = (outcome: string, reason: string | null) => ({ name: "origin", ref, outcome, reason, pullRequest, diagnostic: null });
+	if (options.review === "keep") return { branch, deletedRefs: [], retainedRefs: [], remote: remote("kept", "keep-review"), failed: false };
+	if (options.review === "delete") return { branch, deletedRefs: [], retainedRefs: [], remote: remote("deleted-requested", null), failed: false };
+	const kept = mergedAuthorKept(entry);
+	return { branch, deletedRefs: [], retainedRefs: [], remote: kept === null ? remote("deleted-merged-author", null) : remote("kept", kept), failed: false };
+}
+
+/** Why Timber's own rule keeps a review: it deletes only for the signed-in login's merged pull request. Null when it deletes. */
+function mergedAuthorKept(entry: PullRequestEntry | null): string | null {
+	if (entry?.outcome !== "found") return "no-pull-request";
+	if (entry.pullRequest.viewerIsAuthor !== true) return "not-author";
+	return entry.pullRequest.state === "merged" ? null : "not-merged";
 }
 
 /** What Timber records of a preview of removing the worktree at `path`, before its snapshot and expiry. */
@@ -780,7 +817,11 @@ export function donePreviewFields(repositoryPath: string, path: string, target: 
 			status: { kind: "known", modified: changes.modified, untracked: changes.untracked, ignored: ignoredHere },
 			canonicalPath: target.canonicalPath ?? path, detached: target.detached,
 		},
-		options: { keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, ...(options.base === null ? {} : { base: options.base }) },
+		options: {
+			keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, ...(options.base === null ? {} : { base: options.base }),
+			...(options.review === "delete" ? { deleteReview: true } : options.review === "keep" ? { keepReview: true } : {}),
+		},
+		review: donePreviewReview(target, options),
 	};
 }
 
@@ -1020,6 +1061,8 @@ export function createMockEngine(
 	let branchDeletionFails = false;
 	let doneDelay = 0;
 	const removalRefusals = new Map<string, string>(Object.entries(sampleRemovalRefusals));
+	/** Branches whose review the pretend remote refuses to delete, with its words. */
+	const reviewDeletionRefusals = new Map<string, string>();
 
 	/**
 	 * What Timber would print for a preview right now, or why there is none.
@@ -1065,14 +1108,14 @@ export function createMockEngine(
 		// What Timber would write to its result file, read exactly as the main process reads the real one.
 		const command = describeDoneApply(path);
 		const approvedRecord = JSON.parse(approved.text) as { repository: unknown; worktree: { branch: string | null; head: string | null } };
-		const ended = (diagnostic: string | null, printed: string): DoneApplyResult => {
+		const ended = (diagnostic: string | null, printed: string, reviewCleanup?: unknown): DoneApplyResult => {
 			const exitCode = diagnostic === null ? 0 : 1;
 			const text = JSON.stringify({
 				schemaVersion: 1, command: "done", outcome: diagnostic === null ? "succeeded" : "failed", exitCode,
 				repository: approvedRecord.repository, worktree: approvedRecord.worktree, materialized: false, diagnostic,
+				...(reviewCleanup === undefined ? {} : { reviewCleanup }),
 			});
-			const failure = failureOf({ command, result: readTimberResult("done", text, exitCode), output: { text: printed, truncated: false } });
-			return failure ? { outcome: "failed", ran: true, failure } : { outcome: "removed" };
+			return readDoneApply({ command, result: readTimberResult("done", text, exitCode), output: { text: printed, truncated: false } });
 		};
 		const now = previewRecord(repositoryPath, path, approved.options);
 		if ("refused" in now) return now.ran === false ? refused(now.refused) : ended(now.refused, `error: ${now.refused}\n`);
@@ -1084,6 +1127,8 @@ export function createMockEngine(
 		const refusal = removalRefusals.get(path);
 		if (refusal !== undefined) return ended(refusal, `error: ${refusal}\n`);
 
+		// Timber reads the branch's pull request before it deletes anything, as done does with the upstream.
+		const pullRequest = pullRequests.pullRequestEntryOf(repositoryPath, path);
 		// The folder goes, and with it the worktree's place in the list and its tag.
 		forgetWorktree(repositoryPath, path);
 		current = current.map(repository => repository.path === repositoryPath
@@ -1095,7 +1140,17 @@ export function createMockEngine(
 			const partial = `The worktree was removed from ${path}, but local branch ${branch} was not deleted: Could not conditionally delete local branch ${branch}. Local branch ${branch} was retained at ${head}. Inspect the branch and retry cleanup.`;
 			return ended(partial, `error: ${partial}\n`);
 		}
-		return ended(null, `Removed worktree at ${path}\n`);
+		return endReview(branch, approved.options, pullRequest, ended, `Removed worktree at ${path}\n`);
+	};
+
+	/** How the acted `timber done` ends once the worktree is gone: with what became of the branch's review, which the remote may refuse to delete. */
+	const endReview = (branch: string | null, options: DoneOptions, pullRequest: PullRequestEntry | null, ended: (diagnostic: string | null, printed: string, reviewCleanup?: unknown) => DoneApplyResult, printed: string): DoneApplyResult => {
+		if (branch === null || options.keepBranch) return ended(null, printed);
+		const cleanup = doneReviewCleanup(branch, options, pullRequest);
+		const failing = reviewDeletionRefusals.get(branch);
+		if (failing === undefined || !cleanup.remote.outcome.startsWith("deleted")) return ended(null, printed, cleanup);
+		const refused = { ...cleanup, remote: { ...cleanup.remote, outcome: "failed", diagnostic: failing } };
+		return ended(`The remote refused to delete ${refused.remote.ref}: ${failing}`, printed, refused);
 	};
 
 	// "Open in editor", acted out with the same checks as the main process, and nothing started.
@@ -1417,6 +1472,7 @@ export function createMockEngine(
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), () => timberConfig.bitbucketLoginSaved());
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
+	const reviews = createMockReviews(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewArtifacts = createMockReviewArtifacts(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));
 	const { move: moveIssue, listed: asMoved, ...moveSupport } = issueMoves;
@@ -1572,6 +1628,7 @@ export function createMockEngine(
 		...pullRequests,
 		...issues,
 		...reviewers,
+		...reviews,
 		...reviewArtifacts,
 		...issueLists,
 		...issueStatuses,
@@ -1598,7 +1655,7 @@ export function createMockEngine(
 		async removeRepository(path) {
 			current = current.filter(repository => repository.path !== path);
 			layout = forgetRepository(layout, path);
-			preferences = { ...preferences, pull: forgetPullRepository(preferences.pull, path) };
+			preferences = { ...preferences, pull: forgetPullRepository(preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(preferences.reviewDelete, path) };
 			forgetIcon({ kind: "repository", path });
 			forgetPortAddress(path);
 			forgetTarget({ kind: "repository", path });
@@ -2022,6 +2079,10 @@ export function createMockEngine(
 		refuseRemovals(path, diagnostic) {
 			if (diagnostic === null) removalRefusals.delete(path);
 			else removalRefusals.set(path, diagnostic);
+		},
+		refuseReviewDeletion(branch, diagnostic) {
+			if (diagnostic === null) reviewDeletionRefusals.delete(branch);
+			else reviewDeletionRefusals.set(branch, diagnostic);
 		},
 		setDoneDelay(milliseconds) {
 			doneDelay = milliseconds;

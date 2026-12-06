@@ -113,7 +113,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a crowded
 			const store = ${STORE};
 			const worktree = store.getState().repositories.find(repository => repository.path === ${JSON.stringify(REPOSITORY)})
 				.worktrees.find(worktree => worktree.path === ${JSON.stringify(WORKTREE)});
-			const preview = await store.previewDone({ repository: ${JSON.stringify(REPOSITORY)}, path: worktree.path, options: { keepBranch: false, keepIgnored: false, base: null } });
+			const preview = await store.previewDone({ repository: ${JSON.stringify(REPOSITORY)}, path: worktree.path, options: { keepBranch: false, keepIgnored: false, base: null, review: "keep" } });
 			await store.removeWorktree({ repository: ${JSON.stringify(REPOSITORY)}, worktree, preview: preview.id, toast: "Removed", announce: false });
 		})()`);
 		await page.until(`${ITEM}?.classList.contains("removal-failed")`, "the removal failed");

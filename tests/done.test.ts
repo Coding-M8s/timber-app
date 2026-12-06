@@ -10,6 +10,9 @@ import { runTimberWithResultFile } from "../src/bun/timber-run";
 import { quoteWord } from "../src/shared/command-line";
 import type { Repository, TimberStatus } from "../src/shared/model";
 import { DEFAULT_DONE_OPTIONS, type DoneOptions, doneApplyArguments } from "../src/shared/timber-done";
+
+/** The options the recorded Timber 0.1.1 previews are for: no review flag, which 0.1.1 did not have. */
+const RECORDED_OPTIONS: DoneOptions = { ...DEFAULT_DONE_OPTIONS, review: "default" };
 import { APPROVAL_FILE_PLACEHOLDER } from "../src/shared/timber-result";
 import { type StandInRun, REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, recordedDone, recordedHere, standInResultTimber } from "./support/timber";
 
@@ -139,7 +142,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 		expect(result.preview).toMatchObject({
 			worktree: { path, branch, primary: false },
 			repository: { primaryWorktreeRoot: primary },
-			options: { keepBranch: false, discardIgnored: true, base: null },
+			options: { keepBranch: false, discardIgnored: true, base: null, deleteReview: false, keepReview: true },
 		});
 		expect(result.preview.expiresAt).toBeGreaterThan(Date.now() + 9 * 60_000);
 		expect(result.preview.expiresAt).toBeLessThanOrEqual(Date.now() + 10 * 60_000);
@@ -153,7 +156,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 	test("the removal deletes the worktree with its files, and the branch", async () => {
 		const { path, branch } = tree("remove");
 		dirty(path);
-		expect(await apply(path, await previewed(path))).toEqual({ outcome: "removed" });
+		expect(await apply(path, await previewed(path))).toEqual({ outcome: "removed", review: null });
 		expect(existsSync(path)).toBe(false);
 		expect(isListed(path)).toBe(false);
 		expect(hasBranch(branch)).toBe(false);
@@ -162,7 +165,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 
 	test("with keep branch, the folder goes and the branch stays", async () => {
 		const { path, branch } = tree("keep");
-		expect(await apply(path, await previewed(path, { keepBranch: true }))).toEqual({ outcome: "removed" });
+		expect(await apply(path, await previewed(path, { keepBranch: true }))).toEqual({ outcome: "removed", review: null });
 		expect(existsSync(path)).toBe(false);
 		expect(isListed(path)).toBe(false);
 		expect(hasBranch(branch)).toBe(true);
@@ -172,11 +175,11 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 		const { path, branch } = tree("base");
 		const missing = await preview(path, { base: "no-such-branch" });
 		expect(missing).toMatchObject({ outcome: "failed", failure: { diagnostic: "Base branch no-such-branch is missing or ambiguous. Select an exact branch.", output: null } });
-		expect(missing.outcome === "failed" && missing.failure.command).toBe(`timber __ide-done preview --base=no-such-branch -- '${path}'`);
+		expect(missing.outcome === "failed" && missing.failure.command).toBe(`timber __ide-done preview --keep-review --base=no-such-branch -- '${path}'`);
 
 		const result = await preview(path, { base: "main" });
 		expect(result).toMatchObject({ outcome: "previewed", preview: { options: { base: "main" } } });
-		expect(await apply(path, result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed" });
+		expect(await apply(path, result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed", review: null });
 		expect(hasBranch(branch)).toBe(false);
 	});
 
@@ -203,13 +206,13 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 		// A new preview shows the new file, and approving that one works.
 		const fresh = await preview(path);
 		expect(fresh).toMatchObject({ outcome: "previewed", preview: { worktree: { changes: { untracked: ["late.txt"] } } } });
-		expect(await apply(path, fresh.outcome === "previewed" ? fresh.id : "")).toEqual({ outcome: "removed" });
+		expect(await apply(path, fresh.outcome === "previewed" ? fresh.id : "")).toEqual({ outcome: "removed", review: null });
 	});
 
 	test("a preview can be approved once", async () => {
 		const { path } = tree("once");
 		const id = await previewed(path);
-		expect(await apply(path, id)).toEqual({ outcome: "removed" });
+		expect(await apply(path, id)).toEqual({ outcome: "removed", review: null });
 		const again = await apply(path, id);
 		expect(again).toMatchObject({ outcome: "failed", ran: false });
 		expect(again.outcome === "failed" && again.failure.diagnostic).toContain("no longer holds that preview");
@@ -221,7 +224,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 		const result = await preview(primary);
 		expect(result).toEqual({
 			outcome: "failed",
-			failure: { command: `timber __ide-done preview -- '${primary}'`, diagnostic: "Select an existing linked worktree; the primary worktree cannot be removed.", output: null },
+			failure: { command: `timber __ide-done preview --keep-review -- '${primary}'`, diagnostic: "Select an existing linked worktree; the primary worktree cannot be removed.", output: null },
 		});
 		// A preview of another worktree does not approve the primary checkout either.
 		expect(await apply(primary, await previewed(path))).toMatchObject({ outcome: "failed", ran: false });
@@ -342,7 +345,7 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 		const commit = git(path, "rev-parse", "HEAD").trim();
 		const result = await preview(path);
 		expect(result).toMatchObject({ outcome: "previewed", preview: { worktree: { head: commit, changes: { kind: "known", modified: [], untracked: [] } }, ignored: [] } });
-		expect(await apply(path, result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed" });
+		expect(await apply(path, result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed", review: null });
 		// This is why the dialog words this case itself, from the upstream state the list already shows.
 		expect(hasBranch(branch)).toBe(false);
 		expect(git(primary, "branch", "--contains", commit).trim()).toBe("");
@@ -419,7 +422,7 @@ describe("with a stand-in for Timber", () => {
 		return {
 			timber,
 			ran: () => existsSync(join(dirname(timber.path), "notes.json")),
-			preview: (options: Partial<DoneOptions> = {}) => done.preview({ ...request, options: { ...DEFAULT_DONE_OPTIONS, ...options } }),
+			preview: (options: Partial<DoneOptions> = {}) => done.preview({ ...request, options: { ...RECORDED_OPTIONS, ...options } }),
 			apply: (id: string) => done.apply({ ...request, preview: id }),
 		};
 	}
@@ -436,7 +439,7 @@ describe("with a stand-in for Timber", () => {
 		// The interface gets a name for the preview, and nothing of what was printed beyond what it shows.
 		expect(Object.keys(result).sort()).toEqual(["id", "outcome", "preview"]);
 
-		expect(await apply(result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed" });
+		expect(await apply(result.outcome === "previewed" ? result.id : "")).toEqual({ outcome: "removed", review: null });
 		const notes = timber.notes();
 		expect(JSON.parse(Buffer.from(notes.approval!, "base64").toString("utf8"))).toEqual({
 			schemaVersion: 1,
@@ -518,7 +521,7 @@ describe("with a stand-in for Timber", () => {
 		const gone = join(root, "sample-worktrees", "feat-gone");
 		const timber = standInResultTimber(root, `stand-in-${++count}`, { result: null, stdout: here(recordedDone.previews.dirty) });
 		const done = createDone({ timber: async () => ready(timber.path), findRepository: async () => listed([gone]), temporaryRoot: scratch, now: recordedNow });
-		await done.preview({ repository, path: gone, options: DEFAULT_DONE_OPTIONS });
+		await done.preview({ repository, path: gone, options: RECORDED_OPTIONS });
 		expect(existsSync(gone)).toBe(false);
 		expect(timber.notes().arguments.at(-1)).toBe(gone);
 	});
@@ -535,7 +538,7 @@ describe("with a stand-in for Timber", () => {
 		let found: Repository | null = listed([worktree]);
 		const timber = standInResultTimber(root, `stand-in-${++count}`, { result: here(recordedDone.results.removed), stdout: here(recordedDone.previews.dirty) });
 		const done = createDone({ timber: async () => ready(timber.path), findRepository: async () => found, temporaryRoot: scratch, now: recordedNow });
-		const result = await done.preview({ repository, path: worktree, options: DEFAULT_DONE_OPTIONS });
+		const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
 		if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
 		found = listed([]);
 		const applied = await done.apply({ repository, path: worktree, preview: result.id });
@@ -563,7 +566,7 @@ describe("with a stand-in for Timber", () => {
 		const removing = standInResultTimber(root, `stand-in-${++count}`, { result: partial, stderr: `error: ${diagnostic}\n`, exitCode: 1 });
 		let executable = previewing.path;
 		const done = createDone({ timber: async () => ready(executable), findRepository: async () => listed([worktree]), temporaryRoot: scratch, now: recordedNow });
-		const result = await done.preview({ repository, path: worktree, options: DEFAULT_DONE_OPTIONS });
+		const result = await done.preview({ repository, path: worktree, options: RECORDED_OPTIONS });
 		if (result.outcome !== "previewed") throw new Error(result.failure.diagnostic);
 
 		executable = removing.path;
@@ -599,7 +602,7 @@ describe("with a stand-in for Timber", () => {
 		rmSync(join(dirname(timber.path), "notes.json"));
 		expect(await apply(ids[0]!)).toMatchObject({ outcome: "failed", ran: false });
 		expect(ran()).toBe(false);
-		expect(await apply(ids[HELD_PREVIEWS]!)).toEqual({ outcome: "removed" });
+		expect(await apply(ids[HELD_PREVIEWS]!)).toEqual({ outcome: "removed", review: null });
 	});
 
 	test("enough previews are kept for a whole Clean up merged run, with room for Done dialogs beside it", () => {

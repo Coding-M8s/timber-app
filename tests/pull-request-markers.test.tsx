@@ -25,6 +25,7 @@ const pull = (fields: Partial<PullRequest> = {}): PullRequest => ({
 	reviewers: [],
 	reviewersComplete: true,
 	description: "",
+	viewerIsAuthor: null,
 	...fields,
 });
 const found = (fields: Partial<PullRequest> = {}): PullRequestEntry => ({ path: LOOKUP, branch: "feat/github-issue-lookup", outcome: "found", pullRequest: pull(fields) });

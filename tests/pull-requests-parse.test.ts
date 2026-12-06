@@ -78,6 +78,7 @@ describe("readPullRequestList", () => {
 				reviewersComplete: true,
 				// Markup stays text: nothing here is ever rendered as markup.
 				description: "Closes #11.\n\n<b>Markup</b> stays text.",
+				viewerIsAuthor: true,
 			},
 		});
 		const pulls = entries.flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
@@ -95,6 +96,16 @@ describe("readPullRequestList", () => {
 		expect(pulls[1]!.description).toBe("");
 		// Text from GitHub is trimmed, and a control character cannot reach the screen.
 		expect(pulls[2]!.title).toBe("Work in progress�");
+	});
+
+	test("reads whether the signed-in login opened each one, and a missing or odd answer as not known (issue 688)", () => {
+		const pulls = ok(readPullRequestList(fixture("found.json"), "", 0)).flatMap(entry => entry.outcome === "found" ? [entry.pullRequest] : []);
+		// Pull request 14 has no viewerIsAuthor, as from a Timber before 0.5.0.
+		expect(pulls.map(pull => [pull.number, pull.viewerIsAuthor])).toEqual([[12, true], [13, false], [14, null], [9, true], [7, false]]);
+		const record = JSON.parse(fixture("found.json"));
+		record.worktrees[1].pullRequest.viewerIsAuthor = "yes";
+		const odd = ok(readPullRequestList(JSON.stringify(record), "", 0))[1]!;
+		expect(odd.outcome === "found" && odd.pullRequest.viewerIsAuthor).toBeNull();
 	});
 
 	test("a check link that is not https is not offered, and a run that is not one refuses the list", () => {
@@ -237,6 +248,8 @@ describe("readPullRequestList", () => {
 				],
 				reviewersComplete: true,
 				description: "Closes **TIM-80**.\n\n* Reads the saved login",
+				// Bitbucket does not say who is signed in.
+				viewerIsAuthor: null,
 			},
 		});
 		expect(entries[2]).toMatchObject({ outcome: "found", pullRequest: { number: 3, state: "closed", checks: { summary: "none", runs: [] }, review: "none", reviewers: [] } });

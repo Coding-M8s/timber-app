@@ -2,8 +2,9 @@ import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } fro
 import type { Worktree } from "../../shared/model";
 import { type DoneOptions, type DonePreview, describeDoneApply, describeDonePreview } from "../../shared/timber-done";
 import {
-	DONE_COMMAND_LABEL, DONE_EXPIRED_NOTE, DONE_LEAD, DONE_PREVIEW_COMMAND_LABEL, DONE_REMOTE_NOTE, KEEP_IGNORED_LABEL, describeBranchEffect,
-	describeDone, describeDoneHeading, describeIgnoredEffect, describeUnpublishedCommits, filesLost,
+	DONE_COMMAND_LABEL, DONE_EXPIRED_NOTE, DONE_LEAD, DONE_PREVIEW_COMMAND_LABEL, DONE_REVIEW_KEEP_BRANCH_HINT, DONE_REVIEW_STAYS, DONE_REVIEW_SWITCH_HINT,
+	DONE_REVIEW_SWITCH_LABEL, KEEP_IGNORED_LABEL, describeBranchEffect, describeDone, describeDoneHeading, describeIgnoredEffect, describeRemoteEffect,
+	describeUnpublishedCommits, filesLost,
 } from "../done-format";
 import { worktreeLabel } from "../format";
 import { describeDoneSessionsWarning } from "../terminal-format";
@@ -14,7 +15,7 @@ import type { AppStore } from "../store/store";
 import type { SubmissionState } from "../store/submission";
 import { focusFirstWorktree, focusLost } from "../sidebar-focus";
 import { groupChainOf } from "../../shared/repository-groups";
-import { baseOf, committedBase, doneDialogTarget, doneSubmission } from "./done-dialog-parts";
+import { type DoneReviewSwitch, baseOf, committedBase, doneDialogTarget, doneReviewStart, doneSubmission, withReviewSwitch } from "./done-dialog-parts";
 import { OperationDialog } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 
@@ -56,6 +57,14 @@ export interface DoneDialogViewProps {
 	onBaseDraft: (draft: string) => void;
 	onBaseCommit: () => void;
 	onOptions: (options: DoneOptions) => void;
+	/**
+	 * The "Delete the review for everyone" switch, offered only to the pull
+	 * request's author (issue 688), or null for anyone else, an author that
+	 * is not known, or no pull request, who get a line instead.
+	 */
+	reviewSwitch?: DoneReviewSwitch | null;
+	/** The author turned the switch on or off. */
+	onReviewSwitch?: (on: boolean) => void;
 	onRefresh: () => void;
 	onRemove: () => void;
 	onClose: () => void;
@@ -85,6 +94,31 @@ function doneTarget({ repository, worktree, gone, label }: DoneViewParts) {
 			{gone && <span className="done-label">Was at</span>}
 			<span className="path">{worktree.path}</span>
 			<span className="done-sub">{worktree.branch === null ? label : `Branch ${worktree.branch}`} in {repository}</span>
+		</div>
+	);
+}
+
+/**
+ * What becomes of the branch's review: the author's switch, off while the
+ * branch is kept, or for anyone else the line that it stays (issue 688).
+ */
+function doneReview({ worktree, session: { options }, reviewSwitch = null, onReviewSwitch }: DoneViewParts) {
+	if (worktree.branch === null) return null;
+	if (reviewSwitch === null) return <p className="done-line done-review-stays">{DONE_REVIEW_STAYS}</p>;
+	return (
+		<div className="done-review" role="group" aria-label="Review">
+			<label className="done-check">
+				<input
+					type="checkbox"
+					role="switch"
+					checked={reviewSwitch.on && !options.keepBranch}
+					disabled={options.keepBranch}
+					aria-describedby="done-review-hint"
+					onChange={event => onReviewSwitch?.(event.target.checked)}
+				/>
+				<span>{DONE_REVIEW_SWITCH_LABEL}</span>
+			</label>
+			<p id="done-review-hint" className="done-hint">{options.keepBranch ? DONE_REVIEW_KEEP_BRANCH_HINT : DONE_REVIEW_SWITCH_HINT}</p>
 		</div>
 	);
 }
@@ -123,7 +157,7 @@ function doneOptions({ session: { options }, baseDraft, basePending, onBaseDraft
 }
 
 /** What a preview that has not expired says would be removed. */
-function readyPreview(ready: DonePreview, worktree: Worktree) {
+function readyPreview(ready: DonePreview, worktree: Worktree, options: DoneOptions) {
 	const commits = describeUnpublishedCommits(ready, worktree.sync);
 	return (
 		<>
@@ -139,7 +173,7 @@ function readyPreview(ready: DonePreview, worktree: Worktree) {
 			<p className="done-line">{describeIgnoredEffect(ready)}</p>
 			<p className="done-line">{describeBranchEffect(ready)}</p>
 			{commits && <p className="done-warning">{commits}</p>}
-			<p className="done-line">{DONE_REMOTE_NOTE}</p>
+			<p className="done-line">{describeRemoteEffect(ready, options.review !== "keep")}</p>
 		</>
 	);
 }
@@ -150,7 +184,7 @@ function donePreview({ session: { options, preview }, worktree, ready, onRefresh
 			{preview.kind === "loading" && <p className="done-line" role="status">Asking Timber what would be removed. Nothing is removed by asking.</p>}
 			{preview.kind === "failed" && <TimberFailureDetails title="Timber gave no preview, so nothing can be removed" failure={preview.failure} />}
 			{preview.kind === "ready" && preview.expired && <p className="done-warning" role="alert">{DONE_EXPIRED_NOTE}</p>}
-			{ready && readyPreview(ready, worktree)}
+			{ready && readyPreview(ready, worktree, options)}
 			<div className="done-preview-foot">
 				<div className="done-preview-command">
 					<p className="dialog-command-label" aria-hidden="true">{DONE_PREVIEW_COMMAND_LABEL}</p>
@@ -173,6 +207,8 @@ function doneBody(parts: DoneViewParts) {
 	}
 	return (
 		<>
+			{doneReview(parts)}
+
 			<LiveSessionsWarning running={parts.runningSessions ?? 0} />
 
 			{doneOptions(parts)}
@@ -237,10 +273,11 @@ function useSeenWorktree(listed: Worktree | null, removal: Removal | null): { wo
 }
 
 /** The Done session made once when the dialog opens, and its state as it changes. */
-function useDoneSession(store: AppStore, request: DoneRequest, worktree: Worktree | null, removal: Removal | null, latest: RefObject<Worktree | null>) {
+function useDoneSession(store: AppStore, request: DoneRequest, worktree: Worktree | null, removal: Removal | null, latest: RefObject<Worktree | null>, options: DoneOptions) {
 	const [session] = useState(() => worktree && createDoneSession({
 		repository: request.repository,
 		path: worktree.path,
+		options,
 		preview: store.previewDone,
 		apply: (apply, shown) => {
 			const target = latest.current ?? worktree;
@@ -301,7 +338,10 @@ export function DoneDialog({ request }: { request: DoneRequest }) {
 	const state = useAppState();
 	const { repository, listed, removal } = doneDialogTarget(state, request);
 	const { worktree, latest } = useSeenWorktree(listed, removal);
-	const { session, sessionState } = useDoneSession(store, request, worktree, removal, latest);
+	// Who opened the pull request is read once, as the dialog opens: the switch never appears or goes while it is open.
+	const [review] = useState(() => doneReviewStart(state, request.repository, worktree?.path ?? null));
+	const [reviewSwitch, setReviewSwitch] = useState(review.reviewSwitch);
+	const { session, sessionState } = useDoneSession(store, request, worktree, removal, latest, review.options);
 	const [baseDraft, setBaseDraft] = useState("");
 	// Whether the worktree was listed when the dialog opened. One that was not has nothing to preview.
 	const [listedAtOpen] = useState(listed !== null);
@@ -332,7 +372,14 @@ export function DoneDialog({ request }: { request: DoneRequest }) {
 				const options = committedBase(baseDraft, sessionState.options);
 				if (options !== null) session.setOptions(options);
 			}}
-			onOptions={options => session.setOptions(options)}
+			onOptions={options => session.setOptions(withReviewSwitch(options, reviewSwitch))}
+			reviewSwitch={reviewSwitch}
+			onReviewSwitch={on => {
+				if (reviewSwitch === null) return;
+				const next = { ...reviewSwitch, on };
+				setReviewSwitch(next);
+				session.setOptions(withReviewSwitch(sessionState.options, next));
+			}}
 			onRefresh={() => session.refresh()}
 			onRemove={() => void session.remove()}
 			onClose={close}

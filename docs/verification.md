@@ -12779,3 +12779,60 @@ Run for "Show the new worktree after Start work" (issue 701), on
     off and on.
 - Not run: the full suite (CI runs it), the desktop window, macOS, and
   Windows.
+
+## Only the PR's author can delete a review, in Done and in Settings (issue 688)
+
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: "No introduced issues"
+  (exit 0). It first found eight new complexity hotspots, one new
+  duplicate (the repository path helpers of the Pull setting and the new
+  setting, now `src/shared/repository-paths.ts`), and `readPullRequest`
+  worse than base; each was split or shared, with no suppression.
+- Targeted tests, `bun test` with 39 files (those below, the tests that
+  build a pull request, the preferences, or the Done options, and, after
+  the rebase onto issue 672, `tests/bots.test.ts` and
+  `tests/bots-panel.test.tsx`): 1021 passed, 0 failed. CI then found
+  three tests outside that set: `tests/timber-version.test.ts` (now 0.5.0),
+  `tests/timings.json` (the three new files), and
+  `tests/settings-timber-browser.test.ts` (Repository ends with Reviews).
+  With the Settings tests beside them (`tests/settings-search-target.test.ts`,
+  `tests/settings-shortcuts-browser.test.ts`, `tests/app-shell.test.tsx`,
+  `tests/settings-terminal-browser.test.ts`,
+  `tests/settings-pull-browser.test.ts`, `tests/settings-group.test.tsx`,
+  `tests/pull-section.test.tsx`, `tests/timber-settings.test.tsx`): 145
+  passed, 0 failed. New: `tests/done-review.test.tsx` (the switch's start
+  for the author with a merged, open, draft, or closed pull request, with
+  "Always", and for anyone else, an unknown author, no pull request, a
+  failed lookup, or none read; a bot's pull request opened with another
+  login; Keep the local branch; the dialog's switch, quiet line, and
+  remote line; the outcome wording; the toast and the failure on the mock
+  engine), `tests/reviews-group.test.tsx` (the setting, the list of only
+  authored reviews, the empty and unread reasons, the confirmation with
+  the command, each outcome, the mock's list and delete, and the choice
+  forgotten with its repository), and `tests/timber-reviews.test.ts` (the
+  list and delete records, exit codes, and a stand-in Timber).
+  Changed: `tests/timber-done-parse.test.ts`, `tests/done.test.ts`,
+  `tests/done-dialog.test.tsx`, `tests/done-background.test.tsx`,
+  `tests/clean-up-merged.test.tsx`, `tests/mock.test.ts`,
+  `tests/store.test.ts`, `tests/preferences.test.ts`,
+  `tests/pull-requests-parse.test.ts`, `tests/timber.test.ts`, and the
+  fixtures and files that build a pull request or the preferences.
+  Browser tests among them (headless Chrome):
+  `tests/done-dialog-browser.test.ts`,
+  `tests/clean-up-merged-browser.test.ts`,
+  `tests/sidebar-row-width-browser.test.ts`, and
+  `tests/settings-search-browser.test.ts`.
+- Recorded from real Timber 0.5.0 in a scratch repository with a local
+  bare review remote: the three previews (`merged-author`, with
+  `--delete-review`, with `--keep-review`), a done result whose review was
+  deleted on request, and `review list --json` and `review delete --json`
+  refused as `not-github`
+  (`tests/fixtures/timber-done/preview-review-*.json`,
+  `tests/fixtures/timber-done/result-review-delete-requested.json`,
+  `tests/fixtures/timber-reviews/`).
+- Bots need no code change: they never run `timber done` (the bot's
+  `done` is the issue event), and Done and Clean up merged read the same
+  `viewerIsAuthor`.
+- Not run: the full suite (CI runs it), a review list or deletion against
+  GitHub with real pull requests, the desktop window, macOS, and Windows.

@@ -38,7 +38,10 @@ function recorded(text: string): DonePreview {
 /** The worktree a recorded preview is about, as the list would have it. */
 const worktreeOf = (preview: DonePreview, sync: SyncState | null = inSync): Worktree => ({ ...preview.worktree, id: preview.worktree.path, sync, baseCounts: null });
 
-const optionsOf = (preview: DonePreview): DoneOptions => ({ keepBranch: preview.options.keepBranch, keepIgnored: !preview.options.discardIgnored, base: preview.options.base });
+const optionsOf = (preview: DonePreview): DoneOptions => ({
+	keepBranch: preview.options.keepBranch, keepIgnored: !preview.options.discardIgnored, base: preview.options.base,
+	review: preview.options.deleteReview ? "delete" : preview.options.keepReview ? "keep" : "default",
+});
 
 const readySession = (preview: DonePreview, change: Partial<DoneSessionState> = {}): DoneSessionState =>
 	({ options: optionsOf(preview), preview: { kind: "ready", id: "preview-1", preview, expired: false }, attempted: false, ...change });
@@ -290,7 +293,7 @@ describe("the Done dialog, while there is no preview to approve", () => {
 		const markup = render(previews.clean, { session: { options: DEFAULT_DONE_OPTIONS, preview: { kind: "loading" }, attempted: false } });
 		expect(markup).toContain(REMOVE_DISABLED);
 		expect(markup).toContain('role="status">Asking Timber what would be removed. Nothing is removed by asking.</p>');
-		expect(markup).toContain("timber __ide-done preview -- /work/sample-worktrees/feat-clean");
+		expect(markup).toContain("timber __ide-done preview --keep-review -- /work/sample-worktrees/feat-clean");
 		// Both commands stay shown, under their labels, before there is a preview.
 		expect(markup).toContain(`<p class="dialog-command-label" aria-hidden="true">${DONE_PREVIEW_COMMAND_LABEL}</p>`);
 		expect(markup).toContain(`<p class="dialog-command-label" aria-hidden="true">${DONE_COMMAND_LABEL}</p><pre class="dialog-command" aria-label="Command that will run">timber __ide-done apply`);
@@ -427,7 +430,7 @@ function manualSession(listed: () => boolean = () => true) {
 	const answer = (id: string, options: DoneOptions = DEFAULT_DONE_OPTIONS): DonePreviewResult => ({
 		outcome: "previewed",
 		id,
-		preview: { ...previews.clean, expiresAt: clock.now() + 600_000, options: { keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, base: options.base } },
+		preview: { ...previews.clean, expiresAt: clock.now() + 600_000, options: { keepBranch: options.keepBranch, discardIgnored: !options.keepIgnored, base: options.base, deleteReview: options.review === "delete", keepReview: options.review === "keep" } },
 	});
 	return { session, asked, applied, clock, answer };
 }
@@ -483,8 +486,8 @@ describe("createDoneSession", () => {
 
 		const removing = session.remove();
 		expect(applied.map(entry => entry.request.preview)).toEqual(["fourth"]);
-		applied[0]!.resolve({ outcome: "removed" });
-		expect(await removing).toEqual({ outcome: "removed" });
+		applied[0]!.resolve({ outcome: "removed", review: null });
+		expect(await removing).toEqual({ outcome: "removed", review: null });
 	});
 
 	test("while the newest preview is still on its way, an older answer is not shown and cannot be approved", async () => {
@@ -576,8 +579,8 @@ describe("createDoneSession", () => {
 		session.setOptions(kept);
 		session.refresh();
 		expect([applied.length, asked.length]).toEqual([1, 1]);
-		applied[0]!.resolve({ outcome: "removed" });
-		expect(await removing).toEqual({ outcome: "removed" });
+		applied[0]!.resolve({ outcome: "removed", review: null });
+		expect(await removing).toEqual({ outcome: "removed", review: null });
 		expect([applied.length, asked.length]).toEqual([1, 1]);
 	});
 
@@ -599,7 +602,7 @@ describe("createDoneSession", () => {
 		// Only another press of Remove approves the new preview.
 		const again = session.remove();
 		expect(applied.map(entry => entry.request.preview)).toEqual(["first", "second"]);
-		applied[1]!.resolve({ outcome: "removed" });
+		applied[1]!.resolve({ outcome: "removed", review: null });
 		await again;
 	});
 
@@ -665,14 +668,14 @@ describe("the mock engine acts out the removal", () => {
 		const { preview } = await previewed(engine, FEATURE);
 		expect(preview.worktree.changes).toEqual(sample(FEATURE).changes);
 		expect(preview.ignored).toEqual([".env.local", "dist/"]);
-		expect(preview.options).toEqual({ keepBranch: false, discardIgnored: true, base: null });
+		expect(preview.options).toEqual({ keepBranch: false, discardIgnored: true, base: null, deleteReview: false, keepReview: true });
 		expect(await paths(engine)).toContain(FEATURE);
 	});
 
 	test("Remove takes the worktree off the list", async () => {
 		const engine = createMockEngine();
 		const { id } = await previewed(engine, FEATURE);
-		expect(await engine.applyDone({ repository: TIMBER, path: FEATURE, preview: id })).toEqual({ outcome: "removed" });
+		expect(await engine.applyDone({ repository: TIMBER, path: FEATURE, preview: id })).toEqual({ outcome: "removed", review: null });
 		expect(await paths(engine)).not.toContain(FEATURE);
 		expect(await engine.applyDone({ repository: TIMBER, path: FEATURE, preview: id })).toMatchObject({ outcome: "failed", ran: false });
 	});
@@ -725,7 +728,7 @@ describe("the mock engine acts out the removal", () => {
 
 		// With the branch kept there is no branch to fail on.
 		const kept = await previewed(engine, PORTABILITY, { keepBranch: true });
-		expect(await engine.applyDone({ repository: TIMBER, path: PORTABILITY, preview: kept.id })).toEqual({ outcome: "removed" });
+		expect(await engine.applyDone({ repository: TIMBER, path: PORTABILITY, preview: kept.id })).toEqual({ outcome: "removed", review: null });
 	});
 
 	test("nothing is offered while Timber is not ready", async () => {
@@ -775,7 +778,7 @@ describe("from the Done button to the list", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain("<dialog");
 		expect(markup).toContain(`<span class="path">${FEATURE}</span>`);
-		expect(markup).toContain(`timber __ide-done preview -- ${FEATURE}`);
+		expect(markup).toContain(`timber __ide-done preview --keep-review -- ${FEATURE}`);
 		expect(markup).toContain(`timber __ide-done apply --approval-file &lt;approved preview&gt; --result-file &lt;temporary file&gt; -- ${FEATURE}`);
 		expect(markup).toContain(REMOVE_DISABLED);
 		expect(markup).toContain("Asking Timber what would be removed.");
@@ -794,7 +797,7 @@ describe("from the Done button to the list", () => {
 		store.openDialog(request!);
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain("<dialog");
-		expect(markup).toContain(`timber __ide-done preview -- ${FEATURE}`);
+		expect(markup).toContain(`timber __ide-done preview --keep-review -- ${FEATURE}`);
 		expect(store.getState().selection?.worktree).toBe(selected);
 	});
 
@@ -823,7 +826,7 @@ describe("from the Done button to the list", () => {
 		await settle();
 		expect(listedPaths(store)).toContain(FEATURE);
 
-		expect(await session.remove()).toEqual({ outcome: "removed" });
+		expect(await session.remove()).toEqual({ outcome: "removed", review: null });
 		expect(listedPaths(store)).not.toContain(FEATURE);
 		session.stop();
 	});

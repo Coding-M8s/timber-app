@@ -56,6 +56,7 @@ import { createMoveSupportReader } from "./issue-moves";
 import { createIssueReader } from "./issues";
 import { createReviewArtifacts } from "./review-artifacts";
 import { createReviewerReader } from "./reviewers";
+import { createReviews } from "./reviews";
 import { createPullRequestReader } from "./pull-requests";
 import { createRepositoryList } from "./repository-list";
 import { createRepositoryReader } from "./repository-reader";
@@ -489,6 +490,7 @@ const issueTrackers = createIssueTrackerReader({ readSettings: request => timber
 const pullRequests = createPullRequestReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issues = createIssueReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const reviews = createReviews({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviewArtifacts = createReviewArtifacts({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -945,6 +947,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readIssue: request => issues.read(request),
 			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
 			readReviewers: request => reviewers.read(request),
+			// Lists the reviews on the review remote; Timber deletes its scratch copies (see ./reviews.ts).
+			listReviews: request => reviews.list(request),
+			// Deletes a review for everyone. The interface asks first, and Timber refuses anyone but the pull request's author.
+			deleteReview: request => reviews.delete(request),
 			// A branch's review on refs/timber/reviews, through Timber; reviews and decisions are other people's text, never logged (see ./review-artifacts.ts).
 			readReview: request => reviewArtifacts.read(request),
 			decideReview: request => reviewArtifacts.decide(request),

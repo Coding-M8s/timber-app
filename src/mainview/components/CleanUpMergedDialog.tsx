@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Worktree } from "../../shared/model";
 import { DEFAULT_DONE_OPTIONS, DONE_PREVIEW_MINUTES, describeDonePreview } from "../../shared/timber-done";
 import { CLEAN_UP_LIMIT, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect, describeReadySessions, mergedCandidates } from "../clean-up-format";
-import { BEING_REMOVED_REASON, DONE_REMOTE_NOTE } from "../done-format";
+import { BEING_REMOVED_REASON, CLEAN_UP_REVIEWS_NOTE, DONE_REMOTE_NOTE } from "../done-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
 import { type CleanUpRow, type CleanUpSessionState, createCleanUpSession, readyRows, tickedRows } from "../store/clean-up-session";
@@ -136,6 +136,7 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 
 				<p className="done-line">Ignored files in each folder are deleted with it, as Done does by default.</p>
 				<p className="done-line">{DONE_REMOTE_NOTE}</p>
+				<p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p>
 				<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
 				{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
 				<p className="done-hint">Timber accepts each preview for {DONE_PREVIEW_MINUTES} minutes from now. A worktree whose turn comes later than that is not removed, and its row says so.</p>

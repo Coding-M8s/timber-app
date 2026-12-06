@@ -1,5 +1,7 @@
 import type { Repository, Worktree } from "../../shared/model";
-import type { DoneOptions } from "../../shared/timber-done";
+import { pullRequestOf } from "../../shared/pull-requests";
+import { reviewDeleteChoice } from "../../shared/review-delete-setting";
+import { DEFAULT_DONE_OPTIONS, type DoneOptions, doneReviewChoice, doneReviewOption } from "../../shared/timber-done";
 import { type AppState, type DialogRequest, type Removal, removalAt } from "../store/state";
 import type { SubmissionState } from "../store/submission";
 
@@ -33,4 +35,30 @@ export function doneSubmission(removal: Removal | null): { running: boolean; sub
 export function committedBase(baseDraft: string, options: DoneOptions): DoneOptions | null {
 	const base = baseOf(baseDraft);
 	return base === options.base ? null : { ...options, base };
+}
+
+/** The author's "Delete the review for everyone" switch: whether it is on, and whether the pull request merged, which decides the flag. */
+export interface DoneReviewSwitch {
+	on: boolean;
+	merged: boolean;
+}
+
+/**
+ * Where the Done dialog starts about the branch's review (issue 688): the
+ * switch, only when the signed-in login opened the worktree's pull request,
+ * starting as "Delete my review on Done" says, and the options for the first
+ * preview. Anyone else, or an author not known, gets no switch and keeps the
+ * review (`--keep-review`).
+ */
+export function doneReviewStart(state: Pick<AppState, "pullRequests" | "preferences">, repository: string, path: string | null): { reviewSwitch: DoneReviewSwitch | null; options: DoneOptions } {
+	const entry = path === null ? null : pullRequestOf(state.pullRequests[repository], path);
+	const choice = doneReviewChoice(entry, reviewDeleteChoice(state.preferences.reviewDelete, repository) === "always");
+	const reviewSwitch = choice.offered ? { on: choice.on, merged: choice.merged } : null;
+	return { reviewSwitch, options: withReviewSwitch(DEFAULT_DONE_OPTIONS, reviewSwitch) };
+}
+
+/** The options with the review flag the switch asks for: always kept without a switch, and while the branch is kept. */
+export function withReviewSwitch(options: DoneOptions, reviewSwitch: DoneReviewSwitch | null): DoneOptions {
+	const review = reviewSwitch === null ? "keep" : doneReviewOption(reviewSwitch.on, reviewSwitch.merged, options.keepBranch);
+	return review === options.review ? options : { ...options, review };
 }

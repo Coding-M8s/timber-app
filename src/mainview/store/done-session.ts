@@ -42,6 +42,8 @@ export interface DoneSessionDependencies {
 	apply(request: DoneApplyRequest, shown: DonePreview): Promise<DoneApplyResult | null>;
 	/** A removal failed before this session started, for example while its dialog was closed. */
 	attempted?: boolean;
+	/** The options the first preview is for. Timber's defaults, with the review kept, when not given. */
+	options?: DoneOptions;
 	/** Whether the worktree is in the list right now. Asked after a removal that failed. */
 	listed(): boolean;
 	/** How the session waits for a preview to expire. Tests pass their own clock. */
@@ -92,7 +94,7 @@ export function canRemove(state: DoneSessionState): boolean {
 
 export function createDoneSession(dependencies: DoneSessionDependencies): DoneSession {
 	const { repository, path, schedule = scheduleWithTimer, now = Date.now } = dependencies;
-	let state: DoneSessionState = { options: DEFAULT_DONE_OPTIONS, preview: { kind: "loading" }, attempted: dependencies.attempted ?? false };
+	let state: DoneSessionState = { options: dependencies.options ?? DEFAULT_DONE_OPTIONS, preview: { kind: "loading" }, attempted: dependencies.attempted ?? false };
 	const listeners = new Set<() => void>();
 	/** The ticket of the latest question. An answer to an earlier one is dropped. */
 	let ticket = 0;

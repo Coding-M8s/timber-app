@@ -86,6 +86,8 @@ import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
 import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/repository-agents";
 import { confirmsPull, forgetPullRepository } from "../../shared/pull-confirm-setting";
+import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList } from "../../shared/timber-reviews";
+import { forgetReviewDeleteRepository } from "../../shared/review-delete-setting";
 import { SYNC_ACTION_WORDS, presentSyncResult } from "../sync-action-format";
 import type { SetBaseRequest, SetBaseResult } from "../../shared/timber-base";
 import type { ReviewersLookup } from "../../shared/reviewers";
@@ -97,7 +99,7 @@ import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-
 import { type Draw, createTerminalFeed } from "../terminal-feed";
 import { describeOrphanTerminal, liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
-import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed } from "../done-format";
+import { BEING_REMOVED_REASON, describeDone, describeRemovalFailed, describeReviewOutcome, withReviewOutcome } from "../done-format";
 import { describeCleanUpEnded } from "../clean-up-format";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
@@ -1098,6 +1100,10 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	deleteBackup(request: BackupDeleteRequest): Promise<BackupDeleteResult>;
 	/** A repository's saved arena presets, by name and tool. Never throws. */
 	listArenaPresets(repository: string): Promise<ArenaPresetList>;
+	/** The reviews on a repository's review remote (`timber review list`), for Settings, Repository, Reviews. Never throws. */
+	listReviews(repository: string): Promise<ReviewList>;
+	/** Delete one branch's review for everyone, once (`timber review delete`). Never throws, and never retried. */
+	deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult>;
 	/** The native arena tools of the Timber found. Never throws. */
 	listArenaTools(repository: string): Promise<ArenaToolList>;
 	/** The models Timber knows for one arena tool, to suggest. Never throws. */
@@ -1345,6 +1351,15 @@ function messageOf(error: unknown): string {
 }
 
 /** Words for an engine that did not answer: "The app did not hear <what>: <the error><then>". */
+/**
+ * A removal's failure, led by the review when the remote would not delete it:
+ * Timber reports that after the worktree and branch are gone (issue 688).
+ */
+function failureWithReview(result: Extract<DoneApplyResult, { outcome: "failed" }>): TimberFailure {
+	const { review, failure } = result;
+	return review?.kind === "failed" ? { ...failure, diagnostic: `${describeReviewOutcome(review)}. ${failure.diagnostic}` } : failure;
+}
+
 function notHeard(what: string, error: unknown, then = ""): string {
 	return `The app did not hear ${what}: ${messageOf(error)}${then}`;
 }
@@ -3941,7 +3956,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 						update({
 							notice: null,
 							layout: forgetRepository(state.layout, path),
-							preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path) },
+							preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path) },
 							// The engine dropped its default agent, its icon, and its port address in the same save.
 							repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
 							sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
@@ -4850,10 +4865,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const watching = doneDialogShows(repository, worktree);
 		if (result.outcome === "removed") {
 			update({ removals: removalsBut(state.removals, repository, path), dialog: watching ? null : state.dialog });
-			if (announce) showToast(toast);
+			// What became of the branch's review is known only now, from the done record (issue 688).
+			if (announce) showToast(withReviewOutcome(toast, result.review));
 			return result;
 		}
-		const kept = recordFailure(repository, worktree, toast, result.failure);
+		const kept = recordFailure(repository, worktree, toast, failureWithReview(result));
 		if (announce && !watching) showToast(describeRemovalFailed(worktreeLabel(worktree), kept), true);
 		return result;
 	}
@@ -5515,6 +5531,22 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// At once, not spaced out: the person is looking at the outcome.
 		await refreshBackups(request.repository);
 		return result;
+	}
+
+	async function listReviews(repository: string): Promise<ReviewList> {
+		try {
+			return await engine.listReviews({ repository });
+		} catch (error) {
+			return { ok: false, message: notHeard("the reviews", error) };
+		}
+	}
+
+	async function deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult> {
+		try {
+			return await engine.deleteReview(request);
+		} catch (error) {
+			return { ok: false, message: notHeard("how the deletion ended", error, ". What it did is unknown: list the reviews again to see.") };
+		}
 	}
 
 	async function listArenaPresets(repository: string): Promise<ArenaPresetList> {
@@ -6896,6 +6928,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		pickArena,
 		startAttemptAgent,
 		deleteBackup,
+		listReviews,
+		deleteReview,
 		openTerminalIn,
 		copyWorktreePath,
 		showInFileManager,
