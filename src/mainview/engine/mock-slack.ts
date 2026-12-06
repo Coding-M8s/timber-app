@@ -33,8 +33,15 @@ export interface SlackControls {
 /** The owner's display name the pretend Slack gives. */
 const OWNER_NAME = "Sam Example";
 
+export interface MockSlackOptions {
+	/** Apps this machine holds at the start, connected, by repository and bot, as the sample's are. */
+	held?: readonly { repository: string; bot: string; app: string; owner: string }[];
+	/** Write the app and owner into the bot's `slack` block once connected, as the main process's finish does. */
+	writeIds?: (repository: string, bot: string, app: string, owner: string) => void;
+}
+
 /** Connect Slack as the main process would, with a pretend Slack and no token kept. */
-export function createMockSlack(): SlackCapabilities & SlackControls {
+export function createMockSlack(options: MockSlackOptions = {}): SlackCapabilities & SlackControls {
 	let configSaved = false;
 	const failures = new Map<SlackStep, string>();
 	const calls: SlackAsked[] = [];
@@ -43,6 +50,7 @@ export function createMockSlack(): SlackCapabilities & SlackControls {
 	const held = new Map<string, SlackBotHeld>();
 	let made = 0;
 	const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
+	for (const { repository, bot, app, owner } of options.held ?? []) held.set(keyOf(repository, bot), { app, owner, connected: true });
 	const note = (method: SlackAsked["method"], repository: string, bot: string) => calls.push({ method, repository, bot });
 
 	return {
@@ -72,6 +80,7 @@ export function createMockSlack(): SlackCapabilities & SlackControls {
 			if (failure !== undefined) return { outcome: "failed", message: failure };
 			const connected = { ...entry, owner: "U0MOCK0001", connected: true };
 			held.set(keyOf(repository, bot), connected);
+			options.writeIds?.(repository, bot, connected.app, connected.owner);
 			return { outcome: "connected", state: slackStateOf(connected, connected.app, { ownerName: OWNER_NAME }) };
 		},
 		async slackDisconnect(repository, bot) {

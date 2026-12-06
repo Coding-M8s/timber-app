@@ -1,7 +1,7 @@
 import {
-	BOT_LIST_ARGUMENTS, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotFinishResult, type BotList, type BotNewResult, type BotPullRequestResult, type BotSettingResult, type BotTake, type BotVerify,
-	type BotIssue, type BotRecords, type BotSettings, type BotWorktree, type BotWorktreeRequest, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, UNSUPPORTED_BOTS_MESSAGE, botAgent, botEventSent, botEventUpdate, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments,
-	botPullRequestRequest, botTakeArguments, botVerifyArguments, isBotDigest, isBotOperand, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
+	BOT_LIST_ANSWER_ARGUMENTS, BOT_LIST_ANSWER_COMMAND, BOT_LIST_ARGUMENTS, BOT_LIST_COMMAND, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotFinishResult, type BotList, type BotNewResult, type BotPullRequestResult, type BotSettingResult, type BotTake, type BotVerify,
+	type BotIssue, type BotRecords, type BotSettings, type BotWorktree, type BotWorktreeRequest, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, type TakeBotOptions, UNSUPPORTED_BOTS_MESSAGE, UNSUPPORTED_SLACK_TAKE_MESSAGE, botAgent, botEventSent, botEventUpdate, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments,
+	botPullRequestRequest, botTakeArguments, botVerifyArguments, isAnswerBotsUnknown, isBotDigest, isBotOperand, isTakeBotOptions, isTakeSlackUnknown, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
 } from "../shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../shared/timber-pr";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
@@ -68,20 +68,26 @@ export interface BotCommandsOptions {
 /**
  * Bots of a repository in the app's list (see ../shared/bots.ts). Timber owns
  * every rule about them; nothing here repeats one. Each call runs Timber at
- * most once and never again by itself. Records, instructions, comments, and
- * field values are never logged.
+ * most once and never again by itself, except that a list Timber refuses for
+ * `--with-answer-bots` is run again without it. Records, instructions,
+ * comments, and field values are never logged.
  */
 export interface BotCommands {
-	/** `timber __app-bot list`, with whether each bot is approved and on here. Read-only. */
+	/**
+	 * `timber __app-bot list --with-answer-bots`, with whether each bot is
+	 * approved and on here; a Timber older than the flag (and `slack` blocks)
+	 * lists again without it. Read-only.
+	 */
 	list(repository: string): Promise<BotList>;
 	/** `timber __app-bot check <name> --skip <key>...`, with whether the bot is approved and on here. Reads the tracker only. */
 	check(repository: string, name: string, skip: readonly string[]): Promise<BotCheck>;
 	/**
 	 * `timber __app-bot take <name> <key>` with the approved digests, in the
 	 * repository's turn. A bot that is off here, or was never approved, runs
-	 * nothing; both are read inside the turn, right before Timber runs.
+	 * nothing; both are read inside the turn, right before Timber runs. See
+	 * `TakeBotOptions` for a Slack-made issue.
 	 */
-	take(repository: string, name: string, key: string): Promise<BotTake>;
+	take(repository: string, name: string, key: string, options?: TakeBotOptions): Promise<BotTake>;
 	/** `timber __app-bot verify <name> <worktree>`. Reads GitHub and fetches objects only. */
 	verify(repository: string, name: string, worktree: string): Promise<BotVerify>;
 	/** `timber __app-issue-update <key>`. Writes the tracker. */
@@ -199,7 +205,7 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			const found = await approvedBotOf(repository, worktree, "turn it on again", consequence, true);
 			if (!found.ok) return failed(found.message);
 			const { link, settings, digests } = found;
-			if (settings.level !== "pr") return failed(`${link.bot} is a ${settings.level} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}`);
+			if (settings.level !== "pr") return failed(`${link.bot} is ${settings.level === null ? "an answer" : `a ${settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}`);
 			return await act({ repository, link, settings, digests });
 		} catch (error) {
 			return failed(`Could not go on with ${worktree}: ${messageOf(error)}. ${consequence}`);
@@ -220,11 +226,11 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 	 * Inside the take's turn, so the link is there before anything else may
 	 * use the worktree.
 	 */
-	async function kept(repository: string, name: string, key: string, took: BotTake): Promise<void> {
+	async function kept(repository: string, name: string, key: string, took: BotTake, given?: TakeBotOptions["issue"]): Promise<void> {
 		if (records === undefined) return;
 		const worktree = took.outcome === "taken" || took.outcome === "failed" ? took.worktree : null;
 		if (worktree !== null) {
-			const issue = offered.get(offeredKey(repository, name))?.get(key);
+			const issue = offered.get(offeredKey(repository, name))?.get(key) ?? given;
 			const link: BotWorktree = { worktree: worktree.path, branch: worktree.branch, bot: name, key, title: issue?.title ?? "", url: issue?.url ?? "", started: false };
 			await keep(`the worktree of ${key}`, () => records.link(repository, link));
 		}
@@ -235,11 +241,17 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 		async list(repository) {
 			if (!isBotOperand(repository)) return { state: "failed", message: "The request for bots names no repository." };
 			return attempt<BotList>(repository, `read the bots of ${repository}`, (_, message) => ({ state: "failed", message }), async executable => {
-				const output = await run(executable, BOT_LIST_ARGUMENTS, repository, timeouts.list, LIST_LIMIT_BYTES);
+				// The flag first: a Timber with `slack` blocks then runs once. One older than it refuses the flag, and lists again without.
+				let output = await run(executable, BOT_LIST_ANSWER_ARGUMENTS, repository, timeouts.list, LIST_LIMIT_BYTES);
+				let command = BOT_LIST_ANSWER_COMMAND;
+				if (output.ok && isAnswerBotsUnknown(output.record, output.diagnostic, output.exitCode)) {
+					output = await run(executable, BOT_LIST_ARGUMENTS, repository, timeouts.list, LIST_LIMIT_BYTES);
+					command = BOT_LIST_COMMAND;
+				}
 				if (!output.ok) return { state: "failed", message: output.message };
-				const listed = readBotList(output.record, output.diagnostic, output.exitCode);
+				const listed = readBotList(output.record, output.diagnostic, output.exitCode, command);
 				if (listed.state !== "listed") return listed;
-				return { state: "listed", bots: withApprovals(listed.bots, await approvals(), repository) };
+				return { state: "listed", bots: withApprovals(listed.bots, await approvals(), repository), slack: listed.slack };
 			});
 		},
 
@@ -261,22 +273,25 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			});
 		},
 
-		async take(repository, name, key) {
+		async take(repository, name, key, options = {}) {
 			const failed = (reason: BotFailureReason, message: string): BotTake => ({ outcome: "failed", reason, message, worktree: null, released: false, update: null });
-			if (!isBotOperand(repository) || !isBotOperand(name) || !isBotOperand(key)) return failed("refused", "The request to take an issue is not complete. Nothing was run.");
+			if (!isBotOperand(repository) || !isBotOperand(name) || !isBotOperand(key) || !isTakeBotOptions(options)) return failed("refused", "The request to take an issue is not complete. Nothing was run.");
+			const slack = options.slack === true;
 			return turns.inTurn(repository, () => attempt<BotTake>(repository, `take ${key} for the bot ${name}`, failed, async executable => {
 				// Read here, in the turn: the person may have turned the bot off while the take waited.
 				const saved = savedBot(await approvals(), repository, name);
 				if (saved === null || !saved.on || saved.approved === null) {
 					return { outcome: "not-approved", message: `${name} is ${saved?.on ? "not approved" : "off"} on this machine. Nothing was run.` };
 				}
-				const output = await run(executable, botTakeArguments(name, key, saved.approved), repository, timeouts.take);
+				const output = await run(executable, botTakeArguments(name, key, saved.approved, slack), repository, timeouts.take);
+				// Commander refused before any request, so nothing is claimed and nothing goes on the skip list.
+				if (slack && output.ok && isTakeSlackUnknown(output.record, output.diagnostic, output.exitCode)) return failed("unsupported", UNSUPPORTED_SLACK_TAKE_MESSAGE);
 				let took: BotTake;
 				if (!output.ok) {
 					const reason = notRun(output);
 					took = failed(reason, reason === "stopped" ? `${output.message} The issue may be claimed, so it is on the skip list.` : output.message);
 				} else took = readBotTake(output.record, output.diagnostic, output.exitCode, name, key);
-				await kept(repository, name, key, took);
+				await kept(repository, name, key, took, options.issue);
 				return took;
 			}));
 		},

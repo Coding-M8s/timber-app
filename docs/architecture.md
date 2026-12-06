@@ -5118,7 +5118,7 @@ app consumers" and "Issue updates for app consumers" in Timber's
 from `src/bun/bots.ts`. The engine has `listBots`, `checkBot`, `takeBot`,
 `verifyBot`, `updateIssue`, `newBot`, `approveBot`, `setBotEnabled`,
 `botRecords`, `retryBotKey`, `startBotAgent`, `notifyBot`,
-`openBotPullRequest`, and `finishBot`.
+`openBotPullRequest`, `finishBot`, and `createIssue`.
 The side panel's Bots view (#374) shows and controls them, the runner
 (#375) checks and takes on a timer, and a `pr` bot opens its pull request,
 checks the merge, and marks the issue done (#376).
@@ -5142,7 +5142,13 @@ checks the merge, and marks the issue done (#376).
   on. Settings are checked for types and words only, apart from a few
   things the app relies on: `everyMs` and `cap` must be whole numbers above
   zero, since they will drive a timer and count slots, a trigger has a label
-  or a status, and a valid entry's settings carry its own name.
+  or a status, and a valid entry's settings carry its own name. An answer
+  bot (`slack.mode` `answer`, see "Slack" below) has `level` and `trigger`
+  null, and only an answer bot may: a bot whose level, trigger, and mode
+  disagree is unreadable, so a misread bot is never checked. A `slack`
+  block is read for its shape only (the ID shapes and the number of callers
+  are Timber's), and is null when the file has none or Timber is older than
+  it.
   Issue and pull request links must be http or https addresses. The
   instructions are kept exactly as Timber gave them.
 - **Failure reasons.** A failed check, take, verify, or update has a
@@ -5157,6 +5163,15 @@ checks the merge, and marks the issue done (#376).
   Timber exited with 1, printed nothing, and its standard error says
   Commander's `unknown command` or `unknown option` for one of them, or
   Timber's `Unknown __app-bot action` (builds between had fewer actions).
+- **Answer bots and `slack` blocks** (issue 670). `listBots` runs
+  `__app-bot list --with-answer-bots`, so answer bots are listed too. A
+  Timber older than the flag (and `slack` blocks), such as 0.4.0, refuses it
+  with Commander's `unknown option` and nothing on standard output, and the
+  list runs again without it: one run with a Timber that has it, two
+  otherwise. The list's `slack` says whether the record's `features` name
+  `slack`. The runner never checks an answer bot: it watches no tracker,
+  and Timber refuses `check` and `take` for it. Its row says "Answers in
+  Slack" in place of the level, trigger, cap, and interval.
 - **Approval.** A bot runs on a machine only once the person turned it on
   there and approved the pair of digests Timber lists for it: `digest`, of
   the file's exact bytes, and `workflowDigest`, of what `.timber.toml` adds
@@ -5176,7 +5191,32 @@ checks the merge, and marks the issue done (#376).
   runs, it reads the saved entry: a bot that is off, or was never approved,
   runs nothing (`not-approved`). Otherwise it passes the approved pair, and
   Timber refuses (`stale-digest`) when the file or `.timber.toml` changed
-  since, so the app never re-reads the list first.
+  since, so the app never re-reads the list first. With `{ slack: true }`
+  it passes `--slack`, which takes an issue that does not match the
+  trigger, such as one made from a Slack message; Timber allows it only for
+  an issue-mode bot. A Timber older than the option is `unsupported`, and
+  the issue stays off the skip list, since Commander refused it before any
+  request. `issue` gives the title and link kept with the worktree, which
+  otherwise come from the check that offered the issue.
+- **Making an issue.** `createIssue` (`src/shared/issue-create.ts`, run from
+  `src/bun/issue-create.ts`) runs `__app-issue-create` with the title, and
+  the body when not blank, in the request's tracker or the repository's
+  default ("Issue creation for app consumers" in Timber's
+  `docs/ide-contract.md`). The body goes in a file, `body.md` with mode
+  `0600` in a new folder only this user can open (`mkdtemp`), passed as
+  `--body-file` and removed after, whatever happened: a command line has
+  size limits and other users can read it. The command shown
+  (`issueCreateCommand`) has `<title>` and `<body>` in place of both, which
+  may be a Slack message's text. It writes the tracker, not the repository,
+  so it does not wait for the repository's turn; the app waits 45 seconds,
+  longer than Timber's 30 for the create. A failed create is not always
+  nothing made: one whose create Timber sent and got no answer to, one the
+  app stopped, and one whose record cannot be read may have made the issue,
+  and the message (Timber's words, or the app's) says so. The title goes on
+  the command line, as Timber has no title file, so other users of the
+  machine can see it while Timber runs. A Timber without the command
+  (`unknown command`) is `unsupported`.
+  Only the title and body for now: New issue (issue 635) adds the rest.
 - **Issue updates.** `updateIssue` is not tied to a bot, so it is not gated
   by an approval: a bot's `pr` and `done` text must come only from a bot
   listed as approved. `fillPlaceholders` fills that text as Timber does, in
@@ -5188,7 +5228,14 @@ checks the merge, and marks the issue done (#376).
   leaves out comment and field values. Records, instructions, comments, and field values are never
   logged.
 - **The mock engine.** `/work/timber` has a valid start bot, a notify bot,
-  and a file Timber refuses (`src/mainview/engine/mock-bots.ts`). Its
+  a file Timber refuses, and Slack bots (`src/mainview/engine/mock-bots.ts`):
+  `slack-triage` (issue mode, no app: not connected), `slack-fixer` (issue
+  mode, its app held here: connected), `slack-teammate` (issue mode, a
+  teammate's app: owned elsewhere), and `slack-helper` (answer mode).
+  `setSlackSupport(false)` acts out a Timber older than `slack` blocks: no
+  answer bot, no `slack` block, `slack: false`, and `take --slack` and
+  `createIssue` unsupported. `createIssue` makes GitHub issues numbered from
+  101, or answers as `setIssueCreates` says. Its
   controls decide the list, the issues a check finds, how takes end and
   whether their setup was skipped, verify and update answers, and log every
   call. A take of an approved bot that is on adds the worktree to the
@@ -5418,9 +5465,10 @@ Bots tab's controls follow.
 - **Connect Slack.** `src/bun/slack-setup.ts`, through the engine's
   `slackConnectStart`, `slackConnectFinish`, `slackDisconnect`, and
   `slackState`. The bot is found through Timber's list (`listBots`), which
-  owns the file's rules, so a bot Timber cannot read gets no Slack app. Until
-  issue 670 the list leaves out answer bots and a Timber older than its main
-  branch reads a `slack` key as unknown, so neither can connect yet.
+  owns the file's rules, so a bot Timber cannot read gets no Slack app. The
+  list carries answer bots (issue 670); a Timber older than `slack` blocks,
+  such as 0.4.0, reads a `slack` key as unknown, so no bot can connect with
+  it.
   - Start: with pasted configuration tokens, they are renewed at once (which
     names the workspace and the person) and saved; without, the workspace
     saved last is used, or the answer is `needs-config`. A token that
@@ -5481,9 +5529,9 @@ Bots tab's controls follow.
   and Connect Slack's own) opens and closes them, so a bot turned off, a file
   changed and not approved again, or a bot gone closes its socket; turning a
   bot off, Disconnect, removing the repository, and quitting close it at once.
-  Until issue 670 the app reads no bot's `slack` block from Timber's list, so
-  no socket opens yet; an `answer` bot gets none until issue 674 takes its
-  calls, so nobody waits on an answer that never comes.
+  The `slack` block comes from Timber's list (issue 670), so a Timber older
+  than `slack` blocks opens none; an `answer` bot gets none until issue 674
+  takes its calls, so nobody waits on an answer that never comes.
   - The socket opens an address with `apps.connections.open` and the app-level
     token. Every envelope with an `envelope_id` is acknowledged at once,
     before it is handled; one heard before is acknowledged and not handled
@@ -5540,7 +5588,10 @@ Bots tab's controls follow.
   controls for a saved configuration token (`setSlackConfigSaved`), a
   failing step (`failSlackStep`), the calls made (`slackCalls`), a lost
   socket (`setSlackLost`), and a call to hand to `onSlackCall` listeners
-  (`callSlackBot`).
+  (`callSlackBot`). The sample's `slack-fixer` is held here, connected, from
+  the start, and finishing Connect Slack writes the app and owner into the
+  mock bot's `slack` block, as the main process does, so its digest changes
+  and an approved bot stays approved.
 
 ## Opening a worktree in an editor
 

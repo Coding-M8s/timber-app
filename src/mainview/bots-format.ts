@@ -42,9 +42,10 @@ export function botRowState(bot: ListedBot): BotRowState {
 	return bot.approval === "approved" ? "on" : "needs-approval";
 }
 
-/** The level as the row says it. */
+/** The level as the row says it. An answer bot has none: it answers in Slack. */
 export function describeBotLevel(settings: Pick<BotSettings, "level" | "draft">): string {
 	switch (settings.level) {
+		case null: return "Answers in Slack";
 		case "notify": return "Notify";
 		case "stage": return "Stage";
 		case "start": return "Start";
@@ -53,10 +54,16 @@ export function describeBotLevel(settings: Pick<BotSettings, "level" | "draft">)
 }
 
 /** What a bot watches for: its label, its status, or both, and the person field it narrows by. */
-export function describeBotTrigger(trigger: BotSettings["trigger"]): string {
+export function describeBotTrigger(trigger: NonNullable<BotSettings["trigger"]>): string {
 	const parts = [trigger.label === null ? null : `label ${trigger.label}`, trigger.status === null ? null : `status ${trigger.status}`].filter(part => part !== null);
 	const field = trigger.personField === null ? "" : `, ${trigger.personField.name}: me`;
 	return `${parts.join(" and ")}${field}`;
+}
+
+/** What a valid bot's row says it does. An answer bot watches no tracker, so it has no trigger, cap, or interval. */
+function describeBotSummary(settings: BotSettings): string {
+	if (settings.trigger === null) return describeBotLevel(settings);
+	return `${describeBotLevel(settings)} · ${describeBotTrigger(settings.trigger)} · cap ${settings.cap} · ${describeBotInterval(settings.everyMs)}`;
 }
 
 /** How often a bot checks, as short as it can say it: "every 5m", "every 1h", or "every 90s". */
@@ -104,7 +111,7 @@ export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: r
 		bot,
 		state,
 		stateWords: BOT_STATE_WORDS[state],
-		summary: settings === null ? null : `${describeBotLevel(settings)} · ${describeBotTrigger(settings.trigger)} · cap ${settings.cap} · ${describeBotInterval(settings.everyMs)}`,
+		summary: settings === null ? null : describeBotSummary(settings),
 		problem: settings === null ? bot.error : state === "cannot-approve" ? describeCannotApprove(settings) : null,
 		last: log.at(-1)?.text ?? null,
 		// A bot left on when its file turned invalid, or its workflow went, can still be turned off.

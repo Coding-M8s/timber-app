@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBotCommands } from "../src/bun/bots";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import {
-	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, UNSUPPORTED_ASSIGNEE_MESSAGE, UNSUPPORTED_FIELDS_MESSAGE, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
+	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, UNSUPPORTED_ASSIGNEE_MESSAGE, UNSUPPORTED_FIELDS_MESSAGE, UNSUPPORTED_SLACK_TAKE_MESSAGE, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
 	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone, withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../src/shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../src/shared/timber-pr";
@@ -39,6 +39,12 @@ import { bunStandIn, readyAt } from "./support/timber";
  * `issue-update-fields-set`, `issue-update-priority-unknown`, and
  * `unknown-priority-option-0.4.0.stderr` were written by hand to the
  * contract and to Commander's words in the 0.4.0 fixture above.
+ * For Slack (issue 670), `list-features.json` (plain) and
+ * `list-answer-bots.json` (`--with-answer-bots`) are Timber's main branch at
+ * b18731a (the released 0.5.0) in a new repository with a trigger bot, an
+ * issue-mode bot, and an answer bot, and `take-slack-refused.json` the same
+ * Timber refusing `take --slack` for the answer bot (all-zero digests).
+ * `list.json` above is from before `slack` blocks and `features`.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-bot", name), "utf8");
 const json = (name: string) => JSON.parse(fixture(name)) as Record<string, unknown>;
@@ -70,6 +76,8 @@ function outcomeOf(answer: unknown): string {
 const ACCEPTED: [reader: keyof typeof READERS, file: string, exitCode: number, outcome: string, bot?: string][] = [
 	["list", "list.json", 0, "listed"],
 	["list", "list-outside.json", 1, "failed"],
+	["list", "list-features.json", 0, "listed"],
+	["list", "list-answer-bots.json", 0, "listed"],
 	["new", "new-created.json", 0, "created"],
 	["new", "new-exists.json", 1, "failed"],
 	["new", "new-unknown-template.json", 1, "failed"],
@@ -123,6 +131,49 @@ describe("bot record readers", () => {
 		expect(bug.settings?.events.claimed).toEqual({ status: "In Progress", fields: {}, comment: "Picked up by {bot} on {machine}." });
 		expect(bug.settings?.instructions).toBe("You fix small bugs. Reproduce with a failing test first.");
 		expect(list.bots[0]).toMatchObject({ settings: null, workflowDigest: "", error: expect.stringContaining("colum") });
+	});
+
+	test("a list from before slack blocks says so, and no bot has one", () => {
+		const list = readBotList(fixture("list.json"), "", 0);
+		if (list.state !== "listed") throw new Error(list.state);
+		expect(list.slack).toBe(false);
+		expect(list.bots.every(bot => bot.settings === null || bot.settings.slack === null)).toBe(true);
+	});
+
+	test("a list with answer bots reads an answer bot with no level or trigger, and each slack block", () => {
+		const plain = readBotList(fixture("list-features.json"), "", 0);
+		expect(plain).toMatchObject({ state: "listed", slack: true });
+		expect(plain.state === "listed" && plain.bots.map(bot => bot.name)).toEqual(["bug-fixer", "slack-triage"]);
+		const list = readBotList(fixture("list-answer-bots.json"), "", 0, "timber __app-bot list --with-answer-bots");
+		if (list.state !== "listed") throw new Error(list.state);
+		expect(list.slack).toBe(true);
+		const [bug, helper, triage] = list.bots.map(bot => bot.settings);
+		expect(bug?.slack).toBeNull();
+		expect(helper).toMatchObject({ level: null, trigger: null, claim: { kind: "none" }, instructions: "Answer questions about this repository. Change nothing." });
+		expect(helper?.slack).toEqual({ mode: "answer", app: null, owner: null, channels: null, direct: false, callers: ["U012ABCDE"] });
+		expect(triage).toMatchObject({ level: "start", trigger: { label: "bot:slack" } });
+		expect(triage?.slack).toEqual({ mode: "issue", app: "A0456KLMN", owner: "U012ABCDE", channels: ["C0123SECD"], direct: true, callers: ["U012ABCDE", "B034FGHIJ"] });
+	});
+
+	test("a bot whose level, trigger, and slack mode disagree is unreadable", () => {
+		const record = json("list-answer-bots.json");
+		const bots = record.bots as { settings: Record<string, unknown> }[];
+		const [bug, helper] = bots;
+		const withBot = (index: number, settings: Record<string, unknown>) => text({ ...record, bots: bots.map((bot, at) => at === index ? { ...bot, settings: { ...bot.settings, ...settings } } : bot) });
+		for (const listed of [
+			withBot(1, { level: "start" }),
+			withBot(1, { trigger: (bug!.settings).trigger }),
+			withBot(0, { level: null, trigger: null }),
+			withBot(1, { slack: { ...(helper!.settings.slack as object), mode: "chat" } }),
+			withBot(1, { slack: { ...(helper!.settings.slack as object), callers: "U012ABCDE" } }),
+			text({ ...record, features: "slack" }),
+		]) {
+			expect(readBotList(listed, "", 0)).toMatchObject({ state: "failed", message: expect.stringContaining("did not answer with a record this app can read") });
+		}
+	});
+
+	test("take reads Timber refusing --slack for a bot not in issue mode", () => {
+		expect(readBotTake(fixture("take-slack-refused.json"), "", 1, "slack-helper", "12")).toMatchObject({ outcome: "failed", reason: "failed", message: expect.stringContaining("take --slack needs a bot with slack mode issue") });
 	});
 
 	test("check, take, verify, and update read the parts that matter", () => {
@@ -354,7 +405,7 @@ const { join } = require("node:path");
 const plan = JSON.parse(readFileSync(join(folder, "plan.json"), "utf8"));
 const given = process.argv.slice(2);
 appendFileSync(join(folder, "runs.jsonl"), JSON.stringify({ arguments: given, cwd: process.cwd() }) + "\\n");
-const step = plan[given[0] === "__app-issue-update" ? "update" : given[1]];
+const step = plan[given[0] === "__app-issue-update" ? "update" : given.includes("--with-answer-bots") && plan.answerList ? "answerList" : given[1]];
 const finish = () => {
 	if (step.stdout) writeFileSync(1, step.stdout);
 	if (step.stderr) writeFileSync(2, step.stderr);
@@ -365,7 +416,7 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 
 	interface Step { stdout?: string; stderr?: string; exitCode?: number; waitMs?: number }
 	let made = 0;
-	function standIn(plan: Partial<Record<"list" | "check" | "take" | "verify" | "new" | "update", Step>>) {
+	function standIn(plan: Partial<Record<"list" | "answerList" | "check" | "take" | "verify" | "new" | "update", Step>>) {
 		const here = join(root, `timber-${made += 1}`);
 		mkdirSync(here);
 		writeFileSync(join(here, "plan.json"), JSON.stringify(plan));
@@ -395,7 +446,44 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		const list = await commands.list(folder);
 		if (list.state !== "listed") throw new Error(list.state);
 		expect(list.bots.map(bot => [bot.name, bot.approval, bot.on])).toEqual([["broken", "cannot-approve", false], ["bug-fixer", "approved", true], ["review-watcher", "needs-approval", false]]);
-		expect(timber.runs()).toEqual([{ arguments: ["__app-bot", "list"], cwd: folder }]);
+		expect(timber.runs()).toEqual([{ arguments: ["__app-bot", "list", "--with-answer-bots"], cwd: folder }]);
+	});
+
+	test("list asks for answer bots, and a Timber older than the flag lists again without it", async () => {
+		const timber = standIn({ answerList: { stdout: fixture("list-answer-bots.json") } });
+		const list = await commandsWith(timber.path).commands.list(folder);
+		expect(list).toMatchObject({ state: "listed", slack: true });
+		expect(list.state === "listed" && list.bots.map(bot => bot.name)).toEqual(["bug-fixer", "slack-helper", "slack-triage"]);
+		expect(timber.runs().map(run => run.arguments)).toEqual([["__app-bot", "list", "--with-answer-bots"]]);
+
+		const older = standIn({ answerList: { stderr: "error: unknown option '--with-answer-bots'\n", exitCode: 1 }, list: { stdout: fixture("list.json") } });
+		expect(await commandsWith(older.path).commands.list(folder)).toMatchObject({ state: "listed", slack: false });
+		expect(older.runs().map(run => run.arguments)).toEqual([["__app-bot", "list", "--with-answer-bots"], ["__app-bot", "list"]]);
+
+		// A Timber with no bots at all refuses the command, not the flag, and runs once.
+		const none = standIn({ answerList: { stderr: fixture("unknown-command-0.2.0.stderr"), exitCode: 1 } });
+		expect(await commandsWith(none.path).commands.list(folder)).toEqual({ state: "unsupported" });
+		expect(none.runs()).toHaveLength(1);
+	});
+
+	test("takeBot with slack passes --slack and keeps the issue given, as no check offered it", async () => {
+		const timber = standIn({ take: { stdout: fixture("take-taken.json") } });
+		const saved = savedRecords();
+		const { commands } = commandsWith(timber.path, approvedHere(), { records: saved.records });
+		const issue = { title: "Wrong total", url: "https://github.com/example/repo/issues/12" };
+		expect(await commands.take(folder, "bug-fixer", "12", { slack: true, issue })).toMatchObject({ outcome: "taken" });
+		expect(timber.runs()[0]!.arguments).toEqual(["__app-bot", "take", `--digest=${DIGEST}`, `--workflow-digest=${WORKFLOW}`, "--slack", "--", "bug-fixer", "12"]);
+		expect(saved.links()).toMatchObject([{ key: "12", ...issue }]);
+		expect(await commands.take(folder, "bug-fixer", "12", { slack: "yes" } as never)).toMatchObject({ outcome: "failed", reason: "refused" });
+		expect(timber.runs()).toHaveLength(1);
+	});
+
+	test("a Timber without take --slack says what it needs, and the issue stays off the skip list", async () => {
+		const timber = standIn({ take: { stderr: "error: unknown option '--slack'\n", exitCode: 1 } });
+		const saved = savedRecords();
+		const { commands } = commandsWith(timber.path, approvedHere(), { records: saved.records });
+		expect(await commands.take(folder, "bug-fixer", "12", { slack: true })).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_SLACK_TAKE_MESSAGE, worktree: null, released: false, update: null });
+		expect(saved.skips()).toEqual([]);
 	});
 
 	test("takeBot on an unapproved bot runs nothing", async () => {
@@ -672,7 +760,7 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 			body: "Issue 12: https://github.com/example/repo/issues/12\n\nOpened by the Timber bot bug-fixer.",
 		}]);
 		expect(timber.runs().map(run => run.arguments)).toEqual([
-			["__app-bot", "list"],
+			["__app-bot", "list", "--with-answer-bots"],
 			["__app-issue-update", "--status=In Review", "--field=Notes=bug-fixer on my-laptop", "--comment=Draft PR https://github.com/example/repo/pull/40", "--", "12"],
 		]);
 		expect(saved.links()[0]!.pullRequest).toBe("https://github.com/example/repo/pull/40");
@@ -713,7 +801,7 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		const { commands } = commandsWith(timber.path, approvedHere(), done.extra);
 		expect(await commands.finish({ repository: folder, worktree: done.worktree })).toMatchObject({ outcome: "done", pullRequest: { number: 40 }, update: { outcome: "updated" } });
 		expect(timber.runs().map(run => run.arguments)).toEqual([
-			["__app-bot", "list"],
+			["__app-bot", "list", "--with-answer-bots"],
 			["__app-bot", "verify", "--", "bug-fixer", done.worktree],
 			["__app-issue-update", "--status=Done", "--close", "--comment=Merged in https://github.com/example/repo/pull/40.", "--", "12"],
 		]);
@@ -787,7 +875,7 @@ describe("the mock engine's bots", () => {
 		const engine = createMockEngine();
 		const list = await engine.listBots("/work/timber");
 		if (list.state !== "listed") throw new Error(list.state);
-		expect(list.bots.map(bot => [bot.name, bot.approval])).toEqual([["broken", "cannot-approve"], ["bug-fixer", "needs-approval"], ["review-watcher", "needs-approval"]]);
+		expect(list.bots.map(bot => [bot.name, bot.approval])).toEqual([["broken", "cannot-approve"], ["bug-fixer", "needs-approval"], ["review-watcher", "needs-approval"], ["slack-fixer", "needs-approval"], ["slack-helper", "needs-approval"], ["slack-teammate", "needs-approval"], ["slack-triage", "needs-approval"]]);
 		expect(await engine.takeBot("/work/timber", "bug-fixer", "12")).toMatchObject({ outcome: "not-approved" });
 
 		const bug = list.bots[1]!;
@@ -853,8 +941,67 @@ describe("the mock engine's bots", () => {
 		// The file changes: Timber lists another digest, and the saved approval no longer matches it.
 		const bug = list.state === "listed" ? list.bots.find(bot => bot.name === "bug-fixer")! : null;
 		const { approval: _approval, on: _on, ...entry } = bug!;
-		engine.setBots("/work/timber", { state: "listed", bots: [{ ...entry, digest: "2".repeat(64) } as BotEntry] });
+		engine.setBots("/work/timber", { state: "listed", slack: true, bots: [{ ...entry, digest: "2".repeat(64) } as BotEntry] });
 		expect(await engine.takeBot("/work/timber", "bug-fixer", "12")).toMatchObject({ outcome: "stale-digest" });
+	});
+
+	test("the sample has a bot in each Slack state the file decides, and a Timber without slack blocks lists none", async () => {
+		const engine = createMockEngine();
+		const list = await engine.listBots("/work/timber");
+		if (list.state !== "listed") throw new Error(list.state);
+		expect(list.slack).toBe(true);
+		const slackOf = (name: string) => list.bots.find(bot => bot.name === name)!.settings!.slack!;
+		const states = await Promise.all(["slack-triage", "slack-fixer", "slack-teammate"].map(async name => (await engine.slackState("/work/timber", name, slackOf(name).app, slackOf(name).owner)).state));
+		expect(states).toEqual(["not-connected", "connected", "owned-elsewhere"]);
+		expect(list.bots.find(bot => bot.name === "slack-helper")!.settings).toMatchObject({ level: null, trigger: null, slack: { mode: "answer" } });
+		engine.setSlackSupport(false);
+		const older = await engine.listBots("/work/timber");
+		if (older.state !== "listed") throw new Error(older.state);
+		expect(older.slack).toBe(false);
+		expect(older.bots.map(bot => bot.name)).not.toContain("slack-helper");
+		expect(older.bots.every(bot => bot.settings?.slack == null)).toBe(true);
+		expect(await engine.createIssue("/work/timber", { tracker: null, title: "Build is broken", body: "" })).toEqual({ outcome: "unsupported" });
+	});
+
+	test("Connect Slack writes the app and owner into the bot's file, which stays approved", async () => {
+		const engine = createMockEngine();
+		engine.setSlackConfigSaved(true);
+		const before = await engine.listBots("/work/timber");
+		const triage = before.state === "listed" ? before.bots.find(bot => bot.name === "slack-triage")! : null;
+		await engine.approveBot("/work/timber", "slack-triage", triage!.digest, triage!.workflowDigest);
+		const started = await engine.slackConnectStart("/work/timber", "slack-triage");
+		if (started.outcome !== "created") throw new Error(started.outcome);
+		expect(await engine.slackConnectFinish("/work/timber", "slack-triage", "xoxb-1-2-abc", "xapp-1-A-3-def")).toMatchObject({ outcome: "connected" });
+		const after = await engine.listBots("/work/timber");
+		const listed = after.state === "listed" ? after.bots.find(bot => bot.name === "slack-triage")! : null;
+		expect(listed!.settings!.slack).toMatchObject({ app: started.app, owner: "U0MOCK0001" });
+		expect(listed!.digest).not.toBe(triage!.digest);
+		expect(listed!.approval).toBe("approved");
+	});
+
+	test("take --slack takes only for an issue-mode bot, and a Timber without it is unsupported", async () => {
+		const engine = createMockEngine();
+		const list = await engine.listBots("/work/timber");
+		for (const name of ["slack-triage", "slack-helper"]) {
+			const bot = list.state === "listed" ? list.bots.find(each => each.name === name)! : null;
+			await engine.approveBot("/work/timber", name, bot!.digest, bot!.workflowDigest);
+			await engine.setBotEnabled("/work/timber", name, true);
+		}
+		const issue = { title: "Build is broken", url: "https://github.com/example/timber/issues/101" };
+		expect(await engine.takeBot("/work/timber", "slack-helper", "101", { slack: true })).toMatchObject({ outcome: "failed", reason: "failed", message: expect.stringContaining("slack mode issue") });
+		expect(await engine.takeBot("/work/timber", "slack-triage", "101", { slack: true, issue })).toMatchObject({ outcome: "taken" });
+		expect((await engine.botRecords("/work/timber")).worktrees).toMatchObject([{ bot: "slack-triage", key: "101", ...issue }]);
+		engine.setSlackSupport(false);
+		expect(await engine.takeBot("/work/timber", "slack-triage", "102", { slack: true })).toMatchObject({ outcome: "failed", reason: "unsupported" });
+	});
+
+	test("createIssue makes a GitHub issue, or answers as set", async () => {
+		const engine = createMockEngine();
+		expect(await engine.createIssue("/work/timber", { tracker: null, title: "Build is broken", body: "Steps" })).toEqual({ outcome: "created", key: "101", url: "https://github.com/example/timber/issues/101", title: "Build is broken" });
+		expect(await engine.createIssue("/work/timber", { tracker: null, title: " ", body: "" })).toMatchObject({ outcome: "failed", reason: "refused" });
+		engine.setIssueCreates({ outcome: "failed", reason: "offline", message: "Offline." });
+		expect(await engine.createIssue("/work/timber", { tracker: "jira", title: "Build", body: "" })).toEqual({ outcome: "failed", reason: "offline", message: "Offline." });
+		expect(await engine.createIssue("/work/nowhere", { tracker: null, title: "Build", body: "" })).toMatchObject({ outcome: "failed" });
 	});
 
 	test("verify and update answer as set, and every call is logged", async () => {

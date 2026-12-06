@@ -76,7 +76,7 @@ import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
 import { type PullRequestControls, agentPullRequest, createMockPullRequests } from "./mock-pull-requests";
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
-import { type BotControls, createMockBots } from "./mock-bots";
+import { type BotControls, SAMPLE_SLACK_APP, createMockBots } from "./mock-bots";
 import { type SlackControls, createMockSlack } from "./mock-slack";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
 import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar-icons";
@@ -1492,7 +1492,11 @@ export function createMockEngine(
 		// A pr bot's pull request goes through the pretend `timber pr`, so it shows on the worktree's card.
 		openPullRequest: request => engine.createPullRequest(request),
 	});
-	const slack = createMockSlack();
+	// The sample's slack-fixer is held here, connected; Connect Slack writes its app and owner into the bot's file, as the main process does.
+	const slack = createMockSlack({
+		held: [{ repository: "/work/timber", bot: SAMPLE_SLACK_APP.bot, app: SAMPLE_SLACK_APP.app, owner: SAMPLE_SLACK_APP.owner }],
+		writeIds: (repository, bot, app, owner) => bots.writeSlackIds(repository, bot, app, owner),
+	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
 	const usage = createMockUsage(() => preferences.agents, () => terminals.locateAgents());

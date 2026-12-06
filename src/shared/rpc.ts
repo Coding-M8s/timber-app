@@ -2,7 +2,8 @@ import type { SessionsSlept, SleepRequest } from "./sleep";
 import type { WorktreeHandoff } from "./handoff";
 import type { RPCSchema } from "electrobun/view";
 import type { NewArenaRequest, PickArenaRequest } from "./arenas";
-import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest } from "./bots";
+import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest, TakeBotOptions } from "./bots";
+import type { IssueCreateRequest } from "./issue-create";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens } from "./slack";
 import type { SlackCall } from "./slack-events";
@@ -195,9 +196,10 @@ export type AppRPC = {
 			listBots: { params: { repository: string }; response: Answer<"listBots"> };
 			checkBot: { params: { repository: string; name: string; skip: string[] }; response: Answer<"checkBot"> };
 			/** Waits for the repository's turn, so the caller must not time it out. */
-			takeBot: { params: { repository: string; name: string; key: string }; response: Answer<"takeBot"> };
+			takeBot: { params: { repository: string; name: string; key: string; options?: TakeBotOptions }; response: Answer<"takeBot"> };
 			verifyBot: { params: { repository: string; name: string; worktree: string }; response: Answer<"verifyBot"> };
 			updateIssue: { params: { repository: string; key: string; update: IssueUpdate }; response: Answer<"updateIssue"> };
+			createIssue: { params: { repository: string; request: IssueCreateRequest }; response: Answer<"createIssue"> };
 			newBot: { params: { repository: string; template: string; name: string }; response: Answer<"newBot"> };
 			approveBot: { params: { repository: string; name: string; digest: string; workflowDigest: string }; response: Answer<"approveBot"> };
 			setBotEnabled: { params: { repository: string; name: string; on: boolean }; response: Answer<"setBotEnabled"> };

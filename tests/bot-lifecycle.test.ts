@@ -152,7 +152,7 @@ const PR_EVENTS: BotSettings["events"] = {
 async function turnOn(engine: Engine, settings: Partial<BotSettings> = {}) {
 	const sample = sampleBots(TIMBER);
 	const bots = (sample.state === "listed" ? sample.bots : []).map(bot => bot.name === "bug-fixer" && bot.settings !== null ? { ...bot, settings: { ...bot.settings, level: "pr" as const, events: PR_EVENTS, ...settings } } : bot);
-	engine.setBots(TIMBER, { state: "listed", bots });
+	engine.setBots(TIMBER, { state: "listed", slack: true, bots });
 	const listed = await engine.listBots(TIMBER);
 	const bot = (listed.state === "listed" ? listed.bots : []).find(each => each.name === "bug-fixer")!;
 	await engine.approveBot(TIMBER, "bug-fixer", bot.digest, bot.workflowDigest);

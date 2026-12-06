@@ -183,6 +183,7 @@
     "tests/issue-statuses.test.ts": 846,
     "tests/issues-board-views-browser.test.ts": 3084,
     "tests/issue-details-parse.test.ts": 18,
+    "tests/issue-create-parse.test.ts": 600,
     "tests/issue-details.test.ts": 808,
     "tests/issue-details-panel.test.ts": 16,
     "tests/issue-details-view.test.tsx": 477,

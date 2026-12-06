@@ -59,8 +59,8 @@ async function listBots(): Promise<BotList> {
 	const digest = createHash("sha256").update(bytes).digest("hex");
 	const base = { name: BOT, path: botFile, digest, workflowDigest: WORKFLOW, on: true, approval: botApproval(approvals, repository, BOT, digest, WORKFLOW) };
 	return timberReads(text)
-		? { state: "listed", bots: [{ ...base, settings: { name: BOT } as BotSettings, error: null }] }
-		: { state: "listed", bots: [{ ...base, settings: null, error: "slack.app is not an app ID." }] };
+		? { state: "listed", slack: true, bots: [{ ...base, settings: { name: BOT } as BotSettings, error: null }] }
+		: { state: "listed", slack: true, bots: [{ ...base, settings: null, error: "slack.app is not an app ID." }] };
 }
 
 function setup() {

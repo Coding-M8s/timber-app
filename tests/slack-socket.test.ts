@@ -378,7 +378,7 @@ describe("createSlackBots", () => {
 		calls = [];
 		logged = [];
 		slackOf = new Map([["ticket-bot", SLACK]]);
-		list = { state: "listed", bots: [listed("ticket-bot")] };
+		list = { state: "listed", slack: true, bots: [listed("ticket-bot")] };
 	});
 
 	afterEach(() => {
@@ -396,8 +396,8 @@ describe("createSlackBots", () => {
 	test("opens no socket for a bot that is off, not approved, has no slack block, or names another app", async () => {
 		holdTokens(REPOSITORY, "ticket-bot");
 		const bots = manager();
-		bots.sync(REPOSITORY, { state: "listed", bots: [listed("ticket-bot", { on: false })] });
-		bots.sync(REPOSITORY, { state: "listed", bots: [listed("ticket-bot", { approval: "needs-approval" })] });
+		bots.sync(REPOSITORY, { state: "listed", slack: true, bots: [listed("ticket-bot", { on: false })] });
+		bots.sync(REPOSITORY, { state: "listed", slack: true, bots: [listed("ticket-bot", { approval: "needs-approval" })] });
 		slackOf.set("ticket-bot", { ...SLACK, app: "A0OTHERAPP" });
 		bots.sync(REPOSITORY, list);
 		slackOf.clear();
@@ -435,7 +435,7 @@ describe("createSlackBots", () => {
 		const bots = manager();
 		bots.sync(REPOSITORY, list);
 		await settle();
-		bots.sync(REPOSITORY, { state: "listed", bots: [listed("ticket-bot", { on: false })] });
+		bots.sync(REPOSITORY, { state: "listed", slack: true, bots: [listed("ticket-bot", { on: false })] });
 		expect(sockets[0]!.closed).toBe(true);
 		bots.sync(REPOSITORY, list);
 		await settle();
@@ -565,7 +565,7 @@ describe("createSlackBots", () => {
 		holdTokens(REPOSITORY, "other-bot");
 		slackOf.set("other-bot", SLACK);
 		const bots = manager();
-		const both: BotList = { state: "listed", bots: [listed("ticket-bot"), listed("other-bot")] };
+		const both: BotList = { state: "listed", slack: true, bots: [listed("ticket-bot"), listed("other-bot")] };
 		bots.sync(REPOSITORY, both);
 		bots.sync(REPOSITORY, both);
 		await settle();

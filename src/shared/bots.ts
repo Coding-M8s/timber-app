@@ -3,6 +3,7 @@ import { describeFailedRun, displayText, readEnvelope } from "./timber-record";
 import { type AgentSetting, findAgent } from "./agent";
 import type { CreatePullRequestRequest } from "./timber-pr";
 import { type AgentLocation, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "./agent-lookup";
+import type { BotSlack } from "./slack";
 
 /**
  * Bots: files in `.timber/bots/` of a repository that watch its tracker and
@@ -25,6 +26,10 @@ export const SUPPORTED_BOT_SCHEMA_VERSION = 1;
 
 export const BOT_LIST_ARGUMENTS = ["__app-bot", "list"] as const;
 export const BOT_LIST_COMMAND = `timber ${BOT_LIST_ARGUMENTS.join(" ")}`;
+
+/** The list with answer bots too, for a Timber that reads `slack` blocks (Coding-M8s/timber#282). */
+export const BOT_LIST_ANSWER_ARGUMENTS = [...BOT_LIST_ARGUMENTS, "--with-answer-bots"] as const;
+export const BOT_LIST_ANSWER_COMMAND = `timber ${BOT_LIST_ANSWER_ARGUMENTS.join(" ")}`;
 
 export const BOT_LEVELS = ["notify", "stage", "start", "pr"] as const;
 export type BotLevel = typeof BOT_LEVELS[number];
@@ -52,11 +57,17 @@ export type BotClaim =
 	| { kind: "field"; field: string }
 	| { kind: "none" };
 
-/** A valid bot's settings, as Timber read them from its file. */
+/**
+ * A valid bot's settings, as Timber read them from its file. An answer bot
+ * (`slack.mode` `answer`) answers in a Slack thread: no issue, no worktree.
+ * Its `level` and `trigger` are null and its other settings are Timber's
+ * defaults; only `agent`, `slack`, and `instructions` come from its file.
+ * Every other bot has both.
+ */
 export interface BotSettings {
 	name: string;
-	level: BotLevel;
-	trigger: { label: string | null; status: string | null; personField: { name: string } | null };
+	level: BotLevel | null;
+	trigger: { label: string | null; status: string | null; personField: { name: string } | null } | null;
 	claim: BotClaim;
 	/** An agent name from the app's settings, or null for the default agent rule. */
 	agent: string | null;
@@ -69,6 +80,8 @@ export interface BotSettings {
 	/** Null: the repository's default tracker. */
 	tracker: BotTracker | null;
 	events: Record<BotEventName, BotEvent>;
+	/** The file's `slack` block, or null with none, and always null from a Timber older than it. */
+	slack: BotSlack | null;
 	/** The standing instructions sent to the bot's agent, exactly as Timber gave them. */
 	instructions: string;
 }
@@ -93,15 +106,17 @@ export type ListedBot = BotEntry & { approval: BotApprovalState; on: boolean };
 /**
  * The bots of a repository, or why there is no list. `unsupported` means the
  * Timber found has no bots for apps: nothing to show and nothing wrong.
+ * `slack` says whether the Timber found reads `slack` blocks: without it, no
+ * bot has one and answer bots are not listed.
  */
 export type BotList =
-	| { state: "listed"; bots: ListedBot[] }
+	| { state: "listed"; bots: ListedBot[]; slack: boolean }
 	| { state: "unsupported" }
 	| { state: "failed"; message: string };
 
 /** The bots Timber listed, before the app adds its approvals. */
 export type BotRecordList =
-	| { state: "listed"; bots: BotEntry[] }
+	| { state: "listed"; bots: BotEntry[]; slack: boolean }
 	| { state: "unsupported" }
 	| { state: "failed"; message: string };
 
@@ -232,6 +247,26 @@ export type BotTake =
 	 */
 	| { outcome: "failed"; reason: BotFailureReason; message: string; worktree: { path: string; branch: string } | null; released: boolean; update: IssueUpdateResult | null };
 
+/**
+ * How to take one issue. `slack`: take it with `--slack`, though it does not
+ * match the bot's trigger, as for an issue made from a Slack message; Timber
+ * allows it only for a bot whose `slack.mode` is `issue`. `issue`: its title
+ * and link, kept with the worktree when no check offered the issue, as none
+ * does for a Slack-made one.
+ */
+export interface TakeBotOptions {
+	slack?: boolean;
+	issue?: { title: string; url: string };
+}
+
+/** Whether a value has the shape of take options. */
+export function isTakeBotOptions(value: unknown): value is TakeBotOptions {
+	if (!isFields(value)) return false;
+	const { slack, issue } = value;
+	if (!(slack === undefined || typeof slack === "boolean")) return false;
+	return issue === undefined || (isFields(issue) && typeof issue.title === "string" && typeof issue.url === "string");
+}
+
 export interface BotPullRequest {
 	number: number;
 	url: string;
@@ -280,9 +315,14 @@ export function botCheckArguments(name: string, skip: readonly string[]): string
 	return ["__app-bot", "check", ...skip.map(key => `--skip=${key}`), "--", name];
 }
 
-/** Everything after `timber` that takes one issue for a bot with the approved pair of digests. */
-export function botTakeArguments(name: string, key: string, approved: { digest: string; workflowDigest: string }): string[] {
-	return ["__app-bot", "take", `--digest=${approved.digest}`, `--workflow-digest=${approved.workflowDigest}`, "--", name, key];
+/**
+ * Everything after `timber` that takes one issue for a bot with the approved
+ * pair of digests. With `slack`, an issue that does not match the bot's
+ * trigger, such as one made from a Slack message, is taken too; Timber
+ * allows it only for a bot whose `slack.mode` is `issue`.
+ */
+export function botTakeArguments(name: string, key: string, approved: { digest: string; workflowDigest: string }, slack = false): string[] {
+	return ["__app-bot", "take", `--digest=${approved.digest}`, `--workflow-digest=${approved.workflowDigest}`, ...(slack ? ["--slack"] : []), "--", name, key];
 }
 
 /** Everything after `timber` that verifies the merged pull request of a bot's worktree. */
@@ -835,6 +875,19 @@ export const UNSUPPORTED_FIELDS_MESSAGE = "This Timber cannot set an issue's pri
 /** What the app says for a Timber without a bot command. */
 export const UNSUPPORTED_BOTS_MESSAGE = "The Timber found has no bots for apps. Install a newer Timber.";
 
+/** Whether what Timber printed is Commander refusing an option this Timber does not have: exit 1, nothing on standard output, and its words. */
+const isOptionUnknown = (option: string, stdout: string, stderr: string, exitCode: number | null) =>
+	exitCode === 1 && stdout.trim() === "" && stderr.split(/\r?\n/).some(line => line.startsWith(`error: unknown option '${option}'`));
+
+/** Whether this Timber lists no answer bots, being older than `slack` blocks, such as 0.4.0. Its plain list is read instead. */
+export const isAnswerBotsUnknown = (stdout: string, stderr: string, exitCode: number | null) => isOptionUnknown("--with-answer-bots", stdout, stderr, exitCode);
+
+/** Whether this Timber cannot take a Slack-made issue, being older than `take --slack`, such as 0.4.0. */
+export const isTakeSlackUnknown = (stdout: string, stderr: string, exitCode: number | null) => isOptionUnknown("--slack", stdout, stderr, exitCode);
+
+/** What the app says for a Timber without `take --slack`. Nothing was claimed: Commander refuses before any request. */
+export const UNSUPPORTED_SLACK_TAKE_MESSAGE = "This Timber cannot take an issue made from a Slack message. Timber 0.5.0 or newer can. Nothing was taken.";
+
 /** A Timber older than `--any-direction`, such as 0.4.0, rejects the option with no record. */
 const ANY_DIRECTION_UNKNOWN_TO_TIMBER = /^error: unknown option '--any-direction'/m;
 
@@ -889,20 +942,47 @@ function readClaim(value: unknown): BotClaim | null {
 	}
 }
 
+/**
+ * A bot file's `slack` block, or null with none: absent from a Timber older
+ * than it. Undefined when it cannot be read. Shapes only: the ID shapes and
+ * how many callers there may be are Timber's rules.
+ */
+function readSlack(value: unknown): BotSlack | null | undefined {
+	if (value === undefined || value === null) return null;
+	if (!isFields(value) || !isOneOf(["issue", "answer"] as const, value.mode)) return undefined;
+	const { mode, app, owner, channels, direct, callers } = value;
+	if (!isTextOrNull(app) || !isTextOrNull(owner) || typeof direct !== "boolean" || !isTextList(callers)) return undefined;
+	if (!(channels === null || isTextList(channels))) return undefined;
+	return { mode, app, owner, channels, direct, callers };
+}
+
+/**
+ * The level and trigger of a bot: both null for an answer bot and only for
+ * one, so a bot the app misread is never checked or taken. Undefined when
+ * they cannot be read.
+ */
+function readLevelAndTrigger(value: Fields, slack: BotSlack | null): Pick<BotSettings, "level" | "trigger"> | undefined {
+	if (slack?.mode === "answer") return value.level === null && value.trigger === null ? { level: null, trigger: null } : undefined;
+	if (!isOneOf(BOT_LEVELS, value.level)) return undefined;
+	const trigger = readTrigger(value.trigger);
+	return trigger === null ? undefined : { level: value.level, trigger };
+}
+
 /** A valid bot's settings. Types and words only: the ranges are Timber's, except that `everyMs` drives a timer here. */
 function readSettings(value: unknown): BotSettings | null {
 	if (!isFields(value)) return null;
-	const { name, level, agent, workflow, cap, everyMs, draft, tracker, instructions } = value;
-	if (!isFilled(name) || !isOneOf(BOT_LEVELS, level)) return null;
-	const trigger = readTrigger(value.trigger);
-	if (trigger === null) return null;
+	const { name, agent, workflow, cap, everyMs, draft, tracker, instructions } = value;
+	const slack = readSlack(value.slack);
+	if (!isFilled(name) || slack === undefined) return null;
+	const levelAndTrigger = readLevelAndTrigger(value, slack);
+	if (levelAndTrigger === undefined) return null;
 	const claim = readClaim(value.claim);
 	if (claim === null || !isTextOrNull(agent) || !isTextOrNull(workflow)) return null;
 	if (!isCount(cap) || cap === 0 || !isCount(everyMs) || everyMs === 0 || typeof draft !== "boolean") return null;
 	if (!(tracker === null || isOneOf(BOT_TRACKERS, tracker)) || typeof instructions !== "string") return null;
 	const events = readEvents(value.events);
 	if (events === null) return null;
-	return { name, level, trigger, claim, agent, workflow, cap, everyMs, draft, tracker, events, instructions };
+	return { name, ...levelAndTrigger, claim, agent, workflow, cap, everyMs, draft, tracker, events, slack, instructions };
 }
 
 /** A bot's trigger: a label or a status, or both, and maybe a person field. Null when it cannot be read. */
@@ -964,16 +1044,19 @@ function open(stdout: string, stderr: string, exitCode: number | null, command: 
 const unreadable = (command: string, detail: string, consequence = "") => ({ reason: "unreadable" as const, message: `${command} did not answer with a record this app can read: ${detail}.${consequence}` });
 
 /**
- * Read what one run of `timber __app-bot list` printed. Exit 0 lists every
- * bot file, invalid ones with their error; exit 1 is a failure with its
- * diagnostic, and lists none.
+ * Read what one run of `timber __app-bot list` printed, with or without
+ * `--with-answer-bots` (`command` says which). Exit 0 lists every bot file,
+ * invalid ones with their error; exit 1 is a failure with its diagnostic,
+ * and lists none. `slack` is whether the record's `features` name `slack`;
+ * a Timber older than them prints none.
  */
-export function readBotList(stdout: string, stderr: string, exitCode: number | null): BotRecordList {
-	const opened = open(stdout, stderr, exitCode, BOT_LIST_COMMAND, "");
+export function readBotList(stdout: string, stderr: string, exitCode: number | null, command = BOT_LIST_COMMAND): BotRecordList {
+	const opened = open(stdout, stderr, exitCode, command, "");
 	if (!opened.ok) return opened.failure.reason === "unsupported" ? { state: "unsupported" } : { state: "failed", message: opened.failure.message };
 	const { record } = opened;
-	const bad = (detail: string): BotRecordList => ({ state: "failed", message: unreadable(BOT_LIST_COMMAND, detail).message });
+	const bad = (detail: string): BotRecordList => ({ state: "failed", message: unreadable(command, detail).message });
 	if (!isTextOrNull(record.diagnostic)) return bad("its diagnostic is not text");
+	if (!(record.features === undefined || isTextList(record.features))) return bad("its features are not a list of names");
 	const failed = record.outcome === "failed";
 	if (record.outcome !== "found" && !failed) return bad("its outcome is not one this app knows");
 	if (failed !== (exitCode === 1) || failed !== (record.diagnostic !== null)) return bad(`its outcome "${String(record.outcome)}" does not go with how it exited or its diagnostic`);
@@ -981,9 +1064,9 @@ export function readBotList(stdout: string, stderr: string, exitCode: number | n
 	if (bots === null) return bad("a bot in it cannot be read");
 	if (failed) {
 		if (bots.length > 0) return bad("it lists bots with a failure");
-		return { state: "failed", message: `${BOT_LIST_COMMAND} could not read the bots: ${displayText(record.diagnostic as string, 300)}` };
+		return { state: "failed", message: `${command} could not read the bots: ${displayText(record.diagnostic as string, 300)}` };
 	}
-	return { state: "listed", bots };
+	return { state: "listed", bots, slack: (record.features as string[] | undefined)?.includes("slack") ?? false };
 }
 
 /** Read what one run of `timber __app-bot new <template> <name>` printed. */
