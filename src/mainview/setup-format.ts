@@ -38,6 +38,16 @@ export function describeAgentHeldBack(agent: string, worktree: string, reason: s
 }
 
 /**
+ * The toast when a session Start work started in the background, with the
+ * board left open (issue 701), did not start: its pane, which says why, is
+ * not on screen.
+ */
+export function describeNotStartedInBackground(session: string, worktree: string): string {
+	const name = `${session.charAt(0).toUpperCase()}${session.slice(1)}`;
+	return `${name} did not start in ${worktree}. Open the worktree to see why.`;
+}
+
+/**
  * The footer line for an agent that starts with setup in a new worktree.
  * `where` is "in the new worktree" or "in it, if this creates a worktree".
  * `waits` is what Timber's settings say (`waitsForSetup`), or null while

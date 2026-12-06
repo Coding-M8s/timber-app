@@ -12745,3 +12745,37 @@ Run on Linux x64 with Bun 1.4.5:
   commands as above passed after these.
 - Not run: the full suite (CI runs it), the desktop window and its views,
   a real Slack workspace, Windows, and macOS.
+
+## Issues board: a setting to stay on the board after Start work (issue 701)
+
+Run for "Show the new worktree after Start work" (issue 701), on
+2026-12-06, Linux x64 with Bun 1.4.5, against the mock engine:
+
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues in the changed files.
+- `bun run test` with the 30 test files that cover the changed modules
+  (the preference, Settings, Layout and its search, the issues board, the
+  store's `newWorktree` and `startSessionsIn`, `runAndStart`, and the
+  Start work model and dialog), among them tests/start-work.test.tsx,
+  tests/start-work-browser.test.ts, tests/preferences.test.ts,
+  tests/app-shell.test.tsx, tests/settings-layout-browser.test.ts, and
+  tests/setup-wait.test.ts: 808 passed, 0 failed.
+  - `tests/start-work.test.tsx`: off, the board stays, the selection and
+    the tab stay, the terminal does not take the keyboard, the agent runs
+    in the new worktree, the board is read again so the card offers Open
+    worktree, and the toast names the worktree and the agent; with no
+    agent, only the worktree; an agent or setup that does not start gets
+    a problem toast; Run setup after Timber stopped stays too. On, the
+    worktree is selected, the board closes, the Workspace tab shows, and
+    its terminal takes the keyboard. New worktree still selects while it
+    is off.
+  - `tests/start-work-browser.test.ts` (headless Chrome): off, after Start
+    work the dialog closes, the board shows, the card offers Open
+    worktree, and the issue's title has the keyboard. With the focus step
+    taken out, it fails.
+  - `tests/settings-layout-browser.test.ts`: the Issues board group comes
+    after Files, Tab reaches its switch before Save, and the switch saves
+    off and on.
+- Not run: the full suite (CI runs it), the desktop window, macOS, and
+  Windows.

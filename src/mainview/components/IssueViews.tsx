@@ -89,6 +89,12 @@ function CardAssignee({ issue, actions }: { issue: SuggestedIssue; actions: Issu
 /** The id of the details panel, which every title controls. */
 export const DETAILS_PANEL_ID = "issue-details";
 
+/** Give the keyboard to an issue's title on the board, when the board shows it. */
+export function focusIssueTitle(url: string): void {
+	const title = [...document.querySelectorAll<HTMLElement>(".issues-board [data-issue-url]")].find(element => element.dataset.issueUrl === url);
+	title?.focus();
+}
+
 /** An issue's title, a button that opens its details beside the board, or the issue in the browser when its details are not read here. */
 function IssueTitle({ issue, actions, className }: { issue: SuggestedIssue; actions: IssueActions; className: string }) {
 	const here = actions.detailsHere(issue);

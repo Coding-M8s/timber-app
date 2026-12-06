@@ -55,6 +55,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("Window", ["Sidebar side", "Zoom"]),
 		...inGroup("Plan limits", ["Where the limits show", "Usage colors", ...Object.values(PLAN_LIMITS_COLOR_LABELS)]),
 		...inGroup("Files", ["Show ignored files"]),
+		...inGroup("Issues board", ["Show the new worktree after Start work"]),
 	],
 	tags: [{ label: "Tags" }, ...inGroup("Merged worktrees", ["Merged worktree name"])],
 	theme: [

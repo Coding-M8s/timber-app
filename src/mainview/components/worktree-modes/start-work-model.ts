@@ -75,8 +75,14 @@ export interface StartWorkModel {
 	run(workflow?: string | null, tag?: string): Promise<ModeRun>;
 }
 
-/** `repository` is the path of the primary checkout; `selector` is the issue's whole selector (see `startWorkChoice`). */
-export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repository: string, issue: SuggestedIssue, selector: string): StartWorkModel {
+/**
+ * `repository` is the path of the primary checkout; `selector` is the
+ * issue's whole selector (see `startWorkChoice`). `stay`, asked as each run
+ * starts, is whether the worktree opens in the background with the issues
+ * board left open (`StayOption`, issue 701): true while "Show the new
+ * worktree after Start work" is off.
+ */
+export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repository: string, issue: SuggestedIssue, selector: string, stay: () => boolean = () => false): StartWorkModel {
 	const listeners = new Set<() => void>();
 	let state: StartWorkState = { fields: { branch: "", base: "", workflow: null }, question: initialQuestion(issue), step: { kind: "form" } };
 
@@ -99,12 +105,14 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 		},
 		async run(workflow = null, tag) {
 			const { step } = state;
+			// Decided once, as the run starts, so the command and the sessions after it agree.
+			const background = { stay: stay() };
 			if (step.kind === "setup") {
 				const label = reportedLabel(step.worktree);
-				return { outcome: { ok: true, toast: `Opened ${label}` }, created: step.worktree, setup: step.worktree, workflow: step.workflow, startedToast: `Setup started in ${label}` };
+				return { outcome: { ok: true, toast: `Opened ${label}` }, created: step.worktree, setup: step.worktree, workflow: step.workflow, startedToast: `Setup started in ${label}`, ...background };
 			}
 			const request = startWorkRequest(repository, selector, state.fields, state.question, workflow);
-			const result = await store.newWorktree(request, tag);
+			const result = await store.newWorktree(request, tag, background);
 			const { run: ran, kept } = afterNew(result);
 			const refused = assigneeRefusal(result);
 			const run = withAssigneeRefusal(ran, refused, issue);
@@ -118,9 +126,9 @@ export function createStartWorkModel(store: Pick<AppStore, "newWorktree">, repos
 			}
 			if (result.outcome === "succeeded" && run.outcome.ok) {
 				const about = describeAssignment(result.assignment, issue.tracker, issue.key, state.question);
-				return { ...run, outcome: { ok: true, toast: `${run.outcome.toast}. ${about.text}`, ...(about.problem ? { problem: true } : {}) }, workflow };
+				return { ...run, outcome: { ok: true, toast: `${run.outcome.toast}. ${about.text}`, ...(about.problem ? { problem: true } : {}) }, workflow, ...background };
 			}
-			return { ...run, workflow };
+			return { ...run, workflow, ...background };
 		},
 	};
 }

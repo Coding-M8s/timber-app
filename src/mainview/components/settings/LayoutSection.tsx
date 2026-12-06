@@ -11,12 +11,13 @@ import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from ".
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "zoom">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "zoom">;
 
 /**
- * Where the window's parts go, how large they are drawn, and what the Files
- * view lists, in three groups: Window (the side of the sidebar, and the
- * zoom), Plan limits (where they show), and Files (ignored files).
+ * Where the window's parts go, how large they are drawn, what the Files view
+ * lists, and what Start work shows, in four groups: Window (the side of the
+ * sidebar, and the zoom), Plan limits (where they show), Files (ignored
+ * files), and Issues board (whether Start work shows the new worktree).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
@@ -26,6 +27,7 @@ export function LayoutSection() {
 	const side = draft.sidebarSide ?? saved.sidebarSide;
 	const place = draft.planLimitsPlace ?? saved.planLimitsPlace;
 	const showIgnored = draft.showIgnoredFiles ?? saved.showIgnoredFiles;
+	const focusAfterStart = draft.focusAfterStartWork ?? saved.focusAfterStartWork;
 	const zoom = draft.zoom ?? saved.zoom;
 	const zoomId = useId();
 	const zoomHintId = useId();
@@ -38,9 +40,9 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, and what the Files view lists, saved in the app's settings file."
+			description="How the window is laid out, where the plan limits show, what the Files view lists, and what Start work shows, saved in the app's settings file."
 			save={save}
-			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || zoom !== saved.zoom}
+			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || zoom !== saved.zoom}
 			onSave={() => void commit(draft)}
 		>
 			<SettingsGroup title="Window" description="Where the sidebar sits and how large everything is drawn.">
@@ -87,6 +89,19 @@ export function LayoutSection() {
 							{FILES_IGNORED_LABEL}
 							<span className="check-hint">
 								The Files view and quick open list what Git ignores, such as node_modules, dimmed and labeled Ignored. A folder is read only when you open it.
+							</span>
+						</span>
+					</label>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Issues board">
+				<SettingsRows>
+					<label className="check">
+						<input type="checkbox" checked={focusAfterStart} onChange={event => choose({ focusAfterStartWork: event.target.checked })} />
+						<span className="check-text">
+							Show the new worktree after Start work
+							<span className="check-hint">
+								On, Start work selects the new worktree, shows its Workspace tab, and gives its terminal the keyboard. Off, the board stays open and the worktree, its setup, and its agent start in the background.
 							</span>
 						</span>
 					</label>

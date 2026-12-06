@@ -4,6 +4,7 @@ import { App } from "../src/mainview/App";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
 import { startWorkMode } from "../src/mainview/components/StartWorkDialog";
 import { issueMentionHint } from "../src/mainview/pull-request-create-format";
+import { backgroundAgentToast } from "../src/mainview/components/worktree-modes/agent-choice";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { createStartWorkModel } from "../src/mainview/components/worktree-modes/start-work-model";
 import { createMockEngine } from "../src/mainview/engine/mock";
@@ -19,6 +20,7 @@ import { type SuggestedIssue, readListedIssue } from "../src/shared/issue-search
 import type { NewWorktreeRequest, WorktreeCommandResult } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand, readTimberResult } from "../src/shared/timber-result";
 import { newWorktreeArguments, readAssignment, unknownStartWorkOption, worktreeCommandResult } from "../src/shared/worktree-commands";
+import { takeTerminalFocus, wantTerminalFocus } from "../src/mainview/terminal-focus";
 import { recordedResult } from "./support/timber";
 
 const TIMBER = "/work/timber";
@@ -291,7 +293,7 @@ async function boardIssue(engine: ReturnType<typeof createMockEngine>, tracker: 
 }
 
 /** The Start work dialog as StartWorkDialog.tsx wires it, without a window, on the mock engine, noting every `timber new` it asks for. */
-async function startWork(pick: (engine: ReturnType<typeof createMockEngine>) => Promise<SuggestedIssue>, missingExecutables: string[] = []) {
+async function startWork(pick: (engine: ReturnType<typeof createMockEngine>) => Promise<SuggestedIssue>, missingExecutables: string[] = [], stay?: () => boolean) {
 	const engine = createMockEngine();
 	engine.missingExecutables(missingExecutables);
 	const asked: NewWorktreeRequest[] = [];
@@ -306,7 +308,7 @@ async function startWork(pick: (engine: ReturnType<typeof createMockEngine>) => 
 	const repository = store.getState().repositories.find(candidate => candidate.path === TIMBER)!;
 	const toasts: { toast: string; problem: boolean }[] = [];
 	const submission = createSubmission((toast, problem) => toasts.push({ toast, problem: problem === true }));
-	const model = createStartWorkModel(store, TIMBER, card, choice.selector);
+	const model = createStartWorkModel(store, TIMBER, card, choice.selector, stay);
 	const controller = createWorktreeDialogController(store, TIMBER, submission);
 	const mode = () => startWorkMode(model, model.getState(), repository, card, choice.selector, submission);
 	return {
@@ -505,5 +507,133 @@ describe("Start work on the board", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain("Start work on TIM-8 in timber");
 		expect(markup).toContain(escaped("-- jira:TIM-8"));
+	});
+});
+
+describe("Start work with the board left open (issue 701)", () => {
+	/** Start work as StartWorkDialog.tsx wires it, with "Show the new worktree after Start work" as `focus`, from the open Jira board. */
+	async function fromBoard(focus: boolean, key = "TIM-91") {
+		const dialog = await startWork(engine => boardIssue(engine, "jira", key), [], () => !dialog.store.getState().preferences.focusAfterStartWork);
+		await dialog.store.savePreferences({ focusAfterStartWork: focus });
+		dialog.store.openBoard(TIMBER);
+		await settle();
+		await dialog.store.pickBoardTracker(TIMBER, "jira");
+		await settle();
+		// The wish is the window's, kept between tests: one left by an earlier test, whose mock made the same worktree, is put aside.
+		wantTerminalFocus("no worktree");
+		return { ...dialog, before: { selection: dialog.store.getState().selection, tab: dialog.store.getState().tab } };
+	}
+
+	/** The worktree Timber created for the issue, from the list read again. */
+	const createdFor = (dialog: Awaited<ReturnType<typeof fromBoard>>, key: string) =>
+		dialog.store.getState().repositories.find(repository => repository.path === TIMBER)!.worktrees.find(worktree => worktree.issue?.kind === "linked" && worktree.issue.key === key);
+
+	/** The card of an issue on the board as the window draws it. */
+	const cardOf = (dialog: Awaited<ReturnType<typeof fromBoard>>, key: string) => {
+		const markup = renderToStaticMarkup(<App store={dialog.store} />);
+		return [...markup.matchAll(/<li class="issue-card(?: [a-z ]+)?"[^>]*>([\s\S]*?)<\/li>/g)].map(match => match[1]!).find(one => one.includes(`>${key}<`))!;
+	};
+
+	test("off: the board stays, nothing is selected, the tab and the keyboard stay, and setup and the agent run in the new worktree", async () => {
+		const dialog = await fromBoard(false);
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		const state = dialog.store.getState();
+		expect(state.board).toBe(TIMBER);
+		expect(state.selection).toEqual(dialog.before.selection);
+		expect(state.tab).toBe(dialog.before.tab);
+		const created = createdFor(dialog, "TIM-91")!;
+		expect(created).toBeDefined();
+		expect(state.terminals.filter(session => session.worktree === created.id).map(session => session.name)).toContain("Claude Code");
+		expect(takeTerminalFocus(created.id)).toBe(false);
+		expect(dialog.toasts.at(-1)!.toast).toStartWith(`Created worktree ${created.branch}. `);
+		expect(dialog.toasts.at(-1)!.toast).toEndWith(". Claude Code starts in the new worktree in the background.");
+		expect(dialog.toasts.at(-1)!.toast).not.toContain("..");
+	});
+
+	test("off: the board is read again, so the card offers Open worktree in place of Start work", async () => {
+		const dialog = await fromBoard(false);
+		expect(cardOf(dialog, "TIM-91")).toContain("issue-card-start-work");
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		const card = cardOf(dialog, "TIM-91");
+		expect(card).toContain(`title="Open the worktree ${createdFor(dialog, "TIM-91")!.branch}"`);
+		expect(card).not.toContain("issue-card-start-work");
+	});
+
+	test("off, with no agent: nothing is selected, and the toast names the worktree alone", async () => {
+		const dialog = await fromBoard(false);
+		dialog.controller.pickAgent(null);
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		expect(dialog.store.getState().board).toBe(TIMBER);
+		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
+		const created = createdFor(dialog, "TIM-91")!;
+		expect(dialog.toasts.at(-1)!.toast).toStartWith(`Created worktree ${created.branch}. `);
+		expect(dialog.toasts.at(-1)!.toast).not.toContain("in the background");
+	});
+
+	test("off: an agent that does not start says so in a toast, since its pane is not on screen", async () => {
+		const dialog = await fromBoard(false);
+		dialog.engine.missingExecutables(["claude"]);
+		dialog.controller.pickAgent("Claude Code");
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		const created = createdFor(dialog, "TIM-91")!;
+		expect(dialog.store.getState().toasts.at(-1)).toMatchObject({ text: `Claude Code did not start in ${created.branch}. Open the worktree to see why.`, problem: true });
+		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
+	});
+
+	test("off: setup that does not start says so in a toast too", async () => {
+		const dialog = await fromBoard(false);
+		dialog.engine.endCommands("stops-after-create");
+		expect(await dialog.submit()).toBe(false);
+		const { openTerminal } = dialog.engine;
+		dialog.engine.openTerminal = request => request.timberWorktreeSetup ? Promise.resolve({ outcome: "failed", message: "no setup here" }) : openTerminal(request);
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		const created = createdFor(dialog, "TIM-91")!;
+		expect(dialog.store.getState().toasts.map(toast => toast.text)).toContain(`Setup did not start in ${created.branch}. Open the worktree to see why.`);
+		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
+	});
+
+	test("off: Run setup after Timber stopped before setup stays on the board too", async () => {
+		const dialog = await fromBoard(false);
+		dialog.engine.endCommands("stops-after-create");
+		expect(await dialog.submit()).toBe(false);
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		expect(dialog.store.getState().board).toBe(TIMBER);
+		expect(dialog.store.getState().selection).toEqual(dialog.before.selection);
+		expect(dialog.toasts.at(-1)!.toast).toStartWith("Setup started in ");
+	});
+
+	test("on: as before, the new worktree is selected, the board closes, the Workspace tab shows, and its terminal takes the keyboard", async () => {
+		const dialog = await fromBoard(true);
+		expect(await dialog.submit()).toBe(true);
+		await settle();
+		const state = dialog.store.getState();
+		const created = createdFor(dialog, "TIM-91")!;
+		expect(state.board).toBeNull();
+		expect(state.selection?.worktree).toBe(created.id);
+		expect(state.tab).toBe("workspace");
+		expect(takeTerminalFocus(created.id)).toBe(true);
+		expect(dialog.toasts.at(-1)!.toast).not.toContain("in the background");
+	});
+
+	test("off does not touch New worktree: it still selects the worktree it creates", async () => {
+		const dialog = await fromBoard(false);
+		const result = await dialog.store.newWorktree({ repository: TIMBER, name: "plain-new", base: null });
+		if (result.outcome !== "succeeded") throw new Error("not created");
+		expect(dialog.store.getState().selection?.worktree).toBe(result.worktree!.id);
+		expect(dialog.store.getState().board).toBeNull();
+	});
+});
+
+describe("backgroundAgentToast", () => {
+	test("adds the agent as a sentence of its own, after a toast with or without a period, whatever the agent is called", () => {
+		expect(backgroundAgentToast("Created worktree GH-42-x. Assigned #42 to octo-sam.", "Claude Code")).toBe("Created worktree GH-42-x. Assigned #42 to octo-sam. Claude Code starts in the new worktree in the background.");
+		expect(backgroundAgentToast("Setup started in GH-42-x", "the fix workflow's agent")).toBe("Setup started in GH-42-x. The fix workflow's agent starts in the new worktree in the background.");
+		expect(backgroundAgentToast("Created worktree GH-42-x.", "codex (or the fix workflow's agent, if it sets one)")).toBe("Created worktree GH-42-x. Codex (or the fix workflow's agent, if it sets one) starts in the new worktree in the background.");
 	});
 });

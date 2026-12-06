@@ -2504,8 +2504,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   since the browser test's coverage does not reach Fallow.
 - **Sections today.** Layout: the side of the sidebar, left by default,
   where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
-  by default; see [the file explorer](#the-file-explorer)), and the zoom
-  (see [interface zoom](#interface-zoom)). Theme: the colors (see
+  by default; see [the file explorer](#the-file-explorer)), the zoom
+  (see [interface zoom](#interface-zoom)), and "Show the new worktree
+  after Start work" (`focusAfterStartWork`, on by default, issue 701; see
+  Start work's Afterwards under the issues board). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
   [opening a worktree in an editor](#opening-a-worktree-in-an-editor)).
@@ -4719,6 +4721,18 @@ Each repository's board lists issues that Timber reads with its own logins.
     then; with no assign option, it says who keeps the issue. When Timber
     stopped before setup, the "Run setup" step says the issue was not
     assigned if Timber had not written it yet and one was asked for.
+  - **In the background** (issue 701). While the `focusAfterStartWork`
+    preference is off, `createStartWorkModel`'s `stay` answers true as a
+    run starts, and the run passes `StayOption` to `newWorktree` and
+    returns `stay` in its `ModeRun`, also from "Run setup". `runAndStart`
+    then passes it to `startSessionsIn`. With it, `runWorktreeCommand`
+    selects nothing and reads the open board again (`refreshBoard`), and
+    `startSessionsIn` skips `wantTerminalFocus`, the Workspace tab, and
+    `select`; a setup or agent session that does not start gets a problem
+    toast (`describeNotStartedInBackground`), and the success toast names
+    the agent (`backgroundAgentToast`). StartWorkDialog then gives the
+    keyboard to the issue's title (`focusIssueTitle`), which outlives the
+    card's Start work button. No other caller passes `stay`.
   - **An older Timber** answers "unknown option" without a record; the
     dialog says Start work needs a Timber with `--branch` and `--assign`
     (`unknownStartWorkOption`). `--reassign` came with `--assign`.

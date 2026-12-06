@@ -177,6 +177,11 @@ export interface ModeRun {
 	workflow?: string | null;
 	/** The toast once the sessions have started, in place of the outcome's, which must not claim they did. */
 	startedToast?: string;
+	/**
+	 * True when the sessions start in the background and the issues board
+	 * stays open (`StayOption`, issue 701): only Start work sets it.
+	 */
+	stay?: boolean;
 }
 
 /** A line of the footer under the Timber command: what it says, and the command that starts. */
@@ -226,13 +231,24 @@ export function followUps(agent: Pick<StartingAgent, "label" | "command"> | null
 }
 
 /**
+ * A toast with the agent that starts in the background after it: a sentence
+ * of its own, whether the toast ends with a period or not. It does not say
+ * when: an agent that waits for setup says so in a toast of its own.
+ */
+export function backgroundAgentToast(toast: string, agent: string): string {
+	const name = `${agent.charAt(0).toUpperCase()}${agent.slice(1)}`;
+	return `${toast}${toast.endsWith(".") ? "" : "."} ${name} starts in the new worktree in the background.`;
+}
+
+/**
  * Run a mode, then start setup and the agent in the worktree it opened. They
  * start without waiting, so the dialog closes at once. The agent waits for
  * setup only when Timber's agent settings say `wait_for_setup`
  * (`startSessionsIn`). A session that cannot start is shown in the
  * worktree's pane, never as a failure of the dialog: the worktree is there
  * either way. When the list does not have the worktree, so there is no pane,
- * the toast says what did not start.
+ * the toast says what did not start. A run with `stay` starts them in the
+ * background, and the toast also names the agent that starts.
  */
 export async function runAndStart(
 	store: Pick<AppStore, "startSessionsIn">,
@@ -240,14 +256,16 @@ export async function runAndStart(
 	run: () => Promise<ModeRun>,
 	agent: StartingAgent | null,
 ): Promise<SubmissionOutcome> {
-	const { outcome, created, setup, workflow = null, startedToast } = await run();
+	const { outcome, created, setup, workflow = null, startedToast, stay = false } = await run();
 	if (!outcome.ok) return outcome;
 	const startsAgent = created !== null && agent !== null;
 	const worktree = setup ?? (startsAgent ? created : null);
 	if (worktree === null) return outcome;
 	// Setup and the agent start in the same worktree: the one the run reported.
-	if (store.startSessionsIn(repository, worktree, { setup: setup !== null, ...(workflow === null ? {} : { workflow }), agent: startsAgent ? agent.session : null })) {
-		return startedToast === undefined ? outcome : { ...outcome, toast: startedToast };
+	if (store.startSessionsIn(repository, worktree, { setup: setup !== null, ...(workflow === null ? {} : { workflow }), agent: startsAgent ? agent.session : null }, stay ? { stay } : undefined)) {
+		const toast = startedToast ?? outcome.toast;
+		// In the background, the toast is all the person sees of the agent.
+		return { ...outcome, toast: stay && startsAgent ? backgroundAgentToast(toast, agent.label) : toast };
 	}
 	const joined = [setup !== null ? "Setup" : null, startsAgent ? agent.label : null].filter(name => name !== null).join(" and ");
 	const missed = `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`;
