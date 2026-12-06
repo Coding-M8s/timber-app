@@ -13103,3 +13103,35 @@ Run on Linux x64 with Bun 1.4.5:
   repeats the setup lines every test page has.
 - No em dashes in the changed files.
 - Not run: the full suite (CI runs it), the desktop app, Windows, and macOS.
+
+## A pre-push hook that runs the checks CI fails on (issue 705)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5 (CI pins 1.4.4) and Git 2.43.
+
+- A fresh clone with this change: `git config --local --get core.hooksPath`
+  printed nothing before `bun install --frozen-lockfile` and `.githooks`
+  after it.
+- The real hook in this worktree, `git push --dry-run origin
+  HEAD:refs/heads/tmp-705-dryrun` (the hook runs on a dry run; nothing was
+  pushed): with a file holding a type error, `tsc` reported TS2322 and the
+  hook printed `pre-push: "bun run typecheck" failed, so the push was
+  refused.`, exit 1, in 4.5 seconds. With a file holding an unused export,
+  Fallow reported `dead-code (1 issue)` and the hook named
+  `bun run check:fallow:quick`, exit 1. With neither, all three checks
+  passed and the push went on, exit 0, in 5.9 seconds.
+- `tests/git-hooks.test.ts`, with stand-ins for `bun` and `bunx` on PATH:
+  a fresh clone, a linked worktree, and a second run set or keep
+  `core.hooksPath`; a clone that set it elsewhere keeps it; a folder that is
+  not the top of a work tree, including one inside another repository,
+  changes no config. A clean push runs the three checks in order and goes
+  through; a failure in each check refuses the push, names it, and runs no
+  later check; the audit runs against a freshly fetched `origin/main`; a
+  failed fetch warns and goes on; `--no-verify` and a branch delete run no
+  check; a missing `node_modules` refuses the push; a push from a linked
+  worktree with the relative `.githooks` path runs the checks there.
+- `bun run test tests/git-hooks.test.ts tests/commit-attribution.test.ts`:
+  15 and 3 passed, 0 failed. `bun run typecheck`: no errors. `bun run
+  check:fallow:quick`: no issues. `bunx --no-install fallow audit --base
+  origin/main`: exit 0.
+- Not run: the full suite (CI runs it), Git Bash on Windows (the Windows CI
+  job runs `tests/git-hooks.test.ts`), macOS.

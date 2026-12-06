@@ -1,0 +1,36 @@
+#!/bin/sh
+# Run the checks CI most often fails on before a push leaves the machine:
+# the typecheck, Fallow's quick check, and Fallow's audit of the change.
+# They check the working tree, not only the commits being pushed.
+# `git push --no-verify` skips this hook.
+
+# Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+# A push that only deletes branches sends an all-zero local sha on each line.
+updates=no
+while read -r local_ref local_sha remote_ref remote_sha; do
+	case $local_sha in
+	*[!0]*) updates=yes ;;
+	esac
+done
+[ "$updates" = yes ] || exit 0
+
+refuse() {
+	echo "pre-push: $1, so the push was refused." >&2
+	echo "pre-push: fix it, or skip the checks with git push --no-verify." >&2
+	exit 1
+}
+
+[ -d node_modules ] || refuse "node_modules is missing; run bun install first"
+
+if ! git fetch --quiet origin main </dev/null; then
+	echo "pre-push: could not fetch origin main; auditing against the origin/main already here." >&2
+fi
+
+check() {
+	echo "pre-push: $*" >&2
+	"$@" </dev/null || refuse "\"$*\" failed"
+}
+
+check bun run typecheck
+check bun run check:fallow:quick
+check bunx --no-install fallow audit --base origin/main

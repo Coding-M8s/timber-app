@@ -49,20 +49,37 @@ on every pull request and on main.
 On a pull request, CI also runs
 `bunx --no-install fallow audit --base origin/main`, which checks only the
 code the change touches, complexity and duplication included, so a pull
-request fails on what it adds. Run it yourself before you push. It too
-estimates coverage locally unless `coverage/coverage-final.json` is there,
+request fails on what it adds. The pre-push hook (below) runs it before you
+push. It too estimates coverage locally unless `coverage/coverage-final.json` is there,
 so a function only the browser tests run can pass locally and fail in CI.
 When CI fails on CRAP, test the function or split it. How coverage reaches
 Fallow, and what it leaves out, is in
 [the architecture](docs/architecture.md#test-coverage-for-fallow).
 
 `bun run dev:web` shows the interface in a browser with sample data and is the
-fastest way to work on it. To catch AI attribution before it lands in a commit,
-turn on the repository's commit hook once per clone:
+fastest way to work on it.
+
+`bun install` turns on the repository's Git hooks in `.githooks` by setting
+`core.hooksPath` for the clone and all of its worktrees (its `prepare` script,
+`scripts/install-hooks.ts`). A clone that already points `core.hooksPath`
+somewhere else keeps its setting. To turn them on by hand:
 
 ```bash
 git config core.hooksPath .githooks
 ```
+
+- `commit-msg` refuses a commit message with AI attribution.
+- `pre-push` fetches `origin/main`, then runs `bun run typecheck`,
+  `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main` in that order. It stops
+  at the first that fails, names it, and refuses the push. It checks the
+  working tree, not only the commits being pushed, and refuses to run without
+  `node_modules`. A push that only deletes branches runs no check.
+  `git push --no-verify` skips it. It always audits against `origin/main`, so
+  in a fork where `origin` is your fork, keep your fork's `main` up to date.
+
+A worktree runs the hooks its checked-out commit has, so a branch cut before
+a hook was added gets it once rebased onto `main`.
 
 ## Running tests
 
@@ -148,5 +165,6 @@ every contributor. The ones that most often matter in review:
   `bun run check:attribution --message-file <path>`.
 - In the pull request, list the exact verification commands you ran and what
   they printed. Do not claim a platform works unless you tested it.
-- Run `bun run typecheck`, `bun run check:fallow:quick`, and the audit above
-  before you push. CI runs `bun run test` and `bun run check:fallow` in full.
+- `bun run typecheck`, `bun run check:fallow:quick`, and the audit above must
+  pass before you push; the pre-push hook runs them. CI runs `bun run test`
+  and `bun run check:fallow` in full.
