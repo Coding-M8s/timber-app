@@ -4,6 +4,7 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
+import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type Attention, assumedAttention } from "../shared/attention";
 import { type ForcePushMarks, withForcePushes } from "../shared/git-fetch";
@@ -101,6 +102,7 @@ import { createSavedBotApprovals } from "./bot-approvals";
 import { createSavedBotRecords } from "./bot-worktrees";
 import { createBotCommands } from "./bots";
 import { createSlackApi } from "./slack-api";
+import { createSlackAnswers, withAnswerModes } from "./slack-answer";
 import { createSlackBots } from "./slack-bots";
 import { createSavedSlackItems } from "./slack-items";
 import { createSlackSetup } from "./slack-setup";
@@ -305,12 +307,27 @@ const slackBots = createSlackBots({
 		slackItems.relayed(call);
 		tell("a Slack call", () => rpc.send.slackCall(call));
 	},
+	// Answer mode stays in this process: a read-only agent answers in the thread (./slack-answer.ts).
+	onAnswerCall: (call, bot) => void slackAnswers.answer(call, bot),
 	onActivity: activity => tell("a Slack bot's activity", () => rpc.send.slackActivity(activity)),
-	// No onAnswerCall until issue 674, so answer bots get no socket and nobody waits on an answer that never comes.
+});
+/** The agents an answer bot may run, read as a bot's agent is (./slack-answer.ts). */
+const answerAgents = {
+	agents: async () => (await preferences.load()).agents,
+	locate: (agent: AgentSetting) => terminals.locateAgent(agent),
+	repositoryAgent: (checkout: string) => repositories.agentOf(checkout),
+};
+// Answer mode's runs, one per bot at a time. The thread is read and the answer posted through the bot's socket manager.
+const slackAnswers = createSlackAnswers({
+	...answerAgents,
+	isListed: path => repositories.includes(path),
+	thread: call => slackBots.thread(call),
+	reply: (call, text) => slackBots.reply(call.repository, call.bot, { channel: call.channel, threadTs: call.threadTs }, text),
 });
 /** Timber's list of a repository's bots, which also opens and closes their Slack sockets. */
 async function listBots(repository: string): Promise<BotList> {
-	const list = await bots.list(repository);
+	// An answer bot whose agent has no read-only mode is listed invalid, so it gets no socket (./slack-answer.ts).
+	const list = await withAnswerModes(repository, await bots.list(repository), answerAgents);
 	slackBots.sync(repository, list);
 	return list;
 }
@@ -651,7 +668,10 @@ const shutdown = createShutdown({
 	stopFetcher: () => fetcher.stop(),
 	flushWindowMemory: () => windowMemory.flush(),
 	stopPhoneBridge: () => stopPhoneBridgeNow(),
-	stopSlack: () => slackBots.stopAll(),
+	stopSlack: () => {
+		slackAnswers.stopAll();
+		slackBots.stopAll();
+	},
 });
 
 // Where `timber new` typed in one of the app's terminals hands over the worktree it created (see ./handoffs.ts).

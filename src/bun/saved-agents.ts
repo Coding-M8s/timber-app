@@ -3,7 +3,7 @@ import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { messageOf } from "../shared/error-message";
 
 /** The agents saved in Settings, where each was found, and the agent a repository names as its default. */
-interface AgentChoice {
+export interface AgentChoice {
 	saved: readonly AgentSetting[];
 	locations: AgentLocation[];
 	pick: string | null;

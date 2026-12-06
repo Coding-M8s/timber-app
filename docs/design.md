@@ -257,7 +257,9 @@ change them here first when they change.
   its state, and its on switch, then its level, trigger, cap, and
   interval ("Start · label bot:bug · cap 2 · every 5m"), and its last log
   line. The state is Invalid, with Timber's error, for a file Timber
-  refused; Cannot run, with why, for a bot whose workflow `.timber.toml`
+  refused, and for a Slack answer bot whose agent has no read-only mode
+  ("<agent> cannot answer from Slack: it has no read-only mode Timber
+  knows"); Cannot run, with why, for a bot whose workflow `.timber.toml`
   lacks; Needs approval for a bot that is on but whose file or workflow
   settings changed since it was approved (it does not run until approved
   again, with Approve on the row); On; or Off. Neither an invalid bot nor

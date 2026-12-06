@@ -72,6 +72,7 @@
     "tests/slack-manifest.test.ts": 40,
     "tests/slack-api.test.ts": 50,
     "tests/slack-setup.test.ts": 120,
+    "tests/slack-answer.test.ts": 2164,
     "tests/slack-events.test.ts": 20,
     "tests/slack-format.test.ts": 20,
     "tests/slack-socket.test.ts": 1000,

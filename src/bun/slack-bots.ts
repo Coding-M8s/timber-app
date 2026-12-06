@@ -3,6 +3,8 @@ import { messageOf } from "../shared/error-message";
 import { type BotSlack, type SlackActivity, isSlackMemberId } from "../shared/slack";
 import { SLACK_REFUSE_EVERY_MS, type SlackBotSelf, type SlackCall, type SlackDecision, type SlackEvent, decideSlackEvent, readSlackEvent, threadLimit, SLACK_THREAD_STOP } from "../shared/slack-events";
 import type { SlackReplyResult } from "../shared/slack-items";
+import type { ThreadLine } from "../shared/slack-answer";
+import type { AnswerBot } from "./slack-answer";
 import type { SlackApi, SlackMessage } from "./slack-api";
 import { type SlackSocket, type SlackSocketOptions, createSlackSocket } from "./slack-socket";
 import type { SlackTokens } from "./slack-tokens";
@@ -18,7 +20,9 @@ import type { SlackTokens } from "./slack-tokens";
  *
  * A message that calls a bot is checked again against a new list (a list
  * that fails calls nothing) and against its thread's bot limit, then gets an
- * `eyes` reaction and is handed on as a `SlackCall`; a person not listed is
+ * `eyes` reaction and is handed on as a `SlackCall` (an answer bot's with its
+ * agent and body, to ./slack-answer.ts, which reads the thread with
+ * `thread` and answers through `reply`); a person not listed is
  * told once an hour who to ask. Every reply goes through `reply`, which
  * stops at the same limit. Nothing here logs message text, a token, or the
  * socket's address.
@@ -35,8 +39,12 @@ export interface SlackBotsOptions {
 	relist: (repository: string) => Promise<BotList>;
 	/** A call to an `issue` bot: for the window, which makes the issue (issue 673). */
 	onIssueCall: (call: SlackCall) => void;
-	/** A call to an `answer` bot (issue 674). Without it, answer bots get no socket, so nobody is left waiting. */
-	onAnswerCall?: (call: SlackCall) => void;
+	/**
+	 * A call to an `answer` bot (issue 674), with the agent its file names and
+	 * its body, as listed when the call was checked. Without it, answer bots
+	 * get no socket, so nobody is left waiting.
+	 */
+	onAnswerCall?: (call: SlackCall, bot: AnswerBot) => void;
 	/** What a bot did, for its log in the window: who called or was refused, by name, and replies. Never message text. */
 	onActivity?: (activity: SlackActivity) => void;
 	openSocket?: (options: SlackSocketOptions) => SlackSocket;
@@ -55,6 +63,13 @@ export interface SlackBots {
 	stopAll(): void;
 	/** Why a bot's socket cannot reach Slack, or null. */
 	lost(repository: string, bot: string): string | null;
+	/**
+	 * A call's thread before the call, oldest first, each message named by its
+	 * author's display name (the bot's own by the bot's name), read with the
+	 * bot's token. Empty for a call at the top of a channel; null when the bot
+	 * no longer listens here, or listens for another mode.
+	 */
+	thread(call: SlackCall): Promise<ThreadLine[] | null>;
 	/** Post in a thread as a bot, unless the thread reached its bot limit. */
 	reply(repository: string, bot: string, thread: { channel: string; threadTs: string }, text: string): Promise<SlackReplyResult>;
 }
@@ -72,6 +87,8 @@ interface Running {
 	appToken: string;
 	slack: BotSlack;
 	owner: string | null;
+	/** The agent the file names, and its body, as listed last. */
+	answering: AnswerBot;
 	socket: SlackSocket;
 	/** The socket gave up (a refused token, Socket Mode turned off): the next list tries again. */
 	gaveUp: boolean;
@@ -91,6 +108,7 @@ interface Running {
 /** A bot to hear: its `slack` block, its app, its tokens, and its owner. */
 interface Want {
 	slack: BotSlack;
+	answering: AnswerBot;
 	app: string;
 	botToken: string;
 	appToken: string;
@@ -98,6 +116,9 @@ interface Want {
 }
 
 const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
+
+/** What an answer bot's run needs from its listed settings: the agent it names and its body. */
+const answeringOf = (bot: ListedBot): AnswerBot => ({ agent: bot.settings?.agent ?? null, instructions: bot.settings?.instructions ?? "" });
 
 export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	const { tokens, api, slackOf, ownerName, relist, onIssueCall, onAnswerCall, onActivity } = options;
@@ -128,7 +149,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		const held = slack === null ? null : tokens.bot(repository, bot.name);
 		if (slack === null || held === null || held.app !== slack.app) return null;
 		const { botToken, appToken } = held;
-		return botToken === null || appToken === null ? null : { slack, app: held.app, botToken, appToken, owner: slack.owner ?? held.owner };
+		return botToken === null || appToken === null ? null : { slack, answering: answeringOf(bot), app: held.app, botToken, appToken, owner: slack.owner ?? held.owner };
 	}
 
 	function selfOf(entry: Running): Promise<Pick<SlackBotSelf, "user" | "botId" | "ownerName">> {
@@ -228,7 +249,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 			: null;
 		const handed: SlackCall = { repository: entry.repository, bot: entry.bot, mode: entry.slack.mode, caller, channel, ts, threadTs, text, permalink };
 		if (handed.mode === "issue") onIssueCall(handed);
-		else onAnswerCall?.(handed);
+		else onAnswerCall?.(handed, entry.answering);
 	}
 
 	async function heard(entry: Running, payload: unknown): Promise<void> {
@@ -243,7 +264,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	/** `lost` carries the reason of a socket that gave up and is tried again, so its state and log do not flicker. */
 	function start(repository: string, bot: string, want: Want, lost: string | null): void {
 		const entry: Running = {
-			repository, bot, app: want.app, botToken: want.botToken, appToken: want.appToken, slack: want.slack, owner: want.owner, self: null,
+			repository, bot, app: want.app, botToken: want.botToken, appToken: want.appToken, slack: want.slack, owner: want.owner, answering: want.answering, self: null,
 			refusedAt: new Map(), names: new Map(), handled: new Set(), lost, replies: Promise.resolve(), closed: false, gaveUp: false,
 			socket: undefined as unknown as SlackSocket,
 		};
@@ -299,6 +320,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 				// Callers, channels, and the like apply from the next message.
 				entry.slack = want.slack;
 				entry.owner = want.owner;
+				entry.answering = want.answering;
 			}
 		}
 		for (const [bot, want] of wants) if (!running.has(keyOf(repository, bot))) startUnlessShared(repository, bot, want, gaveUp.get(bot) ?? null);
@@ -361,6 +383,18 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 			for (const entry of [...running.values()]) close(entry);
 		},
 		lost: (repository, bot) => running.get(keyOf(repository, bot))?.lost ?? null,
+		async thread(call) {
+			const entry = running.get(keyOf(call.repository, call.bot));
+			if (entry === undefined || entry.closed || entry.slack.mode !== "answer") return null;
+			if (call.threadTs === call.ts) return [];
+			const self = await selfOf(entry);
+			// Slack's times are strings that sort as numbers; only what was written before the call is the thread so far.
+			const before = (await threadOf(entry.botToken, { channel: call.channel, threadTs: call.threadTs })).filter(message => Number(message.ts) < Number(call.ts));
+			return Promise.all(before.map(async message => ({
+				who: message.botId === self.botId ? entry.bot : await nameOf(entry, message.user ?? message.botId ?? "someone"),
+				text: message.text,
+			})));
+		},
 		reply(repository, bot, thread, text) {
 			const entry = running.get(keyOf(repository, bot));
 			if (entry === undefined) return Promise.resolve({ outcome: "failed", message: `${bot} is not connected to Slack on this machine.` });
