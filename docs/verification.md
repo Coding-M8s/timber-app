@@ -12448,6 +12448,9 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no
   issues. `bunx --no-install fallow audit --base origin/main`: exit 0,
   nothing worse than main; its 2 clone groups were already on main.
+- After review, the select leaves out milestones with no open issue unless
+  picked (`tests/milestone-board.test.tsx`); being left out does not make a
+  pick gone.
 - Not tested by hand: the board in the desktop app, and real Jira fix
   versions and Linear projects (no site or workspace with them was at
   hand, and Timber's own Jira and Linear reads are tested only against

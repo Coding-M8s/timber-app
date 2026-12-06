@@ -205,7 +205,9 @@ export function milestoneMenu(board: IssueBoard, tracker: IssueTracker, picked: 
 	if (result !== undefined && !result.ok && result.unsupported) return { kind: "unsupported", message: result.message };
 	if (result?.ok === true && result.outcome === "failed" && result.reason === "not-configured") return { kind: "not-set-up", reason: result.diagnostic };
 	const found = board.foundMilestones[tracker] ?? null;
-	const listed: MilestoneChoice[] = (found ?? []).map(({ id, name, openIssues }) => ({ id, name, openIssues }));
+	// A milestone with no open issue would only lengthen the menu, so it is offered only when picked; one the tracker did not count stays.
+	const offered = (found ?? []).filter(one => one.openIssues !== 0 || (picked?.tracker === tracker && picked.id === one.id));
+	const listed: MilestoneChoice[] = offered.map(({ id, name, openIssues }) => ({ id, name, openIssues }));
 	const own = picked !== undefined && picked.tracker === tracker && picked.id !== NO_MILESTONE && !listed.some(one => one.id === picked.id);
 	const choices = own ? [...listed, { id: picked.id, name: picked.name, openIssues: null }] : listed;
 	if (found !== null) return { kind: "choices", choices, state: "found", reason: "" };

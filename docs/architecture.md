@@ -4523,8 +4523,9 @@ Each repository's board lists issues that Timber reads with its own logins.
   it in `goneMilestone` for the hint until another is picked, and reads the
   shown list again without it; it also keeps the pick's name as the
   tracker names it now. `milestoneMenu` is what the select offers:
-  `unsupported`, `not-set-up` with Timber's reason, or the choices found
-  (with the pick when they do not list it) and whether they are found,
+  `unsupported`, `not-set-up` with Timber's reason, or the choices found,
+  less those with no open issue (`openIssues` 0) other than the pick, and
+  with the pick when they do not list it, and whether they are found,
   being read, or failed. `pickBoardMilestone` remembers a pick, or null for
   All milestones, and reads the list shown. `MilestoneSelect` draws it in
   `QuickFiltersBar`'s slot after Label, whose Clear filters also clears

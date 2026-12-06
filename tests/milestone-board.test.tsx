@@ -85,6 +85,14 @@ describe("the board's model with a milestone", () => {
 		expect(milestoneMenu(withMilestones(board, "github", { ok: false, unsupported: true, message: UNSUPPORTED_MILESTONES_MESSAGE }), "github", V03)).toEqual({ kind: "unsupported", message: UNSUPPORTED_MILESTONES_MESSAGE });
 		expect(milestoneMenu(withMilestones(board, "linear", { ok: true, outcome: "failed", reason: "not-configured", diagnostic: "No Linear team is configured." }), "linear", undefined)).toEqual({ kind: "not-set-up", reason: "No Linear team is configured." });
 	});
+
+	test("the select leaves out milestones with no open issue, unless picked, and keeps those the tracker did not count", () => {
+		const read = withMilestones(github(), "github", found([{ id: "3", name: "v0.3", openIssues: 2 }, { id: "5", name: "v0.5", openIssues: 0 }, { id: "6", name: "v0.6", openIssues: null }]));
+		expect(milestoneMenu(read, "github", undefined)).toMatchObject({ choices: [{ id: "3" }, { id: "6" }] });
+		expect(milestoneMenu(read, "github", { tracker: "github", id: "5", name: "v0.5" })).toMatchObject({ choices: [{ id: "3" }, { id: "5", openIssues: 0 }, { id: "6" }] });
+		// Left out of the select is not gone: the pick stays, and the board shows its empty list.
+		expect(isMilestoneGone(read, { tracker: "github", id: "5", name: "v0.5" })).toBe(false);
+	});
 });
 
 describe("the words of the Milestone filter", () => {
