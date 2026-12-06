@@ -14,6 +14,7 @@ import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThe
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
 import { PLAN_LIMITS_RANGES, type PlanLimitsColors, readPlanLimitsColors } from "./plan-limits-colors";
 import { DEFAULT_ZOOM, readZoom } from "./zoom";
+import { DEFAULT_REVIEW_TEXT_SIZE, readReviewTextSize } from "./review-text-size";
 import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } from "./worktree-tags";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
@@ -140,6 +141,12 @@ export interface Preferences {
 	reviewDelete: ReviewDeleteSetting;
 	/** How large the interface is drawn, where 1 is the size the window system gives. */
 	zoom: number;
+	/**
+	 * How large the Review tab's text is drawn (issue 663), where 1 is its
+	 * usual size: only the Review tab, on top of `zoom`. A saved value outside
+	 * 80% to 150% reads as 1 (./review-text-size.ts).
+	 */
+	reviewTextSize: number;
 	/** Which theme the app is drawn in, or one for each of the system's light and dark settings. */
 	theme: ThemeChoice;
 	/**
@@ -378,6 +385,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	zoom: {
 		fallback: () => DEFAULT_ZOOM,
 		read: readZoom,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	reviewTextSize: {
+		fallback: () => DEFAULT_REVIEW_TEXT_SIZE,
+		read: readReviewTextSize,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

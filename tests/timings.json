@@ -527,6 +527,7 @@
     "tests/text-editor-parts.test.ts": 54,
     "tests/tones.test.ts": 66,
     "tests/zoom.test.ts": 56,
+    "tests/review-text-size.test.ts": 40,
     "tests/worktree-menu.test.tsx": 46,
     "tests/terminal-panel-parts.test.ts": 19,
     "tests/terminal-parse.test.ts": 219,

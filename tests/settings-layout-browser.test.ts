@@ -22,10 +22,10 @@ const FOCUSED = `(() => {
 	return element.textContent;
 })()`;
 
-/** Choose `value` in Layout's Zoom list, as a person picking it does. */
-function pickZoom(page: BrowserPage, value: string): Promise<unknown> {
+/** Choose `value` in Layout's Zoom list, or its Review text size list, as a person picking it does. */
+function pickZoom(page: BrowserPage, value: string, list: "Zoom" | "Review text size" = "Zoom"): Promise<unknown> {
 	return page.evaluate(`(() => {
-		const select = ${PANEL}.querySelector("select");
+		const select = [...${PANEL}.querySelectorAll("select")].find(select => select.labels[0].textContent === ${JSON.stringify(list)});
 		Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, ${JSON.stringify(value)});
 		select.dispatchEvent(new Event("change", { bubbles: true }));
 	})()`);
@@ -50,11 +50,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 9; step += 1) {
+		for (let step = 0; step < 10; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "Zoom", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -175,14 +175,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"][value="right"]').click()`);
 		await pickZoom(page, "1.5");
+		await pickZoom(page, "1.25", "Review text size");
 		await page.evaluate(`${PANEL}.querySelector('input[name="plan-limits-place"][value="sidebar"]').click()`);
 		await page.evaluate(`${PANEL}.querySelector('input[type="checkbox"]').click()`);
 		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${PANEL}.textContent.includes("Saved")`, "Layout said Saved");
-		const saved = await page.evaluate<Record<string, unknown>>(`(({ sidebarSide, zoom, planLimitsPlace, showIgnoredFiles }) => ({ sidebarSide, zoom, planLimitsPlace, showIgnoredFiles }))(${STORE}.getState().preferences)`);
-		expect(saved).toEqual({ sidebarSide: "right", zoom: 1.5, planLimitsPlace: "sidebar", showIgnoredFiles: false });
-		await page.evaluate(`${STORE}.savePreferences({ sidebarSide: "left", zoom: 1, planLimitsPlace: "title-bar", showIgnoredFiles: true })`);
+		const saved = await page.evaluate<Record<string, unknown>>(`(({ sidebarSide, zoom, reviewTextSize, planLimitsPlace, showIgnoredFiles }) => ({ sidebarSide, zoom, reviewTextSize, planLimitsPlace, showIgnoredFiles }))(${STORE}.getState().preferences)`);
+		expect(saved).toEqual({ sidebarSide: "right", zoom: 1.5, reviewTextSize: 1.25, planLimitsPlace: "sidebar", showIgnoredFiles: false });
+		await page.evaluate(`${STORE}.savePreferences({ sidebarSide: "left", zoom: 1, reviewTextSize: 1, planLimitsPlace: "title-bar", showIgnoredFiles: true })`);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 });

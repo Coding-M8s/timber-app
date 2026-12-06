@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { PLAN_LIMITS_PLACES, type PlanLimitsPlace, type Preferences, SIDEBAR_SIDES } from "../../../shared/preferences";
+import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { SIDEBAR_SIDE_LABELS } from "../../shell";
@@ -11,26 +12,30 @@ import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from ".
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "zoom">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "zoom" | "reviewTextSize">;
 
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
  * lists, and what Start work shows, in four groups: Window (the side of the
- * sidebar, and the zoom), Plan limits (where they show), Files (ignored
- * files), and Issues board (whether Start work shows the new worktree).
+ * sidebar, the zoom, and the Review tab's text size), Plan limits (where
+ * they show), Files (ignored files), and Issues board (whether Start work
+ * shows the new worktree).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
 	// The draft holds only what the person changed, each over what is saved. The zoom keys
-	// save the zoom while Settings is open, so a draft of all four would put it back on Save.
+	// save the zoom while Settings is open, so a draft of every choice would put it back on Save.
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
 	const side = draft.sidebarSide ?? saved.sidebarSide;
 	const place = draft.planLimitsPlace ?? saved.planLimitsPlace;
 	const showIgnored = draft.showIgnoredFiles ?? saved.showIgnoredFiles;
 	const focusAfterStart = draft.focusAfterStartWork ?? saved.focusAfterStartWork;
 	const zoom = draft.zoom ?? saved.zoom;
+	const reviewTextSize = draft.reviewTextSize ?? saved.reviewTextSize;
 	const zoomId = useId();
 	const zoomHintId = useId();
+	const reviewTextId = useId();
+	const reviewTextHintId = useId();
 	// A choice put back to what is saved leaves the draft, so it follows what is saved again.
 	const choose = (next: Partial<LayoutChoice>) => change(current => {
 		const merged: Partial<LayoutChoice> = { ...current, ...next };
@@ -42,10 +47,10 @@ export function LayoutSection() {
 			title="Layout"
 			description="How the window is laid out, where the plan limits show, what the Files view lists, and what Start work shows, saved in the app's settings file."
 			save={save}
-			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || zoom !== saved.zoom}
+			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || zoom !== saved.zoom || reviewTextSize !== saved.reviewTextSize}
 			onSave={() => void commit(draft)}
 		>
-			<SettingsGroup title="Window" description="Where the sidebar sits and how large everything is drawn.">
+			<SettingsGroup title="Window" description="Where the sidebar sits, how large everything is drawn, and how large the Review tab's text is.">
 				<SettingsRows>
 					<fieldset className="settings-choice">
 						<legend className="field-label">Sidebar side</legend>
@@ -63,6 +68,15 @@ export function LayoutSection() {
 						</select>
 						<span id={zoomHintId} className="field-hint">
 							Raise it when text is too small because the app does not follow the scale of your display, as can happen on Linux under Wayland.
+						</span>
+					</div>
+					<div className="field">
+						<label className="field-label" htmlFor={reviewTextId}>Review text size</label>
+						<select id={reviewTextId} className="field-input" aria-describedby={reviewTextHintId} value={String(reviewTextSize)} onChange={event => choose({ reviewTextSize: Number(event.target.value) })}>
+							{reviewTextSizeChoices(saved.reviewTextSize).map(choice => <option key={choice} value={String(choice)}>{zoomLabel(choice)}</option>)}
+						</select>
+						<span id={reviewTextHintId} className="field-hint">
+							Only the Review tab: its findings, questions, verification, score, and buttons, on top of the zoom. Nothing else changes size.
 						</span>
 					</div>
 				</SettingsRows>

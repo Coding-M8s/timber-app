@@ -24,8 +24,13 @@ export function zoomLabel(zoom: number): string {
 
 /** The zooms to offer, in order. A saved zoom that is not one of them, as after editing the file by hand, is offered too. */
 export function zoomChoices(saved: number): number[] {
-	const choices = ZOOM_CHOICES.includes(saved) ? [...ZOOM_CHOICES] : [...ZOOM_CHOICES, saved];
-	return choices.sort((one, other) => one - other);
+	return choicesWith(ZOOM_CHOICES, saved);
+}
+
+/** `choices` in order, with `saved` among them when it is not one of them. */
+export function choicesWith(choices: readonly number[], saved: number): number[] {
+	const all = choices.includes(saved) ? [...choices] : [...choices, saved];
+	return all.sort((one, other) => one - other);
 }
 
 /** A change of zoom from the keyboard: one step larger, one step smaller, or back to 100%. */

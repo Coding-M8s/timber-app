@@ -12914,3 +12914,31 @@ the test files: each has its own bridge, port, and browser.
   issues. `bunx --no-install fallow audit --base origin/main`: exit 0, no
   issues in 1 changed file.
 - Not run: the full suite (CI runs it), macOS, and Windows.
+
+## Settings: text size of the Review tab (issue 663)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5 and headless Chrome.
+
+- `bun run test tests/review-text-size.test.ts tests/zoom.test.ts
+  tests/preferences.test.ts tests/editor.test.ts tests/shell.test.ts
+  tests/open-in-editor.test.tsx tests/settings-search-format.test.ts
+  tests/settings-search-view.test.tsx tests/review-tab-view.test.tsx
+  tests/review-tab-browser.test.ts tests/review-panel-browser.test.ts
+  tests/settings-layout-browser.test.ts tests/settings-search-browser.test.ts
+  tests/timings.test.ts`: 218 pass, 0 fail.
+- CI then failed two tests the targeted set missed, now fixed and run:
+  `bun run test tests/theme.test.ts tests/app-shell.test.tsx`: 71 pass,
+  0 fail. The theme test lists `--review-text-size` among the properties
+  set from script, and the Layout render test reads only the Zoom list,
+  since the Review text size list after it has its own 100% chosen.
+- The Review tab browser test saves 125% and finds the tab's root at
+  16.25px, every element in the tab holding text at 1.25 times its size
+  before, each button 37.5px high, and every element outside the tab at
+  the same size as before. With the zoom saved at 150% the tab's root is
+  still 16.25px, so the zoom draws on top of it.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no
+  issues. `bunx --no-install fallow audit --base origin/main`: no
+  introduced issues (one inherited complexity finding, `panelParts`).
+- Not measured: 125% at 150% drawing at 1.875 times in the desktop
+  window. The page zoom is the main process's `setPageZoom`, which the
+  mock engine's browser does not have; the app was not started to look.
