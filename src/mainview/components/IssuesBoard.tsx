@@ -256,7 +256,11 @@ function sprintStateOf({ view, board }: BoardParts, issue: SuggestedIssue): Spri
 	return { sprint: read?.result.outcome === "found" ? read.result.sprint : null, inSprint: null };
 }
 
-/** Setting fields in the details panel (issue 634): only an issue whose details are read here, and one change of a field at a time. */
+/**
+ * Setting fields in the details panel (issue 634): only an issue whose
+ * details are read here, and one change of a field at a time. Sprint is
+ * offered only when a sprint is set up and Timber can set it.
+ */
 function fieldActions(parts: BoardParts): FieldActions {
 	const { store, board, repository, githubRepository, view } = parts;
 	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
@@ -266,7 +270,7 @@ function fieldActions(parts: BoardParts): FieldActions {
 			const sprint = sprintStateOf(parts, issue);
 			return {
 				priority: priorityMenu(issue.priority ?? null, listed.map(one => one.priority), issue.tracker),
-				sprint: sprintNotSettable(sprint.sprint) === null ? sprintMenu(sprint, issue.tracker) : null,
+				sprint: !view.hidden.includes("sprint") && sprintNotSettable(sprint.sprint) === null ? sprintMenu(sprint, issue.tracker) : null,
 				milestone: milestoneFieldMenu(board.milestones[issue.tracker], issue.milestone, issue.tracker),
 				labels: labelsMenu(issue.labels ?? [], listed.flatMap(one => one.labels ?? []), issue.tracker),
 			};

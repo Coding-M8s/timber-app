@@ -467,7 +467,19 @@ if (step.waitMs) setTimeout(finish, step.waitMs); else finish();
 		]);
 	});
 
-	test("nothing runs for a repository not in the list, or while Timber is not ready", async () => {
+	test("the board's priority, sprint, and milestone run as options before the key, and a Timber without them says what it needs (issue 634)", async () => {
+		const timber = standIn({ update: { stdout: fixture("issue-update-fields-set.json") } });
+		const { commands } = commandsWith(timber.path);
+		expect(await commands.updateIssue(folder, "ENG-4", { tracker: "jira", priority: "High", sprint: "current", milestone: "10042" }))
+			.toMatchObject({ outcome: "updated", priority: { outcome: "set", name: "High" }, sprint: { outcome: "set", name: "ENG Sprint 14" }, milestone: { outcome: "set", id: "10042", name: "v1.2" } });
+		expect(timber.runs()[0]!.arguments).toEqual(["__app-issue-update", "--tracker=jira", "--priority=High", "--sprint=current", "--milestone=10042", "--", "ENG-4"]);
+		const older = standIn({ update: { stderr: fixture("unknown-priority-option-0.4.0.stderr"), exitCode: 1 } });
+		expect(await commandsWith(older.path).commands.updateIssue(folder, "12", { priority: "High" })).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE, detail: null });
+		expect(await commands.updateIssue(folder, "12", { sprint: "later" } as never)).toMatchObject({ outcome: "failed", reason: "refused" });
+		expect(timber.runs()).toHaveLength(1);
+	});
+
+		test("nothing runs for a repository not in the list, or while Timber is not ready", async () => {
 		const timber = standIn({ check: { stdout: fixture("check-found.json") } });
 		const { commands } = commandsWith(timber.path);
 		expect(await commands.check(join(root, "elsewhere"), "bug-fixer", [])).toMatchObject({ outcome: "failed", reason: "not-listed" });

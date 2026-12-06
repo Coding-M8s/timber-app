@@ -51,7 +51,7 @@ describe("detailChips", () => {
 	test("each field that can be set has a chip, in the mock's order, even when the board cannot show its value yet", () => {
 		const shown = detailChips({ ...listed, milestone: null }, null, null);
 		expect(withSettableChips(shown, ["Priority", "Sprint", "Milestone"]).map(chip => `${chip.field}: ${chip.value}`)).toEqual([
-			"Status: Selected for Dev", "Assignee: Sam Okafor", "Priority: No priority", "Sprint: Sprint", "Milestone: No milestone",
+			"Status: Selected for Dev", "Assignee: Sam Okafor", "Priority: No priority", "Sprint: Unknown", "Milestone: No milestone",
 		]);
 		expect(withSettableChips(detailChips(listed, details, "TIM Sprint 14"), ["Priority"]).map(chip => chip.field)).toEqual(["Status", "Assignee", "Priority", "Sprint", "Milestone"]);
 	});

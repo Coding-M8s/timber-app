@@ -16,7 +16,7 @@ const TIMBER = "/work/timber";
 const settle = async () => {
 	for (let round = 0; round < 8; round++) await Bun.sleep(0);
 };
-async function boardOn(list: "open" | "sprint" = "open") {
+async function boardOn(list: "open" | "sprint" = "open", tracker: "github" | "jira" = "github") {
 	const engine = createMockEngine();
 	const store = createAppStore(engine);
 	store.start();
@@ -24,6 +24,7 @@ async function boardOn(list: "open" | "sprint" = "open") {
 	store.openBoard(TIMBER);
 	await settle();
 	store.pickBoardView(TIMBER, "list");
+	if (tracker !== "github") await store.pickBoardTracker(TIMBER, tracker);
 	await store.pickBoardList(TIMBER, list);
 	await settle();
 	return { store, engine };
@@ -36,13 +37,14 @@ const issue41 = { tracker: "github" as const, key: "41" };
 const target41 = { ...issue41, url: "https://github.com/example/timber/issues/41", title: "Look up GitHub issues by number" };
 
 describe("the field chips of the details panel", () => {
-	test("Priority, Milestone, and the labels open their menus when the board lists the issue; Status stays text", async () => {
+	test("Milestone and the labels open their menus when the board lists the issue; Status stays text, and so does a Priority with nothing to choose", async () => {
 		const { store } = await boardOn();
 		await store.openIssueDetails(TIMBER, target41);
 		const panel = panelOf(store);
 		expect(panel).toContain('<span class="visually-hidden">Status: </span>Open');
-		expect(panel).toMatch(/<span class="visually-hidden">Priority: <\/span><span class="session-menu-anchor assignee-menu-anchor"><button type="button" class="issue-details-field" aria-haspopup="menu" aria-expanded="false" aria-label="Priority: No priority. Change it"/);
-		expect(panel).toContain('aria-label="Milestone: v0.3. Change it"');
+		// No GitHub issue on the sample board has a priority, so there is none to offer.
+		expect(panel).toContain('<span class="visually-hidden">Priority: </span>No priority</li>');
+		expect(panel).toMatch(/<span class="visually-hidden">Milestone: <\/span><span class="session-menu-anchor assignee-menu-anchor"><button type="button" class="issue-details-field" aria-haspopup="menu" aria-expanded="false" aria-label="Milestone: v0.3. Change it"/);
 		expect(panel).toMatch(/aria-label="Labels: enhancement, area: issues. Change it"[^>]*>[\s\S]*?<span class="label-chip-name">enhancement<\/span>/);
 	});
 
@@ -67,6 +69,25 @@ describe("the field chips of the details panel", () => {
 });
 
 describe("setting fields through the store", () => {
+	test("on a Jira sprint, sets the priority the details show, and takes the issue out of the sprint, which the board then lists without it", async () => {
+		const { store, engine } = await boardOn("sprint", "jira");
+		const target = { tracker: "jira" as const, key: "TIM-90", url: "https://example.atlassian.net/browse/TIM-90", title: "TIM-90" };
+		expect(render(store)).toContain(`data-issue-url="${target.url}"`);
+		await store.openIssueDetails(TIMBER, target);
+		const before = panelOf(store);
+		expect(before).toContain('aria-label="Priority: Medium. Change it"');
+		expect(before).toMatch(/aria-label="Sprint: [^"]+\. Change it"/);
+		await store.changeIssueField(TIMBER, target, { field: "priority", value: "High", name: "High" });
+		await settle();
+		expect(toasts(store)).toContain("Set TIM-90 to High priority in Jira.");
+		expect(panelOf(store)).toContain('aria-label="Priority: High. Change it"');
+		await store.changeIssueField(TIMBER, target, { field: "sprint", value: "none", name: "Backlog" });
+		await settle();
+		expect(toasts(store)).toContain("Took TIM-90 out of the sprint in Jira.");
+		expect(render(store)).not.toContain(`data-issue-url="${target.url}"`);
+		expect(updates(engine)).toEqual([["TIM-90", { tracker: "jira", priority: "High" }], ["TIM-90", { tracker: "jira", sprint: "none" }]]);
+	});
+
 	test("sets the milestone once, says so, and reads the board and the panel again, which show it", async () => {
 		const { store, engine } = await boardOn();
 		await store.openIssueDetails(TIMBER, target41);

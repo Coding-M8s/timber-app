@@ -1321,14 +1321,16 @@ logins. The app never reads a tracker login and never signs in.
   sprint ("Backlog" on Jira, "No cycle" on Linear, "No iteration" on
   GitHub), as `--sprint=current` or `--sprint=none`; it is checked only on
   a sprint list, where the board knows the issue is in the sprint, and
-  stays text when the sprint is a GitHub milestone or a saved Jira query,
-  which Timber cannot set. Milestone offers the open milestones Timber
+  stays text when no sprint is set up or the sprint is a GitHub milestone
+  or a saved Jira query, which Timber cannot set. Milestone offers the open milestones Timber
   lists, the issue's own when it is closed, then No milestone, by ID; on
   Jira it says that setting a fix version replaces the issue's others.
   Labels offers every label seen on the board and the issue's own, those
   the issue has checked; choosing one adds it with `--add-label` or takes
   it off with `--remove-label`. A field with no value yet still shows its
-  chip ("No priority", "Sprint", "No milestone"), so it can be set. One
+  chip ("No priority", "Unknown" for the sprint, "No milestone"), so it
+  can be set; a menu with nothing to choose, such as GitHub's priorities
+  when no issue on the board has one, stays text. One
   change of a field of an issue runs at a time, never retried, while the
   chip says "Setting"; a toast says what was set ("Set TIM-90 to High
   priority in Jira."), that the tracker has no such priority or milestone
