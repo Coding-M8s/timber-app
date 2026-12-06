@@ -17,10 +17,11 @@ permissions:
 jobs:
   # The suite is bound by Git, Timber, and browser processes, so it runs in
   # Bun's parallel workers and splits across five runners. tests/timings.json
-  # balances the shards by measured file duration, and tests/timings.test.ts
-  # fails while a test file is missing from it. Each shard measures its own
-  # files here and uploads them as timings-<shard>; to refresh the whole file
-  # from a run (CONTRIBUTING.md, "Running tests"):
+  # balances the shards by measured file duration; scripts/test.ts gives a
+  # test file it does not list the median, and leaves out a file that is
+  # gone. Each shard measures its own files here and uploads them as
+  # timings-<shard>; to refresh the whole file from a run (CONTRIBUTING.md,
+  # "Running tests"):
   #   gh run download <run-id> --pattern 'timings-*' --dir timings
   #   jq -s '{version: 1, files: (map(.files) | add)}' timings/*/timings.json > tests/timings.json
   test:

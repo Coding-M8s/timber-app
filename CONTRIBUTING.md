@@ -95,10 +95,12 @@ files. Bun ignores a `timeout` key in `bunfig.toml`, so the flag is in
 CI runs the Linux tests as five shards (`bun run test --shard=N/5`) on
 separate runners, with the build in a job of its own. `tests/timings.json`
 holds each file's duration as measured in CI, so Bun balances the shards by
-time and starts the slowest files first. `tests/timings.test.ts` fails while a
-test file is missing from it or it names a file that is gone. A shard can
-never finish faster than its slowest file, so split a file that takes much
-more than 40 seconds in CI.
+time and starts the slowest files first. `scripts/test.ts` gives Bun a copy
+of it in the run's folder: a test file it does not list gets the median of
+the listed durations, and a file that is gone is left out, so adding,
+renaming, or removing a test file needs no edit to it. A shard can never
+finish faster than its slowest file, so split a file that takes much more
+than 40 seconds in CI.
 
 The browser tests (`*-browser.test.ts`) build their pages once and keep the
 build in `node_modules/.cache/timber-test-pages`, built again when the
@@ -107,17 +109,10 @@ Delete that folder to build them again regardless. A browser a test file left
 open, such as after a failed test, is closed when the file ends
 (`tests/support/cleanup.ts`).
 
-When you add a test file, give it a duration by running it alone. Bun keeps
-the other files' durations as they are:
-
-```bash
-bun test --timeout=30000 --timings tests/timings.json --update-timings tests/new-thing.test.ts
-```
-
-When you remove or rename one, take its old name out of the file by hand.
-When the shards drift apart, refresh every duration from a CI run on a pull
-request or on main. Each shard uploads its own files' durations as
-`timings-<shard>`; join them:
+When the shards drift apart, such as after many new files that run with the
+median, refresh every duration from a CI run on a pull request or on main.
+Each shard uploads its own files' measured durations as `timings-<shard>`;
+join them:
 
 ```bash
 gh run download <run-id> --pattern 'timings-*' --dir timings
