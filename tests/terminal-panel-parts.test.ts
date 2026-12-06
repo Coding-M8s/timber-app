@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -128,5 +128,30 @@ describe("savesRename", () => {
 		expect(savesRename(false, "build", "shell")).toBe(false);
 		expect(savesRename(true, "  ", "shell")).toBe(false);
 		expect(savesRename(true, "shell", "shell")).toBe(false);
+	});
+});
+
+describe("where the + menu opens", () => {
+	const wide = { width: 1200, height: 800 };
+
+	test("below +, from its left edge, when the widest menu fits the window", () => {
+		expect(sessionMenuPlace({ top: 14, bottom: 40, left: 100, right: 126 }, wide)).toEqual({ top: 44, left: 100, maxHeight: 360 });
+	});
+
+	test("near the window's right edge it hangs to the left of +, from its right edge", () => {
+		expect(sessionMenuPlace({ top: 44, bottom: 70, left: 400, right: 426 }, { width: 480, height: 800 })).toEqual({ top: 74, right: 54, maxHeight: 360 });
+	});
+
+	test("below, it is never taller than the room left above the window's bottom edge", () => {
+		expect(sessionMenuPlace({ top: 474, bottom: 500, left: 100, right: 126 }, { width: 1200, height: 800 })).toEqual({ top: 504, left: 100, maxHeight: 288 });
+	});
+
+	test("with too little room below and more above, it opens above +", () => {
+		expect(sessionMenuPlace({ top: 506, bottom: 532, left: 100, right: 126 }, { width: 1200, height: 700 })).toEqual({ bottom: 198, left: 100, maxHeight: 360 });
+		expect(sessionMenuPlace({ top: 206, bottom: 232, left: 100, right: 126 }, { width: 1200, height: 400 })).toEqual({ bottom: 198, left: 100, maxHeight: 194 });
+	});
+
+	test("with too little room either way, it takes the side with more", () => {
+		expect(sessionMenuPlace({ top: 100, bottom: 126, left: 100, right: 126 }, { width: 1200, height: 260 })).toEqual({ top: 130, left: 100, maxHeight: 122 });
 	});
 });

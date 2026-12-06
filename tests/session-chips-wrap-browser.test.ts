@@ -1,0 +1,191 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/**
+ * The session chips in a narrow window (issue 658): they wrap onto up to three
+ * lines, then scroll up and down inside their area, never sideways. "+" follows
+ * the last chip, the shown session's controls are never cut off, the shown chip
+ * is scrolled into view, and the terminal fits itself again when the strip
+ * gains or loses a line. Layout needs a real browser, so this is skipped where
+ * none is installed.
+ */
+
+const STORE = "window.timberTestStore";
+const ENGINE = "window.timberTestEngine";
+const AREA = `document.querySelector(".session-chip-area")`;
+// Every line of chips is 26px tall, with 4px between lines.
+const LINE = 26;
+const GAP = 4;
+
+const OPEN_SESSION = `(async () => {
+	const store = ${STORE};
+	const { repository, worktree } = store.getState().selection;
+	const path = store.getState().repositories.find(candidate => candidate.path === repository).worktrees.find(candidate => candidate.id === worktree).path;
+	await store.openTerminal({ repository, worktree: path, cols: 80, rows: 24 });
+})()`;
+
+/** The shown worktree's sessions, in chip order. */
+const SESSION_IDS = `[...document.querySelectorAll(".session-chip-tab")].map(tab => tab.id.replace(/^session-chip-/, ""))`;
+
+/** The chip area's size and scroll, and the tops of its lines of chips. */
+const AREA_LOOK = `(() => {
+	const area = ${AREA};
+	const lines = [...new Set([...area.querySelectorAll(".session-chip")].map(chip => Math.round(chip.offsetTop)))];
+	return { height: area.clientHeight, scrollHeight: area.scrollHeight, scrollWidth: area.scrollWidth, width: area.clientWidth, lines: lines.length };
+})()`;
+
+/** Whether the shown chip lies wholly inside the chip area as it is scrolled now. */
+const SHOWN_IN_VIEW = `(() => {
+	const area = ${AREA}.getBoundingClientRect();
+	const chip = document.querySelector(".session-chip.selected").getBoundingClientRect();
+	return chip.top >= area.top - 0.5 && chip.bottom <= area.bottom + 0.5;
+})()`;
+
+/** What a press at the middle of each element would reach that is not the element itself: empty when nothing covers or cuts any of them. */
+const hidden = (selectors: string[]) => `(() => ${JSON.stringify(selectors)}.filter(selector => {
+	const element = document.querySelector(selector);
+	if (!element) return true;
+	const box = element.getBoundingClientRect();
+	if (box.width === 0 || box.left < 0 || box.right > innerWidth + 0.5) return true;
+	const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+	return !(hit && element.contains(hit));
+}))()`;
+
+const CONTROLS = [".session-controls .session-shell", ".session-controls .session-state", ".session-controls button:nth-of-type(1)", ".session-controls button:nth-of-type(2)", ".session-controls .session-close"];
+
+describe.skipIf(browserPath === null || process.platform === "win32")("session chips in a narrow window", () => {
+	let page: BrowserPage;
+
+	/** Open sessions in the selected worktree until it has `count`. */
+	const sessions = async (count: number) => {
+		while ((await page.evaluate<number>(`document.querySelectorAll(".session-chip").length`)) < count) await page.evaluate(OPEN_SESSION);
+		await page.until(`document.querySelectorAll(".session-chip").length >= ${count} && document.querySelector(".terminal-screen .xterm") !== null`, `${count} chips showed`);
+	};
+
+	/** Close sessions that are not shown until `count` remain. */
+	const closeUntil = async (count: number) => {
+		await page.evaluate(`(async () => {
+			const shown = document.querySelector(".session-chip.selected .session-chip-tab").id.replace(/^session-chip-/, "");
+			const others = ${SESSION_IDS}.filter(id => id !== shown);
+			for (const id of others.slice(0, others.length - (${count} - 1))) await ${STORE}.closeTerminal(id);
+		})()`);
+		await page.until(`document.querySelectorAll(".session-chip").length === ${count}`, `${count} chips remained`);
+	};
+
+	/** The shown session's terminal size, once the mock engine has it settled after a change of the strip. */
+	const settledSize = async (shown: string, other: { rows: number; cols: number } | null) => {
+		const expression = `${ENGINE}.terminalSize(${JSON.stringify(shown)})`;
+		if (other !== null) await page.until(`(() => { const size = ${expression}; return size && size.rows !== ${other.rows}; })()`, "the terminal fitted itself again");
+		return page.evaluate<{ rows: number; cols: number }>(expression);
+	};
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+		await page.resize(480, 700);
+		await page.until(`${STORE}.getState().selection !== null`, "a worktree was selected");
+		await sessions(1);
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	test("the tablist lays its chips out in the chip area and still names them for assistive technology", async () => {
+		expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".session-chips")).display`)).toBe("contents");
+		expect(await page.accessibleName(".session-chips")).toBe("Sessions in this worktree");
+	});
+
+	test("a few chips take one line, more wrap onto a second", async () => {
+		const one = await page.evaluate<{ lines: number; height: number }>(AREA_LOOK);
+		expect(one.lines).toBe(1);
+		expect(one.height).toBe(LINE);
+		await sessions(6);
+		const two = await page.evaluate<{ lines: number; height: number; scrollHeight: number }>(AREA_LOOK);
+		expect(two.lines).toBe(2);
+		expect(two.height).toBe(2 * LINE + GAP);
+		expect(two.scrollHeight).toBe(two.height);
+	});
+
+	test("past three lines the area stays three lines tall and scrolls up and down, never sideways", async () => {
+		await sessions(14);
+		const look = await page.evaluate<{ lines: number; height: number; scrollHeight: number; scrollWidth: number; width: number }>(AREA_LOOK);
+		expect(look.lines).toBeGreaterThan(3);
+		expect(look.height).toBe(3 * LINE + 2 * GAP);
+		expect(look.scrollHeight).toBeGreaterThan(look.height);
+		expect(look.scrollWidth).toBe(look.width);
+		expect(await page.evaluate<string>(`getComputedStyle(${AREA}).overflowX`)).toBe("hidden");
+	});
+
+	test("+ follows the last chip, and scrolled to, nothing covers it", async () => {
+		expect(await page.evaluate<boolean>(`document.querySelector(".session-chips").nextElementSibling.contains(document.querySelector(".session-add"))`)).toBe(true);
+		await page.evaluate(`${AREA}.scrollTop = ${AREA}.scrollHeight`);
+		expect(await page.evaluate<string[]>(hidden([".session-add"]))).toEqual([]);
+	});
+
+	test("the shown chip is scrolled into view by a click, the arrow keys, and the shortcut that steps through sessions", async () => {
+		const ids = await page.evaluate<string[]>(SESSION_IDS);
+		// The sidebar or the palette shows a session the same way: through the store.
+		await page.evaluate(`${STORE}.showSession(${JSON.stringify(ids[0])})`);
+		await page.until(`document.querySelector(".session-chip.selected #session-chip-${ids[0]}") !== null && ${SHOWN_IN_VIEW}`, "the first chip showed in view");
+		// Left from the first chip wraps to the last, on the bottom line.
+		await page.evaluate(`document.getElementById("session-chip-${ids[0]}").focus()`);
+		await page.press("ArrowLeft");
+		await page.until(`document.querySelector(".session-chip.selected #session-chip-${ids.at(-1)}") !== null && ${SHOWN_IN_VIEW}`, "ArrowLeft showed the last chip in view");
+		// Next session from a terminal (Ctrl+Tab) wraps back to the first, on the top line.
+		await page.evaluate(`${STORE}.stepSession(${JSON.stringify(ids.at(-1))}, 1)`);
+		await page.until(`document.querySelector(".session-chip.selected #session-chip-${ids[0]}") !== null && ${SHOWN_IN_VIEW}`, "the step showed the first chip in view");
+		// A click on a chip scrolled half out of view brings it in whole.
+		await page.evaluate(`${AREA}.scrollTop = ${LINE / 2}`);
+		await page.click(`#session-chip-${ids[1]}`);
+		await page.until(`document.querySelector(".session-chip.selected #session-chip-${ids[1]}") !== null && ${SHOWN_IN_VIEW}`, "the clicked chip showed in view");
+	});
+
+	test("in a narrow window the controls take a line of their own, and nothing cuts off Sleep, Rename, or close", async () => {
+		const place = await page.evaluate<{ controlsTop: number; areaBottom: number; right: number; stripRight: number }>(`(() => {
+			const controls = document.querySelector(".session-controls").getBoundingClientRect();
+			const strip = document.querySelector(".session-strip");
+			return { controlsTop: controls.top, areaBottom: ${AREA}.getBoundingClientRect().bottom, right: controls.right, stripRight: strip.getBoundingClientRect().right - parseFloat(getComputedStyle(strip).paddingRight) };
+		})()`);
+		expect(place.controlsTop).toBeGreaterThanOrEqual(place.areaBottom);
+		expect(Math.abs(place.right - place.stripRight)).toBeLessThan(1);
+		expect(await page.evaluate<string[]>(hidden(CONTROLS))).toEqual([]);
+	});
+
+	test("the + menu opens whole, past the chip area's edge", async () => {
+		await page.click(".session-add");
+		await page.until(`document.querySelector(".session-menu.placed") !== null`, "the + menu opened");
+		const menu = await page.evaluate<{ top: number; bottom: number; left: number; right: number; areaBottom: number }>(`(() => {
+			const { top, bottom, left, right } = document.querySelector(".session-menu.placed").getBoundingClientRect();
+			return { top, bottom, left, right, areaBottom: ${AREA}.getBoundingClientRect().bottom };
+		})()`);
+		expect(menu.left).toBeGreaterThanOrEqual(0);
+		expect(menu.right).toBeLessThanOrEqual(480);
+		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:first-child", ".session-menu.placed .session-menu-item:last-child"]))).toEqual([]);
+		// Scrolling the chips moves "+", so the menu closes rather than float away from it.
+		await page.evaluate(`${AREA}.scrollTop = 0; ${AREA}.dispatchEvent(new Event("scroll"))`);
+		await page.until(`document.querySelector(".session-menu.placed") === null`, "the menu closed when the chips scrolled");
+	});
+
+	test("the terminal gets fewer rows when the strip gains a line and more when it loses one", async () => {
+		const shown = await page.evaluate<string>(`document.querySelector(".session-chip.selected .session-chip-tab").id.replace(/^session-chip-/, "")`);
+		const three = await settledSize(shown, null);
+		await closeUntil(1);
+		expect(await page.evaluate<number>(`${AREA}.clientHeight`)).toBe(LINE);
+		const one = await settledSize(shown, three);
+		expect(one.rows).toBeGreaterThan(three.rows);
+		// One more chip at a time, until they take a second line.
+		let count = 1;
+		while ((await page.evaluate<number>(`${AREA}.clientHeight`)) === LINE) await sessions(++count);
+		// A new session shows; show the same one again, so its own size is what is compared.
+		await page.evaluate(`${STORE}.showSession(${JSON.stringify(shown)})`);
+		await page.until(`${AREA}.clientHeight === ${2 * LINE + GAP} && document.querySelector(".session-chip.selected #session-chip-${shown}") !== null`, "the strip gained a line");
+		const two = await settledSize(shown, one);
+		expect(two.rows).toBeLessThan(one.rows);
+	}, 30_000);
+
+	test("in a wide window the controls stay at the right of the first line", async () => {
+		await page.resize(1400, 700);
+		await page.until(`document.querySelector(".session-controls").getBoundingClientRect().top === ${AREA}.getBoundingClientRect().top`, "the controls moved up beside the chips");
+		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
+	}, 30_000);
+});
