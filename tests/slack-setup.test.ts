@@ -154,7 +154,7 @@ describe("Connect Slack, start", () => {
 	test("a bot Timber cannot read, or whose file has no slack block, gets no app", async () => {
 		saveWorkspace(3_600_000);
 		timberReads = () => false;
-		expect(await setup().start(repository, BOT)).toEqual({ outcome: "failed", message: `Timber cannot read ${BOT}: slack.app is not an app ID.` });
+		expect(await setup().start(repository, BOT)).toEqual({ outcome: "failed", message: `${BOT} cannot be used: slack.app is not an app ID.` });
 		timberReads = () => true;
 		writeFileSync(botFile, "---\nlevel: start\n---\nhi\n");
 		expect(await setup().start(repository, BOT)).toMatchObject({ outcome: "failed", message: expect.stringContaining("no slack block") });

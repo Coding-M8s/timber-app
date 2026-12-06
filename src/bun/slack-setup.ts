@@ -112,7 +112,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		if (list.state === "failed") refuse(list.message);
 		const entry = list.state === "listed" ? list.bots.find(candidate => candidate.name === bot) : undefined;
 		if (entry === undefined) refuse(`Timber lists no bot named ${bot}.`);
-		if (entry!.settings === null) refuse(`Timber cannot read ${bot}: ${entry!.error}`);
+		if (entry!.settings === null) refuse(`${bot} cannot be used: ${entry!.error}`);
 		return entry as Extract<ListedBot, { error: null }>;
 	}
 

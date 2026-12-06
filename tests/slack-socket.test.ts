@@ -423,6 +423,36 @@ describe("createSlackBots", () => {
 		expect(sockets).toHaveLength(1);
 	});
 
+	test("an answer call carries the bot's agent and body as listed, and its thread so far is read by name", async () => {
+		holdTokens(REPOSITORY, "ticket-bot");
+		slackOf.set("ticket-bot", { ...SLACK, mode: "answer" });
+		list = { state: "listed", slack: true, bots: [listed("ticket-bot", { settings: { name: "ticket-bot", agent: "Codex", instructions: "Answer about CI." } as BotSettings })] };
+		const answered: { call: SlackCall; bot: { agent: string | null; instructions: string } }[] = [];
+		const bots = manager({ onAnswerCall: (call, bot) => answered.push({ call, bot }) });
+		bots.sync(REPOSITORY, list);
+		await settle();
+		sockets[0]!.envelope(hello);
+		sockets[0]!.envelope(mentionEnvelope("env-1", { ts: "1700000000.000300", thread_ts: "1700000000.000100" }));
+		await settle();
+		expect(answered.map(each => each.bot)).toEqual([{ agent: "Codex", instructions: "Answer about CI." }]);
+		expect(calls).toEqual([]);
+		threadMessages = [
+			{ ts: "1700000000.000100", user: CALLER, text: "Is CI red?" },
+			{ ts: "1700000000.000200", bot_id: SELF_BOT, user: SELF_USER, text: "It was yesterday." },
+			{ ts: "1700000000.000300", user: CALLER, text: `<@${SELF_USER}> why?` },
+			{ ts: "1700000000.000400", user: CALLER, text: "later" },
+		];
+		expect(await bots.thread(answered[0]!.call)).toEqual([{ who: "Ada", text: "Is CI red?" }, { who: "ticket-bot", text: "It was yesterday." }]);
+		// A call at the top of a channel has no thread yet.
+		expect(await bots.thread({ ...answered[0]!.call, threadTs: answered[0]!.call.ts })).toEqual([]);
+		// A bot that now makes issues, or no longer listens here, gives no thread: its waiting call runs nothing.
+		slackOf.set("ticket-bot", { ...SLACK, mode: "issue" });
+		bots.sync(REPOSITORY, list);
+		expect(await bots.thread(answered[0]!.call)).toBeNull();
+		bots.drop(REPOSITORY, "ticket-bot");
+		expect(await bots.thread(answered[0]!.call)).toBeNull();
+	});
+
 	test("opens one socket per app: a second checkout holding the same app opens none", async () => {
 		holdTokens(REPOSITORY, "ticket-bot");
 		holdTokens("/work/project-copy", "ticket-bot");

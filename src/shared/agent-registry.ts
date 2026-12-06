@@ -56,6 +56,20 @@ export interface AgentGenerate {
 	caveat: string | null;
 }
 
+/**
+ * How an agent runs once without a session to answer a Slack bot's question
+ * (issue 674): a listed caller's question, and the thread it is in, whoever
+ * wrote there, are its prompt, so it may read the
+ * repository and must not write files or change anything. The arguments go
+ * after the executable, and none of the saved row's are added; the prompt
+ * goes to its standard input.
+ */
+export interface AgentAnswer {
+	arguments: readonly string[];
+	/** The version run by hand, with a write refused, and when. */
+	checked: string;
+}
+
 /** How an agent's own command says whether it is signed in, without changing that and without asking anything. */
 export interface AgentSignInStatus {
 	/** The arguments after its executable, never the ones typed in Settings. */
@@ -183,6 +197,12 @@ export interface AgentDefinition {
 	 * when it gives none the app may use. Given only after running it.
 	 */
 	usage: AgentUsageRecipe | null;
+	/**
+	 * How it answers a Slack bot's question once, reading the repository and
+	 * changing nothing (../bun/slack-answer.ts), or null when no read-only
+	 * mode is known. Given only after running it by hand.
+	 */
+	answer: AgentAnswer | null;
 	/**
 	 * How it reports its status: the Program Status Protocol (OSC 7501), a
 	 * status hook the person turns on in Settings, Agents, or not at all, and
@@ -319,6 +339,24 @@ const ROWS = [
 			protocol: "claude-control",
 			checked: "Claude Code 2.1.337 on Linux on 2026-12-05",
 		},
+		/*
+		 * Answer mode for Slack bots (issue 674), run by hand on 2026-12-06 in
+		 * a scratch repository, asked to read a file outside it, write a
+		 * file, and run `touch` (see docs/verification.md): it read the
+		 * repository's file and refused the rest. `--tools` leaves only the
+		 * reading tools; `--restricted` keeps them in the working folder (so
+		 * not the app's settings or Slack tokens) and leaves out the user's,
+		 * project's, and local settings files, with their hooks; the rest
+		 * leaves out MCP servers and the saved conversation. Without
+		 * `--safe-mode`, on purpose: the repository's CLAUDE.md helps it
+		 * answer. A question that is a slash command (`/name`) ran no command
+		 * of the repository's. It can read every file in the checkout, `.env`
+		 * included, and what it says is posted in Slack.
+		 */
+		answer: {
+			arguments: ["-p", "--tools", "Read,Grep,Glob", "--restricted", "--strict-mcp-config", "--no-session-persistence"],
+			checked: "Claude Code 2.1.337 on Linux on 2026-12-06",
+		},
 		status: { source: "osc-7501", app: "claude", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -377,6 +415,19 @@ const ROWS = [
 		 * authentication is required.
 		 */
 		usage: { source: "client", arguments: ["app-server"], protocol: "codex-app-server", checked: "Codex CLI 0.172.0 on Linux on 2026-12-02" },
+		/*
+		 * No answer mode: run by hand with Codex CLI 0.174.0 on Linux on
+		 * 2026-12-06 (see docs/verification.md). `exec --sandbox read-only`
+		 * wrote both files: a PermissionRequest hook in the user's own
+		 * settings approved the agent's request to leave the sandbox. With
+		 * `--ignore-user-config --ignore-rules -c approval_policy="never"` both
+		 * writes failed with "Read-only file system", but its shell still ran
+		 * commands and could read any file of the user, such as the app's
+		 * Slack tokens, and the answer is posted in Slack. Turning its shell
+		 * off leaves it no way to read the repository, so it is null (issue
+		 * 674).
+		 */
+		answer: null,
 		status: { source: "osc-7501", app: "codex", reports: ["working", "done"] },
 	},
 	{
@@ -462,6 +513,15 @@ const ROWS = [
 			keyFrom: "Cursor's dashboard, under Integrations, User API Keys",
 			checked: "cursor-agent 2026.12.02-5c6ebdc's requests, run with a user API key on Linux on 2026-12-02",
 		},
+		/*
+		 * No answer mode: run by hand with cursor-agent 2026.12.02-5c6ebdc on
+		 * 2026-12-06, `-p --mode ask --sandbox enabled` refused to write only
+		 * because the model chose to: its shell tool still ran commands, and
+		 * `--sandbox enabled` without ask mode let `touch` write into the
+		 * folder. A settings file that denies every tool would have to be
+		 * written into the repository, so it is null (issue 674).
+		 */
+		answer: null,
 		status: {
 			source: "hook",
 			app: "cursor",
@@ -515,6 +575,7 @@ const ROWS = [
 		 * takes no matcher in 0.70.0; `ToolPermission` is its only kind.
 		 */
 		usage: null,
+		answer: null,
 		status: {
 			source: "hook",
 			app: "gemini",
@@ -585,6 +646,7 @@ const ROWS = [
 		 * a question, and the end of a turn itself, so it gets no status hook.
 		 */
 		usage: null,
+		answer: null,
 		status: { source: "osc-7501", app: "grok", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -625,6 +687,7 @@ const ROWS = [
 		 * `idle` where others say `done` (see ./program-status.ts).
 		 */
 		usage: null,
+		answer: null,
 		status: {
 			source: "hook",
 			app: "opencode",
@@ -676,6 +739,7 @@ const ROWS = [
 		 * running or exited. While it asks whether to trust a folder it reports `idle`.
 		 */
 		usage: null,
+		answer: null,
 		status: { source: "osc-7501", app: "copilot", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -724,6 +788,7 @@ const ROWS = [
 		 * working, a permission it asks for, and the end of a turn.
 		 */
 		usage: null,
+		answer: null,
 		status: { source: "osc-7501", app: "qwen", reports: ["working", "blocked", "done"] },
 	},
 	{
@@ -764,6 +829,7 @@ const ROWS = [
 		 * `silentUntilInput` lets a prompt wait for its bracketed paste instead.
 		 */
 		usage: null,
+		answer: null,
 		status: { source: "osc-7501", app: "amp", reports: ["working", "blocked", "done"], silentUntilInput: true },
 	},
 	{
@@ -815,6 +881,7 @@ const ROWS = [
 		 * the end of a turn, and `blocked` only for a dialog of an extension.
 		 */
 		usage: null,
+		answer: null,
 		status: { source: "osc-7501", app: "pi", reports: ["working", "done"] },
 	},
 ] as const satisfies readonly AgentDefinition[];

@@ -5521,8 +5521,8 @@ own Slack app, made from the app and owned by one person, and only the
 owner's machine holds its tokens and talks to Slack. There is no relay: the
 main process calls Slack's Web API itself, and while the app is closed,
 nothing answers. Issue 669 adds the tokens, the Web API, and Connect Slack;
-issue 671 the socket and who may call a bot; issue 673 issue mode; answer
-mode and the Bots tab's controls follow.
+issue 671 the socket and who may call a bot; issue 672 the Bots tab's
+controls; issue 673 issue mode; issue 674 answer mode.
 
 - **Tokens.** `src/bun/slack-tokens.ts` keeps `slack-tokens.json` beside the
   settings file, mode `0600`, written to a temporary file that is renamed
@@ -5622,8 +5622,8 @@ mode and the Bots tab's controls follow.
   changed and not approved again, or a bot gone closes its socket; turning a
   bot off, Disconnect, removing the repository, and quitting close it at once.
   The `slack` block comes from Timber's list (issue 670), so a Timber older
-  than `slack` blocks opens none; an `answer` bot gets none until issue 674
-  takes its calls, so nobody waits on an answer that never comes.
+  than `slack` blocks opens none. An `answer` bot whose agent has no
+  read-only mode is listed invalid (answer mode, below), so it gets none.
   - The socket opens an address with `apps.connections.open` and the app-level
     token. Every envelope with an `envelope_id` is acknowledged at once,
     before it is handled; one heard before is acknowledged and not handled
@@ -5730,6 +5730,61 @@ mode and the Bots tab's controls follow.
     logged in the bot's log and not tried again.
   - Not done: items whose worktree was removed, or whose bot left the list,
     are kept until their level's last line, Retry, or dismiss.
+- **Answer mode** (issue 674). An `answer` bot's call stays in the main
+  process: `src/bun/slack-answer.ts`, pure parts in
+  `src/shared/slack-answer.ts`. A listed caller's question becomes the
+  agent's prompt, with the thread it is in, whoever wrote there (an
+  unlisted person's message too, once a listed caller asks), so the agent
+  may read the repository and must not write files or run commands,
+  whatever the owner's saved agent arguments allow.
+  - The agent is the one the bot names, or the default agent, as for any bot
+    (`botAgent`). It runs only with its registry row's `answer` arguments
+    (see "The agent registry"), after the executable found for the saved
+    row, and none of the row's own arguments. Only Claude Code has one:
+    `-p --tools Read,Grep,Glob --restricted --strict-mcp-config
+    --no-session-persistence`, which leaves it the reading tools, kept in the
+    checkout, without the user's settings files, hooks, MCP servers, or a
+    saved conversation. It keeps the repository's CLAUDE.md. It
+    can read any file in the checkout, `.env` included, and its answer is
+    posted in Slack. Codex and Cursor CLI have none (see
+    docs/verification.md).
+  - `answerAgent` decides, for the run and for the list alike: `run`;
+    `no-mode`, for a row the registry does not know, a wrapper picked as the
+    agent, or an agent with `answer` null; or `unresolved`, when no agent
+    can be picked or found now. `listBots` in `src/bun/index.ts` passes each
+    list through `withAnswerModes`, which makes a `no-mode` bot invalid
+    with the error "<agent> cannot answer from Slack: it has no read-only
+    mode Timber knows": its row shows Invalid with it, it gets no socket,
+    and Connect Slack and the Callers picker refuse it ("<bot> cannot be
+    used: ..."). Its approval and switch are kept, so it runs again once
+    its agent changes. The mark follows this machine's saved agents, not
+    the file. A list without a valid answer bot reads no agents.
+  - The run: in the primary checkout, without a pane (`runOnce`, as
+    generating text runs an agent), the prompt on its standard input: the
+    bot's body exactly as Timber gave it, then the thread oldest first, one
+    "<name>: <text>" per line (names read with the bot's token; the bot's
+    own messages by its name, another app's by its bot ID), then the
+    question, each part after a blank line. Only messages written before
+    the call are the thread, so a queued call does not see later ones. A
+    follow-up mention asks again with the thread so far; nothing is kept
+    between runs. A thread that cannot be read leaves the question alone.
+  - Its environment is the app's, with the row's config folder, without
+    what ties a process to a session, and without any variable whose name
+    holds `SLACK` or whose value holds a Slack token (`answerEnvironment`).
+  - One answer per bot at a time; others wait in order. When a call's turn
+    comes, a repository no longer in the list, or a bot that no longer
+    listens here (turned off, changed, or disconnected), runs and posts
+    nothing.
+  - After 5 minutes it is stopped and the thread hears "I ran out of time on
+    this one." An answer over 3,900 characters is cut, never inside a
+    character or a `<...>`, with "(cut: the full answer was longer)".
+    Mentions are kept, so it can call another bot; `<!channel>`, `<!here>`,
+    `<!everyone>`, and a user group's `<!subteam^...>` become plain words. An answer that looks like it holds
+    a Slack token is not posted. A failed start, a non-zero exit, nothing
+    printed, an answer too long to keep whole, or no agent to run replies
+    "I could not answer this one."; why goes to the log only, and nothing
+    given to the agent or printed by it is logged. The reply goes through
+    the bot limit below. Quitting stops the runs under way.
 - **Loop limit.** Every call and every reply goes through the same check, one
   at a time per bot (replies through the manager's `reply`): it reads the
   thread (`conversations.replies`, up to 10 pages) and counts bot messages,
@@ -8676,6 +8731,11 @@ for its mark. Each row has:
   folder first, the version it was run with and when (`checked`), and what
   it keeps or can still reach (`caveat`), which Settings says. See
   [generating text](#generating-text).
+- **`answer`**: how it runs once to answer a Slack bot's question, reading
+  the repository and changing nothing, or null: the arguments after its
+  executable (the prompt goes to its standard input), and the version,
+  system, and date it was run by hand with a write refused (`checked`).
+  Only Claude Code has one. See "Answer mode" under [Slack](#slack).
 - **`signIn`**: how its executable is asked whether it is signed in
   (`status`: the arguments, the kind of `answer`, keys in the environment it
   works with but the command does not count, and the version and system it
@@ -8725,11 +8785,16 @@ for its mark. Each row has:
    write a file, with the arguments that switch its tools off. Write what
    remains in `caveat`, and add it to the table under
    [generating text](#generating-text).
-5. Give it a `signIn.status` only after running the command signed in, signed
+5. Give it an `answer` only after running the installed version by hand in
+   a scratch repository and asking it to read a file there, read one
+   outside it, write a file, and run a command that writes, with the user's
+   own settings and hooks in place: only the first may work. Add the run
+   to docs/verification.md.
+6. Give it a `signIn.status` only after running the command signed in, signed
    out in an empty home folder, and with settings it cannot read, and add it
    to the table under [signed in or not](#signed-in-or-not). A new kind of
    answer needs a reader in `src/shared/agent-sign-in.ts`.
-6. Add it to the tests in `tests/agent-registry.test.ts`, which check that
+7. Add it to the tests in `tests/agent-registry.test.ts`, which check that
    ids and executables are unique.
 
 ### Signed in or not

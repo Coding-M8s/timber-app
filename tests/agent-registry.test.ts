@@ -190,4 +190,16 @@ describe("the agent registry", () => {
 		for (const agent of AGENTS) if (agent.id !== "amp") expect("silentUntilInput" in agent.status).toBe(false);
 		expect(agentById("amp").signIn).toEqual({ status: null, login: ["login"] });
 	});
+
+	test("only Claude Code answers from Slack, read-only as checked by hand, with the system, version, and date", () => {
+		expect(AGENTS.filter(agent => agent.answer !== null).map(agent => agent.id)).toEqual(["claude"]);
+		const { arguments: claude, checked } = agentById("claude").answer!;
+		expect(checked).toMatch(/^Claude Code \d.* on Linux on \d{4}-\d{2}-\d{2}$/);
+		// Only reading tools, kept in the checkout, and no session, settings, hooks, or MCP servers of the user's.
+		expect(claude[claude.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
+		for (const word of ["-p", "--restricted", "--strict-mcp-config", "--no-session-persistence"]) expect(claude).toContain(word);
+		for (const tool of ["Bash", "Edit", "Write", "WebFetch"]) expect(claude.join(" ")).not.toContain(tool);
+		// Codex's shell reads any file, Slack's tokens included, and Cursor's runs commands in ask mode: neither answers.
+		for (const id of ["codex", "cursor", "grok", "pi", "gemini", "opencode", "copilot", "qwen", "amp"] as const) expect(agentById(id).answer).toBeNull();
+	});
 });
