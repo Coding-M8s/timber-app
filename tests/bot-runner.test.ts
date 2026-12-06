@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { sampleBots } from "../src/mainview/engine/mock-bots";
-import { BOT_BACKOFF_LIMIT_MS, type BotRunnerDependencies, freeSlots, newMatches, nextCheckDelay, startBotRunner } from "../src/mainview/store/bot-runner";
+import { BOT_BACKOFF_LIMIT_MS, type BotRunnerDependencies, type SlackWaiting, freeSlots, newMatches, nextCheckDelay, startBotRunner } from "../src/mainview/store/bot-runner";
 import { botOfWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import {
@@ -54,6 +54,9 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 	let list: BotList = { state: "listed", slack: true, bots };
 	let check: (name: string) => Promise<BotCheck> = async name => found(bots.find(bot => bot.name === name)!, []);
 	let take: (key: string) => Promise<BotTake> = async key => taken(key);
+	/** The Slack queue, as the store would keep it, and what it was told. */
+	let queue: SlackWaiting[] = [];
+	const told: string[] = [];
 	const deps: BotRunnerDependencies = {
 		schedule: clock.schedule,
 		now: clock.now,
@@ -68,9 +71,21 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 			calls.push(`check ${name} [${skip.join(",")}]`);
 			return check(name);
 		},
-		takeBot: (_repository, name, key) => {
-			calls.push(`take ${name} ${key}`);
+		takeBot: (_repository, name, key, options) => {
+			calls.push(`take ${name} ${key}${options?.slack === true ? ` --slack "${options.issue?.title}"` : ""}`);
 			return take(key);
+		},
+		slackQueue: {
+			waiting: async () => queue.map(issue => ({ ...issue })),
+			taking: async (_repository, _bot, issue) => {
+				calls.push(`taking ${issue.key}`);
+				queue = queue.filter(other => other.key !== issue.key);
+			},
+			queued: async (_repository, _bot, issue, ahead) => {
+				told.push(`queued ${issue.key} behind ${ahead}`);
+				queue = queue.map(other => other.key === issue.key ? { ...other, state: "queued" } : other);
+			},
+			untaken: async (_repository, _bot, issue, result) => void told.push(`untaken ${issue.key} ${result.outcome}`),
 		},
 		skip: () => ["12"],
 		running: options.running ?? (() => 0),
@@ -85,7 +100,10 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 		for (let round = 0; round < 10; round += 1) await Bun.sleep(0);
 	};
 	return {
-		clock, calls, logs, items, failed, took, runner, settle,
+		clock, calls, logs, items, failed, took, runner, settle, told,
+		setQueue(next: SlackWaiting[]) {
+			queue = next;
+		},
 		checks: () => calls.filter(call => call.startsWith("check")).length,
 		setList(next: BotList) {
 			list = next;
@@ -390,6 +408,123 @@ describe("the runner with stand-in dependencies", () => {
 		await run.step();
 		expect(run.calls.filter(call => call.startsWith("take"))).toEqual(["take bug-fixer 88"]);
 		expect(run.calls.filter(call => call.startsWith("list")).length).toBeGreaterThanOrEqual(2);
+	});
+});
+
+describe("the runner's Slack queue (issue 673)", () => {
+	const waiting = (issue: BotIssue, state: SlackWaiting["state"] = "new"): SlackWaiting => ({ ...issue, state });
+
+	test("an issue Slack made is taken with --slack, its title and link, before the check, and the log shows --slack", async () => {
+		const run = harness([listedBot("bug-fixer", { cap: 2 })]);
+		run.setQueue([waiting(ISSUE)]);
+		await run.step();
+		expect(run.calls.filter(call => !call.startsWith("list"))).toEqual(["taking 88", `take bug-fixer 88 --slack "${ISSUE.title}"`, "check bug-fixer [12]"]);
+		expect(run.took).toEqual(["bug-fixer 88"]);
+		expect(run.logs.find(line => line.includes("Taking 88"))).toContain(" --slack -- bug-fixer 88");
+	});
+
+	test("with the cap full each issue is queued once, behind the running worktrees and the issues before it, and taken once a slot frees", async () => {
+		let running = 1;
+		const run = harness([listedBot("bug-fixer", { cap: 1 })], { running: () => running });
+		run.setQueue([waiting(ISSUE), waiting(OTHER)]);
+		await run.step();
+		expect(run.told).toEqual(["queued 88 behind 1", "queued 89 behind 2"]);
+		expect(run.calls.some(call => call.startsWith("take "))).toBe(false);
+		// Asked again while full: nothing more is said.
+		run.runner.slack(TIMBER, "bug-fixer");
+		await run.settle();
+		expect(run.told).toHaveLength(2);
+		// The worktree finished: asked by the store, the oldest is taken at once, not at the next check.
+		running = 0;
+		run.answerTakes(async key => {
+			running += 1;
+			return taken(key);
+		});
+		run.runner.slack(TIMBER, "bug-fixer");
+		await run.settle();
+		expect(run.calls.filter(call => call.startsWith("take "))).toEqual([`take bug-fixer 88 --slack "${ISSUE.title}"`]);
+		expect(run.checks()).toBe(1);
+	});
+
+	test("asked while a check runs, the queue waits for it and is taken right after: never two at once", async () => {
+		const run = harness([listedBot("bug-fixer", { cap: 2 })]);
+		let answer!: (check: BotCheck) => void;
+		run.answerChecks(() => new Promise(resolve => answer = resolve));
+		await run.step();
+		run.setQueue([waiting(ISSUE)]);
+		run.runner.slack(TIMBER, "bug-fixer");
+		await run.settle();
+		expect(run.calls.some(call => call.startsWith("take "))).toBe(false);
+		answer(found(listedBot("bug-fixer"), []));
+		await run.settle();
+		expect(run.calls.filter(call => call.startsWith("take "))).toEqual([`take bug-fixer 88 --slack "${ISSUE.title}"`]);
+	});
+
+	test("a check due while the queue is being taken runs once the take ended, and the timer goes on", async () => {
+		const run = harness([listedBot("bug-fixer", { cap: 2, everyMs: 60_000 })]);
+		await run.step();
+		expect(run.checks()).toBe(1);
+		let release!: (take: BotTake) => void;
+		run.answerTakes(() => new Promise(resolve => release = resolve));
+		run.setQueue([waiting(ISSUE)]);
+		run.runner.slack(TIMBER, "bug-fixer");
+		await run.settle();
+		await run.step(60_000);
+		expect(run.checks()).toBe(1);
+		release(taken("88"));
+		await run.settle();
+		await run.step();
+		expect(run.checks()).toBe(2);
+		await run.step(60_000);
+		expect(run.checks()).toBe(3);
+	});
+
+	test("a Slack call while a bot turned off and on is still ending its old run waits for it, and its checks go on", async () => {
+		const bot = listedBot("bug-fixer", { everyMs: 60_000, cap: 2 });
+		const run = harness([bot]);
+		run.answerChecks(async () => found(bot, [OTHER]));
+		let answer: (take: BotTake) => void = () => {};
+		run.answerTakes(() => new Promise(resolve => answer = resolve));
+		await run.step();
+		run.setList({ state: "listed", slack: true, bots: [{ ...bot, on: false }] });
+		run.runner.sync(TIMBER);
+		await run.step();
+		run.setList({ state: "listed", slack: true, bots: [bot] });
+		run.runner.sync(TIMBER);
+		await run.step();
+		run.setQueue([waiting(ISSUE)]);
+		run.runner.slack(TIMBER, "bug-fixer");
+		await run.settle();
+		// Never two takes at once: the queue waits for the old run's take.
+		expect(run.calls.filter(call => call.startsWith("take "))).toEqual(["take bug-fixer 89"]);
+		run.answerTakes(async key => taken(key));
+		answer(taken("89"));
+		await run.settle();
+		await run.step();
+		expect(run.calls.filter(call => call.startsWith("take "))).toEqual(["take bug-fixer 89", `take bug-fixer 88 --slack "${ISSUE.title}"`, "take bug-fixer 89"]);
+		expect(run.checks()).toBe(2);
+		await run.step(60_000);
+		expect(run.checks()).toBe(3);
+	});
+
+	test("a take claimed meanwhile or refused goes back to the store, and a refusal stops the rest", async () => {
+		const run = harness([listedBot("bug-fixer", { cap: 2 })]);
+		run.setQueue([waiting(ISSUE), waiting(OTHER)]);
+		run.answerTakes(async key => key === "88"
+			? { outcome: "already-claimed", bot: "bug-fixer", key, update: null }
+			: { outcome: "not-approved", message: "bug-fixer is off on this machine. Nothing was run." });
+		await run.step();
+		expect(run.told).toEqual(["untaken 88 already-claimed", "untaken 89 not-approved"]);
+		expect(run.checks()).toBe(0);
+	});
+
+	test("a failed take goes to the store for the skip list, as a check's does", async () => {
+		const run = harness([listedBot("bug-fixer", { cap: 2 })]);
+		run.setQueue([waiting(ISSUE)]);
+		run.answerTakes(async key => ({ outcome: "failed", reason: "failed", message: `Could not claim ${key}.`, worktree: null, released: true, update: null }));
+		await run.step();
+		expect(run.failed).toEqual(["bug-fixer 88"]);
+		expect(run.told).toEqual([]);
 	});
 });
 

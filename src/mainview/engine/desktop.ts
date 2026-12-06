@@ -231,6 +231,11 @@ export function createDesktopEngine(): Engine {
 		slackDisconnect: (repository, bot) => rpc.request.slackDisconnect({ repository, bot }),
 		slackState: (repository, bot, app, owner) => rpc.request.slackState({ repository, bot, app, owner }, { maxRequestTime: 30_000 }),
 		onSlackCall: slackCalls.add,
+		// A reply reads the thread first (up to 10 pages) and posts, 15 seconds each at most, one reply at a time per bot.
+		slackReply: (repository, bot, thread, text) => rpc.request.slackReply({ repository, bot, thread, text }, { maxRequestTime: Infinity }),
+		slackItems: repository => rpc.request.slackItems({ repository }),
+		putSlackItem: (repository, item) => rpc.request.putSlackItem({ repository, item }),
+		removeSlackItem: (repository, bot, key) => rpc.request.removeSlackItem({ repository, bot, key }),
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),

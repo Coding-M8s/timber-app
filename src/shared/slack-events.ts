@@ -36,6 +36,8 @@ export interface SlackCall {
 	ts: string;
 	threadTs: string;
 	text: string;
+	/** The message's link (`chat.getPermalink`), for an issue's body; null when Slack did not give one, and for answer mode. */
+	permalink: string | null;
 }
 
 /** A bot as a decision needs it: its name, its file's `slack` block, its owner, and who it is in Slack. */

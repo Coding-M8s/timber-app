@@ -3,16 +3,17 @@ import {
 	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_WRONG, type SlackBotHeld, cleanSlackToken, isSlackAppToken, isSlackBotToken, slackAppSettingsUrl, slackStateOf,
 } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
+import { type SlackItem, type SlackItemsByRepository, readSlackItem, withSlackItem, withoutSlackItem } from "../../shared/slack-items";
 
-/** The part of the engine about connecting bots to Slack. */
-export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "onSlackCall">;
+/** The part of the engine about Slack: connecting bots, and issue mode's calls, replies, and items. */
+export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "onSlackCall" | "slackReply" | "slackItems" | "putSlackItem" | "removeSlackItem">;
 
 /** A step of Connect Slack the mock can make fail. */
 export type SlackStep = "start" | "finish";
 
 /** One call the mock was asked, oldest first, for tests: the method, the repository, and the bot. Tokens are never kept. */
 export interface SlackAsked {
-	method: Exclude<keyof SlackCapabilities, "onSlackCall">;
+	method: "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState";
 	repository: string;
 	bot: string;
 }
@@ -26,8 +27,12 @@ export interface SlackControls {
 	slackCalls(): SlackAsked[];
 	/** Make a connected bot's socket lose Slack with a reason, or null to have it connected again. */
 	setSlackLost(repository: string, bot: string, reason: string | null): void;
-	/** Act out a Slack message calling an issue-mode bot: every `onSlackCall` listener hears it. */
+	/** Act out a Slack message calling an issue-mode bot: every `onSlackCall` listener hears it, and its thread may be replied in. */
 	callSlackBot(call: SlackCall): void;
+	/** Every line posted in a thread, oldest first. */
+	slackReplies(): { repository: string; bot: string; channel: string; threadTs: string; text: string }[];
+	/** Make replies fail with a reason from now on, or null to let them post. */
+	failSlackReplies(message: string | null): void;
 }
 
 /** The owner's display name the pretend Slack gives. */
@@ -49,6 +54,13 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 	const listeners = new Set<(call: SlackCall) => void>();
 	const held = new Map<string, SlackBotHeld>();
 	let made = 0;
+	let items: SlackItemsByRepository = {};
+	const relayed = new Set<string>();
+	const replies: { repository: string; bot: string; channel: string; threadTs: string; text: string }[] = [];
+	let replyFailure: string | null = null;
+	const threadKey = (repository: string, bot: string, channel: string, threadTs: string) => [repository, bot, channel, threadTs].join("\0");
+	const knows = (repository: string, bot: string, channel: string, threadTs: string) => relayed.has(threadKey(repository, bot, channel, threadTs))
+		|| (items[repository] ?? []).some(item => item.bot === bot && item.channel === channel && item.threadTs === threadTs);
 	const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
 	for (const { repository, bot, app, owner } of options.held ?? []) held.set(keyOf(repository, bot), { app, owner, connected: true });
 	const note = (method: SlackAsked["method"], repository: string, bot: string) => calls.push({ method, repository, bot });
@@ -93,6 +105,26 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			note("slackState", repository, bot);
 			return slackStateOf(held.get(keyOf(repository, bot)) ?? null, app, { ownerName: OWNER_NAME, lost: lost.get(keyOf(repository, bot)) ?? null });
 		},
+		async slackReply(repository, bot, thread, text) {
+			if (text.trim() === "" || !knows(repository, bot, thread.channel, thread.threadTs)) return { outcome: "failed", message: `${bot} was not called in that Slack thread, so nothing was posted.` };
+			if (replyFailure !== null) return { outcome: "failed", message: replyFailure };
+			replies.push({ repository, bot, channel: thread.channel, threadTs: thread.threadTs, text });
+			return { outcome: "posted", ts: `${replies.length}.0` };
+		},
+		async slackItems(repository) {
+			return structuredClone(items[repository] ?? []);
+		},
+		async putSlackItem(repository, value) {
+			const item: SlackItem | null = readSlackItem(value);
+			if (item === null) return { ok: false, message: "The Slack item is not complete. Nothing was saved." };
+			if (!knows(repository, item.bot, item.channel, item.threadTs)) return { ok: false, message: `${item.bot} was not called in that Slack thread. Nothing was saved.` };
+			items = withSlackItem(items, repository, item);
+			return { ok: true };
+		},
+		async removeSlackItem(repository, bot, key) {
+			items = withoutSlackItem(items, repository, bot, key);
+			return { ok: true };
+		},
 		onSlackCall(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -110,7 +142,12 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			else lost.set(keyOf(repository, bot), reason);
 		},
 		callSlackBot: call => {
+			relayed.add(threadKey(call.repository, call.bot, call.channel, call.threadTs));
 			for (const listener of [...listeners]) listener({ ...call });
+		},
+		slackReplies: () => replies.map(reply => ({ ...reply })),
+		failSlackReplies: message => {
+			replyFailure = message;
 		},
 	};
 }

@@ -316,6 +316,8 @@ describe("createSlackBots", () => {
 	let logged: string[];
 	let slackOf: Map<string, BotSlack>;
 	let list: BotList;
+	/** Answers that replace the usual ones, by method. */
+	let answering: Record<string, unknown>;
 
 	const listed = (name: string, fields: Partial<ListedBot> = {}): ListedBot =>
 		({ name, path: `${REPOSITORY}/.timber/bots/${name}.md`, digest: "a".repeat(64), workflowDigest: "b".repeat(64), settings: { name } as BotSettings, error: null, approval: "approved", on: true, ...fields }) as ListedBot;
@@ -339,8 +341,9 @@ describe("createSlackBots", () => {
 						"chat.postEphemeral": { ok: true },
 						"chat.postMessage": { ok: true, ts: "1700000001.000200" },
 						"conversations.replies": { ok: true, messages: threadMessages },
+						"chat.getPermalink": { ok: true, permalink: `https://example.slack.com/archives/${CHANNEL}/p1700000000000100` },
 					};
-					return new Response(JSON.stringify(answers[method] ?? { ok: false, error: "unknown_method" }));
+					return new Response(JSON.stringify(answering[method] ?? answers[method] ?? { ok: false, error: "unknown_method" }));
 				},
 			}),
 			slackOf: bot => slackOf.get(bot.name) ?? null,
@@ -379,6 +382,7 @@ describe("createSlackBots", () => {
 		logged = [];
 		slackOf = new Map([["ticket-bot", SLACK]]);
 		list = { state: "listed", slack: true, bots: [listed("ticket-bot")] };
+		answering = {};
 	});
 
 	afterEach(() => {
@@ -469,12 +473,25 @@ describe("createSlackBots", () => {
 		sockets[0]!.envelope(hello);
 		sockets[0]!.envelope(mentionEnvelope("env-1"));
 		await settle();
-		expect(calls).toEqual([{ repository: REPOSITORY, bot: "ticket-bot", mode: "issue", caller: CALLER, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: SECRET_TEXT }]);
+		expect(calls).toEqual([{ repository: REPOSITORY, bot: "ticket-bot", mode: "issue", caller: CALLER, channel: CHANNEL, ts: "1700000000.000100", threadTs: "1700000000.000100", text: SECRET_TEXT, permalink: `https://example.slack.com/archives/${CHANNEL}/p1700000000000100` }]);
+		expect(Object.fromEntries(asked.find(entry => entry.method === "chat.getPermalink")!.form)).toEqual({ channel: CHANNEL, message_ts: "1700000000.000100" });
 		const reaction = asked.find(entry => entry.method === "reactions.add")!;
 		expect(Object.fromEntries(reaction.form)).toEqual({ channel: CHANNEL, timestamp: "1700000000.000100", name: "eyes" });
 		expect(logged.join("\n")).not.toContain("hunter2");
 		expect(logged.join("\n")).not.toContain("secret");
 		expect(logged.join("\n")).not.toContain("ticket=");
+	});
+
+	test("a message whose link Slack does not give is still handed on, without one", async () => {
+		answering = { "chat.getPermalink": { ok: false, error: "channel_not_found" } };
+		holdTokens(REPOSITORY, "ticket-bot");
+		manager().sync(REPOSITORY, list);
+		await settle();
+		sockets[0]!.envelope(hello);
+		sockets[0]!.envelope(mentionEnvelope("env-1"));
+		await settle();
+		expect(calls.map(call => call.permalink)).toEqual([null]);
+		expect(logged.join("\n")).toContain("could not read a message's link");
 	});
 
 	test("one message heard twice, under two envelopes, calls once", async () => {

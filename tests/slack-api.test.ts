@@ -35,6 +35,7 @@ describe("the Slack Web API", () => {
 			"chat.postMessage": { ok: true, ts: "1.2" },
 			"chat.postEphemeral": { ok: true },
 			"reactions.add": { ok: true },
+			"chat.getPermalink": { ok: true, channel: "C0123ABCDE", permalink: "https://example.slack.com/archives/C0123ABCDE/p12" },
 			"conversations.replies": { ok: true, messages: [{ ts: "1.2", user: "U0123ABCDE", text: "hi" }, { ts: "1.3", bot_id: "B0123ABCDE", text: "on it" }], response_metadata: { next_cursor: "next" } },
 			"users.list": { ok: true, members: [{ id: "U0123ABCDE", name: "sam", real_name: "Sam Example", profile: { display_name: "sam" } }, { id: "U0BOTUSER1", name: "bot", is_bot: true, deleted: false }], response_metadata: { next_cursor: "" } },
 			"users.info": { ok: true, user: { id: "U0123ABCDE", name: "sam", profile: { display_name: "Sam" } } },
@@ -47,6 +48,8 @@ describe("the Slack Web API", () => {
 		expect(await api.post("bot-token", { channel: "C0123ABCDE", text: "hello", threadTs: "1.2" })).toEqual({ ts: "1.2" });
 		await api.postEphemeral("bot-token", { channel: "C0123ABCDE", user: "U0123ABCDE", text: "only you" });
 		await api.react("bot-token", { channel: "C0123ABCDE", ts: "1.2", name: "eyes" });
+		expect(await api.permalink("bot-token", { channel: "C0123ABCDE", ts: "1.2" })).toBe("https://example.slack.com/archives/C0123ABCDE/p12");
+		expect(asked.find(entry => entry.url.includes("chat.getPermalink"))).toMatchObject({ method: "GET", authorization: "Bearer bot-token" });
 		expect(await api.replies("bot-token", { channel: "C0123ABCDE", ts: "1.2" })).toEqual({
 			messages: [{ ts: "1.2", user: "U0123ABCDE", botId: null, text: "hi" }, { ts: "1.3", user: null, botId: "B0123ABCDE", text: "on it" }], next: "next",
 		});

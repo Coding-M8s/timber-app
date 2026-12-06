@@ -7,6 +7,7 @@ import type { IssueCreateRequest } from "./issue-create";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens } from "./slack";
 import type { SlackCall } from "./slack-events";
+import type { SlackItem } from "./slack-items";
 import type { ChopsRequest, RunChopRequest } from "./chops";
 import type { Attention } from "./attention";
 import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
@@ -214,6 +215,10 @@ export type AppRPC = {
 			slackConnectFinish: { params: { repository: string; bot: string; botToken: string; appToken: string }; response: Answer<"slackConnectFinish"> };
 			slackDisconnect: { params: { repository: string; bot: string }; response: Answer<"slackDisconnect"> };
 			slackState: { params: { repository: string; bot: string; app: string | null; owner: string | null }; response: Answer<"slackState"> };
+			slackReply: { params: { repository: string; bot: string; thread: { channel: string; threadTs: string }; text: string }; response: Answer<"slackReply"> };
+			slackItems: { params: { repository: string }; response: Answer<"slackItems"> };
+			putSlackItem: { params: { repository: string; item: SlackItem }; response: Answer<"putSlackItem"> };
+			removeSlackItem: { params: { repository: string; bot: string; key: string }; response: Answer<"removeSlackItem"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };

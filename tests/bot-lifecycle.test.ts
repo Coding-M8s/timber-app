@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { sampleBots } from "../src/mainview/engine/mock-bots";
-import { botWorktreeCounts, describeEventUpdate, describeMismatch, nextBotStep } from "../src/mainview/store/bot-lifecycle";
+import { type BotAgentState, botWorktreeCounts, createBotLifecycle, describeEventUpdate, describeMismatch, nextBotStep } from "../src/mainview/store/bot-lifecycle";
+import type { SlackItemStep } from "../src/shared/slack-items";
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	FIELD_PARTS_NOT_ASKED, type BotIssue, type BotSettings, type BotWorktree, type IssueUpdateResult, botEventSent, botEventUpdate, botPullRequestRequest, readBotWorktrees,
@@ -37,6 +38,62 @@ const listWith = (entry: BotWorktree, found: PullRequest | null, branch = entry.
 
 const updated = (status: Extract<IssueUpdateResult, { outcome: "updated" }>["status"]): IssueUpdateResult => ({
 	outcome: "updated", key: "88", tracker: "github", status, labels: { added: [], removed: [] }, comment: "added", fields: [], assignee: { outcome: "not-asked", id: null }, ...FIELD_PARTS_NOT_ASKED,
+});
+
+describe("the steps a Slack thread hears (issue 673)", () => {
+	/** A lifecycle over one worktree, with what each step said to the store. */
+	function lifecycle(start: BotWorktree, agent: BotAgentState, answers: { open?: Awaited<ReturnType<Parameters<typeof createBotLifecycle>[0]["openBotPullRequest"]>>; finish?: Awaited<ReturnType<Parameters<typeof createBotLifecycle>[0]["finishBot"]>> }) {
+		let current = start;
+		let pulls: PullRequestList | undefined;
+		const stepped: string[] = [];
+		const run = createBotLifecycle({
+			openBotPullRequest: async () => answers.open!,
+			finishBot: async () => answers.finish!,
+			links: () => [current],
+			agent: () => agent,
+			pullRequests: () => pulls,
+			head: () => "abc",
+			refreshPullRequests: async () => {},
+			readRecords: async () => {},
+			log: () => {},
+			items: () => {},
+			settled: () => {},
+			stepped: (_repository, each, step: SlackItemStep) => void stepped.push(`${each.key} ${step.kind}${"url" in step ? ` ${step.url}` : ""}${"reason" in step ? `: ${step.reason}` : ""}`),
+		});
+		return {
+			stepped,
+			advance: () => run.advance(TIMBER, { name: "bug-fixer", level: "pr", tracker: null, events: { claimed: noUpdate, pr: noUpdate, done: noUpdate }, draft: true } as unknown as BotSettings),
+			set(next: BotWorktree, list?: PullRequestList) {
+				current = next;
+				pulls = list;
+			},
+		};
+	}
+	const noUpdate = { status: null, fields: {}, comment: null };
+
+	test("an opened pull request says its link, a checked merge says done", async () => {
+		const run = lifecycle(link(), "finished", { open: { outcome: "opened", pullRequest: { number: 40, url: PR_URL }, created: true, update: null }, finish: { outcome: "done", pullRequest: { number: 40, url: PR_URL, mergeCommit: "abc" }, update: null } });
+		await run.advance();
+		const kept = link({ pullRequest: PR_URL });
+		run.set(kept, listWith(kept, pull("merged")));
+		await run.advance();
+		expect(run.stepped).toEqual([`88 pr ${PR_URL}`, "88 done"]);
+	});
+
+	test("no commits, a merge that does not hold every change, and a closed pull request each need a person, with why", async () => {
+		const noCommits = lifecycle(link(), "finished", { open: { outcome: "no-commits", message: "88-issue has no commits ahead of its base." } });
+		await noCommits.advance();
+		expect(noCommits.stepped).toEqual(["88 needs-person: 88-issue has no commits ahead of its base."]);
+		const kept = link({ pullRequest: PR_URL });
+		const mismatch = lifecycle(kept, "finished", { finish: { outcome: "mismatch", pullRequest: { number: 40, url: PR_URL, mergeCommit: "abc" }, mismatched: [{ path: "a.ts", expected: "content" }] } });
+		mismatch.set(kept, listWith(kept, pull("merged")));
+		await mismatch.advance();
+		expect(mismatch.stepped).toEqual([`88 needs-person: ${describeMismatch([{ path: "a.ts", expected: "content" }])}`]);
+		const closed = lifecycle(kept, "finished", {});
+		closed.set(kept, listWith(kept, pull("closed")));
+		await closed.advance();
+		expect(closed.stepped).toEqual([`88 needs-person: ${PR_URL} closed without merging, so 88 is not marked done.`]);
+	});
 });
 
 describe("the pure parts", () => {

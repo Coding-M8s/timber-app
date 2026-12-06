@@ -11,6 +11,7 @@ import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackState } from "./slack";
 import type { SlackCall } from "./slack-events";
+import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
@@ -1112,6 +1113,19 @@ export interface Engine {
 	 * calls stay in the main process. Returns a function that stops listening.
 	 */
 	onSlackCall(listener: (call: SlackCall) => void): () => void;
+	/**
+	 * Issue mode (issue 673): post a line in a Slack thread as a bot, through
+	 * the same thread limit as every reply. Only a thread a call was handed
+	 * on for since the app started, or one a saved item holds; any other is
+	 * `failed` and nothing is posted.
+	 */
+	slackReply(repository: string, bot: string, thread: { channel: string; threadTs: string }, text: string): Promise<SlackReplyResult>;
+	/** The issues Slack calls made in a repository on this machine, with their threads, oldest first: the queue and what each has said. */
+	slackItems(repository: string): Promise<SlackItem[]>;
+	/** Keep one, replacing the item for the same bot and issue. Refused for a thread no call was handed on for and no item holds. */
+	putSlackItem(repository: string, item: SlackItem): Promise<BotSettingResult>;
+	/** Let one bot's issue go. */
+	removeSlackItem(repository: string, bot: string, key: string): Promise<BotSettingResult>;
 	/**
 	 * Open a worktree of a repository in the list in the editor from the
 	 * preferences. A window editor is started detached so it outlives the
