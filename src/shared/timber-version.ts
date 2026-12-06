@@ -1,5 +1,5 @@
-/** The first Timber release with everything the app builds on: the machine interface, `__app-config`, one-off workflows, `__app-pr` with reviewers, `--no-setup`, Jira and Linear keys in any case, and `new --branch` and `--assign` for starting work on an issue, and `__app-reviewers` with Bitbucket account IDs for `pr --reviewer`. */
-export const REQUIRED_TIMBER_VERSION = "0.3.0";
+/** The first Timber release with everything the app builds on: the machine interface, `__app-config`, one-off workflows, `__app-pr` with reviewers, `--no-setup`, Jira and Linear keys in any case, and `new --branch` and `--assign` for starting work on an issue, `__app-reviewers` with Bitbucket account IDs for `pr --reviewer`, and `done --keep-review`, `review list` and `review delete` for deleting a review only as its pull request's author (issue 688). */
+export const REQUIRED_TIMBER_VERSION = "0.5.0";
 
 /** Development override: names the Timber executable to use instead of the one on PATH. */
 export const TIMBER_OVERRIDE_VARIABLE = "TIMBER_APP_TIMBER_PATH";

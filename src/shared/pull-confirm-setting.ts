@@ -1,3 +1,5 @@
+import { isRepositoryPath, tidyPaths } from "./repository-paths";
+
 /**
  * The Pull setting: whether Pull shows its dialog, with the Git commands,
  * before it runs. Pure. Kept in the app's preferences (the `pull`
@@ -33,17 +35,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const isRepositoryPath = (value: unknown): value is string => typeof value === "string" && value !== "" && !/[\0\n]/.test(value);
-
-/** The paths sorted, each once. */
-const tidy = (paths: readonly string[]): string[] => [...new Set(paths)].sort();
 
 /** The setting from a value that came from outside, or undefined when any of it cannot be read. */
 export function readPullConfirmSetting(value: unknown): PullConfirmSetting | undefined {
 	if (!isRecord(value)) return undefined;
 	const { ask, skip } = value;
 	if (typeof ask !== "boolean" || !Array.isArray(skip) || !skip.every(isRepositoryPath)) return undefined;
-	const paths = tidy(skip);
+	const paths = tidyPaths(skip);
 	if (paths.length > PULL_SKIP_LIMIT) return undefined;
 	return { ask, skip: paths };
 }
@@ -69,7 +67,7 @@ export function confirmsPull(setting: PullConfirmSetting, repository: string): b
 /** The setting with one repository's "Skip pull confirmation" turned on or off. */
 export function withPullSkipped(setting: PullConfirmSetting, repository: string, skip: boolean): PullConfirmSetting {
 	const others = setting.skip.filter(path => path !== repository);
-	return { ask: setting.ask, skip: skip ? tidy([...others, repository]) : others };
+	return { ask: setting.ask, skip: skip ? tidyPaths([...others, repository]) : others };
 }
 
 /** The setting without a repository that left the app. */

@@ -35,6 +35,7 @@ const pull = (fields: Partial<PullRequest> = {}): PullRequest => ({
 	reviewers: [],
 	reviewersComplete: true,
 	description: "Closes #41.",
+	viewerIsAuthor: null,
 	...fields,
 });
 const found = (fields: Partial<PullRequest> = {}): PullRequestEntry => ({ path: LOOKUP, branch: BRANCH, outcome: "found", pullRequest: pull(fields) });

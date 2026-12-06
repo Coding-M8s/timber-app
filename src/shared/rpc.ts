@@ -43,6 +43,7 @@ import type { IssueDetailsRequest } from "./issue-details";
 import type { IssueStatusesRequest } from "./issue-statuses";
 import type { IssueRequest } from "./issues";
 import type { ReviewersRequest } from "./reviewers";
+import type { ReviewDeleteRequest, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewRequest, ReviewRoundRequest, ReviewShotRequest } from "./review-artifact";
 import type { Theme } from "./theme";
 import type { SoundChoice } from "./sound-setting";
@@ -153,6 +154,10 @@ export type AppRPC = {
 			readIssue: { params: IssueRequest; response: Answer<"readIssue"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readReviewers: { params: ReviewersRequest; response: Answer<"readReviewers"> };
+			/** The main process stops Timber after two minutes, so the caller allows longer. */
+			listReviews: { params: ReviewListRequest; response: Answer<"listReviews"> };
+			/** Answers when Timber has ended, which the main process allows two minutes. */
+			deleteReview: { params: ReviewDeleteRequest; response: Answer<"deleteReview"> };
 			/** The main process stops a read after thirty seconds, and a decision or a sync after five minutes, so the caller allows longer. */
 			readReview: { params: ReviewRequest; response: Answer<"readReview"> };
 			decideReview: { params: ReviewDecideRequest; response: Answer<"decideReview"> };

@@ -3,9 +3,9 @@ import type { TimberFailure, TimberStatus } from "../shared/model";
 import { createOutputCapture } from "../shared/captured-output";
 import {
 	type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult,
-	describeDonePreview, doneApplyArguments, donePreviewArguments, previewMatchesOptions, readDonePreview,
+	describeDonePreview, doneApplyArguments, donePreviewArguments, previewMatchesOptions, readDoneApply, readDonePreview,
 } from "../shared/timber-done";
-import { APPROVAL_FILE_PLACEHOLDER, failureOf } from "../shared/timber-result";
+import { APPROVAL_FILE_PLACEHOLDER } from "../shared/timber-result";
 import { describeTimberStatus } from "./timber";
 import { runTimberWithResultFile } from "./timber-run";
 import { messageOf } from "../shared/error-message";
@@ -170,14 +170,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 			environment,
 			...(temporaryRoot === undefined ? {} : { temporaryRoot }),
 		});
-		switch (run.result.outcome) {
-			case "succeeded":
-				return { outcome: "removed" };
-			case "cancelled":
-				return { outcome: "failed", ran: true, failure: { command: run.command, diagnostic: "Timber reported that the removal was cancelled.", output: run.output } };
-			case "failed":
-				return { outcome: "failed", ran: true, failure: failureOf(run)! };
-		}
+		return readDoneApply(run);
 	}
 
 	return { preview, apply };

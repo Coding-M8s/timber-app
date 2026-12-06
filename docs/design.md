@@ -347,7 +347,12 @@ change them here first when they change.
   no pull request was opened."), which goes once it has a commit and the
   pull request opened. Once the pull request merged, Timber checks that
   every changed file landed, and the issue is marked done as the bot's
-  `done` event says, closing a GitHub issue. A merge that does not hold
+  `done` event says, closing a GitHub issue. A bot never runs `timber done`
+  and never removes its worktree: that is Done or Clean up merged, run by the
+  person, so a bot's review follows the author rule above. Its pull request
+  is the person's to delete the review of only when GitHub says the signed-in
+  login opened it; one a bot opened with another login keeps its review
+  (`--keep-review`). A merge that does not hold
   every change gives an item listing the paths and writes nothing; a pull
   request closed without merging gives an item, and the issue is not
   marked done. An issue already further along is said in the log and left
@@ -2701,9 +2706,38 @@ logins. The app never reads a tracker login and never signs in.
   worktree's row says "removing" and its actions are off, and a toast says
   how it ended. A failure stays on the row, or in the repository's group
   once the worktree left the list, with Details to read it.
+  The branch's review (issue 688): only the pull request's author
+  (`viewerIsAuthor` from `__app-pr`, read once as the dialog opens) gets a
+  "Delete the review for everyone" switch under the branch line, with
+  "Removes the branch's review from the review remote, with every
+  reviewer's decisions, for everyone." under it. It starts as Settings,
+  Repository, Reviews, "Delete my review on Done" says: with "When the PR
+  merged" it is on only when the pull request merged, with "Always" on
+  whatever its state. On with the pull request merged is plain `timber
+  done`, Timber's own rule; on otherwise is `--delete-review`; off is
+  `--keep-review`. "Keep the local branch" turns it off and disables it
+  ("Keeping the local branch keeps its review too."), since Timber deletes
+  a review only with its branch. Anyone else, an author that is not known
+  (Bitbucket, an older Timber, a lookup that failed or has not answered),
+  or no pull request gets no switch, always `--keep-review`, and one quiet
+  line: "The review stays on the remote for its author." A detached
+  worktree has no branch, so no review: it gets neither, and still passes
+  `--keep-review`. With "Always" and a pull request not merged, the first
+  preview asks `--delete-review`, which Timber refuses when the repository
+  has no review remote; the dialog then shows Timber's reason, and turning
+  the switch off previews again with `--keep-review`. The preview's
+  remote line says what becomes of the review: nothing on a remote is
+  touched; it is deleted for everyone; or it is, if your pull request
+  merged the branch's last commit; or Timber's setting keeps it. The toast
+  after Remove adds the done record's outcome: "Review deleted for
+  everyone", "Review kept: <reason>", or, as the failure's first words,
+  "Couldn't delete the review: <ref>". A review kept on request or not on
+  the remote adds nothing.
 - **Clean up merged:** every linked worktree of one repository whose pull
-  request merged, previewed with Timber's defaults, as Ready or Skipped with
-  the reason. Files or commits that would be lost, except under a deleted
+  request merged, previewed with Timber's defaults and `--keep-review`, as
+  Ready or Skipped with the reason. It never deletes a review: "Each
+  branch's review stays on the remote. Its pull request's author can delete
+  it from Done, or from Settings, Repository, Reviews." Files or commits that would be lost, except under a deleted
   upstream, make a row Skipped, with Open Done for its own dialog. Running
   sessions do not: a Ready row with sessions says "A session is running in
   it. Removing it ends the session and everything running in it." (or "2
@@ -2720,6 +2754,23 @@ logins. The app never reads a tracker login and never signs in.
   Remove closes the dialog and the removals run one at a time; queued rows
   say "waiting to be removed", each ends as for Done, and one toast sums
   the run up.
+- **Settings, Repository, Reviews** (issue 688), under Timber's groups:
+  "Delete my review on Done", "When the PR merged" (the default) or
+  "Always", for this repository, kept in the app's settings and saved as it
+  is chosen. It sets only where the Done dialog's author switch starts, and
+  never applies to anyone but the pull request's author. Below it, "List my
+  reviews" (then "Read again") runs `timber review list --json`, which
+  fetches every review to count its rounds, so nothing is read until asked.
+  Only reviews whose pull request the signed-in login opened are listed,
+  each with its branch, "PR #12 merged", its rounds, and "Delete for
+  everyone…". That asks first in the card: the branch, the review remote,
+  that it deletes every reviewer's decisions for everyone and cannot be
+  undone, and `timber review delete --branch <branch> --yes --json`, with
+  Cancel and "Delete for everyone". The list is read again after every
+  outcome, and a refusal or failure shows Timber's words. With no authored
+  reviews, or authors that could not be read, the list says why and offers
+  nothing to delete. "Only a review's PR author can delete it." stands
+  under the list.
 - **Settings:** sections for editor, agents, chops, notifications, fetching, pull, Jira, setup scripts,
   pre-done scripts, starting branch, remote, worktree folder, and layout.
   Presets where they help, but every value is editable free-form, and every

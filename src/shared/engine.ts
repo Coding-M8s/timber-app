@@ -46,6 +46,7 @@ import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses
 import type { MoveSupportResult } from "./issue-moves";
 import type { IssueLookup, IssueRequest } from "./issues";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
+import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { PullConfirmSetting } from "./pull-confirm-setting";
@@ -685,6 +686,24 @@ export interface Engine {
 	 * call again.
 	 */
 	readReviewers(request: ReviewersRequest): Promise<ReviewersLookup>;
+	/**
+	 * Every review on a repository's review remote, with its pull request and
+	 * whether the signed-in login opened it, from `timber review list --json`
+	 * (./timber-reviews.ts). Timber fetches the reviews into a scratch
+	 * namespace and deletes it before it answers, so no ref the person sees
+	 * changes. Pull requests that could not be read leave every author
+	 * unknown, with the reason. Safe to call again.
+	 */
+	listReviews(request: ReviewListRequest): Promise<ReviewList>;
+	/**
+	 * Delete one branch's review on the review remote with `timber review
+	 * delete --branch <branch> --yes --json` (`describeReviewDelete`), which
+	 * removes every reviewer's decisions for everyone. The interface offers
+	 * it only for a review the signed-in login authored, after the person
+	 * confirmed; Timber refuses anyone else. Never retried. List the reviews
+	 * again after every outcome.
+	 */
+	deleteReview(request: ReviewDeleteRequest): Promise<ReviewDeleteResult>;
 	/**
 	 * A worktree's branch review, from `refs/timber/reviews/<branch>`, read
 	 * by `timber __app-review read` with no network: the latest round, and

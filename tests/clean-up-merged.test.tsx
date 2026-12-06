@@ -611,7 +611,7 @@ describe("the Clean up merged dialog", () => {
 		const { markup } = await opened();
 		for (const path of [COUPONS, CI_CACHE, ROUNDING]) expect(markup).toContain(describeDoneApply(path).replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
 		expect(markup).not.toContain(describeDoneApply(CART).replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
-		expect(markup).toContain(`__ide-done preview -- ${CART}`);
+		expect(markup).toContain(`__ide-done preview --keep-review -- ${CART}`);
 		expect(markup).toContain(">Remove 3 worktrees</button>");
 	});
 

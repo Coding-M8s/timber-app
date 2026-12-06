@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { PullRequestEntry, PullRequestState } from "../src/shared/pull-requests";
 import {
-	DEFAULT_DONE_OPTIONS, describeDoneApply, describeDonePreview, doneApplyArguments, donePreviewArguments, previewMatchesOptions, readDonePreview,
+	DEFAULT_DONE_OPTIONS, describeDoneApply, describeDonePreview, doneApplyArguments, donePreviewArguments, doneReviewChoice, doneReviewOption,
+	previewMatchesOptions, readDoneApply, readDonePreview, readDoneReviewOutcome,
 } from "../src/shared/timber-done";
-import { readTimberResult } from "../src/shared/timber-result";
+import { type TimberRun, readTimberResult } from "../src/shared/timber-result";
 import { recordedDone } from "./support/timber";
 
 const { previews, results } = recordedDone;
@@ -32,7 +34,9 @@ describe("readDonePreview, on what Timber 0.1.1 printed", () => {
 				issue: null,
 			},
 			ignored: [],
-			options: { keepBranch: false, discardIgnored: true, base: null },
+			// Timber 0.1.1 knew no review flags and named no review.
+			options: { keepBranch: false, discardIgnored: true, base: null, deleteReview: false, keepReview: false },
+			review: null,
 		});
 		expect(Number.isSafeInteger(preview.expiresAt)).toBe(true);
 	});
@@ -54,9 +58,10 @@ describe("readDonePreview, on what Timber 0.1.1 printed", () => {
 	});
 
 	test("the options come back as Timber understood them", () => {
-		expect(read(previews.keepBranch).options).toEqual({ keepBranch: true, discardIgnored: true, base: null });
-		expect(read(previews.base).options).toEqual({ keepBranch: false, discardIgnored: true, base: "main" });
-		expect(read(previews.everyOption).options).toEqual({ keepBranch: true, discardIgnored: false, base: "main" });
+		const none = { deleteReview: false, keepReview: false };
+		expect(read(previews.keepBranch).options).toEqual({ keepBranch: true, discardIgnored: true, base: null, ...none });
+		expect(read(previews.base).options).toEqual({ keepBranch: false, discardIgnored: true, base: "main", ...none });
+		expect(read(previews.everyOption).options).toEqual({ keepBranch: true, discardIgnored: false, base: "main", ...none });
 	});
 
 	test("every set of options has its own snapshot", () => {
@@ -140,13 +145,16 @@ describe("the commands", () => {
 	const path = "/work/sample-worktrees/feat x";
 
 	test("the preview takes the registered path after --, and one flag per option", () => {
-		expect(donePreviewArguments(path, DEFAULT_DONE_OPTIONS)).toEqual(["__ide-done", "preview", "--", path]);
-		expect(donePreviewArguments(path, { keepBranch: true, keepIgnored: true, base: "main" }))
-			.toEqual(["__ide-done", "preview", "--keep-branch", "--keep-ignored", "--base=main", "--", path]);
+		// The default keeps the branch's review: deleting one is offered only to its pull request's author.
+		expect(donePreviewArguments(path, DEFAULT_DONE_OPTIONS)).toEqual(["__ide-done", "preview", "--keep-review", "--", path]);
+		expect(donePreviewArguments(path, { ...DEFAULT_DONE_OPTIONS, review: "default" })).toEqual(["__ide-done", "preview", "--", path]);
+		expect(donePreviewArguments(path, { ...DEFAULT_DONE_OPTIONS, review: "delete" })).toEqual(["__ide-done", "preview", "--delete-review", "--", path]);
+		expect(donePreviewArguments(path, { keepBranch: true, keepIgnored: true, base: "main", review: "keep" }))
+			.toEqual(["__ide-done", "preview", "--keep-branch", "--keep-ignored", "--keep-review", "--base=main", "--", path]);
 	});
 
 	test("a base cannot be read as another option", () => {
-		expect(donePreviewArguments(path, { ...DEFAULT_DONE_OPTIONS, base: "--keep-branch" })).toEqual(["__ide-done", "preview", "--base=--keep-branch", "--", path]);
+		expect(donePreviewArguments(path, { ...DEFAULT_DONE_OPTIONS, review: "default", base: "--keep-branch" })).toEqual(["__ide-done", "preview", "--base=--keep-branch", "--", path]);
 	});
 
 	test("the removal names its two files and the same path, and repeats no option", () => {
@@ -155,19 +163,21 @@ describe("the commands", () => {
 	});
 
 	test("both are shown as they run, with placeholders for the temporary files", () => {
-		expect(describeDonePreview(path, { keepBranch: true, keepIgnored: false, base: "release 1" }))
-			.toBe("timber __ide-done preview --keep-branch '--base=release 1' -- '/work/sample-worktrees/feat x'");
+		expect(describeDonePreview(path, { keepBranch: true, keepIgnored: false, base: "release 1", review: "keep" }))
+			.toBe("timber __ide-done preview --keep-branch --keep-review '--base=release 1' -- '/work/sample-worktrees/feat x'");
 		expect(describeDoneApply(path)).toBe("timber __ide-done apply --approval-file <approved preview> --result-file <temporary file> -- '/work/sample-worktrees/feat x'");
 	});
 
 	test("a preview matches only the options it was made for", () => {
 		const preview = read(previews.everyOption);
-		const options = { keepBranch: true, keepIgnored: true, base: "main" };
+		const options = { keepBranch: true, keepIgnored: true, base: "main", review: "default" as const };
 		expect(previewMatchesOptions(preview, options)).toBe(true);
 		expect(previewMatchesOptions(preview, { ...options, keepBranch: false })).toBe(false);
 		expect(previewMatchesOptions(preview, { ...options, keepIgnored: false })).toBe(false);
 		expect(previewMatchesOptions(preview, { ...options, base: null })).toBe(false);
-		expect(previewMatchesOptions(read(previews.clean), DEFAULT_DONE_OPTIONS)).toBe(true);
+		expect(previewMatchesOptions(preview, { ...options, review: "keep" })).toBe(false);
+		expect(previewMatchesOptions(read(previews.clean), { ...DEFAULT_DONE_OPTIONS, review: "default" })).toBe(true);
+		expect(previewMatchesOptions(read(previews.clean), DEFAULT_DONE_OPTIONS)).toBe(false);
 	});
 });
 
@@ -198,5 +208,118 @@ describe("readTimberResult, on the result files of the removal", () => {
 		expect(result.outcome === "failed" && result.diagnostic).toBe(
 			"The worktree was removed from /work/sample-worktrees/feat-partial, but local branch partial/branch was not deleted: Could not conditionally delete local branch partial/branch. Local branch partial/branch was retained at 55b48391fde512130fc1b1ba59c7a055efab623f. Inspect the branch and retry cleanup.",
 		);
+	});
+});
+
+describe("the branch's review, on what Timber 0.5.0 printed (issue 688)", () => {
+	test("each review flag comes back as given, with the review the removal may delete", () => {
+		const plain = read(previews.reviewMergedAuthor);
+		expect(plain.options).toMatchObject({ deleteReview: false, keepReview: false });
+		expect(plain.review).toEqual({ remote: "origin", ref: "refs/timber/reviews/feat/clean", when: "merged-author" });
+		const deleting = read(previews.reviewDelete);
+		expect(deleting.options).toMatchObject({ deleteReview: true, keepReview: false });
+		expect(deleting.review).toEqual({ remote: "origin", ref: "refs/timber/reviews/feat/clean", when: "always" });
+		const keeping = read(previews.reviewKeep);
+		expect(keeping.options).toMatchObject({ deleteReview: false, keepReview: true });
+		expect(keeping.review).toBeNull();
+	});
+
+	test("each preview matches only its own review option", () => {
+		const base = { keepBranch: false, keepIgnored: false, base: null };
+		expect(previewMatchesOptions(read(previews.reviewMergedAuthor), { ...base, review: "default" })).toBe(true);
+		expect(previewMatchesOptions(read(previews.reviewDelete), { ...base, review: "delete" })).toBe(true);
+		expect(previewMatchesOptions(read(previews.reviewKeep), { ...base, review: "keep" })).toBe(true);
+		expect(previewMatchesOptions(read(previews.reviewKeep), { ...base, review: "default" })).toBe(false);
+		expect(previewMatchesOptions(read(previews.reviewDelete), { ...base, review: "keep" })).toBe(false);
+	});
+
+	test("the approval hands each flag back only when it was given, as Timber's approval file takes it", () => {
+		const approval = (text: string) => {
+			const reading = readDonePreview(text);
+			if (!reading.ok) throw new Error(reading.message);
+			return reading.approval.options;
+		};
+		expect(approval(previews.reviewMergedAuthor)).toEqual({ keepBranch: false, discardIgnored: true });
+		expect(approval(previews.reviewDelete)).toEqual({ keepBranch: false, discardIgnored: true, deleteReview: true });
+		expect(approval(previews.reviewKeep)).toEqual({ keepBranch: false, discardIgnored: true, keepReview: true });
+	});
+
+	test("a review flag or review that is not one is not a preview", () => {
+		const record = JSON.parse(previews.reviewDelete);
+		expect(readDonePreview(JSON.stringify({ ...record, options: { ...record.options, deleteReview: "yes" } })).ok).toBe(false);
+		expect(readDonePreview(changed(previews.reviewDelete, { review: { remote: "origin", ref: "x", when: "sometimes" } })).ok).toBe(false);
+	});
+
+	test("the removal's record tells what became of the review", () => {
+		const run = (text: string, exitCode: number): TimberRun => ({ command: "timber", result: readTimberResult("done", text, exitCode), output: { text: "", truncated: false } });
+		expect(readDoneApply(run(results.reviewDeleted, 0))).toEqual({ outcome: "removed", review: { kind: "deleted" } });
+		// Timber 0.1.1 wrote no reviewCleanup: nothing to tell.
+		expect(readDoneApply(run(results.removed, 0))).toEqual({ outcome: "removed", review: null });
+	});
+});
+
+describe("readDoneReviewOutcome", () => {
+	const cleanup = (remote: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({
+		reviewCleanup: { branch: "feat/x", deletedRefs: [], retainedRefs: [], remote, failed: false, ...extra },
+	});
+	const remote = (outcome: string, reason: string | null = null, diagnostic: string | null = null) =>
+		({ name: "origin", ref: "refs/timber/reviews/feat/x", outcome, reason, pullRequest: null, diagnostic });
+
+	test("deleted, by the author's merged pull request or on request", () => {
+		expect(readDoneReviewOutcome(cleanup(remote("deleted-merged-author")))).toEqual({ kind: "deleted" });
+		expect(readDoneReviewOutcome(cleanup(remote("deleted-requested")))).toEqual({ kind: "deleted" });
+	});
+
+	test("kept, with Timber's reason; kept on request, absent, or no review says nothing", () => {
+		expect(readDoneReviewOutcome(cleanup(remote("kept", "not-merged")))).toEqual({ kind: "kept", reason: "not-merged", diagnostic: null });
+		expect(readDoneReviewOutcome(cleanup(remote("kept", "offline", "GitHub could not be reached.")))).toEqual({ kind: "kept", reason: "offline", diagnostic: "GitHub could not be reached." });
+		expect(readDoneReviewOutcome(cleanup(remote("kept", "keep-review")))).toBeNull();
+		expect(readDoneReviewOutcome(cleanup(remote("absent")))).toBeNull();
+		expect(readDoneReviewOutcome(cleanup(null))).toBeNull();
+		expect(readDoneReviewOutcome({})).toBeNull();
+		expect(readDoneReviewOutcome(null)).toBeNull();
+	});
+
+	test("failed: the remote refused, or a local review ref was left behind", () => {
+		expect(readDoneReviewOutcome(cleanup(remote("failed", null, "declined by hook")))).toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "declined by hook" });
+		expect(readDoneReviewOutcome(cleanup(remote("deleted-requested"), { failed: true, retainedRefs: [{ ref: "refs/timber/reviews/feat/x", diagnostic: "locked" }] })))
+			.toEqual({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: "locked" });
+	});
+});
+
+describe("the author's switch (issue 688)", () => {
+	const entry = (state: PullRequestState, viewerIsAuthor: boolean | null): PullRequestEntry => ({
+		path: "/w", branch: "feat/x", outcome: "found",
+		pullRequest: {
+			number: 1, url: "https://github.com/example/x/pull/1", title: "x", state, baseBranch: "main",
+			checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor,
+		},
+	});
+
+	test("only the pull request's author gets it, starting on when it merged, or always with Always", () => {
+		expect(doneReviewChoice(entry("merged", true), false)).toEqual({ offered: true, merged: true, on: true });
+		expect(doneReviewChoice(entry("open", true), false)).toEqual({ offered: true, merged: false, on: false });
+		expect(doneReviewChoice(entry("closed", true), false)).toEqual({ offered: true, merged: false, on: false });
+		expect(doneReviewChoice(entry("draft", true), true)).toEqual({ offered: true, merged: false, on: true });
+		expect(doneReviewChoice(entry("merged", true), true)).toEqual({ offered: true, merged: true, on: true });
+	});
+
+	test("anyone else, an author not known, no pull request, or a failed lookup gets none, with Always too", () => {
+		for (const always of [false, true]) {
+			expect(doneReviewChoice(entry("merged", false), always)).toEqual({ offered: false });
+			expect(doneReviewChoice(entry("merged", null), always)).toEqual({ offered: false });
+			expect(doneReviewChoice({ path: "/w", branch: "feat/x", outcome: "none" }, always)).toEqual({ offered: false });
+			expect(doneReviewChoice({ path: "/w", branch: "feat/x", outcome: "failed", reason: "offline", diagnostic: "x" }, always)).toEqual({ offered: false });
+			expect(doneReviewChoice(null, always)).toEqual({ offered: false });
+		}
+	});
+
+	test("on and merged is Timber's own rule, on otherwise is --delete-review, and off or keeping the branch keeps it", () => {
+		expect(doneReviewOption(true, true, false)).toBe("default");
+		expect(doneReviewOption(true, false, false)).toBe("delete");
+		expect(doneReviewOption(false, true, false)).toBe("keep");
+		expect(doneReviewOption(false, false, false)).toBe("keep");
+		expect(doneReviewOption(true, true, true)).toBe("keep");
+		expect(doneReviewOption(true, false, true)).toBe("keep");
 	});
 });

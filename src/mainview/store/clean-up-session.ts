@@ -137,7 +137,7 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 		if (!worktree) return skipped(snapshot, GONE_REASON);
 		if (result.outcome === "failed") return skipped(worktree, "Timber gave no preview.", result.failure);
 		// A preview for other options than the defaults is not one to approve.
-		if (!previewMatchesOptions(result.preview, DEFAULT_DONE_OPTIONS)) return skipped(worktree, "The preview that arrived is for other options than Timber's defaults. It was not used.");
+		if (!previewMatchesOptions(result.preview, DEFAULT_DONE_OPTIONS)) return skipped(worktree, "The preview that arrived is for other options than Timber's defaults with the review kept. It was not used.");
 		if (result.preview.expiresAt <= now()) return skipped(worktree, DONE_EXPIRED_NOTE);
 		const reason = blocked(worktree) ?? skipReason(result.preview, worktree);
 		if (reason !== null) return skipped(worktree, reason);

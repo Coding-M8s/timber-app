@@ -1,7 +1,8 @@
 import type { TimberFailure } from "./model";
-import { type ListedRepository, type ListedWorktree, SUPPORTED_SCHEMA_VERSION, isFields, readRepository, readWorktree } from "./timber-ls";
-import { APPROVAL_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "./timber-result";
-import { readEnvelope } from "./timber-record";
+import type { PullRequestEntry } from "./pull-requests";
+import { type ListedRepository, type ListedWorktree, SUPPORTED_SCHEMA_VERSION, readRepository, readWorktree } from "./timber-ls";
+import { APPROVAL_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, failureOf } from "./timber-result";
+import { type Fields, displayText, isFields, readEnvelope } from "./timber-record";
 
 /**
  * Removing a worktree through Timber's native cleanup approval, version 1 of
@@ -22,9 +23,44 @@ export interface DoneOptions {
 	keepIgnored: boolean;
 	/** The branch Timber checks the worktree against, or null for Timber's own choice. */
 	base: string | null;
+	/**
+	 * What becomes of the branch's review on the review remote (issue 688).
+	 * `keep` is `--keep-review`, `delete` is `--delete-review`, and `default`
+	 * passes neither, so Timber deletes it only when the signed-in login's
+	 * pull request merged the branch's last commit. Only `doneReviewOption`
+	 * gives anything but `keep`, and only for the pull request's author.
+	 */
+	review: DoneReviewOption;
 }
 
-export const DEFAULT_DONE_OPTIONS: DoneOptions = { keepBranch: false, keepIgnored: false, base: null };
+export type DoneReviewOption = "default" | "delete" | "keep";
+
+/** Keeps the review: deleting one is offered only to its pull request's author, one worktree at a time. */
+export const DEFAULT_DONE_OPTIONS: DoneOptions = { keepBranch: false, keepIgnored: false, base: null, review: "keep" };
+
+/**
+ * The review option for the author's switch. On, with the pull request
+ * merged, is Timber's own rule (plain `timber done`); on otherwise asks for
+ * `--delete-review`; off keeps it. Keeping the branch keeps the review too:
+ * Timber refuses `--delete-review` with `--keep-branch`.
+ */
+export function doneReviewOption(switchOn: boolean, merged: boolean, keepBranch: boolean): DoneReviewOption {
+	if (!switchOn || keepBranch) return "keep";
+	return merged ? "default" : "delete";
+}
+
+/**
+ * Whether the Done dialog offers the switch, and where it starts. Only when
+ * the signed-in login opened the branch's pull request; anyone else, an
+ * author that is not known, or no pull request gets no switch and the review
+ * is kept. `always` is the "Delete my review on Done" setting at "Always":
+ * the switch starts on whether the pull request merged or not.
+ */
+export function doneReviewChoice(entry: PullRequestEntry | null, always: boolean): { offered: false } | { offered: true; merged: boolean; on: boolean } {
+	if (entry?.outcome !== "found" || entry.pullRequest.viewerIsAuthor !== true) return { offered: false };
+	const merged = entry.pullRequest.state === "merged";
+	return { offered: true, merged, on: always || merged };
+}
 
 /** How long Timber accepts a preview, as its contract says. The preview's own `expiresAt` is what counts. */
 export const DONE_PREVIEW_MINUTES = 10;
@@ -39,6 +75,7 @@ export function donePreviewArguments(path: string, options: DoneOptions): string
 		"__ide-done", "preview",
 		...(options.keepBranch ? ["--keep-branch"] : []),
 		...(options.keepIgnored ? ["--keep-ignored"] : []),
+		...(options.review === "delete" ? ["--delete-review"] : options.review === "keep" ? ["--keep-review"] : []),
 		...(options.base === null ? [] : [`--base=${options.base}`]),
 		"--", path,
 	];
@@ -75,7 +112,22 @@ export interface DonePreview {
 		/** True when ignored files are deleted with the folder. */
 		discardIgnored: boolean;
 		base: string | null;
+		deleteReview: boolean;
+		keepReview: boolean;
 	};
+	/**
+	 * The branch's review on the review remote that the removal may delete,
+	 * for everyone: always (`--delete-review`), or only when the signed-in
+	 * login's pull request merged the branch's last commit. Null when it is
+	 * kept whatever happens, and from a Timber before 0.5.0.
+	 */
+	review: DoneReviewEffect | null;
+}
+
+export interface DoneReviewEffect {
+	remote: string;
+	ref: string;
+	when: "always" | "merged-author";
 }
 
 /** The fields Timber's version 1 apply command reads from an approval file. */
@@ -85,7 +137,7 @@ interface DoneApproval {
 	expiresAt: number;
 	repository: ListedRepository & { currentWorktreeRoot: string };
 	worktree: { path: string; canonicalPath: string };
-	options: { keepBranch: boolean; discardIgnored: boolean; base?: string };
+	options: { keepBranch: boolean; discardIgnored: boolean; base?: string; deleteReview?: true; keepReview?: true };
 }
 
 export type DonePreviewReading =
@@ -122,12 +174,18 @@ export function readDonePreview(stdout: string): DonePreviewReading {
 	const { worktree, canonicalPath, ignored } = target;
 	const approvalOptions = readPreviewOptions(record.options);
 	if (typeof approvalOptions === "string") return unreadable(approvalOptions);
+	const review = readPreviewReview(record.review);
+	if (review === undefined) return unreadable("its review is not one this app can read");
 
 	return {
 		ok: true,
 		preview: {
 			snapshot, expiresAt, repository: repository.listed, worktree, ignored,
-			options: { ...approvalOptions, base: approvalOptions.base ?? null },
+			options: {
+				keepBranch: approvalOptions.keepBranch, discardIgnored: approvalOptions.discardIgnored, base: approvalOptions.base ?? null,
+				deleteReview: approvalOptions.deleteReview === true, keepReview: approvalOptions.keepReview === true,
+			},
+			review,
 		},
 		approval: {
 			schemaVersion: SUPPORTED_SCHEMA_VERSION, snapshot, expiresAt,
@@ -163,17 +221,44 @@ function readPreviewWorktree(value: unknown): { worktree: ListedWorktree; canoni
 function readPreviewOptions(options: unknown): DoneApproval["options"] | string {
 	if (!isFields(options) || typeof options.keepBranch !== "boolean" || typeof options.discardIgnored !== "boolean") return "it does not say which options it is for";
 	if (options.base !== undefined && typeof options.base !== "string") return "its base is not text";
+	const review = readReviewFlags(options);
+	if (review === null) return "its review options are not true or false";
 	return {
 		keepBranch: options.keepBranch, discardIgnored: options.discardIgnored,
 		...(options.base === undefined ? {} : { base: options.base }),
+		...review,
 	};
+}
+
+/**
+ * The review flags of a preview's options, each only when it was given, as
+ * Timber prints them and its approval file takes them back. Null when one is
+ * not true or false.
+ */
+function readReviewFlags(options: Fields): { deleteReview?: true; keepReview?: true } | null {
+	const flag = (value: unknown) => value === undefined || typeof value === "boolean";
+	if (!flag(options.deleteReview) || !flag(options.keepReview)) return null;
+	return {
+		...(options.deleteReview === true ? { deleteReview: true as const } : {}),
+		...(options.keepReview === true ? { keepReview: true as const } : {}),
+	};
+}
+
+/** The review a preview names, null for none (or a Timber before 0.5.0), or undefined when it cannot be read. */
+function readPreviewReview(value: unknown): DoneReviewEffect | null | undefined {
+	if (value === undefined || value === null) return null;
+	if (!isFields(value) || typeof value.remote !== "string" || typeof value.ref !== "string") return undefined;
+	if (value.when !== "always" && value.when !== "merged-author") return undefined;
+	return { remote: displayText(value.remote), ref: displayText(value.ref), when: value.when };
 }
 
 /** Whether a preview is for these options, so that what is approved is what is on screen. */
 export function previewMatchesOptions(preview: DonePreview, options: DoneOptions): boolean {
 	return preview.options.keepBranch === options.keepBranch
 		&& preview.options.discardIgnored === !options.keepIgnored
-		&& preview.options.base === options.base;
+		&& preview.options.base === options.base
+		&& preview.options.deleteReview === (options.review === "delete")
+		&& preview.options.keepReview === (options.review === "keep");
 }
 
 /** What the interface asks to preview. */
@@ -208,13 +293,79 @@ export interface DoneApplyRequest {
 	preview: string;
 }
 
+/**
+ * What became of the branch's review on the review remote, from the done
+ * record's `reviewCleanup`, in as much as the person is told. Kept with the
+ * reason `keep-review` is the person's own choice, or the app's for someone
+ * who is not the author, and says nothing, as does a review that was not
+ * there.
+ */
+export type DoneReviewOutcome =
+	| { kind: "deleted" }
+	| { kind: "kept"; reason: DoneReviewKeptReason; diagnostic: string | null }
+	| { kind: "failed"; ref: string; diagnostic: string | null };
+
+export type DoneReviewKeptReason = "not-author" | "not-merged" | "different-commit" | "no-pull-request"
+	| "offline" | "sign-in-needed" | "not-github" | "lookup-failed" | "setting";
+
+const KEPT_REASONS: readonly string[] = ["not-author", "not-merged", "different-commit", "no-pull-request", "offline", "sign-in-needed", "not-github", "lookup-failed", "setting"];
+
+/** Text from a record field made safe to show, or null when it is not text or says nothing. */
+const shownText = (value: unknown, limit = 300): string | null => typeof value === "string" && value.trim() !== "" ? displayText(value.trim(), limit) : null;
+
+/** The first local review ref a record says could not be deleted, with why. */
+function retainedRef(cleanup: Fields): { ref: string | null; diagnostic: string | null } {
+	const retained = Array.isArray(cleanup.retainedRefs) ? cleanup.retainedRefs.find(isFields) : undefined;
+	return { ref: shownText(retained?.ref), diagnostic: shownText(retained?.diagnostic) };
+}
+
+/** What the record's remote part says of the review, when it says it was deleted or kept for a reason worth telling. */
+function remoteOutcome(remote: Fields, diagnostic: string | null): DoneReviewOutcome | null {
+	if (remote.outcome === "deleted-merged-author" || remote.outcome === "deleted-requested") return { kind: "deleted" };
+	const reason = remote.outcome === "kept" && typeof remote.reason === "string" && KEPT_REASONS.includes(remote.reason) ? remote.reason as DoneReviewKeptReason : null;
+	return reason === null ? null : { kind: "kept", reason, diagnostic };
+}
+
+/** The review outcome a done record reports, or null when there is nothing to tell. Never fails: a field it cannot read tells nothing. */
+export function readDoneReviewOutcome(record: Fields | null | undefined): DoneReviewOutcome | null {
+	const cleanup = record?.reviewCleanup;
+	if (!isFields(cleanup)) return null;
+	const remote = isFields(cleanup.remote) ? cleanup.remote : null;
+	const diagnostic = shownText(remote?.diagnostic);
+	const ref = shownText(remote?.ref) ?? `refs/timber/reviews/${shownText(cleanup.branch) ?? ""}`;
+	if (remote?.outcome === "failed") return { kind: "failed", ref, diagnostic };
+	// A local review ref left behind fails the record whatever became of the remote one.
+	if (cleanup.failed === true) {
+		const retained = retainedRef(cleanup);
+		return { kind: "failed", ref: retained.ref ?? ref, diagnostic: retained.diagnostic ?? diagnostic };
+	}
+	return remote === null ? null : remoteOutcome(remote, diagnostic);
+}
+
+/** How one run of `timber __ide-done apply` ended, from its result, with the review's outcome when the record tells one. */
+export function readDoneApply(run: TimberRun): DoneApplyResult {
+	const review = readDoneReviewOutcome(run.result.record?.fields);
+	// A failure names the review only when there is something to say of it.
+	const told = review === null ? {} : { review };
+	switch (run.result.outcome) {
+		case "succeeded":
+			return { outcome: "removed", review };
+		case "cancelled":
+			return { outcome: "failed", ran: true, ...told, failure: { command: run.command, diagnostic: "Timber reported that the removal was cancelled.", output: run.output } };
+		case "failed":
+			return { outcome: "failed", ran: true, ...told, failure: failureOf(run)! };
+	}
+}
+
 /** How a removal ended. After every one of these the list must be read again. */
 export type DoneApplyResult =
-	/** Timber's result says it removed the worktree. */
-	| { outcome: "removed" }
+	/** Timber's result says it removed the worktree. `review` is what became of the branch's review, when there is something to say. */
+	| { outcome: "removed"; review: DoneReviewOutcome | null }
 	| {
 		outcome: "failed";
 		failure: TimberFailure;
+		/** What became of the branch's review, when Timber got that far and there is something to say. */
+		review?: DoneReviewOutcome;
 		/**
 		 * False when the app stopped before it ran Timber, so nothing was
 		 * changed. True when Timber ran: the folder can be gone even so, for

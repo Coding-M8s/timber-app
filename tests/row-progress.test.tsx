@@ -46,6 +46,7 @@ const found = (state: PullRequest["state"]): PullRequestEntry => ({
 		reviewers: [],
 		reviewersComplete: true,
 		description: "",
+		viewerIsAuthor: null,
 	},
 });
 

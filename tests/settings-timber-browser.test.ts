@@ -14,7 +14,8 @@ const STORE = "window.timberTestStore";
 const ENGINE = "window.timberTestEngine";
 const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
 const TITLES = `[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`;
-const GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Workflows"];
+/** A repository adds the app's own Reviews group after Timber's (issue 688). */
+const GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Workflows", "Reviews"];
 /** The machine has one more: its Bitbucket login, after Issue tracking (issue 661). */
 const MACHINE_GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Bitbucket login", "Workflows"];
 const formsOf = (section: "machine" | "repository") => section === "machine" ? 7 : 6;

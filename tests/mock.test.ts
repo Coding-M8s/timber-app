@@ -16,7 +16,7 @@ const session: TerminalSession = {
 	id: "mock-terminal-1", kind: "editor", name: "nvim", repository: repository.path, worktree: linked.id, path: linked.path,
 	shell: "/usr/local/bin/nvim", command: "nvim .", state: { kind: "running" }, status: null, children: [],
 };
-const options = (extra: Partial<DoneOptions> = {}): DoneOptions => ({ keepBranch: false, keepIgnored: false, base: null, ...extra });
+const options = (extra: Partial<DoneOptions> = {}): DoneOptions => ({ keepBranch: false, keepIgnored: false, base: null, review: "keep", ...extra });
 
 describe("editorListedProblem", () => {
 	test("a repository not in the list", () => {
@@ -110,12 +110,28 @@ describe("donePreviewFields", () => {
 		expect(fields.repository).toEqual({ commonGitDir: `${repository.path}/.git`, primaryWorktreeRoot: repository.path, currentWorktreeRoot: repository.path });
 		expect(fields.worktree.status).toEqual({ kind: "known", modified: ["a.ts"], untracked: [], ignored: ["dist/"] });
 		expect(fields.worktree.canonicalPath).toBe(linked.canonicalPath ?? linked.path);
-		expect(fields.options).toEqual({ keepBranch: false, discardIgnored: true, base: "main" });
+		expect(fields.options).toEqual({ keepBranch: false, discardIgnored: true, base: "main", keepReview: true });
+		expect(fields.review).toBeNull();
+	});
+
+	test("each review flag is printed only when given, with the review the removal may delete, as Timber 0.5.0 does (issue 688)", () => {
+		const branch = linked.branch!;
+		const plain = donePreviewFields(repository.path, linked.path, linked, [], options({ review: "default" }));
+		expect(plain.options).toEqual({ keepBranch: false, discardIgnored: true });
+		expect(plain.review).toEqual({ remote: "origin", ref: `refs/timber/reviews/${branch}`, when: "merged-author" });
+		const deleting = donePreviewFields(repository.path, linked.path, linked, [], options({ review: "delete" }));
+		expect(deleting.options).toEqual({ keepBranch: false, discardIgnored: true, deleteReview: true });
+		expect(deleting.review).toEqual({ remote: "origin", ref: `refs/timber/reviews/${branch}`, when: "always" });
+	});
+
+	test("--delete-review is refused with --keep-branch and on a detached HEAD, as Timber refuses it", () => {
+		expect(donePreviewRefusal(linked, [], options({ review: "delete", keepBranch: true }), [linked])).toContain("Cannot combine --keep-branch and --delete-review");
+		expect(donePreviewRefusal({ ...linked, branch: null, detached: true }, [], options({ review: "delete" }), [linked])).toContain("detached HEAD");
 	});
 
 	test("no base is left out, and unknown files read as none", () => {
 		const fields = donePreviewFields(repository.path, "/p", { ...linked, canonicalPath: null, changes: { kind: "unknown", reason: "x" } } as Worktree, [], options({ keepIgnored: true }));
-		expect(fields.options).toEqual({ keepBranch: false, discardIgnored: false });
+		expect(fields.options).toEqual({ keepBranch: false, discardIgnored: false, keepReview: true });
 		expect(fields.worktree.canonicalPath).toBe("/p");
 		expect(fields.worktree.status).toEqual({ kind: "known", modified: [], untracked: [], ignored: [] });
 	});

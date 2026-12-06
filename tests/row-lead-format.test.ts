@@ -28,7 +28,7 @@ const found: PullRequestEntry = {
 	path: worktree.path,
 	branch: "feat/x",
 	outcome: "found",
-	pullRequest: { number: 7, url: "https://bitbucket.org/example/app/pull-requests/7", title: "Make x", state: "merged", baseBranch: "main", checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "" },
+	pullRequest: { number: 7, url: "https://bitbucket.org/example/app/pull-requests/7", title: "Make x", state: "merged", baseBranch: "main", checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null },
 };
 
 describe("describeRowLead", () => {

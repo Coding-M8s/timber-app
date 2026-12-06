@@ -504,7 +504,7 @@ describe("sessions after a restart", () => {
 		store.select(primaryId);
 		await until(() => sessionsOf(store.getState(), primaryId).length === 1);
 		expect(sleeping(store, featureId)).toHaveLength(2);
-		const preview = await store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null } });
+		const preview = await store.previewDone({ repository: TIMBER, path: FEATURE, options: { keepBranch: false, keepIgnored: false, base: null, review: "keep" } });
 		if (preview.outcome !== "previewed") throw new Error("No preview");
 		expect((await store.applyDone({ repository: TIMBER, path: FEATURE, preview: preview.id })).outcome).toBe("removed");
 		await settle(20);

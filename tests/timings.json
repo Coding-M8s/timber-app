@@ -615,6 +615,9 @@
     "tests/phone-rows.test.tsx": 430,
     "tests/agent-skill.test.ts": 450,
     "tests/agent-skill-ui.test.tsx": 60,
-    "tests/session-timber.test.ts": 400
+    "tests/session-timber.test.ts": 400,
+    "tests/done-review.test.tsx": 300,
+    "tests/reviews-group.test.tsx": 250,
+    "tests/timber-reviews.test.ts": 900
   }
 }

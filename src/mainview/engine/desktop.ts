@@ -177,6 +177,8 @@ export function createDesktopEngine(): Engine {
 		readIssue: request => rpc.request.readIssue(request, { maxRequestTime: 60_000 }),
 		// The main process stops a stuck read after 30 seconds.
 		readReviewers: request => rpc.request.readReviewers(request, { maxRequestTime: 60_000 }),
+		listReviews: request => rpc.request.listReviews(request, { maxRequestTime: 180_000 }),
+		deleteReview: request => rpc.request.deleteReview(request, { maxRequestTime: 180_000 }),
 		// The main process stops a read after 30 seconds, and a decision or a sync after five minutes.
 		readReview: request => rpc.request.readReview(request, { maxRequestTime: 60_000 }),
 		decideReview: request => rpc.request.decideReview(request, { maxRequestTime: 6 * 60_000 }),

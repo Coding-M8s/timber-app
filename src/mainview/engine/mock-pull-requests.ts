@@ -14,6 +14,8 @@ export interface PullRequestControls {
 	setPullRequests(repository: string, list: PullRequestList | null): void;
 	/** How many times the pull requests of a repository were read. */
 	pullRequestReads(repository: string): number;
+	/** The entry a read would answer for one worktree now, without counting as a read: what the acted `timber done` looks up. */
+	pullRequestEntryOf(repository: string, worktree: string): PullRequestEntry | null;
 }
 
 /** How the acted `timber pr` tells the pretend GitHub about a pull request it opened or found. */
@@ -69,6 +71,8 @@ const pullRequest = (number: number, branch: string, title: string, fields: Samp
 		reviewers: [],
 		reviewersComplete: true,
 		description: "",
+		// The browser build plays the signed-in login, who opened every sample unless it says otherwise.
+		viewerIsAuthor: true,
 		...rest,
 	};
 };
@@ -194,5 +198,11 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 			else chosen.set(repository, structuredClone(list));
 		},
 		pullRequestReads: repository => reads.get(repository) ?? 0,
+		pullRequestEntryOf(repository, worktree) {
+			const found = listed(repository);
+			if (!found) return null;
+			const list = withOpened(repository, chosen.get(repository) ?? sampleAnswer(found, bitbucketLogin()));
+			return list.ok ? structuredClone(list.worktrees.find(entry => entry.path === worktree) ?? null) : null;
+		},
 	};
 }

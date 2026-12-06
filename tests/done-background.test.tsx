@@ -80,7 +80,7 @@ describe("a removal that runs in the background", () => {
 		store.openDialog({ kind: "settings" });
 		expect(store.getState().dialog).toEqual({ kind: "settings" });
 
-		expect(await removal).toEqual({ outcome: "removed" });
+		expect(await removal).toEqual({ outcome: "removed", review: null });
 		expect(listed(store, FEATURE)).toBeNull();
 		expect(store.getState().removals).toEqual([]);
 		expect(toastTexts(store)).toEqual([`Removed ${FEATURE}`]);
@@ -100,7 +100,7 @@ describe("a removal that runs in the background", () => {
 		store.closeDialog();
 		store.openDialog({ kind: "done-worktree", repository: TIMBER, worktree: sample(PORTABILITY).id });
 		const second = await startRemoval(store, PORTABILITY);
-		expect(await second.removal).toEqual({ outcome: "removed" });
+		expect(await second.removal).toEqual({ outcome: "removed", review: null });
 		expect(store.getState().dialog).toBeNull();
 	});
 
@@ -113,7 +113,7 @@ describe("a removal that runs in the background", () => {
 		expect(store.getState().dialog).toBeNull();
 		expect(app(store)).not.toContain("<dialog");
 		expect(app(store)).toContain(">removing</span>");
-		expect(await removal).toEqual({ outcome: "removed" });
+		expect(await removal).toEqual({ outcome: "removed", review: null });
 		expect(toastTexts(store)).toEqual([`Removed ${FEATURE}`]);
 	});
 
@@ -136,7 +136,7 @@ describe("a removal that runs in the background", () => {
 		const again = await store.removeWorktree({ repository: TIMBER, worktree: sample(FEATURE), preview: preview.outcome === "previewed" ? preview.id : "", toast: "again" });
 		expect(again).toBeNull();
 
-		expect(await Promise.all([feature.removal, spike.removal])).toEqual([{ outcome: "removed" }, { outcome: "removed" }]);
+		expect(await Promise.all([feature.removal, spike.removal])).toEqual([{ outcome: "removed", review: null }, { outcome: "removed", review: null }]);
 		expect(applied).toEqual([FEATURE, SPIKE]);
 		expect(listed(store, FEATURE)).toBeNull();
 		expect(listed(store, SPIKE)).toBeNull();
@@ -222,7 +222,7 @@ describe("a removal that failed while its dialog was closed", () => {
 		await first.removal;
 		const second = await startRemoval(store, FEATURE);
 		expect(store.getState().removals).toMatchObject([{ status: { kind: "running" } }]);
-		expect(await second.removal).toEqual({ outcome: "removed" });
+		expect(await second.removal).toEqual({ outcome: "removed", review: null });
 		expect(store.getState().removals).toEqual([]);
 	});
 
@@ -334,7 +334,8 @@ describe("the Done session of a dialog that closed", () => {
 	const fresh = (): DonePreview => {
 		const reading = readDonePreview(recordedDone.previews.clean);
 		if (!reading.ok) throw new Error(reading.message);
-		return { ...reading.preview, expiresAt: Date.now() + 600_000 };
+		// Recorded from Timber 0.1.1, before review flags: as for the options the session starts with, which keep the review.
+		return { ...reading.preview, expiresAt: Date.now() + 600_000, options: { ...reading.preview.options, keepReview: true } };
 	};
 
 	test("asks for no new preview when the removal fails after it stopped, and starts again when asked", async () => {

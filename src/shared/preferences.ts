@@ -18,6 +18,7 @@ import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } fr
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
 import { type PullConfirmSetting, defaultPullConfirmSetting, readPullConfirmSetting, samePullConfirmSetting, writePullConfirmSetting } from "./pull-confirm-setting";
+import { type ReviewDeleteSetting, defaultReviewDeleteSetting, readReviewDeleteSetting, sameReviewDeleteSetting, writeReviewDeleteSetting } from "./review-delete-setting";
 import { type StateSounds, defaultStateSounds, legacyStateSounds, readStateSounds, salvageStateSounds, sameStateSounds, writeStateSounds } from "./sound-setting";
 import { ALERT_STATES, type AlertState } from "./status-notices";
 import { type ShortcutSettings, readShortcuts, salvageShortcuts, sameShortcuts, writeShortcuts } from "./shortcuts";
@@ -130,6 +131,13 @@ export interface Preferences {
 	 * everywhere by default, and so does a saved value that cannot be read whole.
 	 */
 	pull: PullConfirmSetting;
+	/**
+	 * "Delete my review on Done" (issue 688): the repositories, by primary
+	 * checkout, where the Done dialog's author switch starts on whether the
+	 * pull request merged or not (./review-delete-setting.ts). "When the PR
+	 * merged" everywhere by default, and for a saved value that cannot be read whole.
+	 */
+	reviewDelete: ReviewDeleteSetting;
 	/** How large the interface is drawn, where 1 is the size the window system gives. */
 	zoom: number;
 	/** Which theme the app is drawn in, or one for each of the system's light and dark settings. */
@@ -359,6 +367,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: samePullConfirmSetting,
 		write: writePullConfirmSetting,
 		// No salvage: a value that cannot be read whole asks everywhere, never skips.
+	},
+	reviewDelete: {
+		fallback: defaultReviewDeleteSetting,
+		read: readReviewDeleteSetting,
+		same: sameReviewDeleteSetting,
+		write: writeReviewDeleteSetting,
+		// No salvage: a value that cannot be read whole is "When the PR merged" everywhere, never "Always".
 	},
 	zoom: {
 		fallback: () => DEFAULT_ZOOM,
