@@ -11496,7 +11496,8 @@ pre:focus-visible {
 
 /*
  * The Review tab (issue 662): a branch's review report and everyone's decisions on it.
- * Every size inside is in em from the one root size here, ready for a text size setting.
+ * Every size inside is in em from the one root size here, which the Review text size
+ * setting (issue 663) scales through --review-text-size; the window's zoom applies on top.
  */
 .report-tab {
 	flex: 1 1 auto;
@@ -11505,8 +11506,25 @@ pre:focus-visible {
 	padding: 1.25em 1.5em 0;
 	/* What the keyboard or a scroll brings into view stays clear of the sticky footer. */
 	scroll-padding-bottom: 4em;
-	font-size: 13px;
+	font-size: calc(13px * var(--review-text-size, 1));
 	line-height: 1.45;
+}
+
+/* The app's buttons and empty text, drawn at the tab's size too: at 100% as elsewhere. */
+.report-tab .button {
+	height: calc(30px * var(--review-text-size, 1));
+	margin-top: calc(6px * var(--review-text-size, 1));
+	padding: 0 calc(16px * var(--review-text-size, 1));
+}
+
+.report-tab .empty {
+	gap: calc(6px * var(--review-text-size, 1));
+	padding: calc(24px * var(--review-text-size, 1));
+}
+
+.report-tab .empty-text {
+	max-width: calc(380px * var(--review-text-size, 1));
+	font-size: calc(12.5px * var(--review-text-size, 1));
 }
 
 .report-mono {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import { type ReviewDocument, type ReviewRecord, describeReviewCommand } from "../../shared/review-artifact";
 import { COPY_LINK_LABEL } from "../review-link-format";
@@ -269,18 +269,26 @@ function panelParts(state: AppState, repository: Repository, worktree: Worktree)
  * The Review tab (issue 662): a branch's review report from
  * `refs/timber/reviews/<branch>`, everyone's decisions on it, and the
  * person's own. Everything shown from the review is other people's text,
- * drawn as text only. Text sizes are in `em` from the tab's one root size.
+ * drawn as text only. Text sizes are in `em` from the tab's one root size,
+ * which the Review text size setting scales (issue 663).
  */
+
+/** The tab's root, its text drawn at the Review text size the person chose. */
+function ReportTab({ children }: { children: ReactNode }) {
+	const size = useAppState().preferences.reviewTextSize;
+	return <div className="report-tab" style={{ "--review-text-size": String(size) } as CSSProperties}>{children}</div>;
+}
+
 /** No review to show: none on the ref, or why it cannot be read. */
 function NoReview({ tab }: { tab: ReviewTab | undefined }) {
 	const { title, text } = noReviewText(tab);
 	return (
-		<div className="report-tab">
+		<ReportTab>
 			<div className="empty">
 				<p className="empty-title">{title}</p>
 				<p className="empty-text">{text}</p>
 			</div>
-		</div>
+		</ReportTab>
 	);
 }
 
@@ -288,12 +296,12 @@ function NoReview({ tab }: { tab: ReviewTab | undefined }) {
 function RoundNotRead({ parts, round }: { parts: PanelParts; round: Exclude<OlderRound, { state: "read" }> }) {
 	const { worktree } = parts;
 	return (
-		<div className="report-tab">
+		<ReportTab>
 			<p className="report-heading">{reviewHeading(worktree.issue?.kind === "linked" ? worktree.issue.key : null)} · <RoundPicker parts={parts} /></p>
 			{round.state === "reading"
 				? <p className="report-byline" role="status">Reading round {round.round}</p>
 				: <p className="report-problem" role="alert">{round.message}</p>}
-		</div>
+		</ReportTab>
 	);
 }
 
@@ -304,7 +312,7 @@ export function ReviewPanel({ repository, worktree }: { repository: Repository; 
 	const { review, tab: shown } = parts;
 	if (shown.round !== null && shown.round.state !== "read") return <RoundNotRead parts={parts} round={shown.round} />;
 	return (
-		<div className="report-tab">
+		<ReportTab>
 			<Lead parts={parts} />
 			<ScoreDetails review={review} />
 			<section className="report-section" aria-label="Findings">
@@ -313,6 +321,6 @@ export function ReviewPanel({ repository, worktree }: { repository: Repository; 
 			</section>
 			<BelowFindings key={shown.round?.round ?? "latest"} parts={parts} />
 			<Footer parts={parts} />
-		</div>
+		</ReportTab>
 	);
 }

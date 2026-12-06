@@ -1830,6 +1830,12 @@ logins. The app never reads a tracker login and never signs in.
   `__app-review` (0.5.0, the pinned one, and later; 0.4.0 and 0.3.0 do not); without
   one, About says "Reviews: Not available". Chosen and then gone, the
   Workspace tab shows. Its text has one root size, with the rest in em.
+  Settings, Layout, "Review text size" (issue 663) scales that root from
+  80% to 150%, 100% by default, and the tab's buttons with it, so findings,
+  questions, verification, and the score grow together. Nothing else in
+  the window changes size. It applies on Save, at once and with no restart,
+  and the zoom draws on top of it: 125% text at 150% zoom draws at 1.875
+  times.
   - The lead: "Code review · issue <n> · round" with a picker of the
     rounds, the verdict's sentence, and a box with the verdict in a word
     and the score; then branch, commit, against, the diff's size, the
@@ -3004,8 +3010,8 @@ logins. The app never reads a tracker login and never signs in.
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows.
   Settings, Layout has four groups, in this order: "Window" (Sidebar side,
-  then Zoom), "Plan limits" ("Where the limits show": in the title bar or
-  at the foot of the sidebar, and "Usage colors", with one picker for each
+  then Zoom, then Review text size), "Plan limits" ("Where the limits
+  show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files), and
   "Issues board" (Show the new worktree after Start work, issue 701). The
   colors take effect and save as they are picked. Restoring the defaults

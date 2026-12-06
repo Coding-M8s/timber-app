@@ -35,6 +35,7 @@ describe("the Settings search", () => {
 
 	test("matches a setting's other words on its group, section, and the list's group, but needs one in its own label", () => {
 		expect(rows("size terminal")).toEqual(["setting: Text size (Appearance › Terminal › Appearance)"]);
+		expect(rows("review text")).toEqual(["setting: Review text size (Appearance › Layout › Window)"]);
 		expect(rows("timber")).toEqual([
 			"section: Executable (Timber)",
 			"section: Machine (Timber)",

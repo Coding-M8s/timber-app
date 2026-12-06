@@ -468,8 +468,10 @@ describe("settings dialog", () => {
 		expect(markup).toMatch(/<option value="1" selected="">100%<\/option>/);
 		expect(markup).toContain('<option value="1.6">160%</option>');
 		await store.savePreferences({ zoom: 1.6, theme: defaultThemeChoice(), customThemes: [] });
-		expect(render(store)).toMatch(/<option value="1.6" selected="">160%<\/option>/);
-		expect(render(store)).not.toMatch(/<option value="1" selected="">/);
+		// The zoom's list alone: the Review text size list after it has its own 100% (issue 663).
+		const zoomList = render(store).split(">Zoom</label>")[1]!.split(">Review text size</label>")[0]!;
+		expect(zoomList).toMatch(/<option value="1.6" selected="">160%<\/option>/);
+		expect(zoomList).not.toMatch(/<option value="1" selected="">/);
 	});
 
 	test("Layout has one sentence, then Window, Plan limits, Files, and Issues board as labelled groups, with the fields in that order", async () => {

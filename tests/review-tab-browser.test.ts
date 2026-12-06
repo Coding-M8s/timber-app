@@ -7,7 +7,8 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * shows only for a branch with a review, a decision runs Timber's decide
  * and shows at once, the sync bar says when decisions are not pushed and
  * retries, a finding's path:line opens the diff at that line, an older
- * round is read-only, and Send to agent pastes the decisions. Skipped where
+ * round is read-only, Send to agent pastes the decisions, and the Review
+ * text size setting scales the tab's text and nothing else. Skipped where
  * no browser is installed.
  */
 
@@ -159,6 +160,43 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		await page.click(await mark(`[...document.querySelectorAll(".review-dialog button")].find(button => button.textContent === "Send")`, "paste"));
 		await page.until(`document.querySelector(".review-dialog") == null`, "the dialog closed");
 		expect(await page.evaluate(`${ENGINE}.pastedInto(${JSON.stringify(agent)})`)).toEqual([preview]);
+	}, 30_000);
+
+	test("the Review text size setting scales every text of the tab at once, and nothing else (issue 663)", async () => {
+		// Each element that holds text, by where it is: its computed font size, and each button's height.
+		const SIZES = `(() => {
+			const holdsText = element => [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "");
+			const inTab = [], outside = [];
+			for (const element of document.body.querySelectorAll("*")) {
+				if (!holdsText(element) || element.getClientRects().length === 0) continue;
+				(element.closest(".report-tab") ? inTab : outside).push(parseFloat(getComputedStyle(element).fontSize));
+			}
+			const buttons = [...${PANEL}.querySelectorAll(".button")].map(button => button.getBoundingClientRect().height);
+			return { root: getComputedStyle(${PANEL}).fontSize, inTab, outside, buttons };
+		})()`;
+		type Sizes = { root: string; inTab: number[]; outside: number[]; buttons: number[] };
+		const before = await page.evaluate<Sizes>(SIZES);
+		expect(before.root).toBe("13px");
+		expect(before.inTab.length).toBeGreaterThan(20);
+		expect(before.outside.length).toBeGreaterThan(5);
+		expect(before.buttons.length).toBeGreaterThan(0);
+		expect(before.buttons.every(height => height === 30)).toBe(true);
+
+		await page.evaluate(`${STORE}.savePreferences({ reviewTextSize: 1.25 })`);
+		await page.until(`getComputedStyle(${PANEL}).fontSize === "16.25px"`, "the tab took the new size");
+		const after = await page.evaluate<Sizes>(SIZES);
+		expect(after.inTab).toHaveLength(before.inTab.length);
+		after.inTab.forEach((size, index) => expect(size / before.inTab[index]!).toBeCloseTo(1.25, 2));
+		after.buttons.forEach(height => expect(height).toBeCloseTo(37.5, 0));
+		expect(after.outside).toEqual(before.outside);
+
+		// The zoom draws everything larger on top: the tab's own size neither replaces nor divides it, so 125% at 150% draws at 1.875 times.
+		await page.evaluate(`${STORE}.savePreferences({ zoom: 1.5 })`);
+		await page.until(`${STORE}.getState().preferences.zoom === 1.5`, "the zoom was saved");
+		expect(await page.evaluate<string>(`getComputedStyle(${PANEL}).fontSize`)).toBe("16.25px");
+
+		await page.evaluate(`${STORE}.savePreferences({ zoom: 1, reviewTextSize: 1 })`);
+		await page.until(`getComputedStyle(${PANEL}).fontSize === "13px"`, "the tab went back to its usual size");
 	}, 30_000);
 
 	test("a Timber without __app-review shows no tab", async () => {

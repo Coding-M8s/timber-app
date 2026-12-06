@@ -2531,8 +2531,10 @@ Settings dialog and kept by the app. They are never Timber's configuration.
 - **Sections today.** Layout: the side of the sidebar, left by default,
   where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), the zoom
-  (see [interface zoom](#interface-zoom)), and "Show the new worktree
-  after Start work" (`focusAfterStartWork`, on by default, issue 701; see
+  (see [interface zoom](#interface-zoom)), "Review text size"
+  (`reviewTextSize`, issue 663; see "The Review tab" under
+  [pull requests](#pull-requests)), and "Show the new worktree after
+  Start work" (`focusAfterStartWork`, on by default, issue 701; see
   Start work's Afterwards under the issues board). Theme: the colors (see
   [themes](#themes)).
   Editor: the editor that "Open in editor" starts (see
@@ -2993,6 +2995,9 @@ key cannot be a shortcut.
   zoom keys save and show the toast, and the browser may zoom as well.
 - **Without the setting.** Starting the app with `GDK_DPI_SCALE=1.6` in its
   environment has the same effect, and the two multiply.
+- **The Review tab's text.** "Review text size" scales only the Review
+  tab, in the page, and the zoom applies on top of it (see "The Review
+  tab" under [pull requests](#pull-requests)).
 
 For the Done dialog, with a worktree's path:
 `timberMock.setChanges(path, { modified: ["a.ts"], untracked: ["b.ts"], ignored: ["dist/"] })`
@@ -3549,6 +3554,15 @@ its Bitbucket pull requests.
   holding, and scrolls to. The mock engine acts out a review with two
   rounds, other viewers, and failed pushes in
   `src/mainview/engine/mock-review-artifacts.ts`.
+  The tab's text size (issue 663) is the `reviewTextSize` preference
+  (`src/shared/review-text-size.ts`: 0.8 to 1.5, to two decimals, and 1
+  for a saved value outside that or not a number). `ReportTab` in
+  `ReviewPanel` sets it as `--review-text-size` on the tab's root, and
+  the stylesheet multiplies the root's 13px by it, with every text inside
+  in em, and the tab's buttons and empty text by it too. Page zoom is the
+  main process's (`setPageZoom`) and scales CSS pixels, so the two
+  multiply with nothing more to do; only the mock engine's browser test
+  measures the tab, which has no page zoom of the app's.
 - **Review links (issue 676).** `src/shared/review-link.ts` builds and
   reads `timber://review?remote=&branch=&round=` and matches remotes, all
   pure: `parseReviewLink` reads the text by hand rather than as a URL, as
