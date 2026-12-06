@@ -51,6 +51,9 @@ const hidden = (selectors: string[]) => `(() => ${JSON.stringify(selectors)}.fil
 	return !(hit && element.contains(hit));
 }))()`;
 
+/** Whether the controls sit beside the chips, at the top of the strip. */
+const CONTROLS_ON_FIRST_LINE = `document.querySelector(".session-controls").getBoundingClientRect().top === ${AREA}.getBoundingClientRect().top`;
+
 const CONTROLS = [".session-controls .session-shell", ".session-controls .session-state", ".session-controls button:nth-of-type(1)", ".session-controls button:nth-of-type(2)", ".session-controls .session-close"];
 
 describe.skipIf(browserPath === null || process.platform === "win32")("session chips in a narrow window", () => {
@@ -95,10 +98,37 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		expect(await page.accessibleName(".session-chips")).toBe("Sessions in this worktree");
 	});
 
-	test("a few chips take one line, more wrap onto a second", async () => {
+	test("with one chip, it, +, and the controls share one line, and nothing is covered", async () => {
 		const one = await page.evaluate<{ lines: number; height: number }>(AREA_LOOK);
 		expect(one.lines).toBe(1);
 		expect(one.height).toBe(LINE);
+		expect(await page.evaluate<number>(`document.querySelector(".session-strip").getBoundingClientRect().height`)).toBe(36);
+		expect(await page.evaluate<boolean>(CONTROLS_ON_FIRST_LINE)).toBe(true);
+		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
+	});
+
+	test("with one chip, the + menu opens inside the window, and stays open while something else scrolls", async () => {
+		await page.click(".session-add");
+		await page.until(`document.querySelector(".session-menu.placed") !== null`, "the + menu opened");
+		const box = await page.evaluate<{ left: number; right: number; bottom: number }>(`(() => {
+			const { left, right, bottom } = document.querySelector(".session-menu.placed").getBoundingClientRect();
+			return { left, right, bottom };
+		})()`);
+		expect(box.left).toBeGreaterThanOrEqual(0);
+		expect(box.right).toBeLessThanOrEqual(480);
+		expect(box.bottom).toBeLessThanOrEqual(700);
+		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:first-child"]))).toEqual([]);
+		// The sidebar, a terminal's output, or the menu's own list scrolling does not move "+".
+		await page.evaluate(`for (const element of [document.querySelector(".sidebar"), document.querySelector(".terminal-screen .xterm-viewport")]) element?.dispatchEvent(new Event("scroll"))`);
+		// Held to the room below "+", the menu scrolls to its last entry.
+		await page.evaluate(`(() => { const menu = document.querySelector(".session-menu.placed"); menu.scrollTop = menu.scrollHeight; menu.dispatchEvent(new Event("scroll")); })()`);
+		expect(await page.evaluate<boolean>(`document.querySelector(".session-menu.placed") !== null`)).toBe(true);
+		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:last-child"]))).toEqual([]);
+		await page.press("Escape");
+		await page.until(`document.querySelector(".session-menu.placed") === null`, "Escape closed the menu");
+	});
+
+	test("more chips wrap onto a second line", async () => {
 		await sessions(6);
 		const two = await page.evaluate<{ lines: number; height: number; scrollHeight: number }>(AREA_LOOK);
 		expect(two.lines).toBe(2);
@@ -160,7 +190,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		})()`);
 		expect(menu.left).toBeGreaterThanOrEqual(0);
 		expect(menu.right).toBeLessThanOrEqual(480);
-		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:first-child", ".session-menu.placed .session-menu-item:last-child"]))).toEqual([]);
+		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:first-child"]))).toEqual([]);
+		await page.evaluate(`(() => { const menu = document.querySelector(".session-menu.placed"); menu.scrollTop = menu.scrollHeight; })()`);
+		expect(await page.evaluate<string[]>(hidden([".session-menu.placed .session-menu-item:last-child"]))).toEqual([]);
 		// Scrolling the chips moves "+", so the menu closes rather than float away from it.
 		await page.evaluate(`${AREA}.scrollTop = 0; ${AREA}.dispatchEvent(new Event("scroll"))`);
 		await page.until(`document.querySelector(".session-menu.placed") === null`, "the menu closed when the chips scrolled");
@@ -185,7 +217,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 
 	test("in a wide window the controls stay at the right of the first line", async () => {
 		await page.resize(1400, 700);
-		await page.until(`document.querySelector(".session-controls").getBoundingClientRect().top === ${AREA}.getBoundingClientRect().top`, "the controls moved up beside the chips");
+		await page.until(CONTROLS_ON_FIRST_LINE, "the controls moved up beside the chips");
 		expect(await page.evaluate<string[]>(hidden([".session-add", ...CONTROLS]))).toEqual([]);
 	}, 30_000);
 });
