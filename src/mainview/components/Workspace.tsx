@@ -7,6 +7,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import { TAB_LABELS, shownTab, tabAfterKey, visibleTabs } from "../shell";
 import { fileTabLabel, fileTabTitle, hasUnsavedEdits } from "../file-view-format";
 import { FileViewer } from "./FileViewer";
+import { CENTER_ID } from "../copy-on-select";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type FileView, type WorkspaceTab, isBeingRemoved, isRunning, selectedWorktree, timberReady } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -26,7 +27,8 @@ import { type WorkspacePull, describeWorkspacePull, isClosableTab, pullMarkerCla
 import { OPEN_BITBUCKET_LOGIN } from "../pull-request-format";
 
 const tabId = (tab: WorkspaceTab) => `tab-${tab}`;
-const PANEL_ID = "workspace-panel";
+/** The center's tab panel, which copy on select watches (../copy-on-select.ts). */
+const PANEL_ID = CENTER_ID;
 
 type OpenDiff = AppState["diffs"][string];
 

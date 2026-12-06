@@ -11,15 +11,19 @@ import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from ".
 /** The words of each place the plan limits can show. */
 const PLAN_LIMITS_PLACE_LABELS: Record<PlanLimitsPlace, string> = { "title-bar": "In the title bar", sidebar: "At the foot of the sidebar" };
 
+/** The label of the copy on select switch, also what the Settings search finds. */
+const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
+
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "zoom" | "reviewTextSize">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "zoom" | "reviewTextSize">;
 
 /**
  * Where the window's parts go, how large they are drawn, what the Files view
- * lists, and what Start work shows, in four groups: Window (the side of the
- * sidebar, the zoom, and the Review tab's text size), Plan limits (where
- * they show), Files (ignored files), and Issues board (whether Start work
- * shows the new worktree).
+ * lists, what Start work shows, and whether selecting copies, in five groups:
+ * Window (the side of the sidebar, the zoom, and the Review tab's text
+ * size), Plan limits (where they show), Files (ignored files), Issues board
+ * (whether Start work shows the new worktree), and Workspace (copy on
+ * select, issue 415).
  */
 export function LayoutSection() {
 	const saved = useAppState().preferences;
@@ -30,6 +34,7 @@ export function LayoutSection() {
 	const place = draft.planLimitsPlace ?? saved.planLimitsPlace;
 	const showIgnored = draft.showIgnoredFiles ?? saved.showIgnoredFiles;
 	const focusAfterStart = draft.focusAfterStartWork ?? saved.focusAfterStartWork;
+	const copyOnSelect = draft.copyOnSelect ?? saved.copyOnSelect;
 	const zoom = draft.zoom ?? saved.zoom;
 	const reviewTextSize = draft.reviewTextSize ?? saved.reviewTextSize;
 	const zoomId = useId();
@@ -45,9 +50,9 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, what the Files view lists, and what Start work shows, saved in the app's settings file."
+			description="How the window is laid out, where the plan limits show, what the Files view lists, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
-			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || zoom !== saved.zoom || reviewTextSize !== saved.reviewTextSize}
+			canSave={side !== saved.sidebarSide || place !== saved.planLimitsPlace || showIgnored !== saved.showIgnoredFiles || focusAfterStart !== saved.focusAfterStartWork || copyOnSelect !== saved.copyOnSelect || zoom !== saved.zoom || reviewTextSize !== saved.reviewTextSize}
 			onSave={() => void commit(draft)}
 		>
 			<SettingsGroup title="Window" description="Where the sidebar sits, how large everything is drawn, and how large the Review tab's text is.">
@@ -116,6 +121,19 @@ export function LayoutSection() {
 							Show the new worktree after Start work
 							<span className="check-hint">
 								On, Start work selects the new worktree, shows its Workspace tab, and gives its terminal the keyboard. Off, the board stays open and the worktree, its setup, and its agent start in the background.
+							</span>
+						</span>
+					</label>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Workspace">
+				<SettingsRows>
+					<label className="check">
+						<input type="checkbox" checked={copyOnSelect} onChange={event => choose({ copyOnSelect: event.target.checked })} />
+						<span className="check-text">
+							{COPY_ON_SELECT_LABEL}
+							<span className="check-hint">
+								Selecting text with the mouse in a terminal, the File tab, a diff, the Pull request tab, or the Review tab copies it when the button is released. Never while a program in the terminal takes the mouse, such as Claude Code or Codex, which copy by themselves: Shift+drag copies there. The copy keys work either way. Off, selecting a word in the editor and pasting over it replaces it with what was copied before.
 							</span>
 						</span>
 					</label>

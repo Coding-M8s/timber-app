@@ -94,12 +94,12 @@ export interface BrowserPage {
 	middle(selector: string): Promise<{ x: number; y: number; top: number; bottom: number }>;
 	/** A real click on the first element that matches. */
 	click(selector: string): Promise<void>;
-	/** Press at one point, move in steps to another, and stop there, still pressed. */
-	dragTo(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void>;
+	/** Press at one point, move in steps to another, and stop there, still pressed. With `modifier`, the key is held through the drag, as for a Shift+drag. */
+	dragTo(from: { x: number; y: number }, to: { x: number; y: number }, modifier?: keyof typeof MODIFIERS): Promise<void>;
 	/** Move the pointer, still pressed, in steps to another point. */
 	moveTo(to: { x: number; y: number }): Promise<void>;
-	/** Let go of the pointer where it is. */
-	release(): Promise<void>;
+	/** Let go of the pointer where it is, with `modifier` still held when given. */
+	release(modifier?: keyof typeof MODIFIERS): Promise<void>;
 	/** Press and release a key, as the keyboard would. */
 	press(key: keyof typeof KEYS, modifier?: keyof typeof MODIFIERS): Promise<void>;
 	/** Type text into whatever has the keyboard. */
@@ -108,8 +108,8 @@ export interface BrowserPage {
 	hover(selector: string): Promise<void>;
 	/** Move the pointer to a point of the page, without pressing. */
 	pointAt(at: { x: number; y: number }): Promise<void>;
-	/** A real click at a point of the page, the pointer moved there first. */
-	clickAt(at: { x: number; y: number }): Promise<void>;
+	/** A real click at a point of the page, the pointer moved there first. `count` 2 is a double click and 3 a triple click, each press counted as the browser counts them. */
+	clickAt(at: { x: number; y: number }, count?: number): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
 	screenshot(): Promise<Uint8Array>;
 	/** Lay the page out at this window size, as a window resized to it would be. */
@@ -146,8 +146,11 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		await navigate(url, `document.querySelector(".group-header") && window.timberTestStore && window.timberTestStore.getState().loaded`, "the sidebar showed its repositories");
 	}
 
-	const mouse = (type: string, at: { x: number; y: number }, pressed: boolean) =>
-		send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: type === "mouseMoved" && !pressed ? "none" : "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "mouse" });
+	const mouse = (type: string, at: { x: number; y: number }, pressed: boolean, options: { clickCount?: number; modifier?: keyof typeof MODIFIERS | undefined } = {}) =>
+		send("Input.dispatchMouseEvent", {
+			type, x: at.x, y: at.y, button: type === "mouseMoved" && !pressed ? "none" : "left", buttons: pressed ? 1 : 0,
+			clickCount: type === "mouseMoved" ? 0 : options.clickCount ?? 1, modifiers: options.modifier ? MODIFIERS[options.modifier] : 0, pointerType: "mouse",
+		});
 	let pointer = { x: 0, y: 0 };
 
 	async function middle(selector: string) {
@@ -196,10 +199,12 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 			await mouse("mouseMoved", at, false);
 			pointer = at;
 		},
-		async clickAt(at) {
+		async clickAt(at, count = 1) {
 			await mouse("mouseMoved", at, false);
-			await mouse("mousePressed", at, true);
-			await mouse("mouseReleased", at, false);
+			for (let clickCount = 1; clickCount <= count; clickCount += 1) {
+				await mouse("mousePressed", at, true, { clickCount });
+				await mouse("mouseReleased", at, false, { clickCount });
+			}
 			pointer = at;
 		},
 		async screenshot() {
@@ -210,11 +215,11 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 			await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 			await until(`window.innerWidth === ${width} && window.innerHeight === ${height}`, `the page was laid out at ${width} by ${height}`);
 		},
-		async dragTo(from, to) {
-			await mouse("mouseMoved", from, false);
-			await mouse("mousePressed", from, true);
+		async dragTo(from, to, modifier) {
+			await mouse("mouseMoved", from, false, { modifier });
+			await mouse("mousePressed", from, true, { modifier });
 			for (let step = 1; step <= 6; step += 1) {
-				await mouse("mouseMoved", { x: from.x + (to.x - from.x) * step / 6, y: from.y + (to.y - from.y) * step / 6 }, true);
+				await mouse("mouseMoved", { x: from.x + (to.x - from.x) * step / 6, y: from.y + (to.y - from.y) * step / 6 }, true, { modifier });
 			}
 			pointer = to;
 		},
@@ -225,8 +230,8 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 			}
 			pointer = to;
 		},
-		async release() {
-			await mouse("mouseReleased", pointer, false);
+		async release(modifier) {
+			await mouse("mouseReleased", pointer, false, { modifier });
 		},
 		async press(key, modifier) {
 			const { code, keyCode, text } = KEYS[key]!;

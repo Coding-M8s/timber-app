@@ -42,19 +42,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Window, Plan limits, Files, and Issues board in order, and Tab follows them to Save", async () => {
+	test("shows Window, Plan limits, Files, Issues board, and Workspace in order, and Tab follows them to Save", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Issues board"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Issues board", "Workspace"]);
 		// Each group is drawn below the one before it.
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 10; step += 1) {
+		for (let step = 0; step < 11; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Copy text when it is selected", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -133,6 +133,25 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.evaluate(`${SWITCH}.click()`);
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${STORE}.getState().preferences.focusAfterStartWork === true`, "the switch was saved on");
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("the copy on select switch is on, and Save keeps it off until it is turned on again (issue 415)", async () => {
+		const SWITCH = `[...${PANEL}.querySelectorAll("label.check")].find(label => label.textContent.startsWith("Copy text when it is selected")).querySelector("input")`;
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
+		expect(await page.evaluate<boolean>(`${SWITCH}.checked`)).toBe(true);
+		await page.evaluate(`${SWITCH}.click()`);
+		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.copyOnSelect === false`, "the switch was saved off");
+		await page.evaluate(`${STORE}.closeDialog()`);
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed again");
+		expect(await page.evaluate<boolean>(`${SWITCH}.checked`)).toBe(false);
+		await page.evaluate(`${SWITCH}.click()`);
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.copyOnSelect === true`, "the switch was saved on");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 

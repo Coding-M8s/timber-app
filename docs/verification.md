@@ -13257,3 +13257,61 @@ Run on 2026-12-06, Linux x64 with Bun 1.4.5 and Chrome 157:
 - Not run: the full suite (CI runs it), the desktop app with a real agent
   (so the main process's busy checks ran only in their unit tests),
   Windows, and macOS.
+
+## Copy text when it is selected in the workspace (issue 415)
+
+Run for copy on select (issue 415), on 2026-12-06, Linux x64 with Bun
+1.4.5, against the mock engine:
+
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no issues
+  in the changed files.
+- `bun run test` with the 24 test files that cover the changed modules:
+  tests/copy-on-select.test.ts, tests/copy-on-select-browser.test.ts,
+  tests/preferences.test.ts, tests/app-shell.test.tsx,
+  tests/editor.test.ts, tests/shell.test.ts, tests/open-in-editor.test.tsx,
+  tests/terminal-parse.test.ts, tests/terminal-format.test.ts,
+  tests/terminal-redraw.test.ts, tests/shortcuts.test.ts,
+  tests/diff-split-browser.test.ts, tests/pull-request-tab.test.tsx,
+  tests/review-gutter-browser.test.ts,
+  tests/settings-layout-browser.test.ts,
+  tests/settings-search-browser.test.ts,
+  tests/settings-search-format.test.ts,
+  tests/settings-search-target.test.ts,
+  tests/settings-search-view.test.tsx,
+  tests/terminal-bare-path-browser.test.ts,
+  tests/terminal-wrapped-path-browser.test.ts,
+  tests/text-editor-browser.test.ts,
+  tests/text-editor-keyboard-browser.test.ts, and
+  tests/text-editor-search-browser.test.ts: 414 passed, 0 failed.
+  - `tests/copy-on-select.test.ts`: white space is never copied; an
+    editor's selection is read whole from its state; a terminal copies
+    with no program taking the mouse, writes nothing under one that does
+    (Claude Code, Codex, OpenCode), and copies on Shift+drag under one that
+    takes the mouse without copying (Gemini CLI, Copilot CLI); on macOS
+    nothing forces a selection; only a selection the press made counts;
+    where a press can copy, and what the editor's and the page's
+    selections give, with stand-ins for the page. CI's first run failed
+    Fallow's CRAP limit on two functions only the browser tests ran; they
+    were split and these tests cover them.
+  - `tests/copy-on-select-browser.test.ts` (headless Chrome, reading the
+    mock engine's clipboard): in a terminal, a drag copies on release and
+    not while held, a double click copies the word and a triple click the
+    line, a click after a selection and blank cells copy nothing, with
+    `\x1b[?1000h` printed a plain drag writes nothing and Shift+drag
+    copies, and with the setting off nothing copies while Ctrl+Shift+C
+    still does. The File tab's editor copies a drag, a double click, and a
+    triple click, and nothing with the setting off; search and its Next
+    button copy nothing; Markdown copies from Rendered and Source, a click
+    after a selection and a drag ending in the sidebar copy nothing, and
+    nothing with the setting off. A diff's line, the Pull request tab's
+    text, and a Review tab finding's title copy. The Changes list, the
+    sidebar, Settings, and the palette copy nothing. With the guards taken
+    out of `copiesFromPress` and `selectedSince`, three of these failed.
+  - `tests/settings-layout-browser.test.ts`: the Workspace group comes
+    after Issues board, Tab reaches its switch before Save, and the switch
+    saves off and on.
+- `tests/issue-assign-browser.test.ts` fails here and on origin/main
+  alike, outside this change.
+- Not run: the full suite (CI runs it), the desktop window, macOS, and
+  Windows.
