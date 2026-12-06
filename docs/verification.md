@@ -12455,3 +12455,44 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   versions and Linear projects (no site or workspace with them was at
   hand, and Timber's own Jira and Linear reads are tested only against
   their documented shapes).
+
+## Session chips wrap onto up to three lines (issue 658)
+
+- `bun run test tests/session-chips-wrap-browser.test.ts`, headless Chrome
+  on Linux over the mock engine, at 480 by 700 (the stacked layout) and
+  then 1400 by 700: 9 passed, 0 failed, and 9 passed in each of three
+  more runs. It checks the tablist keeps its name with `display: contents`;
+  one chip takes one 26px line and six take two; with 14 the area is 86px
+  (three lines and two gaps), scrolls up and down, and is never wider than
+  it shows; "+" follows the tablist and nothing covers it once scrolled to;
+  the shown chip lies inside the area after `showSession`, ArrowLeft from
+  the first chip, `stepSession`, and a click on a chip half scrolled out;
+  at 480 the controls take a line of their own at the strip's right, and a
+  press at the middle of the shell, state, Sleep, Rename, and close reaches
+  each; the "+" menu opens inside the window with its first and last
+  entries reachable, and closes when the chips scroll; the shown session's
+  rows, as the mock engine was told them, grow when the strip goes from
+  three lines to one and shrink when it gains a second; at 1400 the
+  controls share the first line's top and nothing is covered.
+- Before the change to `.terminal-screen` (`flex: 1 1 0`), the stacked
+  layout at 480 by 700 kept the terminal at the 24 rows it opened with
+  (its box 496px, the page 1063px tall and scrolling), so a strip of more
+  lines moved it down instead of fitting it. After: the page is 700px, the
+  terminal 223px and 10 rows. At 1400 by 700 it was 25 rows before and after.
+- Screenshots at 480 and 1100 wide with 14 chips, looked at by eye: three
+  lines and a scrollbar, "+" after the last chip, and the controls on their
+  own line at 480 and beside the first line at 1100.
+- `bun run test tests/terminal-panel-parts.test.ts tests/sessions.test.tsx`:
+  47 passed, 0 failed, with the "+" menu's placement (below, hanging left, held in the
+  window, above when the room is there) and the strip's styles.
+- `bun run test` on every test file that names the strip, the chips' area,
+  "+", its menu, the controls, or `.terminal-screen` (20 files, browser ones
+  included, such as `tests/workspace-keys-browser.test.ts`,
+  `tests/menu-tooltips-browser.test.ts`, `tests/path-drop-browser.test.ts`,
+  `tests/terminal-wrapped-path-browser.test.ts`, and
+  `tests/issue-assign-browser.test.ts`): 211 passed, 0 failed.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues in the 7 changed files.
+- Not run: the desktop window on any system, and a screen reader on the
+  tablist (its name was read from Chrome's accessibility tree only).

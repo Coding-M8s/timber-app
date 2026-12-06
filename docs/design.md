@@ -1557,6 +1557,21 @@ logins. The app never reads a tracker login and never signs in.
   Write: src/a.ts", in the tooltip. Beside the shown agent's state, a button
   such as "4 tasks" opens the list of its tasks as a tree, each with its
   state, progress, title, and message.
+- The chips wrap onto more lines instead of scrolling sideways (issue 658),
+  with "+" right after the last chip. Past three lines the chip area stays
+  three lines tall and scrolls up and down inside itself, so the chips never
+  take over the pane; the shown chip is scrolled into view however it was
+  chosen: a click, the arrow keys (which keep reading order across lines),
+  a shortcut, or the sidebar. The shown session's controls (shell, state,
+  tasks, Sleep, Rename, and close) sit at the right of the first line while
+  the chips keep at least half the strip, and otherwise take a line of their
+  own below the chips, where the shell and state shorten first. The "+" menu
+  opens on the window from where "+" is, below it or above it when there is
+  more room there, so the scrolling chip area never cuts it off; it closes
+  when the chips scroll or the window changes size. The terminal gets the
+  height left below the strip and fits itself again when the strip gains or
+  loses a line, in the stacked layout of a narrow window too, where the page
+  no longer scrolls to hold a terminal sized from its rows.
 - When an agent's process ends by itself, such as after `/exit` in Claude
   Code, Ctrl+C twice, or Codex quitting, its chip does not go dead. The same
   session goes on as a shell in the worktree's folder, so the person can

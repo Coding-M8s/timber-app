@@ -402,16 +402,24 @@ describe("a full row of chips, and a middle click", () => {
 		expect(chipAfterClose(["a", "b"], "a", { shownId: "a", closing: true, closingIds: ["a"] })).toBeNull();
 	});
 
-	test("the controls keep their width and sit at the right end, so the chips give up the space and scroll", () => {
+	test("the chips and + wrap onto up to three lines, then scroll up and down, and the controls sit at the right or on a line of their own", () => {
+		const strip = rule(".session-strip");
+		expect(strip).toMatch(/flex-wrap:\s*wrap/);
+		expect(strip).toMatch(/flex:\s*none/);
+		const area = rule(".session-chip-area");
+		expect(area).toMatch(/flex-wrap:\s*wrap/);
+		// At least half the strip, so the controls take a line of their own rather than leave the chips a narrow column.
+		expect(area).toMatch(/flex:\s*1 1 50%/);
+		expect(area).toMatch(/max-height:\s*calc\(3 \* var\(--chip-line\) \+ 2 \* var\(--chip-gap\)\)/);
+		expect(area).toMatch(/overflow-x:\s*hidden/);
+		expect(area).toMatch(/overflow-y:\s*auto/);
+		// Every chip is one line tall, so three lines are always the same height.
+		expect(rule(".session-chip")).toMatch(/height:\s*var\(--chip-line\)/);
 		const controls = rule(".session-controls");
-		expect(controls).toMatch(/flex:\s*0 0 auto/);
 		expect(controls).toMatch(/margin-left:\s*auto/);
-		// Never wider than the row leaves beside "+", so they never draw over it or a chip.
-		expect(controls).toMatch(/max-width:\s*calc\(100% - /);
-		const chips = rule(".session-chips");
-		expect(chips).toMatch(/flex:\s*0 1 auto/);
-		expect(chips).toMatch(/min-width:\s*0/);
-		expect(chips).toMatch(/overflow-x:\s*auto/);
+		expect(controls).toMatch(/max-width:\s*100%/);
+		// The "+" menu is placed on the window, so the chip area's scrolling never cuts it off.
+		expect(rule(".session-menu.placed")).toMatch(/position:\s*fixed/);
 	});
 
 	test("in a narrow row the shell and state shorten with an ellipsis, and Rename and Close keep their size", () => {

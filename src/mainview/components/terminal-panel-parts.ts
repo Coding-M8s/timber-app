@@ -110,3 +110,35 @@ export function refocusesNewSession(before: { worktree: string; had: boolean }, 
 export function savesRename(save: boolean, draft: string, name: string): boolean {
 	return save && draft.trim() !== "" && draft !== name;
 }
+
+/** The widest and tallest the "+" menu gets, in pixels, as in the styles. */
+const SESSION_MENU_WIDTH = 440;
+const SESSION_MENU_HEIGHT = 360;
+/** Below "+" is enough when it leaves the menu this much height. */
+const SESSION_MENU_ROOM = 200;
+/** Kept between the menu and "+", and between the menu and the window's edges. */
+const SESSION_MENU_SPACE = 4;
+const SESSION_MENU_MARGIN = 8;
+
+/**
+ * Where the "+" menu opens on the window. Below "+", or above it when the
+ * window leaves more room there and too little below. From the left edge of
+ * "+", or hanging to its left when the widest menu would pass the window's
+ * right edge. Never taller than the room it has, so it scrolls instead.
+ */
+export interface SessionMenuPlace {
+	top?: number;
+	bottom?: number;
+	left?: number;
+	right?: number;
+	maxHeight: number;
+}
+
+export function sessionMenuPlace(button: { top: number; bottom: number; left: number; right: number }, window: { width: number; height: number }): SessionMenuPlace {
+	const below = window.height - button.bottom - SESSION_MENU_SPACE - SESSION_MENU_MARGIN;
+	const above = button.top - SESSION_MENU_SPACE - SESSION_MENU_MARGIN;
+	const up = below < SESSION_MENU_ROOM && above > below;
+	const vertical = up ? { bottom: window.height - button.top + SESSION_MENU_SPACE } : { top: button.bottom + SESSION_MENU_SPACE };
+	const horizontal = button.left + SESSION_MENU_WIDTH > window.width - SESSION_MENU_MARGIN ? { right: window.width - button.right } : { left: button.left };
+	return { ...vertical, ...horizontal, maxHeight: Math.max(0, Math.min(SESSION_MENU_HEIGHT, up ? above : below)) };
+}

@@ -5127,14 +5127,16 @@ pre:focus-visible {
 }
 
 /*
- * The shown session's shell, state, Rename, and Close, at the right end of the chips.
- * They keep their width, so a full row of chips gives up the space and scrolls instead.
- * They never take more than the row leaves beside "+" (26px and two 4px gaps):
- * in a row that narrow, the shell and state shorten before Rename and Close.
+ * The shown session's shell, state, Rename, and Close, at the right of the chips' first line.
+ * They keep their width, so the chips wrap onto more lines beside them instead.
+ * When they need more than half the strip, they move to a line of their own,
+ * where the shell and state shorten before Sleep, Rename, and Close.
  */
 .session-controls {
-	flex: 0 0 auto;
-	max-width: calc(100% - 34px);
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+	height: var(--chip-line);
 	margin-left: auto;
 	box-sizing: border-box;
 	display: flex;
@@ -5153,27 +5155,53 @@ pre:focus-visible {
 	flex-direction: column;
 }
 
+/*
+ * The chips, "+", and the shown session's controls. Lines of chips are all one
+ * height, so the chip area can stop at three of them. The terminal below gets
+ * the height left, and fits itself again when the strip gains or loses a line.
+ */
 .session-strip {
+	--chip-line: 26px;
+	--chip-gap: 4px;
+	flex: none;
 	display: flex;
-	align-items: center;
-	gap: 4px;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--chip-gap);
 	min-height: 36px;
-	padding: 3px 6px;
+	box-sizing: border-box;
+	padding: 5px 6px;
 	border-bottom: 1px solid var(--line);
 }
 
-.session-chips {
-	flex: 0 1 auto;
+/*
+ * The chips and "+" right after the last one wrap onto up to three lines, then
+ * scroll up and down here, never sideways. It takes the room the controls leave,
+ * and at least half the strip, or the controls move to their own line.
+ */
+.session-chip-area {
+	flex: 1 1 50%;
 	min-width: 0;
+	max-height: calc(3 * var(--chip-line) + 2 * var(--chip-gap));
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
-	overflow-x: auto;
+	gap: var(--chip-gap);
+	overflow-x: hidden;
+	overflow-y: auto;
 	scrollbar-width: thin;
+}
+
+/* The tablist holds only the chips; they lay out as the chip area's own items, so "+" follows the last one. */
+.session-chips {
+	display: contents;
 }
 
 .session-chip {
 	flex: none;
+	max-width: 100%;
+	height: var(--chip-line);
+	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
 	border-radius: 6px;
@@ -5190,6 +5218,7 @@ pre:focus-visible {
 }
 
 .session-chip-tab {
+	min-width: 0;
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -5269,7 +5298,9 @@ pre:focus-visible {
 .session-rename {
 	flex: none;
 	width: 160px;
-	height: 26px;
+	max-width: 100%;
+	height: var(--chip-line);
+	box-sizing: border-box;
 	padding: 0 8px;
 	border: 1px solid var(--line);
 	border-radius: 6px;
@@ -5279,9 +5310,10 @@ pre:focus-visible {
 	font-size: 12.5px;
 }
 
-/* Drawn inside, as a tab's is: the scrolling row clips a ring drawn outside. */
+/* Drawn inside, as a tab's is: the scrolling chip area clips a ring drawn outside. */
 .session-chip:has(> button:focus-visible),
-.session-rename:focus-visible {
+.session-rename:focus-visible,
+.session-add:focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;
 }
@@ -5292,8 +5324,8 @@ pre:focus-visible {
 }
 
 .session-add {
-	width: 26px;
-	height: 26px;
+	width: var(--chip-line);
+	height: var(--chip-line);
 	font-size: 16px;
 }
 
@@ -5420,9 +5452,14 @@ pre:focus-visible {
 	font-size: 16px;
 }
 
+/*
+ * The height left below the chips, whatever the terminal drew. Sized from its
+ * rows instead, it would hold the stacked layout of a narrow window open, so the
+ * page scrolled and the terminal never fitted itself to a strip of more lines.
+ */
 .terminal-screen {
 	position: relative;
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-height: 0;
 	padding: 8px 4px 8px 12px;
 	overflow: hidden;
@@ -6366,8 +6403,10 @@ pre:focus-visible {
 	box-shadow: 0 8px 24px var(--shadow);
 }
 
-.session-menu.end {
-	right: 0;
+/* The "+" menu, placed on the window from where "+" is, so the chip area's scrolling never cuts it off. */
+.session-menu.placed {
+	position: fixed;
+	top: auto;
 	left: auto;
 }
 

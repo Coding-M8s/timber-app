@@ -16,7 +16,7 @@ import type { AppStore } from "../store/store";
 import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, startButtonTitle } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
@@ -613,8 +613,6 @@ function TerminalProblemNote({ worktree }: { worktree: Worktree }) {
 }
 
 const SET_UP_AGENTS = "Set up agents";
-/** The widest the "+" menu gets, in pixels, as in the styles. */
-const MENU_WIDTH = 440;
 
 interface SessionMenuProps {
 	items: readonly SessionMenuItem[];
@@ -645,6 +643,24 @@ export function useSessionMenuClosing(open: boolean, disabled: boolean, menu: Re
 	}, [disabled]);
 }
 
+/** The "+" menu stays where it opened, so it closes when "+" may move: the chips scroll or the window changes size. */
+function useClosesWhenMoved(open: boolean, menu: RefObject<HTMLDivElement | null>, setOpen: (open: boolean) => void) {
+	useEffect(() => {
+		if (!open) return;
+		const moved = (event: Event) => {
+			// Its own list scrolls when it is long.
+			if (event.target instanceof Node && menu.current?.contains(event.target)) return;
+			setOpen(false);
+		};
+		document.addEventListener("scroll", moved, true);
+		window.addEventListener("resize", moved);
+		return () => {
+			document.removeEventListener("scroll", moved, true);
+			window.removeEventListener("resize", moved);
+		};
+	}, [open]);
+}
+
 /** Do what an entry of the "+" menu was chosen for: start a session, run a chop, or set up the worktree. */
 function runSessionMenuChoice(choice: SessionMenuChoice, run: Pick<SessionMenuProps, "onStart" | "onRunChop" | "onSetUp">) {
 	if (choice.kind === "start") run.onStart(choice.agent);
@@ -659,18 +675,18 @@ export function focusedItem(entries: number, itemId: (index: number) => string):
 }
 
 /** What the "+" menu does: open at an entry, close, run the chosen entry, and follow the keys on "+" and in the menu. */
-function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlignEnd }: {
+function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace }: {
 	props: SessionMenuProps;
 	entries: number;
 	itemId: (index: number) => string;
 	button: RefObject<HTMLButtonElement | null>;
 	setOpen: (open: boolean) => void;
-	setAlignEnd: (alignEnd: boolean) => void;
+	setPlace: (place: SessionMenuPlace) => void;
 }) {
 	const { items, chops, onStart, onRunChop, onSetUp } = props;
 	const show = (index: number) => {
-		const left = button.current?.getBoundingClientRect().left ?? 0;
-		setAlignEnd(typeof window !== "undefined" && left + MENU_WIDTH > window.innerWidth - 8);
+		const box = button.current?.getBoundingClientRect();
+		if (box) setPlace(sessionMenuPlace(box, { width: window.innerWidth, height: window.innerHeight }));
 		setOpen(true);
 		focusSoon(itemId(index));
 	};
@@ -725,7 +741,7 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlign
 interface SessionMenuListProps {
 	menu: RefObject<HTMLDivElement | null>;
 	menuId: string;
-	alignEnd: boolean;
+	place: SessionMenuPlace;
 	items: readonly SessionMenuItem[];
 	chops: readonly ChopEntry[];
 	agentsSaved: number;
@@ -769,9 +785,9 @@ function sessionMenuChops({ items, chops, agentsSaved, itemId, choose }: Session
 
 /** The open "+" menu: the shell and every agent, the chops, and a way to Settings, Agents. */
 function sessionMenuList(props: SessionMenuListProps) {
-	const { menu, menuId, alignEnd, items, chops, itemId, choose, onMenuKey } = props;
+	const { menu, menuId, place, items, chops, itemId, choose, onMenuKey } = props;
 	return (
-		<div ref={menu} className={alignEnd ? "session-menu end" : "session-menu"} role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
+		<div ref={menu} className="session-menu placed" style={place} role="menu" id={menuId} aria-label="New session" onKeyDown={onMenuKey}>
 			{items.map((item, index) => (
 				<button
 					key={item.agent ?? ""}
@@ -808,14 +824,15 @@ function SessionMenu(props: SessionMenuProps) {
 	const { items, chops, agentsSaved, disabled, title } = props;
 	const menuId = useId();
 	const [open, setOpen] = useState(false);
-	// "+" follows the last chip, so near the window's right edge the menu hangs to the left of it instead.
-	const [alignEnd, setAlignEnd] = useState(false);
+	// Placed on the window from where "+" is, so the chips' scrolling area never cuts it off.
+	const [place, setPlace] = useState<SessionMenuPlace>({ top: 0, left: 0, maxHeight: 0 });
 	const button = useRef<HTMLButtonElement>(null);
 	const menu = useRef<HTMLDivElement>(null);
 	const entries = items.length + chops.length + 1;
 	const itemId = (index: number) => `${menuId}-item-${index}`;
-	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setAlignEnd });
+	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace });
 	useSessionMenuClosing(open, disabled, menu, button, setOpen);
+	useClosesWhenMoved(open, menu, setOpen);
 
 	return (
 		<div className="session-menu-anchor">
@@ -836,7 +853,7 @@ function SessionMenu(props: SessionMenuProps) {
 			>
 				<span aria-hidden="true">+</span>
 			</button>
-			{open && sessionMenuList({ menu, menuId, alignEnd, items, chops, agentsSaved, itemId, choose, onMenuKey })}
+			{open && sessionMenuList({ menu, menuId, place, items, chops, agentsSaved, itemId, choose, onMenuKey })}
 		</div>
 	);
 }
@@ -861,7 +878,7 @@ function usePanelFocus(worktreeId: string, sessionCount: number, shown: Worktree
 	useEffect(() => {
 		if (!terminalShown && !starting) dropTerminalFocus(worktreeId);
 	}, [worktreeId, terminalShown, starting]);
-	// The chips scroll sideways once they fill the row. The shown one stays in view however it was chosen: a click, the keyboard, or the sidebar.
+	// Past three lines the chips scroll up and down. The shown one stays in view however it was chosen: a click, the keyboard, a shortcut, or the sidebar.
 	const shownId = shown === null ? undefined : chipId(shown);
 	useEffect(() => {
 		// The whole chip, its close control too, not only its tab.
@@ -988,33 +1005,36 @@ function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: Worktree
 	return (
 		<div className="sessions" ref={panel}>
 			<div className="session-strip">
-				<div className="session-chips" role="tablist" aria-label="Sessions in this worktree">
-					{chips.map(chip => {
-						if (chip.kind === "sleeping") {
-							return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === shownId} ids={ids} shownId={shownId} closingIds={closingIds} />;
-						}
-						const { session } = chip;
-						return renaming === session.id ? (
-							<RenameField key={session.id} session={session} onDone={() => setRenaming(null)} />
-						) : (
-							<Chip
-								key={session.id}
-								session={session}
-								selected={session.id === shownId}
-								unseen={state.unseenSessions.includes(session.id)}
-								seen={isSeen(state.seenStatuses, session)}
-								ids={ids}
-								shownId={shownId}
-								closing={closingIds.includes(session.id)}
-								closingIds={closingIds}
-								chops={offered?.repository === session.repository ? offered.list : null}
-								sleepRefusal={state.sleepRefusals[session.id]}
-								onRename={() => setRenaming(session.id)}
-							/>
-						);
-					})}
+				{/* The chips and "+" wrap onto up to three lines, then scroll up and down here. */}
+				<div className="session-chip-area">
+					<div className="session-chips" role="tablist" aria-label="Sessions in this worktree">
+						{chips.map(chip => {
+							if (chip.kind === "sleeping") {
+								return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === shownId} ids={ids} shownId={shownId} closingIds={closingIds} />;
+							}
+							const { session } = chip;
+							return renaming === session.id ? (
+								<RenameField key={session.id} session={session} onDone={() => setRenaming(null)} />
+							) : (
+								<Chip
+									key={session.id}
+									session={session}
+									selected={session.id === shownId}
+									unseen={state.unseenSessions.includes(session.id)}
+									seen={isSeen(state.seenStatuses, session)}
+									ids={ids}
+									shownId={shownId}
+									closing={closingIds.includes(session.id)}
+									closingIds={closingIds}
+									chops={offered?.repository === session.repository ? offered.list : null}
+									sleepRefusal={state.sleepRefusals[session.id]}
+									onRename={() => setRenaming(session.id)}
+								/>
+							);
+						})}
+					</div>
+					<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
 				</div>
-				<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
 				{shown.kind === "session" && <SessionControls key={shownId} session={shown.session} sleepRefusal={state.sleepRefusals[shownId]} onRename={() => setRenaming(shownId)} />}
 			</div>
 			{shownParts(parts, shown, renaming)}

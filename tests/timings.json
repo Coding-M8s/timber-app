@@ -7,6 +7,7 @@
     "tests/changes-quiet-long-browser.test.ts": 39043,
     "tests/chops-panel-browser.test.ts": 23772,
     "tests/arena-model-field-browser.test.ts": 9707,
+    "tests/session-chips-wrap-browser.test.ts": 2420,
     "tests/clean-up-merged-browser.test.ts": 2622,
     "tests/chops-order-browser.test.ts": 15895,
     "tests/agent-marks-browser.test.ts": 8890,
