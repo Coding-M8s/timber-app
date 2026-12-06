@@ -647,6 +647,9 @@ export interface AppState {
 	 * They change only when the engine says a save worked.
 	 */
 	preferences: Preferences;
+	/** The latest plan limit colors while their automatic save runs. */
+	planLimitsColorsPending: Preferences["planLimitsColors"] | null;
+	planLimitsColorsProblem: string | null;
 	/** Why the saved preferences could not be read on start. Null once a save worked. */
 	preferencesProblem: string | null;
 	/**
@@ -1002,6 +1005,8 @@ export const initialState: AppState = {
 	layout: defaultLayout(),
 	layoutProblem: null,
 	preferences: defaultPreferences(),
+	planLimitsColorsPending: null,
+	planLimitsColorsProblem: null,
 	preferencesProblem: null,
 	agentLocations: null,
 	agentSignIns: null,

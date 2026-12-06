@@ -12,6 +12,7 @@ import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersona
 import { type EditorSetting, readEditorSetting, sameEditorSetting, writeEditorSetting } from "./editor";
 import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThemes } from "./custom-themes";
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
+import { PLAN_LIMITS_RANGES, type PlanLimitsColors, readPlanLimitsColors } from "./plan-limits-colors";
 import { DEFAULT_ZOOM, readZoom } from "./zoom";
 import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } from "./worktree-tags";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
@@ -38,6 +39,8 @@ export interface Preferences {
 	sidebarSide: SidebarSide;
 	/** Where the plan limits readout shows (issue 555). The title bar by default. */
 	planLimitsPlace: PlanLimitsPlace;
+	/** Custom colors for the plan limit ranges. Unset ranges follow the current theme. */
+	planLimitsColors: PlanLimitsColors;
 	/**
 	 * Whether the Files view and quick open list what Git ignores, dimmed and
 	 * labeled (issue 390). On by default, and so is a file saved before it.
@@ -238,6 +241,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => PLAN_LIMITS_PLACES.includes(value as PlanLimitsPlace) ? value as PlanLimitsPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	planLimitsColors: {
+		fallback: () => ({}),
+		read: readPlanLimitsColors,
+		same: (one, other) => PLAN_LIMITS_RANGES.every(range => one[range] === other[range]),
+		write: value => ({ ...value }),
 	},
 	showIgnoredFiles: {
 		fallback: () => true,

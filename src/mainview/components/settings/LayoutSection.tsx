@@ -4,6 +4,7 @@ import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState } from "../../store/react";
+import { PlanLimitsColorFields } from "./PlanLimitsColorFields";
 import { SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
 /** The words of each place the plan limits can show. */
@@ -75,6 +76,7 @@ export function LayoutSection() {
 							</label>
 						))}
 					</fieldset>
+					<PlanLimitsColorFields />
 				</SettingsRows>
 			</SettingsGroup>
 			<SettingsGroup title="Files">

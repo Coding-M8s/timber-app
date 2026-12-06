@@ -4,6 +4,10 @@ import { glanceDescription, glanceNames, glanceWindow, modelHeading, percentText
 import { agentById } from "../../shared/agent-registry";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
+import { type PlanLimitsColors } from "../../shared/plan-limits-colors";
+import type { Theme } from "../../shared/theme";
+import { currentPlanLimitsColors, planLimitsColor } from "../plan-limits-colors";
+import { useShownTheme } from "../tag-style";
 import { AgentIcon } from "./AgentIcon";
 
 /** Whether a reading waits on the person to set something up: signed out, or with no key saved. */
@@ -42,7 +46,7 @@ export function sidebarPopoverPlace(button: Pick<DOMRect, "top" | "left" | "righ
 }
 
 /** One account in the button: its mark, its short name when its agent has two, and its 5-hour window, or a dash without numbers. */
-function glance(entry: AgentUsage, index: number, name: string) {
+function glance(entry: AgentUsage, index: number, name: string, colors: PlanLimitsColors, theme: Theme) {
 	const top = glanceWindow(entry.reading);
 	const warning = top !== null && warns(top);
 	return (
@@ -50,30 +54,36 @@ function glance(entry: AgentUsage, index: number, name: string) {
 			<AgentIcon brand={entry.agent} />
 			{name !== "" && <span className="limits-glance-name">{name}</span>}
 			{warning && <WarningMark />}
-			{top === null ? "-" : percentText(top.percentUsed)}
+			{top === null ? "-" : <span className="limits-glance-value" style={{ color: planLimitsColor(top.percentUsed, colors, theme, true).text }}>{percentText(top.percentUsed)}</span>}
 		</span>
 	);
 }
 
-function windowRow(window: UsageWindow, now: number, key: number) {
+interface WindowColors {
+	colors: PlanLimitsColors;
+	theme: Theme;
+}
+
+function windowRow(window: UsageWindow, now: number, key: number, { colors, theme }: WindowColors) {
 	const warning = warns(window);
+	const color = planLimitsColor(window.percentUsed, colors, theme);
 	return (
 		<li key={key} className={`limits-row${warning ? " limits-row-warn" : ""}`}>
 			<span className="limits-label">{window.label}</span>
-			<span className="limits-bar" aria-hidden="true"><span className="limits-fill" style={{ width: `${window.percentUsed}%` }} /></span>
-			<span className="limits-percent">{warning && <WarningMark />}{percentText(window.percentUsed)}{warning && <span className="visually-hidden"> used, nearly used up</span>}</span>
+			<span className="limits-bar" aria-hidden="true"><span className="limits-fill" style={{ width: `${window.percentUsed}%`, backgroundColor: color.fill }} /></span>
+			<span className="limits-percent">{warning && <WarningMark />}<span style={{ color: color.text }}>{percentText(window.percentUsed)}</span>{warning && <span className="visually-hidden"> used, nearly used up</span>}</span>
 			<span className="limits-reset">{resetText(window.resetsAt, now)}</span>
 		</li>
 	);
 }
 
 /** The model's own windows, under a heading each, after the plan's. */
-function modelGroups(windows: readonly UsageWindow[], now: number) {
+function modelGroups(windows: readonly UsageWindow[], now: number, look: WindowColors) {
 	const models = [...new Set(windows.flatMap(window => window.model === null ? [] : [window.model]))];
 	return models.map(model => (
 		<div key={model} className="limits-model">
 			<p className="limits-model-title">{modelHeading(model)}</p>
-			<ul className="limits-rows">{windows.filter(window => window.model === model).map((window, index) => windowRow(window, now, index))}</ul>
+			<ul className="limits-rows">{windows.filter(window => window.model === model).map((window, index) => windowRow(window, now, index, look))}</ul>
 		</div>
 	));
 }
@@ -187,7 +197,7 @@ function sectionHead(entry: AgentUsage, now: number, read: ReadControls) {
 	);
 }
 
-function agentSection(entry: AgentUsage, now: number, key: number, read: ReadControls, controls: ResetControls) {
+function agentSection(entry: AgentUsage, now: number, key: number, read: ReadControls, controls: ResetControls, look: WindowColors) {
 	const name = entry.setting.name;
 	const status = readingStatus(entry.reading, name);
 	const windows = entry.reading.state === "read" ? entry.reading.windows : [];
@@ -201,17 +211,18 @@ function agentSection(entry: AgentUsage, now: number, key: number, read: ReadCon
 					<p className="limits-status-hint">{status.hint}</p>
 				</>
 			)}
-			{main.length > 0 && <ul className="limits-rows">{main.map((window, index) => windowRow(window, now, index))}</ul>}
-			{modelGroups(windows, now)}
+			{main.length > 0 && <ul className="limits-rows">{main.map((window, index) => windowRow(window, now, index, look))}</ul>}
+			{modelGroups(windows, now, look)}
 			{resetsPart(entry, now, controls)}
 		</section>
 	);
 }
 
 /** What the readout shows once open: each agent's windows and reset times, or its status. */
-export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, style, onRefresh, resets, onUseReset }: {
+export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, style, onRefresh, resets, onUseReset, colors = {} }: {
 	id?: string;
 	usage: readonly AgentUsage[];
+	colors?: PlanLimitsColors;
 	now: number;
 	/** Whether the engine is being asked: the read times say so, and every Refresh waits. */
 	reading: boolean;
@@ -225,6 +236,8 @@ export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, st
 	/** Use one of a row's resets, once the person confirmed it. */
 	onUseReset: (name: string) => void;
 }) {
+	const theme = useShownTheme();
+	const look = { colors, theme };
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const controls: ResetControls = { resets, confirming, setConfirming, onUseReset };
 	const read: ReadControls = { reading, refreshing, ownRefresh: usage.length > 1, onRefresh };
@@ -234,7 +247,7 @@ export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, st
 				<h2 className="limits-title">Plan limits</h2>
 				<button type="button" className="text-button limits-refresh" disabled={reading} onClick={() => onRefresh()}>Refresh</button>
 			</div>
-			{usage.map((entry, index) => agentSection(entry, now, index, read, controls))}
+			{usage.map((entry, index) => agentSection(entry, now, index, read, controls, look))}
 			<p className="limits-foot">Each agent's own command reports its limits, and Cursor answers the API key saved in Settings, at most every 5 minutes unless you refresh. The app never reads an agent's sign-in. Reset times are in your local time.</p>
 		</div>
 	);
@@ -249,6 +262,8 @@ export function PlanLimitsPanel({ id, usage, now, reading, refreshing = null, st
 export function PlanLimits({ place }: { place: AppState["preferences"]["planLimitsPlace"] }) {
 	const store = useStore();
 	const state = useAppState();
+	const theme = useShownTheme();
+	const colors = currentPlanLimitsColors(state);
 	const [open, setOpen] = useState(false);
 	const [fixed, setFixed] = useState<CSSProperties | undefined>(undefined);
 	const anchor = useRef<HTMLDivElement>(null);
@@ -300,9 +315,9 @@ export function PlanLimits({ place }: { place: AppState["preferences"]["planLimi
 	return (
 		<div ref={anchor} className={`limits-anchor limits-${place}`}>
 			<button ref={button} type="button" className="limits-button" aria-label={label} title="Plan limits" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popoverId : undefined} onClick={toggle}>
-				{glanced.map((entry, index) => glance(entry, index, names[index]!))}
+				{glanced.map((entry, index) => glance(entry, index, names[index]!, colors, theme))}
 			</button>
-			{open && <PlanLimitsPanel id={popoverId} usage={usage} now={now} reading={state.agentUsageLoading} refreshing={state.agentUsageRefreshing} style={fixed} onRefresh={name => void store.refreshAgentUsage(name)} resets={state.usageResets} onUseReset={name => void store.useUsageReset(name)} />}
+			{open && <PlanLimitsPanel id={popoverId} usage={usage} colors={colors} now={now} reading={state.agentUsageLoading} refreshing={state.agentUsageRefreshing} style={fixed} onRefresh={name => void store.refreshAgentUsage(name)} resets={state.usageResets} onUseReset={name => void store.useUsageReset(name)} />}
 		</div>
 	);
 }

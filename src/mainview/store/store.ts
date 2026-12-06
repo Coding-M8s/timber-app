@@ -420,6 +420,8 @@ export interface AppStore {
 	 * agents of repositories in the same save (`Engine.savePreferences`).
 	 */
 	savePreferences(change: Partial<Preferences>, repositoryAgents?: RepositoryAgentChange): Promise<SavePreferencesResult>;
+	/** Preview the plan limit colors immediately and save the latest choice. */
+	setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void>;
 	/**
 	 * Look again for the saved agents' executables (`agentLocations`), as
 	 * after installing one. An answer older than the one shown is dropped.
@@ -2300,6 +2302,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (change.tags !== undefined) void readSidebarTags();
 		}
 		return result;
+	}
+
+	const savePlanLimitsColors = mergeOverlapping<"colors">(async () => {
+		const pending = state.planLimitsColorsPending;
+		if (pending === null) return;
+		const result = await savePreferences({ planLimitsColors: pending });
+		if (state.planLimitsColorsPending === pending) {
+			update({ planLimitsColorsPending: null, planLimitsColorsProblem: result.outcome === "failed" ? result.message : null });
+		}
+	});
+
+	function setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void> {
+		update({ planLimitsColorsPending: colors, planLimitsColorsProblem: null });
+		return savePlanLimitsColors("colors");
 	}
 
 	// Looks take a ticket when they ask, so an older answer that arrives last never replaces a newer one.
@@ -6329,6 +6345,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.layoutProblem) update({ layoutProblem: null });
 		},
 		savePreferences,
+		setPlanLimitsColors,
 		locateAgents,
 		loadAgentSignIns,
 		loadAgentUsage,
