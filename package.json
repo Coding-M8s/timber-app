@@ -15,6 +15,7 @@
     "build:web": "vite build && bun run build:phone",
     "dev:phone": "vite --config vite.phone.config.ts --port 5174 --strictPort",
     "build:phone": "vite build --config vite.phone.config.ts",
+    "prepare": "bun scripts/install-hooks.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts --parallel=4 --timeout=30000 --timings tests/timings.json",
     "test:serial": "bun scripts/test.ts --timeout=30000",

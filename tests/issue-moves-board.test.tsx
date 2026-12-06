@@ -127,7 +127,8 @@ describe("a move", () => {
 		const issue = listedIssue(store, "TIM-88");
 		await store.prepareMove(TIMBER, issue);
 		expect(columnKeys(render(store), "In Review")).toContain("TIM-88");
-		engine.setMoveDelay(30);
+		// Long enough that the move is still running when settle() returns on a slow runner.
+		engine.setMoveDelay(500);
 		const reads = engine.issueListReads().length;
 		const moving = store.moveIssue(TIMBER, issue, { name: "Done", category: "closed" });
 		await settle();
