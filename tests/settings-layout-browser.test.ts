@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Layout in its three groups (issue 589): Window, Plan limits, and
- * Files. Tab reaches the fields in the order they are drawn, and Save keeps
- * a zoom the zoom keys saved after another field was changed, as each field
+ * Settings, Layout in its four groups (issues 589 and 701): Window, Plan
+ * limits, Files, and Issues board. Tab reaches the fields in the order
+ * they are drawn, and Save keeps a zoom the zoom keys saved after another
+ * field was changed, as each field
  * followed what is saved until it was changed before. Focus and clicks need
  * a real browser, so this is skipped where none is installed.
  */
@@ -41,19 +42,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Window, Plan limits, and Files in order, and Tab follows them to Save", async () => {
+	test("shows Window, Plan limits, Files, and Issues board in order, and Tab follows them to Save", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Issues board"]);
 		// Each group is drawn below the one before it.
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 8; step += 1) {
+		for (let step = 0; step < 9; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "Zoom", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "Zoom", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show the new worktree after Start work", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -113,6 +114,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate(fillColors)).toEqual(defaults);
 		await page.press("Escape");
 		await page.evaluate(`${STORE}.savePreferences({ planLimitsPlace: "title-bar" })`);
+	}, 30_000);
+
+	test("the Issues board switch is on, and Save keeps it off until it is turned on again (issue 701)", async () => {
+		const SWITCH = `[...${PANEL}.querySelectorAll("label.check")].find(label => label.textContent.startsWith("Show the new worktree after Start work")).querySelector("input")`;
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
+		expect(await page.evaluate<boolean>(`${SWITCH}.checked`)).toBe(true);
+		expect(await page.evaluate<string>(`${SAVE}.getAttribute("aria-disabled")`)).toBe("true");
+		await page.evaluate(`${SWITCH}.click()`);
+		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.focusAfterStartWork === false`, "the switch was saved off");
+		await page.evaluate(`${STORE}.closeDialog()`);
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed again");
+		expect(await page.evaluate<boolean>(`${SWITCH}.checked`)).toBe(false);
+		await page.evaluate(`${SWITCH}.click()`);
+		await page.evaluate(`${SAVE}.click()`);
+		await page.until(`${STORE}.getState().preferences.focusAfterStartWork === true`, "the switch was saved on");
+		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
 	test("Save keeps a zoom the zoom keys saved after the side was changed", async () => {

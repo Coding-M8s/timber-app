@@ -402,6 +402,7 @@
     "tests/stage-files.test.tsx": 430,
     "tests/session-restore.test.tsx": 514,
     "tests/start-work.test.tsx": 1192,
+    "tests/start-work-browser.test.ts": 2404,
     "tests/saved-layout.test.ts": 356,
     "tests/setup-prompt.test.tsx": 378,
     "tests/sessions.test.tsx": 430,

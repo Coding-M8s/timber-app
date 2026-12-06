@@ -103,7 +103,7 @@ import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import { workflowAgentLabel } from "../agent-format";
-import { describeAgentHeldBack, describeAgentWaiting, sessionAgentLabel, setupWaitReason } from "../setup-format";
+import { describeAgentHeldBack, describeAgentWaiting, describeNotStartedInBackground, sessionAgentLabel, setupWaitReason } from "../setup-format";
 import { type SetupWait, readSetupWaitWith, waitsForSetup } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
 import { wantTerminalFocus } from "../terminal-focus";
@@ -150,6 +150,15 @@ export interface RunChopOptions {
 	target?: { session: string | null };
 	/** Text the person edited for this run, typed or sent in place of the chop's once. */
 	text?: string;
+}
+
+/**
+ * Whether a worktree Start work opened stays in the background (issue 701):
+ * nothing is selected, the tab and the keyboard stay, and the issues board
+ * stays open. Only Start work passes it.
+ */
+export interface StayOption {
+	stay?: boolean;
 }
 
 /** What approving a bot from its dialog came to. `changed`: saved, but the file or its workflow settings changed meanwhile, so the bot needs approval again. */
@@ -888,9 +897,11 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * never retried here. A request that did not get through is a failed result.
 	 * `tag`, the id of a saved tag, is given to the worktree when Timber
 	 * reports it created one, even by a run that failed after; Work, or none,
-	 * gives nothing.
+	 * gives nothing. With `stay` (Start work while "Show the new worktree
+	 * after Start work" is off, issue 701), nothing is selected: the issues
+	 * board stays open and is read again, so its card shows the worktree.
 	 */
-	newWorktree(request: NewWorktreeRequest, tag?: string): Promise<WorktreeCommandResult>;
+	newWorktree(request: NewWorktreeRequest, tag?: string, options?: StayOption): Promise<WorktreeCommandResult>;
 	/**
 	 * Open a branch or a worktree with `timber open`. Reads the repository
 	 * again and selects as `newWorktree` does. `tag`, as there, is given only
@@ -1150,10 +1161,14 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * how to start it. The wait is kept in memory only. With `shell` and no
 	 * agent, a shell starts after setup is there, as an agent would, never
 	 * waiting. The worktree is looked up as `newWorktree` selects it.
+	 * With `stay` (issue 701), the sessions start in the background: the
+	 * selection, the tab, and the keyboard stay where they are, and a setup
+	 * or agent session that does not start says so in a toast, since its
+	 * pane is not on screen.
 	 * Answers at once, without waiting for the sessions: false when the list
 	 * does not have the worktree, and then nothing starts. Never throws.
 	 */
-	startSessionsIn(repository: string, worktree: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }): boolean;
+	startSessionsIn(repository: string, worktree: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }, options?: StayOption): boolean;
 	/**
 	 * Read whether an agent started beside a new worktree's setup waits for it
 	 * (`wait_for_setup`), from the settings that apply to the repository
@@ -4746,7 +4761,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * asked for once. The repository is read again after every outcome,
 	 * because even a failure can leave a new worktree behind.
 	 */
-	async function runWorktreeCommand(repository: string, ask: () => Promise<WorktreeCommandResult>, tag?: string): Promise<WorktreeCommandResult> {
+	async function runWorktreeCommand(repository: string, ask: () => Promise<WorktreeCommandResult>, tag?: string, stay = false): Promise<WorktreeCommandResult> {
 		let result: WorktreeCommandResult;
 		try {
 			result = await ask();
@@ -4757,7 +4772,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		// Only a worktree this run made takes the tag: one that was there keeps its own.
 		if (result.outcome !== "cancelled" && result.created && result.worktree) await tagCreated(repository, [result.worktree.path], tag);
 		await reloadOne(repository);
-		if (result.outcome !== "cancelled" && result.worktree) selectReported(repository, result.worktree);
+		if (stay) {
+			// The board stays open, so it is read again: the card then offers its worktree, not Start work.
+			if (state.board === repository) void refreshBoard(repository);
+		} else if (result.outcome !== "cancelled" && result.worktree) selectReported(repository, result.worktree);
 		return result;
 	}
 
@@ -5732,14 +5750,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (session.kind === "terminal" && session.toast !== null) showToast(session.toast, true);
 	}
 
-	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }): boolean {
+	function startSessionsIn(repositoryPath: string, reported: ReportedWorktree, sessions: { setup: boolean; workflow?: string; agent: SessionAgent | null; shell?: boolean }, options: StayOption = {}): boolean {
 		const worktree = listedReported(repositoryPath, reported);
 		// Not in the list, for example because reading it again failed: there is no pane to start in.
 		if (!worktree) return false;
-		// The person asked for this session, so it takes the keyboard once it shows, also from a dialog that just closed.
-		wantTerminalFocus(worktree.id);
-		update({ tab: "workspace" });
-		select(worktree.id);
+		const stay = options.stay === true;
+		if (!stay) {
+			// The person asked for this session, so it takes the keyboard once it shows, also from a dialog that just closed.
+			wantTerminalFocus(worktree.id);
+			update({ tab: "workspace" });
+			select(worktree.id);
+		}
+		// In the background, the pane that would say why a session did not start is not on screen: a toast says it.
+		const started = (id: string | null, name: string) => {
+			if (stay && id === null) showToast(describeNotStartedInBackground(name, worktreeLabel(worktree)), true);
+		};
 		// The pane gives each session its real size once it shows.
 		const request = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 };
 		const agent = sessions.agent;
@@ -5749,7 +5774,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const wait = sessions.setup && agent !== null ? readSetupWait(repositoryPath) : Promise.resolve(null);
 			// One request at a time per worktree, so the agent is asked for once the setup session is there. Setup keeps running.
 			const setupId = sessions.setup ? await openTerminalInTurn({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } }) : null;
-			if (agent !== null) await startAgentAfterSetup(request, worktreeLabel(worktree), agent, { wait, workflow, setupId });
+			if (sessions.setup) started(setupId, WORKTREE_SETUP_SESSION_NAME);
+			if (agent !== null) await startAgentAfterSetup(request, worktreeLabel(worktree), agent, { wait, workflow, setupId }, started);
 			else if (sessions.shell === true) await openTerminalInTurn(request);
 		})();
 		return true;
@@ -5758,9 +5784,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/**
 	 * Start the agent of `startSessionsIn`: at once, or, when Timber's agent
 	 * settings say `wait_for_setup`, once the setup session ended with exit
-	 * code 0. Otherwise a toast says why it did not start.
+	 * code 0. Otherwise a toast says why it did not start. `started` hears
+	 * what the agent's start answered, and not when the wait held it back.
 	 */
-	async function startAgentAfterSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { wait: Promise<SetupWait | null>; workflow: string | null; setupId: string | null }): Promise<void> {
+	async function startAgentAfterSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { wait: Promise<SetupWait | null>; workflow: string | null; setupId: string | null }, started: (id: string | null, name: string) => void): Promise<void> {
 		// Listened for before the read answers, so a setup that ends, or is closed, meanwhile is still heard.
 		const ended = setup.setupId === null ? Promise.resolve(undefined) : setupEnded(setup.setupId);
 		const rule = await setup.wait;
@@ -5776,7 +5803,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return;
 			}
 		}
-		await openTerminalInTurn({ ...request, ...agentRequest(agent) });
+		started(await openTerminalInTurn({ ...request, ...agentRequest(agent) }), sessionAgentLabel(agent));
 	}
 
 	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
@@ -6461,7 +6488,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		showToast,
 		dismissToast,
-		newWorktree: (request, tag) => runWorktreeCommand(request.repository, () => engine.newWorktree(request), tag),
+		newWorktree: (request, tag, options) => runWorktreeCommand(request.repository, () => engine.newWorktree(request), tag, options?.stay === true),
 		openWorktree: (request, tag) => runWorktreeCommand(request.repository, () => engine.openWorktree(request), tag),
 		async listBranches(repository) {
 			try {

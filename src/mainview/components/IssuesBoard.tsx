@@ -24,7 +24,7 @@ import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
-import { type CardAction, type FieldActions, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
+import { type CardAction, type FieldActions, type IssueActions, IssueColumns, IssueTable, focusIssueTitle } from "./IssueViews";
 import type { AssignActions } from "./AssigneeMenu";
 import { assigneeMenu } from "../issue-assign-format";
 import { type SprintState, describeSprint, labelsMenu, milestoneFieldMenu, priorityMenu, sprintMenu, sprintNotSettable } from "../issue-fields-format";
@@ -577,8 +577,7 @@ function detailsPanel(parts: BoardParts, panel: DetailsPanel) {
 	const close = () => {
 		store.closeIssueDetails(repository);
 		// The keyboard goes back to the title that opened it, when it is still on the board.
-		const title = [...document.querySelectorAll<HTMLElement>(".issues-board [data-issue-url]")].find(element => element.dataset.issueUrl === panel.target.url);
-		title?.focus();
+		focusIssueTitle(panel.target.url);
 	};
 	return (
 		<IssueDetailsPanel

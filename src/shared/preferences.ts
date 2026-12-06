@@ -47,6 +47,14 @@ export interface Preferences {
 	 */
 	showIgnoredFiles: boolean;
 	/**
+	 * Whether Start work on the issues board shows the worktree it created
+	 * (issue 701): selects it, shows its Workspace tab, and gives its terminal
+	 * the keyboard. Off, the board stays open and the worktree, its setup, and
+	 * its agent start in the background. On by default, and so is a file
+	 * saved before it. Only Start work follows it.
+	 */
+	focusAfterStartWork: boolean;
+	/**
 	 * The tags a worktree can have (issue 409), Work first: it is the default
 	 * and cannot be removed. Work and Review until a list is saved.
 	 */
@@ -249,6 +257,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => ({ ...value }),
 	},
 	showIgnoredFiles: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	focusAfterStartWork: {
 		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,

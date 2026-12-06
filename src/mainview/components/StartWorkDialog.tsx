@@ -10,6 +10,7 @@ import type { Submission } from "../store/submission";
 import { WorktreeDialogFrame } from "./NewWorktreeDialog";
 import { createWorktreeDialogController } from "./worktree-modes/dialog-controller";
 import type { WorktreeDialogMode } from "./worktree-modes/mode";
+import { focusIssueTitle } from "./IssueViews";
 import { reportedLabel } from "./worktree-modes/new-branch-model";
 import { type StartWorkModel, type StartWorkState, createStartWorkModel, describeStartWorkStep, startWorkCommand } from "./worktree-modes/start-work-model";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./worktree-modes/workflow-choice";
@@ -148,7 +149,8 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	const selector = choice?.ok ? choice.selector : null;
 	const { submission, state: submissionState } = useSubmission(() => store.closeDialog());
 	const [controller] = useState(() => createWorktreeDialogController(store, repository.path, submission));
-	const [model] = useState(() => createStartWorkModel(store, repository.path, request.issue, selector ?? ""));
+	// Off, "Show the new worktree after Start work" leaves the board open (issue 701).
+	const [model] = useState(() => createStartWorkModel(store, repository.path, request.issue, selector ?? "", () => !store.getState().preferences.focusAfterStartWork));
 	const { workflows, tag } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 	const modelState = useSyncExternalStore(model.subscribe, model.getState, model.getState);
 	useEffect(() => {
@@ -161,6 +163,12 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 	}, [controller, selector, store]);
 	if (selector === null) return null;
 
+	const submit = async (chosen: WorktreeDialogMode) => {
+		const stays = !store.getState().preferences.focusAfterStartWork;
+		// In the background the board stays, and the keyboard goes to the issue's title, which stays on the card
+		// when the board, read again, swaps its Start work for Open worktree. After the dialog has given it back.
+		if (await controller.submit(chosen) && stays) setTimeout(() => focusIssueTitle(request.issue.url), 0);
+	};
 	const mode = startWorkMode(model, modelState, repository, request.issue, selector, submission, workflows, { tags: state.preferences.tags, chosen: tag, onPick: controller.pickTag });
 	return (
 		<WorktreeDialogFrame
@@ -177,7 +185,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 			setupWait={state.setupWaits[repository.path]}
 			onSelect={controller.select}
 			onPickAgent={controller.pickAgent}
-			onSubmit={chosen => void controller.submit(chosen)}
+			onSubmit={chosen => void submit(chosen)}
 			onClose={() => store.closeDialog()}
 		/>
 	);

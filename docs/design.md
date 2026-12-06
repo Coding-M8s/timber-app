@@ -1320,6 +1320,18 @@ logins. The app never reads a tracker login and never signs in.
   their work. A worktree that worked closes the dialog as New worktree
   does; the toast also says whom the issue was assigned to, that they
   keep it, or that Timber could not assign it (the worktree stays).
+  With Settings, Layout, "Show the new worktree after Start work" off
+  (issue 701; on by default), the board stays open instead: nothing is
+  selected, the tab stays, and the worktree, its setup, and its agent
+  start in the background. The board is read again, so the card offers
+  Open worktree, and the keyboard goes to the issue's title. The toast
+  names the worktree and adds "<agent> starts in the new worktree in the
+  background." when an agent starts (one that waits for setup says so in
+  a toast of its own); a setup or agent session that
+  does not start says so in a problem toast, "<session> did not start in
+  <worktree>. Open the worktree to see why.", since its pane is not on
+  screen. Only Start work follows the setting: New worktree, Check out
+  PR, and `timber new` handoffs always show the new worktree.
 - Assigning (issue 633). The List's assignee and the details panel's
   Assignee chip are buttons that open an "Assign to" menu: the people
   the tracker allows, from `timber __app-issues people`, sorted by name,
@@ -2940,10 +2952,11 @@ logins. The app never reads a tracker login and never signs in.
   what is wrong. A status that cannot be read shows "Could not read the
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows.
-  Settings, Layout has three groups, in this order: "Window" (Sidebar side,
+  Settings, Layout has four groups, in this order: "Window" (Sidebar side,
   then Zoom), "Plan limits" ("Where the limits show": in the title bar or
   at the foot of the sidebar, and "Usage colors", with one picker for each
-  range and "Restore default colors"), and "Files" (Show ignored files). The
+  range and "Restore default colors"), "Files" (Show ignored files), and
+  "Issues board" (Show the new worktree after Start work, issue 701). The
   colors take effect and save as they are picked. Restoring the defaults
   makes the ranges follow the active theme again. A custom color with too
   little contrast stays on the meter fill, and the percentage uses the
