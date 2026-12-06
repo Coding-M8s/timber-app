@@ -1,7 +1,8 @@
-import { type AgentBrand, type ShownStatus, agentBrand, childBadge, describeNotableChildren, describeSessionState, describeSessionStatus, hasStatusMark, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
+import { type AgentBrand, type ShownStatus, agentBrand, describeNotableChildren, describeSessionState, describeSessionStatus, hasStatusMark, statusName, sessionInitials, shortMessage, shownStatus, urgencyRank } from "../shared/session-status";
 import { agentById } from "../shared/agent-registry";
 import { type EndedAgent, type TerminalSession, describeAgentExit, describeTerminalExit, sessionKindName } from "../shared/terminal";
 import { type SeenStatuses, isSeen } from "./seen-status";
+import { type RowReview, type RowSubagents, describeReview, describeSubagents } from "./row-activity-format";
 import { type Chord, type ChordKeys, DEFAULT_SHORTCUTS, matchesChord } from "../shared/shortcuts";
 
 /** A line for the terminals that end with the app, as when it quits to uninstall or restart, or null when none runs. */
@@ -260,13 +261,15 @@ export interface RowSessionMark {
 	/** The agent's icon to show instead of `initial`, or null for letters. */
 	brand: AgentBrand | null;
 	status: ShownStatus;
-	/** How many of its children run or reported an error, and the most urgent of their statuses, or null when there are none. */
-	badge: { count: number; status: ShownStatus } | null;
+	/** Its subagents mark (issue 559): how many of its children run or reported an error, the most urgent of their statuses, and their words. Null when there are none. */
+	subagents: RowSubagents | null;
+	/** Its review mark (issue 559): its running children named as reviewers, or null when none runs. */
+	review: RowReview | null;
 	/** Whether the person has seen this Done, Error, or crash (see ../seen-status.ts). */
 	seen: boolean;
 	/** Whether it is a sleeping chip's agent, not started (issue 554): drawn dimmed, with no status. Its `status` is then unknown. */
 	asleep: boolean;
-	/** Such as "Codex: Needs you: approval. approve Write: src/a.ts. 2 tasks: 2 working", "Codex: Done, seen", or "Codex: not started". */
+	/** Such as "Codex: Needs you: approval. approve Write: src/a.ts. 2 subagents running: review working; tests working. Reviewing", "Codex: Done, seen", or "Codex: not started". */
 	words: string;
 }
 
@@ -321,17 +324,22 @@ export function describeRowSessions(sessions: readonly RowSession[], seen: SeenS
 	const initials = sessionInitials(lettered.map(session => session.name));
 	const marks = marked.map((session, index): RowSessionMark => {
 		const initial = brands[index] === null ? initials[lettered.indexOf(session)]! : "";
-		if (isAsleep(session)) return { id: session.id, initial, brand: session.brand, status: { kind: "unknown" }, badge: null, seen: false, asleep: true, words: describeNotStarted(session.name) };
+		if (isAsleep(session)) return { id: session.id, initial, brand: session.brand, status: { kind: "unknown" }, subagents: null, review: null, seen: false, asleep: true, words: describeNotStarted(session.name) };
 		const wasSeen = isSeen(seen, session);
+		const name = statusName(session);
+		const subagents = describeSubagents(name, session);
+		const review = describeReview(name, session);
 		return {
 			id: session.id,
 			initial,
 			brand: brands[index]!,
 			status: shownStatus(session),
-			badge: childBadge(session),
+			subagents,
+			review,
 			seen: wasSeen,
 			asleep: false,
-			words: describeSessionStatus(session, wasSeen),
+			// The row says its children with their names, where the chip only counts them.
+			words: describeSessionStatus(session, wasSeen, [subagents?.sentence, review?.sentence].filter(Boolean).join(". ")),
 		};
 	});
 	const others = sessions.filter(session => !isAsleep(session) && !hasStatusMark(session) && session.state.kind === "running").length;
@@ -347,7 +355,7 @@ function fitMarks(marks: readonly RowSessionMark[]): { shown: RowSessionMark[]; 
 	if (marks.length <= ROW_AGENT_MARKS) return { shown: [...marks], hidden: { count: 0, words: "" } };
 	// A child that needs the person makes its session need them too. An unseen status asks more of the person than the same status seen.
 	// An agent not started asks nothing of the person, so it is the first to go behind the count.
-	const rank = (mark: RowSessionMark) => mark.asleep ? Number.MAX_SAFE_INTEGER : Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.badge ? urgencyRank(mark.badge.status.kind) * 2 : Infinity);
+	const rank = (mark: RowSessionMark) => mark.asleep ? Number.MAX_SAFE_INTEGER : Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.subagents ? urgencyRank(mark.subagents.status.kind) * 2 : Infinity);
 	const kept = new Set([...marks].sort((one, other) => rank(one) - rank(other)).slice(0, ROW_AGENT_MARKS - 1));
 	const rest = marks.filter(mark => !kept.has(mark));
 	const words = `${rest.length} more: ${rest.map(mark => `${mark.words}.`).join(" ")}`;

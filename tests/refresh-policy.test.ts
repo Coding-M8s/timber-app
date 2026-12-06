@@ -247,4 +247,102 @@ describe("createRefreshPolicy", () => {
 		expect(reads).toEqual([]);
 		expect(clock.waiting()).toBe(0);
 	});
+
+	describe("worktrees where an agent's turn runs (issue 559)", () => {
+		const busy = (selected: AttendedWorktree | null, worktrees: AttendedWorktree[], visible = true): Attention => ({ visible, focused: visible, selected, session: null, busy: worktrees });
+
+		test("are checked too, and a changed stamp announces the repository; the first stamp is only the baseline", async () => {
+			const { policy, announced, stamps, reads, advance } = setup();
+			policy.attend(busy(A_MAIN, [B_MAIN]));
+			await advance(0);
+			expect(reads.sort()).toEqual([A_MAIN.worktree, B_MAIN.worktree].sort());
+			expect(announced).toEqual([]);
+			stamps.set(B_MAIN.worktree, "edited");
+			await advance(4000);
+			expect(announced).toEqual([B]);
+			// The same stamp again is no change.
+			await advance(4000);
+			expect(announced).toEqual([B]);
+		});
+
+		test("take turns, one check at a time, and the selected one is not checked twice", async () => {
+			const { policy, reads, advance } = setup();
+			policy.attend(busy(A_FEAT, [A_FEAT, A_MAIN, B_MAIN]));
+			await advance(0);
+			await advance(4000);
+			await advance(4000);
+			const busyReads = reads.filter(read => read !== A_FEAT.worktree);
+			expect(busyReads).toEqual([A_MAIN.worktree, B_MAIN.worktree, A_MAIN.worktree]);
+		});
+
+		test("a stamp that cannot be read keeps the last one, so a change across it is still seen", async () => {
+			const { policy, announced, stamps, advance } = setup();
+			policy.attend(busy(null, [B_MAIN]));
+			await advance(0);
+			stamps.set(B_MAIN.worktree, null);
+			await advance(4000);
+			expect(announced).toEqual([]);
+			stamps.set(B_MAIN.worktree, "edited");
+			await advance(4000);
+			expect(announced).toEqual([B]);
+		});
+
+		test("stop being checked once the turn ends, and nothing is checked while the window is hidden", async () => {
+			const { policy, reads, advance } = setup();
+			policy.attend(busy(null, [B_MAIN]));
+			await advance(0);
+			expect(reads).toEqual([B_MAIN.worktree]);
+			policy.attend(busy(null, []));
+			await advance(20_000);
+			expect(reads).toEqual([B_MAIN.worktree]);
+			policy.attend(busy(null, [B_MAIN], false));
+			await advance(20_000);
+			expect(reads).toEqual([B_MAIN.worktree]);
+		});
+
+		test("a change of attention during a slow check does not start the next one sooner than its pacing", async () => {
+			const clock = manualClock();
+			const reads: string[] = [];
+			let answer: (stamp: string) => void = () => {};
+			const policy = createRefreshPolicy({
+				announce: () => {},
+				readStamp: worktree => {
+					reads.push(worktree.worktree);
+					return new Promise<string>(resolve => {
+						answer = resolve;
+					});
+				},
+				schedule: clock.schedule,
+				now: clock.now,
+			});
+			policy.attend(busy(null, [B_MAIN]));
+			clock.advance(0);
+			await settle();
+			expect(reads).toHaveLength(1);
+			// Git takes 2 seconds, so the next check waits ten times that; the focus going meanwhile does not hurry it.
+			clock.advance(2000);
+			policy.attend({ ...busy(null, [B_MAIN]), focused: false });
+			answer("clean");
+			await settle();
+			await settle();
+			clock.advance(4000);
+			await settle();
+			expect(reads).toHaveLength(1);
+			clock.advance(16_000);
+			await settle();
+			expect(reads).toHaveLength(2);
+			policy.stop();
+		});
+
+		test("a worktree that is busy again starts from a new baseline", async () => {
+			const { policy, announced, stamps, advance } = setup();
+			policy.attend(busy(null, [B_MAIN]));
+			await advance(0);
+			policy.attend(busy(null, []));
+			stamps.set(B_MAIN.worktree, "edited between turns");
+			policy.attend(busy(null, [B_MAIN]));
+			await advance(0);
+			expect(announced).toEqual([]);
+		});
+	});
 });

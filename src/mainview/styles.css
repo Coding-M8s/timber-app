@@ -1988,6 +1988,51 @@ pre:focus-visible {
 	height: 8px;
 }
 
+/*
+ * What an agent is doing, beside its mark on the row (issue 559). Its
+ * subagents: a fan and the count, in the most urgent one's state color, with
+ * that state's shape when it is not Working. No outline: the solid outline is
+ * the agent's, and a dashed one means seen.
+ */
+.row-subagents,
+.row-review,
+.row-editing {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	line-height: 1;
+	font-size: 10px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.row-subagents .status-glyph,
+.row-review .status-glyph {
+	width: 8px;
+	height: 8px;
+}
+
+.activity-glyph {
+	flex: none;
+	display: block;
+}
+
+/* A subagent that reviews: a thin outline in its state's color around a magnifier and the word. */
+.row-review {
+	padding: 1px 4px 1px 3px;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	font-family: var(--font-ui);
+	font-weight: 500;
+}
+
+/* The files changed this turn: a pencil and the count, in the color of changed files. */
+.row-editing {
+	font-family: var(--font-mono);
+	color: var(--modified);
+}
+
 /* A collapsed repository's agents, summed up beside its name, such as "1 needs you, 2 working". */
 .group-status {
 	flex: 0 1 auto;

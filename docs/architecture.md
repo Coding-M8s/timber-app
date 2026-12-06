@@ -1645,9 +1645,18 @@ repository through the path described [above](#shared-state-and-live-updates).
 - **Edits in the working tree (`src/bun/worktree-stamp.ts`).** Saving a file
   touches no Git metadata, so while the window shows, the selected worktree
   is checked every 4 seconds, never sooner than ten times as long as the last
-  check took. The check reads `git status` with the Changes view's options,
-  plus the size and modification time of the first 200 files it lists, so
-  editing a file that was already modified counts too. A different answer
+  check took. The worktrees where an agent's turn runs (`Attention.busy`,
+  issue 559) are checked too, on a timer of their own, one at a time in
+  turn with the same pacing, so the editing mark on a row that is not
+  selected keeps up; the first stamp of one is only its baseline, and one
+  whose turn ended is forgotten. A check under way is not hurried by a
+  change of the window's attention. A worktree that turns selected, or
+  stops being selected, starts from a new baseline, so an edit in that
+  moment shows at its next change. An agent left at Needs you keeps its
+  turn, so its worktree is checked for as long as the window shows. The
+  check reads `git status` with the Changes view's options, plus the size
+  and modification time of the first 200 files it lists, so editing a file
+  that was already modified counts too. A different answer
   from the last one is reported as a change of that worktree's repository.
   A check that fails, or does not answer within 10 seconds, counts as not
   read and keeps the last answer to compare with.
@@ -9732,14 +9741,63 @@ What the agent prints on screen is still never read, parsed, or answered.
     descendants, and `done` and `error` stay until then. A Done task does
     not fade on a timer; Claude Code clears its own.
   - *Count.* A session with running tasks gets a small count beside its
-    mark, on its sidebar row and its chip (`ChildBadge` in
+    mark on its chip (`ChildBadge` in
     `src/mainview/components/ChildTasks.tsx`): the shape and color of the
     most urgent counted task's state, and how many are counted, so a task
-    that needs you shows its diamond. A shell whose program reports only
+    that needs you shows its diamond. On its sidebar row the same count is
+    the subagents mark after the agent's outline (issue 559, below). A shell whose program reports only
     tasks gets a mark while any is counted (`hasStatusMark`). The descriptions say it
     in words, such as "Claude Code: Working. 3 tasks: 1 needs you, 2
     working"; the command palette gets the same words and keeps its marks
     without the count.
+  - *Row marks (issue 559).* `src/mainview/row-activity-format.ts` works
+    out what a sidebar row shows beside an agent's mark, and
+    `src/mainview/components/ActivityMarks.tsx` draws it; `AgentMarks` in
+    `WorktreeRow.tsx` puts the agent's mark and its marks together, for the
+    row and the phone's Workspace rows. The subagents mark counts as the chip
+    does (`childBadge`) and names each counted task by `childName`. The
+    review mark takes the running tasks (`runningChildren`, so not an Error
+    one) whose `childName` has the word "review" or "reviewer", in any case
+    (`reviewChildren` in `src/shared/session-status.ts`). A record carries no
+    role, so the name is the only sign that works for every agent. The row's
+    words name the tasks (`describeSessionStatus` takes them in place of the
+    chip's count), and call them subagents; the chip keeps "tasks". Which
+    agents report tasks, from above: Claude Code its background tasks, an
+    agent task among them, with its description as `title`, so a background
+    shell or monitor counts as a subagent too; Grok Build a record for each
+    subagent; OpenCode 2 a record for each of its busy or waiting sessions;
+    Codex 0.169 only the root, so it never shows these marks. Copilot CLI
+    sums its tasks into its one report.
+  - *Files changed this turn (issue 559).* The store keeps `turnStarts`:
+    for each worktree with an agent session in a turn, the changed files
+    (`Worktree.changes`, modified and untracked) when the turn started
+    (`src/mainview/turn-edits.ts`). A turn runs while an agent session's own
+    status, the root record and not a task, is Working or Needs you, as
+    `agentTurnEnded` reads it, so a task that needs the person does not end
+    it; it ends at Done, Idle, Error, or when the session ends or closes.
+    Only sessions of kind agent count, so an agent typed into a shell, and
+    an agent that reports no status, get no editing mark. The store settles
+    the starts whenever the sessions or the repositories change, as it does
+    the waiting order. A start not known yet, because the worktree was not
+    listed or its changes could not be read, is filled in by the first known
+    read, so an agent restored at launch before the list was read still
+    gets a start. The row's count is the changed files not among the
+    start's, shown only while an agent on the worktree is Working. It moves
+    when the worktree list is read again: on Git activity the repository
+    watcher sees, and on an edit the stamp check sees, which covers the
+    selected worktree and every worktree in a turn (`busyWorktrees` in
+    `src/mainview/store/state.ts`, sent as `Attention.busy`; see
+    [watching for changes](#watching-for-changes)). A turn's start is what
+    the list said when the turn started, so an edit made just before it
+    and not read yet counts as the turn's.
+    The watcher cannot tell whose change it is, so every change in a turn
+    counts as the agent's. Limits: a file changed before the turn does not
+    count again; a commit in the turn takes its files out; a window
+    reloaded mid-turn starts again from what is changed then; and agents on
+    one worktree share one start. The only contract change is the optional
+    `busy` list on `Attention` (`src/shared/attention.ts`), which `rpc.ts`
+    carries as it is; the marks read `TerminalSession` and `Worktree` as
+    they were.
   - *Still working.* A root that says Done or Idle while tasks run reads
     "Done, tasks still running" beside the chips and in the descriptions.
     The words beside the chips are a live region, so they hold no count

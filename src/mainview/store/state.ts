@@ -35,6 +35,8 @@ import type { AgentWorktreeParents } from "../../shared/agent-worktrees";
 import type { ArenaList } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { Repository, TimberFailure, TimberStatus, Worktree } from "../../shared/model";
+import { type TurnStarts, editedThisTurn } from "../turn-edits";
+import type { AttendedWorktree } from "../../shared/attention";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { SavedSession } from "../../shared/saved-sessions";
 import type { TerminalSession } from "../../shared/terminal";
@@ -784,6 +786,13 @@ export interface AppState {
 	 */
 	waitingOrder: readonly string[];
 	/**
+	 * Each worktree whose agents are in a turn, by id, with the files changed
+	 * when the turn started (issue 559, see ../turn-edits.ts). Kept from
+	 * `terminals` and `repositories` by the store; read it through
+	 * `editedThisTurnOf`.
+	 */
+	turnStarts: TurnStarts;
+	/**
 	 * The sessions shown as Done that the person has not seen since, by id,
 	 * the one that finished first first (see `withFinishedOrder` in
 	 * ../waiting.ts). Read it through `finishedSessions`.
@@ -1047,6 +1056,7 @@ export const initialState: AppState = {
 	sleepRefusals: {},
 	unseenSessions: [],
 	waitingOrder: [],
+	turnStarts: {},
 	finishedOrder: [],
 	seenStatuses: {},
 	terminalProblem: null,
@@ -1351,6 +1361,25 @@ export function chipsOf(state: Pick<AppState, "terminals" | "savedChips" | "sett
 	for (const session of sessions) if (!used.has(session.id)) chips.push({ kind: "session", session });
 	for (const { chip, place } of placed.sort((a, b) => a.place - b.place)) chips.splice(Math.min(place, chips.length), 0, chip);
 	return chips;
+}
+
+/**
+ * The worktrees where an agent's turn runs (issue 559), less the selected
+ * one, which the main process checks for edits already: it checks these too,
+ * so their rows' editing marks keep up. As the part of `Attention` that says
+ * so.
+ */
+export function busyWorktrees(state: Pick<AppState, "turnStarts" | "repositories">, selected: Pick<AttendedWorktree, "id"> | null): { busy?: AttendedWorktree[] } {
+	const busy = state.repositories.flatMap(repository => repository.worktrees
+		.filter(worktree => worktree.id !== selected?.id && Object.hasOwn(state.turnStarts, worktree.id))
+		.map(worktree => ({ repository: repository.path, worktree: worktree.path, id: worktree.id })));
+	// Left out when there are none, as `Attention.busy` allows.
+	return busy.length === 0 ? {} : { busy };
+}
+
+/** How many files the turn of an agent on a worktree changed, for its row's editing mark, or null when it shows none (see ../turn-edits.ts). */
+export function editedThisTurnOf(state: Pick<AppState, "turnStarts" | "terminals">, worktree: Worktree): number | null {
+	return editedThisTurn(state.turnStarts, worktree, state.terminals);
 }
 
 /**

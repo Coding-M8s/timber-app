@@ -28,7 +28,7 @@ const asleep = (id: string, name: string, brand: SleepingRowSession["brand"] = n
 describe("a sleeping chip's mark on its row", () => {
 	test("is the agent's icon, not started, with no status, and says so in its words and the row's sentence", () => {
 		const row = describeRowSessions([asleep("saved-1", "Claude Code", "claude")]);
-		expect(row.marks).toEqual([{ id: "saved-1", initial: "", brand: "claude", status: { kind: "unknown" }, badge: null, seen: false, asleep: true, words: "Claude Code: not started" }]);
+		expect(row.marks).toEqual([{ id: "saved-1", initial: "", brand: "claude", status: { kind: "unknown" }, subagents: null, review: null, seen: false, asleep: true, words: "Claude Code: not started" }]);
 		expect(row.sentence).toBe("Claude Code: not started.");
 		// Nothing runs, so nothing counts as running.
 		expect(row.others).toBe(0);

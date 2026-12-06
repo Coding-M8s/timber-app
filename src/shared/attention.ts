@@ -5,7 +5,8 @@
  *
  * The main process watches every repository in the list all the time, but it
  * reports changes only while the window shows, and it checks the selected
- * worktree for edits that leave Git's own files alone.
+ * worktree, and the worktrees where an agent's turn runs, for edits that
+ * leave Git's own files alone.
  */
 export interface Attention {
 	/** False while the window is minimized or otherwise hidden. Nothing is refreshed then. */
@@ -21,6 +22,12 @@ export interface Attention {
 	 * quit (see src/bun/session-layout.ts).
 	 */
 	session: string | null;
+	/**
+	 * The worktrees where an agent's turn runs (issue 559), also checked now
+	 * and then for edits, so the editing mark on their rows keeps up when they
+	 * are not selected. None when left out.
+	 */
+	busy?: readonly AttendedWorktree[];
 }
 
 export interface AttendedWorktree {
@@ -45,7 +52,12 @@ export function sameAttention(left: Attention, right: Attention): boolean {
 		&& left.selected?.repository === right.selected?.repository
 		&& left.selected?.worktree === right.selected?.worktree
 		&& left.selected?.id === right.selected?.id
-		&& left.session === right.session;
+		&& left.session === right.session
+		&& sameWorktrees(left.busy ?? [], right.busy ?? []);
+}
+
+function sameWorktrees(left: readonly AttendedWorktree[], right: readonly AttendedWorktree[]): boolean {
+	return left.length === right.length && left.every((worktree, index) => worktree.repository === right[index]!.repository && worktree.worktree === right[index]!.worktree && worktree.id === right[index]!.id);
 }
 
 /**

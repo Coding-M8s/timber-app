@@ -60,14 +60,15 @@ describe("a session's tasks in words", () => {
 		expect(describeTerminalState(done)).toBe("Done, tasks still running");
 		expect(describeSessionStatus(done)).toBe("Claude Code: Done, tasks still running. 2 tasks: 2 working");
 		expect(describeSessionChip(done, false)).toBe("Agent, claude. Done, tasks still running. 2 tasks: 2 working");
-		expect(describeRowSessions([done]).sentence).toBe("Claude Code: Done, tasks still running. 2 tasks: 2 working.");
+		// The row names them, where the chip only counts them (issue 559).
+		expect(describeRowSessions([done]).sentence).toBe("Claude Code: Done, tasks still running. 2 subagents running: a working; b working.");
 	});
 
 	test("a shell whose program reports only tasks still gets a mark while they run", () => {
 		const shell = session({ kind: "terminal", status: null, children: [child("a", "working")] });
 		expect(hasStatusMark(shell)).toBe(true);
 		expect(hasStatusMark({ ...shell, children: [child("a", "done")] })).toBe(false);
-		expect(describeRowSessions([shell]).marks[0]!.badge).toEqual({ count: 1, status: { kind: "working", progress: null } });
+		expect(describeRowSessions([shell]).marks[0]!.subagents).toMatchObject({ count: 1, status: { kind: "working", progress: null } });
 	});
 
 	test("a task that needs you counts as the session needing you, but tasks never make it Working", () => {
@@ -171,9 +172,11 @@ describe("tasks in the app", () => {
 		const { store, agent } = await withTasks();
 		store.showSession(agent.id);
 		const markup = render(store);
-		// Two on the page: the row's and the chip's, each with the diamond of the task that needs you.
-		expect(markup.match(/<span class="child-badge status-needs-you" aria-hidden="true"><svg class="status-glyph status-needs-you"[^]*?<\/svg>3<\/span>/g)).toHaveLength(2);
-		expect(markup).toContain("Codex: Working. Running 4 tasks. 3 tasks: 1 needs you, 2 working.");
+		// The chip's count, with the diamond of the task that needs you.
+		expect(markup.match(/<span class="child-badge status-needs-you" aria-hidden="true"><svg class="status-glyph status-needs-you"[^]*?<\/svg>3<\/span>/g)).toHaveLength(1);
+		// The row's, after the agent's outline (issue 559): the fan, the diamond, and the count, each task in its tooltip.
+		expect(markup).toMatch(/<span class="row-subagents status-needs-you" title="Codex: 3 subagents, 1 needs you\.\nbun run dev:web: working\nReview the diff: working, 40%\nRun the tests: needs you: approval" aria-hidden="true"><svg class="activity-glyph"[^]*?<svg class="status-glyph status-needs-you"[^]*?<\/svg>3<\/span>/);
+		expect(markup).toContain("Codex: Working. Running 4 tasks. 3 subagents, 1 needs you: bun run dev:web working; Review the diff working, 40%; Run the tests needs you: approval. Reviewing.");
 		// The mock reports no app, so a Codex session keeps its own icon.
 		expect(markup).toContain("agent-icon-codex");
 		expect(markup).toContain('title="Agent, codex. Working. Running 4 tasks. 3 tasks: 1 needs you, 2 working. Double-click or F2 renames');
