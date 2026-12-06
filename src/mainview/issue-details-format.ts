@@ -88,7 +88,7 @@ const CHIP_ORDER: readonly DetailChip["field"][] = ["Status", "Assignee", "Prior
 export type SettableChip = "Priority" | "Sprint" | "Milestone";
 
 /** The words of a field that can be set but that the board cannot show yet. */
-const UNKNOWN_FIELD: Record<SettableChip, string> = { Priority: NO_PRIORITY, Sprint: "Sprint", Milestone: NO_MILESTONE_LABEL };
+const UNKNOWN_FIELD: Record<SettableChip, string> = { Priority: NO_PRIORITY, Sprint: "Unknown", Milestone: NO_MILESTONE_LABEL };
 
 /** The chips with one for each field that can be set here and has none yet, so each can still be set, in the mock's order. */
 export function withSettableChips(chips: readonly DetailChip[], settable: readonly SettableChip[]): DetailChip[] {

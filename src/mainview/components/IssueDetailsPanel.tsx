@@ -113,7 +113,8 @@ function BlockedSection({ issue, githubRepository, onOpenLink, onOpenIssue }: {
 function DetailsBody(props: DetailsPanelProps) {
 	const { panel, listed, sprint } = props;
 	const failure = describeDetailsFailure(panel.latest, panel.target.tracker);
-	const menus = listed === null ? null : props.actions.fields.menus(listed);
+	// The priority the panel shows is the details' once found, so its menu checks the same one.
+	const menus = listed === null ? null : props.actions.fields.menus(panel.found === null ? listed : { ...listed, priority: panel.found.priority });
 	const chips = withSettableChips(detailChips(listed, panel.found, sprint), settableChips(menus));
 	return (
 		<>
@@ -174,7 +175,7 @@ function ChipBar({ chips, labels, listed, menus, actions }: { chips: readonly De
 					</li>
 				))}
 			</ul>
-			{listed !== null && menus !== null
+			{listed !== null && menus !== null && menus.labels.choices.length > 0
 				? <FieldMenuButton tracker={listed.tracker} issueKey={listed.key} menu={menus.labels} value={labelsValue(labels)} busy={actions.fields.busy(listed, "labels")} onPick={change => actions.fields.onPick(listed, change)}>
 					{(labels ?? []).length === 0 ? <span className="issue-details-field-value">{NO_LABELS}</span> : <LabelChips labels={labels} />}
 				</FieldMenuButton>
@@ -192,7 +193,8 @@ function ChipValue({ chip, listed, menu, actions }: { chip: DetailChip; listed: 
 		const assignee = chip.value === "Unassigned" ? null : chip.value;
 		return listed === null ? <Assignee name={assignee} /> : <AssigneeControl issue={{ ...listed, assignee }} actions={actions} className="issue-details-assignee" />;
 	}
-	if (menu === null || listed === null) return <>{chip.value}</>;
+	// A menu with nothing to choose, such as GitHub's priorities when no issue on the board has one, stays text.
+	if (menu === null || listed === null || menu.choices.length === 0) return <>{chip.value}</>;
 	return <FieldMenuButton tracker={listed.tracker} issueKey={listed.key} menu={menu} value={chip.value} busy={actions.fields.busy(listed, menu.field)} onPick={change => actions.fields.onPick(listed, change)} />;
 }
 

@@ -12543,12 +12543,13 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and the released Timber 0.5.0:
   `unknown-priority-option-0.4.0.stderr` are written to Timber's contract
   and to Commander's words in the 0.4.0 assignee fixture, since setting a
   field writes to a real tracker.
-- `bun run test tests/bots.test.ts tests/bot-lifecycle.test.ts tests/issue-lists-parse.test.ts tests/issue-moves-parse.test.ts tests/issue-fields-format.test.ts tests/issue-fields-view.test.tsx tests/issue-fields-browser.test.ts tests/issue-assign-format.test.ts tests/issue-assign-view.test.tsx tests/issue-assign-browser.test.ts tests/issue-details-panel.test.ts tests/issue-details-view.test.tsx tests/issue-details-browser.test.ts tests/issue-board.test.tsx tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts tests/issue-moves-board.test.tsx tests/issue-moves-browser.test.ts tests/mock-issue-lists.test.ts tests/mock-commands.test.ts tests/quick-filters-board.test.tsx tests/quick-filters-browser.test.ts tests/mock.test.ts tests/store.test.ts`: 498 passed, 0 failed, 24 files, browser tests included.
+- `bun run test tests/bots.test.ts tests/bot-lifecycle.test.ts tests/issue-lists-parse.test.ts tests/issue-moves-parse.test.ts tests/issue-fields-format.test.ts tests/issue-fields-view.test.tsx tests/issue-fields-browser.test.ts tests/issue-assign-format.test.ts tests/issue-assign-view.test.tsx tests/issue-assign-browser.test.ts tests/issue-details-panel.test.ts tests/issue-details-view.test.tsx tests/issue-details-browser.test.ts tests/issue-board.test.tsx tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts tests/issue-moves-board.test.tsx tests/issue-moves-browser.test.ts tests/mock-issue-lists.test.ts tests/mock-commands.test.ts tests/quick-filters-board.test.tsx tests/quick-filters-browser.test.ts tests/mock.test.ts tests/store.test.ts tests/timings.test.ts`: 502 passed, 0 failed, 25 files, browser tests included.
 - tests/bots.test.ts checks `--priority`, `--sprint`, and `--milestone` in
   the arguments and the command shown, after `--assignee`, the update
   shape check, the record's three parts (and a record without them read as
   not asked), refuses parts it cannot read, and reads 0.4.0's "unknown
-  option" as unsupported with what it needs. tests/issue-lists-parse.test.ts
+  option" as unsupported with what it needs, both directly and through the
+  main process's commands with a stand-in Timber. tests/issue-lists-parse.test.ts
   reads a listed issue's priority exactly as named, null for none or a
   name not safe to show, and left out by an older record.
   tests/issue-fields-format.test.ts checks each menu (Linear's five
@@ -12558,7 +12559,9 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and the released Timber 0.5.0:
   note, why milestones are missing), the change and command of each entry,
   what runs nothing, and every toast. tests/issue-fields-view.test.tsx
   draws the chips as menu buttons for a listed issue and as text
-  otherwise, a sprint from a milestone as text and one from a Project
+  otherwise (and a Priority with nothing to choose as text), sets a Jira
+  issue's priority, which the panel then shows, and takes it out of the
+  sprint, which the board then lists without it, a sprint from a milestone as text and one from a Project
   iteration as a menu, one change of a field at a time with the board and
   panel read again, labels added and taken off, a priority the tracker
   does not have, and a Timber without the options.

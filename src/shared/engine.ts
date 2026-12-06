@@ -713,7 +713,8 @@ export interface Engine {
 	 * (./issue-lists.ts). `my-sprint` is `sprint --assigned`; from a Timber
 	 * without that option it is joined from `sprint` and `assigned`, and then
 	 * `partial` when it may miss some. Each issue says which worktree is
-	 * already linked to it. The answer is found (possibly empty, and for a
+	 * already linked to it, and, from Timber 0.5.0, its priority name
+	 * exactly as `--priority` takes it back (issue 634). The answer is found (possibly empty, and for a
 	 * sprint with the sprint's name), none (no current sprint), failed with a reason as for a
 	 * search (`not-configured` when the list is not set up), or a failure with
 	 * a message, marked unsupported when the Timber found has no
@@ -966,6 +967,12 @@ export interface Engine {
 	 * issues board moves a card with it, with `anyDirection` when the Timber
 	 * found has it (./issue-moves.ts), and its details panel posts a comment
 	 * with it, with the board's tracker. A comment sent again is added twice.
+	 * The board also assigns with it (`assignee`, issue 633) and sets the
+	 * priority, the sprint, the milestone, and one label at a time
+	 * (`priority`, `sprint`, `milestone`, `addLabels`, `removeLabels`, issue
+	 * 634), which Timber writes after the status and labels; the record says
+	 * how each went. A Timber older than those options refuses them before
+	 * any request, read as `unsupported`.
 	 */
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
 	/**
