@@ -13,7 +13,7 @@ import {
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectColumns, projectStatusesFor, shownIssueView, sprintProgress, statusGroupColumns, trackerColumns } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
 import { ISSUE_VIEWS, type IssueView } from "../../shared/layout";
-import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardToggles, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, milestoneMenu, shownIssues } from "../store/issue-board";
+import { type BoardToggle, type BoardView, type FilterGroup, type GoodRead, type IssueBoard, type LabelRead, assignKey, boardKey, boardToggles, fieldKey, boardView, emptyBoard, filterIds, filterMenu, hiddenDiagnostic, labelRead, milestoneMenu, shownIssues } from "../store/issue-board";
 import { type QuickFilters, hasQuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { QUICK_FILTERS_TEXT, describeLabelRead, describeShown } from "../quick-filter-format";
 import { QuickFiltersBar } from "./QuickFiltersBar";
@@ -24,9 +24,10 @@ import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
-import { type CardAction, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
+import { type CardAction, type FieldActions, type IssueActions, IssueColumns, IssueTable } from "./IssueViews";
 import type { AssignActions } from "./AssigneeMenu";
 import { assigneeMenu } from "../issue-assign-format";
+import { type SprintState, describeSprint, labelsMenu, milestoneFieldMenu, priorityMenu, sprintMenu, sprintNotSettable } from "../issue-fields-format";
 import { IssueDetailsPanel, focusDetailsTitle } from "./IssueDetailsPanel";
 import { type DetailsPanel, type DetailsTarget, showsListed } from "../store/issue-details";
 import { detailsHere } from "../issue-details-format";
@@ -239,6 +240,39 @@ function issueActions(parts: BoardParts): IssueActions {
 		shown: issue => showsListed(board.details, issue),
 		detailsHere: issue => detailsHere(issue.tracker, issue.url, githubRepository),
 		assign: assignActions(parts),
+		fields: fieldActions(parts),
+	};
+}
+
+/**
+ * Where the board knows the issue is: on a sprint list the issue it lists
+ * is in that sprint; elsewhere the sprint is named from the last sprint
+ * list read, and where the issue is is not known.
+ */
+function sprintStateOf({ view, board }: BoardParts, issue: SuggestedIssue): SprintState {
+	const found = view.good?.result.outcome === "found" ? view.good.result : null;
+	if (found !== null && view.list !== null && isSprintList(view.list)) return { sprint: found.sprint, inSprint: found.issues.some(one => one.url === issue.url) ? true : null };
+	const read = view.tracker === null ? undefined : board.good[boardKey(view.tracker, "sprint")];
+	return { sprint: read?.result.outcome === "found" ? read.result.sprint : null, inSprint: null };
+}
+
+/** Setting fields in the details panel (issue 634): only an issue whose details are read here, and one change of a field at a time. */
+function fieldActions(parts: BoardParts): FieldActions {
+	const { store, board, repository, githubRepository, view } = parts;
+	const listed = view.good?.result.outcome === "found" ? view.good.result.issues : [];
+	return {
+		menus: issue => {
+			if (!detailsHere(issue.tracker, issue.url, githubRepository)) return null;
+			const sprint = sprintStateOf(parts, issue);
+			return {
+				priority: priorityMenu(issue.priority ?? null, listed.map(one => one.priority), issue.tracker),
+				sprint: sprintNotSettable(sprint.sprint) === null ? sprintMenu(sprint, issue.tracker) : null,
+				milestone: milestoneFieldMenu(board.milestones[issue.tracker], issue.milestone, issue.tracker),
+				labels: labelsMenu(issue.labels ?? [], listed.flatMap(one => one.labels ?? []), issue.tracker),
+			};
+		},
+		busy: (issue, field) => board.changing.includes(fieldKey(issue.tracker, issue.key, field)),
+		onPick: (issue, change) => void store.changeIssueField(repository, issue, change),
 	};
 }
 
@@ -535,7 +569,7 @@ function detailsPanel(parts: BoardParts, panel: DetailsPanel) {
 	const { store, repository, view, now } = parts;
 	const found = view.good?.result.outcome === "found" ? view.good.result : null;
 	const listed = found?.issues.find(issue => showsListed(panel, issue)) ?? null;
-	const sprint = listed !== null && view.list !== null && isSprintList(view.list) ? found?.sprint?.name ?? null : null;
+	const sprint = listed === null ? null : describeSprint(sprintStateOf(parts, listed), listed.tracker);
 	const close = () => {
 		store.closeIssueDetails(repository);
 		// The keyboard goes back to the title that opened it, when it is still on the board.

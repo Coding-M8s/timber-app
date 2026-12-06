@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type IssueUpdateResult, botEventUpdate, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readIssueUpdate } from "../src/shared/bots";
+import { FIELD_PARTS_NOT_ASKED, type IssueUpdateResult, botEventUpdate, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readIssueUpdate } from "../src/shared/bots";
 import {
 	FORWARD_ONLY_MESSAGE, UNSUPPORTED_MOVES_MESSAGE, moveCommand, moveSupportArguments, moveUpdate, readMove, readMoveSupport,
 } from "../src/shared/issue-moves";
@@ -57,7 +57,7 @@ describe("one move", () => {
 		expect(moveCommand("jira", "TIM-90", "Done", "forward-only")).toBe("timber __app-issue-update --tracker=jira --status=Done -- TIM-90");
 	});
 
-	const detail = (outcome: "moved" | "already-there" | "already-further" | "not-asked") => ({ key: "TIM-90", tracker: "jira" as const, status: { outcome, name: "To Do" }, labels: { added: [], removed: [] }, comment: "not-asked" as const, fields: [], assignee: { outcome: "not-asked" as const, id: null } });
+	const detail = (outcome: "moved" | "already-there" | "already-further" | "not-asked") => ({ key: "TIM-90", tracker: "jira" as const, status: { outcome, name: "To Do" }, labels: { added: [], removed: [] }, comment: "not-asked" as const, fields: [], assignee: { outcome: "not-asked" as const, id: null }, ...FIELD_PARTS_NOT_ASKED });
 
 	test("moved or already there went through; already further did not move, and says why; a failure says Timber's reason", () => {
 		expect(readMove({ outcome: "updated", ...detail("moved") }, "TIM-90", "To Do")).toEqual({ moved: true });

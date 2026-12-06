@@ -4228,6 +4228,44 @@ Each repository's board lists issues that Timber reads with its own logins.
   process lets through beside an issue selector only. When Timber refuses
   `--assign` because someone took the issue since the board read it, the
   model fills `others` from Timber's `previous` and asks.
+- **Priority, sprint, milestone, and labels (issue 634).** Setting them
+  is the existing `updateIssue`: `IssueUpdate` takes `priority` (a name),
+  `sprint` (`current` or `none`, `SPRINT_CHANGES`), and `milestone` (an ID
+  from `listMilestones`, or `none`), passed and shown after `--assignee`
+  as `--priority=`, `--sprint=`, and `--milestone=`, in the order Timber
+  writes them (`boardOptions` in `src/shared/bots.ts`); labels are the
+  existing `addLabels` and `removeLabels`. `isIssueUpdate` refuses an
+  empty or NUL-bearing value and any other `sprint`. The record's
+  `priority`, `sprint`, and `milestone` parts are read by
+  `readBoardParts`, each `not-asked` when a record has none (an older
+  Timber, or a bot's update), and `FIELD_PARTS_NOT_ASKED` builds them for
+  updates that ask for none. `readIssueUpdate` reads Commander's "unknown
+  option '--priority" (or `--sprint`, `--milestone`) as `unsupported`
+  with `UNSUPPORTED_FIELDS_MESSAGE`. Listed issues carry `priority`
+  (`readListedPriority` in `src/shared/issue-search.ts`), kept exactly as
+  Timber named it, since `--priority` matches the name, and left out when
+  the record has none. `src/mainview/issue-fields-format.ts` makes each
+  field's menu (`priorityMenu`, `sprintMenu`, `milestoneFieldMenu`,
+  `labelsMenu`), the change an entry makes (`changeOf`, `fieldUpdate`),
+  the command shown, and the toast (`describeFieldChanged`); Timber lists
+  no tracker's priorities or labels, so those menus hold what the board's
+  lists hold, plus Linear's fixed priorities. `fieldActions` in
+  `IssuesBoard.tsx` builds the menus only where `detailsHere` is true,
+  with `sprintStateOf` saying where the issue is (in the sprint on a
+  sprint list, else unknown) and `sprintNotSettable` keeping a sprint read
+  from a GitHub milestone or a saved Jira query as text.
+  `FieldMenu.tsx` draws a chip's button and menu, sharing
+  `useChoiceMenu` (`ChoiceMenu.tsx`) with Assign to, so the keys and focus
+  are one implementation. The board keeps the fields being set
+  (`changing`, by `fieldKey`: issue and field), and the store's
+  `changeIssueField` runs one change of a field of an issue at a time,
+  never retried, says how it went, and reads the lists and the panel
+  again. The mock engine acts the changes out in
+  `src/mainview/engine/mock-issue-fields.ts`: Jira's default and Linear's
+  priorities, the sample milestones, a sprint taken out of the sprint
+  list, and labels on the next read, a value it does not have refused with
+  nothing written, and `setMilestoneOption(false)` refusing the options as
+  0.4.0 does.
 - **Moving an issue (issue 631).** `IssueUpdate` gains `anyDirection`,
   added as `--any-direction` after `--status` (and `--close`); bots'
   events never set it. `readMoveSupport` on the `Engine`, answered by

@@ -8,6 +8,7 @@ import type { IssueDetailsResult } from "../../shared/issue-details";
 import type { IssuePeopleResult } from "../../shared/issue-people";
 import type { MilestonesResult } from "../../shared/issue-milestones";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
+import { type IssueFieldChange, describeFieldChanged, fieldUpdate } from "../issue-fields-format";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
 import { type MoveSupportResult, moveUpdate, readMove } from "../../shared/issue-moves";
 import { MOVE_SUPPORT_KEY, moveStatusKey, needsOwnStatuses, withMoveEnded, withMoveStarted, movesOn, withMovesForgotten, withMoveRefused, withStatusesRead, withStatusesSeen } from "./issue-moves";
@@ -18,7 +19,7 @@ import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { SavedFiltersResult } from "../../shared/saved-filters";
 import type { IssueTracker } from "../../shared/model";
-import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, isMilestoneGone, milestonesKey, peopleKey, withAssigning, withMilestones, withPeople, boardKey, boardView, emptyBoard, goneFilters, goneSavedFilters, labelRead, listsToRead, toggledFilters, toggledSavedFilters, viewFilters, withFilters, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, fieldKey, isMilestoneGone, milestonesKey, peopleKey, withAssigning, withChanging, withMilestones, withPeople, boardKey, boardView, emptyBoard, goneFilters, goneSavedFilters, labelRead, listsToRead, toggledFilters, toggledSavedFilters, viewFilters, withFilters, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
 import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
@@ -306,6 +307,14 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * after any outcome.
 	 */
 	assignIssue(repository: string, issue: { tracker: IssueTracker; key: string }, choice: AssigneeChoice): Promise<void>;
+	/**
+	 * Set an issue's priority, sprint, or milestone, or add or take off one
+	 * label (issue 634), with `timber __app-issue-update --tracker=<tracker>
+	 * <option> -- <key>`, which writes the tracker. One change of a field
+	 * of an issue at a time, never retried. A toast says how it went, and
+	 * the board's lists and the panel are read again after any outcome.
+	 */
+	changeIssueField(repository: string, issue: { tracker: IssueTracker; key: string }, change: IssueFieldChange): Promise<void>;
 	/**
 	 * Get ready to move an issue on the board (issue 631), as its card is
 	 * picked up or its Move to menu opens: read which moves the Timber found
@@ -4468,6 +4477,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await Promise.all([readBoardLists(repository), showsIssue(details, tracker, key) ? detailsOnBoard(repository, details.target) : null]);
 	}
 
+	async function changeIssueField(repository: string, issue: { tracker: IssueTracker; key: string }, change: IssueFieldChange): Promise<void> {
+		const { tracker, key } = issue;
+		const at = fieldKey(tracker, key, change.field);
+		if (boardOf(repository).changing.includes(at)) return;
+		changeBoard(repository, board => withChanging(board, at, true));
+		let result: IssueUpdateResult;
+		try {
+			result = await engine.updateIssue(repository, key, fieldUpdate(tracker, change));
+		} catch (error) {
+			result = { outcome: "failed", reason: "failed", message: unheard(`the ${change.field} change`, error), detail: null };
+		}
+		changeBoard(repository, board => withChanging(board, at, false));
+		const said = describeFieldChanged(result, tracker, key, change);
+		showToast(said.text, said.problem);
+		// Read again whatever happened, so the card, the List, and the panel show the field as it is now.
+		const details = boardOf(repository).details;
+		await Promise.all([readBoardLists(repository), showsIssue(details, tracker, key) ? detailsOnBoard(repository, details.target) : null]);
+	}
+
 	/** Read the details of the issue in the panel. An answer about an issue no longer shown lands nowhere. */
 	async function detailsOnBoard(repository: string, target: DetailsTarget): Promise<void> {
 		const { tracker, key } = target;
@@ -6263,6 +6291,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		postIssueComment,
 		readIssuePeople: peopleOnBoard,
 		assignIssue,
+		changeIssueField,
 		prepareMove,
 		refuseMove: (repository: string, why: string) => changeBoard(repository, board => withMoveRefused(board, why)),
 		moveIssue,

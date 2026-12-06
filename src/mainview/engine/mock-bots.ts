@@ -1,7 +1,7 @@
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
-	BOT_TEMPLATES, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
+	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
 	type BotFinishResult, type BotPullRequestResult, type BotWorktree, type BotWorktrees, type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
 	botPullRequestRequest, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone,
 	withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
@@ -199,10 +199,11 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		const milliseconds = delay();
 		if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
 	};
-	/** An update that changed nothing but what it asked for: its tracker (GitHub by default) and a comment it carried. */
+	/** An update that changed nothing but what it asked for: its tracker (GitHub by default), a comment it carried, and its assignee. The engine sets the board's other fields (./mock-issue-fields.ts). */
 	const doneUpdate = (key: string, update?: IssueUpdate): IssueUpdateResult => ({
 		outcome: "updated", key, tracker: update?.tracker ?? "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: typeof update?.comment === "string" ? "added" : "not-asked", fields: [],
 		assignee: typeof update?.assignee === "string" ? { outcome: "set", id: update.assignee === "none" ? null : update.assignee } : { outcome: "not-asked", id: null },
+		...FIELD_PARTS_NOT_ASKED,
 	});
 
 	/** The `pr` bot that took a worktree, on and approved, as the main process requires one before its own pull request and done. */

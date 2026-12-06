@@ -6,6 +6,7 @@ import type { Issue } from "../../shared/issues";
 import type { TimberValues } from "../../shared/timber-config";
 import { sampleIssue, sampleLogin } from "./mock-issue-lists";
 import { sampleStatuses } from "./mock-issue-statuses";
+import { samplePriority } from "./mock-issue-fields";
 import { timberNotReady } from "./mock-timber-ready";
 
 /** The part of the engine about one issue's details. */
@@ -42,10 +43,6 @@ const sampleTexts: Readonly<Record<string, { description: string; comments: Omit
 	"jira TIM-91": { description: "Behind a proxy, the login page never answers.", comments: [] },
 };
 
-/** Sample priorities: Jira's and Linear's names, and none on GitHub without a Project's Priority field. */
-const samplePriority = (tracker: IssueTracker, key: string): string | null =>
-	tracker === "jira" ? (key === "TIM-91" ? "High" : "Medium") : tracker === "linear" ? "Low" : null;
-
 /** The details Timber would read for a sample issue, with the comments posted here after its own. */
 /** A sample issue, with the assignee set here when there is one (undefined keeps the sample's). */
 function assignedSample(tracker: IssueTracker, key: string, assignee: string | null | undefined): Issue | null {
@@ -53,7 +50,7 @@ function assignedSample(tracker: IssueTracker, key: string, assignee: string | n
 	return sample === null || assignee === undefined ? sample : { ...sample, assignee };
 }
 
-function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValues | null, posted: readonly IssueComment[], issue: Issue | null): IssueDetailsResult {
+function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValues | null, posted: readonly IssueComment[], issue: Issue | null, priority: string | null): IssueDetailsResult {
 	if (issue === null) {
 		return { ok: true, outcome: "failed", reason: "not-found", diagnostic: `${tracker === "github" ? "GitHub" : tracker === "jira" ? "Jira" : "Linear"} has no issue ${key}, or it is hidden from this login.` };
 	}
@@ -66,7 +63,7 @@ function sampleDetails(tracker: IssueTracker, key: string, settings: TimberValue
 			...issue,
 			description: texts?.description ?? null,
 			projectStatus: null,
-			priority: samplePriority(tracker, issue.key),
+			priority,
 			allowedStatuses: sampleStatuses(tracker, settings),
 			comments: [...own, ...posted],
 			moreComments: false,
@@ -88,6 +85,8 @@ export function createMockIssueDetails(
 	detailsSupported: () => boolean,
 	/** Who a sample issue was assigned to here, when it was (./mock-issue-lists.ts). */
 	assigneeOf: (repository: string, tracker: IssueTracker, key: string) => string | null | undefined = () => undefined,
+	/** A sample issue's priority as set here, or the sample's (./mock-issue-fields.ts). */
+	priorityOf: (tracker: IssueTracker, key: string) => string | null = samplePriority,
 ): IssueDetailsCapabilities & IssueDetailsControls & IssueDetailsNotes {
 	let chosen: IssueDetailsResult | null = null;
 	const reads: IssueDetailsRequest[] = [];
@@ -102,7 +101,7 @@ export function createMockIssueDetails(
 			if (!isIssueKeyOf(tracker, key)) return { ok: false, unsupported: false, message: "The issue's details name no issue key of that tracker." };
 			reads.push({ repository, tracker, key });
 			if (!detailsSupported()) return { ok: false, unsupported: true, message: UNSUPPORTED_DETAILS_MESSAGE };
-			return structuredClone(chosen ?? sampleDetails(tracker, key, settings(repository), posted.get(postedKey(repository, tracker, key)) ?? [], assignedSample(tracker, key, assigneeOf(repository, tracker, key))));
+			return structuredClone(chosen ?? sampleDetails(tracker, key, settings(repository), posted.get(postedKey(repository, tracker, key)) ?? [], assignedSample(tracker, key, assigneeOf(repository, tracker, key)), priorityOf(tracker, key)));
 		},
 		setIssueDetails(result) {
 			chosen = result === null ? null : structuredClone(result);

@@ -1307,6 +1307,37 @@ logins. The app never reads a tracker login and never signs in.
   panel when it shows the issue, are read again after any outcome. A GitHub
   issue of another repository, which a Project can hold, cannot be
   assigned here: its assignee is text and its card has no Assign to me.
+- Priority, sprint, milestone, and labels (issue 634). In the details
+  panel of an issue the board lists, the Priority, Sprint, and Milestone
+  chips and the labels are buttons that open a menu, built and keyed as
+  Assign to is: what the issue has now is checked and runs nothing, and
+  the exact command of the entry with the keyboard or the pointer shows
+  under the entries before it runs, such as `timber __app-issue-update
+  --tracker=jira --priority=High -- TIM-90`. Priority offers Linear's five
+  priorities on Linear; Timber lists no tracker's priorities, so on GitHub
+  and Jira it offers the priorities seen on the board's issues and the
+  issue's own, most pressing first, and says to open the issue in the
+  tracker for another. Sprint offers the current sprint, by name, and no
+  sprint ("Backlog" on Jira, "No cycle" on Linear, "No iteration" on
+  GitHub), as `--sprint=current` or `--sprint=none`; it is checked only on
+  a sprint list, where the board knows the issue is in the sprint, and
+  stays text when the sprint is a GitHub milestone or a saved Jira query,
+  which Timber cannot set. Milestone offers the open milestones Timber
+  lists, the issue's own when it is closed, then No milestone, by ID; on
+  Jira it says that setting a fix version replaces the issue's others.
+  Labels offers every label seen on the board and the issue's own, those
+  the issue has checked; choosing one adds it with `--add-label` or takes
+  it off with `--remove-label`. A field with no value yet still shows its
+  chip ("No priority", "Sprint", "No milestone"), so it can be set. One
+  change of a field of an issue runs at a time, never retried, while the
+  chip says "Setting"; a toast says what was set ("Set TIM-90 to High
+  priority in Jira."), that the tracker has no such priority or milestone
+  or no single current sprint (nothing changed), Timber's reason (such as
+  a GitHub board without `[github].project`), or that it may have been
+  changed when the run was cut off. A Timber without the options says
+  "This Timber cannot set an issue's priority, sprint, or milestone.
+  Timber 0.5.0 or newer can. Nothing was changed." The board's list, and
+  the panel, are read again after any outcome.
 - Check out PR opens a pull request someone is already working on, for
   review. The pull requests are the ones the tracker itself links to the
   issue, as Timber lists them; the app never guesses them from branch
@@ -1390,12 +1421,13 @@ logins. The app never reads a tracker login and never signs in.
   on its card; Blocked, with each blocker, which opens in the panel when it
   is in this repository's tracker and in the browser otherwise; the
   description; the fields; then the comments, oldest first, and a box to
-  post one. The fields are a row of read-only chips (the mock's chip bar):
-  Status, Assignee, Priority when the tracker has one, the sprint when the
-  board shows it, then the labels. Assignee opens the Assign to menu
-  (above). A card's status changes on the board (issue 631), and the
-  priority with issue 634.
-  The panel does not show the milestone; the card and the List do. What the board already knows
+  post one. The fields are a row of chips (the mock's chip bar): Status,
+  Assignee, Priority (No priority when the tracker says it has none), the
+  sprint when the board knows where the issue is, the milestone, then the
+  labels. Assignee opens the Assign to menu, and Priority, Sprint,
+  Milestone, and the labels open their own menus (both above), when the
+  board lists the issue; a card's status changes on the board (issue 631).
+  What the board already knows
   shows at once; the rest comes from `timber __app-issue <key> --details`,
   read when the panel opens and on Refresh. The description and comments
   are rendered Markdown: no HTML runs, images are not loaded, and links open

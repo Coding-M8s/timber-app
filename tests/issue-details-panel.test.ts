@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { IssueUpdateDetail, IssueUpdateResult } from "../src/shared/bots";
+import { FIELD_PARTS_NOT_ASKED, type IssueUpdateDetail, type IssueUpdateResult } from "../src/shared/bots";
 import type { IssueDetails, IssueDetailsResult } from "../src/shared/issue-details";
 import type { SuggestedIssue } from "../src/shared/issue-search";
 import {
-	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, detailsHere, escapeCloses,
+	commentCommand, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments, describeTitleAction, detailChips, withSettableChips, detailsHere, escapeCloses,
 } from "../src/mainview/issue-details-format";
 import { commentOutcome, openedPanel, showsIssue, showsListed, withDetails, withPosted, withPosting } from "../src/mainview/store/issue-details";
 
@@ -18,7 +18,7 @@ const details: IssueDetails = {
 const found: IssueDetailsResult = { ok: true, outcome: "found", details };
 const target = { tracker: "jira" as const, key: "TIM-90", url: listed.url, title: listed.title };
 const detail = (comment: IssueUpdateDetail["comment"]): IssueUpdateDetail => ({
-	key: "TIM-90", tracker: "jira", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment, fields: [], assignee: { outcome: "not-asked", id: null },
+	key: "TIM-90", tracker: "jira", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment, fields: [], assignee: { outcome: "not-asked", id: null }, ...FIELD_PARTS_NOT_ASKED,
 });
 const updated = (comment: IssueUpdateDetail["comment"]): IssueUpdateResult => ({ outcome: "updated", ...detail(comment) });
 
@@ -28,6 +28,7 @@ describe("detailChips", () => {
 			{ field: "Status", value: "Selected for Dev", category: "open" },
 			{ field: "Assignee", value: "Sam Okafor" },
 			{ field: "Sprint", value: "TIM Sprint 14" },
+			{ field: "Milestone", value: "No milestone" },
 		]);
 	});
 
@@ -36,7 +37,23 @@ describe("detailChips", () => {
 			{ field: "Status", value: "In Progress", category: "in-progress" },
 			{ field: "Assignee", value: "Alex Doe" },
 			{ field: "Priority", value: "High" },
+			{ field: "Milestone", value: "No milestone" },
 		]);
+	});
+
+	test("a listed issue's priority and milestone show before the details answer; No priority when it has none, nothing when Timber does not say (issue 634)", () => {
+		const chips = (issue: SuggestedIssue) => detailChips(issue, null, null).filter(chip => chip.field === "Priority" || chip.field === "Milestone");
+		expect(chips({ ...listed, priority: "Low", milestone: { id: "10042", name: "1.2" } })).toEqual([{ field: "Priority", value: "Low" }, { field: "Milestone", value: "1.2" }]);
+		expect(chips({ ...listed, priority: null })).toEqual([{ field: "Priority", value: "No priority" }, { field: "Milestone", value: "No milestone" }]);
+		expect(chips({ ...listed, milestone: null })).toEqual([]);
+	});
+
+	test("each field that can be set has a chip, in the mock's order, even when the board cannot show its value yet", () => {
+		const shown = detailChips({ ...listed, milestone: null }, null, null);
+		expect(withSettableChips(shown, ["Priority", "Sprint", "Milestone"]).map(chip => `${chip.field}: ${chip.value}`)).toEqual([
+			"Status: Selected for Dev", "Assignee: Sam Okafor", "Priority: No priority", "Sprint: Sprint", "Milestone: No milestone",
+		]);
+		expect(withSettableChips(detailChips(listed, details, "TIM Sprint 14"), ["Priority"]).map(chip => chip.field)).toEqual(["Status", "Assignee", "Priority", "Sprint", "Milestone"]);
 	});
 
 	test("an unassigned issue says so, and one with no priority has no Priority chip", () => {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBotCommands } from "../src/bun/bots";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import {
-	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, UNSUPPORTED_ASSIGNEE_MESSAGE, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
+	BOT_APPROVAL_LIMIT, type BotApprovals, type BotEntry, type BotSkips, type BotWorktree, type BotWorktrees, botApproval, botRecordsOf, fillPlaceholders, UNSUPPORTED_ASSIGNEE_MESSAGE, UNSUPPORTED_FIELDS_MESSAGE, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotApprovals, readBotCheck, readBotList, readBotNew,
 	readBotTake, readBotVerify, readIssueUpdate, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone, withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../src/shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../src/shared/timber-pr";
@@ -32,6 +32,13 @@ import { bunStandIn, readyAt } from "./support/timber";
  * `unknown-assignee-option-0.4.0.stderr` what the released 0.4.0 prints for
  * `--assignee=me`; `issue-update-assignee-set` and
  * `issue-update-assignee-unknown` were written by hand to the contract.
+ * For priority, sprint, and milestone (issue 634),
+ * `issue-update-sprint-bad`, `issue-update-milestone-bad-id`, and
+ * `issue-update-priority-not-configured` are the released Timber 0.5.0
+ * refusing before any login is read or tracker contacted;
+ * `issue-update-fields-set`, `issue-update-priority-unknown`, and
+ * `unknown-priority-option-0.4.0.stderr` were written by hand to the
+ * contract and to Commander's words in the 0.4.0 fixture above.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-bot", name), "utf8");
 const json = (name: string) => JSON.parse(fixture(name)) as Record<string, unknown>;
@@ -84,6 +91,11 @@ const ACCEPTED: [reader: keyof typeof READERS, file: string, exitCode: number, o
 	["update", "issue-update-assignee-set.json", 0, "updated"],
 	["update", "issue-update-assignee-unknown.json", 1, "failed"],
 	["update", "issue-update-assignee-bad-id.json", 1, "failed"],
+	["update", "issue-update-fields-set.json", 0, "updated"],
+	["update", "issue-update-priority-unknown.json", 1, "failed"],
+	["update", "issue-update-priority-not-configured.json", 1, "failed"],
+	["update", "issue-update-sprint-bad.json", 1, "failed"],
+	["update", "issue-update-milestone-bad-id.json", 1, "failed"],
 ];
 
 const read = (reader: keyof typeof READERS, stdout: string, exitCode: number, bot?: string) =>
@@ -134,6 +146,31 @@ describe("bot record readers", () => {
 		const record = json("issue-update-assignee-set.json");
 		expect(READERS.update(text({ ...record, assignee: { outcome: "taken", id: null } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
 		expect(READERS.update(text({ ...record, assignee: { outcome: "set", id: 7 } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+	});
+
+	test("an update reads its priority, sprint, and milestone parts, and one from a Timber without them was not asked", () => {
+		expect(READERS.update(fixture("issue-update-fields-set.json"), 0)).toMatchObject({
+			outcome: "updated", priority: { outcome: "set", name: "High" }, sprint: { outcome: "set", name: "ENG Sprint 14" }, milestone: { outcome: "set", id: "10042", name: "v1.2" },
+		});
+		expect(READERS.update(fixture("issue-update-priority-unknown.json"), 1)).toMatchObject({ outcome: "failed", reason: "failed", detail: { priority: { outcome: "unknown-priority", name: "Blocker" } } });
+		expect(READERS.update(fixture("issue-update-priority-not-configured.json"), 1)).toMatchObject({ outcome: "failed", reason: "not-configured", detail: { priority: { outcome: "not-attempted", name: "High" } } });
+		expect(READERS.update(fixture("issue-update-sprint-bad.json"), 1)).toMatchObject({ outcome: "failed", detail: { sprint: { outcome: "not-attempted", name: null } } });
+		expect(READERS.update(fixture("issue-update-milestone-bad-id.json"), 1)).toMatchObject({ outcome: "failed", detail: { milestone: { outcome: "not-attempted", id: null, name: null } } });
+		const older = json("issue-update-updated.json");
+		const { priority: _p, sprint: _s, milestone: _m, ...withoutParts } = older;
+		expect(READERS.update(text(withoutParts), 0)).toMatchObject({ outcome: "updated", priority: { outcome: "not-asked", name: null }, sprint: { outcome: "not-asked", name: null }, milestone: { outcome: "not-asked", id: null, name: null } });
+		const record = json("issue-update-fields-set.json");
+		expect(READERS.update(text({ ...record, priority: { outcome: "picked", name: "High" } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+		expect(READERS.update(text({ ...record, sprint: { outcome: "set", name: 14 } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+		expect(READERS.update(text({ ...record, milestone: { outcome: "set", id: "10042" } }), 0)).toMatchObject({ outcome: "failed", reason: "unreadable" });
+	});
+
+	test("a Timber without --priority, --sprint, and --milestone, such as 0.4.0, says what it needs", () => {
+		const answer = readIssueUpdate("", fixture("unknown-priority-option-0.4.0.stderr"), 1, "timber __app-issue-update --priority=High -- 12");
+		expect(answer).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE, detail: null });
+		for (const option of ["--sprint=current", "--milestone=3"]) {
+			expect(readIssueUpdate("", `error: unknown option '${option}'\n`, 1, `timber __app-issue-update ${option} -- 12`)).toMatchObject({ reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE });
+		}
 	});
 
 	test("a Timber without --assignee, such as 0.4.0, cannot assign, and says what it needs", () => {
@@ -266,6 +303,18 @@ describe("issue update arguments", () => {
 			"__app-issue-update", "--tracker=jira", "--status=Done", "--close", "--add-label=-a", "--remove-label=bot:taken",
 			"--field=Changes=--x=1", "--field=Reviewer=me", "--comment=-- done", "--", "-12",
 		]);
+	});
+
+	test("priority, sprint, and milestone are passed and shown after the assignee, as Timber writes them", () => {
+		expect(issueUpdateArguments("ENG-4", { tracker: "jira", priority: "No priority", sprint: "current", milestone: "10042" }))
+			.toEqual(["__app-issue-update", "--tracker=jira", "--priority=No priority", "--sprint=current", "--milestone=10042", "--", "ENG-4"]);
+		expect(issueUpdateCommand("12", { tracker: "github", assignee: "me", milestone: "none" })).toBe("timber __app-issue-update --tracker=github --assignee=me --milestone=none -- 12");
+		expect(issueUpdateCommand("12", { tracker: "github", addLabels: ["ui"], removeLabels: ["bug"] })).toBe("timber __app-issue-update --tracker=github --add-label=ui --remove-label=bug -- 12");
+		expect(isIssueUpdate({ priority: "High", sprint: "none", milestone: "3" })).toBe(true);
+		expect(isIssueUpdate({ sprint: "later" })).toBe(false);
+		expect(isIssueUpdate({ priority: "" })).toBe(false);
+		expect(isIssueUpdate({ milestone: 3 })).toBe(false);
+		expect(isIssueUpdate({ priority: "a\0b" })).toBe(false);
 	});
 
 	test("an assignee is passed and shown as given: me, none, or a person's ID", () => {

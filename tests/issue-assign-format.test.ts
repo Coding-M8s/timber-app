@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { IssueUpdateDetail, IssueUpdateResult } from "../src/shared/bots";
+import { FIELD_PARTS_NOT_ASKED, type IssueUpdateDetail, type IssueUpdateResult } from "../src/shared/bots";
 import { type IssuePeopleResult, UNSUPPORTED_PEOPLE_MESSAGE } from "../src/shared/issue-people";
 import { assignCommand, assigneeMenu, assigneeMenuKey, describeAssignCommand, describeAssigned, describeAssigneeButton, describeChoice, describeMenuCommand } from "../src/mainview/issue-assign-format";
 
@@ -51,7 +51,7 @@ describe("the command and the words", () => {
 	});
 
 	const detail = (assignee: IssueUpdateDetail["assignee"]): IssueUpdateDetail => ({
-		key: "42", tracker: "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: "not-asked", fields: [], assignee,
+		key: "42", tracker: "github", status: { outcome: "not-asked", name: null }, labels: { added: [], removed: [] }, comment: "not-asked", fields: [], assignee, ...FIELD_PARTS_NOT_ASKED,
 	});
 	const jo = { assignee: "jo-park", name: "jo-park", me: false };
 

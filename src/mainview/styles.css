@@ -9843,7 +9843,8 @@ pre:focus-visible {
 	color: var(--text-3);
 }
 
-.issue-assignee-name {
+.issue-assignee-name,
+.issue-details-field-value {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -9857,7 +9858,8 @@ pre:focus-visible {
 }
 
 .issue-row-assignee,
-.issue-details-assignee {
+.issue-details-assignee,
+.issue-details-field {
 	min-width: 0;
 	display: inline-flex;
 	align-items: center;
@@ -9872,12 +9874,14 @@ pre:focus-visible {
 }
 
 .issue-row-assignee:hover:not(:disabled),
-.issue-details-assignee:hover:not(:disabled) {
+.issue-details-assignee:hover:not(:disabled),
+.issue-details-field:hover:not(:disabled) {
 	background: var(--fill-hover);
 }
 
 .issue-row-assignee:focus-visible,
 .issue-details-assignee:focus-visible,
+.issue-details-field:focus-visible,
 .issue-card-assign-me:focus-visible {
 	outline: 1px solid var(--focus);
 	outline-offset: 1px;
@@ -9885,9 +9889,17 @@ pre:focus-visible {
 
 .issue-row-assignee:disabled,
 .issue-details-assignee:disabled,
+.issue-details-field:disabled,
 .issue-card-assign-me:disabled {
 	cursor: default;
 	opacity: 0.7;
+}
+
+/* A field of the details panel set from its menu (issue 634): the chip's words, cut short like a name, or the label chips, then a chevron. */
+.issue-details-field {
+	padding-left: 0;
+	color: inherit;
+	max-width: 100%;
 }
 
 .assignee-menu-busy {

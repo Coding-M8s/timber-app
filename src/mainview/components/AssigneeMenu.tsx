@@ -1,8 +1,7 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
-import { ASSIGN_MENU_LABEL, ASSIGN_TO_ME_LABEL, type AssigneeChoice, type AssigneeMenu as Menu, describeAssignCommand, assigneeMenuKey, describeAssigneeButton, describeChoice, describeMenuCommand } from "../issue-assign-format";
+import { ASSIGN_MENU_LABEL, ASSIGN_TO_ME_LABEL, type AssigneeChoice, type AssigneeMenu as Menu, describeAssignCommand, describeAssigneeButton, describeChoice, describeMenuCommand } from "../issue-assign-format";
+import { type ChoiceMenuState, useChoiceMenu } from "./ChoiceMenu";
 import { Assignee } from "./IssueParts";
-import { focusedItem, useSessionMenuClosing } from "./TerminalPanel";
 
 /**
  * Assigning an issue on the issues board (issue 633). The board decides
@@ -94,72 +93,13 @@ function AssigneeMenuList({ issue, menu, state }: { issue: SuggestedIssue; menu:
 	);
 }
 
-type MenuState = ReturnType<typeof useAssigneeMenu>;
+type MenuState = ChoiceMenuState<AssigneeChoice>;
 
-/**
- * The menu's state and keys. The entry with the keyboard or the pointer is
- * kept by its `--assignee` value, so it stays put when the people fill the
- * menu in; a focus asked for before a render goes where the latest render
- * says.
- */
-function useAssigneeMenu(choices: readonly AssigneeChoice[], busy: boolean, onOpen: () => void, onPick: (choice: AssigneeChoice) => void) {
-	const [open, setOpen] = useState(false);
-	const [pointed, setPointed] = useState<string | null>(null);
-	const button = useRef<HTMLButtonElement>(null);
-	const list = useRef<HTMLDivElement>(null);
-	const menuId = useId();
-	const itemId = (index: number) => `${menuId}-item-${index}`;
-	useSessionMenuClosing(open, busy, list, button, setOpen);
-	const checkedIndex = Math.max(0, choices.findIndex(choice => choice.current));
-	const pointedIndex = choices.findIndex(choice => choice.assignee === pointed);
-	const shownIndex = pointedIndex >= 0 ? pointedIndex : checkedIndex;
-	const target = useRef(shownIndex);
-	target.current = shownIndex;
-	const focusItem = (index: number) => document.getElementById(itemId(index))?.focus();
-	// The people came while the menu was open: the keyboard stays on the same choice, or goes to who has it now.
-	const listed = choices.map(choice => choice.assignee).join("\n");
-	useEffect(() => {
-		if (open && list.current?.contains(document.activeElement)) focusItem(shownIndex);
-	}, [listed]);
-
-	const show = () => {
-		setPointed(choices[checkedIndex]?.assignee ?? null);
-		setOpen(true);
-		onOpen();
-		setTimeout(() => focusItem(target.current), 0);
-	};
-	const close = () => {
-		setOpen(false);
-		button.current?.focus();
-	};
-	return {
-		open, button, list, menuId, itemId, shownIndex,
-		toggle: () => (open ? setOpen(false) : show()),
-		point: (choice: AssigneeChoice) => setPointed(choice.assignee),
-		choose(choice: AssigneeChoice) {
-			close();
-			if (!choice.current) onPick(choice);
-		},
-		onButtonKey(event: KeyboardEvent<HTMLButtonElement>) {
-			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-			event.preventDefault();
-			show();
-		},
-		onMenuKey(event: KeyboardEvent<HTMLDivElement>) {
-			// Keys here are the menu's: Escape must not close the details panel too.
-			event.stopPropagation();
-			const step = assigneeMenuKey(choices.length, focusedItem(choices.length, itemId), event.key);
-			if (step === null) return;
-			event.preventDefault();
-			if (step === "close") close();
-			else focusItem(step);
-		},
-		onMenuBlur(event: FocusEvent<HTMLDivElement>) {
-			const next = event.relatedTarget;
-			if (next !== null && !list.current?.contains(next) && !button.current?.contains(next)) setOpen(false);
-		},
-	};
-}
+/** The Assign to menu's state: entries are kept by their `--assignee` value, and who has the issue now runs nothing. */
+const useAssigneeMenu = (choices: readonly AssigneeChoice[], busy: boolean, onOpen: () => void, onPick: (choice: AssigneeChoice) => void) =>
+	useChoiceMenu(choices, choice => choice.assignee, choice => choice.current, busy, onOpen, choice => {
+		if (!choice.current) onPick(choice);
+	});
 
 /** The one-click Assign to me of an unassigned card, whose tooltip shows the command before it runs. */
 export function AssignToMe({ issue, busy, onPick }: { issue: SuggestedIssue; busy: boolean; onPick: () => void }) {

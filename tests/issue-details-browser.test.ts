@@ -65,7 +65,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the issue
 		expect(panel).toEqual({
 			name: "Details of #41", beside: true, inWindow: true, inOrder: true, focused: true,
 			title: "Look up GitHub issues by number", expanded: "true", rowShown: true, description: "Create",
-			chips: ["Status: Open", "Assignee: OSocto-sam"], labels: true,
+			chips: ["Status: Open", "Assignee: OSocto-sam", "Priority: No priority", "Milestone: v0.3"], labels: true,
 			authors: ["jo-park", "octo-sam"],
 			command: "Comment runs timber __app-issue-update --tracker=github --comment=<comment> -- 41",
 			comment: true,
@@ -137,7 +137,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the issue
 		})`);
 		expect(shown).toEqual({
 			failure: "This Timber has no timber __app-issue --details. An issue's details need a Timber built from its main branch.",
-			title: "Look up GitHub issues by number", chips: 2, box: false,
+			title: "Look up GitHub issues by number", chips: 4, box: false,
 		});
 		await page.evaluate(`${ENGINE}.setDetailsOption(true)`);
 		await page.evaluate(`${STORE}.closeIssueDetails(${TIMBER})`);

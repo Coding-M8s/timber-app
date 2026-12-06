@@ -5,6 +5,7 @@ import { describeOpenIssue, issueKeyLabel } from "../issue-format";
 import type { AllowedStatus } from "../../shared/issue-statuses";
 import { type ShownColumn, issueStatusShown } from "../issue-view-format";
 import { describeTitleAction } from "../issue-details-format";
+import type { EditableField, FieldMenu, IssueFieldChange } from "../issue-fields-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
 import { Assignee, IssueMilestone, LabelChips } from "./IssueParts";
 import { type AssignActions, AssigneeMenuButton, AssignToMe } from "./AssigneeMenu";
@@ -40,11 +41,34 @@ export interface IssueActions {
 	/** Whether the issue's details open beside the board; else its title opens it in the browser. */
 	detailsHere: (issue: SuggestedIssue) => boolean;
 	assign: AssignActions;
+	/** Setting the issue's priority, sprint, milestone, and labels in the details panel (issue 634). */
+	fields: FieldActions;
 	/** Where the issue can move, getting ready to, and moving it (issue 631). */
 	moves: DragMoves & {
 		/** Whether the issue's move runs now. */
 		moving: (issue: SuggestedIssue) => boolean;
 	};
+}
+
+/** The menus of an issue's fields that can be set here. Sprint is missing when the board's sprint cannot be set. */
+export interface FieldMenus {
+	priority: FieldMenu;
+	sprint: FieldMenu | null;
+	milestone: FieldMenu;
+	labels: FieldMenu;
+}
+
+/**
+ * Setting an issue's fields from the details panel (issue 634): only an
+ * issue the board lists whose details are read here, since Timber reads a
+ * GitHub number in this repository, and one change of a field at a time.
+ */
+export interface FieldActions {
+	/** The menus of the issue's fields, or null when they cannot be set here. */
+	menus: (issue: SuggestedIssue) => FieldMenus | null;
+	/** Whether a change of the field runs now. */
+	busy: (issue: SuggestedIssue, field: EditableField) => boolean;
+	onPick: (issue: SuggestedIssue, change: IssueFieldChange) => void;
 }
 
 /** The assignee with the Assign to menu, or as text when the issue cannot be assigned here. */
