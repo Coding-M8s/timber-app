@@ -5234,8 +5234,10 @@ checks the merge, and marks the issue done (#376).
   `slack-triage` (issue mode, no app: not connected), `slack-fixer` (issue
   mode, its app held here: connected), `slack-teammate` (issue mode, a
   teammate's app: owned elsewhere), and `slack-helper` (answer mode).
-  `setSlackSupport(false)` acts out a Timber older than `slack` blocks: no
-  answer bot, no `slack` block, `slack: false`, and `take --slack` and
+  `setSlackSupport(false)` acts out a Timber older than `slack` blocks: each
+  file with a `slack` block, answer bots too, listed as invalid with Timber
+  0.4.0's error (`Unknown key "slack" in the settings. Use level, ...`, from
+  its `src/bots/file.ts`), `slack: false`, and `take --slack` and
   `createIssue` unsupported. `createIssue` makes GitHub issues numbered from
   101, or answers as `setIssueCreates` says. Its
   controls decide the list, the issues a check finds, how takes end and
@@ -5652,14 +5654,48 @@ mode and the Bots tab's controls follow.
 - **Logs.** Which bot was called or refused, by member or bot ID, and why a
   socket cannot reach Slack. Never message text, a token, or the socket's
   address, which carries a one-use ticket.
+- **The bot's log in the window (issue 672).** `onActivity` hands each call,
+  refusal, reply posted, and reply failed (with why) to the window as a
+  `SlackActivity` (`onSlackActivity`, the `slackActivity` message), which
+  the Bots view writes into the bot's log: "Called by <name>", "Refused
+  <name>", "Replied", "Reply failed: <reason>". The name is read once per
+  member with the bot's own token (`users.info`), never waited on, and
+  falls back to the member ID (a failed read is asked again next time); another app's bot ID shows as it is. Never a
+  message's text.
+- **Callers (issue 672).** `slackMembers(repository, bot)` reads the
+  workspace's people with the bot's own token (`users.list`, up to 10 pages
+  of 200, `cut` when there are more), leaving out deleted members, bots,
+  and Slackbot, so only the machine holding the bot's tokens can.
+  `slackAddCallers(repository, bot, members)` writes member IDs into the
+  `slack` block's `callers` (`withSlackCallers`, pure: after the listed
+  ones at their indent; `callers: []` becomes a list, and a block without
+  the key gets one; any other shape is refused, to be written by hand),
+  through the same path as Connect Slack's finish: the file read under the
+  listed digest, replaced by a temporary file, listed again by Timber, put
+  back when Timber cannot read it, and its new digest approved only when the
+  old one was. The file naming another app than the one held here is
+  refused. Then the bots are listed again, so the socket takes the new
+  callers from its next message.
+- **The window's Slack states (issue 672).** Each read of a repository's
+  bots also reads `slackState` for each bot with a `slack` block, when the
+  Timber found reads them; a read superseded by a later one is dropped, and
+  a bot whose read failed keeps its last state (`BotsView.slack`,
+  `withSlackStates`). While the Bots view shows a bot connected or lost,
+  the states are read again every 10 seconds, since a socket drops or comes
+  back by itself; connecting changes only by the person's hand. Reconnect lists the bots again,
+  which tries a socket that gave up. Connect Slack's tokens live only in its
+  dialog's own state, passed to the engine and gone with the dialog: never
+  in the store, a toast, or a log.
 - **The mock engine.** `src/mainview/engine/mock-slack.ts` acts out the same
   steps with the shared checks and messages, keeps no token text, and has
   controls for a saved configuration token (`setSlackConfigSaved`), a
   failing step (`failSlackStep`), the calls made (`slackCalls`), a lost
   socket (`setSlackLost`), a call to hand to `onSlackCall` listeners
   (`callSlackBot`, whose thread may then be replied in), the lines posted
-  (`slackReplies`), and failing replies (`failSlackReplies`); it keeps issue
-  mode's items with the same thread rule as the main process. The sample's `slack-fixer` is held here, connected, from
+  (`slackReplies`), failing replies (`failSlackReplies`), the workspace's
+  people (`setSlackMembers`), and what a bot did (`emitSlackActivity`); it
+  keeps issue mode's items with the same thread rule as the main process.
+  The sample's `slack-fixer` is held here, connected, from
   the start, and finishing Connect Slack writes the app and owner into the
   mock bot's `slack` block, as the main process does, so its digest changes
   and an approved bot stays approved.

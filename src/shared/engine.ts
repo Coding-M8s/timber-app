@@ -9,7 +9,7 @@ import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, Arena
 import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest, TakeBotOptions } from "./bots";
 import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
-import type { SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackState } from "./slack";
+import type { SlackActivity, SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackCall } from "./slack-events";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
@@ -946,7 +946,8 @@ export interface Engine {
 	 * approved here. `unsupported` when the Timber found has no bots for apps.
 	 * Answer bots (no level or trigger) and each bot's `slack` block are
 	 * listed by a Timber that reads them (`--with-answer-bots`), and `slack`
-	 * says whether it does; one older lists neither (issue 670). Read-only.
+	 * says whether it does; one older, such as 0.4.0, knows no `slack` key and
+	 * lists each file with one as invalid, with its error (issue 670). Read-only.
 	 */
 	listBots(repository: string): Promise<BotList>;
 	/**
@@ -1105,6 +1106,27 @@ export interface Engine {
 	 * machine has no token to read it with.
 	 */
 	slackState(repository: string, bot: string, app: string | null, owner: string | null): Promise<SlackState>;
+	/**
+	 * The people of a bot's Slack workspace, for the Callers picker (issue
+	 * 672): read with the bot's own token, so only for a bot connected on this
+	 * machine. Deleted members, bots, and Slackbot are left out; at most 2,000
+	 * are read, and `cut` says there were more.
+	 */
+	slackMembers(repository: string, bot: string): Promise<SlackMembersResult>;
+	/**
+	 * Add member IDs to the callers of the bot file's `slack` block (every
+	 * other byte kept, read again by Timber, put back when Timber cannot read
+	 * it), approving the new digest when the old one was approved, as Connect
+	 * Slack's finish does. Only for a bot connected on this machine, whose
+	 * owner the person is. The file is left for the owner to commit.
+	 */
+	slackAddCallers(repository: string, bot: string, members: readonly string[]): Promise<SlackAddCallersResult>;
+	/**
+	 * Hear what a Slack bot did on this machine, for its log (issue 672): who
+	 * called it or was refused, by name, and whether a reply was posted or
+	 * failed. Never a message's text. Returns a function that stops listening.
+	 */
+	onSlackActivity(listener: (activity: SlackActivity) => void): () => void;
 	/**
 	 * Hear a Slack message that called an issue-mode bot (issue 671): its
 	 * socket runs in the main process on the machine holding its app's

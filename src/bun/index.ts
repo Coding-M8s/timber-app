@@ -304,6 +304,7 @@ const slackBots = createSlackBots({
 		slackItems.relayed(call);
 		tell("a Slack call", () => rpc.send.slackCall(call));
 	},
+	onActivity: activity => tell("a Slack bot's activity", () => rpc.send.slackActivity(activity)),
 	// No onAnswerCall until issue 674, so answer bots get no socket and nobody waits on an answer that never comes.
 });
 /** Timber's list of a repository's bots, which also opens and closes their Slack sockets. */
@@ -1029,6 +1030,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			slackItems: ({ repository }) => slackItems.load(repository),
 			putSlackItem: ({ repository, item }) => slackItems.put(repository, item),
 			removeSlackItem: ({ repository, bot, key }) => slackItems.remove(repository, bot, key),
+			// Read with the bot's own token; no answer holds one.
+			slackMembers: ({ repository, bot }) => slackSetup.members(repository, bot),
+			// The window lists the bots again once added, which gives the socket the new callers.
+			slackAddCallers: ({ repository, bot, members }) => slackSetup.addCallers(repository, bot, Array.isArray(members) ? members.filter(member => typeof member === "string") : []),
 			notifyBot: async notice => {
 				if (!isBotNotice(notice) || !alertSettings.notify) return;
 				desktopNotices.show({ session: botNoticeId(notice), title: notice.title, body: notice.body }, { withSound: false });

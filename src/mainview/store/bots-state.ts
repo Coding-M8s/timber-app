@@ -1,4 +1,5 @@
 import type { BotItem, BotList, BotRecords, BotWorktree } from "../../shared/bots";
+import type { SlackState } from "../../shared/slack";
 
 /**
  * What the window keeps about the bots of one repository: the list as last
@@ -32,12 +33,27 @@ export interface BotsView {
 	worktrees: readonly BotWorktree[];
 	/** The items that need the person, oldest first. */
 	needsYou: readonly BotItem[];
+	/** Each Slack bot's state on this machine by its name, as last read (issue 672). */
+	slack: Readonly<Record<string, SlackState>>;
 }
 
 /** A bot's log keeps its latest 50 entries. */
 export const BOT_LOG_LIMIT = 50;
 
-export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [] });
+export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [], slack: {} });
+
+/**
+ * The view with Slack states read again for the bots named in `read`, each
+ * replacing its old one; a bot no longer in `bots` loses its state. A bot
+ * whose read failed keeps its old state, so the row does not flicker.
+ */
+export function withSlackStates(view: BotsView | undefined, bots: readonly string[], read: Readonly<Record<string, SlackState>>): BotsView {
+	const now = view ?? emptyBotsView();
+	return { ...now, slack: Object.fromEntries(bots.flatMap(bot => {
+		const state = read[bot] ?? now.slack[bot];
+		return state === undefined ? [] : [[bot, state] as const];
+	})) };
+}
 
 /** The view with the engine's records read again: the worktrees bots took, and the skip lists, which replace the window's. */
 export function withBotRecords(view: BotsView | undefined, records: BotRecords): BotsView {

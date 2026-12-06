@@ -282,6 +282,41 @@ change them here first when they change.
   wrote the file it opens in the primary checkout's File tab. A new bot is
   off. With a Timber that has no bots for apps the view says so, and New
   bot is dimmed with the reason.
+- **Slack in the Bots view.** A bot with a `slack` block has a Slack line
+  under its summary: "Slack: not connected" with Connect Slack; "Slack:
+  connecting…" (its app is made and waits for its tokens) with Connect
+  Slack, which goes on from installing it and never makes a second app;
+  "Slack: connected"; "Slack: owned by <name>" for a bot whose app is
+  connected on its owner's machine, with nothing to press, since a second
+  Connect would make a second app for one bot (a teammate's machine cannot
+  read the owner's name, so it shows their member ID); or "Slack: connection
+  lost: <reason>" with Reconnect, which tries the socket again. The "⋯"
+  beside the line opens the row's menu: Callers… (on the machine holding
+  the bot's tokens) and Disconnect Slack, which forgets the tokens here and
+  keeps the app in Slack. Connect Slack opens a dialog in three steps, each
+  with a button that opens Slack's page in the browser: (1) only when no
+  App Configuration Token is saved for the workspace, its access and
+  refresh tokens, from Your App Configuration Tokens on Slack's apps page;
+  (2) Slack makes the app and its settings page opens; (3) install it to the
+  workspace there, then paste the Bot User OAuth Token (`xoxb-`, on Install
+  App) and a new app-level token with `connections:write` (`xapp-`, on Basic
+  Information), each field saying where its token is. The fields hide what
+  is pasted, and the tokens stay on this machine. A bot whose app waits
+  for its tokens goes straight to step 3 without opening the page again.
+  Slack's reason shows in the dialog when a step fails, and the step stays
+  for a retry; when the first start fails, step 1 is offered, to start over
+  with new configuration tokens. Cancel and Escape work except while a step
+  is sent. Once
+  connected, the bot file names the app and its owner, for the owner to
+  commit, and a toast says so. Callers… lists the workspace's people with a
+  box each and a filter; those listed already are checked and fixed, and
+  Add callers writes the chosen member IDs into the file, to commit. Other
+  apps' bot IDs, and taking callers out, are edited by hand. A Slack bot's
+  log adds "Called by <name>", "Refused <name>", "Replied", and "Reply
+  failed: <reason>", never what was written. With a Timber that reads no
+  `slack` blocks there are no Slack controls, and a bot whose file has one
+  (which that Timber refuses) says "Slack needs a Timber built from its main
+  branch".
 - **Running bots.** While the app is open, also with its window hidden,
   each bot that is on and approved on this machine checks its tracker at
   once and then every `every`, never twice at once, and takes the issues

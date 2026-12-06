@@ -5,7 +5,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * The side panel's Bots view in a real browser, over the mock engine: the
  * switch, Close and where the keyboard goes, turning a bot on through its
  * approval, New bot opening its file in the File tab, Retry, and the count
- * on the switch. The rest is tested without a window, in
+ * on the switch, Connect Slack and the row's Slack menu by keyboard, the
+ * Callers picker, and the Slack lines' contrast in Timber Light and Timber
+ * Dark. The rest is tested without a window, in
  * bots-panel.test.tsx. Skipped where no browser is installed.
  */
 
@@ -20,6 +22,16 @@ const ACTIVE = `(() => {
 	return active.id || active.getAttribute("aria-label") || active.textContent || active.className;
 })()`;
 const ROW_STATE = (name: string) => `document.querySelector('[data-bot=${JSON.stringify(name)}]')?.dataset.botState ?? null`;
+/** The label of the field that has the keyboard. */
+const FIELD_LABEL = `document.activeElement?.closest("label")?.querySelector(".field-label")?.textContent ?? "none"`;
+/** The contrast of each named element's text against what is drawn behind it, by WCAG's formula. */
+const CONTRAST = (selectors: string) => `(() => {
+	const rgb = color => color.match(/[\\d.]+/g).slice(0, 3).map(Number);
+	const luminance = ([r, g, b]) => { const c = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b); };
+	const background = element => { for (let at = element; at; at = at.parentElement) { const color = getComputedStyle(at).backgroundColor; if (!/rgba\\(.*, 0\\)$/.test(color) && color !== "transparent") return color; } return "rgb(255, 255, 255)"; };
+	const ratio = (a, b) => { const [x, y] = [luminance(rgb(a)), luminance(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+	return Object.fromEntries(Object.entries(${selectors}).map(([name, selector]) => { const element = document.querySelector(selector); return [name, element ? ratio(getComputedStyle(element).color, background(element)) : 0]; }));
+})()`;
 /** Click the button with exactly this text, as a pointer would. */
 const CLICK_TEXT = (text: string) => `[...document.querySelectorAll("button")].find(button => button.textContent === ${JSON.stringify(text)}).click()`;
 const SET_VALUE = (selector: string, value: string) => `(() => {
@@ -99,5 +111,115 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		expect(await page.evaluate<unknown>(`${STORE}.getState().bots[${JSON.stringify(TIMBER)}].skip`)).toEqual({});
 		await page.evaluate(CLICK_TEXT("Dismiss"));
 		await page.until(`document.querySelector("#side-panel-view-bots .tab-count") === null`, "the count went");
+	}, 30_000);
+
+	test("Connect Slack by keyboard alone: the configuration tokens, then the app's page, then its two tokens", async () => {
+		await page.evaluate(`document.querySelector('[aria-label="Connect Slack for slack-triage"]').focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector('[data-slack-step="needs-config"]') !== null`, "Connect Slack asked for the configuration tokens");
+		await page.until(`${FIELD_LABEL} === "Access token"`, "the keyboard went to the access token");
+		await page.type("xoxe.xoxp-1-access");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(FIELD_LABEL)).toBe("Refresh token");
+		await page.type("xoxe-1-refresh");
+		await page.press("Enter");
+		await page.until(`document.querySelector('[data-slack-step="created"]') !== null`, "the app was made");
+		expect(await page.evaluate<string[]>(`window.timberTestEngine.openedLinks()`)).toContain("https://api.slack.com/apps/A0MOCK0001");
+		await page.until(`${FIELD_LABEL}.startsWith("Bot User OAuth Token")`, "the keyboard went to the bot token");
+		await page.type(["xo", "xb-1-2-abc"].join(""));
+		await page.press("Tab");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Open Install App");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(FIELD_LABEL)).toStartWith("App-level token");
+		await page.type(["xa", "pp-1-A0MOCK0001-3-def"].join(""));
+		await page.press("Tab");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Open Basic Information");
+		await page.press("Enter");
+		expect(await page.evaluate<string[]>(`window.timberTestEngine.openedLinks()`)).toContain("https://api.slack.com/apps/A0MOCK0001/general");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Cancel");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Connect");
+		await page.press("Enter");
+		await page.until(`document.querySelector(".slack-connect-dialog") === null`, "the dialog closed");
+		await page.until(`document.querySelector('[data-bot="slack-triage"] [data-bot-slack]')?.dataset.botSlack === "connected"`, "the bot is connected");
+		expect(await page.evaluate<string>(`JSON.stringify(${STORE}.getState())`)).not.toMatch(/xox|xapp/u);
+	}, 30_000);
+
+	test("with a configuration token saved, opening Connect Slack makes the app and opens its page; a bot waiting for its tokens opens nothing", async () => {
+		await page.evaluate(`window.timberTestEngine.setSlackConfigSaved(true)`);
+		await page.evaluate(`document.querySelector('[aria-label="Connect Slack for slack-triage"]').click()`);
+		await page.until(`document.querySelector('[data-slack-step="created"]') !== null`, "the app was made");
+		expect(await page.evaluate<string[]>(`window.timberTestEngine.openedLinks()`)).toEqual(["https://api.slack.com/apps/A0MOCK0001"]);
+		expect(await page.evaluate<string>(`document.querySelector(".slack-connect-step .dialog-note").textContent`)).toContain("its settings page opened");
+		await page.press("Escape");
+		await page.until(`document.querySelector(".slack-connect-dialog") === null`, "the dialog closed");
+		await page.until(`document.querySelector('[data-bot="slack-triage"] [data-bot-slack="connecting"]') !== null`, "slack-triage is connecting");
+		await page.evaluate(`document.querySelector('[aria-label="Connect Slack for slack-triage"]').click()`);
+		await page.until(`document.querySelector('[data-slack-step="created"]') !== null`, "the dialog went on from the tokens");
+		expect(await page.evaluate<string>(`document.querySelector(".slack-connect-step .dialog-note").textContent`)).toContain("waits for its tokens");
+		expect(await page.evaluate<string[]>(`window.timberTestEngine.openedLinks()`)).toEqual(["https://api.slack.com/apps/A0MOCK0001"]);
+	}, 30_000);
+
+	test("a start that fails as the dialog opens shows Slack's reason and offers the configuration tokens; Cancel works while it asks", async () => {
+		await page.evaluate(`window.timberTestEngine.failSlackStep("start", "The configuration token was refused. Make a new one.")`);
+		await page.evaluate(`document.querySelector('[aria-label="Connect Slack for slack-triage"]').click()`);
+		await page.until(`document.querySelector('[data-slack-step="needs-config"]') !== null && document.querySelector(".slack-connect-failure") !== null`, "the failure showed with the token fields");
+		expect(await page.evaluate<string>(`document.querySelector(".slack-connect-failure").textContent`)).toBe("The configuration token was refused. Make a new one.");
+		expect(await page.evaluate<string>(FIELD_LABEL)).toBe("Access token");
+		await page.press("Escape");
+		await page.until(`document.querySelector(".slack-connect-dialog") === null`, "the dialog closed");
+	}, 30_000);
+
+	test("the row's Slack menu opens and moves by keyboard, and Escape gives the keyboard back", async () => {
+		await page.evaluate(`document.querySelector('[aria-label="Slack actions for slack-fixer"]').focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(item => item.textContent.trim())`)).toEqual(["Callers…", "Disconnect Slack"]);
+		await page.press("Escape");
+		await page.until(`document.querySelector('[role="menu"]') === null`, "the menu closed");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("Slack actions for slack-fixer");
+		await page.press("Enter");
+		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened again");
+		await page.until(`document.activeElement?.textContent?.trim() === "Callers…"`, "the keyboard is on Callers");
+		await page.press("Enter");
+		await page.until(`document.querySelector('[data-slack-member="U0MOCK0003"] input') !== null`, "the workspace's people showed");
+		expect(await page.evaluate<boolean>(`document.querySelector('[data-slack-member="U0MOCK0002"] input').disabled`)).toBe(true);
+		await page.click('[data-slack-member="U0MOCK0003"] input');
+		await page.evaluate(CLICK_TEXT("Add callers"));
+		await page.until(`document.querySelector(".slack-callers-dialog") === null`, "the picker closed");
+		expect(await page.evaluate<string[]>(`${STORE}.getState().bots[${JSON.stringify(TIMBER)}].list.bots.find(bot => bot.name === "slack-fixer").settings.slack.callers`)).toEqual(["U0MOCK0001", "U0MOCK0002", "U0MOCK0003"]);
+	}, 30_000);
+
+	async function showTheme(theme: string) {
+		await page.evaluate(`${STORE}.savePreferences({ theme: { mode: "fixed", theme: ${JSON.stringify(theme)} } })`);
+		const brightness = `getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number).reduce((sum, part) => sum + part, 0)`;
+		await page.until(theme === "timber-light" ? `${brightness} > 600` : `${brightness} < 200`, `${theme} showed`);
+	}
+
+	test("each Slack line, a lost reason, and Slack's reason in the dialog are readable in Timber Light and Timber Dark", async () => {
+		const engine = "window.timberTestEngine";
+		// Connected (slack-fixer), owned elsewhere (slack-teammate), not connected (slack-helper), and connecting (slack-triage) at once; then slack-fixer lost.
+		await page.evaluate(`(async () => { ${engine}.setSlackConfigSaved(true); await ${STORE}.startSlackConnect(${JSON.stringify(TIMBER)}, "slack-triage"); })()`);
+		await page.until(`document.querySelector('[data-bot="slack-triage"] [data-bot-slack="connecting"]') !== null`, "slack-triage is connecting");
+		for (const theme of ["timber-light", "timber-dark"]) {
+			await showTheme(theme);
+			await page.evaluate(`(async () => { ${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", null); await ${STORE}.readSlackStates(${JSON.stringify(TIMBER)}); })()`);
+			await page.until(`document.querySelector('[data-bot="slack-fixer"] [data-bot-slack="connected"]') !== null`, "slack-fixer is connected");
+			const first = await page.evaluate<Record<string, number>>(CONTRAST(`{ connected: '[data-bot-slack="connected"] .bots-slack-text', ownedElsewhere: '[data-bot-slack="owned-elsewhere"] .bots-slack-text', notConnected: '[data-bot-slack="not-connected"] .bots-slack-text', connecting: '[data-bot-slack="connecting"] .bots-slack-text' }`));
+			await page.evaluate(`(async () => { ${engine}.setSlackLost(${JSON.stringify(TIMBER)}, "slack-fixer", "Slack could not be reached."); await ${STORE}.readSlackStates(${JSON.stringify(TIMBER)}); })()`);
+			await page.until(`document.querySelector('[data-bot-slack="lost"] .bots-slack-reason') !== null`, "slack-fixer lost Slack");
+			const second = await page.evaluate<Record<string, number>>(CONTRAST(`{ lost: '[data-bot-slack="lost"] .bots-slack-text', reason: '[data-bot-slack="lost"] .bots-slack-reason' }`));
+			for (const [name, ratio] of Object.entries({ ...first, ...second })) expect({ theme, name, readable: ratio >= 4.5 }).toEqual({ theme, name, readable: true });
+		}
+		await page.evaluate(`${engine}.failSlackStep("start", "Slack refused apps.manifest.create: invalid_manifest.")`);
+		await page.evaluate(`document.querySelector('[aria-label="Connect Slack for slack-helper"]').click()`);
+		await page.until(`document.querySelector(".slack-connect-failure") !== null`, "Slack's reason showed");
+		expect(await page.evaluate<string>(`document.querySelector(".slack-connect-failure").textContent`)).toBe("Slack refused apps.manifest.create: invalid_manifest.");
+		for (const theme of ["timber-light", "timber-dark"]) {
+			await showTheme(theme);
+			const failure = await page.evaluate<Record<string, number>>(CONTRAST(`{ failure: '.slack-connect-failure' }`));
+			expect({ theme, readable: failure.failure! >= 4.5 }).toEqual({ theme, readable: true });
+		}
 	}, 30_000);
 });

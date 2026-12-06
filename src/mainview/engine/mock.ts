@@ -1495,7 +1495,8 @@ export function createMockEngine(
 	// The sample's slack-fixer is held here, connected; Connect Slack writes its app and owner into the bot's file, as the main process does.
 	const slack = createMockSlack({
 		held: [{ repository: "/work/timber", bot: SAMPLE_SLACK_APP.bot, app: SAMPLE_SLACK_APP.app, owner: SAMPLE_SLACK_APP.owner }],
-		writeIds: (repository, bot, app, owner) => bots.writeSlackIds(repository, bot, app, owner),
+		writeIds: (repository, bot, app, owner) => bots.writeSlack(repository, bot, () => ({ app, owner })),
+		writeCallers: (repository, bot, members) => bots.writeSlack(repository, bot, slack => ({ callers: [...new Set([...slack.callers, ...members])] })),
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());

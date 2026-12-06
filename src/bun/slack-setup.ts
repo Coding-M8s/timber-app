@@ -4,11 +4,11 @@ import { type BotApprovals, type BotDigests, type BotList, type ListedBot, botAp
 import { messageOf } from "../shared/error-message";
 import {
 	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_REFUSED, SLACK_CONFIG_WRONG, type SlackConfigTokens, type SlackConnectFinishResult, type SlackConnectStartResult,
-	type SlackDisconnectResult, type SlackState, appOfAppToken, cleanSlackToken, isDeadTokenCode, isSlackAppToken, isSlackBotToken, readSlackIds, slackAppSettingsUrl,
-	slackBlockProblem, slackManifest, slackStateOf, withSlackIds,
+	type SlackAddCallersResult, type SlackDisconnectResult, type SlackMembersResult, type SlackPerson, type SlackState, appOfAppToken, cleanSlackToken, isDeadTokenCode, isSlackAppToken, isSlackBotToken, readSlackIds, slackAppSettingsUrl,
+	slackBlockProblem, slackManifest, slackStateOf, withSlackCallers, withSlackIds,
 } from "../shared/slack";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
-import { type SlackApi, SlackError } from "./slack-api";
+import { type SlackApi, SlackError, type SlackMember } from "./slack-api";
 import type { SlackTokens, SlackWorkspace } from "./slack-tokens";
 
 /**
@@ -23,6 +23,19 @@ import type { SlackTokens, SlackWorkspace } from "./slack-tokens";
  * Timber cannot read gets no Slack app, and the file Connect Slack edits is
  * read again by Timber before it is kept.
  */
+
+/** Pages of 200 members the Callers picker reads at most. */
+const SLACK_MEMBER_PAGES = 10;
+
+/** The people among a page of members: not deleted, not a bot, not Slackbot. */
+function slackPeople(members: readonly SlackMember[]): SlackPerson[] {
+	return members.filter(member => !member.deleted && !member.isBot && member.id !== "USLACKBOT").map(member => {
+		const name = member.displayName ?? member.realName ?? member.name;
+		return { id: member.id, name, realName: member.realName !== null && member.realName !== name ? member.realName : null };
+	});
+}
+
+const sortedPeople = (people: SlackPerson[]) => people.sort((one, other) => one.name.localeCompare(other.name));
 
 /** A configuration token that expires within this long is renewed first. */
 export const SLACK_ROTATE_BEFORE_MS = 10 * 60_000;
@@ -54,6 +67,10 @@ export interface SlackSetup {
 	state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null): Promise<SlackState>;
 	/** The owner's display name, read once with the bot's own token; null when it cannot be read. */
 	ownerName(repository: string, bot: string): Promise<string | null>;
+	/** The people of the bot's workspace, read with its own token: only for a bot connected here. */
+	members(repository: string, bot: string): Promise<SlackMembersResult>;
+	/** Add member IDs to the callers of the bot file's `slack` block: only for a bot connected here. */
+	addCallers(repository: string, bot: string, ids: readonly string[]): Promise<SlackAddCallersResult>;
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -187,16 +204,18 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		await api.openConnection(appToken);
 	}
 
-	/** Write `app` and `owner` into the bot file, have Timber read it again, and approve the new digest when the old one was approved. */
-	async function writeIds(repository: string, bot: string, ids: { app: string; owner: string }): Promise<void> {
+	/**
+	 * Edit the bot file's text, have Timber read it again, and approve the new
+	 * digest when the old one was approved. `edit` refuses with a problem, and
+	 * `what` names the change in the message when Timber cannot read the result.
+	 */
+	async function writeSlackBlock(repository: string, bot: string, what: string, edit: (text: string) => { text: string } | { problem: string }): Promise<void> {
 		const before = await listedBot(repository, bot);
 		const bytes = readFileSync(before.path);
-		if (sha256(bytes) !== before.digest) refuse(`${bot}'s file changed while connecting. Try again.`);
+		if (sha256(bytes) !== before.digest) refuse(`${bot}'s file changed while it was read. Try again.`);
 		const old = bytes.toString("utf8");
-		if (!Buffer.from(old, "utf8").equals(bytes)) refuse(`${bot}'s file is not UTF-8 text, so Connect Slack cannot write into it.`);
-		const named = readSlackIds(old);
-		if (named.app !== null && named.app !== ids.app) refuse(`${bot}'s file now names another Slack app. Pull or ask its owner before connecting.`);
-		const edited = withSlackIds(old, ids);
+		if (!Buffer.from(old, "utf8").equals(bytes)) refuse(`${bot}'s file is not UTF-8 text, so the app cannot write into it.`);
+		const edited = edit(old);
 		if ("problem" in edited) refuse(edited.problem);
 		const wasApproved = botApproval(await approvals(), repository, bot, before.digest, before.workflowDigest) === "approved";
 		replaceFile(before.path, (edited as { text: string }).text);
@@ -205,12 +224,53 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 			after = await listedBot(repository, bot);
 		} catch (error) {
 			replaceFile(before.path, bytes);
-			refuse(`Timber could not read ${bot} with its Slack app written in, so the file was put back: ${messageOf(error)}`);
+			refuse(`Timber could not read ${bot} with ${what} written in, so the file was put back: ${messageOf(error)}`);
 		}
 		const written = sha256(readFileSync(after!.path));
 		if (wasApproved && written === after!.digest && after!.workflowDigest === before.workflowDigest) {
 			await approve(repository, bot, { digest: after!.digest, workflowDigest: after!.workflowDigest });
 		}
+	}
+
+	/** Write `app` and `owner` into the bot file, refused when it names another app now. */
+	function writeIds(repository: string, bot: string, ids: { app: string; owner: string }): Promise<void> {
+		return writeSlackBlock(repository, bot, "its Slack app", old => {
+			const named = readSlackIds(old);
+			if (named.app !== null && named.app !== ids.app) return { problem: `${bot}'s file now names another Slack app. Pull or ask its owner before connecting.` };
+			return withSlackIds(old, ids);
+		});
+	}
+
+	/** The bot's tokens when it is connected on this machine, or a refusal. */
+	function connectedHere(repository: string, bot: string): { app: string; botToken: string } {
+		const held = tokens.bot(repository, bot);
+		if (held === null || held.botToken === null || held.appToken === null) refuse(`${bot} is not connected to Slack on this machine. Only its owner's machine can do this.`);
+		return { app: held!.app, botToken: held!.botToken! };
+	}
+
+	async function members(repository: string, bot: string): Promise<SlackMembersResult> {
+		if (!isBotOperand(bot) || !await isListed(repository)) refuse(`${repository} is not a repository in the app's list.`);
+		const { botToken } = connectedHere(repository, bot);
+		const people: SlackPerson[] = [];
+		let cursor: string | undefined;
+		for (let page = 0; page < SLACK_MEMBER_PAGES; page += 1) {
+			const read = await api.users(botToken, cursor);
+			people.push(...slackPeople(read.members));
+			if (read.next === null) return { outcome: "listed", people: sortedPeople(people), cut: false };
+			cursor = read.next;
+		}
+		return { outcome: "listed", people: sortedPeople(people), cut: true };
+	}
+
+	async function addCallers(repository: string, bot: string, ids: readonly string[]): Promise<SlackAddCallersResult> {
+		if (!isBotOperand(bot) || !await isListed(repository)) refuse(`${repository} is not a repository in the app's list.`);
+		const { app } = connectedHere(repository, bot);
+		await turns.inTurn(repository, () => writeSlackBlock(repository, bot, "its callers", old => {
+			const named = readSlackIds(old);
+			if (named.app !== app) return { problem: `${bot}'s file names another Slack app than the one connected here. Pull, or connect again.` };
+			return withSlackCallers(old, ids);
+		}));
+		return { outcome: "added" };
 	}
 
 	async function finish(repository: string, bot: string, botTokenText: string, appTokenText: string): Promise<SlackConnectFinishResult> {
@@ -276,6 +336,8 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 	}
 
 	return {
+		members: (repository, bot) => failing(() => members(repository, bot)),
+		addCallers: (repository, bot, ids) => failing(() => addCallers(repository, bot, ids)),
 		start: (repository, bot, config) => oneAtATime(() => failing(() => start(repository, bot, config))),
 		finish: (repository, bot, botToken, appToken) => oneAtATime(() => failing(() => finish(repository, bot, botToken, appToken))),
 		disconnect: (repository, bot) => oneAtATime(() => failing(() => disconnect(repository, bot))),

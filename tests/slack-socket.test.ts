@@ -7,7 +7,7 @@ import { type SlackBotsOptions, createSlackBots } from "../src/bun/slack-bots";
 import { SLACK_TICK_MS, type SlackSocketLike, type SlackSocketOptions, type SlackWait, createSlackSocket } from "../src/bun/slack-socket";
 import { type SlackTokens, createSlackTokens } from "../src/bun/slack-tokens";
 import type { BotList, BotSettings, ListedBot } from "../src/shared/bots";
-import type { BotSlack } from "../src/shared/slack";
+import type { BotSlack, SlackActivity } from "../src/shared/slack";
 import { SLACK_THREAD_STOP, type SlackCall } from "../src/shared/slack-events";
 
 // Tokens shaped as Slack's, put together here so no file holds one that a secret scanner would take for real.
@@ -341,6 +341,7 @@ describe("createSlackBots", () => {
 						"chat.postEphemeral": { ok: true },
 						"chat.postMessage": { ok: true, ts: "1700000001.000200" },
 						"conversations.replies": { ok: true, messages: threadMessages },
+						"users.info": form.get("user") === CALLER ? { ok: true, user: { id: CALLER, name: "ada", profile: { display_name: "Ada" } } } : { ok: false, error: "user_not_found" },
 						"chat.getPermalink": { ok: true, permalink: `https://example.slack.com/archives/${CHANNEL}/p1700000000000100` },
 					};
 					return new Response(JSON.stringify(answering[method] ?? answers[method] ?? { ok: false, error: "unknown_method" }));
@@ -544,6 +545,34 @@ describe("createSlackBots", () => {
 		await settle();
 		expect(calls).toEqual([]);
 		expect(count("reactions.add")).toBe(0);
+	});
+
+	test("the window hears who called and who was refused, by name or by ID, and replies; never a message's text", async () => {
+		holdTokens(REPOSITORY, "ticket-bot");
+		const activities: SlackActivity[] = [];
+		const bots = manager({ onActivity: activity => activities.push(activity) });
+		bots.sync(REPOSITORY, list);
+		await settle();
+		sockets[0]!.envelope(hello);
+		sockets[0]!.envelope(mentionEnvelope("env-1"));
+		await settle();
+		sockets[0]!.envelope(mentionEnvelope("env-2", { user: "U0STRANGE1", ts: "1.1" }));
+		await settle();
+		const thread = { channel: CHANNEL, threadTs: "1700000000.000100" };
+		await bots.reply(REPOSITORY, "ticket-bot", thread, "Made ABC-1");
+		threadMessages = [{ ts: "1.0", text: "x" }];
+		answering = { "chat.postMessage": { ok: false, error: "not_in_channel" } };
+		await bots.reply(REPOSITORY, "ticket-bot", thread, "Made ABC-2");
+		const of = { repository: REPOSITORY, bot: "ticket-bot" };
+		expect(activities).toEqual([
+			{ ...of, kind: "called", who: "Ada" },
+			// A name Slack does not give shows as the member ID.
+			{ ...of, kind: "refused", who: "U0STRANGE1" },
+			{ ...of, kind: "replied" },
+			{ ...of, kind: "reply-failed", reason: "Slack refused chat.postMessage: not_in_channel." },
+		]);
+		expect(JSON.stringify(activities)).not.toContain(SECRET_TEXT);
+		expect(JSON.stringify(activities)).not.toMatch(/xox|xapp|Made ABC/u);
 	});
 
 	test("a call in a thread at its bot limit is not handed on, and the stop message is posted once", async () => {

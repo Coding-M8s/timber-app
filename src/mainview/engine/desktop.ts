@@ -6,6 +6,7 @@ import type { AppUpdateState } from "../../shared/app-update";
 import type { RepositoryFetch } from "../../shared/git-fetch";
 import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings";
 import type { AppRPC } from "../../shared/rpc";
+import type { SlackActivity } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
 import type { TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
@@ -43,6 +44,7 @@ export function createDesktopEngine(): Engine {
 	const chopChanges = listeners<string>();
 	const folderChanges = listeners<WorktreeFolderChange>();
 	const slackCalls = listeners<SlackCall>();
+	const slackActivities = listeners<SlackActivity>();
 	const rpc = Electroview.defineRPC<AppRPC>({
 		maxRequestTime: 15_000,
 		handlers: {
@@ -70,6 +72,7 @@ export function createDesktopEngine(): Engine {
 				phonesChanged: ({ phones }) => phoneChanges.call(phones),
 				phoneStatusChanged: status => phoneStatusChanges.call(status),
 				slackCall: call => slackCalls.call(call),
+				slackActivity: activity => slackActivities.call(activity),
 			},
 		},
 	});
@@ -230,12 +233,16 @@ export function createDesktopEngine(): Engine {
 		slackConnectFinish: (repository, bot, botToken, appToken) => rpc.request.slackConnectFinish({ repository, bot, botToken, appToken }, { maxRequestTime: Infinity }),
 		slackDisconnect: (repository, bot) => rpc.request.slackDisconnect({ repository, bot }),
 		slackState: (repository, bot, app, owner) => rpc.request.slackState({ repository, bot, app, owner }, { maxRequestTime: 30_000 }),
+		// Ten pages of members, 15 seconds each at most; adding callers lists the bots twice and waits for the repository's turn.
+		slackMembers: (repository, bot) => rpc.request.slackMembers({ repository, bot }, { maxRequestTime: 180_000 }),
+		slackAddCallers: (repository, bot, members) => rpc.request.slackAddCallers({ repository, bot, members: [...members] }, { maxRequestTime: Infinity }),
 		onSlackCall: slackCalls.add,
 		// A reply reads the thread first (up to 10 pages) and posts, 15 seconds each at most, one reply at a time per bot.
 		slackReply: (repository, bot, thread, text) => rpc.request.slackReply({ repository, bot, thread, text }, { maxRequestTime: Infinity }),
 		slackItems: repository => rpc.request.slackItems({ repository }),
 		putSlackItem: (repository, item) => rpc.request.putSlackItem({ repository, item }),
 		removeSlackItem: (repository, bot, key) => rpc.request.removeSlackItem({ repository, bot, key }),
+		onSlackActivity: slackActivities.add,
 		// The main process reads the list first, then Git, which it stops after 20 seconds.
 		readFileChanges: request => rpc.request.readFileChanges(request, { maxRequestTime: 60_000 }),
 		readFileDiff: request => rpc.request.readFileDiff(request, { maxRequestTime: 60_000 }),

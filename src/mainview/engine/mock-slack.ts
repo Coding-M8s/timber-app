@@ -1,19 +1,20 @@
 import type { Engine } from "../../shared/engine";
 import {
-	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_WRONG, type SlackBotHeld, cleanSlackToken, isSlackAppToken, isSlackBotToken, slackAppSettingsUrl, slackStateOf,
+	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_WRONG, type SlackActivity, type SlackBotHeld, type SlackMembersResult, type SlackPerson, cleanSlackToken, isSlackAppToken, isSlackBotToken,
+	isSlackMemberId, slackAppSettingsUrl, slackStateOf,
 } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
 import { type SlackItem, type SlackItemsByRepository, readSlackItem, withSlackItem, withoutSlackItem } from "../../shared/slack-items";
 
-/** The part of the engine about Slack: connecting bots, and issue mode's calls, replies, and items. */
-export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "onSlackCall" | "slackReply" | "slackItems" | "putSlackItem" | "removeSlackItem">;
+/** The part of the engine about Slack: connecting bots, issue mode's calls, replies, and items, the Callers picker, and what bots did. */
+export type SlackCapabilities = Pick<Engine, "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "slackMembers" | "slackAddCallers" | "onSlackCall" | "onSlackActivity" | "slackReply" | "slackItems" | "putSlackItem" | "removeSlackItem">;
 
 /** A step of Connect Slack the mock can make fail. */
 export type SlackStep = "start" | "finish";
 
 /** One call the mock was asked, oldest first, for tests: the method, the repository, and the bot. Tokens are never kept. */
 export interface SlackAsked {
-	method: "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState";
+	method: "slackConnectStart" | "slackConnectFinish" | "slackDisconnect" | "slackState" | "slackMembers" | "slackAddCallers";
 	repository: string;
 	bot: string;
 }
@@ -33,7 +34,20 @@ export interface SlackControls {
 	slackReplies(): { repository: string; bot: string; channel: string; threadTs: string; text: string }[];
 	/** Make replies fail with a reason from now on, or null to let them post. */
 	failSlackReplies(message: string | null): void;
+	/** Decide the people of the pretend workspace, or a failure with Slack's reason. */
+	setSlackMembers(result: SlackMembersResult): void;
+	/** Act out what a Slack bot did: every `onSlackActivity` listener hears it. */
+	emitSlackActivity(activity: SlackActivity): void;
 }
+
+/** The people of the pretend workspace at the start: the owner, the two sample callers, and two more. */
+export const SAMPLE_SLACK_PEOPLE: readonly SlackPerson[] = [
+	{ id: "U0MOCK0001", name: "Sam Example", realName: null },
+	{ id: "U0MOCK0002", name: "Ada", realName: "Ada Lovelace" },
+	{ id: "U0MOCK0003", name: "Grace", realName: "Grace Hopper" },
+	{ id: "U0MOCK0004", name: "Linus", realName: null },
+	{ id: "U0MOCK0005", name: "Margaret", realName: "Margaret Hamilton" },
+];
 
 /** The owner's display name the pretend Slack gives. */
 const OWNER_NAME = "Sam Example";
@@ -43,6 +57,8 @@ export interface MockSlackOptions {
 	held?: readonly { repository: string; bot: string; app: string; owner: string }[];
 	/** Write the app and owner into the bot's `slack` block once connected, as the main process's finish does. */
 	writeIds?: (repository: string, bot: string, app: string, owner: string) => void;
+	/** Add member IDs to the callers of the bot's `slack` block, as the main process does. */
+	writeCallers?: (repository: string, bot: string, members: readonly string[]) => void;
 }
 
 /** Connect Slack as the main process would, with a pretend Slack and no token kept. */
@@ -52,6 +68,10 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 	const calls: SlackAsked[] = [];
 	const lost = new Map<string, string>();
 	const listeners = new Set<(call: SlackCall) => void>();
+	const activityListeners = new Set<(activity: SlackActivity) => void>();
+	let members: SlackMembersResult = { outcome: "listed", people: [...SAMPLE_SLACK_PEOPLE], cut: false };
+	/** Only a bot whose tokens are held here reads its workspace or writes its callers. */
+	const notConnected = (repository: string, bot: string) => held.get(keyOf(repository, bot))?.connected === true ? null : `${bot} is not connected to Slack on this machine. Only its owner's machine can do this.`;
 	const held = new Map<string, SlackBotHeld>();
 	let made = 0;
 	let items: SlackItemsByRepository = {};
@@ -125,6 +145,24 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			items = withoutSlackItem(items, repository, bot, key);
 			return { ok: true };
 		},
+		async slackMembers(repository, bot) {
+			note("slackMembers", repository, bot);
+			const problem = notConnected(repository, bot);
+			if (problem !== null) return { outcome: "failed", message: problem };
+			return members.outcome === "listed" ? { ...members, people: members.people.map(person => ({ ...person })) } : { ...members };
+		},
+		async slackAddCallers(repository, bot, ids) {
+			note("slackAddCallers", repository, bot);
+			const problem = notConnected(repository, bot);
+			if (problem !== null) return { outcome: "failed", message: problem };
+			if (ids.length === 0 || !ids.every(isSlackMemberId)) return { outcome: "failed", message: "Choose people from the workspace to add." };
+			options.writeCallers?.(repository, bot, ids);
+			return { outcome: "added" };
+		},
+		onSlackActivity(listener) {
+			activityListeners.add(listener);
+			return () => activityListeners.delete(listener);
+		},
 		onSlackCall(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -148,6 +186,12 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 		slackReplies: () => replies.map(reply => ({ ...reply })),
 		failSlackReplies: message => {
 			replyFailure = message;
+		},
+		setSlackMembers: result => {
+			members = result;
+		},
+		emitSlackActivity: activity => {
+			for (const listener of [...activityListeners]) listener({ ...activity });
 		},
 	};
 }

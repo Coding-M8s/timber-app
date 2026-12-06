@@ -43,8 +43,9 @@ export interface BotControls {
 	setBotVerify(repository: string, worktree: string, result: BotVerify | null): void;
 	/**
 	 * Decide whether the pretend Timber reads `slack` blocks, as 0.5.0 does
-	 * (true at the start). Off, it acts out an older Timber: the list leaves
-	 * out answer bots and every `slack` block and says `slack: false`, `take
+	 * (true at the start). Off, it acts out an older Timber: the list gives
+	 * each bot file with a `slack` block, answer bots too, as invalid with
+	 * 0.4.0's error for an unknown key and says `slack: false`, `take
 	 * --slack` is unsupported, and so is `createIssue`.
 	 */
 	setSlackSupport(on: boolean): void;
@@ -197,10 +198,13 @@ export function sampleBots(repository: string): BotRecordList {
 	return { state: "listed", bots: [broken, entryOf(repository, bugFixer), entryOf(repository, watcher), ...slackBots.map(settings => entryOf(repository, settings))], slack: true };
 }
 
-/** A list as a Timber older than `slack` blocks gives it: no answer bot, no bot's `slack` block, and `slack: false`. */
+/** What Timber 0.4.0 says of a bot file with a `slack` block (its src/bots/file.ts): it knows no such key. */
+export const OLD_TIMBER_SLACK_ERROR = "Unknown key \"slack\" in the settings. Use level, trigger, claim, agent, workflow, cap, every, draft, tracker, columns, fields, comment.";
+
+/** A list as a Timber older than `slack` blocks gives it: each bot file with one is invalid, answer bots too, and `slack: false`. */
 function withoutSlack(list: BotRecordList): BotRecordList {
 	if (list.state !== "listed") return list;
-	const bots = list.bots.flatMap((bot): BotEntry[] => bot.settings === null ? [bot] : bot.settings.level === null ? [] : [{ ...bot, settings: { ...bot.settings, slack: null } }]);
+	const bots = list.bots.map((bot): BotEntry => bot.settings?.slack == null ? bot : { ...bot, settings: null, error: OLD_TIMBER_SLACK_ERROR });
 	return { state: "listed", bots, slack: false };
 }
 
@@ -210,7 +214,7 @@ function withoutSlack(list: BotRecordList): BotRecordList {
  * a take runs only for a bot that is on and approved here, and nothing is
  * written to a tracker.
  */
-export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlackIds(repository: string, bot: string, app: string, owner: string): void } {
+export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlack(repository: string, bot: string, change: (slack: BotSlack) => Partial<Pick<BotSlack, "app" | "owner" | "callers">>): void } {
 	const { listed, timber, addWorktree, delay } = options;
 	const lists = new Map<string, BotRecordList>();
 	const issues = new Map<string, BotIssue[] | Extract<BotCheck, { outcome: "failed" }>>();
@@ -527,11 +531,11 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		 * its digest does, and a bot whose old pair was approved is approved
 		 * with the new one. A bot with no `slack` block is left as it is.
 		 */
-		writeSlackIds(repository, bot, app, owner) {
+		writeSlack(repository, bot, change) {
 			const list = listOf(repository);
 			const entry = entryNamed(repository, bot);
 			if (list.state !== "listed" || entry?.settings?.slack == null) return;
-			const changed = entryOf(repository, { ...entry.settings, slack: { ...entry.settings.slack, app, owner } });
+			const changed = entryOf(repository, { ...entry.settings, slack: { ...entry.settings.slack, ...change(entry.settings.slack) } });
 			if (botApproval(approvals, repository, bot, entry.digest, entry.workflowDigest) === "approved") approvals = withBotApproval(approvals, repository, bot, { digest: changed.digest, workflowDigest: changed.workflowDigest });
 			lists.set(repository, { ...list, bots: list.bots.map(each => each.name === bot ? changed : each) });
 			putFiles(repository, { state: "listed", bots: [changed], slack: list.slack });

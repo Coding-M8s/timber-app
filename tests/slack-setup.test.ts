@@ -303,6 +303,75 @@ describe("Disconnect", () => {
 	});
 });
 
+describe("the Callers picker", () => {
+	async function connected() {
+		saveWorkspace(3_600_000);
+		await setup().start(repository, BOT);
+		await setup().finish(repository, BOT, BOT_TOKEN, APP_TOKEN);
+		asked = [];
+	}
+	const person = (id: string, name: string, more: Record<string, unknown> = {}) => ({ id, name, profile: { display_name: "" }, ...more });
+
+	test("lists the workspace's people by name with the bot's token, leaving out deleted members, bots, and Slackbot", async () => {
+		await connected();
+		answers["users.list"] = { ok: true, members: [
+			person("U0222BBBBB", "zed", { real_name: "Zed Doe" }), person("U0111AAAAA", "amy", { profile: { display_name: "Amy" }, real_name: "Amy Pond" }),
+			person("U0333CCCCC", "gone", { deleted: true }), person("U0444DDDDD", "helper", { is_bot: true }), person("USLACKBOT", "slackbot"),
+		] };
+		const result = await setup().members(repository, BOT);
+		expect(result).toEqual({ outcome: "listed", cut: false, people: [{ id: "U0111AAAAA", name: "Amy", realName: "Amy Pond" }, { id: "U0222BBBBB", name: "Zed Doe", realName: null }] });
+		expect(asked).toEqual(["users.list"]);
+		expectNoToken(JSON.stringify(result));
+	});
+
+	test("reads at most ten pages and says there were more; Slack's refusal is the failure", async () => {
+		await connected();
+		answers["users.list"] = { ok: true, members: [person("U0111AAAAA", "amy")], response_metadata: { next_cursor: "more" } };
+		expect(await setup().members(repository, BOT)).toMatchObject({ outcome: "listed", cut: true });
+		expect(asked).toEqual(Array(10).fill("users.list"));
+		answers["users.list"] = { ok: false, error: "ratelimited" };
+		expect(await setup().members(repository, BOT)).toEqual({ outcome: "failed", message: "Slack asked to wait before users.list again. Try again in a minute." });
+	});
+
+	test("only for a bot connected on this machine", async () => {
+		const result = await setup().members(repository, BOT);
+		expect(result).toMatchObject({ outcome: "failed", message: expect.stringContaining("not connected to Slack on this machine") });
+		expect(await setup().addCallers(repository, BOT, ["U0111AAAAA"])).toMatchObject({ outcome: "failed" });
+		expect(asked).toEqual([]);
+		expect(readFileSync(botFile, "utf8")).toBe(FILE);
+	});
+
+	test("adds callers to the bot file, keeping its comments, and approves the new digest when the old one was approved", async () => {
+		await connected();
+		const before = readFileSync(botFile, "utf8");
+		approvals = withBotApproval(approvals, repository, BOT, { digest: sha256(before), workflowDigest: WORKFLOW });
+		expect(await setup().addCallers(repository, BOT, ["U0111AAAAA", "U012ABCDE"])).toEqual({ outcome: "added" });
+		const written = readFileSync(botFile, "utf8");
+		expect(written).toBe(before.replace("    - U012ABCDE\n", "    - U012ABCDE\n    - U0111AAAAA\n"));
+		expect(botApproval(approvals, repository, BOT, sha256(written), WORKFLOW)).toBe("approved");
+	});
+
+	test("a file that was not approved stays so, and one Timber cannot read is put back", async () => {
+		await connected();
+		const before = readFileSync(botFile, "utf8");
+		expect(await setup().addCallers(repository, BOT, ["U0111AAAAA"])).toEqual({ outcome: "added" });
+		expect(botApproval(approvals, repository, BOT, sha256(readFileSync(botFile, "utf8")), WORKFLOW)).not.toBe("approved");
+		writeFileSync(botFile, before);
+		timberReads = text => !text.includes("U0222BBBBB");
+		const result = await setup().addCallers(repository, BOT, ["U0222BBBBB"]);
+		expect(result).toMatchObject({ outcome: "failed", message: expect.stringContaining("so the file was put back") });
+		expect(readFileSync(botFile, "utf8")).toBe(before);
+	});
+
+	test("refuses callers written another way, naming how to write them", async () => {
+		await connected();
+		const flow = readFileSync(botFile, "utf8").replace("  callers:              # who may call the bot\n    - U012ABCDE", "  callers: [U012ABCDE]");
+		writeFileSync(botFile, flow);
+		expect(await setup().addCallers(repository, BOT, ["U0111AAAAA"])).toMatchObject({ outcome: "failed", message: expect.stringContaining("one per line") });
+		expect(readFileSync(botFile, "utf8")).toBe(flow);
+	});
+});
+
 describe("the mock engine", () => {
 	test("goes from needs-config to created to connected, and fails with Slack's reason", async () => {
 		const { createMockSlack } = await import("../src/mainview/engine/mock-slack");

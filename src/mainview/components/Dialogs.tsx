@@ -4,6 +4,8 @@ import type { Repository } from "../../shared/model";
 import { ApproveBotDialog } from "./ApproveBotDialog";
 import { ApproveChopDialog } from "./ApproveChopDialog";
 import { NewBotDialog } from "./NewBotDialog";
+import { SlackCallersDialog } from "./SlackCallersDialog";
+import { SlackConnectDialog } from "./SlackConnectDialog";
 import { CheckOutPullRequestDialog } from "./CheckOutPullRequestDialog";
 import { CleanUpMergedDialog } from "./CleanUpMergedDialog";
 import { ArenaCompareDialog } from "./ArenaCompareDialog";
@@ -33,7 +35,7 @@ import { SyncActionDialog } from "./SyncActionDialog";
 import { UnsavedFileDialog } from "./UnsavedFileDialog";
 
 /** A dialog that runs in a repository's folder, so the repository has to be listed and there. */
-const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "arena-compare", "new-bot", "check-out-pull-request", "start-work", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
+const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
 
 type RepositoryDialogRequest = Extract<DialogRequest, { kind: (typeof REPOSITORY_DIALOG_KINDS)[number] }>;
 
@@ -62,6 +64,12 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 		case "new-bot":
 			// Timber writes the file in the repository's folder, so the repository has to be listed and there.
 			return <NewBotDialog key={repository.path} repository={repository.path} />;
+		case "slack-connect":
+			// The bot is found in the repository's list, so the repository has to be listed and there. A key per bot, so another starts from nothing.
+			return <SlackConnectDialog key={`${repository.path}\n${dialog.bot}`} repository={repository.path} bot={dialog.bot} />;
+		case "slack-callers":
+			// The bot file is written in the repository's folder, so the repository has to be listed and there. A key per bot.
+			return <SlackCallersDialog key={`${repository.path}\n${dialog.bot}`} repository={repository.path} bot={dialog.bot} />;
 		case "check-out-pull-request":
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per issue, so another starts from nothing.
 			return <CheckOutPullRequestDialog key={`${dialog.repository}\n${dialog.issue.url}`} request={dialog} />;
