@@ -13135,3 +13135,61 @@ Run on 2026-12-06, Linux x64 with Bun 1.4.5 (CI pins 1.4.4) and Git 2.43.
   origin/main`: exit 0.
 - Not run: the full suite (CI runs it), Git Bash on Windows (the Windows CI
   job runs `tests/git-hooks.test.ts`), macOS.
+
+## A terminal shown again draws a full-screen program whole (issue 709)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5, Node 25.9.0, and the installed
+`claude` and `codex`.
+
+The cause is cases 1 and 2 of the issue together, found by reading the code
+and by probes, not by catching the broken screen in the app:
+
+- Case 1: the nudge ran only when the replayed text left the alternate
+  screen on. Claude Code and Codex draw in the normal screen, so a replay
+  that starts the screen afresh never nudged them. Such a replay comes on the
+  first show of a session, after more than `SCROLLBACK_LIMIT` (512K code
+  units) was kept off screen, which a working agent prints quickly, and after
+  the window fell behind (`drawn` in `src/bun/terminals.ts`).
+- Case 2: the two sizes were sent back to back. A probe started a program
+  through `startBunTerminal` at 80x24 and sent 80x23 then 80x24. With no
+  wait, a Node child listening for `process.stdout` `resize` got one SIGWINCH
+  and no `resize` event, and a Bun child got two SIGWINCH and no `resize`
+  event. With 5, 20, or 50 ms between them, both got two `resize` events.
+  The real programs, at 100x30, six seconds after start, no input typed: with
+  no wait, `claude` printed nothing and `codex` only moved its cursor; with
+  100 ms between them, rows only, `claude` cleared and drew every row again
+  (`CSI H` and `CSI 2K` on each row) and `codex` asked for the cursor
+  (`CSI 6n`) and, answered, drew its whole screen again (`CSI 1;1H CSI J`).
+  Columns only gave the same. So a rows-only nudge works once the program
+  has time to read the first size.
+- Case 3 (a fit that leaves the size unchanged) was not seen, and the
+  palette's "Redraw terminal" is the way out for anything not yet covered.
+
+The fix: after a part that starts the screen afresh and is not empty, the
+session is nudged when it is on the alternate screen, is an agent session
+whose agent still runs, or has an agent typed into a Terminal chip (Linux
+only); the size comes back after 100 ms, read again then. A shell at its
+prompt, and text drawn as printed, are not nudged. No key is written.
+
+- `bun run test tests/terminal-redraw.test.ts tests/palette.test.ts`, and
+  every test file that imports a changed module (40 files, from
+  `tests/adopt-worktree.test.tsx` to `tests/worktree-tags-ui.test.tsx`,
+  among them `tests/terminal-parse.test.ts`, `tests/terminal-format.test.ts`,
+  `tests/command-palette.test.tsx`, `tests/palette-split.test.ts`, and
+  `tests/workspace-keys.test.ts`): 905 passed, 0 failed. They cover which
+  parts nudge (agent, typed agent, alternate screen) and which do not (a
+  shell, an agent gone on as a shell, an ended session, a part drawn as
+  printed, an empty first read); the program seeing one row fewer and its
+  size back only after the wait, the size read again then, a second nudge
+  ignored while one is under way, a one-row terminal growing instead, and no
+  size back once the session is gone; the palette entry listed only while a
+  session's terminal is on screen and the issues board does not cover it,
+  disabled once it ended, and running it
+  nudging that session, closing the palette, and writing nothing to it.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no introduced
+  issues.
+- No em dashes in the changed files.
+- Not run: the desktop app (acceptance by hiding and showing Claude Code,
+  Codex, a typed `claude`, a shell, and vim in the window is not yet seen),
+  the full suite (CI runs it), Windows, and macOS.

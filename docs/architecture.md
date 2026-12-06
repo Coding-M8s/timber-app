@@ -2130,7 +2130,8 @@ pure functions in `src/mainview/shell.ts`.
   from any focus. It opens only when no other dialog is open. What it lists
   and how typing narrows it are pure functions in `src/mainview/palette.ts`:
   the actions first (New worktree, Open existing branch, Fetch now, Rebase,
-  Done, Open in editor, Open terminal, Start each saved agent, Show next
+  Done, Open in editor, Open terminal, Start each saved agent, Redraw
+  terminal while a session's terminal shows, Show next
   session that needs you or is done, Clean up merged for each repository
   and for each group that qualifies,
   Show or hide chops and Run a chop while chops are in use, Show or hide
@@ -7727,10 +7728,25 @@ each starts when it is shown.
   all, as one in a session never shown does. The main process still sends
   every part, and the store still hears it, so the chip still marks a
   session that printed off screen: only xterm's parsing and drawing stop.
-  The phone, which taps the main process's output itself, is not touched. What was kept
-  can start in the middle of a full-screen program's picture, so when it
-  leaves the alternate screen on, the size is changed for a moment and the
-  program draws itself again. The pane's size goes to the shell after it
+  The phone, which taps the main process's output itself, is not touched. Text read afresh
+  (on the first show, after more than `SCROLLBACK_LIMIT` was kept off
+  screen, or after the window fell behind) starts in the middle of the
+  output, so a full-screen program is drawn from half a picture (issue 709).
+  When it is one, the session's size is made one row smaller for 100 ms and
+  then put back, and the program draws its whole screen again
+  (`redrawsAfter` in `src/mainview/terminal-format.ts`,
+  `createRedrawNudge` in `src/mainview/terminal-redraw.ts`). Full-screen
+  means on the alternate screen, as vim, less, and htop are, or a coding
+  agent, which draws in the normal screen: an agent session whose agent
+  still runs, or an agent typed into a Terminal chip, known on Linux only.
+  A shell at its prompt is left alone, and so is text drawn as it was
+  printed. The two sizes are not sent back to back: a program reads its
+  size when it handles the signal, so it would read the size it had and
+  draw nothing. No key is sent; a shell clears its screen on Ctrl+L. The
+  palette's "Redraw terminal" does the same to the session on screen, as a
+  way out (`redrawTerminal`, reached through a registry the drawn terminal
+  joins, so the palette does not load xterm). The phone sees the brief size
+  change too. The pane's size goes to the shell after it
   has rested for 50 ms, never while a drag moves. A pane takes the keyboard
   when nothing else has it, or when it was asked for
   (`src/mainview/terminal-focus.ts`): choosing its worktree's row by click,

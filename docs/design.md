@@ -18,8 +18,9 @@ change them here first when they change.
     repeat them. Backspace in the empty box, or the chip, widens it to every
     repository. With nothing selected it starts unscoped.
   - With nothing typed, entries are in sections: In the worktree (terminal,
-    agents, Rebase, Open in editor, Done, and Collapse all folders while the
-    Files view shows), In the repository (New worktree,
+    agents, Redraw terminal while a session's terminal shows, Rebase, Open
+    in editor, Done, and Collapse all folders while the Files view shows),
+    In the repository (New worktree,
     Open existing branch, New arena, Fetch now, Set up Timber, Clean up
     merged), the
     repository's worktrees with the current one marked and their sessions'

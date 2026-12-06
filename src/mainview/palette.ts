@@ -17,8 +17,9 @@ import { tagOf, worktreeTagId } from "../shared/worktree-tags";
 import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
+import type { TerminalSession } from "../shared/terminal";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, sessionOnScreen, waitingSessions, workingAgents } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
 import { type RowSessionMark, describeRowSessions, typedAgentName } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
@@ -57,7 +58,9 @@ export type PaletteAction =
 	/** Show, switch to, or hide this view of the side panel, as its title bar button does. */
 	| { kind: "side-panel"; view: SidePanelView }
 	/** Close every folder in the file explorer of a worktree, by its identity. */
-	| { kind: "collapse-folders"; worktree: string };
+	| { kind: "collapse-folders"; worktree: string }
+	/** Have the program of this session, the one on screen, draw its whole screen again (issue 709). */
+	| { kind: "redraw-terminal"; session: string; worktree: string };
 
 /**
  * Where an entry is listed: actions for the selected worktree, actions for a
@@ -108,6 +111,9 @@ export const STARTING_SESSION = "A session is already starting in this worktree.
 export const FETCHING_NOW = "This repository is being fetched.";
 export const OPENING_IN_EDITOR = "The editor is being opened for this worktree.";
 export const FOLDER_MISSING_FOR_SESSION = "The worktree's folder is missing, so a terminal cannot start there.";
+export const REDRAW_TERMINAL_LABEL = "Redraw terminal";
+export const SHOWN_SESSION_ENDED = "The session on screen has ended.";
+const REDRAW_KEYWORDS: readonly string[] = ["refresh", "repaint", "screen", "broken", "session"];
 const COLLAPSE_KEYWORDS: readonly string[] = ["close folders", "files", "explorer", "tree"];
 export const OTHER_REPOSITORIES = "Other repositories";
 export const NOTHING_MATCHES = "Nothing matches.";
@@ -309,7 +315,17 @@ function sessionEntries(state: AppState, { repository, worktree }: Selection, ma
 		entries.push(actionEntry(inWorktree("agent", repository), `agent:${agent.name}`, `Start ${agent.name}`, `Starts ${agent.name} in ${worktree.path}.`, sessionReason, session(agent.name), ["agent", "session"], "",
 			agent.name === fallback ? shortcutKeys(keys, "new-agent-session", mac) : undefined));
 	}
+	// Only while a session's terminal is on screen, as it is the one redrawn; the issues board covers it.
+	const shown = state.board === null ? sessionOnScreen(state) : null;
+	if (shown !== null) entries.push(redrawEntry(shown, repository, worktree.id));
 	return entries;
+}
+
+/** Redraw terminal, for the session on screen: a way out when its screen came back broken (issue 709). */
+function redrawEntry(shown: TerminalSession, repository: Repository, worktree: string): PaletteEntry {
+	return actionEntry(inWorktree("terminal", repository), "redraw-terminal", REDRAW_TERMINAL_LABEL,
+		`Has the program in ${shown.name} draw its whole screen again, by changing its size for a moment.`, shown.state.kind === "running" ? null : SHOWN_SESSION_ENDED,
+		{ kind: "redraw-terminal", session: shown.id, worktree }, REDRAW_KEYWORDS);
 }
 
 /** What choosing a chop's entry does, in one sentence: run it, send it to an agent, or copy it when no agent is saved. */
