@@ -54,7 +54,11 @@ export interface IssueListControls {
 	setMilestones(result: MilestonesResult | null): void;
 	/** Every milestones read that reached Timber, in order, by tracker. */
 	milestoneReads(): IssueTracker[];
-	/** Act out a Timber without `__app-issues milestones` and `--milestone` (false), such as 0.4.0, or one with both (true, the default). */
+	/**
+	 * Act out a Timber without `__app-issues milestones` and `--milestone`,
+	 * nor `__app-issue-update --priority`, `--sprint`, and `--milestone`
+	 * (false), such as 0.4.0, or one with them all (true, the default).
+	 */
 	setMilestoneOption(supported: boolean): void;
 }
 
@@ -62,6 +66,8 @@ export interface IssueListControls {
 export interface IssueListNotes {
 	/** Whether the Timber acted out has `--assignee`. */
 	peopleSupported(): boolean;
+	/** Whether the Timber acted out has `--priority`, `--sprint`, and `--milestone`, which came with the milestones list. */
+	fieldsSupported(): boolean;
 	/**
 	 * Assign a sample issue as `--assignee` would: `me`, `none`, or a sample
 	 * person's ID. The person's ID, null for nobody, or undefined for an ID
@@ -508,6 +514,8 @@ export function createMockIssueLists(
 	settings: (repository: string) => TimberValues | null = () => null,
 	/** Each issue as the tracker has it now, after the moves made on the board (./mock-issue-moves.ts). */
 	asMoved: (issue: SuggestedIssue) => SuggestedIssue = issue => issue,
+	/** Each issue's fields as set on the board, and whether it was taken out of the sprint there (./mock-issue-fields.ts). */
+	fields: { listed: (issue: SuggestedIssue) => SuggestedIssue; outOfSprint: (issue: SuggestedIssue) => boolean } = { listed: issue => issue, outOfSprint: () => false },
 ): IssueListCapabilities & IssueListControls & IssueListNotes {
 	const chosen = new Map<IssueList | "every", IssueListResult>();
 	const reads: IssueListRequest[] = [];
@@ -593,9 +601,13 @@ export function createMockIssueLists(
 			const answer = requestAnswer(request, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
 			// A list of open issues no longer holds one moved to a closed status. Anything else is listed as answered.
+			// A sprint list no longer holds one taken out of the sprint. Fields set on the board show; an older Timber lists no priority.
 			answer.issues = answer.issues.flatMap(issue => {
 				const moved = asMoved(issue);
-				return moved !== issue && !isSprintList(list) && moved.status.category === "closed" ? [] : [moved];
+				if (isSprintList(list) && fields.outOfSprint(issue)) return [];
+				const shown = fields.listed(moved);
+				if (!assignedOption) delete shown.priority;
+				return moved !== issue && !isSprintList(list) && moved.status.category === "closed" ? [] : [shown];
 			});
 			for (const issue of answer.issues) {
 				const tree = found.worktrees.find(candidate => candidate.issue?.kind === "linked" && candidate.issue.tracker === issue.tracker && candidate.issue.key === issue.key);
@@ -685,6 +697,7 @@ export function createMockIssueLists(
 			assignments.set(assignmentKey(repository, tracker, key), person.name);
 			return { id: person.id };
 		},
+		fieldsSupported: () => milestoneOption,
 		assigneeOf(repository, tracker, key) {
 			const at = assignmentKey(repository, tracker, key);
 			return assignments.has(at) ? assignments.get(at)! : undefined;

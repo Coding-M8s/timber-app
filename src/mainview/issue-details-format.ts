@@ -7,6 +7,8 @@ import { githubLink, sameRepository } from "./check-out-format";
 import { describeAgo } from "./fetch-format";
 import { TRACKER_NAMES, issueKeyLabel } from "./issue-format";
 import { issueStatusShown } from "./issue-view-format";
+import { NO_MILESTONE_LABEL, NO_PRIORITY } from "./issue-fields-format";
+import { describeIssueMilestone } from "./milestone-format";
 import type { CommentOutcome } from "./store/issue-details";
 
 /**
@@ -50,19 +52,21 @@ export const describeTitleAction = (here: boolean) => here ? "Show the issue's d
 
 /** One field of the chip bar: its name, read by screen readers and shown as the tooltip, and its value. */
 export interface DetailChip {
-	field: "Status" | "Assignee" | "Priority" | "Sprint";
+	field: "Status" | "Assignee" | "Priority" | "Sprint" | "Milestone";
 	value: string;
 	/** The status's category, for its color; the words carry the status. */
 	category?: IssueStatusCategory;
 }
 
 /**
- * The fields shown read-only in the chip bar, in the mock's order: Status,
- * Assignee, Priority, then Sprint. Status and Assignee are read from the
- * details once found, else from the board's list; Priority only when the
- * tracker has one; Sprint only when the board shows the sprint the issue is
- * in. Labels are drawn by the label chips after these. Milestones wait for
- * Timber to read them.
+ * The fields of the chip bar, in the mock's order: Status, Assignee,
+ * Priority, Sprint, then Milestone. Status and Assignee are read from the
+ * details once found, else from the board's list. Priority is the
+ * details' once found, else the list's: No priority when the issue has
+ * none on a board that lists it, and nothing when Timber does not say.
+ * Sprint is shown when the board knows where the issue is (`sprint` is its
+ * words); Milestone when the board's list says. Labels are drawn by the
+ * label chips after these.
  */
 export function detailChips(listed: SuggestedIssue | null, details: IssueDetails | null, sprint: string | null): DetailChip[] {
 	const chips: DetailChip[] = [];
@@ -70,9 +74,26 @@ export function detailChips(listed: SuggestedIssue | null, details: IssueDetails
 	if (status !== null) chips.push({ field: "Status", value: status.name, category: status.category });
 	const assignee = details !== null ? details.assignee : listed?.assignee ?? null;
 	chips.push({ field: "Assignee", value: assignee ?? "Unassigned" });
-	if (details?.priority) chips.push({ field: "Priority", value: details.priority });
+	const priority = details !== null ? details.priority : listed?.priority;
+	if (typeof priority === "string") chips.push({ field: "Priority", value: priority });
+	else if (priority === null && listed !== null) chips.push({ field: "Priority", value: NO_PRIORITY });
 	if (sprint !== null && listed !== null) chips.push({ field: "Sprint", value: sprint });
+	if (listed !== null && listed.milestone !== null) chips.push({ field: "Milestone", value: describeIssueMilestone(listed.milestone) });
 	return chips;
+}
+
+const CHIP_ORDER: readonly DetailChip["field"][] = ["Status", "Assignee", "Priority", "Sprint", "Milestone"];
+
+/** The chips of fields set from their own menus (issue 634). */
+export type SettableChip = "Priority" | "Sprint" | "Milestone";
+
+/** The words of a field that can be set but that the board cannot show yet. */
+const UNKNOWN_FIELD: Record<SettableChip, string> = { Priority: NO_PRIORITY, Sprint: "Sprint", Milestone: NO_MILESTONE_LABEL };
+
+/** The chips with one for each field that can be set here and has none yet, so each can still be set, in the mock's order. */
+export function withSettableChips(chips: readonly DetailChip[], settable: readonly SettableChip[]): DetailChip[] {
+	const missing = settable.filter(field => !chips.some(chip => chip.field === field)).map(field => ({ field, value: UNKNOWN_FIELD[field] }));
+	return [...chips, ...missing].sort((one, other) => CHIP_ORDER.indexOf(one.field) - CHIP_ORDER.indexOf(other.field));
 }
 
 /**

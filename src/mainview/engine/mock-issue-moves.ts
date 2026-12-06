@@ -1,5 +1,5 @@
 import type { Engine } from "../../shared/engine";
-import { FORWARD_ONLY_MESSAGE, type IssueUpdate, type IssueUpdateResult } from "../../shared/bots";
+import { FIELD_PARTS_NOT_ASKED, FORWARD_ONLY_MESSAGE, type IssueUpdate, type IssueUpdateResult } from "../../shared/bots";
 import type { AllowedStatus } from "../../shared/issue-statuses";
 import type { MoveSupport, MoveSupportResult } from "../../shared/issue-moves";
 import type { SuggestedIssue } from "../../shared/issue-search";
@@ -58,7 +58,7 @@ export function createMockIssueMoves(
 	const refusal = (repository: string): string | null => listedRepository(repository) ? timberNotReady(timber()) : `${repository} is not a repository in the app's list.`;
 
 	function answer(key: string, tracker: IssueTracker, outcome: "moved" | "already-there" | "already-further" | "no-transition", name: string): IssueUpdateResult {
-		const detail = { key, tracker, status: { outcome, name }, labels: { added: [], removed: [] }, comment: "not-asked" as const, fields: [], assignee: { outcome: "not-asked" as const, id: null } };
+		const detail = { key, tracker, status: { outcome, name }, labels: { added: [], removed: [] }, comment: "not-asked" as const, fields: [], assignee: { outcome: "not-asked" as const, id: null }, ...FIELD_PARTS_NOT_ASKED };
 		if (outcome !== "no-transition") return { outcome: "updated", ...detail };
 		return { outcome: "failed", reason: "failed", message: `timber __app-issue-update failed: No transition of ${key} reaches ${name}.`, detail };
 	}

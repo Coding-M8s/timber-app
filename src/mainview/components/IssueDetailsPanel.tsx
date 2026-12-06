@@ -4,12 +4,15 @@ import type { Blocker, SuggestedIssue } from "../../shared/issue-search";
 import { issueKeyLabel } from "../issue-format";
 import {
 	DETAILS_TEXT, type DetailChip, escapeCloses, describeCommentCommand, describeCommentOutcome, describeCommentTime, describeDetailsFailure, describeMoreComments,
-	describeOpenInTracker, describePanel, describeTitleAction, detailChips, detailsHere,
+	describeOpenInTracker, describePanel, describeTitleAction, detailChips, detailsHere, withSettableChips,
 } from "../issue-details-format";
+import type { FieldMenu } from "../issue-fields-format";
+import type { SettableChip } from "../issue-details-format";
+import { FieldMenuButton } from "./FieldMenu";
 import { blockerLabel, describeBlock } from "../start-work-format";
 import type { DetailsPanel, DetailsTarget } from "../store/issue-details";
 import { Assignee, Initials, LabelChips } from "./IssueParts";
-import { AssigneeControl, DETAILS_PANEL_ID, type IssueActions, WorkActions } from "./IssueViews";
+import { AssigneeControl, DETAILS_PANEL_ID, type FieldMenus, type IssueActions, WorkActions } from "./IssueViews";
 
 /** Put the keyboard on the panel's title once it is drawn, as after a title or a blocker opened it. */
 export function focusDetailsTitle(): void {
@@ -110,7 +113,8 @@ function BlockedSection({ issue, githubRepository, onOpenLink, onOpenIssue }: {
 function DetailsBody(props: DetailsPanelProps) {
 	const { panel, listed, sprint } = props;
 	const failure = describeDetailsFailure(panel.latest, panel.target.tracker);
-	const chips = detailChips(listed, panel.found, sprint);
+	const menus = listed === null ? null : props.actions.fields.menus(listed);
+	const chips = withSettableChips(detailChips(listed, panel.found, sprint), settableChips(menus));
 	return (
 		<>
 			{failure !== null && (
@@ -120,7 +124,7 @@ function DetailsBody(props: DetailsPanelProps) {
 				</div>
 			)}
 			{panel.found !== null && <Description details={panel.found} onOpenLink={props.onOpenLink} />}
-			<ChipBar chips={chips} labels={listed?.labels ?? null} listed={listed} actions={props.actions} />
+			<ChipBar chips={chips} labels={listed?.labels ?? null} listed={listed} menus={menus} actions={props.actions} />
 			{panel.found !== null && <Comments details={panel.found} now={props.now} onOpenLink={props.onOpenLink} />}
 			{panel.found !== null && <CommentBox {...props} />}
 		</>
@@ -138,29 +142,58 @@ function Description({ details, onOpenLink }: { details: IssueDetails; onOpenLin
 	);
 }
 
+/** The chips whose fields can be set here: Sprint only when the board's sprint can be set. */
+function settableChips(menus: FieldMenus | null): SettableChip[] {
+	if (menus === null) return [];
+	return menus.sprint === null ? ["Priority", "Milestone"] : ["Priority", "Sprint", "Milestone"];
+}
+
+/** The menu of a chip's field, when it can be set here. */
+function chipMenu(chip: DetailChip, menus: FieldMenus | null): FieldMenu | null {
+	if (menus === null) return null;
+	if (chip.field === "Priority") return menus.priority;
+	if (chip.field === "Sprint") return menus.sprint;
+	if (chip.field === "Milestone") return menus.milestone;
+	return null;
+}
+
 /**
  * The fields: each chip names its field to screen readers and in its
- * tooltip, then the labels. Assignee opens the Assign to menu when the
- * board lists the issue; the others are read-only until issues 631 and 634.
+ * tooltip, then the labels. When the board lists the issue, Assignee opens
+ * the Assign to menu, and Priority, Sprint, Milestone, and the labels open
+ * their own menus (issue 634); Status is set by moving the card.
  */
-function ChipBar({ chips, labels, listed, actions }: { chips: readonly DetailChip[]; labels: readonly string[] | null; listed: SuggestedIssue | null; actions: IssueActions }) {
+function ChipBar({ chips, labels, listed, menus, actions }: { chips: readonly DetailChip[]; labels: readonly string[] | null; listed: SuggestedIssue | null; menus: FieldMenus | null; actions: IssueActions }) {
 	return (
 		<div className="issue-details-chips">
 			<ul className="issue-details-chip-list" aria-label="Fields">
 				{chips.map(chip => (
 					<li key={chip.field} className={chip.category === undefined ? "issue-details-chip" : `issue-details-chip status ${chip.category}`} title={chip.field}>
 						<span className="visually-hidden">{chip.field}: </span>
-						{chip.field !== "Assignee"
-							? chip.value
-							: listed === null
-								? <Assignee name={chip.value === "Unassigned" ? null : chip.value} />
-								: <AssigneeControl issue={{ ...listed, assignee: chip.value === "Unassigned" ? null : chip.value }} actions={actions} className="issue-details-assignee" />}
+						<ChipValue chip={chip} listed={listed} menu={chipMenu(chip, menus)} actions={actions} />
 					</li>
 				))}
 			</ul>
-			<LabelChips labels={labels} />
+			{listed !== null && menus !== null
+				? <FieldMenuButton tracker={listed.tracker} issueKey={listed.key} menu={menus.labels} value={labelsValue(labels)} busy={actions.fields.busy(listed, "labels")} onPick={change => actions.fields.onPick(listed, change)}>
+					{(labels ?? []).length === 0 ? <span className="issue-details-field-value">{NO_LABELS}</span> : <LabelChips labels={labels} />}
+				</FieldMenuButton>
+				: <LabelChips labels={labels} />}
 		</div>
 	);
+}
+
+const NO_LABELS = "No labels";
+const labelsValue = (labels: readonly string[] | null) => (labels ?? []).length === 0 ? NO_LABELS : labels!.join(", ");
+
+/** A chip's value: a menu button for a field that can be set here, the assignee, or the words. */
+function ChipValue({ chip, listed, menu, actions }: { chip: DetailChip; listed: SuggestedIssue | null; menu: FieldMenu | null; actions: IssueActions }) {
+	if (chip.field === "Assignee") {
+		const assignee = chip.value === "Unassigned" ? null : chip.value;
+		return listed === null ? <Assignee name={assignee} /> : <AssigneeControl issue={{ ...listed, assignee }} actions={actions} className="issue-details-assignee" />;
+	}
+	if (menu === null || listed === null) return <>{chip.value}</>;
+	return <FieldMenuButton tracker={listed.tracker} issueKey={listed.key} menu={menu} value={chip.value} busy={actions.fields.busy(listed, menu.field)} onPick={change => actions.fields.onPick(listed, change)} />;
 }
 
 function CommentItem({ comment, now, onOpenLink }: { comment: IssueComment; now: number; onOpenLink: (url: string) => void }) {

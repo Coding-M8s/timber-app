@@ -71,6 +71,8 @@ export interface IssueBoard extends BoardMoves {
 	people: Readonly<Partial<Record<IssueTracker, IssuePeopleResult>>>;
 	/** The issues being assigned now, by `assignKey`: each runs one assignment at a time. */
 	assigning: readonly string[];
+	/** The fields being set now, by `fieldKey` (issue 634): each field of an issue runs one change at a time. */
+	changing: readonly string[];
 	/** The latest answer about each tracker's open milestones (issue 636). Missing until the first read answered. */
 	milestones: Readonly<Partial<Record<IssueTracker, MilestonesResult>>>;
 	/** The milestones of each tracker's latest read that found them, kept on screen when a later read failed. */
@@ -79,7 +81,7 @@ export interface IssueBoard extends BoardMoves {
 	goneMilestone: string | null;
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], savedFilters: undefined, foundSavedFilters: null, goneSavedFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [], milestones: {}, foundMilestones: {}, goneMilestone: null, ...noMoves() });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], savedFilters: undefined, foundSavedFilters: null, goneSavedFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [], changing: [], milestones: {}, foundMilestones: {}, goneMilestone: null, ...noMoves() });
 
 /** The reading key of the Project's Status options. */
 export const STATUSES_KEY = "statuses";
@@ -223,6 +225,15 @@ export function withPeople(board: IssueBoard, tracker: IssueTracker, result: Iss
 	const before = board.people[tracker];
 	const keep = !(result.ok && result.outcome === "found") && before?.ok === true && before.outcome === "found";
 	return { ...board, people: { ...board.people, [tracker]: keep ? before : result }, reading: board.reading.filter(key => key !== peopleKey(tracker)) };
+}
+
+/** The `changing` key of one field of an issue. */
+export const fieldKey = (tracker: IssueTracker, key: string, field: string) => `${assignKey(tracker, key)}:${field}`;
+
+/** The board with a change of an issue's field started, or done. */
+export function withChanging(board: IssueBoard, key: string, changing: boolean): IssueBoard {
+	const others = board.changing.filter(each => each !== key);
+	return { ...board, changing: changing ? [...others, key] : others };
 }
 
 /** The board with an issue's assignment started, or done. */

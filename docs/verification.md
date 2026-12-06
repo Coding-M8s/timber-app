@@ -12526,3 +12526,50 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
   of the shard passed.
 - Not run: the desktop window on any system, and a screen reader on the
   tablist (its name was read from Chrome's accessibility tree only).
+
+## Issues board: edit priority, sprint, milestone, and labels (issue 634)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5 and the released Timber 0.5.0:
+
+- Fixtures, with standard input closed and no login, in a temporary
+  repository whose remote is a made-up GitHub address:
+  `issue-update-sprint-bad.json` (`--sprint=later`),
+  `issue-update-milestone-bad-id.json` (a Jira `--milestone` that is not a
+  version ID), and `issue-update-priority-not-configured.json` (GitHub
+  `--priority` without `[github].project`) in
+  `tests/fixtures/timber-app-bot` are Timber 0.5.0's own records, each
+  refused before any login is read or tracker contacted.
+  `issue-update-fields-set.json`, `issue-update-priority-unknown.json`, and
+  `unknown-priority-option-0.4.0.stderr` are written to Timber's contract
+  and to Commander's words in the 0.4.0 assignee fixture, since setting a
+  field writes to a real tracker.
+- `bun run test tests/bots.test.ts tests/bot-lifecycle.test.ts tests/issue-lists-parse.test.ts tests/issue-moves-parse.test.ts tests/issue-fields-format.test.ts tests/issue-fields-view.test.tsx tests/issue-fields-browser.test.ts tests/issue-assign-format.test.ts tests/issue-assign-view.test.tsx tests/issue-assign-browser.test.ts tests/issue-details-panel.test.ts tests/issue-details-view.test.tsx tests/issue-details-browser.test.ts tests/issue-board.test.tsx tests/issue-board-views.test.tsx tests/issues-board-views-browser.test.ts tests/issue-moves-board.test.tsx tests/issue-moves-browser.test.ts tests/mock-issue-lists.test.ts tests/mock-commands.test.ts tests/quick-filters-board.test.tsx tests/quick-filters-browser.test.ts tests/mock.test.ts tests/store.test.ts`: 498 passed, 0 failed, 24 files, browser tests included.
+- tests/bots.test.ts checks `--priority`, `--sprint`, and `--milestone` in
+  the arguments and the command shown, after `--assignee`, the update
+  shape check, the record's three parts (and a record without them read as
+  not asked), refuses parts it cannot read, and reads 0.4.0's "unknown
+  option" as unsupported with what it needs. tests/issue-lists-parse.test.ts
+  reads a listed issue's priority exactly as named, null for none or a
+  name not safe to show, and left out by an older record.
+  tests/issue-fields-format.test.ts checks each menu (Linear's five
+  priorities, the priorities and labels seen on the board, most pressing
+  first, the sprint by name and no sprint per tracker, the open
+  milestones with the issue's own and No milestone, the Jira fix version
+  note, why milestones are missing), the change and command of each entry,
+  what runs nothing, and every toast. tests/issue-fields-view.test.tsx
+  draws the chips as menu buttons for a listed issue and as text
+  otherwise, a sprint from a milestone as text and one from a Project
+  iteration as a menu, one change of a field at a time with the board and
+  panel read again, labels added and taken off, a priority the tracker
+  does not have, and a Timber without the options.
+  tests/issue-fields-browser.test.ts, in headless Chrome, checks that the
+  Milestone menu takes the keyboard on the issue's milestone, shows each
+  entry's command, that Enter sets it once and the chip shows it, and that
+  Escape leaves the panel open with the keyboard on the chip. The Assign to
+  tests pass unchanged on the shared menu hook.
+- `bun run typecheck` and `bun run check:fallow:quick`: each exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, verdict
+  warn, nothing introduced and nothing worse than base.
+- Not yet done: setting priority, sprint, milestone, and labels by hand in
+  the real app on real GitHub, Jira, and Linear boards. They write to the
+  tracker, so they are done on boards the owner picks before merging.

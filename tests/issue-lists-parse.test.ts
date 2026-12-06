@@ -238,6 +238,22 @@ describe("readIssueListRecord, on what Timber printed", () => {
 		expect(result.issues.map(issue => issue.status.category)).toEqual(["open", "closed", "closed"]);
 	});
 
+	test("each issue's priority is kept exactly as Timber named it, null when it has none, and left out by a Timber older than the field (issue 634)", () => {
+		const record = altered(each => {
+			const [first, second, third] = each.issues;
+			Object.assign(first, { priority: { name: "No priority" } });
+			Object.assign(second, { priority: null });
+			Object.assign(third, { priority: { name: "Bad\u0007name" } });
+		});
+		const result = readIssueListRecord(record, "", 0, "assigned", "github");
+		if (!result.ok || result.outcome !== "found") throw new Error("expected a found list");
+		expect(result.issues[0]!.priority).toBe("No priority");
+		expect(result.issues[1]!.priority).toBeNull();
+		expect(result.issues[2]!.priority).toBeNull();
+		const older = readIssueListRecord(fixture("assigned.json"), "", 0, "assigned", "github");
+		expect(older.ok && older.outcome === "found" && "priority" in older.issues[0]!).toBe(false);
+	});
+
 	test("an empty milestone is a found sprint with no issues", () => {
 		expect(readIssueListRecord(fixture("sprint-empty-milestone.json"), "", 0, "sprint", "github"))
 			.toEqual({ ok: true, outcome: "found", issues: [], truncated: false, sprint: { name: "01 Foundation", source: "github-milestone" } });

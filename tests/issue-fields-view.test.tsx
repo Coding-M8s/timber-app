@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/mainview/App";
+import { createMockEngine } from "../src/mainview/engine/mock";
+import { createAppStore } from "../src/mainview/store/store";
+import { UNSUPPORTED_FIELDS_MESSAGE } from "../src/shared/bots";
+
+/**
+ * Setting an issue's priority, sprint, milestone, and labels from the
+ * issues board's details panel (issue 634), drawn over the mock engine as
+ * the window draws it. The menus' keys and focus are those of Assign to,
+ * tested in tests/issue-fields-browser.test.ts.
+ */
+
+const TIMBER = "/work/timber";
+const settle = async () => {
+	for (let round = 0; round < 8; round++) await Bun.sleep(0);
+};
+async function boardOn(list: "open" | "sprint" = "open") {
+	const engine = createMockEngine();
+	const store = createAppStore(engine);
+	store.start();
+	await settle();
+	store.openBoard(TIMBER);
+	await settle();
+	store.pickBoardView(TIMBER, "list");
+	await store.pickBoardList(TIMBER, list);
+	await settle();
+	return { store, engine };
+}
+const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
+const panelOf = (store: ReturnType<typeof createAppStore>) => /<aside id="issue-details"[\s\S]*?<\/aside>/.exec(render(store))![0];
+const toasts = (store: ReturnType<typeof createAppStore>) => store.getState().toasts.map(toast => toast.text);
+const updates = (engine: ReturnType<typeof createMockEngine>) => engine.botCalls().filter(call => call.method === "updateIssue").map(call => call.args);
+const issue41 = { tracker: "github" as const, key: "41" };
+const target41 = { ...issue41, url: "https://github.com/example/timber/issues/41", title: "Look up GitHub issues by number" };
+
+describe("the field chips of the details panel", () => {
+	test("Priority, Milestone, and the labels open their menus when the board lists the issue; Status stays text", async () => {
+		const { store } = await boardOn();
+		await store.openIssueDetails(TIMBER, target41);
+		const panel = panelOf(store);
+		expect(panel).toContain('<span class="visually-hidden">Status: </span>Open');
+		expect(panel).toMatch(/<span class="visually-hidden">Priority: <\/span><span class="session-menu-anchor assignee-menu-anchor"><button type="button" class="issue-details-field" aria-haspopup="menu" aria-expanded="false" aria-label="Priority: No priority. Change it"/);
+		expect(panel).toContain('aria-label="Milestone: v0.3. Change it"');
+		expect(panel).toMatch(/aria-label="Labels: enhancement, area: issues. Change it"[^>]*>[\s\S]*?<span class="label-chip-name">enhancement<\/span>/);
+	});
+
+	test("an issue the board does not list shows its fields as text", async () => {
+		const { store } = await boardOn();
+		await store.openIssueDetails(TIMBER, { tracker: "github", key: "9", url: "https://github.com/example/timber/issues/9", title: "Not listed" });
+		expect(panelOf(store)).not.toContain("issue-details-field");
+	});
+
+	test("on a sprint list, Sprint names the sprint the issue is in; a sprint read from a milestone stays text, one from a Project iteration opens its menu", async () => {
+		const { store, engine } = await boardOn("sprint");
+		await store.openIssueDetails(TIMBER, target41);
+		expect(panelOf(store)).toContain('<span class="visually-hidden">Sprint: </span>v0.3</li>');
+		const sprint = store.getState().issueBoards[TIMBER]!.good;
+		const read = Object.values(sprint).find(each => each.result.outcome === "found" && each.result.sprint !== null)!;
+		if (read.result.outcome !== "found") throw new Error("expected the sample sprint");
+		engine.setIssueList({ ...read.result, sprint: { name: "Iteration 3", source: "github-iteration" } }, "sprint");
+		await store.refreshBoard(TIMBER);
+		await settle();
+		expect(panelOf(store)).toContain('aria-label="Sprint: Iteration 3. Change it"');
+	});
+});
+
+describe("setting fields through the store", () => {
+	test("sets the milestone once, says so, and reads the board and the panel again, which show it", async () => {
+		const { store, engine } = await boardOn();
+		await store.openIssueDetails(TIMBER, target41);
+		const detailsBefore = engine.issueDetailsReads().length;
+		const first = store.changeIssueField(TIMBER, issue41, { field: "milestone", value: "4", name: "v0.4" });
+		// One change of a field of an issue at a time: the second is not sent, and the chip says it is setting.
+		await store.changeIssueField(TIMBER, issue41, { field: "milestone", value: "4", name: "v0.4" });
+		expect(panelOf(store)).toContain('aria-label="Milestone: v0.3. Setting"');
+		await first;
+		await settle();
+		expect(updates(engine)).toEqual([["41", { tracker: "github", milestone: "4" }]]);
+		expect(toasts(store)).toContain("Set the milestone of #41 to v0.4 in GitHub.");
+		expect(engine.issueDetailsReads().length).toBe(detailsBefore + 1);
+		expect(panelOf(store)).toContain('aria-label="Milestone: v0.4. Change it"');
+	});
+
+	test("adds and takes off a label, which the board then lists", async () => {
+		const { store } = await boardOn();
+		await store.openIssueDetails(TIMBER, target41);
+		await store.changeIssueField(TIMBER, issue41, { field: "labels", value: "ui", name: "ui", add: true });
+		await settle();
+		expect(toasts(store)).toContain("Added ui to #41 in GitHub.");
+		expect(panelOf(store)).toContain('aria-label="Labels: enhancement, area: issues, ui. Change it"');
+		await store.changeIssueField(TIMBER, issue41, { field: "labels", value: "enhancement", name: "enhancement", add: false });
+		await settle();
+		expect(toasts(store)).toContain("Took enhancement off #41 in GitHub.");
+		expect(panelOf(store)).toContain('aria-label="Labels: area: issues, ui. Change it"');
+	});
+
+	test("a priority the tracker does not have changes nothing, and says so", async () => {
+		const { store } = await boardOn();
+		await store.changeIssueField(TIMBER, issue41, { field: "priority", value: "P0", name: "P0" });
+		expect(toasts(store)).toContain("GitHub has no priority P0 for #41. Nothing was changed.");
+		expect(store.getState().toasts.at(-1)?.problem).toBe(true);
+	});
+
+	test("a Timber without --priority, --sprint, and --milestone says what it needs", async () => {
+		const { store, engine } = await boardOn();
+		engine.setMilestoneOption(false);
+		await store.changeIssueField(TIMBER, issue41, { field: "sprint", value: "current", name: "Current sprint" });
+		expect(toasts(store)).toContain(UNSUPPORTED_FIELDS_MESSAGE);
+		expect(store.getState().toasts.at(-1)?.problem).toBe(true);
+	});
+});

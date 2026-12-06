@@ -89,6 +89,11 @@ export interface Blocker {
  * `milestone` is its GitHub milestone, Jira fix version, or Linear project
  * (./issue-milestones.ts): `"none"` when Timber says it has none, null when
  * Timber is older than the field.
+ *
+ * `priority` is the tracker's priority name as `--priority` takes it back
+ * (issue 634): null when the issue has none, Timber could not read it, or
+ * the name is not safe to show as given; left out when Timber is older
+ * than the field.
  */
 export interface SuggestedIssue extends Issue {
 	worktree: { path: string; branch: string | null } | null;
@@ -99,6 +104,7 @@ export interface SuggestedIssue extends Issue {
 	labels: string[] | null;
 	projectStatus: string | null;
 	milestone: IssueMilestoneField;
+	priority?: string | null;
 }
 
 /** Words of a text as Timber matches them: letters and digits, in lower case. */
@@ -174,6 +180,13 @@ function readName(value: unknown): string | null {
 	return typeof value === "string" && value.trim() !== "" ? displayText(value, NAME_LIMIT) : null;
 }
 
+/** A listed issue's priority, kept exactly as Timber gave it, since `--priority` matches the name; undefined when the record has no such field. */
+function readListedPriority(value: unknown): string | null | undefined {
+	if (value === undefined) return undefined;
+	const name = isFields(value) ? value.name : undefined;
+	return typeof name === "string" && name.trim() !== "" && displayText(name, NAME_LIMIT) === name ? name : null;
+}
+
 /**
  * A list of links read leniently, as the pull requests and the blockers
  * are: Timber never fails a list over its links and an older Timber leaves
@@ -193,6 +206,7 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 	const issue = readIssueValue(value);
 	if (issue === null || !isFields(value)) return null;
 	const { worktree } = value;
+	const priority = readListedPriority(value.priority);
 	// Additive like the links: missing or unreadable is unknown, never a list that cannot be read.
 	const additive = {
 		pullRequests: readLinks(value.pullRequests, readLinkedPullRequest),
@@ -202,6 +216,7 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 		labels: readLinks(value.labels, readName),
 		projectStatus: readName(value.projectStatus),
 		milestone: readIssueMilestone(value.milestone),
+		...(priority === undefined ? {} : { priority }),
 	};
 	if (worktree === null) return { ...issue, worktree: null, ...additive };
 	if (!isFields(worktree) || typeof worktree.path !== "string" || worktree.path === "") return null;

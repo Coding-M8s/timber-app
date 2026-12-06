@@ -162,6 +162,12 @@ export interface IssueUpdateDetail {
 	 * option prints no such part, which reads as `not-asked`.
 	 */
 	assignee: { outcome: "set" | "unknown-person" | "not-asked" | "not-attempted"; id: string | null };
+	/** How `--priority` went: `name` is the tracker's spelling when known, else as asked; null when not asked. */
+	priority: { outcome: "set" | "unknown-priority" | "not-asked" | "not-attempted"; name: string | null };
+	/** How `--sprint` went: `name` is the current sprint's once read; null for `none`, before the read, or when not asked. */
+	sprint: { outcome: "set" | "no-sprint" | "not-asked" | "not-attempted"; name: string | null };
+	/** How `--milestone` went: the ID as asked (null for `none` or when not asked), and the milestone's name once read. */
+	milestone: { outcome: "set" | "unknown-milestone" | "not-asked" | "not-attempted"; id: string | null; name: string | null };
 }
 
 /** What one `timber __app-issue-update` did. A failed update may have written the parts `detail` says ran. */
@@ -192,7 +198,24 @@ export interface IssueUpdate {
 	 * Timber checks its shape for the tracker.
 	 */
 	assignee?: string;
+	/** A priority name, as `__app-issue --details` reports one. Timber has no `none`. */
+	priority?: string;
+	/** `current` puts the issue in the current sprint; `none` takes it out of every sprint. */
+	sprint?: IssueSprintChange;
+	/** A milestone ID from `listMilestones`, or `none` to remove it. */
+	milestone?: string;
 }
+
+/** The priority, sprint, and milestone parts of an update that asked for none of them, as Timber reports such an update. */
+export const FIELD_PARTS_NOT_ASKED: Pick<IssueUpdateDetail, "priority" | "sprint" | "milestone"> = {
+	priority: { outcome: "not-asked", name: null },
+	sprint: { outcome: "not-asked", name: null },
+	milestone: { outcome: "not-asked", id: null, name: null },
+};
+
+/** What `--sprint` takes. */
+export const SPRINT_CHANGES = ["current", "none"] as const;
+export type IssueSprintChange = typeof SPRINT_CHANGES[number];
 
 /** What one `timber __app-bot take` did. */
 export type BotTake =
@@ -284,6 +307,12 @@ function statusOptions(update: IssueUpdate): string[] {
 	return options;
 }
 
+/** The options the issues board sets, in the order Timber writes them: assignee, priority, sprint, then milestone. */
+const BOARD_OPTIONS = ["assignee", "priority", "sprint", "milestone"] as const;
+
+/** The board's options of an update, each value as given. */
+const boardOptions = (update: IssueUpdate) => BOARD_OPTIONS.flatMap(name => typeof update[name] === "string" ? [`--${name}=${update[name]}`] : []);
+
 /** The options of an update; with `hidden`, comment and field values are left out, for the command shown. */
 function issueUpdateOptions(update: IssueUpdate, hidden: boolean): string[] {
 	const options: string[] = [];
@@ -291,7 +320,7 @@ function issueUpdateOptions(update: IssueUpdate, hidden: boolean): string[] {
 	options.push(...statusOptions(update));
 	for (const label of update.addLabels ?? []) options.push(`--add-label=${label}`);
 	for (const label of update.removeLabels ?? []) options.push(`--remove-label=${label}`);
-	if (typeof update.assignee === "string") options.push(`--assignee=${update.assignee}`);
+	options.push(...boardOptions(update));
 	for (const [name, value] of Object.entries(update.fields ?? {})) options.push(hidden ? `--field=${name}=<value>` : `--field=${name}=${value}`);
 	if (typeof update.comment === "string") options.push(hidden ? "--comment=<comment>" : `--comment=${update.comment}`);
 	return options;
@@ -326,14 +355,15 @@ function isUpdateFields(fields: unknown): boolean {
  */
 export function isIssueUpdate(value: unknown): value is IssueUpdate {
 	if (!isFields(value)) return false;
-	const { tracker, status, close, anyDirection, addLabels, removeLabels, fields, comment, assignee } = value;
+	const { tracker, status, close, anyDirection, addLabels, removeLabels, fields, comment, assignee, priority, sprint, milestone } = value;
 	const labels = (list: unknown) => list === undefined || (Array.isArray(list) && list.every(isBotOperand));
 	if (!(tracker === undefined || tracker === null || isOneOf(BOT_TRACKERS, tracker))) return false;
 	if (!isAbsentOrText(status)) return false;
 	const isFlag = (flag: unknown) => flag === undefined || typeof flag === "boolean";
 	if (!isFlag(close) || !isFlag(anyDirection) || !labels(addLabels) || !labels(removeLabels)) return false;
 	if (!isUpdateFields(fields) || !isAbsentOrText(comment)) return false;
-	if (!(assignee === undefined || isBotOperand(assignee))) return false;
+	if (![assignee, priority, milestone].every(text => text === undefined || isBotOperand(text))) return false;
+	if (!(sprint === undefined || isOneOf(SPRINT_CHANGES, sprint))) return false;
 	const texts = [status, comment, ...Object.keys(fields ?? {}), ...Object.values((fields ?? {}) as Fields)].filter((text): text is string => typeof text === "string");
 	return !texts.some(text => text.includes("\0"));
 }
@@ -796,6 +826,12 @@ const UNKNOWN_ASSIGNEE = /^error: unknown option '--assignee/m;
 /** What the app says for a Timber without `__app-issue-update --assignee`. Nothing was written: Commander refuses before any request. */
 export const UNSUPPORTED_ASSIGNEE_MESSAGE = "This Timber cannot assign issues. A Timber built from its main branch can. Nothing was changed.";
 
+/** What a Timber older than `__app-issue-update --priority`, `--sprint`, and `--milestone` prints, such as 0.4.0: nothing on standard output, and Commander's words. */
+const UNKNOWN_FIELD_OPTION = /^error: unknown option '--(priority|sprint|milestone)/m;
+
+/** What the app says for a Timber without `--priority`, `--sprint`, and `--milestone`. Nothing was written: Commander refuses before any request. */
+export const UNSUPPORTED_FIELDS_MESSAGE = "This Timber cannot set an issue's priority, sprint, or milestone. Timber 0.5.0 or newer can. Nothing was changed.";
+
 /** What the app says for a Timber without a bot command. */
 export const UNSUPPORTED_BOTS_MESSAGE = "The Timber found has no bots for apps. Install a newer Timber.";
 
@@ -1013,10 +1049,36 @@ const COMMENT_OUTCOMES = ["added", "not-asked", "not-attempted"] as const;
 const FIELD_OUTCOMES = ["set", "unknown-field", "unsupported-type", "unknown-user", "not-attempted"] as const;
 const ASSIGNEE_OUTCOMES = ["set", "unknown-person", "not-asked", "not-attempted"] as const;
 
+const PRIORITY_OUTCOMES = ["set", "unknown-priority", "not-asked", "not-attempted"] as const;
+const SPRINT_OUTCOMES = ["set", "no-sprint", "not-asked", "not-attempted"] as const;
+const MILESTONE_OUTCOMES = ["set", "unknown-milestone", "not-asked", "not-attempted"] as const;
+
 /** The record's assignee part; a record without one is from a Timber older than `--assignee`, which was not asked to assign. */
 function readAssigneePart(value: unknown): IssueUpdateDetail["assignee"] | null {
 	if (value === undefined) return { outcome: "not-asked", id: null };
 	return isFields(value) && isOneOf(ASSIGNEE_OUTCOMES, value.outcome) && isTextOrNull(value.id) ? { outcome: value.outcome, id: value.id } : null;
+}
+
+/** The record's priority or sprint part, by its outcomes; a record without one is from a Timber older than the option, which was not asked. */
+function readNamedPart<Outcome extends string>(value: unknown, outcomes: readonly Outcome[]): { outcome: Outcome | "not-asked"; name: string | null } | null {
+	if (value === undefined) return { outcome: "not-asked", name: null };
+	return isFields(value) && isOneOf(outcomes, value.outcome) && isTextOrNull(value.name) ? { outcome: value.outcome, name: value.name } : null;
+}
+
+/** The record's milestone part; a record without one is from a Timber older than `--milestone`, which was not asked. */
+function readMilestonePart(value: unknown): IssueUpdateDetail["milestone"] | null {
+	if (value === undefined) return { outcome: "not-asked", id: null, name: null };
+	return isFields(value) && isOneOf(MILESTONE_OUTCOMES, value.outcome) && isTextOrNull(value.id) && isTextOrNull(value.name) ? { outcome: value.outcome, id: value.id, name: value.name } : null;
+}
+
+/** The parts of a record that a Timber older than them leaves out: the assignee, priority, sprint, and milestone. Null when one cannot be read. */
+function readBoardParts(record: Fields): Pick<IssueUpdateDetail, "assignee" | "priority" | "sprint" | "milestone"> | null {
+	const assignee = readAssigneePart(record.assignee);
+	const priority = readNamedPart(record.priority, PRIORITY_OUTCOMES);
+	const sprint = readNamedPart(record.sprint, SPRINT_OUTCOMES);
+	const milestone = readMilestonePart(record.milestone);
+	if (assignee === null || priority === null || sprint === null || milestone === null) return null;
+	return { assignee, priority, sprint, milestone };
 }
 
 function readUpdateDetail(record: Fields): IssueUpdateDetail | null {
@@ -1025,9 +1087,9 @@ function readUpdateDetail(record: Fields): IssueUpdateDetail | null {
 	if (!isFields(status) || !isOneOf(STATUS_OUTCOMES, status.outcome) || !isTextOrNull(status.name)) return null;
 	if (!isFields(labels) || !isTextList(labels.added) || !isTextList(labels.removed) || !isOneOf(COMMENT_OUTCOMES, comment)) return null;
 	const fields = readAll(record.fields, (value: unknown) => isFields(value) && typeof value.name === "string" && isOneOf(FIELD_OUTCOMES, value.outcome) ? { name: value.name, outcome: value.outcome } : null);
-	const assignee = readAssigneePart(record.assignee);
-	if (fields === null || assignee === null) return null;
-	return { key, tracker, status: { outcome: status.outcome, name: status.name }, labels: { added: [...labels.added], removed: [...labels.removed] }, comment, fields, assignee };
+	const board = readBoardParts(record);
+	if (fields === null || board === null) return null;
+	return { key, tracker, status: { outcome: status.outcome, name: status.name }, labels: { added: [...labels.added], removed: [...labels.removed] }, comment, fields, ...board };
 }
 
 /**
@@ -1050,6 +1112,7 @@ export function readIssueUpdateRecord(value: unknown, command: string): IssueUpd
 export function readIssueUpdate(stdout: string, stderr: string, exitCode: number | null, command: string): IssueUpdateResult {
 	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_ASSIGNEE.test(stderr)) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null };
 	if (isAnyDirectionUnknown(stdout, stderr, exitCode)) return { outcome: "failed", reason: "unsupported", message: `${FORWARD_ONLY_MESSAGE} Nothing was written.`, detail: null };
+	if (exitCode === 1 && stdout.trim() === "" && UNKNOWN_FIELD_OPTION.test(stderr)) return { outcome: "failed", reason: "unsupported", message: UNSUPPORTED_FIELDS_MESSAGE, detail: null };
 	const opened = open(stdout, stderr, exitCode, command, " What it changed is unknown.");
 	if (!opened.ok) return { outcome: "failed", ...opened.failure, detail: null };
 	const result = readIssueUpdateRecord(opened.record, command);
