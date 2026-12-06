@@ -244,6 +244,7 @@
     "tests/phone-screens-browser.test.ts": 18254,
     "tests/phone-changes-browser.test.ts": 36098,
     "tests/phone-terminal-browser.test.ts": 6022,
+    "tests/phone-tap-browser.test.ts": 3390,
     "tests/phone-terminal-keys.test.ts": 6,
     "tests/phone-terminal-feed.test.ts": 10,
     "tests/review-gutter-browser.test.ts": 32296,

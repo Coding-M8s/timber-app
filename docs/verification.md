@@ -12836,3 +12836,81 @@ Run for "Show the new worktree after Start work" (issue 701), on
   `viewerIsAuthor`.
 - Not run: the full suite (CI runs it), a review list or deletion against
   GitHub with real pull requests, the desktop window, macOS, and Windows.
+
+## Phone browser tests: a tap that lands where it was meant (issue 697)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5 and headless Chrome.
+
+The cause, found locally: `tests/phone-terminal-browser.test.ts` failed
+in `openAgent` with "Never happened: the sessions showed" because its
+tap on the feat-x worktree opened the primary worktree, "sample", which
+has no sessions. The page at the failure said "No sessions are open in
+this worktree." under the heading "sample", while the main process listed
+the agent's session in feat-x. `PhonePage.tap` measures the element and
+then touches that point, in two calls to Chrome. Right after the
+Workspace list shows, the page reads each repository's pull requests;
+the tests' stand-in answers that read with a failure, which adds a note
+line between the repository's header and its rows and pushes the 36px
+rows down. When the note came between the measure and the touch, the
+finger landed on the row above. The first test of
+`tests/phone-page-browser.test.ts` failed the same way once ("sample",
+"sample" in place of "feat-x"). Under four files in parallel the window
+between the two calls is long enough to hit. Nothing was shared between
+the test files: each has its own bridge, port, and browser.
+
+- Before the change, `bun run test --parallel=4
+  tests/phone-terminal-browser.test.ts tests/phone-page-browser.test.ts
+  tests/phone-screens-browser.test.ts tests/quick-open-browser.test.ts`:
+  2 of 12 runs failed with "the sessions showed", then 2 of 4 (one in
+  each of the two tests) with a
+  dump of the page added. With two more calls to the page before the tap,
+  so that the note had always come before measuring, the terminal test
+  failed in 0 of 15 runs (the phone page test then failed in 3 of them,
+  on the same wrong row).
+- The fix, in `tests/support/browser.ts`: a listener the phone page gets
+  before its own scripts judges the first click after each tap. A click
+  outside the tapped element is stopped before the page hears it, and the
+  tap measures and touches again, up to 5 times, then fails naming what
+  it hit. A tap waits up to 1 second for its click and returns as soon as
+  it is judged; only a tap with no click (a disabled control) waits it
+  out. That wait is not a raised timeout: it keeps a click that comes late
+  from being judged against the next tap. No timeout was raised.
+- With the fix and a temporary log of every missed tap and every tap
+  with no click (removed before commit), `bun run test --parallel=4
+  $(ls tests/phone-*-browser.test.ts) tests/quick-open-browser.test.ts`
+  (the 8 phone browser files then on the branch), 10 runs: 0 failed. The
+  guard caught one miss, a tap on feat-x that landed on the primary row,
+  and the tap made again passed. No tap ended without a click.
+- With the fix, the four files above with `--parallel=4`: 20 runs in a
+  row, 28 passed and 0 failed in each, run again after the last change
+  to `until` with the same result. All 9 phone browser files, the new
+  one included, and `tests/quick-open-browser.test.ts`, with
+  `--parallel=4`: 60 passed, 0 failed.
+- The reload test in `tests/phone-page-browser.test.ts` ("a page of
+  another build reloads itself once") failed in CI with "Inspected target
+  navigated or closed". It was not reproduced locally, so this cause is
+  reasoned from the error, not observed: the page calls
+  `location.reload()` on seeing another build, and a check `until` had in
+  flight at that moment was answered with that error, which `until`
+  threw. `until`, and the tap's wait for its click, now count that error
+  (and "Execution context was destroyed" and "Cannot find context with
+  specified id") as "not yet" and keep checking, and `until` names the
+  last such error if the check never comes true, since a tab that closed
+  or crashed answers the same. It passed in all the runs above.
+- `tests/phone-tap-browser.test.ts` (new, headless Chrome): a page moves
+  its button 40px down right after the tap measures it. The tap clicks
+  only that button, made again where it is now; a tap that lands
+  elsewhere 5 times fails naming the button it hit and clicks nothing; a
+  tap on a disabled button returns and the next tap's click counts; and
+  a check on a page that reloads itself waits across the reloads.
+  `bun run test tests/phone-tap-browser.test.ts`: 4 passed, 3 runs. A
+  first version also asked the page for a promise that reloads it; on CI
+  (test shard 3 of PR 708) Chrome's answer to it reached the test as a
+  message `JSON.parse` refused ("Unexpected token '}'"), and that shard
+  then ran until it was cancelled. That check was taken out. With
+  `tests/support/browser.ts` from origin/main: the three tap tests
+  failed (the first clicked "top"), as they should.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no
+  issues. `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  issues in 1 changed file.
+- Not run: the full suite (CI runs it), macOS, and Windows.
