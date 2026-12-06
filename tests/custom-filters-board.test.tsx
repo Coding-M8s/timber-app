@@ -62,7 +62,7 @@ const NO_BOARD: BoardFiltersResult = { ok: true, outcome: "failed", reason: "not
 
 describe("the ticked filters in the layout", () => {
 	test("are read as a list per repository with their names, each once; the old single saved filter is read as none", () => {
-		const read = readLayout({ savedIssueFilters: {}, issueFilters: {
+		const read = readLayout({ savedIssueFilters: {}, issueMilestones: {}, issueFilters: {
 			"/a": [{ id: "101", name: " To Do " }, { id: "0", name: "x" }, { id: "7" }, { id: "101", name: "Again" }, "104"],
 			"/b": { id: "10010", name: "Release 3.2 blockers" },
 			"/c": [],
@@ -70,7 +70,7 @@ describe("the ticked filters in the layout", () => {
 		} });
 		expect(read.issueFilters).toEqual({ "/a": [TO_DO] });
 		const many = Array.from({ length: 25 }, (_, index) => ({ id: String(index + 1), name: `F${index}` }));
-		expect(readLayout({ savedIssueFilters: {}, issueFilters: { "/a": many } }).issueFilters["/a"]).toHaveLength(20);
+		expect(readLayout({ savedIssueFilters: {}, issueMilestones: {}, issueFilters: { "/a": many } }).issueFilters["/a"]).toHaveLength(20);
 	});
 
 	test("are chosen, compared in order, and forgotten when none are left or with the repository", () => {
@@ -125,8 +125,8 @@ describe("the board's model with custom filters", () => {
 
 	test("a list's key holds the ticked IDs in one order, so the same filters ticked another way read the same", () => {
 		expect(boardKey("jira", "open")).toBe("jira open");
-		expect(boardKey("jira", "open", { board: ["104", "101"], saved: [] })).toBe(boardKey("jira", "open", { board: ["101", "104"], saved: [] }));
-		expect(boardKey("jira", "open", { board: ["101"], saved: [] })).not.toBe(boardKey("jira", "open"));
+		expect(boardKey("jira", "open", { board: ["104", "101"], saved: [], milestone: null })).toBe(boardKey("jira", "open", { board: ["101", "104"], saved: [], milestone: null }));
+		expect(boardKey("jira", "open", { board: ["101"], saved: [], milestone: null })).not.toBe(boardKey("jira", "open"));
 	});
 
 	test("the ticked filters apply on Jira only, once the board's filters were read, and not when unsupported or not set up", () => {
@@ -139,7 +139,7 @@ describe("the board's model with custom filters", () => {
 		// A read that failed for another reason still applies them as ticked.
 		expect(shownFilters(withFilters(jira(), { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" }), "jira", [TO_DO])).toEqual([TO_DO]);
 		expect(boardView(board, "open", [TO_DO]).filters).toEqual([{ id: "101", name: "Renamed" }]);
-		expect(listsToRead(board, "open", [BUGS, TO_DO])).toEqual([{ list: "open", filters: { board: ["105", "101"], saved: [] } }]);
+		expect(listsToRead(board, "open", [BUGS, TO_DO])).toEqual([{ list: "open", filters: { board: ["105", "101"], saved: [], milestone: null } }]);
 	});
 
 	test("under custom filters only the sprint can be missing: plain Open issues not set up does not move the board", () => {

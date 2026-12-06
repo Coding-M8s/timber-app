@@ -1138,7 +1138,33 @@ logins. The app never reads a tracker login and never signs in.
   the list no longer has stays offered, in its own spelling, so it can be
   cleared. When every issue's labels or blocks are
   unknown, from an older Timber, Label or Blocked is disabled and its
-  tooltip says why. The Milestone filter (issue 636) is to go after Label.
+  tooltip says why.
+- After Label, a Milestone select (issue 636) narrows by one idea of a
+  milestone across trackers: a GitHub milestone, a Jira fix version, or a
+  Linear project. It offers All milestones, each open milestone in
+  Timber's order (by due date, undated last) with its open count, "v0.5
+  (4 open)", or its name alone when the tracker gave no count, then No
+  milestone. Unlike the other quick filters it does not filter the list
+  already read: a pick reads the list again with `--milestone`, on every
+  list and with the custom filters, so issues past the first 50 are not
+  missed, and an empty result says "No issues in v0.5". The milestones come
+  from `timber __app-issues milestones`, read with the lists on opening the
+  board, a Refresh, or another tracker. The pick is remembered per
+  repository with its tracker, and applies only on that tracker. When a
+  whole list of open milestones no longer has it, it is dropped and a line
+  under the pickers says "“v0.5” is no longer an open milestone, so the
+  board shows all milestones." A failed read keeps the milestones found
+  before and the pick; a first read that failed offers the pick alone, so
+  it can be cleared, and says why under the pickers. A Timber without
+  milestones (0.4.0 and before) is never sent `--milestone`: the select is
+  disabled and reads "Milestones need a Timber built from main", with
+  Timber's words as its tooltip, and the pick waits. A tracker with none
+  set up (Jira without `[jira].project`, Linear without `[linear].team`)
+  disables it as "No milestones set up", with Timber's reason as its
+  tooltip. Clear filters clears the milestone too. While the narrowed list
+  is read, or when that read failed, the bar stays, so the pick can be
+  changed or cleared. The list command in the Custom filters menu's foot
+  shows `--milestone`.
 - A Tracker field shows only when two or more trackers are set up. It starts
   on Timber's default tracker, else the first set up, and a pick lasts for
   the run.
@@ -1150,9 +1176,11 @@ logins. The app never reads a tracker login and never signs in.
   List has a row per issue in Timber's order: the key with the Blocked
   mark and the control that opens it in the browser, the title, the
   status, the assignee as a button that opens the Assign to menu (below),
-  every label, and the same Open worktree, Check out
-  PR, and Start work as a card. Its head stays in view while it scrolls.
-  A milestone column and a priority mark wait for Timber to list them.
+  the milestone (a small flag and its name, or a quieter "No milestone";
+  empty when the Timber found does not say), every label, kept on one line
+  so the table scrolls sideways when they are many, and the same Open
+  worktree, Check out PR, and Start work as a card. Its head stays in view
+  while it scrolls. A priority mark waits for Timber to list it.
 - On a sprint, the line under the title shows how much of it is done
   beside the summary: a thin bar and "3 of 12 done" ("12+" when the sprint
   was cut off), counting the listed issues the tracker calls done. Laid
@@ -1199,7 +1227,8 @@ logins. The app never reads a tracker login and never signs in.
   has one, else the tracker's; blue while in progress, always with its
   words; a Project's options between the first and the last are in
   progress), a control that opens the issue in the browser, the title, its
-  first three labels with "+N" for the rest, and the assignee as initials
+  first three labels with "+N" for the rest, its milestone as a small flag
+  and the name when it has one (issue 636), and the assignee as initials
   in a circle and the name, or, when nobody has it, "Assign to me" (issue
   633), which runs `timber __app-issue-update --tracker=<tracker>
   --assignee=me -- <key>` at once, the command in its tooltip before it
@@ -1365,7 +1394,7 @@ logins. The app never reads a tracker login and never signs in.
   board shows it, then the labels. Assignee opens the Assign to menu
   (above). A card's status changes on the board (issue 631), and the
   priority with issue 634.
-  Milestones wait for Timber to read them. What the board already knows
+  The panel does not show the milestone; the card and the List do. What the board already knows
   shows at once; the rest comes from `timber __app-issue <key> --details`,
   read when the panel opens and on Refresh. The description and comments
   are rendered Markdown: no HTML runs, images are not loaded, and links open

@@ -38,6 +38,7 @@ import type { IssueListRequest, IssueListResult } from "./issue-lists";
 import type { BoardFiltersRequest, BoardFiltersResult } from "./board-filters";
 import type { SavedFiltersRequest, SavedFiltersResult } from "./saved-filters";
 import type { IssuePeopleRequest, IssuePeopleResult } from "./issue-people";
+import type { MilestonesRequest, MilestonesResult } from "./issue-milestones";
 import type { IssueDetailsRequest, IssueDetailsResult } from "./issue-details";
 import type { IssueStatusesRequest, IssueStatusesResult } from "./issue-statuses";
 import type { MoveSupportResult } from "./issue-moves";
@@ -794,6 +795,17 @@ export interface Engine {
 	 * file, ref, or issue changes. Safe to call again.
 	 */
 	listIssuePeople(request: IssuePeopleRequest): Promise<IssuePeopleResult>;
+
+	/**
+	 * The open milestones of the tracker (issue 636): GitHub milestones,
+	 * Jira fix versions, or Linear projects, each with its due date and open
+	 * issue count when known, read by `timber __app-issues milestones` with
+	 * Timber's own login (./issue-milestones.ts). A pick narrows a list
+	 * through `listIssues` with its ID, or `none`, in `milestone`. A Timber
+	 * without the query answers unsupported, and the board says what the
+	 * Milestone filter needs.
+	 */
+	listMilestones(request: MilestonesRequest): Promise<MilestonesResult>;
 	/**
 	 * Timber's recovery backups of a repository in the list, named by the path
 	 * of its primary checkout, read by `timber backup list --json`

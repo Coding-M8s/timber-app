@@ -6,7 +6,7 @@ import type { AllowedStatus } from "../../shared/issue-statuses";
 import { type ShownColumn, issueStatusShown } from "../issue-view-format";
 import { describeTitleAction } from "../issue-details-format";
 import { BLOCKED_MARK, OPEN_WORKTREE_LABEL, START_WORK_LABEL, describeBlock } from "../start-work-format";
-import { Assignee, LabelChips } from "./IssueParts";
+import { Assignee, IssueMilestone, LabelChips } from "./IssueParts";
 import { type AssignActions, AssigneeMenuButton, AssignToMe } from "./AssigneeMenu";
 import { type CardDrag, type DragMoves, ColumnHint, DragGhost, useCardDrag } from "./BoardDrag";
 import { MoveMenu } from "./MoveMenu";
@@ -172,6 +172,7 @@ function IssueCard({ issue, actions, showStatus, dragged, handlers }: { issue: S
 			</div>
 			<IssueTitle issue={issue} actions={actions} className="issue-card-title" />
 			<LabelChips labels={issue.labels} limit={3} />
+			<IssueMilestone milestone={issue.milestone} quiet />
 			<div className="issue-card-line issue-card-actions">
 				<span className="issue-card-assignee"><CardAssignee issue={issue} actions={actions} /></span>
 				<WorkActions issue={issue} actions={actions} />
@@ -233,9 +234,9 @@ export function IssueColumns({ columns, showStatus, actions }: { columns: readon
 }
 
 /** The List's column headings before its actions, whose heading only screen readers read. */
-const TABLE_HEADINGS = ["Issue", "Title", "Status", "Assignee", "Labels"];
+const TABLE_HEADINGS = ["Issue", "Title", "Status", "Assignee", "Milestone", "Labels"];
 
-/** The List: one row per issue, in the tracker's order, with every label. */
+/** The List: one row per issue, in the tracker's order, with its milestone and every label. */
 export function IssueTable({ issues, options, actions }: { issues: readonly SuggestedIssue[]; options: readonly AllowedStatus[] | null; actions: IssueActions }) {
 	return (
 		<div className="issue-table-scroll">
@@ -262,6 +263,7 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 								</IssueMoveMenu>
 							</td>
 							<td><AssigneeControl issue={issue} actions={actions} className="issue-row-assignee" /></td>
+							<td className="issue-row-milestone"><IssueMilestone milestone={issue.milestone} /></td>
 							<td><LabelChips labels={issue.labels} /></td>
 							<td className="issue-row-actions"><WorkActions issue={issue} actions={actions} /></td>
 						</tr>

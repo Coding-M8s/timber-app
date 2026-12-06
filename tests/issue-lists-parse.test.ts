@@ -103,7 +103,7 @@ describe("readIssueListRecord for my issues in the sprint", () => {
 describe("intersectMySprint, for a Timber without --assigned", () => {
 	const issue = (key: string, assignedToMe: boolean | null, category: "open" | "closed" = "open", repository = "timber"): SuggestedIssue => ({
 		tracker: "github", key, url: `https://github.com/example/${repository}/issues/${key}`, title: `Issue ${key}`,
-		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false, labels: [], projectStatus: null,
+		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
 	});
 	const sprint = (issues: SuggestedIssue[], truncated = false): IssueListResult => ({ ok: true, outcome: "found", issues, truncated, sprint: { name: "v0.3", source: "github-milestone" } });
 	const assigned = (issues: SuggestedIssue[]): IssueListResult => ({ ok: true, outcome: "found", issues, truncated: false, sprint: null });

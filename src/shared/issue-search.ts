@@ -1,4 +1,5 @@
 import { type Issue, readIssueValue } from "./issues";
+import { type IssueMilestoneField, readIssueMilestone } from "./issue-milestone";
 import { isHttpsLink } from "./timber-ls";
 import type { IssueTracker } from "./model";
 import { describeExit, displayText, failureText, type Fields, isFields, openRecord } from "./timber-record";
@@ -84,6 +85,10 @@ export interface Blocker {
  * read from a Project iteration (null for an item with no Status), and
  * null on every other list and tracker. Both are tracker text, made safe
  * to show with `displayText`.
+ *
+ * `milestone` is its GitHub milestone, Jira fix version, or Linear project
+ * (./issue-milestones.ts): `"none"` when Timber says it has none, null when
+ * Timber is older than the field.
  */
 export interface SuggestedIssue extends Issue {
 	worktree: { path: string; branch: string | null } | null;
@@ -93,6 +98,7 @@ export interface SuggestedIssue extends Issue {
 	blocked: boolean | null;
 	labels: string[] | null;
 	projectStatus: string | null;
+	milestone: IssueMilestoneField;
 }
 
 /** Words of a text as Timber matches them: letters and digits, in lower case. */
@@ -195,6 +201,7 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 		blocked: typeof value.blocked === "boolean" ? value.blocked : null,
 		labels: readLinks(value.labels, readName),
 		projectStatus: readName(value.projectStatus),
+		milestone: readIssueMilestone(value.milestone),
 	};
 	if (worktree === null) return { ...issue, worktree: null, ...additive };
 	if (!isFields(worktree) || typeof worktree.path !== "string" || worktree.path === "") return null;

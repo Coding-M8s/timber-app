@@ -33,7 +33,7 @@ const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", 
 
 const issue = (change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "42", url: `https://github.com/${HERE}/issues/42`, title: "Show the linked issue", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, ...change,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...change,
 });
 const jira = (change: Partial<SuggestedIssue> = {}) => issue({ tracker: "jira", key: "TIM-91", url: "https://example.atlassian.net/browse/TIM-91", status: { name: "To Do", category: "open" }, ...change });
 const linear = (change: Partial<SuggestedIssue> = {}) => issue({ tracker: "linear", key: "API-21", url: "https://linear.app/example/issue/API-21", status: { name: "Backlog", category: "open" }, ...change });

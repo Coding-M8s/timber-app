@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { UNSUPPORTED_ASSIGNEE_MESSAGE } from "../src/shared/bots";
 import { UNSUPPORTED_PEOPLE_MESSAGE } from "../src/shared/issue-people";
+import { UNSUPPORTED_MILESTONES_MESSAGE } from "../src/shared/issue-milestones";
 import { sampleIssueList, sampleLabels, sampleOpenList, sampleSprintList } from "../src/mainview/engine/mock-issue-lists";
 import type { Issue } from "../src/shared/issues";
 
@@ -102,5 +103,39 @@ describe("the mock engine's people and assigning (issue 633)", () => {
 		engine.setPeopleOption(false);
 		expect(await engine.listIssuePeople({ repository, tracker: "jira" })).toEqual({ ok: false, unsupported: true, message: UNSUPPORTED_PEOPLE_MESSAGE });
 		expect(await engine.updateIssue(repository, "TIM-91", { tracker: "jira", assignee: "me" })).toEqual({ outcome: "failed", reason: "unsupported", message: UNSUPPORTED_ASSIGNEE_MESSAGE, detail: null });
+	});
+});
+
+describe("the mock's milestones (issue 636)", () => {
+	const repository = "/work/timber";
+	const keysOf = (result: Awaited<ReturnType<ReturnType<typeof createMockEngine>["listIssues"]>>) => result.ok && result.outcome === "found" ? result.issues.map(found => found.key) : result;
+
+	test("lists each tracker's open milestones with their open issues counted, and Linear's only with a team", async () => {
+		const engine = createMockEngine();
+		expect(await engine.listMilestones({ repository, tracker: "github" })).toEqual({
+			ok: true, outcome: "found", truncated: false,
+			milestones: [{ id: "3", name: "v0.3", dueOn: "2026-12-18", openIssues: 3 }, { id: "4", name: "v0.4", dueOn: null, openIssues: 1 }],
+		});
+		expect(await engine.listMilestones({ repository, tracker: "linear" })).toMatchObject({ ok: true, outcome: "failed", reason: "not-configured" });
+		expect(engine.milestoneReads()).toEqual(["github", "linear"]);
+	});
+
+	test("narrows a list to a milestone or to none, found even when empty, and an unknown ID is not found", async () => {
+		const engine = createMockEngine();
+		expect(keysOf(await engine.listIssues({ repository, list: "open", tracker: "github", milestone: "3" }))).toEqual(["41", "42", "44"]);
+		expect(keysOf(await engine.listIssues({ repository, list: "open", tracker: "github", milestone: "none" }))).toEqual(["45"]);
+		expect(keysOf(await engine.listIssues({ repository, list: "sprint", tracker: "github", milestone: "4" }))).toEqual([]);
+		expect(await engine.listIssues({ repository, list: "open", tracker: "github", milestone: "99" })).toMatchObject({ ok: true, outcome: "failed", reason: "not-found" });
+		expect(engine.issueListReads().at(-1)).toEqual({ repository, list: "open", tracker: "github", milestone: "99" });
+	});
+
+	test("a Timber without milestones cannot list them, refuses --milestone, and lists no issue's milestone", async () => {
+		const engine = createMockEngine();
+		engine.setMilestoneOption(false);
+		engine.setAssignedOption(false);
+		expect(await engine.listMilestones({ repository, tracker: "github" })).toEqual({ ok: false, unsupported: true, message: UNSUPPORTED_MILESTONES_MESSAGE });
+		expect(await engine.listIssues({ repository, list: "open", tracker: "github", milestone: "3" })).toMatchObject({ ok: false, unsupported: false });
+		const plain = await engine.listIssues({ repository, list: "open", tracker: "github" });
+		expect(plain.ok && plain.outcome === "found" && plain.issues.every(found => found.milestone === null)).toBe(true);
 	});
 });

@@ -12404,3 +12404,51 @@ Short steps for each row:
    that nothing arrives.
 5. Switch off: turn Notify phones off on the desktop, let an agent need you,
    and check that nothing arrives.
+
+## Issues board: Milestone filter (issue 636)
+
+On 2026-12-05, on Linux x64 with Bun 1.4.5:
+
+- Fixtures recorded from real runs, with standard input closed, paths
+  written `/work/...` and the GitHub login replaced: from Timber's main
+  branch (7043748, which has `milestones` and `--milestone` from
+  Coding-M8s/timber#275), run with Bun in this repository,
+  `milestones-github.json` (`milestones --tracker github`: found, 24 open
+  milestones, exit 0), `milestones-jira-sign-in-needed.json` (no Jira
+  login, exit 1), `milestones-linear-not-configured.json` (no
+  `[linear].team`, exit 1), `open-milestone.json` (`open --tracker github
+  --limit 50 --milestone 16`: found, #123 with `milestone: { id: "16",
+  name: "16 Notifications" }`), `open-milestone-none.json` (`--milestone
+  none`: found with no issue, since every open issue here has one), and
+  `open-milestone-not-found.json` (`--milestone 9999`: failed,
+  `not-found`, exit 1); from the installed Timber 0.4.0,
+  `milestones-unknown-query-0.4.0.json` (`query: null`, exit 1) and
+  `unknown-milestone-option-0.4.0.stderr` (`open --milestone 1`: "error:
+  unknown option '--milestone'", no record).
+- Real GitHub, through the app's own main-process lister
+  (`createIssueLister`) with Timber's main branch as the executable, on
+  this repository: `milestones` found 24, not cut off, "16 Notifications"
+  with 1 open issue (438 ms); `open` with milestone 16 found #123 in it
+  (1027 ms); `none` found and empty (568 ms); `assigned` with 15 found and
+  empty (651 ms); `sprint` with 16 is `not-configured`, as this repository
+  has no sprint; 9999 is `not-found` with Timber's words (382 ms); the
+  plain Open list's 30 issues each carry their milestone; and `v1` is
+  refused before Timber runs. `git for-each-ref` of the repository was the
+  same before and after.
+- Tests: `bun run test` on the 74 test files this change touches or adds
+  and every other `tests/*issue*`, `*filters*`, `*board*`, `*suggestion*`,
+  `*sprint*`, `*card*`, `*arena*`, and `*start-work*` test, browser ones
+  included (among them `tests/issue-milestones-parse.test.ts`,
+  `tests/milestone-board.test.tsx`, `tests/issue-lists.test.ts`,
+  `tests/mock-issue-lists.test.ts`, `tests/layout.test.ts`, and
+  `tests/quick-filters-browser.test.ts`): 1222 passed, 0 failed. The real
+  Timber test in `tests/issue-lists.test.ts` ran with the installed 0.4.0,
+  which answers `milestones` as unsupported, and checks refs and files are
+  untouched.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no
+  issues. `bunx --no-install fallow audit --base origin/main`: exit 0,
+  nothing worse than main; its 2 clone groups were already on main.
+- Not tested by hand: the board in the desktop app, and real Jira fix
+  versions and Linear projects (no site or workspace with them was at
+  hand, and Timber's own Jira and Linear reads are tested only against
+  their documented shapes).

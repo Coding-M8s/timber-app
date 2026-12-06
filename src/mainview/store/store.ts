@@ -6,6 +6,7 @@ import { type MissingPick, defaultAgent, whyNoDefaultAgent } from "../../shared/
 import type { IssueSearchRequest, IssueSearchResult, SuggestedIssue } from "../../shared/issue-search";
 import type { IssueDetailsResult } from "../../shared/issue-details";
 import type { IssuePeopleResult } from "../../shared/issue-people";
+import type { MilestonesResult } from "../../shared/issue-milestones";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
 import { type MoveSupportResult, moveUpdate, readMove } from "../../shared/issue-moves";
@@ -17,7 +18,7 @@ import type { IssueList, IssueListRequest, IssueListResult } from "../../shared/
 import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { SavedFiltersResult } from "../../shared/saved-filters";
 import type { IssueTracker } from "../../shared/model";
-import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, peopleKey, withAssigning, withPeople, boardKey, boardView, emptyBoard, goneFilters, goneSavedFilters, labelRead, listsToRead, toggledFilters, toggledSavedFilters, viewFilters, withFilters, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
+import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, isMilestoneGone, milestonesKey, peopleKey, withAssigning, withMilestones, withPeople, boardKey, boardView, emptyBoard, goneFilters, goneSavedFilters, labelRead, listsToRead, toggledFilters, toggledSavedFilters, viewFilters, withFilters, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
 import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
 import { type QuickFilters, noQuickFilters } from "../../shared/quick-filters";
 import { type Attention, sameAttention } from "../../shared/attention";
@@ -49,7 +50,7 @@ import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
-import { type DiffLayout, type IssueView, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueMilestone, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
@@ -345,6 +346,13 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * that label's open issues.
 	 */
 	setQuickFilters(repository: string, filters: QuickFilters): Promise<void>;
+	/**
+	 * Narrow the board to one milestone, or to issues in none, or null for
+	 * all milestones (issue 636), remember it for the repository, and read
+	 * the list shown with `--milestone`, so issues past the first 50 are
+	 * not missed.
+	 */
+	pickBoardMilestone(repository: string, milestone: PickedMilestone | null): Promise<void>;
 	/**
 	 * Say briefly that an operation worked, or with `problem` that one failed
 	 * where the details are kept. The toast disappears on its own.
@@ -4130,8 +4138,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const changeBoard = (repository: string, change: (board: IssueBoard) => IssueBoard) =>
 		update({ issueBoards: { ...state.issueBoards, [repository]: change(boardOf(repository)) } });
 
-	/** What the board of a repository shows now, with the list and the custom and saved filters remembered for it. */
-	const boardNow = (repository: string) => boardView(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository]);
+	/** What the board of a repository shows now, with the list, the custom and saved filters, and the milestone remembered for it. */
+	const boardNow = (repository: string) => boardView(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]);
 
 	/** The board's key of the filters shown, to tell whether they changed. */
 	const shownFiltersKey = (view: ReturnType<typeof boardNow>) => boardKey("jira", "open", viewFilters(view));
@@ -4175,10 +4183,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.savedFilters !== undefined) renameFilters(repository, "saved", result.savedFilters);
 	}
 
-	/** A list request narrowed by these filters, naming each kind only when one is ticked, so an older Timber is never sent an option it lacks. */
+	/** A list request narrowed by these filters, naming each kind only when one is set, so an older Timber is never sent an option it lacks. */
 	const narrowedBy = (filters: ListFilters) => ({
 		...(filters.board.length === 0 ? {} : { boardFilters: [...filters.board] }),
 		...(filters.saved.length === 0 ? {} : { savedFilters: [...filters.saved] }),
+		...(filters.milestone === null ? {} : { milestone: filters.milestone }),
 	});
 
 	/**
@@ -4327,8 +4336,54 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/**
-	 * Read every list the board shows now, and the custom and saved filters
-	 * on a Jira board. Ticked filters of a kind apply only once that kind
+	 * Remember the picked milestone as its tracker names it now, or forget
+	 * it, with a hint naming it, when it is no longer open. True when it was
+	 * forgotten.
+	 */
+	function followPickedMilestone(repository: string, tracker: IssueTracker): boolean {
+		const picked = state.layout.issueMilestones[repository];
+		if (picked === undefined || picked.tracker !== tracker) return false;
+		const board = boardOf(repository);
+		if (isMilestoneGone(board, picked)) {
+			changeLayout(chooseIssueMilestone(state.layout, repository, null));
+			void saveLayout("layout");
+			changeBoard(repository, current => ({ ...current, goneMilestone: picked.name }));
+			return true;
+		}
+		const named = board.foundMilestones[tracker]?.find(one => one.id === picked.id);
+		if (named !== undefined && named.name !== picked.name) {
+			changeLayout(chooseIssueMilestone(state.layout, repository, { ...picked, name: named.name }));
+			void saveLayout("layout");
+		}
+		return false;
+	}
+
+	/**
+	 * Read a tracker's open milestones onto the board. A picked one that is
+	 * not in a whole list is gone. `follow` as for `filtersOnBoard`.
+	 */
+	async function milestonesOnBoard(repository: string, tracker: IssueTracker, follow = true): Promise<void> {
+		if (boardOf(repository).reading.includes(milestonesKey(tracker))) return;
+		changeBoard(repository, board => withReading(board, milestonesKey(tracker)));
+		let result: MilestonesResult;
+		try {
+			result = await engine.listMilestones({ repository, tracker });
+		} catch (error) {
+			result = { ok: false, unsupported: false, message: unheard("the milestones", error) };
+		}
+		const before = boardNow(repository);
+		changeBoard(repository, board => withMilestones(board, tracker, result));
+		const gone = followPickedMilestone(repository, tracker);
+		if (!follow) return;
+		const after = boardNow(repository);
+		// A list kept from before the pick is not fresh: the list is read again without it.
+		if (gone && after.tracker === tracker && after.list !== null) await listOnBoard(repository, tracker, after.list, null, viewFilters(after));
+		else await readShownWhenChanged(repository, tracker, before);
+	}
+
+	/**
+	 * Read every list the board shows now, the tracker's milestones, and the
+	 * custom and saved filters on a Jira board. Ticked filters of a kind apply only once that kind
 	 * was read this run, so when either kind has ticks and was never read,
 	 * both reads are awaited first, and the list is read after both, not as
 	 * each lands: a Timber without them, or a filter gone, never shows a
@@ -4339,15 +4394,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (tracker === null) return;
 		const board = boardOf(repository);
 		const unread = (result: unknown, ticked: readonly FilterRef[] | undefined) => result === undefined && (ticked?.length ?? 0) > 0;
-		const first = tracker === "jira" && (unread(board.filters, state.layout.issueFilters[repository]) || unread(board.savedFilters, state.layout.savedIssueFilters[repository]));
+		const picked = state.layout.issueMilestones[repository];
+		// A milestone picked on this tracker applies once its milestones were read, so the list waits for them too.
+		const milestoneUnread = picked?.tracker === tracker && board.milestones[tracker] === undefined;
+		const first = milestoneUnread || (tracker === "jira" && (unread(board.filters, state.layout.issueFilters[repository]) || unread(board.savedFilters, state.layout.savedIssueFilters[repository])));
 		const started = Date.now();
 		const boardRead = filtersOnBoard(repository, tracker, !first);
-		const filters = Promise.all([boardRead, savedFiltersOnBoard(repository, tracker, boardRead, !first)]);
+		const filters = Promise.all([boardRead, savedFiltersOnBoard(repository, tracker, boardRead, !first), milestonesOnBoard(repository, tracker, !first)]);
 		if (first) await filters;
 		if (boardNow(repository).tracker !== tracker) return;
 		// The filters reads already read the list they narrowed, when the ticks applied then.
 		const readSince = (read: { list: IssueList; filters: ListFilters }) => (boardOf(repository).latest[boardKey(tracker, read.list, read.filters)]?.at ?? -Infinity) >= started;
-		const reads = listsToRead(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository]).filter(read => !first || !readSince(read));
+		const reads = listsToRead(boardOf(repository), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]).filter(read => !first || !readSince(read));
 		await Promise.all([filters, ...reads.map(read => listOnBoard(repository, tracker, read.list, null, read.filters))]);
 		await labelOnBoard(repository, true);
 	}
@@ -6234,6 +6292,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			changeLayout(layout);
 			void saveLayout("layout");
 			await labelOnBoard(repository);
+		},
+		async pickBoardMilestone(repository, milestone) {
+			const layout = chooseIssueMilestone(state.layout, repository, milestone);
+			if (layout !== state.layout) {
+				changeLayout(layout);
+				void saveLayout("layout");
+			}
+			if (boardOf(repository).goneMilestone !== null) changeBoard(repository, board => ({ ...board, goneMilestone: null }));
+			const view = boardNow(repository);
+			if (view.tracker !== null && view.list !== null) await listOnBoard(repository, view.tracker, view.list, null, viewFilters(view));
 		},
 		async toggleBoardFilter(repository, filter) {
 			const filters = toggledFilters(boardOf(repository), state.layout.issueFilters[repository] ?? [], filter);

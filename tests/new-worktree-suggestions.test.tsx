@@ -201,7 +201,7 @@ describe("open issues, mine or unassigned, under an empty Name", () => {
 		const engine = createMockEngine();
 		const { fields, opened, type } = await dialog(engine);
 		await opened();
-		const listed = { status: { name: "Open", category: "open" as const }, worktree: null, pullRequests: [], blockedBy: [], blocked: false, labels: [], projectStatus: null };
+		const listed = { status: { name: "Open", category: "open" as const }, worktree: null, pullRequests: [], blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const };
 		engine.setIssueSearch({
 			ok: true, outcome: "found", truncated: false,
 			issues: [
@@ -230,7 +230,7 @@ describe("open issues, mine or unassigned, under an empty Name", () => {
 
 	test("a GitHub issue of another repository in the project's sprint is not listed, as github:<n> would name another issue", async () => {
 		const engine = createMockEngine();
-		const mine = { status: { name: "Open", category: "open" as const }, assignee: "octo-sam", worktree: null, pullRequests: [], assignedToMe: true, blockedBy: [], blocked: false, labels: [], projectStatus: null };
+		const mine = { status: { name: "Open", category: "open" as const }, assignee: "octo-sam", worktree: null, pullRequests: [], assignedToMe: true, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const };
 		engine.setIssueList({
 			ok: true, outcome: "found", truncated: false, sprint: { name: "Board", source: "github-iteration" },
 			issues: [

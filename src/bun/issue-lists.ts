@@ -1,4 +1,5 @@
 import { ISSUE_TRACKERS } from "../shared/issue-trackers";
+import { type MilestonesRequest, type MilestonesResult, isMilestoneFilter, milestonesArguments, readMilestonesRecord } from "../shared/issue-milestones";
 import { APP_ISSUES_COMMAND } from "../shared/issue-search";
 import { type BoardFiltersRequest, type BoardFiltersResult, boardFiltersArguments, readBoardFiltersRecord } from "../shared/board-filters";
 import { type SavedFiltersRequest, type SavedFiltersResult, readSavedFiltersRecord, savedFiltersArguments } from "../shared/saved-filters";
@@ -32,6 +33,7 @@ export interface IssueLister {
 	boardFilters(request: BoardFiltersRequest): Promise<BoardFiltersResult>;
 	savedFilters(request: SavedFiltersRequest): Promise<SavedFiltersResult>;
 	people(request: IssuePeopleRequest): Promise<IssuePeopleResult>;
+	milestones(request: MilestonesRequest): Promise<MilestonesResult>;
 }
 
 /**
@@ -53,6 +55,9 @@ export interface IssueLister {
  * the answer is then unsupported with `UNSUPPORTED_LABEL_MESSAGE`, so the
  * board matches the label among the issues it read.
  *
+ * With `milestone`, an ID or `none`, only the issues in that milestone, or
+ * in none, are listed (`--milestone`).
+ *
  * `my-sprint` runs `sprint --assigned`. A Timber older than that option
  * says so and prints nothing, and then `sprint` and `assigned` are read
  * instead and joined in the app (see `intersectMySprint`).
@@ -69,15 +74,16 @@ export async function listIssues(
 	boardFilters: readonly string[] = [],
 	label: string | null = null,
 	savedFilters: readonly string[] = [],
+	milestone: string | null = null,
 ): Promise<IssueListResult> {
 	const output = await runTimberRecord({
-		executable, arguments: issueListArguments(list, tracker, boardFilters, label, savedFilters), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		executable, arguments: issueListArguments(list, tracker, boardFilters, label, savedFilters, milestone), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
 		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of issues holds. Nothing was listed.",
 	});
 	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
 	if (label !== null && isLabelOptionUnknown(output.record, output.diagnostic, output.exitCode)) return { ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE };
-	// A Timber with custom or saved filters has `--assigned`, so a narrowed list never falls back.
-	if (boardFilters.length === 0 && savedFilters.length === 0 && list === "my-sprint" && isAssignedOptionUnknown(output.record, output.diagnostic, output.exitCode)) {
+	// A Timber with custom or saved filters, or milestones, has `--assigned`, so a narrowed list never falls back.
+	if (boardFilters.length === 0 && savedFilters.length === 0 && milestone === null && list === "my-sprint" && isAssignedOptionUnknown(output.record, output.diagnostic, output.exitCode)) {
 		const sprint = await listIssues(executable, folder, "sprint", tracker, environment, timeoutMs);
 		// The assigned list is read only when the sprint's issues do not say whose they are.
 		const needed = sprint.ok && sprint.outcome === "found" && sprint.issues.some(issue => issue.assignedToMe === null);
@@ -150,6 +156,27 @@ export async function listIssuePeople(
 	return readIssuePeopleRecord(output.record, output.diagnostic, output.exitCode, tracker);
 }
 
+/**
+ * Run `timber __app-issues milestones --tracker <tracker>` in a
+ * repository's primary checkout and read the open milestones, the same way
+ * as a list: no shell, standard input closed, nothing changed, nothing
+ * logged.
+ */
+export async function listMilestones(
+	executable: string,
+	folder: string,
+	tracker: IssueTracker,
+	environment: Record<string, string | undefined> = process.env,
+	timeoutMs: number = LIST_ISSUES_TIMEOUT_MS,
+): Promise<MilestonesResult> {
+	const output = await runTimberRecord({
+		executable, arguments: milestonesArguments(tracker), folder, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+		command: APP_ISSUES_COMMAND, where: `in ${folder}`, tooLong: "a list of milestones holds. Nothing was listed.",
+	});
+	if (!output.ok) return { ok: false, unsupported: false, message: output.message };
+	return readMilestonesRecord(output.record, output.diagnostic, output.exitCode, tracker);
+}
+
 /** A request naming a repository and a tracker, as it came over the bridge, or null when it does not. */
 function repositoryAndTracker(request: unknown): { repository: string; tracker: IssueTracker } | null {
 	const { repository, tracker } = (typeof request === "object" && request !== null ? request : {}) as Partial<BoardFiltersRequest>;
@@ -160,17 +187,25 @@ const knownTracker = (tracker: unknown): tracker is IssueTracker => typeof track
 
 /** A list request as it came over the bridge, its shape checked and not assumed, or what is wrong with it. */
 function checkedListRequest(request: unknown):
-	| { ok: true; repository: string; list: IssueList; tracker: IssueTracker; filters: string[]; saved: string[]; label: string | null }
+	| { ok: true; repository: string; list: IssueList; tracker: IssueTracker; filters: string[]; saved: string[]; label: string | null; milestone: string | null }
 	| { ok: false; message: string } {
-	const { repository, list, tracker, boardFilters, savedFilters, label } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
+	const { repository, list, tracker, boardFilters, savedFilters, label, milestone } = (typeof request === "object" && request !== null ? request : {}) as Partial<IssueListRequest>;
 	const problem = (message: string) => ({ ok: false as const, message });
 	if (typeof repository !== "string" || repository === "") return problem("The issue list names no repository.");
 	if (typeof list !== "string" || !(ISSUE_LISTS as readonly string[]).includes(list)) return problem("The issue list names no list this app knows.");
 	if (!knownTracker(tracker)) return problem("The issue list names no tracker this app knows.");
 	const filters = checkedFilters(boardFilters, savedFilters);
 	if (typeof filters === "string") return problem(filters);
-	if (label !== undefined && (list !== "open" || !isLabelName(label))) return problem("The issue list names a label Timber cannot take: only Open issues take one, of 1 to 100 characters, not only spaces, with no control characters or line breaks.");
-	return { ok: true, repository, list, tracker, ...filters, label: label ?? null };
+	const narrowing = checkedNarrowing(list, tracker, label, milestone);
+	if (typeof narrowing === "string") return problem(narrowing);
+	return { ok: true, repository, list, tracker, ...filters, ...narrowing };
+}
+
+/** The label and the milestone a list request names, or what is wrong with them. */
+function checkedNarrowing(list: IssueList, tracker: IssueTracker, label: unknown, milestone: unknown): { label: string | null; milestone: string | null } | string {
+	if (label !== undefined && (list !== "open" || !isLabelName(label))) return "The issue list names a label Timber cannot take: only Open issues take one, of 1 to 100 characters, not only spaces, with no control characters or line breaks.";
+	if (milestone !== undefined && !isMilestoneFilter(tracker, milestone)) return "The issue list names a milestone Timber cannot take: none, or an ID from the tracker's milestones.";
+	return { label: (label as string | undefined) ?? null, milestone: (milestone as string | undefined) ?? null };
 }
 
 /** The custom and saved filter IDs a list request names, or what is wrong with them. */
@@ -189,14 +224,15 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 	const failFilters = (message: string): BoardFiltersResult => ({ ok: false, unsupported: false, message });
 	const failSaved = (message: string): SavedFiltersResult => ({ ok: false, unsupported: false, message });
 	const failPeople = (message: string): IssuePeopleResult => ({ ok: false, unsupported: false, message });
+	const failMilestones = (message: string): MilestonesResult => ({ ok: false, unsupported: false, message });
 	return {
 		async list(request) {
 			const checked = checkedListRequest(request);
 			if (!checked.ok) return fail(checked.message);
-			const { repository, list, tracker, filters, saved, label } = checked;
+			const { repository, list, tracker, filters, saved, label, milestone } = checked;
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the issues of ${repository}`, fail,
-				run: executable => listIssues(executable, repository, list, tracker, environment ?? process.env, timeoutMs, filters, label, saved),
+				run: executable => listIssues(executable, repository, list, tracker, environment ?? process.env, timeoutMs, filters, label, saved, milestone),
 			});
 		},
 		async boardFilters(request) {
@@ -224,6 +260,15 @@ export function createIssueLister(options: IssueListerOptions): IssueLister {
 			return withReadyTimber({
 				timber, isListed, repository, couldNot: `list the people who can be assigned in ${repository}`, fail: failPeople,
 				run: executable => listIssuePeople(executable, repository, tracker, environment ?? process.env, timeoutMs),
+			});
+		},
+		async milestones(request) {
+			const checked = repositoryAndTracker(request);
+			if (checked === null) return failMilestones("The milestones name no repository, or no tracker this app knows.");
+			const { repository, tracker } = checked;
+			return withReadyTimber({
+				timber, isListed, repository, couldNot: `list the milestones of ${repository}`, fail: failMilestones,
+				run: executable => listMilestones(executable, repository, tracker, environment ?? process.env, timeoutMs),
 			});
 		},
 	};

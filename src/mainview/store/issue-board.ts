@@ -10,6 +10,8 @@ import { boardTracker, shownList } from "../issue-board-format";
 import type { DetailsPanel } from "./issue-details";
 import type { IssuePeopleResult } from "../../shared/issue-people";
 import { type BoardMoves, noMoves } from "./issue-moves";
+import { type Milestone, type MilestonesResult, NO_MILESTONE } from "../../shared/issue-milestones";
+import type { PickedMilestone } from "../../shared/layout";
 
 /**
  * The issues board of one repository, as the store holds it, and what it
@@ -69,9 +71,15 @@ export interface IssueBoard extends BoardMoves {
 	people: Readonly<Partial<Record<IssueTracker, IssuePeopleResult>>>;
 	/** The issues being assigned now, by `assignKey`: each runs one assignment at a time. */
 	assigning: readonly string[];
+	/** The latest answer about each tracker's open milestones (issue 636). Missing until the first read answered. */
+	milestones: Readonly<Partial<Record<IssueTracker, MilestonesResult>>>;
+	/** The milestones of each tracker's latest read that found them, kept on screen when a later read failed. */
+	foundMilestones: Readonly<Partial<Record<IssueTracker, readonly Milestone[]>>>;
+	/** The name of the picked milestone that turned out to be no longer open, for the hint, until another is picked. */
+	goneMilestone: string | null;
 }
 
-export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], savedFilters: undefined, foundSavedFilters: null, goneSavedFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [], ...noMoves() });
+export const emptyBoard = (): IssueBoard => ({ trackers: undefined, picked: null, latest: {}, good: {}, reading: [], filters: undefined, foundFilters: null, goneFilters: [], savedFilters: undefined, foundSavedFilters: null, goneSavedFilters: [], statuses: undefined, foundStatuses: null, statusesFresh: false, details: null, people: {}, assigning: [], milestones: {}, foundMilestones: {}, goneMilestone: null, ...noMoves() });
 
 /** The reading key of the Project's Status options. */
 export const STATUSES_KEY = "statuses";
@@ -87,16 +95,21 @@ export function withStatuses(board: IssueBoard, result: IssueStatusesResult): Is
 	};
 }
 
-/** The IDs of the filters that narrow a list: the board's custom filters (`--board-filter`) and saved filters (`--filter`). */
+/**
+ * The filters that narrow a list: the IDs of the board's custom filters
+ * (`--board-filter`) and saved filters (`--filter`), and the milestone's
+ * ID or `none` (`--milestone`), or null for all milestones.
+ */
 export interface ListFilters {
 	board: readonly string[];
 	saved: readonly string[];
+	milestone: string | null;
 }
 
-export const NO_FILTERS: ListFilters = { board: [], saved: [] };
+export const NO_FILTERS: ListFilters = { board: [], saved: [], milestone: null };
 
 /** Whether any filter narrows a list. */
-export const isNarrowed = (filters: ListFilters) => filters.board.length > 0 || filters.saved.length > 0;
+export const isNarrowed = (filters: ListFilters) => filters.board.length > 0 || filters.saved.length > 0 || filters.milestone !== null;
 
 /**
  * Where the board keeps the answers of one list: of a tracker, and of the
@@ -106,7 +119,8 @@ export const isNarrowed = (filters: ListFilters) => filters.board.length > 0 || 
 export function boardKey(tracker: IssueTracker, list: IssueList, filters: ListFilters = NO_FILTERS): string {
 	const board = filters.board.length === 0 ? "" : ` filters:${[...filters.board].sort().join(",")}`;
 	const saved = filters.saved.length === 0 ? "" : ` saved:${[...filters.saved].sort().join(",")}`;
-	return `${tracker} ${list}${board}${saved}`;
+	const milestone = filters.milestone === null ? "" : ` milestone:${filters.milestone}`;
+	return `${tracker} ${list}${board}${saved}${milestone}`;
 }
 
 /** The reading key of the custom filters. */
@@ -117,6 +131,87 @@ export const SAVED_FILTERS_KEY = "saved-filters";
 
 /** The `reading` key of a tracker's people. */
 export const peopleKey = (tracker: IssueTracker) => `people:${tracker}`;
+
+/** The `reading` key of a tracker's open milestones. */
+export const milestonesKey = (tracker: IssueTracker) => `milestones:${tracker}`;
+
+/** The board with a tracker's milestones answered. A failure keeps the milestones found before, so the select keeps its choices. */
+export function withMilestones(board: IssueBoard, tracker: IssueTracker, result: MilestonesResult): IssueBoard {
+	const found = result.ok && result.outcome === "found" ? { ...board.foundMilestones, [tracker]: result.milestones } : board.foundMilestones;
+	return { ...board, milestones: { ...board.milestones, [tracker]: result }, foundMilestones: found, reading: board.reading.filter(key => key !== milestonesKey(tracker)) };
+}
+
+/**
+ * Whether the Milestone filter is not offered on a tracker, as its latest
+ * answer says: the Timber found cannot list milestones, so it has no
+ * `--milestone` either, or Timber says they are not set up, as Linear
+ * without a team.
+ */
+function milestonesOff(result: MilestonesResult | undefined): boolean {
+	if (result === undefined) return false;
+	return result.ok ? result.outcome === "failed" && result.reason === "not-configured" : result.unsupported;
+}
+
+/**
+ * The milestone that narrows the board: the one picked, on its own
+ * tracker, once that tracker's milestones were read this run, unless they
+ * are not offered. So a Timber without `--milestone` is never asked for
+ * one. Named as the latest read names it, since a milestone can be renamed.
+ */
+export function shownMilestone(board: IssueBoard, tracker: IssueTracker | null, picked: PickedMilestone | undefined): FilterRef | null {
+	if (picked === undefined || tracker === null || picked.tracker !== tracker) return null;
+	const result = board.milestones[tracker];
+	if (result === undefined || milestonesOff(result)) return null;
+	const listed = board.foundMilestones[tracker]?.find(one => one.id === picked.id);
+	return { id: picked.id, name: listed?.name ?? picked.name };
+}
+
+/**
+ * Whether the picked milestone is gone: the latest read found the whole
+ * list of its tracker's open milestones and it is not in it. A list Timber
+ * cut off can leave out one still open, and `none` is never gone.
+ */
+export function isMilestoneGone(board: IssueBoard, picked: PickedMilestone | undefined): boolean {
+	if (picked === undefined || picked.id === NO_MILESTONE) return false;
+	const result = board.milestones[picked.tracker];
+	if (result?.ok !== true || result.outcome !== "found" || result.truncated) return false;
+	return !result.milestones.some(one => one.id === picked.id);
+}
+
+/** One choice of the Milestone select, past All milestones: a milestone, with its open count when known, or No milestone. */
+export interface MilestoneChoice {
+	id: string;
+	name: string;
+	openIssues: number | null;
+}
+
+/** The Milestone select as the board shows it. */
+export type MilestoneMenu =
+	/** The Timber found cannot list milestones: the select says what it needs. */
+	| { kind: "unsupported"; message: string }
+	/** Timber says the tracker has no milestones set up here, with its words on why. */
+	| { kind: "not-set-up"; reason: string }
+	/**
+	 * The open milestones found, in Timber's order, then the picked one when
+	 * they do not list it; while they are read, or when they could not be,
+	 * the picked one alone, so it can still be cleared. `reason` is why they
+	 * could not be read.
+	 */
+	| { kind: "choices"; choices: MilestoneChoice[]; state: "found" | "reading" | "failed"; reason: string };
+
+/** What the Milestone select offers on a tracker. */
+export function milestoneMenu(board: IssueBoard, tracker: IssueTracker, picked: PickedMilestone | undefined): MilestoneMenu {
+	const result = board.milestones[tracker];
+	if (result !== undefined && !result.ok && result.unsupported) return { kind: "unsupported", message: result.message };
+	if (result?.ok === true && result.outcome === "failed" && result.reason === "not-configured") return { kind: "not-set-up", reason: result.diagnostic };
+	const found = board.foundMilestones[tracker] ?? null;
+	const listed: MilestoneChoice[] = (found ?? []).map(({ id, name, openIssues }) => ({ id, name, openIssues }));
+	const own = picked !== undefined && picked.tracker === tracker && picked.id !== NO_MILESTONE && !listed.some(one => one.id === picked.id);
+	const choices = own ? [...listed, { id: picked.id, name: picked.name, openIssues: null }] : listed;
+	if (found !== null) return { kind: "choices", choices, state: "found", reason: "" };
+	if (result === undefined || board.reading.includes(milestonesKey(tracker))) return { kind: "choices", choices, state: "reading", reason: "" };
+	return { kind: "choices", choices, state: "failed", reason: result.ok ? (result.outcome === "failed" ? result.diagnostic : "") : result.message };
+}
 
 /** The `assigning` key of an issue. Jira and Linear keys are compared without case, as Timber reads them. */
 export const assignKey = (tracker: IssueTracker, key: string) => `${tracker}:${tracker === "github" ? key : key.toUpperCase()}`;
@@ -212,10 +307,12 @@ export interface BoardView {
 	filters: FilterRef[];
 	/** The ticked saved filters that narrow the list shown, in the order ticked; empty for none. */
 	savedFilters: FilterRef[];
+	/** The milestone that narrows the list shown, by its ID or `none`, or null for all milestones. */
+	milestone: FilterRef | null;
 }
 
-/** The IDs of the filters that narrow the list a view shows. */
-export const viewFilters = (view: Pick<BoardView, "filters" | "savedFilters">): ListFilters => ({ board: filterIds(view.filters), saved: filterIds(view.savedFilters) });
+/** The filters that narrow the list a view shows. */
+export const viewFilters = (view: Pick<BoardView, "filters" | "savedFilters" | "milestone">): ListFilters => ({ board: filterIds(view.filters), saved: filterIds(view.savedFilters), milestone: view.milestone?.id ?? null });
 
 /**
  * Whether a kind of filter is not offered, as its latest answer says: the
@@ -264,21 +361,25 @@ export function shownSavedFilters(board: IssueBoard, tracker: IssueTracker | nul
 /** The reading keys that are not of a list. */
 const NOT_LISTS: readonly string[] = [FILTERS_KEY, SAVED_FILTERS_KEY, STATUSES_KEY];
 
-export function boardView(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[], tickedSaved?: readonly FilterRef[]): BoardView {
+/** Whether a reading key is of a list: not of filters, statuses, people, or milestones. */
+const isListKey = (key: string) => !NOT_LISTS.includes(key) && !key.startsWith("people:") && !key.startsWith("milestones:");
+
+export function boardView(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[], tickedSaved?: readonly FilterRef[], picked?: PickedMilestone): BoardView {
 	const tracker = boardTracker(board.trackers, board.picked);
-	if (tracker === null) return { tracker, list: null, hidden: [], latest: null, good: null, reading: board.reading.includes("trackers"), filters: [], savedFilters: [] };
+	if (tracker === null) return { tracker, list: null, hidden: [], latest: null, good: null, reading: board.reading.includes("trackers"), filters: [], savedFilters: [], milestone: null };
 	const filters = shownFilters(board, tracker, ticked);
 	const savedFilters = shownSavedFilters(board, tracker, tickedSaved);
+	const milestone = shownMilestone(board, tracker, picked);
 	const hidden = hiddenLists(board, tracker, filters.length > 0 || savedFilters.length > 0);
 	const list = shownList(remembered, hidden);
 	if (list === null) {
 		// Every list is not set up: the latest of the remembered one says why.
 		const latest = board.latest[boardKey(tracker, remembered ?? "sprint")] ?? null;
-		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(key => !NOT_LISTS.includes(key)), filters, savedFilters };
+		return { tracker, list, hidden, latest, good: null, reading: board.reading.some(isListKey), filters, savedFilters, milestone };
 	}
-	const key = boardKey(tracker, list, viewFilters({ filters, savedFilters }));
+	const key = boardKey(tracker, list, viewFilters({ filters, savedFilters, milestone }));
 	return {
-		tracker, list, hidden, filters, savedFilters,
+		tracker, list, hidden, filters, savedFilters, milestone,
 		latest: board.latest[key] ?? null,
 		good: board.good[key] ?? null,
 		reading: board.reading.includes(key) || board.reading.includes("trackers"),
@@ -433,8 +534,8 @@ export interface BoardListRead {
  * once, as `sprint`, never as `my-sprint` too, which a Timber without
  * `--assigned` reads in two runs.
  */
-export function listsToRead(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[], tickedSaved?: readonly FilterRef[]): BoardListRead[] {
-	const view = boardView(board, remembered, ticked, tickedSaved);
+export function listsToRead(board: IssueBoard, remembered: IssueList | undefined, ticked?: readonly FilterRef[], tickedSaved?: readonly FilterRef[], picked?: PickedMilestone): BoardListRead[] {
+	const view = boardView(board, remembered, ticked, tickedSaved, picked);
 	if (view.tracker === null) return [];
 	const reads: BoardListRead[] = view.list === null ? [] : [{ list: view.list, filters: viewFilters(view) }];
 	for (const list of view.hidden) {

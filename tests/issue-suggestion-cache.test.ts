@@ -7,7 +7,7 @@ const TIMBER = "/work/timber";
 const GITHUB: IssueTrackers = { ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "example/timber", githubProject: null };
 const found = (title: string): IssueListResult => ({
 	ok: true, outcome: "found", truncated: false, sprint: null,
-	issues: [{ tracker: "github", key: "41", url: "https://github.com/example/timber/issues/41", title, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null }],
+	issues: [{ tracker: "github", key: "41", url: "https://github.com/example/timber/issues/41", title, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" }],
 });
 const offline: IssueListResult = { ok: true, outcome: "failed", reason: "offline", diagnostic: "x" };
 

@@ -8,9 +8,11 @@ import type { BoardFilter, BoardFiltersResult, FilterRef } from "../../shared/bo
 import type { SavedFilter, SavedFiltersResult } from "../../shared/saved-filters";
 import type { TimberValues } from "../../shared/timber-config";
 import { type IssuePeopleRequest, type IssuePeopleResult, type IssuePerson, UNSUPPORTED_PEOPLE_MESSAGE } from "../../shared/issue-people";
+import { type MilestonesResult, UNSUPPORTED_MILESTONES_MESSAGE } from "../../shared/issue-milestones";
+import { inMilestone, sampleMilestoneList, sampleMilestoneOf } from "./mock-issue-milestones";
 
 /** The part of the engine about the issues board's lists. */
-export type IssueListCapabilities = Pick<Engine, "listIssues" | "listBoardFilters" | "listSavedFilters" | "listIssuePeople">;
+export type IssueListCapabilities = Pick<Engine, "listIssues" | "listBoardFilters" | "listSavedFilters" | "listIssuePeople" | "listMilestones">;
 
 export interface IssueListControls {
 	/** Decide what every list answers from now on, or only `list` when it is named; null for the samples. */
@@ -48,6 +50,12 @@ export interface IssueListControls {
 	 * default). One switch, since one Timber brought both.
 	 */
 	setPeopleOption(supported: boolean): void;
+	/** Decide what the open milestones answer from now on; null for the samples. */
+	setMilestones(result: MilestonesResult | null): void;
+	/** Every milestones read that reached Timber, in order, by tracker. */
+	milestoneReads(): IssueTracker[];
+	/** Act out a Timber without `__app-issues milestones` and `--milestone` (false), such as 0.4.0, or one with both (true, the default). */
+	setMilestoneOption(supported: boolean): void;
 }
 
 /** What the engine tells this part: an assignment the pretend tracker took, so the next read shows it. */
@@ -276,7 +284,7 @@ const SAMPLE_PROJECT_STATUS: Readonly<Record<string, string>> = { "41": "In prog
 /** A sample issue as a list holds it, before worktrees are marked. `fromProject` is a GitHub sprint read from a Project iteration, whose issues carry their Project Status. */
 const listed = (issue: Issue, fromProject = false): SuggestedIssue => ({
 	...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue),
-	labels: sampleLabels(issue), projectStatus: fromProject ? SAMPLE_PROJECT_STATUS[issue.key] ?? null : null,
+	labels: sampleLabels(issue), projectStatus: fromProject ? SAMPLE_PROJECT_STATUS[issue.key] ?? null : null, milestone: sampleMilestoneOf(issue),
 });
 
 /** Linear's sprint and open issues need its team, which the samples do not set until one is saved. */
@@ -350,7 +358,7 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 		const status = tracker === "github" ? (index % 3 === 0 ? { name: "Closed", category: "closed" as const } : { name: "Open", category: "open" as const }) : STATUSES[index % STATUSES.length]!;
 		const key = tracker === "github" ? String(number) : `TIM-${number}`;
 		const url = tracker === "github" ? `https://github.com/example/timber/issues/${number}` : `https://example.atlassian.net/browse/TIM-${number}`;
-		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false, labels: index % 5 === 0 ? [] : [WORDS[index % WORDS.length]!.toLowerCase()], projectStatus: null };
+		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false, labels: index % 5 === 0 ? [] : [WORDS[index % WORDS.length]!.toLowerCase()], projectStatus: null, milestone: "none" };
 	});
 	return { ok: true, outcome: "found", issues, truncated: false, sprint: { name: "Big sprint", source: tracker === "github" ? "github-milestone" : "jira-board" } };
 }
@@ -478,12 +486,13 @@ function nameAsListed(answer: IssueListResult, board: BoardFiltersResult | null,
 }
 
 /** A list request as the mock keeps it among its reads: each optional part only when the request named it. */
-function readOf({ repository, list, tracker, boardFilters, savedFilters, label }: IssueListRequest): IssueListRequest {
+function readOf({ repository, list, tracker, boardFilters, savedFilters, label, milestone }: IssueListRequest): IssueListRequest {
 	return {
 		repository, list, tracker,
 		...(boardFilters === undefined ? {} : { boardFilters: [...boardFilters] }),
 		...(savedFilters === undefined ? {} : { savedFilters: [...savedFilters] }),
 		...(label === undefined ? {} : { label }),
+		...(milestone === undefined ? {} : { milestone }),
 	};
 }
 
@@ -512,6 +521,9 @@ export function createMockIssueLists(
 	let peopleOption = true;
 	let people: IssuePeopleResult | null = null;
 	const peopleReads: IssuePeopleRequest[] = [];
+	let milestones: MilestonesResult | null = null;
+	let milestoneOption = true;
+	const milestoneReadsMade: IssueTracker[] = [];
 	/** Who each sample issue was assigned to here, by repository, tracker, and key: a name, or null for nobody. */
 	const assignments = new Map<string, string | null>();
 	const assignmentKey = (repository: string, tracker: IssueTracker, key: string) => `${repository}\0${tracker}\0${key.toUpperCase()}`;
@@ -528,10 +540,10 @@ export function createMockIssueLists(
 	/** The sample answer of a list, narrowed when any filter is named. */
 	const sampleOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: SampleFilters): IssueListResult =>
 		filters.board.length > 0 || filters.saved.length > 0 ? sampleFilteredList(list, tracker, filters, settings(repository)) : sampleIssueList(list, tracker, settings(repository));
-	/** An older Timber's records have no assignedToMe, and no blocks, labels, or Project status either. */
+	/** An older Timber's records have no assignedToMe, and no blocks, labels, Project status, or milestone either. */
 	const asOlderTimber = (answer: IssueListResult) => {
 		if (assignedOption || !answer.ok || answer.outcome !== "found") return;
-		for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null });
+		for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null });
 	};
 	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: SampleFilters = { board: [], saved: [] }): IssueListResult => {
 		const picked = chosen.get(list) ?? chosen.get("every");
@@ -550,6 +562,17 @@ export function createMockIssueLists(
 	/** The open issues carrying a label, or what a Timber without `--label` answers. */
 	const labelAnswer = (tracker: IssueTracker, repository: string, label: string, filters: SampleFilters): IssueListResult =>
 		labelOption ? labelledList(answerOf("open", tracker, repository, filters), label) : { ok: false, unsupported: true, message: UNSUPPORTED_LABEL_MESSAGE };
+	/**
+	 * The answer of a list request before worktrees are marked: of the label
+	 * when one is asked, narrowed to the milestone when one is. A Timber
+	 * without milestones refuses `--milestone` before reading anything, with
+	 * no record, which the main process reports as a failure.
+	 */
+	const requestAnswer = ({ list, tracker, repository, label, milestone }: IssueListRequest, filters: SampleFilters): IssueListResult => {
+		if (milestone !== undefined && !milestoneOption) return { ok: false, unsupported: false, message: "timber __app-issues exited with code 1 and printed nothing on standard output: error: unknown option '--milestone'" };
+		const whole = label === undefined ? listAnswer(list, tracker, repository, filters) : labelAnswer(tracker, repository, label, filters);
+		return milestone === undefined ? whole : inMilestone(whole, tracker, milestone);
+	};
 	/** Why Timber cannot answer for this repository now, as the main process says, or null when it can. */
 	const refusal = (repository: string): string | null => {
 		if (!listed(repository)) return `${repository} is not a repository in the app's list.`;
@@ -560,14 +583,14 @@ export function createMockIssueLists(
 	};
 	return {
 		async listIssues(request) {
-			const { repository, list, tracker, boardFilters: board, savedFilters: saved, label } = request;
+			const { repository, list, boardFilters: board, savedFilters: saved } = request;
 			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 			const refused = refusal(repository);
 			if (refused !== null) return { ok: false, unsupported: false, message: refused };
 			const found = listed(repository)!;
 			reads.push(readOf(request));
 			const filters: SampleFilters = { board: board ?? [], saved: saved ?? [] };
-			const answer = label === undefined ? listAnswer(list, tracker, repository, filters) : labelAnswer(tracker, repository, label, filters);
+			const answer = requestAnswer(request, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
 			// A list of open issues no longer holds one moved to a closed status. Anything else is listed as answered.
 			answer.issues = answer.issues.flatMap(issue => {
@@ -634,6 +657,23 @@ export function createMockIssueLists(
 			peopleOption = supported;
 		},
 		peopleSupported: () => peopleOption,
+		async listMilestones({ repository, tracker }) {
+			if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+			const refused = refusal(repository);
+			if (refused !== null) return { ok: false, unsupported: false, message: refused };
+			milestoneReadsMade.push(tracker);
+			if (!milestoneOption) return { ok: false, unsupported: true, message: UNSUPPORTED_MILESTONES_MESSAGE };
+			if (milestones !== null) return structuredClone(milestones);
+			const open = sampleIssueList("open", tracker, settings(repository));
+			return sampleMilestoneList(tracker, open.ok && open.outcome === "found" ? open.issues : [], settings(repository));
+		},
+		setMilestones(result) {
+			milestones = result === null ? null : structuredClone(result);
+		},
+		milestoneReads: () => [...milestoneReadsMade],
+		setMilestoneOption(supported) {
+			milestoneOption = supported;
+		},
 		assigned(repository, tracker, key, assignee) {
 			const all = samplePeople[tracker];
 			const person = assignee === "me" ? all.find(one => one.me === true) : all.find(one => one.id === assignee);

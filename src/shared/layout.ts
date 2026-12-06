@@ -3,6 +3,9 @@ import { ISSUE_LISTS, type IssueList } from "./issue-lists";
 import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } from "./board-filters";
 import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
+import { ISSUE_TRACKERS } from "./issue-trackers";
+import { isMilestoneFilter } from "./issue-milestones";
+import type { IssueTracker } from "./model";
 
 /**
  * How the person arranged the window: the part of the layout that is
@@ -47,6 +50,13 @@ export interface Layout {
 	 */
 	savedIssueFilters: Record<string, FilterRef[]>;
 	/**
+	 * The milestone picked on each repository's issues board, by the path of
+	 * its primary checkout, with the tracker it belongs to and its name
+	 * (issue 636). A repository not named here shows all milestones. It
+	 * narrows the list only on its own tracker.
+	 */
+	issueMilestones: Record<string, PickedMilestone>;
+	/**
 	 * Whether each repository's issues board shows its issues as a Board of
 	 * columns or a List, by the path of its primary checkout, once the person
 	 * chose. A repository not named here opens as the board decides: a List
@@ -89,6 +99,17 @@ export interface Layout {
 	reviewLogins: Record<string, string>;
 }
 
+/**
+ * A milestone picked on the issues board: its tracker, Timber's ID for
+ * `--milestone`, or `none` for issues in no milestone, and its name, so a
+ * milestone that is no longer open can be named.
+ */
+export interface PickedMilestone {
+	tracker: IssueTracker;
+	id: string;
+	name: string;
+}
+
 /** How the issues board shows a list: as a Board of columns, or as a List of rows. */
 export type IssueView = "board" | "list";
 export const ISSUE_VIEWS: readonly IssueView[] = ["board", "list"];
@@ -127,6 +148,7 @@ export function defaultLayout(): Layout {
 		issueLists: {},
 		issueFilters: {},
 		savedIssueFilters: {},
+		issueMilestones: {},
 		issueViews: {},
 		quickFilters: {},
 		collapsedGroups: [],
@@ -163,7 +185,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, uncommittedChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -175,6 +197,7 @@ export function readLayout(value: unknown): Layout {
 	layout.issueLists = readIssueLists(issueLists);
 	layout.issueFilters = readIssueFilters(issueFilters, BOARD_FILTER_LIMIT);
 	layout.savedIssueFilters = readIssueFilters(savedIssueFilters, SAVED_FILTER_LIMIT);
+	layout.issueMilestones = readIssueMilestones(issueMilestones);
 	layout.issueViews = readIssueViews(issueViews);
 	layout.quickFilters = readQuickFiltersByPath(quickFilters);
 	layout.collapsedGroups = readPaths(collapsedGroups);
@@ -256,6 +279,34 @@ function readIssueFilters(value: unknown, limit: number): Record<string, FilterR
 	return filters;
 }
 
+/** A remembered milestone, or null without a known tracker, an ID or `none` in its shape, and a name. */
+function readPickedMilestone(value: unknown): PickedMilestone | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { tracker, id, name } = value as Record<string, unknown>;
+	if (typeof tracker !== "string" || !(ISSUE_TRACKERS as readonly string[]).includes(tracker)) return null;
+	if (!isMilestoneFilter(tracker as IssueTracker, id) || typeof name !== "string" || name.trim() === "") return null;
+	return { tracker: tracker as IssueTracker, id, name: name.trim().slice(0, MILESTONE_NAME_LIMIT) };
+}
+
+const MILESTONE_NAME_LIMIT = 200;
+
+/** The milestone picked for each repository. A path that is empty, or a milestone that cannot be read, is left out. */
+function readIssueMilestones(value: unknown): Record<string, PickedMilestone> {
+	const picked: Record<string, PickedMilestone> = {};
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return picked;
+	for (const [path, milestone] of Object.entries(value)) {
+		const one = path === "" ? null : readPickedMilestone(milestone);
+		if (one !== null) picked[path] = one;
+	}
+	return picked;
+}
+
+const samePicked = (one: PickedMilestone, other: PickedMilestone | undefined) =>
+	other !== undefined && one.tracker === other.tracker && one.id === other.id && one.name === other.name;
+
+const sameIssueMilestones = (one: Readonly<Record<string, PickedMilestone>>, other: Readonly<Record<string, PickedMilestone>>) =>
+	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, milestone]) => samePicked(milestone, other[path]));
+
 const sameFilters = (one: readonly FilterRef[], other: readonly FilterRef[] | undefined) =>
 	other !== undefined && one.length === other.length && one.every((filter, index) => other[index]?.id === filter.id && other[index]?.name === filter.name);
 
@@ -283,6 +334,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
 		&& sameIssueFilters(one.savedIssueFilters, other.savedIssueFilters)
+		&& sameIssueMilestones(one.issueMilestones, other.issueMilestones)
 		&& sameByPath(one.issueViews, other.issueViews)
 		&& sameQuickFiltersByPath(one.quickFilters, other.quickFilters)
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
@@ -355,6 +407,18 @@ export function chooseSavedIssueFilters(layout: Layout, repository: string, filt
 	return savedIssueFilters === layout.savedIssueFilters ? layout : { ...layout, savedIssueFilters };
 }
 
+/** The layout with this milestone picked on the repository's issues board; null, All milestones, forgets the repository's entry. */
+export function chooseIssueMilestone(layout: Layout, repository: string, milestone: PickedMilestone | null): Layout {
+	const now = layout.issueMilestones[repository];
+	if (milestone === null) {
+		if (now === undefined) return layout;
+		const { [repository]: _forgotten, ...issueMilestones } = layout.issueMilestones;
+		return { ...layout, issueMilestones };
+	}
+	if (samePicked(milestone, now)) return layout;
+	return { ...layout, issueMilestones: { ...layout.issueMilestones, [repository]: { tracker: milestone.tracker, id: milestone.id, name: milestone.name } } };
+}
+
 /** The layout with these quick filters set on the repository's issues board; none set forgets the repository's entry. */
 export function chooseQuickFilters(layout: Layout, repository: string, filters: QuickFilters): Layout {
 	const now = layout.quickFilters[repository];
@@ -369,11 +433,12 @@ export function chooseQuickFilters(layout: Layout, repository: string, filters: 
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueViews || repository in layout.quickFilters;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueMilestones || repository in layout.issueViews || repository in layout.quickFilters;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
 	const { [repository]: _forgottenSaved, ...savedIssueFilters } = layout.savedIssueFilters;
+	const { [repository]: _forgottenMilestone, ...issueMilestones } = layout.issueMilestones;
 	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
 	const { [repository]: _forgottenQuick, ...quickFilters } = layout.quickFilters;
 	return {
@@ -383,6 +448,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 		issueLists,
 		issueFilters,
 		savedIssueFilters,
+		issueMilestones,
 		issueViews,
 		quickFilters,
 	};

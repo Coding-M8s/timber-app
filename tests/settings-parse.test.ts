@@ -123,7 +123,7 @@ describe("repository groups", () => {
 	});
 
 	test("the folded groups round-trip in the layout", () => {
-		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [work.id], openAgentLists: [] as string[], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
+		const settings = { repositories: [{ ...one, group: work.id }], groups: [work], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], uncommittedChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [work.id], openAgentLists: [] as string[], chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {} } };
 		expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 		expect(JSON.parse(serializeSettings(settings)).layout.collapsedGroups).toEqual([work.id]);
 		// No list of agent worktrees is open, so the file says nothing of them.
