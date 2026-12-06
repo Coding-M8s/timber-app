@@ -1,4 +1,5 @@
 import { BOT_TEMPLATES, type BotList, type BotSettings, type BotTemplate, type ListedBot, UNSUPPORTED_BOTS_MESSAGE, botCommand, botNewArguments } from "../shared/bots";
+import { type SlackLine, slackLine } from "./slack-format";
 import type { BotItem, BotItemKind, BotLogEntry, BotsView } from "./store/bots-state";
 
 /**
@@ -102,9 +103,11 @@ export interface BotRow {
 	canApprove: boolean;
 	log: readonly BotLogEntry[];
 	skip: readonly string[];
+	/** The bot's Slack line (issue 672), or null for a bot without a `slack` block. */
+	slack: SlackLine | null;
 }
 
-export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: readonly string[] = []): BotRow {
+export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: readonly string[] = [], slack: SlackLine | null = null): BotRow {
 	const state = botRowState(bot);
 	const settings = bot.settings;
 	return {
@@ -119,6 +122,7 @@ export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: r
 		canApprove: state === "needs-approval",
 		log,
 		skip,
+		slack,
 	};
 }
 
@@ -132,7 +136,7 @@ export function botsPanelModel(list: BotList | null, view: BotsView | undefined)
 	if (list.state === "unsupported") return { kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, problem: false };
 	if (list.state === "failed") return { kind: "message", text: list.message, problem: true };
 	if (list.bots.length === 0) return { kind: "message", text: BOTS_EMPTY, problem: false };
-	return { kind: "listed", rows: list.bots.map(bot => botRow(bot, view?.log[bot.name] ?? [], view?.skip[bot.name] ?? [])) };
+	return { kind: "listed", rows: list.bots.map(bot => botRow(bot, view?.log[bot.name] ?? [], view?.skip[bot.name] ?? [], slackLine(bot, list.slack, view?.slack[bot.name] ?? null))) };
 }
 
 /** Whether New bot can write a file now, or why not: Timber has no bots for apps, or the list could not be read. */

@@ -916,6 +916,57 @@ pre:focus-visible {
 	color: var(--error);
 }
 
+/* A Slack bot's line (issue 672): its state, colored as the row's state is, and its action and menu beside it. */
+.bots-slack {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.bots-slack-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.bots-slack-connected {
+	color: var(--ahead);
+}
+
+.bots-slack-connecting {
+	color: var(--modified);
+}
+
+.bots-slack-lost,
+.bots-slack-reason,
+.slack-connect-failure {
+	color: var(--error);
+}
+
+.bots-slack-menu {
+	flex: none;
+}
+
+.slack-connect-step {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.slack-connect-step .field {
+	align-self: stretch;
+}
+
+.slack-callers-list {
+	max-height: 260px;
+	overflow-y: auto;
+}
+
 .bots-actions {
 	display: flex;
 	flex-wrap: wrap;

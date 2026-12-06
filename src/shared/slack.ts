@@ -242,3 +242,129 @@ export function slackBlockProblem(text: string): string | null {
 	const block = slackBlock(text.split("\n"));
 	return typeof block === "string" ? block : null;
 }
+
+export const SLACK_CALLERS_SHAPE = "The bot file's callers are not written one per line. Write them as a list, one \"- ID\" per line, to add callers here.";
+
+const isBlankLine = (line: string) => /^[ \t]*(#.*)?\r?$/u.test(line);
+const indentOf = (line: string) => /^[ \t]*/u.exec(line)?.[0] ?? "";
+
+interface SlackBlockLines {
+	header: number;
+	end: number;
+	indent: string;
+}
+
+/** The `- ID` lines right under a key from `from` on: their line indexes, IDs, and indent, and the first line after them. */
+function listItems(lines: readonly string[], from: number, block: SlackBlockLines): { items: number[]; ids: string[]; itemIndent: string | null; next: number } {
+	const items: number[] = [];
+	const ids: string[] = [];
+	let itemIndent: string | null = null;
+	let index = from;
+	for (; index < block.end; index += 1) {
+		const line = lines[index] ?? "";
+		if (isBlankLine(line)) continue;
+		const item = /^([ \t]*)- [ \t]*["']?([A-Z0-9]+)["']?[ \t]*(#.*)?\r?$/u.exec(line);
+		// An item sits at the key's indent or deeper, written with the same characters.
+		if (item === null || !item[1]!.startsWith(block.indent)) break;
+		itemIndent = item[1]!;
+		items.push(index);
+		ids.push(item[2]!);
+	}
+	return { items, ids, itemIndent, next: index };
+}
+
+/** Whether the first line that is not blank from `from` on is more of the key's value: deeper than the block's keys, or a `-`. */
+function strayAfter(lines: readonly string[], from: number, block: SlackBlockLines): boolean {
+	const line = lines.slice(from, block.end).find(each => !isBlankLine(each));
+	return line !== undefined && (/^[ \t]*-/u.test(line) || indentOf(line).length > block.indent.length);
+}
+
+interface SlackCallers {
+	/** The `callers:` line, or null without one. */
+	at: number | null;
+	items: number[];
+	itemIndent: string;
+	ids: string[];
+	/** Written `callers: []`. */
+	flowEmpty: boolean;
+}
+
+/** The caller IDs a bot file's slack block lists, one `- ID` per line, or why they cannot be read for an edit. */
+function callersOf(lines: readonly string[], block: SlackBlockLines): SlackCallers | string {
+	const nested = `${block.indent}  `;
+	const at = lines.findIndex((line, index) => index > block.header && index < block.end && keyLine("callers", block.indent).test(line));
+	if (at === -1) return { at: null, items: [], itemIndent: nested, ids: [], flowEmpty: false };
+	const value = (lines[at] ?? "").slice(block.indent.length + "callers:".length);
+	const flowEmpty = /^[ \t]*\[[ \t]*\][ \t]*(#.*)?\r?$/u.test(value);
+	if (!flowEmpty && !isBlankLine(value)) return SLACK_CALLERS_SHAPE;
+	const { items, ids, itemIndent, next } = listItems(lines, at + 1, block);
+	if ((flowEmpty && items.length > 0) || strayAfter(lines, next, block)) return SLACK_CALLERS_SHAPE;
+	return { at, items, itemIndent: itemIndent ?? nested, ids, flowEmpty };
+}
+
+/** The last line of the block that is not blank. */
+function lastFilled(lines: readonly string[], block: SlackBlockLines): number {
+	let last = block.end - 1;
+	while (last > block.header && isBlankLine(lines[last] ?? "")) last -= 1;
+	return last;
+}
+
+/** `callers: [] # note` as `callers: # note`, keeping its comment and line ending. */
+function openFlowList(line: string, indent: string): string {
+	const rest = /([ \t]+#.*?)?(\r?)$/u.exec(line.replace(/^[^[]*\[[ \t]*\]/u, ""));
+	return `${indent}callers:${rest?.[1] ?? ""}${rest?.[2] ?? ""}`;
+}
+
+/**
+ * The bot file with member IDs added to its slack block's callers, one
+ * `- ID` line each after those listed, every other byte kept. `callers: []`
+ * becomes a list, and a block without callers gets the key at its end. Only
+ * those shapes: any other is refused, to be written by hand. IDs listed
+ * already are not added twice. Timber reads the result again, so a mistake
+ * here never runs.
+ */
+export function withSlackCallers(text: string, add: readonly string[]): { text: string } | { problem: string } {
+	if (add.length === 0 || !add.every(isSlackMemberId)) return { problem: "Choose people from the workspace to add." };
+	const lines = text.split("\n");
+	const block = slackBlock(lines);
+	if (typeof block === "string") return { problem: block };
+	const callers = callersOf(lines, block);
+	if (typeof callers === "string") return { problem: callers };
+	const crlf = (lines[block.header] ?? "").endsWith("\r") ? "\r" : "";
+	const added = [...new Set(add)].filter(id => !callers.ids.includes(id)).map(id => `${callers.itemIndent}- ${id}${crlf}`);
+	if (callers.at === null) {
+		lines.splice(lastFilled(lines, block) + 1, 0, `${block.indent}callers:${crlf}`, ...added);
+		return { text: lines.join("\n") };
+	}
+	if (callers.flowEmpty) lines[callers.at] = openFlowList(lines[callers.at] ?? "", block.indent);
+	lines.splice((callers.items.at(-1) ?? callers.at) + 1, 0, ...added);
+	return { text: lines.join("\n") };
+}
+
+/** One person of a bot's Slack workspace, as the Callers picker lists them. */
+export interface SlackPerson {
+	id: string;
+	/** Their display name, or real name, or user name: the first one set. */
+	name: string;
+	/** Their real name, when it differs from `name`. */
+	realName: string | null;
+}
+
+export type SlackMembersResult =
+	/** `cut` when the workspace has more people than were read. */
+	| { outcome: "listed"; people: SlackPerson[]; cut: boolean }
+	| { outcome: "failed"; message: string };
+
+export type SlackAddCallersResult = { outcome: "added" } | { outcome: "failed"; message: string };
+
+/**
+ * What a Slack bot did, for its log in the window: who called it or was
+ * refused, by name (their member or bot ID when the name cannot be read),
+ * and whether a reply was posted. Never a message's text, never a token.
+ */
+export type SlackActivity = { repository: string; bot: string } & (
+	| { kind: "called"; who: string }
+	| { kind: "refused"; who: string }
+	| { kind: "replied" }
+	| { kind: "reply-failed"; reason: string }
+);

@@ -11,6 +11,7 @@ import {
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../src/shared/timber-pr";
 import { parseSettings, serializeSettings } from "../src/shared/settings";
 import { createMockEngine } from "../src/mainview/engine/mock";
+import { OLD_TIMBER_SLACK_ERROR } from "../src/mainview/engine/mock-bots";
 import { bunStandIn, readyAt } from "./support/timber";
 
 /**
@@ -945,7 +946,7 @@ describe("the mock engine's bots", () => {
 		expect(await engine.takeBot("/work/timber", "bug-fixer", "12")).toMatchObject({ outcome: "stale-digest" });
 	});
 
-	test("the sample has a bot in each Slack state the file decides, and a Timber without slack blocks lists none", async () => {
+	test("the sample has a bot in each Slack state the file decides, and a Timber without slack blocks refuses each file with one", async () => {
 		const engine = createMockEngine();
 		const list = await engine.listBots("/work/timber");
 		if (list.state !== "listed") throw new Error(list.state);
@@ -958,7 +959,10 @@ describe("the mock engine's bots", () => {
 		const older = await engine.listBots("/work/timber");
 		if (older.state !== "listed") throw new Error(older.state);
 		expect(older.slack).toBe(false);
-		expect(older.bots.map(bot => bot.name)).not.toContain("slack-helper");
+		// Timber 0.4.0 knows no `slack` key, so it lists each such file as invalid, the answer bot too.
+		const refused = older.bots.filter(bot => bot.error === OLD_TIMBER_SLACK_ERROR).map(bot => bot.name).sort();
+		expect(refused).toEqual(["slack-fixer", "slack-helper", "slack-teammate", "slack-triage"]);
+		expect(older.bots.filter(bot => refused.includes(bot.name)).every(bot => bot.settings === null)).toBe(true);
 		expect(older.bots.every(bot => bot.settings?.slack == null)).toBe(true);
 		expect(await engine.createIssue("/work/timber", { tracker: null, title: "Build is broken", body: "" })).toEqual({ outcome: "unsupported" });
 	});

@@ -12655,3 +12655,93 @@ the main process's terminal sessions:
 - Typed agents are read from the foreground on Linux only, so they count
   on Linux only. Not run: the full suite (CI runs it), the desktop window,
   macOS, and Windows.
+
+## Bots view: Slack state, Connect Slack, and the Callers picker (issue 672)
+
+Run on Linux x64 with Bun 1.4.5:
+
+- Timber 0.4.0's message for a bot file with a `slack` key, read from its
+  source (`git show v0.4.0:src/bots/file.ts`, lines 102 and 241): `Unknown
+  key "slack" in the settings. Use level, trigger, claim, agent, workflow,
+  cap, every, draft, tracker, columns, fields, comment.` The mock's older
+  Timber now lists such files, answer bots too, as invalid with it, and
+  `tests/bots.test.ts` expects that in place of answer bots left out.
+- `bun run test tests/slack-format.test.ts tests/slack-manifest.test.ts
+  tests/slack-setup.test.ts tests/slack-socket.test.ts
+  tests/bots-panel.test.tsx tests/bots-browser.test.ts tests/bots.test.ts
+  tests/bot-approval.test.ts tests/bot-lifecycle.test.ts
+  tests/bot-runner.test.ts tests/bot-runner-browser.test.ts
+  tests/mock-slack.test.ts tests/slack-events.test.ts tests/store.test.ts
+  tests/dialogs-parts.test.tsx tests/chops-panel-browser.test.ts
+  tests/files-panel-browser.test.ts tests/files-panel.test.tsx
+  tests/palette.test.ts tests/timings.test.ts`: 544 passed, 0 failed.
+  - `tests/slack-format.test.ts`: each row line for each state (not
+    connected, connecting…, connected, owned by the owner's member ID or
+    name, connection lost with its reason) and what each offers; nothing
+    for a teammate's bot; connecting not read again by itself; no line without a `slack` block; "Slack needs a
+    Timber built from its main branch" only for a file an older Timber
+    refused for its `slack` key; the states read again; a failed read
+    keeping a bot's old state; the log's words; the Callers filter; and
+    Connect Slack's links.
+  - `tests/slack-manifest.test.ts`: `withSlackCallers` adds IDs after
+    those listed at their indent, keeps comments and Windows line endings,
+    turns `callers: []` into a list, adds the key to a block without one,
+    takes a list at the key's own indent, and refuses a flow list, a
+    mapping item, a bot ID, and nothing to add.
+  - `tests/slack-setup.test.ts`: the picker's people read with the bot's
+    token, without deleted members, bots, or Slackbot, sorted by name; ten
+    pages at most with `cut`; `ratelimited` as the failure; nothing read or
+    written for a bot not connected here; callers written with the file's
+    comments kept and its approval carried only when it was approved; a
+    file Timber cannot read put back; a flow list refused untouched.
+  - `tests/slack-socket.test.ts`: the window hears "called" by name,
+    "refused" by member ID when Slack gives no name, "replied", and
+    "reply-failed" with Slack's reason, and no message text or token.
+  - `tests/bots-panel.test.tsx`, over the mock engine without a window:
+    each Slack bot's line, no Connect or menu for `owned-elsewhere`, every
+    button named and none out of the tab order; Connect Slack from
+    `needs-config` to `created` (the row then "connecting…") to
+    `connected`, the file naming the app and owner, and no `xox` or `xapp`
+    anywhere in the store's state; Slack's reason shown with
+    `role="alert"` and the step kept on a failed finish and a failed
+    start; a lost connection's reason and Reconnect; Disconnect; the
+    Callers picker adding U0MOCK0003 to the file; the log lines; and no
+    Slack controls with an older Timber.
+  - `tests/bots-browser.test.ts`, in headless Chrome (9 passed): with a
+    configuration token saved, opening Connect Slack makes the app and
+    opens its page once, and opening it again for the bot now connecting
+    opens nothing and says the app waits for its tokens; a start that
+    fails as the dialog opens shows Slack's reason with the configuration
+    token fields, the keyboard in Access token, and Escape closes it;
+    Connect Slack by keyboard alone (Enter on Connect
+    Slack, the keyboard in Access token, Tab to Refresh token, Enter makes
+    the app and opens its page, the keyboard in the Bot User OAuth Token,
+    Tab through Open Install App, App-level token, Open Basic Information,
+    Cancel, and Connect), ending connected with no token in the store; the
+    row's Slack menu by keyboard (Enter opens it, Escape gives the keyboard
+    back, Enter on Callers… opens the picker); and, in Timber Light and
+    Timber Dark, each Slack line (connected, owned elsewhere, not
+    connected, connecting, lost and its reason) and Slack's reason in the
+    dialog at a contrast of 4.5 or more.
+- `bun run typecheck`: exited 0. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exited 0, with two
+  warnings: `BotRowView` in `src/mainview/components/BotsPanel.tsx` over
+  the CRAP score from estimated coverage, and `repositoryDialog` in
+  `src/mainview/components/Dialogs.tsx` worsened by the two new dialogs.
+- After the final review: the settings page now opens when the first start
+  makes the app (it did not when a configuration token was saved), a first
+  start that fails offers step 1 instead of a dead end, Cancel works while
+  the first start asks, the line for an older Timber no longer says
+  "Slack:" twice, a failed name read is not kept, adding callers lists the
+  bots once, and connecting is not polled. CI's coverage-backed audit
+  then found the dialog's start and submit handlers untested by unit tests
+  (CRAP 30): the start handling is now `slackStartShown`, pure and covered
+  in `tests/slack-format.test.ts`, and submit is two small functions. A
+  local audit with coverage from the targeted tests flags none of the new
+  functions. CI's `tests/phone-terminal-browser.test.ts` failed once in
+  shard 3 ("the sessions showed" never came); a set of phone and review
+  browser files run together failed a phone test locally on this branch
+  and on origin/main alike, so it is load, not this change. The same
+  commands as above passed after these.
+- Not run: the full suite (CI runs it), the desktop window and its views,
+  a real Slack workspace, Windows, and macOS.

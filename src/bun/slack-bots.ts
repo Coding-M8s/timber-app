@@ -1,6 +1,6 @@
 import type { BotList, ListedBot } from "../shared/bots";
 import { messageOf } from "../shared/error-message";
-import type { BotSlack } from "../shared/slack";
+import { type BotSlack, type SlackActivity, isSlackMemberId } from "../shared/slack";
 import { SLACK_REFUSE_EVERY_MS, type SlackBotSelf, type SlackCall, type SlackDecision, type SlackEvent, decideSlackEvent, readSlackEvent, threadLimit, SLACK_THREAD_STOP } from "../shared/slack-events";
 import type { SlackReplyResult } from "../shared/slack-items";
 import type { SlackApi, SlackMessage } from "./slack-api";
@@ -37,6 +37,8 @@ export interface SlackBotsOptions {
 	onIssueCall: (call: SlackCall) => void;
 	/** A call to an `answer` bot (issue 674). Without it, answer bots get no socket, so nobody is left waiting. */
 	onAnswerCall?: (call: SlackCall) => void;
+	/** What a bot did, for its log in the window: who called or was refused, by name, and replies. Never message text. */
+	onActivity?: (activity: SlackActivity) => void;
 	openSocket?: (options: SlackSocketOptions) => SlackSocket;
 	log?: (line: string) => void;
 	now?: () => number;
@@ -76,6 +78,8 @@ interface Running {
 	/** Who the bot is in Slack, read once it is first needed. */
 	self: Promise<Pick<SlackBotSelf, "user" | "botId" | "ownerName">> | null;
 	refusedAt: Map<string, number>;
+	/** Callers' display names by member ID, read once each with the bot's token (the ID when it cannot be read). */
+	names: Map<string, Promise<string>>;
 	/** Messages handled, by channel and time: one message may come as two events, or again after a reconnect. */
 	handled: Set<string>;
 	lost: string | null;
@@ -96,7 +100,7 @@ interface Want {
 const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
 
 export function createSlackBots(options: SlackBotsOptions): SlackBots {
-	const { tokens, api, slackOf, ownerName, relist, onIssueCall, onAnswerCall } = options;
+	const { tokens, api, slackOf, ownerName, relist, onIssueCall, onAnswerCall, onActivity } = options;
 	const openSocket = options.openSocket ?? createSlackSocket;
 	const log = options.log ?? (line => console.log(line));
 	const now = options.now ?? Date.now;
@@ -142,6 +146,29 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		return entry.self;
 	}
 
+	/** A member's display name, read once per bot; a bot ID, or a name Slack does not give, shows as the ID. Never throws. */
+	function nameOf(entry: Running, id: string): Promise<string> {
+		let name = entry.names.get(id);
+		if (name === undefined) {
+			// Only a name read is kept: a failure is asked again with the next message.
+			name = isSlackMemberId(id)
+				? api.user(entry.botToken, id).then(member => member.displayName ?? member.realName ?? member.name, () => {
+					entry.names.delete(id);
+					return id;
+				})
+				: Promise.resolve(id);
+			entry.names.set(id, name);
+			if (entry.names.size > MESSAGES_KEPT) entry.names.delete(entry.names.keys().next().value as string);
+		}
+		return name;
+	}
+
+	/** Tell the window who called or was refused, by name, without waiting for the name. */
+	function tellWho(entry: Running, kind: "called" | "refused", id: string): void {
+		if (onActivity === undefined) return;
+		void nameOf(entry, id).then(who => onActivity({ repository: entry.repository, bot: entry.bot, kind, who }));
+	}
+
 	async function decide(entry: Running, event: SlackEvent) {
 		const self = await selfOf(entry);
 		return decideSlackEvent(event, { ...self, name: entry.bot, slack: entry.slack, owner: entry.owner }, { refusedAt: entry.refusedAt }, now());
@@ -179,6 +206,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 		await api.postEphemeral(entry.botToken, threadTs === null ? { channel, user, text } : { channel, user, text, threadTs })
 			.catch(error => log(`Slack: ${entry.bot} could not tell ${decision.caller} who to ask: ${messageOf(error)}`));
 		log(`Slack: ${entry.bot} refused ${decision.caller}.`);
+		tellWho(entry, "refused", decision.caller);
 	}
 
 	async function call(entry: Running, decision: Extract<SlackDecision, { kind: "call" }>): Promise<void> {
@@ -187,6 +215,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 			.catch(error => log(`Slack: ${entry.bot} could not read a thread, so it was not called: ${messageOf(error)}`));
 		if (limit !== "reply") return;
 		log(`Slack: ${entry.bot} was called by ${decision.caller}.`);
+		tellWho(entry, "called", decision.caller);
 		await api.react(entry.botToken, { channel: decision.channel, ts: decision.ts, name: "eyes" })
 			.catch(error => log(`Slack: ${entry.bot} could not react: ${messageOf(error)}`));
 		const { caller, channel, ts, threadTs, text } = decision;
@@ -215,7 +244,7 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	function start(repository: string, bot: string, want: Want, lost: string | null): void {
 		const entry: Running = {
 			repository, bot, app: want.app, botToken: want.botToken, appToken: want.appToken, slack: want.slack, owner: want.owner, self: null,
-			refusedAt: new Map(), handled: new Set(), lost, replies: Promise.resolve(), closed: false, gaveUp: false,
+			refusedAt: new Map(), names: new Map(), handled: new Set(), lost, replies: Promise.resolve(), closed: false, gaveUp: false,
 			socket: undefined as unknown as SlackSocket,
 		};
 		running.set(keyOf(repository, bot), entry);
@@ -306,11 +335,16 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	}
 
 	async function replyNow(entry: Running, thread: { channel: string; threadTs: string }, text: string): Promise<SlackReplyResult> {
+		const { repository, bot } = entry;
 		try {
 			if (await passLimit(entry, thread) === "stopped") return { outcome: "stopped" };
-			return { outcome: "posted", ts: (await api.post(entry.botToken, { channel: thread.channel, threadTs: thread.threadTs, text })).ts };
+			const posted = await api.post(entry.botToken, { channel: thread.channel, threadTs: thread.threadTs, text });
+			onActivity?.({ repository, bot, kind: "replied" });
+			return { outcome: "posted", ts: posted.ts };
 		} catch (error) {
-			return { outcome: "failed", message: messageOf(error) };
+			const message = messageOf(error);
+			onActivity?.({ repository, bot, kind: "reply-failed", reason: message });
+			return { outcome: "failed", message };
 		}
 	}
 

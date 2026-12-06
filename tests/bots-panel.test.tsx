@@ -11,6 +11,7 @@ import { paletteEntries } from "../src/mainview/palette";
 import { BOT_LOG_LIMIT, type BotItem, emptyBotsView, withBotItem, withBotList, withBotLog, withSkippedKey, withoutBotItem, withoutSkippedKey } from "../src/mainview/store/bots-state";
 import { botsPanelShown, offeredSidePanelViews } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { SlackConnectView, type SlackConnectViewProps } from "../src/mainview/components/SlackConnectDialog";
 import { BOT_TEMPLATES, type BotEntry, type ListedBot, UNSUPPORTED_BOTS_MESSAGE } from "../src/shared/bots";
 import { SIDE_PANEL_VIEWS, readLayout } from "../src/shared/layout";
 
@@ -366,5 +367,141 @@ describe("the Bots view as drawn", () => {
 		expect(store.getState().terminals.length).toBe(before);
 		expect(store.getState().bots[TIMBER]!.needsYou).toHaveLength(1);
 		expect(store.getState().toasts.at(-1)?.text).toBe("bug-fixer names the agent Nobody, which is not in Settings, Agents. No agent started.");
+	});
+});
+
+describe("Slack in the Bots view (issue 672)", () => {
+	const token = (kind: string, rest: string) => `${kind}-${rest}`;
+	const BOT_TOKEN = token("xoxb", "1-2-secretbot");
+	const APP_TOKEN = token("xapp", "1-A0MOCK0001-3-secretapp");
+	const CONFIG = { configToken: token("xoxe.xoxp", "1-secretaccess"), refreshToken: token("xoxe", "1-secretrefresh") };
+	const slackLineOf = (markup: string, bot: string) => {
+		const row = new RegExp(`data-bot="${bot}"[\\s\\S]*?</li>`).exec(markup)?.[0] ?? "";
+		return /data-bot-slack="([a-z-]+)"><span class="bots-slack-text">([^<]*)/.exec(row)?.slice(1) ?? null;
+	};
+	const rowOf = (markup: string, bot: string) => new RegExp(`data-bot="${bot}"[\\s\\S]*?</li>`).exec(markup)?.[0] ?? "";
+	const view = (props: Partial<SlackConnectViewProps>) => renderToStaticMarkup(
+		<SlackConnectView bot="slack-triage" step={{ step: "starting" }} config={{ first: "", second: "" }} tokens={{ first: "", second: "" }} running={false} failure={null}
+			onConfig={() => {}} onTokens={() => {}} onSubmit={() => {}} onOpen={() => {}} onClose={() => {}} {...props} />,
+	);
+	/** The Bots view's list of rows, without the rest of the window. */
+	const botsListOf = (markup: string) => markup.slice(markup.indexOf('class="chops-panel-list bots-list"'), markup.indexOf("</aside>", markup.indexOf('class="chops-panel-list bots-list"')));
+	/** Every button and field is reached by Tab (none out of the tab order) and has a name a screen reader says. */
+	const expectKeyboardReachable = (markup: string) => {
+		expect(markup).not.toContain('tabindex="-1"');
+		for (const [button, inner] of markup.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
+			const named = /aria-label="[^"]+"/.test(button!) || inner!.replace(/<[^>]+>/g, "").trim() !== "";
+			expect(named).toBe(true);
+		}
+		for (const input of markup.matchAll(/<input\b[^>]*>/g)) expect(input[0]).not.toMatch(/\bdisabled=""/);
+	};
+
+	test("each Slack bot's row says its state, and a teammate's bot offers no Connect", async () => {
+		const { store } = await botsShown();
+		const markup = render(store);
+		expect(slackLineOf(markup, "slack-fixer")).toEqual(["connected", "Slack: connected"]);
+		expect(slackLineOf(markup, "slack-triage")).toEqual(["not-connected", "Slack: not connected"]);
+		expect(slackLineOf(markup, "slack-teammate")).toEqual(["owned-elsewhere", "Slack: owned by U0MOCK0009"]);
+		expect(slackLineOf(markup, "bug-fixer")).toBeNull();
+		expect(rowOf(markup, "slack-triage")).toContain('aria-label="Connect Slack for slack-triage"');
+		expect(rowOf(markup, "slack-teammate")).not.toContain("Connect Slack");
+		expect(rowOf(markup, "slack-teammate")).not.toContain("Slack actions for");
+		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Slack actions for slack-fixer" aria-haspopup="menu" aria-expanded="false"');
+		expectKeyboardReachable(botsListOf(markup));
+	});
+
+	test("Connect Slack goes from asking for the configuration tokens to the app made to connected, keeping no token in the window", async () => {
+		const { engine, store } = await botsShown();
+		store.openDialog({ kind: "slack-connect", repository: TIMBER, bot: "slack-triage" });
+		expect(render(store)).toContain("Connect slack-triage to Slack");
+		expect(await store.startSlackConnect(TIMBER, "slack-triage")).toEqual({ outcome: "needs-config" });
+		const asking = view({ step: { step: "needs-config" } });
+		expect(asking).toContain("Access token");
+		expect(asking).toContain("Refresh token");
+		expect(asking).toContain("Open Slack&#x27;s apps page");
+		expect(asking).toContain('type="password"');
+		expectKeyboardReachable(asking);
+		const made = await store.startSlackConnect(TIMBER, "slack-triage", CONFIG);
+		expect(made).toEqual({ outcome: "created", app: "A0MOCK0001", settingsUrl: "https://api.slack.com/apps/A0MOCK0001" });
+		expect(slackLineOf(render(store), "slack-triage")).toEqual(["connecting", "Slack: connecting…"]);
+		// A bot that waits for its tokens goes on with Connect Slack, never a second app.
+		expect(rowOf(render(store), "slack-triage")).toContain("Connect Slack");
+		const pasting = view({ step: { step: "created", app: "A0MOCK0001", settingsUrl: "https://api.slack.com/apps/A0MOCK0001", opened: true } });
+		for (const words of ["Bot User OAuth Token", "Starts with xoxb-", "App-level token", "connections:write", "Open Install App", "Open Basic Information", "The app A0MOCK0001 is made, and its settings page opened"]) expect(pasting).toContain(words);
+		expectKeyboardReachable(pasting);
+		const done = await store.finishSlackConnect(TIMBER, "slack-triage", BOT_TOKEN, APP_TOKEN);
+		expect(done).toMatchObject({ outcome: "connected" });
+		expect(slackLineOf(render(store), "slack-triage")).toEqual(["connected", "Slack: connected"]);
+		// The file names the app and its owner now, for the owner to commit.
+		expect(botNamed(store, "slack-triage").settings!.slack).toMatchObject({ app: "A0MOCK0001", owner: "U0MOCK0001" });
+		expect(JSON.stringify(store.getState())).not.toMatch(/xox|xapp|secret/u);
+		expect(engine.slackCalls().map(call => call.method)).toContain("slackConnectFinish");
+	});
+
+	test("Slack's reason shows when a step fails, and the step stays", async () => {
+		const { engine, store } = await botsShown();
+		engine.setSlackConfigSaved(true);
+		await store.startSlackConnect(TIMBER, "slack-triage");
+		engine.failSlackStep("finish", "Slack refused auth.test: invalid_auth.");
+		const failed = await store.finishSlackConnect(TIMBER, "slack-triage", BOT_TOKEN, APP_TOKEN);
+		expect(failed).toEqual({ outcome: "failed", message: "Slack refused auth.test: invalid_auth." });
+		const shown = view({ step: { step: "created", app: "A0MOCK0001", settingsUrl: "https://api.slack.com/apps/A0MOCK0001", opened: false }, failure: failed.outcome === "failed" ? failed.message : null });
+		expect(shown).toContain('role="alert">Slack refused auth.test: invalid_auth.</p>');
+		expect(shown).toContain('data-slack-step="created"');
+		expect(slackLineOf(render(store), "slack-triage")).toEqual(["connecting", "Slack: connecting…"]);
+		engine.failSlackStep("start", "Slack refused apps.manifest.create: invalid_manifest.");
+		expect(await store.startSlackConnect(TIMBER, "slack-helper")).toEqual({ outcome: "failed", message: "Slack refused apps.manifest.create: invalid_manifest." });
+		expect(JSON.stringify(store.getState())).not.toMatch(/xox|xapp|secret/u);
+	});
+
+	test("a lost connection says why and offers Reconnect; Disconnect forgets the tokens", async () => {
+		const { engine, store } = await botsShown();
+		engine.setSlackLost(TIMBER, "slack-fixer", "Slack could not be reached.");
+		await store.readSlackStates(TIMBER);
+		const markup = render(store);
+		expect(rowOf(markup, "slack-fixer")).toContain('<span class="bots-slack-text">Slack: connection lost: <span class="bots-slack-reason">Slack could not be reached.</span></span>');
+		expect(rowOf(markup, "slack-fixer")).toContain('aria-label="Reconnect for slack-fixer"');
+		engine.setSlackLost(TIMBER, "slack-fixer", null);
+		await store.disconnectSlack(TIMBER, "slack-fixer");
+		expect(slackLineOf(render(store), "slack-fixer")).toEqual(["not-connected", "Slack: not connected"]);
+		expect(store.getState().toasts.at(-1)?.text).toContain("slack-fixer is disconnected from Slack on this machine.");
+	});
+
+	test("the Callers picker lists the workspace's people, and Add callers writes their IDs into the file", async () => {
+		const { engine, store } = await botsShown();
+		const people = await store.readSlackMembers(TIMBER, "slack-fixer");
+		expect(people).toMatchObject({ outcome: "listed", cut: false });
+		expect(people.outcome === "listed" ? people.people.map(person => person.id) : []).toContain("U0MOCK0003");
+		expect(await store.addSlackCallers(TIMBER, "slack-fixer", ["U0MOCK0003"])).toEqual({ outcome: "added" });
+		expect(botNamed(store, "slack-fixer").settings!.slack!.callers).toEqual(["U0MOCK0001", "U0MOCK0002", "U0MOCK0003"]);
+		// Only the machine holding the bot's tokens reads its workspace.
+		expect(await store.readSlackMembers(TIMBER, "slack-teammate")).toMatchObject({ outcome: "failed" });
+		store.openDialog({ kind: "slack-callers", repository: TIMBER, bot: "slack-fixer" });
+		const markup = render(store);
+		expect(markup).toContain("Callers of slack-fixer");
+		expect(markup).toContain("Reading the workspace&#x27;s people.");
+		expect(engine.slackCalls().map(call => call.method)).toEqual(expect.arrayContaining(["slackMembers", "slackAddCallers"]));
+	});
+
+	test("a Slack bot's log says who called it or was refused and whether it replied", async () => {
+		const { engine, store } = await botsShown();
+		const of = { repository: TIMBER, bot: "slack-fixer" };
+		engine.emitSlackActivity({ ...of, kind: "called", who: "Ada" });
+		engine.emitSlackActivity({ ...of, kind: "refused", who: "U0MOCK0007" });
+		engine.emitSlackActivity({ ...of, kind: "replied" });
+		engine.emitSlackActivity({ ...of, kind: "reply-failed", reason: "Slack refused chat.postMessage: not_in_channel." });
+		expect(store.getState().bots[TIMBER]!.log["slack-fixer"]!.map(entry => entry.text)).toEqual(["Called by Ada", "Refused U0MOCK0007", "Replied", "Reply failed: Slack refused chat.postMessage: not_in_channel."]);
+	});
+
+	test("with a Timber without Slack support, no Slack controls, and a bot with a slack block says Slack needs Timber's main branch", async () => {
+		const { engine, store } = await botsShown();
+		engine.setSlackSupport(false);
+		await store.readBots(TIMBER);
+		const markup = render(store);
+		expect(slackLineOf(markup, "slack-triage")).toEqual(["unsupported", "Slack needs a Timber built from its main branch"]);
+		expect(slackLineOf(markup, "bug-fixer")).toBeNull();
+		expect(markup).not.toContain("Connect Slack");
+		expect(markup).not.toContain("Slack actions for");
+		expect(markup).not.toContain("Reconnect");
 	});
 });

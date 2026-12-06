@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readSlackIds, slackBlockProblem, slackManifest, slackStateOf, withSlackIds } from "../src/shared/slack";
+import { SLACK_CALLERS_SHAPE, readSlackIds, slackBlockProblem, slackManifest, slackStateOf, withSlackCallers, withSlackIds } from "../src/shared/slack";
 
 describe("slackManifest", () => {
 	test("names the app after the bot, on Socket Mode, with exactly its events and scopes", () => {
@@ -70,6 +70,37 @@ describe("withSlackIds", () => {
 		expect(slackBlockProblem("---\nlevel: start\n---\n")).toContain("no slack block");
 		expect(slackBlockProblem("---\nslack: { mode: issue }\n---\n")).toContain("on one line");
 		expect(withSlackIds(file, { app: "nope", owner: ids.owner })).toHaveProperty("problem");
+	});
+});
+
+describe("withSlackCallers", () => {
+	test("adds member IDs after those listed, at their indent, keeping every other byte and the key's comment", () => {
+		const edited = withSlackCallers(file, ["U0789QRSTU", "U012ABCDE", "U0789QRSTU"]);
+		expect(edited).toEqual({ text: file.replace("    - U012ABCDE\n", "    - U012ABCDE\n    - U0789QRSTU\n") });
+	});
+
+	test("a block without callers gets the key at its end; callers: [] becomes a list", () => {
+		const without = file.replace("  callers:              # who may call the bot\n    - U012ABCDE\n", "  direct: true\n");
+		expect(withSlackCallers(without, ["U0789QRSTU"])).toEqual({ text: without.replace("  direct: true\n", "  direct: true\n  callers:\n    - U0789QRSTU\n") });
+		const empty = file.replace("  callers:              # who may call the bot\n    - U012ABCDE\n", "  callers: [] # nobody yet\n  direct: true\n");
+		expect(withSlackCallers(empty, ["U0789QRSTU"])).toEqual({ text: empty.replace("  callers: [] # nobody yet\n", "  callers: # nobody yet\n    - U0789QRSTU\n") });
+	});
+
+	test("an empty list under the key, a list at the key's own indent, and Windows line endings", () => {
+		const bare = file.replace("    - U012ABCDE\n", "");
+		expect(withSlackCallers(bare, ["U0789QRSTU"])).toEqual({ text: bare.replace("# who may call the bot\n", "# who may call the bot\n    - U0789QRSTU\n") });
+		const flush = file.replace("    - U012ABCDE", "  - U012ABCDE");
+		expect(withSlackCallers(flush, ["U0789QRSTU"])).toEqual({ text: flush.replace("  - U012ABCDE\n", "  - U012ABCDE\n  - U0789QRSTU\n") });
+		const crlf = withSlackCallers(file.replaceAll("\n", "\r\n"), ["U0789QRSTU"]) as { text: string };
+		expect(crlf.text).toContain("    - U012ABCDE\r\n    - U0789QRSTU\r\n---");
+	});
+
+	test("refuses callers written another way, and anything but member IDs", () => {
+		expect(withSlackCallers(file.replace("  callers:              # who may call the bot\n    - U012ABCDE", "  callers: [U012ABCDE]"), ["U0789QRSTU"])).toEqual({ problem: SLACK_CALLERS_SHAPE });
+		expect(withSlackCallers(file.replace("    - U012ABCDE", "    - { id: U012ABCDE }"), ["U0789QRSTU"])).toEqual({ problem: SLACK_CALLERS_SHAPE });
+		expect(withSlackCallers(file, ["B0123ABCDE"])).toHaveProperty("problem");
+		expect(withSlackCallers(file, [])).toHaveProperty("problem");
+		expect(withSlackCallers("no settings", ["U0789QRSTU"])).toEqual({ problem: "The bot file has no settings between --- lines." });
 	});
 });
 

@@ -5,7 +5,7 @@ import type { NewArenaRequest, PickArenaRequest } from "./arenas";
 import type { BotWorktreeRequest, IssueUpdate, StartBotAgentRequest, TakeBotOptions } from "./bots";
 import type { IssueCreateRequest } from "./issue-create";
 import type { BotNotice } from "./status-notices";
-import type { SlackConfigTokens } from "./slack";
+import type { SlackActivity, SlackConfigTokens } from "./slack";
 import type { SlackCall } from "./slack-events";
 import type { SlackItem } from "./slack-items";
 import type { ChopsRequest, RunChopRequest } from "./chops";
@@ -219,6 +219,8 @@ export type AppRPC = {
 			slackItems: { params: { repository: string }; response: Answer<"slackItems"> };
 			putSlackItem: { params: { repository: string; item: SlackItem }; response: Answer<"putSlackItem"> };
 			removeSlackItem: { params: { repository: string; bot: string; key: string }; response: Answer<"removeSlackItem"> };
+			slackMembers: { params: { repository: string; bot: string }; response: Answer<"slackMembers"> };
+			slackAddCallers: { params: { repository: string; bot: string; members: string[] }; response: Answer<"slackAddCallers"> };
 			previewDone: { params: DonePreviewRequest; response: Answer<"previewDone"> };
 			/** Answers only when Timber has ended. Scripts that run before deletion take as long as they take, so the caller must not time it out. */
 			applyDone: { params: DoneApplyRequest; response: Answer<"applyDone"> };
@@ -334,6 +336,8 @@ export type AppRPC = {
 			phoneStatusChanged: PhoneBridgeStatus;
 			/** A Slack message called an issue-mode bot (issue 671). Holds no token. */
 			slackCall: SlackCall;
+			/** A Slack bot was called, refused someone, or replied (issue 672). Holds no message text and no token. */
+			slackActivity: SlackActivity;
 		};
 	}>;
 };

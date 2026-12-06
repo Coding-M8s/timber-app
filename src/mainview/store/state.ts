@@ -519,6 +519,10 @@ export type DialogRequest =
 	| { kind: "send-prompt"; repository: string; worktree: string; chop: string; /** The text the person edited for this run, sent in place of the chop's. */ text?: string }
 	/** Write a new bot file from one of Timber's templates, in the repository named by the path of its primary checkout. */
 	| { kind: "new-bot"; repository: string }
+	/** Connect a bot to its own Slack app (issue 672). The tokens pasted stay in the dialog, never here. */
+	| { kind: "slack-connect"; repository: string; bot: string }
+	/** Add people of a bot's Slack workspace to its callers. */
+	| { kind: "slack-callers"; repository: string; bot: string }
 	/**
 	 * Show a bot's file before it is approved and turned on. `bot` is as the
 	 * list gave it, with the pair of digests the file was read under, and

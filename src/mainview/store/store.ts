@@ -38,7 +38,9 @@ import { BOT_CHECKING, type BotRunner, startBotRunner } from "./bot-runner";
 import { botWorktreeCounts, createBotLifecycle } from "./bot-lifecycle";
 import { createSlackItems } from "./slack-items";
 import type { SessionsSlept, SleepOutcome } from "../../shared/sleep";
-import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withoutBotItem, withoutSkippedKey } from "./bots-state";
+import { type BotItem, type BotsView, withBotItem, withBotList, withBotLog, withBotRecords, withSkippedKey, withSlackStates, withoutBotItem, withoutSkippedKey } from "./bots-state";
+import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
+import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import { type FolderListing, type WorktreeTree, readingListing, shownFolders, withAllClosed, withFolder } from "../file-tree";
 import { sameTreeMarks, treeMarks } from "../file-marks";
@@ -715,6 +717,22 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * The session gets its real size once its pane shows. Never throws.
 	 */
 	startBotItem(repository: string, item: BotItem, size: { cols: number; rows: number }): Promise<void>;
+	/**
+	 * Read the Slack state of each bot with a `slack` block, as the latest
+	 * list gave them, into `bots`. A read superseded by a later one is
+	 * dropped; a bot whose read failed keeps its old state. Never throws.
+	 */
+	readSlackStates(repository: string): Promise<void>;
+	/** Connect Slack's first step (`Engine.slackConnectStart`), then read the Slack states again. Tokens are passed on, never kept. Never throws. */
+	startSlackConnect(repository: string, bot: string, config?: SlackConfigTokens): Promise<SlackConnectStartResult>;
+	/** Connect Slack's last step (`Engine.slackConnectFinish`); once connected, read the bots again, as the file changed. Tokens are passed on, never kept. Never throws. */
+	finishSlackConnect(repository: string, bot: string, botToken: string, appToken: string): Promise<SlackConnectFinishResult>;
+	/** Forget a bot's Slack tokens on this machine and read the bots again; a failure shows in a toast. Never throws. */
+	disconnectSlack(repository: string, bot: string): Promise<void>;
+	/** The people of a bot's Slack workspace, for the Callers picker. Never throws. */
+	readSlackMembers(repository: string, bot: string): Promise<SlackMembersResult>;
+	/** Add member IDs to a bot's callers in its file, then read the bots again. Never throws. */
+	addSlackCallers(repository: string, bot: string, members: readonly string[]): Promise<SlackAddCallersResult>;
 	/** Add a line to a bot's log, keeping its latest 50. The runner writes its own; this is for tests and later work. */
 	noteBotLog(repository: string, bot: string, text: string): void;
 	/** Put an issue key on a bot's skip list in the window. The engine keeps the one a failed take adds. */
@@ -3004,13 +3022,33 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 			if (botsTickets.get(repositoryPath) !== ticket) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
-			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current.
-			await readBotRecords(repositoryPath);
+			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current; so are the Slack states.
+			await Promise.all([readBotRecords(repositoryPath), readSlackStates(repositoryPath)]);
 			botRunner?.listed(repositoryPath, answer);
 			return answer;
 		})();
 		botsReads.set(repositoryPath, read);
 		return read;
+	}
+
+	const slackTickets = new Map<string, number>();
+	/** Read the Slack state of each bot with a `slack` block in the repository's latest list. A read superseded by a later one is dropped. */
+	async function readSlackStates(repositoryPath: string): Promise<void> {
+		const list = state.bots[repositoryPath]?.list ?? null;
+		if (list?.state !== "listed") return;
+		const ticket = (slackTickets.get(repositoryPath) ?? 0) + 1;
+		slackTickets.set(repositoryPath, ticket);
+		const bots = list.slack ? slackBotsOf(list.bots) : [];
+		const read = await Promise.all(bots.map(async ({ name, slack }): Promise<[string, SlackState][]> => {
+			try {
+				return [[name, await engine.slackState(repositoryPath, name, slack.app, slack.owner)]];
+			} catch {
+				// Kept as last read: the next read tries again.
+				return [];
+			}
+		}));
+		if (slackTickets.get(repositoryPath) !== ticket) return;
+		changeBots(repositoryPath, view => withSlackStates(view, bots.map(bot => bot.name), Object.fromEntries(read.flat())));
 	}
 
 	/** Repositories whose staged items were brought back from the records, once for the window's life. */
@@ -6250,6 +6288,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onShowSession(id => revealSession(id)),
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
+				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.
+				engine.onSlackActivity(activity => noteBot(activity.repository, activity.bot, describeSlackActivity(activity))),
 				engine.onWorktreeHandedOff(handoff => void takeHandoff(handoff)),
 				// A newer Timber release came out: ask for the status again, so the banner shows.
 				engine.onTimberChanged(() => void findTimber(() => engine.timberStatus())),
@@ -6642,6 +6682,56 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// A start or pr bot's Slack thread hears it; a stage bot's item was let go once its worktree was ready.
 			void slackItems.step(repository, item.bot, item.key, { kind: "started" });
 			void readBotRecords(repository);
+		},
+		readSlackStates,
+		async startSlackConnect(repository, bot, config) {
+			let result: SlackConnectStartResult;
+			try {
+				result = await engine.slackConnectStart(repository, bot, config);
+			} catch (error) {
+				result = { outcome: "failed", message: notHeard(`back from Slack about ${bot}`, error, ". Try again.") };
+			}
+			await readSlackStates(repository);
+			return result;
+		},
+		async finishSlackConnect(repository, bot, botToken, appToken) {
+			let result: SlackConnectFinishResult;
+			try {
+				result = await engine.slackConnectFinish(repository, bot, botToken, appToken);
+			} catch (error) {
+				result = { outcome: "failed", message: notHeard(`back from Slack about ${bot}`, error, ". Read the bots again to see how it stands.") };
+			}
+			// The file names the app now, so its digest changed: the row, the runner, and the Slack state all read the new list.
+			if (result.outcome === "connected") await readBots(repository);
+			else await readSlackStates(repository);
+			return result;
+		},
+		async disconnectSlack(repository, bot) {
+			try {
+				const result = await engine.slackDisconnect(repository, bot);
+				if (result.outcome === "failed") showToast(`${bot} was not disconnected from Slack: ${result.message}`, true);
+				else showToast(`${bot} is disconnected from Slack on this machine. Its Slack app stays; delete it in Slack if it is no longer wanted.`);
+			} catch (error) {
+				showToast(notHeard(`back about disconnecting ${bot} from Slack`, error), true);
+			}
+			await readBots(repository);
+		},
+		async readSlackMembers(repository, bot) {
+			try {
+				return await engine.slackMembers(repository, bot);
+			} catch (error) {
+				return { outcome: "failed", message: notHeard(`the people of ${bot}'s Slack workspace`, error, ". Try again.") };
+			}
+		},
+		async addSlackCallers(repository, bot, members) {
+			let result: SlackAddCallersResult;
+			try {
+				result = await engine.slackAddCallers(repository, bot, members);
+			} catch (error) {
+				result = { outcome: "failed", message: notHeard(`back about ${bot}'s callers`, error, ". Read the bots again to see whether they were added.") };
+			}
+			if (result.outcome === "added") await readBots(repository);
+			return result;
 		},
 		noteBotLog: (repository, bot, text) => changeBots(repository, view => withBotLog(view, bot, { at: Date.now(), text })),
 		skipBotKey: (repository, bot, key) => changeBots(repository, view => withSkippedKey(view, bot, key)),
