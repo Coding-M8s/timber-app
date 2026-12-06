@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
 	BUNDLED_SOUNDS,
 	BUNDLED_SOUND_LABELS,
+	FILE_SOUNDS,
 	MAX_SOUND_PATH_LENGTH,
 	type SoundChoice,
+	TONE_SOUNDS,
 	defaultSoundChoice,
 	defaultStateSounds,
+	isFileSound,
 	isSoundPath,
 	readStateSounds,
 	sameStateSounds,
@@ -23,9 +26,12 @@ describe("sound setting", () => {
 		for (const name of BUNDLED_SOUNDS) expect(BUNDLED_SOUND_LABELS[name].length).toBeGreaterThan(0);
 	});
 
-	test("the sounds that come with the app keep the first three at the top", () => {
-		expect(BUNDLED_SOUNDS).toEqual(["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"]);
-		expect(BUNDLED_SOUNDS.map(name => BUNDLED_SOUND_LABELS[name])).toEqual(["Chime", "Ping", "Knock", "Bell", "Pop", "Rise", "Fall", "Blip", "Puppy", "Cat", "Sonar"]);
+	test("the sounds that come with the app keep the first three at the top, and the recordings come after the ones made from notes", () => {
+		expect(BUNDLED_SOUNDS).toEqual(["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "sonar", "oh-no", "wood-split", "log-split", "puppy", "cat", "monkey", "drums"]);
+		expect(BUNDLED_SOUNDS.map(name => BUNDLED_SOUND_LABELS[name])).toEqual(["Chime", "Ping", "Knock", "Bell", "Pop", "Rise", "Fall", "Blip", "Sonar", "Oh no", "Wood split", "Log split", "Puppy", "Cat", "Monkey", "Drums"]);
+		expect(BUNDLED_SOUNDS).toEqual([...TONE_SOUNDS, ...FILE_SOUNDS]);
+		for (const name of TONE_SOUNDS) expect(isFileSound(name)).toBe(false);
+		for (const name of FILE_SOUNDS) expect(isFileSound(name)).toBe(true);
 	});
 
 	test("every sound that comes with the app survives writing and reading, alone and as a state's sound", () => {
@@ -38,7 +44,8 @@ describe("sound setting", () => {
 	});
 
 	test("saved names read as written, old and new", () => {
-		for (const name of ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"]) {
+		// Puppy and Cat were made from notes before they were recordings, under the same names.
+		for (const name of ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar", "oh-no", "wood-split", "log-split", "monkey", "drums"]) {
 			expect(readSoundChoice({ kind: "bundled", name })).toEqual({ kind: "bundled", name } as SoundChoice);
 		}
 		expect(readStateSounds({ "needs-you": { kind: "bundled", name: "knock" }, done: { kind: "bundled", name: "sonar" }, error: null, crashed: { kind: "bundled", name: "chime" } })).toEqual({
@@ -47,7 +54,15 @@ describe("sound setting", () => {
 			error: null,
 			crashed: { kind: "bundled", name: "chime" },
 		});
+		expect(readStateSounds({ "needs-you": { kind: "bundled", name: "puppy" }, done: { kind: "bundled", name: "oh-no" }, error: { kind: "bundled", name: "cat" }, crashed: { kind: "bundled", name: "wood-split" } })).toEqual({
+			"needs-you": { kind: "bundled", name: "puppy" },
+			done: { kind: "bundled", name: "oh-no" },
+			error: { kind: "bundled", name: "cat" },
+			crashed: { kind: "bundled", name: "wood-split" },
+		});
 		expect(readSoundChoice({ kind: "bundled", name: "Bell" })).toBeUndefined();
+		expect(readSoundChoice({ kind: "bundled", name: "Oh no" })).toBeUndefined();
+		expect(readSoundChoice({ kind: "bundled", name: "drum-fill.wav" })).toBeUndefined();
 	});
 
 	test("each kind of choice survives writing and reading", () => {

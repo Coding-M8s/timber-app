@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BUNDLED_SOUNDS } from "../src/shared/sound-setting";
+import { TONE_SOUNDS } from "../src/shared/sound-setting";
 import { TONE_PEAK, TONE_SAMPLE_RATE, toneSamples, toneWav, wavFile } from "../src/shared/tones";
 
 function text(bytes: Uint8Array, at: number, length: number): string {
@@ -28,7 +28,7 @@ describe("bundled tones", () => {
 		expect([0, 1, 2, 3, 4, 5].map(index => view.getInt16(44 + index * 2, true))).toEqual([0, 16384, -16383, 32767, -32767, 32767]);
 	});
 
-	for (const name of BUNDLED_SOUNDS) {
+	for (const name of TONE_SOUNDS) {
 		test(`${name} is short, quiet, and starts and ends near silence`, () => {
 			const bytes = toneWav(name);
 			const view = new DataView(bytes.buffer);
@@ -50,7 +50,7 @@ describe("bundled tones", () => {
 	}
 
 	test("every sound differs from every other", () => {
-		const hashes = BUNDLED_SOUNDS.map(name => Bun.hash(toneWav(name)));
-		expect(new Set(hashes).size).toBe(BUNDLED_SOUNDS.length);
+		const hashes = TONE_SOUNDS.map(name => Bun.hash(toneWav(name)));
+		expect(new Set(hashes).size).toBe(TONE_SOUNDS.length);
 	});
 });

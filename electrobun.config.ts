@@ -60,8 +60,11 @@ export default {
 			"dist/assets": "views/mainview/assets",
 			// The phone page, which the phone bridge serves when Let phones connect is on (see docs/phone.md).
 			"dist-phone": "views/phone",
-			// The licenses of the bundled fonts and of the logo travel with every build.
+			// The licenses of the bundled fonts, the logo, and the recorded sounds travel with every build.
 			licenses: "licenses",
+			// The recorded sounds that come with the app, beside the main process's bun folder, where
+			// bundledSoundsFolder (src/bun/sounds.ts) looks.
+			sounds: "sounds",
 			...nodePty,
 			...timber,
 		},

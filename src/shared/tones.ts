@@ -1,8 +1,8 @@
-import type { BundledSound } from "./sound-setting";
+import type { ToneSound } from "./sound-setting";
 
 /**
- * The sounds that come with the app, made as small WAV files: 16-bit mono
- * PCM at TONE_SAMPLE_RATE. Pure. Each note fades in and out so there is no
+ * The sounds that come with the app that are made from notes, as small WAV
+ * files: 16-bit mono PCM at TONE_SAMPLE_RATE. Pure. Each note fades in and out so there is no
  * click, and the loudest sample is TONE_PEAK of full scale, so they stay quiet.
  */
 export const TONE_SAMPLE_RATE = 22050;
@@ -18,8 +18,6 @@ interface Note {
 	frequency: number;
 	/** Pitch in hertz at the end; the same as `frequency` when left out. */
 	endFrequency?: number;
-	/** Pitch in hertz halfway through, for a note that bends up and back down; a straight slide when left out. */
-	middleFrequency?: number;
 	/** How loud, before the whole sound is scaled to TONE_PEAK. */
 	level: number;
 	/** How fast it dies away: larger is shorter. */
@@ -37,7 +35,7 @@ const ATTACK_SECONDS = 0.006;
 /** Fade out over this long at the end of each note. */
 const RELEASE_SECONDS = 0.03;
 
-const NOTES: Record<BundledSound, { length: number; notes: Note[] }> = {
+const NOTES: Record<ToneSound, { length: number; notes: Note[] }> = {
 	// Two soft notes, a fourth apart, the second over the first.
 	chime: {
 		length: 0.55,
@@ -94,19 +92,6 @@ const NOTES: Record<BundledSound, { length: number; notes: Note[] }> = {
 			{ at: 0.07, length: 0.05, frequency: 1760, level: 1, decay: 20 },
 		],
 	},
-	// Two short yips that jump up and drop back.
-	puppy: {
-		length: 0.32,
-		notes: [
-			{ at: 0, length: 0.12, frequency: 900, middleFrequency: 1350, endFrequency: 750, level: 1, decay: 10, harmonics: [0.5, 0.3, 0.15] },
-			{ at: 0.18, length: 0.12, frequency: 950, middleFrequency: 1400, endFrequency: 800, level: 0.9, decay: 10, harmonics: [0.5, 0.3, 0.15] },
-		],
-	},
-	// One meow: a soft note that bends up and slides back down.
-	cat: {
-		length: 0.52,
-		notes: [{ at: 0, length: 0.5, frequency: 520, middleFrequency: 820, endFrequency: 470, level: 1, decay: 2, harmonics: [0.6, 0.4, 0.25, 0.15] }],
-	},
 	// A sonar ping: one pure note that dies away fast, then a faint echo that lingers.
 	sonar: {
 		length: 0.48,
@@ -126,21 +111,14 @@ function envelope(note: Note, time: number): number {
 	return attack * release * Math.exp(-note.decay * time);
 }
 
-/**
- * A note's pitch `progress` of the way through it, from 0 to 1: a straight
- * slide from `frequency` to `endFrequency`, or through `middleFrequency` at
- * the halfway point when it has one.
- */
+/** A note's pitch `progress` of the way through it, from 0 to 1: a straight slide from `frequency` to `endFrequency`. */
 function pitchAt(note: Note, progress: number): number {
 	const end = note.endFrequency ?? note.frequency;
-	if (note.middleFrequency === undefined) return note.frequency + (end - note.frequency) * progress;
-	return progress < 0.5
-		? note.frequency + (note.middleFrequency - note.frequency) * (progress * 2)
-		: note.middleFrequency + (end - note.middleFrequency) * (progress * 2 - 1);
+	return note.frequency + (end - note.frequency) * progress;
 }
 
 /** The samples of one bundled sound, from -1 to 1, the loudest at TONE_PEAK. */
-export function toneSamples(name: BundledSound): Float64Array {
+export function toneSamples(name: ToneSound): Float64Array {
 	const { length, notes } = NOTES[name];
 	const samples = new Float64Array(Math.round(length * TONE_SAMPLE_RATE));
 	for (const note of notes) {
@@ -191,6 +169,6 @@ export function wavFile(samples: ArrayLike<number>, sampleRate: number): Uint8Ar
 }
 
 /** One bundled sound as a WAV file. */
-export function toneWav(name: BundledSound): Uint8Array {
+export function toneWav(name: ToneSound): Uint8Array {
 	return wavFile(toneSamples(name), TONE_SAMPLE_RATE);
 }

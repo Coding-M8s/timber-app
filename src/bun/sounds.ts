@@ -1,6 +1,6 @@
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
-import { type BundledSound, type ChooseSoundResult, type SoundChoice, type SoundOutcome, isSoundPath, soundFileName, soundFileType } from "../shared/sound-setting";
+import { type BundledSound, type ChooseSoundResult, type FileSound, type SoundChoice, type SoundOutcome, type ToneSound, isFileSound, isSoundPath, soundFileName, soundFileType } from "../shared/sound-setting";
 import { toneWav } from "../shared/tones";
 
 /** What a started player looks like to this module. Tests pass their own. */
@@ -13,8 +13,10 @@ export interface SoundProcess {
 export interface SoundPlayerDependencies {
 	/** The PATH the app was started with. */
 	path: string;
-	/** Where the sounds that come with the app are written as WAV files, on first use. */
+	/** Where the sounds made from notes are written as WAV files, on first use. */
 	cacheFolder: string;
+	/** Where the recorded sounds that come with the app are, as BUNDLED_SOUND_FILES names them: `bundledSoundsFolder()`. */
+	soundsFolder: string;
 	platform?: NodeJS.Platform;
 	/** Start a player with these arguments, never through a shell, with `environment` added to the app's own. */
 	spawn?: (argv: string[], environment?: Record<string, string>) => SoundProcess;
@@ -43,6 +45,29 @@ export interface SoundPlayer {
 	play(choice: SoundChoice, options?: PlayOptions): Promise<SoundOutcome>;
 	/** Stop the sound playing now, and play no more, for quitting. */
 	stopAll(): void;
+}
+
+/**
+ * The file of each recorded sound that comes with the app, in the sounds
+ * folder. Named for what it sounds like; the id is what settings keep.
+ * Where each came from, and its license, is in licenses/sounds.txt.
+ */
+export const BUNDLED_SOUND_FILES: Record<FileSound, string> = {
+	"oh-no": "oh-no-male-voice.wav",
+	"wood-split": "axe-splitting-wood.wav",
+	"log-split": "log-splitting.wav",
+	puppy: "puppy-bark.wav",
+	cat: "cat-meow.wav",
+	monkey: "monkey-call.wav",
+	drums: "drum-fill.wav",
+};
+
+/**
+ * The folder the build puts the recorded sounds in, `sounds` beside the main
+ * process's `bun` folder inside the installed app (see electrobun.config.ts).
+ */
+export function bundledSoundsFolder(): string {
+	return join(import.meta.dir, "..", "sounds");
 }
 
 /** A sound still playing after this long is stopped, so a long custom file cannot hold up every later sound. */
@@ -164,6 +189,7 @@ export function createSoundPlayer(dependencies: SoundPlayerDependencies): SoundP
 	const {
 		path: searchPath,
 		cacheFolder,
+		soundsFolder,
 		platform = process.platform,
 		spawn = spawnSound,
 		isRegularFile = isRegularFileOnDisk,
@@ -174,14 +200,14 @@ export function createSoundPlayer(dependencies: SoundPlayerDependencies): SoundP
 		clearTimer = timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
 	} = dependencies;
 	/** The sounds written to the cache folder by this run of the app. Written again on a new run, in case the app's sounds changed. */
-	const written = new Set<BundledSound>();
+	const written = new Set<ToneSound>();
 	let playing: SoundProcess | null = null;
 	/** True from the moment a play is asked for until it ends, across every player it tries. */
 	let busy = false;
 	let stopped = false;
 
-	/** The file of a bundled sound, written on first use. Null when it cannot be written. */
-	function bundledFile(name: BundledSound): string | null {
+	/** The file of a sound made from notes, written on first use. Null when it cannot be written. */
+	function toneFile(name: ToneSound): string | null {
 		const file = join(cacheFolder, `${name}.wav`);
 		// Written again when it went missing while the app ran, such as when the cache was cleared.
 		if (!written.has(name) || !isRegularFile(file)) {
@@ -195,14 +221,24 @@ export function createSoundPlayer(dependencies: SoundPlayerDependencies): SoundP
 		return file;
 	}
 
+	/**
+	 * The file of a sound that comes with the app. A recording plays where the
+	 * app keeps it, and nothing is written; one that is not there plays the chime.
+	 */
+	function bundledSoundFile(name: BundledSound): string | null {
+		if (!isFileSound(name)) return toneFile(name);
+		const recording = join(soundsFolder, BUNDLED_SOUND_FILES[name]);
+		return isRegularFile(recording) ? recording : toneFile("chime");
+	}
+
 	/** The file to play, or the outcome when there is none. */
 	function resolveFile(choice: SoundChoice, options: PlayOptions): string | SoundOutcome {
 		let file: string | null;
-		if (choice.kind === "bundled") file = bundledFile(choice.name);
+		if (choice.kind === "bundled") file = bundledSoundFile(choice.name);
 		else if (choice.kind === "system") {
-			file = systemSoundFiles(platform, systemRoot).find(candidate => isRegularFile(candidate)) ?? bundledFile("chime");
+			file = systemSoundFiles(platform, systemRoot).find(candidate => isRegularFile(candidate)) ?? toneFile("chime");
 		} else if (isSoundPath(choice.path) && isRegularFile(choice.path)) file = choice.path;
-		else if (options.fallBackToChime === true) file = bundledFile("chime");
+		else if (options.fallBackToChime === true) file = toneFile("chime");
 		else return { outcome: "missing" };
 		return file ?? { outcome: "failed" };
 	}
@@ -253,16 +289,26 @@ export function createSoundPlayer(dependencies: SoundPlayerDependencies): SoundP
 	async function playChoice(choice: SoundChoice, options: PlayOptions): Promise<SoundOutcome> {
 		const resolved = resolveFile(choice, options);
 		if (typeof resolved !== "string") return resolved;
-		let file = resolved;
-		let commands = playerCommands(platform, searchPath, file);
+		const recorded = choice.kind === "bundled" && isFileSound(choice.name);
 		// The system's sound or a missing own file falls back to the chime, which every player reads, when nothing can play it.
-		if (commands.length === 0 && (choice.kind === "system" || options.fallBackToChime === true)) {
-			const chime = bundledFile("chime");
-			if (chime !== null && chime !== file) {
-				file = chime;
-				commands = playerCommands(platform, searchPath, file);
-			}
-		}
+		// A recording is a WAV, which every player reads too, so for one this only matters when there is no player at all.
+		const fallsBack = recorded || choice.kind === "system" || options.fallBackToChime === true;
+		const commands = playerCommands(platform, searchPath, resolved);
+		if (commands.length === 0 && fallsBack) return playChime(resolved, { outcome: "no-player" });
+		const outcome = await playFirst(commands);
+		// A recording of the app's that every player failed on at once, such as a damaged file, plays the chime instead.
+		return recorded && outcome.outcome === "failed" && !stopped ? playChime(resolved, outcome) : outcome;
+	}
+
+	/** Play the chime in place of `file`, or give `outcome` when that is the chime already or it cannot be written. */
+	function playChime(file: string, outcome: SoundOutcome): Promise<SoundOutcome> {
+		const chime = toneFile("chime");
+		if (chime === null || chime === file) return Promise.resolve(outcome);
+		return playFirst(playerCommands(platform, searchPath, chime));
+	}
+
+	/** Play with the first of these players that works. */
+	async function playFirst(commands: PlayerCommand[]): Promise<SoundOutcome> {
 		if (commands.length === 0) return { outcome: "no-player" };
 		let outcome: SoundOutcome = { outcome: "failed" };
 		for (const command of commands) {

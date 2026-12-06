@@ -5,7 +5,16 @@
  */
 import { ALERT_STATES, type AlertState } from "./status-notices";
 
-export const BUNDLED_SOUNDS = ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "puppy", "cat", "sonar"] as const;
+/** The sounds that come with the app made from notes (src/shared/tones.ts). */
+export const TONE_SOUNDS = ["chime", "ping", "knock", "bell", "pop", "rise", "fall", "blip", "sonar"] as const;
+export type ToneSound = (typeof TONE_SOUNDS)[number];
+
+/** The sounds that come with the app as recordings, WAV files in the app's sounds folder (src/bun/sounds.ts). */
+export const FILE_SOUNDS = ["oh-no", "wood-split", "log-split", "puppy", "cat", "monkey", "drums"] as const;
+export type FileSound = (typeof FILE_SOUNDS)[number];
+
+/** Every sound that comes with the app, in picker order: the ones made from notes, then the recordings. */
+export const BUNDLED_SOUNDS = [...TONE_SOUNDS, ...FILE_SOUNDS] as const;
 export type BundledSound = (typeof BUNDLED_SOUNDS)[number];
 
 /** Names to show for the sounds that come with the app. */
@@ -18,9 +27,14 @@ export const BUNDLED_SOUND_LABELS: Record<BundledSound, string> = {
 	rise: "Rise",
 	fall: "Fall",
 	blip: "Blip",
+	sonar: "Sonar",
+	"oh-no": "Oh no",
+	"wood-split": "Wood split",
+	"log-split": "Log split",
 	puppy: "Puppy",
 	cat: "Cat",
-	sonar: "Sonar",
+	monkey: "Monkey",
+	drums: "Drums",
 };
 
 export type SoundChoice =
@@ -42,6 +56,11 @@ export function defaultSoundChoice(): SoundChoice {
 
 export function isBundledSound(value: unknown): value is BundledSound {
 	return typeof value === "string" && (BUNDLED_SOUNDS as readonly string[]).includes(value);
+}
+
+/** Whether a sound that comes with the app is a recording, played from its file, rather than made from notes. */
+export function isFileSound(name: BundledSound): name is FileSound {
+	return (FILE_SOUNDS as readonly string[]).includes(name);
 }
 
 /** The extension of a path's last part, without the dot, in lower case, or "" when it has none. */

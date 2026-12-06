@@ -79,7 +79,7 @@ import { createDesktopNotices } from "./desktop-notices";
 import { type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, isBotNoticeId } from "../shared/status-notices";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
-import { chooseSoundFile, createSoundPlayer } from "./sounds";
+import { bundledSoundsFolder, chooseSoundFile, createSoundPlayer } from "./sounds";
 import { carryAlert } from "./alert-actions";
 import { createThemeFiles } from "./theme-files";
 import { themePreload } from "./theme-preload";
@@ -561,9 +561,9 @@ const desktopNotices = createDesktopNotices({
 		if (!isBotNoticeId(id)) tell("a session to show", () => rpc.send.showSession({ id }));
 	},
 });
-// Sounds play here, not in the window, so they play while it is hidden. The sounds that come with the app are written
-// to the cache folder the first time they play.
-const sounds = createSoundPlayer({ path: searchPath, cacheFolder: join(Utils.paths.userCache, "sounds") });
+// Sounds play here, not in the window, so they play while it is hidden. The sounds made from notes are written to the
+// cache folder the first time they play; the recorded ones play from the app's own sounds folder.
+const sounds = createSoundPlayer({ path: searchPath, cacheFolder: join(Utils.paths.userCache, "sounds"), soundsFolder: bundledSoundsFolder() });
 
 /** The saved settings, kept here so each change is decided at once, in the order the changes came. Read on start and after each save. */
 let alertSettings: AlertSettings = settingsForAlerts(defaultPreferences());

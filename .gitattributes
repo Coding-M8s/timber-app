@@ -3,3 +3,4 @@ LICENSE text eol=lf
 *.png binary
 *.ico binary
 *.woff2 binary
+*.wav binary

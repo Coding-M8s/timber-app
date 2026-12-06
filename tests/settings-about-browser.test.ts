@@ -51,7 +51,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 			titles: ["Version", "Updates", "Licenses", "Uninstall"],
 			topToBottom: true,
 			save: false,
-			cards: 4,
+			cards: 5,
 			overflow: 0,
 		};
 		expect(await page.evaluate<Record<string, unknown>>(layout)).toEqual(expected);

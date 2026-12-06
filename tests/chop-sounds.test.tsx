@@ -262,6 +262,7 @@ describe.skipIf(windows)("a chop's sound plays as it starts, in the main process
 		const player = createSoundPlayer({
 			path: bin,
 			cacheFolder: join(root, "cache"),
+			soundsFolder: join(root, "sounds"),
 			platform: "linux",
 			spawn: (argv): SoundProcess => {
 				let end: (code: number | null) => void = () => {};
@@ -382,7 +383,7 @@ describe("choosing a chop's sound", () => {
 		const markup = renderToStaticMarkup(<FileChopView {...props} />);
 		expect(markup).toContain('<option value="bundled:ping" selected="">Ping</option>');
 		// Every sound that comes with the app is offered, in order.
-		expect([...markup.matchAll(/<option value="bundled:([a-z]+)"[^>]*>([^<]+)<\/option>/g)].map(match => [match[1], match[2]])).toEqual(BUNDLED_SOUNDS.map(name => [name, BUNDLED_SOUND_LABELS[name]]));
+		expect([...markup.matchAll(/<option value="bundled:([a-z-]+)"[^>]*>([^<]+)<\/option>/g)].map(match => [match[1], match[2]])).toEqual(BUNDLED_SOUNDS.map(name => [name, BUNDLED_SOUND_LABELS[name]]));
 		expect(markup).toContain("Kept in the app&#x27;s settings, never in the file.");
 		expect(markup).not.toContain("<input");
 		expect(markup).not.toContain("<textarea");
