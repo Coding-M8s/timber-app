@@ -1,4 +1,4 @@
-import type { Repository } from "../../shared/model";
+import type { Repository, Worktree } from "../../shared/model";
 import { type ShownStatus, summarizeStatuses } from "../../shared/session-status";
 import { type TagColor, headerColor } from "../../shared/worktree-tags";
 import { describeBackupsProblem } from "../backup-format";
@@ -7,6 +7,9 @@ import { type FetchMarker, describeFetchAction, describeFetchMarker, fetchUnavai
 import { type PullRequestProblem, describeRepositoryPullRequestProblem } from "../pull-request-format";
 import { unseenStatuses } from "../seen-status";
 import { type AppState, isBeingRemoved } from "../store/state";
+import type { AppStore } from "../store/store";
+import { folderActionChosen } from "../folder-actions";
+import { tagOfMenuItem } from "../worktree-menu-format";
 
 /** The ids that tie a repository's header to its descriptions. */
 export interface SectionIds {
@@ -111,4 +114,25 @@ export function describeSectionHead(input: SectionHeadInput): SectionHeadLook {
 export function sectionHeaderTitle(described: string, menuOpen: boolean, movable: boolean, moveHint: string): string | undefined {
 	if (menuOpen) return undefined;
 	return movable ? `${described}. ${moveHint}` : described;
+}
+
+/** The store methods a row's menu entries that need no dialog call. */
+type AtOnceStore = Pick<AppStore, "snoozeWorktree" | "wakeWorktree" | "setWorktreeTag" | "copyWorktreePath" | "showInFileManager" | "openTerminalIn">;
+
+/**
+ * Do what a row's menu entry does at once, with no dialog, for the row's own
+ * worktree: Snooze and Wake (issue 533), a tag, and the folder's entries
+ * (issue 336; Open terminal here selects the worktree to show its shell).
+ * Answers whether the entry was one of them; any other opens a dialog.
+ */
+export function rowChoiceDoneAtOnce(store: AtOnceStore, repository: string, worktree: Pick<Worktree, "id" | "path">, id: string): boolean {
+	if (id === "snooze" || id === "wake") {
+		void (id === "snooze" ? store.snoozeWorktree(worktree.id) : store.wakeWorktree(worktree.id));
+		return true;
+	}
+	if (folderActionChosen(store, repository, worktree.path, id)) return true;
+	const tag = tagOfMenuItem(id);
+	if (tag === null) return false;
+	void store.setWorktreeTag(repository, worktree.path, tag);
+	return true;
 }

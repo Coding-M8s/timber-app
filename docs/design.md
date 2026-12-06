@@ -1464,10 +1464,28 @@ logins. The app never reads a tracker login and never signs in.
 - The header's first line is the worktree's name, a quiet label after it
   ("Primary checkout" for the primary checkout, "Removing" while Timber
   removes the worktree), and one action bar at its end: "Open in editor",
-  then More (three dots), whose menu holds "Rebase…" and "Done…". Each
-  menu entry opens its dialog, which shows the Timber command before
-  anything runs. A disabled entry says why under it, such as "The primary
-  checkout is never removed."
+  then More (three dots), whose menu holds "Rebase…", the folder's
+  entries (below), and "Done…", last. Rebase and Done open their dialog,
+  which shows the Timber command before anything runs. A disabled entry
+  says why under it, such as "The primary checkout is never removed."
+- Both of a worktree's menus, the row's and More, have three entries for
+  its folder (issue 336), after the row's Pull or Push and before Tag, Run
+  setup, Snooze, and Done; in More after Rebase or Pull and before Done.
+  None opens a dialog, since none runs Git or Timber:
+  - "Copy path" puts the worktree's path on the clipboard and says so in a
+    toast. It stays on while Timber removes the worktree.
+  - "Show in Files" ("Show in Finder" on macOS, "Show in Explorer" on
+    Windows) opens the folder in the system's file manager: `xdg-open`,
+    `open`, or `explorer.exe` with the folder as one argument, never
+    through a shell. A toast says why when it could not. Only the opener
+    was tried, by hand on Linux (COSMIC Files), not from the app's window;
+    macOS and Windows are not tried yet.
+  - "Open terminal here" starts a shell in the worktree, as the palette's
+    "Open terminal" does: it selects the worktree, shows the Workspace tab,
+    and the new session takes the keyboard. It is the one entry of the
+    row's menu that selects the row's worktree.
+  Each is off while the folder is missing, saying why under it. Show and
+  Open terminal here are off while Timber removes the worktree.
 - On a primary checkout whose base is its own branch's upstream, the More
   menu and the command palette offer Pull in place of Rebase, since a
   rebase there would be a `git pull --rebase` under another name that

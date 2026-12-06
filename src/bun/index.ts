@@ -18,6 +18,7 @@ import { DEFAULT_WINDOW_FRAME, type WindowFrame, fitWindowFrame } from "../share
 import { repositoryChanges } from "./changes";
 import { createDone } from "./done";
 import { createEditorLauncher } from "./editor";
+import { createFileManagerOpener } from "./file-manager";
 import { createGitRunner } from "./fetch-git";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
@@ -486,6 +487,12 @@ const editor = createEditorLauncher({
 	openSession: (request, launch) => terminals.open(request, undefined, launch),
 });
 
+// Shows a listed worktree's folder, never through a shell (see ./file-manager.ts).
+const fileManager = createFileManagerOpener({
+	findRepository: path => repositories.find(path),
+	findKnownRepository: path => repositories.findKnown(path),
+});
+
 /** Report to the window. It may not be connected yet, or be reloading; its first load reads everything anyway. */
 function tell(what: string, send: () => void): void {
 	try {
@@ -887,6 +894,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			// Starts the editor from the saved setting only. The request names the worktree, never the command (see ./editor.ts).
 			openInEditor: request => editor.open(request),
+			showInFileManager: request => fileManager.show(request),
 			readTimberSettings: request => timberSettings.read(request),
 			// A save request can hold a login typed in Settings: never log it, or what Timber printed (see ./timber-settings.ts).
 			saveTimberSettings: request => timberSettings.save(request),

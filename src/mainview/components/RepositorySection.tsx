@@ -19,12 +19,12 @@ import { WorktreeRows } from "./WorktreeRows";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
-import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, tagOfMenuItem, worktreeMenuChoice } from "../worktree-menu-format";
+import { WORKTREE_MENU_SHORTCUTS, worktreeMenuChoice } from "../worktree-menu-format";
 import { tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import type { Theme } from "../../shared/theme";
 import { tagStyle } from "../tag-style";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../arena-format";
-import { type SectionHeadLook, describeSectionHead, sectionHeaderTitle } from "./repository-section-parts";
+import { type SectionHeadLook, describeSectionHead, rowChoiceDoneAtOnce, sectionHeaderTitle } from "./repository-section-parts";
 import { isMac } from "../platform";
 import { newWorktreeTitle } from "../workspace-keys";
 import { type AgentListRows, type ShownAgentRows, nestedRowsOf, shownAgentRows } from "../agent-worktree-rows";
@@ -271,14 +271,6 @@ function rowActions({ store, repository }: RepositorySectionProps, worktree: Wor
 	);
 }
 
-/** Snooze and Wake act at once, with no dialog (issue 533). Whether the entry chosen was one of them. */
-function snoozeChosen(store: RepositorySectionProps["store"], worktreeId: string, id: WorktreeMenuItemId): boolean {
-	if (id === "snooze") void store.snoozeWorktree(worktreeId);
-	else if (id === "wake") void store.wakeWorktree(worktreeId);
-	else return false;
-	return true;
-}
-
 function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string, canMove = false) {
 	const { state, store, repository, clashMarks, selectedId } = props;
 	const pullRequests = state.pullRequests[repository.path];
@@ -311,10 +303,7 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			snooze={snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals)}
 			onMenuOpen={() => void store.checkSleepable(sessionsOf(state, worktree.id).filter(session => session.state.kind === "running").map(session => session.id))}
 			onMenuChoice={id => {
-				if (snoozeChosen(store, worktree.id, id)) return;
-				// A tag is set at once, with no dialog.
-				const tag = tagOfMenuItem(id);
-				if (tag !== null) return void store.setWorktreeTag(repository.path, worktree.path, tag);
+				if (rowChoiceDoneAtOnce(store, repository.path, worktree, id)) return;
 				// For this row's worktree, not the selected one, and without selecting it.
 				const request = worktreeMenuChoice(repository.path, worktree, id, isBeingRemoved(state, repository.path, worktree.path), syncOptionsOf(state, repository.path, worktree.path));
 				if (request) store.openDialog(request);

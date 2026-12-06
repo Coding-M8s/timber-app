@@ -60,8 +60,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the works
 		await page.until(MENU_OPEN, "the menu opened");
 		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(MORE)}).getAttribute("aria-expanded")`)).toBe("true");
 		await page.until(`${FOCUSED_TEXT} === "Pull…"`, "Pull had the keyboard");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Pull…", "Done…"]);
-		await page.press("ArrowDown");
+		const entries = await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`);
+		// The folder's entries (issue 336) sit between Pull and Done; ./folder-actions-browser.test.ts tries them.
+		expect(entries[0]).toBe("Pull…");
+		expect(entries.slice(1, 4)).toEqual(["Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here"]);
+		expect(entries.at(-1)).toBe("Done…");
+		await page.press("End");
 		await page.until(`${FOCUSED_TEXT} === "Done…"`, "Done had the keyboard");
 		expect(await page.evaluate<string | null>(`document.activeElement.getAttribute("aria-disabled")`)).toBe("true");
 		expect(await page.evaluate<string>(`document.getElementById(document.activeElement.getAttribute("aria-describedby")).textContent`)).toBe("The primary checkout is never removed.");

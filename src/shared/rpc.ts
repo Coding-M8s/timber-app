@@ -27,7 +27,7 @@ import type { RestoreTag } from "./saved-sessions";
 import type { SyncActionRequest } from "./sync-actions";
 import type { SetBaseRequest } from "./timber-base";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "./timber-pr";
-import type { IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest } from "./model";
+import type { IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest, ShowInFileManagerRequest } from "./model";
 import type { Preferences } from "./preferences";
 import type { IconChoice, IconTarget } from "./sidebar-icons";
 import type { HeaderTarget, SetWorktreeTagRequest, TagColor } from "./worktree-tags";
@@ -131,6 +131,7 @@ export type AppRPC = {
 			chooseSoundFile: { params: {}; response: Answer<"chooseSoundFile"> };
 			playSound: { params: { choice: SoundChoice }; response: Answer<"playSound"> };
 			openInEditor: { params: OpenInEditorRequest; response: Answer<"openInEditor"> };
+			showInFileManager: { params: ShowInFileManagerRequest; response: Answer<"showInFileManager"> };
 			/** Waits up to thirty seconds for Timber, so the caller allows longer. */
 			readTimberSettings: { params: TimberSettingsRequest; response: Answer<"readTimberSettings"> };
 			/** Answers only when Timber has ended. It holds a lock and may wait on it, so the caller must not time it out. */

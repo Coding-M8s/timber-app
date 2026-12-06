@@ -285,6 +285,17 @@ export type SavePreferencesResult =
 	| { outcome: "saved"; preferences: Preferences; repositoryAgents?: RepositoryAgents }
 	| { outcome: "failed"; message: string };
 
+/** Show a worktree's folder in the system's file manager (issue 336). */
+export interface ShowInFileManagerRequest {
+	/** The path of the repository's primary checkout, as in the app's list. */
+	repository: string;
+	/** The worktree's registered path, exactly as Timber lists it. */
+	worktree: string;
+}
+
+/** Whether the file manager was asked to show the folder, or why not. */
+export type ShowInFileManagerResult = { outcome: "shown" } | { outcome: "failed"; message: string };
+
 /** Open a worktree in the person's editor. The editor command is never part of the request: it is the saved setting. */
 export interface OpenInEditorRequest {
 	/** The path of the repository's primary checkout, as in the app's list. */

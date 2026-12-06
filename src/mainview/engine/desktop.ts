@@ -157,6 +157,7 @@ export function createDesktopEngine(): Engine {
 		playSound: choice => rpc.request.playSound({ choice }),
 		// The main process reads the list first, and waits a moment to hear whether the editor stopped right away.
 		openInEditor: request => rpc.request.openInEditor(request, { maxRequestTime: 60_000 }),
+		showInFileManager: request => rpc.request.showInFileManager(request, { maxRequestTime: 60_000 }),
 		// The main process stops a stuck read after 30 seconds.
 		readTimberSettings: request => rpc.request.readTimberSettings(request, { maxRequestTime: 60_000 }),
 		// Timber may wait on its lock, so a save takes as long as it takes.
