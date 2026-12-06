@@ -2,18 +2,20 @@ import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
 	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
-	type BotFinishResult, type BotPullRequestResult, type BotWorktree, type BotWorktrees, type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
+	type BotFinishResult, type BotPullRequestResult, type TakeBotOptions, type BotWorktree, type BotWorktrees, type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, UNSUPPORTED_SLACK_TAKE_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
 	botPullRequestRequest, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone,
 	withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
 } from "../../shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../../shared/timber-pr";
+import { type IssueCreateResult, isIssueCreateRequest } from "../../shared/issue-create";
+import type { BotSlack } from "../../shared/slack";
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { type BotNotice, isBotNotice } from "../../shared/status-notices";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../../shared/terminal";
 
 /** The part of the engine about bots. */
-export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled" | "botRecords" | "retryBotKey" | "startBotAgent" | "notifyBot" | "openBotPullRequest" | "finishBot">;
+export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "createIssue" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled" | "botRecords" | "retryBotKey" | "startBotAgent" | "notifyBot" | "openBotPullRequest" | "finishBot">;
 
 /** How an acted take ends when its bot is approved and on: as Timber would for a free issue, or one of its refusals. */
 export const BOT_TAKE_ENDINGS = ["taken", "already-claimed", "stale-digest", "failed", "stopped"] as const;
@@ -39,6 +41,15 @@ export interface BotControls {
 	setBotSetupSkipped(skipped: boolean): void;
 	/** Decide what verifying a worktree answers, or null for not merged. */
 	setBotVerify(repository: string, worktree: string, result: BotVerify | null): void;
+	/**
+	 * Decide whether the pretend Timber reads `slack` blocks, as 0.5.0 does
+	 * (true at the start). Off, it acts out an older Timber: the list leaves
+	 * out answer bots and every `slack` block and says `slack: false`, `take
+	 * --slack` is unsupported, and so is `createIssue`.
+	 */
+	setSlackSupport(on: boolean): void;
+	/** Decide what `createIssue` answers from now on, or null to make a GitHub issue numbered from 101. */
+	setIssueCreates(result: IssueCreateResult | null): void;
 	/** Decide what issue updates answer from now on, or null for one that worked. */
 	setIssueUpdates(result: IssueUpdateResult | null): void;
 	/** Decide how many commits a worktree has ahead of its base, or null to read its listed counts. */
@@ -73,12 +84,28 @@ const noEvent = () => ({ status: null, fields: {}, comment: null });
 const events = () => ({ claimed: noEvent(), pr: noEvent(), done: noEvent() });
 
 /** A bot's settings with Timber's defaults, for the sample and New bot. */
-function settingsOf(name: string, level: BotLevel, trigger: Partial<BotSettings["trigger"]>, instructions: string, change: Partial<BotSettings> = {}): BotSettings {
+function settingsOf(name: string, level: BotLevel, trigger: Partial<NonNullable<BotSettings["trigger"]>>, instructions: string, change: Partial<BotSettings> = {}): BotSettings {
 	return {
 		name, level, trigger: { label: null, status: null, personField: null, ...trigger },
 		claim: level === "notify" ? { kind: "none" } : { kind: "assignee" },
-		agent: null, workflow: null, cap: 2, everyMs: 300_000, draft: true, tracker: null, events: events(), instructions, ...change,
+		agent: null, workflow: null, cap: 2, everyMs: 300_000, draft: true, tracker: null, events: events(), slack: null, instructions, ...change,
 	};
+}
+
+/** An answer bot's settings as Timber lists one: no level or trigger, and Timber's defaults for the rest. */
+function answerSettingsOf(name: string, slack: Omit<BotSlack, "mode">, instructions: string): BotSettings {
+	return { ...settingsOf(name, "start", {}, instructions), level: null, trigger: null, claim: { kind: "none" }, slack: { mode: "answer", ...slack } };
+}
+
+/** A `slack` block written one key per line, as Connect Slack needs it. */
+function slackLines(slack: BotSlack): string[] {
+	const lines = ["slack:", `  mode: ${slack.mode}`];
+	if (slack.app !== null) lines.push(`  app: ${slack.app}`);
+	if (slack.owner !== null) lines.push(`  owner: ${slack.owner}`);
+	if (slack.channels !== null) lines.push(`  channels: [${slack.channels.join(", ")}]`);
+	if (!slack.direct) lines.push("  direct: false");
+	lines.push("  callers:", ...slack.callers.map(caller => `    - ${caller}`));
+	return lines;
 }
 
 /** A pretend digest: the same text gives the same digest, so a sample stays approved across a reload of its list. */
@@ -96,18 +123,26 @@ const WORKFLOW_DIGEST = digestOf("workflow");
 
 /** A bot's file as Timber's templates write one: settings in front matter, then the instructions. */
 export function botFileText(settings: BotSettings): string {
-	const lines = ["---", `level: ${settings.level}`, "trigger:"];
-	if (settings.trigger.label !== null) lines.push(`  label: ${settings.trigger.label}`);
-	if (settings.trigger.status !== null) lines.push(`  column: ${settings.trigger.status}`);
-	if (settings.trigger.personField !== null) lines.push(`  field: { ${settings.trigger.personField.name}: me }`);
-	const claim = settings.claim;
+	// An answer bot has no level or trigger: only its agent, its slack block, and its instructions come from the file.
+	const lines = settings.level === null || settings.trigger === null ? optionalLines(settings, "agent") : watchingLines({ ...settings, level: settings.level, trigger: settings.trigger });
+	if (settings.slack !== null) lines.push(...slackLines(settings.slack));
+	return ["---", ...lines, "---", settings.instructions, ""].join("\n");
+}
+
+/** The settings of a file that are written only when set, such as `agent: <name>`. */
+const optionalLines = (settings: BotSettings, ...names: ("agent" | "workflow")[]) => names.flatMap(name => settings[name] === null ? [] : [`${name}: ${settings[name]}`]);
+
+/** The settings of a bot that watches the tracker: its level, trigger, claim, and the rest. */
+function watchingLines(settings: BotSettings & { level: BotLevel; trigger: NonNullable<BotSettings["trigger"]> }): string[] {
+	const { trigger, claim } = settings;
+	const lines = [`level: ${settings.level}`, "trigger:"];
+	if (trigger.label !== null) lines.push(`  label: ${trigger.label}`);
+	if (trigger.status !== null) lines.push(`  column: ${trigger.status}`);
+	if (trigger.personField !== null) lines.push(`  field: { ${trigger.personField.name}: me }`);
 	lines.push(`claim: ${claim.kind === "label" ? `{ label: ${claim.label} }` : claim.kind === "field" ? `{ field: ${claim.field} }` : claim.kind}`);
-	if (settings.agent !== null) lines.push(`agent: ${settings.agent}`);
-	if (settings.workflow !== null) lines.push(`workflow: ${settings.workflow}`);
-	lines.push(`cap: ${settings.cap}`, `every: ${settings.everyMs / 60_000}m`);
+	lines.push(...optionalLines(settings, "agent", "workflow"), `cap: ${settings.cap}`, `every: ${settings.everyMs / 60_000}m`);
 	if (settings.level === "pr") lines.push(`draft: ${settings.draft}`);
-	lines.push("---", settings.instructions, "");
-	return lines.join("\n");
+	return lines;
 }
 
 /** The sample's invalid file, with the misspelled key Timber names in its error. */
@@ -128,9 +163,19 @@ const TEMPLATES: Record<string, (name: string) => BotSettings> = {
 	"column-picker": name => settingsOf(name, "start", { status: "Ready for dev" }, "You fix small bugs. Reproduce with a failing test first, make the smallest fix, and stop if it does not reproduce."),
 };
 
-/** The sample Timber repository has a valid start bot, a notify bot, and a file Timber refuses. The others have none. */
+/** The pretend Slack app of the sample's `slack-fixer`, held on this machine (see ./mock-slack.ts), so it lists as connected. */
+export const SAMPLE_SLACK_APP = { bot: "slack-fixer", app: "A0MOCKFIX1", owner: "U0MOCK0001" } as const;
+
+/**
+ * The sample Timber repository has a valid start bot, a notify bot, a file
+ * Timber refuses, and a bot in each Slack state the file decides:
+ * `slack-triage` (issue mode, no app yet: not connected), `slack-fixer`
+ * (issue mode, its app held here: connected), `slack-teammate` (issue mode,
+ * a teammate's app: owned elsewhere), and `slack-helper` (answer mode). The
+ * others have none.
+ */
 export function sampleBots(repository: string): BotRecordList {
-	if (repository !== "/work/timber") return { state: "listed", bots: [] };
+	if (repository !== "/work/timber") return { state: "listed", bots: [], slack: true };
 	const broken: BotEntry = {
 		name: "broken", path: `${repository}/.timber/bots/broken.md`, digest: digestOf("broken"), workflowDigest: "", settings: null,
 		error: "Unknown key \"colum\" in the settings. Use level, trigger, claim, agent, workflow, cap, every, draft, tracker, columns, fields, comment.",
@@ -140,7 +185,23 @@ export function sampleBots(repository: string): BotRecordList {
 		events: { claimed: { status: "In Progress", fields: {}, comment: "Picked up by {bot} on {machine}." }, pr: noEvent(), done: { status: "Done", fields: {}, comment: "Merged in {pr.url}." } },
 	});
 	const watcher = settingsOf("review-watcher", "notify", { status: "In Review" }, "", { everyMs: 600_000 });
-	return { state: "listed", bots: [broken, entryOf(repository, bugFixer), entryOf(repository, watcher)] };
+	const callers = ["U0MOCK0001", "U0MOCK0002"];
+	const issueBot = (name: string, label: string, app: string | null, owner: string | null) =>
+		settingsOf(name, "start", { label }, "Fix what the Slack message reports. Reproduce it first.", { slack: { mode: "issue", app, owner, channels: null, direct: true, callers } });
+	const slackBots = [
+		issueBot(SAMPLE_SLACK_APP.bot, "bot:slack-fix", SAMPLE_SLACK_APP.app, SAMPLE_SLACK_APP.owner),
+		answerSettingsOf("slack-helper", { app: null, owner: null, channels: ["C0MOCKHELP"], direct: true, callers }, "Answer questions about this repository. Change nothing."),
+		issueBot("slack-teammate", "bot:slack-team", "A0MOCKTEAM", "U0MOCK0009"),
+		issueBot("slack-triage", "bot:slack", null, null),
+	];
+	return { state: "listed", bots: [broken, entryOf(repository, bugFixer), entryOf(repository, watcher), ...slackBots.map(settings => entryOf(repository, settings))], slack: true };
+}
+
+/** A list as a Timber older than `slack` blocks gives it: no answer bot, no bot's `slack` block, and `slack: false`. */
+function withoutSlack(list: BotRecordList): BotRecordList {
+	if (list.state !== "listed") return list;
+	const bots = list.bots.flatMap((bot): BotEntry[] => bot.settings === null ? [bot] : bot.settings.level === null ? [] : [{ ...bot, settings: { ...bot.settings, slack: null } }]);
+	return { state: "listed", bots, slack: false };
 }
 
 /**
@@ -149,7 +210,7 @@ export function sampleBots(repository: string): BotRecordList {
  * a take runs only for a bot that is on and approved here, and nothing is
  * written to a tracker.
  */
-export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls {
+export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlackIds(repository: string, bot: string, app: string, owner: string): void } {
 	const { listed, timber, addWorktree, delay } = options;
 	const lists = new Map<string, BotRecordList>();
 	const issues = new Map<string, BotIssue[] | Extract<BotCheck, { outcome: "failed" }>>();
@@ -158,6 +219,9 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	let approvals: BotApprovals = {};
 	let takeEnding: BotTakeEnding = "taken";
 	let updates: IssueUpdateResult | null = null;
+	let slackSupport = true;
+	let creates: IssueCreateResult | null = null;
+	let created = 100;
 	let taken = 0;
 	let setupSkipped = false;
 	let links: BotWorktrees = {};
@@ -216,7 +280,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		if (entry?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. ${consequence}` };
 		if (botApproval(approvals, repository, link.bot, entry.digest, entry.workflowDigest) !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then turn it on again. ${consequence}` };
 		if (!(savedBot(approvals, repository, link.bot)?.on ?? false)) return { ok: false, message: `${link.bot} is off on this machine. ${consequence}` };
-		if (entry.settings.level !== "pr") return { ok: false, message: `${link.bot} is a ${entry.settings.level} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}` };
+		if (entry.settings.level !== "pr") return { ok: false, message: `${link.bot} is ${entry.settings.level === null ? "an answer" : `a ${entry.settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}` };
 		return { ok: true, link, settings: entry.settings };
 	}
 
@@ -228,24 +292,38 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		return structuredClone(updates ?? doneUpdate(link.key));
 	}
 
-	/** A take as Timber would end it, before the main process keeps what it left. */
-	async function take(repository: string, name: string, key: string): Promise<BotTake> {
+	/** A take as Timber would end it, before the main process keeps what it left. With `slack`, as `take --slack`: the trigger is not asked about, and only an issue-mode bot may. */
+	async function take(repository: string, name: string, key: string, slack: boolean): Promise<BotTake> {
 		const failed = (reason: Extract<BotTake, { outcome: "failed" }>["reason"], message: string): BotTake => ({ outcome: "failed", reason, message, worktree: null, released: false, update: null });
 		const problem = problemOf(repository);
 		if (problem) return failed(problem.reason, problem.message);
 		const saved = savedBot(approvals, repository, name);
 		if (saved === null || !saved.on || saved.approved === null) return { outcome: "not-approved", message: `${name} is ${saved?.on ? "not approved" : "off"} on this machine. Nothing was run.` };
+		// Commander refuses an option an older Timber lacks before anything else.
+		if (slack && !slackSupport) return failed("unsupported", UNSUPPORTED_SLACK_TAKE_MESSAGE);
 		await wait();
 		const entry = entryNamed(repository, name);
-		if (entry?.settings?.level === "notify") return failed("failed", `timber __app-bot take ${name} ${key} failed: A notify bot only alerts; it takes no issue.`);
+		const refusal = refusalOf(entry, slack);
+		if (refusal !== null) return failed("failed", `timber __app-bot take ${name} ${key} failed: ${refusal}`);
 		if (entry === null || entry.digest !== saved.approved.digest || entry.workflowDigest !== saved.approved.workflowDigest) {
 			return { outcome: "stale-digest", bot: name, key, message: "The bot file or its workflow settings changed since they were approved; approve them again. Nothing was read or written." };
 		}
+		return ended(repository, name, key);
+	}
+
+	/** Why Timber refuses a take for this bot before anything else, or null: `--slack` for a bot not in issue mode, or a notify bot. */
+	function refusalOf(entry: BotEntry | null, slack: boolean): string | null {
+		if (slack && entry?.settings?.slack?.mode !== "issue") return "take --slack needs a bot with slack mode issue.";
+		return entry?.settings?.level === "notify" ? "A notify bot only alerts; it takes no issue." : null;
+	}
+
+	/** How a take that Timber would go on with ends, as `endBotTakes` says. */
+	function ended(repository: string, name: string, key: string): BotTake {
 		switch (takeEnding) {
 			case "already-claimed": return { outcome: "already-claimed", bot: name, key };
 			case "stale-digest": return { outcome: "stale-digest", bot: name, key, message: "The bot file or its workflow settings changed since they were approved; approve them again. Nothing was read or written." };
 			case "failed": return { outcome: "failed", reason: "failed", message: `timber __app-bot take ${name} ${key} failed: A branch named ${key}-issue already exists. The claim was removed again.`, worktree: null, released: true, update: null };
-			case "stopped": return failed("stopped", `timber __app-bot take ${name} ${key} in ${repository} was stopped before it finished. The issue may be claimed; put it on the skip list.`);
+			case "stopped": return { outcome: "failed", reason: "stopped", message: `timber __app-bot take ${name} ${key} in ${repository} was stopped before it finished. The issue may be claimed; put it on the skip list.`, worktree: null, released: false, update: null };
 			default: {
 				taken += 1;
 				const branch = `${key.toLowerCase()}-issue-${taken}`;
@@ -259,13 +337,25 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 	}
 
 	return {
+		async createIssue(repository, request) {
+			note("createIssue", repository, request);
+			if (!listed(repository)) return { outcome: "failed", reason: "failed", message: `${repository} is not a repository in the app's list. No issue was made.` };
+			if (timber().state !== "ready") return { outcome: "failed", reason: "failed", message: "Timber is not ready. No issue was made." };
+			if (!isIssueCreateRequest(request)) return { outcome: "failed", reason: "refused", message: "The request to make an issue is not complete. No issue was made." };
+			if (!slackSupport) return { outcome: "unsupported" };
+			await wait();
+			if (creates !== null) return structuredClone(creates);
+			created += 1;
+			return { outcome: "created", key: String(created), url: `https://github.com/example/timber/issues/${created}`, title: request.title.split("\n").map(line => line.trim()).find(line => line !== "")! };
+		},
+
 		async listBots(repository) {
 			note("listBots", repository);
 			if (!listed(repository)) return { state: "failed", message: `${repository} is not a repository in the app's list.` };
 			if (timber().state !== "ready") return { state: "failed", message: "Timber is not ready." };
-			const list = listOf(repository);
+			const list = slackSupport ? listOf(repository) : withoutSlack(listOf(repository));
 			if (list.state !== "listed") return structuredClone(list);
-			return { state: "listed", bots: withApprovals(list.bots, approvals, repository) };
+			return { state: "listed", bots: withApprovals(list.bots, approvals, repository), slack: list.slack };
 		},
 
 		async checkBot(repository, name, skip) {
@@ -296,13 +386,13 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			};
 		},
 
-		async takeBot(repository, name, key): Promise<BotTake> {
-			note("takeBot", repository, name, key);
-			const took = await take(repository, name, key);
+		async takeBot(repository, name, key, options?: TakeBotOptions): Promise<BotTake> {
+			note("takeBot", repository, name, key, ...(options === undefined ? [] : [options]));
+			const took = await take(repository, name, key, options?.slack === true);
 			// As the main process keeps them: the worktree a take made, and a failed issue on the skip list.
 			const worktree = took.outcome === "taken" || took.outcome === "failed" ? took.worktree : null;
 			if (worktree !== null) {
-				const issue = offered.get(`${repository}\0${name}`)?.get(key);
+				const issue = offered.get(`${repository}\0${name}`)?.get(key) ?? options?.issue;
 				const link: BotWorktree = { worktree: worktree.path, branch: worktree.branch, bot: name, key, title: issue?.title ?? "", url: issue?.url ?? "", started: false };
 				links = withBotWorktree(links, repository, link);
 			}
@@ -411,8 +501,8 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			if (list.state !== "listed") return { ok: false, message: list.state === "failed" ? list.message : UNSUPPORTED_BOTS_MESSAGE };
 			if (list.bots.some(bot => bot.name.toLowerCase() === name.toLowerCase())) return { ok: false, message: `A bot named ${name} already exists in .timber/bots. No bot was written.` };
 			const entry = entryOf(repository, make(name));
-			lists.set(repository, { state: "listed", bots: [...list.bots, entry].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) });
-			putFiles(repository, { state: "listed", bots: [entry] });
+			lists.set(repository, { ...list, bots: [...list.bots, entry].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) });
+			putFiles(repository, { state: "listed", bots: [entry], slack: list.slack });
 			return { ok: true, path: entry.path };
 		},
 
@@ -429,6 +519,30 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			if (!listed(repository)) return { ok: false, message: `${repository} is not a repository in the app's list.` };
 			approvals = withBotEnabled(approvals, repository, name, on);
 			return { ok: true };
+		},
+
+		/**
+		 * Write a connected app and its owner into a bot's `slack` block, as
+		 * Connect Slack's finish does (./mock-slack.ts): the file changes, so
+		 * its digest does, and a bot whose old pair was approved is approved
+		 * with the new one. A bot with no `slack` block is left as it is.
+		 */
+		writeSlackIds(repository, bot, app, owner) {
+			const list = listOf(repository);
+			const entry = entryNamed(repository, bot);
+			if (list.state !== "listed" || entry?.settings?.slack == null) return;
+			const changed = entryOf(repository, { ...entry.settings, slack: { ...entry.settings.slack, app, owner } });
+			if (botApproval(approvals, repository, bot, entry.digest, entry.workflowDigest) === "approved") approvals = withBotApproval(approvals, repository, bot, { digest: changed.digest, workflowDigest: changed.workflowDigest });
+			lists.set(repository, { ...list, bots: list.bots.map(each => each.name === bot ? changed : each) });
+			putFiles(repository, { state: "listed", bots: [changed], slack: list.slack });
+		},
+
+		setSlackSupport(on) {
+			slackSupport = on;
+		},
+
+		setIssueCreates(result) {
+			creates = result === null ? null : structuredClone(result);
 		},
 
 		setBots(repository, list) {

@@ -6,7 +6,8 @@ import type { AppInfo } from "./app-info";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "./app-update";
 import type { AgentWorktreeParents } from "./agent-worktrees";
 import type { ArenaInspection, ArenaList, ArenaModelList, ArenaPresetList, ArenaToolList, NewArenaRequest, NewArenaResult, PickArenaRequest, PickArenaResult } from "./arenas";
-import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest } from "./bots";
+import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestResult, BotRecords, BotSettingResult, BotTake, BotVerify, BotWorktreeRequest, IssueUpdate, IssueUpdateResult, StartBotAgentRequest, TakeBotOptions } from "./bots";
+import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
 import type { SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackState } from "./slack";
 import type { SlackCall } from "./slack-events";
@@ -942,7 +943,9 @@ export interface Engine {
 	 * with Timber's error, and for each whether it is turned on here and
 	 * whether its pair of digests (`digest` and `workflowDigest`) is the one
 	 * approved here. `unsupported` when the Timber found has no bots for apps.
-	 * Read-only.
+	 * Answer bots (no level or trigger) and each bot's `slack` block are
+	 * listed by a Timber that reads them (`--with-answer-bots`), and `slack`
+	 * says whether it does; one older lists neither (issue 670). Read-only.
 	 */
 	listBots(repository: string): Promise<BotList>;
 	/**
@@ -962,9 +965,13 @@ export interface Engine {
 	 * (`not-approved`). Not safe to call again blindly: a `failed` take with
 	 * reason `stopped` may have left its claim, so put that key on the skip
 	 * list. When `setupSkipped`, run the worktree's setup in a terminal the
-	 * person can see before starting the agent.
+	 * person can see before starting the agent. With `slack` (`--slack`), an
+	 * issue that does not match the bot's trigger is taken too, such as one
+	 * made from a Slack message; only an issue-mode bot may, and a Timber
+	 * older than the option is `unsupported`. `issue` gives such an issue's
+	 * title and link, kept with its worktree, since no check offered it.
 	 */
-	takeBot(repository: string, name: string, key: string): Promise<BotTake>;
+	takeBot(repository: string, name: string, key: string, options?: TakeBotOptions): Promise<BotTake>;
 	/**
 	 * Check that the merged pull request of a bot's worktree (by absolute
 	 * path or exact branch) holds every file it changed, with `timber
@@ -990,6 +997,18 @@ export interface Engine {
 	 * any request, read as `unsupported`.
 	 */
 	updateIssue(repository: string, key: string, update: IssueUpdate): Promise<IssueUpdateResult>;
+	/**
+	 * Make one tracker issue with `timber __app-issue-create` (./issue-create.ts):
+	 * its title, and its body when not blank, in the request's tracker or the
+	 * repository's default. The body goes to Timber in a temporary file only
+	 * this user can read, removed after; the command shown
+	 * (`issueCreateCommand`) holds neither title nor body. Writes the tracker,
+	 * not the repository. Not safe to call again blindly: a `failed` create
+	 * may have made the issue, when Timber's create went unanswered, or the
+	 * app stopped Timber or could not read its record, and its message says
+	 * so. `unsupported` for a Timber older than the command.
+	 */
+	createIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult>;
 	/**
 	 * Write `.timber/bots/<name>.md` in the primary checkout from one of
 	 * Timber's templates (`BOT_TEMPLATES` in ./bots.ts) with `timber

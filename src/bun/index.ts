@@ -50,6 +50,7 @@ import { createSavedPreferences } from "./preferences";
 import { createIssueSearcher } from "./issue-search";
 import { createIssueLister } from "./issue-lists";
 import { createIssueDetailsReader } from "./issue-details";
+import { createIssueCreator } from "./issue-create";
 import { createIssueStatusReader } from "./issue-statuses";
 import { createMoveSupportReader } from "./issue-moves";
 import { createIssueReader } from "./issues";
@@ -291,8 +292,8 @@ const slackApi = createSlackApi();
 const slackBots = createSlackBots({
 	tokens: slackTokens,
 	api: slackApi,
-	// Issue 670 makes the app read a bot's `slack` block from Timber's list. Until then no bot has one, so no socket opens.
-	slackOf: () => null,
+	// The file's `slack` block, as Timber's list carries it; a Timber older than `slack` blocks gives none, so no socket opens.
+	slackOf: bot => bot.settings?.slack ?? null,
 	ownerName: (repository, bot) => slackSetup.ownerName(repository, bot),
 	relist: repository => listBots(repository),
 	onIssueCall: call => tell("a Slack call", () => rpc.send.slackCall(call)),
@@ -486,6 +487,7 @@ const issueLists = createIssueLister({ timber: () => timber.current(), isListed:
 const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const moveSupport = createMoveSupportReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueDetails = createIssueDetailsReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const issueCreator = createIssueCreator({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // A terminal editor starts in a session of its own, so it reaches the terminals, which are made below.
 const editor = createEditorLauncher({
 	preferences: () => preferences.load(),
@@ -979,9 +981,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listBots: ({ repository }) => listBots(repository),
 			checkBot: ({ repository, name, skip }) => bots.check(repository, name, skip),
 			// Runs nothing for a bot that is off or not approved here, read inside the repository's turn.
-			takeBot: ({ repository, name, key }) => bots.take(repository, name, key),
+			takeBot: ({ repository, name, key, options }) => bots.take(repository, name, key, options),
 			verifyBot: ({ repository, name, worktree }) => bots.verify(repository, name, worktree),
 			updateIssue: ({ repository, key, update }) => bots.updateIssue(repository, key, update),
+			// Writes the tracker only; the body goes in a temporary file only this user can read (see ./issue-create.ts).
+			createIssue: ({ repository, request }) => issueCreator.create(repository, request),
 			newBot: ({ repository, template, name }) => bots.create(repository, template, name),
 			approveBot: ({ repository, name, digest, workflowDigest }) => bots.approve(repository, name, digest, workflowDigest),
 			setBotEnabled: async ({ repository, name, on }) => {

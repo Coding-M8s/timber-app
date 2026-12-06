@@ -51,7 +51,7 @@ function harness(bots: ListedBot[], options: { ready?: () => boolean; running?: 
 	const items: string[] = [];
 	const failed: string[] = [];
 	const took: string[] = [];
-	let list: BotList = { state: "listed", bots };
+	let list: BotList = { state: "listed", slack: true, bots };
 	let check: (name: string) => Promise<BotCheck> = async name => found(bots.find(bot => bot.name === name)!, []);
 	let take: (key: string) => Promise<BotTake> = async key => taken(key);
 	const deps: BotRunnerDependencies = {
@@ -193,6 +193,12 @@ describe("the runner with stand-in dependencies", () => {
 		expect(run.checks()).toBe(0);
 	});
 
+	test("an answer bot, on and approved, never checks: it watches no tracker", async () => {
+		const run = harness([listedBot("slack-helper", {}, {}), listedBot("bug-fixer")]);
+		await run.step();
+		expect(run.calls.filter(call => call.startsWith("check"))).toEqual(["check bug-fixer [12]"]);
+	});
+
 	test("never two checks of one bot at once: the next waits for the one on its way", async () => {
 		const run = harness([listedBot("bug-fixer", { everyMs: 60_000 })]);
 		let answer: (check: BotCheck) => void = () => {};
@@ -279,7 +285,7 @@ describe("the runner with stand-in dependencies", () => {
 		await run.step();
 		await run.step();
 		expect(run.checks()).toBe(1);
-		run.setList({ state: "listed", bots: [listedBot("bug-fixer", { everyMs: 60_000 }, { on: false })] });
+		run.setList({ state: "listed", slack: true, bots: [listedBot("bug-fixer", { everyMs: 60_000 }, { on: false })] });
 		run.runner.sync(TIMBER);
 		await run.step();
 		await run.step(600_000);
@@ -290,7 +296,7 @@ describe("the runner with stand-in dependencies", () => {
 		const bot = listedBot("bug-fixer", { everyMs: 60_000 });
 		const run = harness([bot]);
 		run.answerChecks(async () => {
-			run.setList({ state: "listed", bots: [{ ...bot, approval: "needs-approval" }] });
+			run.setList({ state: "listed", slack: true, bots: [{ ...bot, approval: "needs-approval" }] });
 			return found(bot, [ISSUE], { approval: "needs-approval" });
 		});
 		await run.step();
@@ -334,10 +340,10 @@ describe("the runner with stand-in dependencies", () => {
 		await run.step();
 		await run.step();
 		expect(run.calls.filter(call => call.startsWith("take"))).toEqual(["take bug-fixer 88"]);
-		run.setList({ state: "listed", bots: [{ ...bot, on: false }] });
+		run.setList({ state: "listed", slack: true, bots: [{ ...bot, on: false }] });
 		run.runner.sync(TIMBER);
 		await run.step();
-		run.setList({ state: "listed", bots: [bot] });
+		run.setList({ state: "listed", slack: true, bots: [bot] });
 		run.runner.sync(TIMBER);
 		await run.step();
 		await run.step(60_000);
@@ -414,7 +420,7 @@ async function startedStore(engine = createMockEngine()) {
 async function turnOn(engine: ReturnType<typeof createMockEngine>, name: string, settings: Partial<BotSettings> = {}) {
 	const sample = sampleBots(TIMBER);
 	const bots = (sample.state === "listed" ? sample.bots : []).map(bot => bot.name === name && bot.settings !== null ? { ...bot, settings: { ...bot.settings, ...settings } } : bot);
-	engine.setBots(TIMBER, { state: "listed", bots });
+	engine.setBots(TIMBER, { state: "listed", slack: true, bots });
 	const listed = await engine.listBots(TIMBER);
 	const bot = (listed.state === "listed" ? listed.bots : []).find(each => each.name === name)!;
 	await engine.approveBot(TIMBER, name, bot.digest, bot.workflowDigest);

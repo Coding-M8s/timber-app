@@ -3,8 +3,8 @@ import {
 } from "../../shared/bots";
 
 /**
- * The bot runner: checks each bot that is on and approved on this machine
- * every `every`, and takes issues up to its cap (see docs/architecture.md,
+ * The bot runner: checks each bot that is on and approved on this machine,
+ * other than an answer bot, every `every`, and takes issues up to its cap (see docs/architecture.md,
  * "Bots", "The runner"). It decides when to run Timber and what to do with
  * each answer; the store does the rest (the log, the skip list, the items,
  * the setup and agent sessions). Every wait goes through `schedule`, so tests
@@ -175,8 +175,9 @@ export function startBotRunner(deps: BotRunnerDependencies): BotRunner {
 			return;
 		}
 		known.add(repository);
+		// An answer bot (no level) watches no tracker: Timber refuses to check or take for it, so it never runs here.
 		const runnable = new Map(list.state === "listed"
-			? list.bots.flatMap(bot => bot.settings !== null && bot.on && bot.approval === "approved" ? [[bot.name, bot] as const] : [])
+			? list.bots.flatMap(bot => bot.settings !== null && bot.settings.level !== null && bot.on && bot.approval === "approved" ? [[bot.name, bot] as const] : [])
 			: []);
 		for (const entry of [...bots.values()]) {
 			if (entry.repository === repository && !runnable.has(entry.name)) drop(entry);

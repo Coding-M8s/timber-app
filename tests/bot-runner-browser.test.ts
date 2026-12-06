@@ -59,7 +59,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the bot r
 		await page.evaluate(`(async () => {
 			const list = await ${ENGINE}.listBots(${JSON.stringify(TIMBER)});
 			const bots = list.bots.map(({ approval, on, ...bot }) => bot.name === "bug-fixer" ? { ...bot, settings: { ...bot.settings, level: "stage" } } : bot);
-			${ENGINE}.setBots(${JSON.stringify(TIMBER)}, { state: "listed", bots });
+			${ENGINE}.setBots(${JSON.stringify(TIMBER)}, { state: "listed", slack: true, bots });
 			${ENGINE}.setBotIssues(${JSON.stringify(TIMBER)}, "bug-fixer", [${JSON.stringify(ISSUE)}]);
 			await ${STORE}.readBots(${JSON.stringify(TIMBER)});
 		})()`);

@@ -79,6 +79,9 @@ export async function createEngine(): Promise<Engine> {
 	// For bots: /work/timber has bug-fixer, review-watcher, and an invalid file. timberMock.setBots(path, { state: "unsupported" })
 	// or a list, null for the sample; timberMock.setBotIssues(path, "bug-fixer", [{ key: "12", title: "...", url: "https://..." }]),
 	// timberMock.endBotTakes("already-claimed"), ("stale-digest"), ("failed"), or ("stopped"), and timberMock.botApprovals().
+	// Slack bots there: slack-triage (not connected), slack-fixer (connected), slack-teammate (a teammate's app), and
+	// slack-helper (answer mode). timberMock.setSlackSupport(false) acts out a Timber older than slack blocks, which lists
+	// neither answer bots nor slack blocks and cannot take --slack or create issues; timberMock.setIssueCreates(result).
 	// The billing worktree feat/tax-rules shows every kind of change.
 	// A removal and a fetch take a moment here, so the running state can be seen.
 	engine.setDoneDelay(900);
