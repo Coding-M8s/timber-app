@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeSectionHead, sectionHeaderTitle, sectionIds } from "../src/mainview/components/repository-section-parts";
+import { describeSectionHead, rowChoiceDoneAtOnce, sectionHeaderTitle, sectionIds } from "../src/mainview/components/repository-section-parts";
 import { createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 
@@ -57,5 +57,33 @@ describe("a repository header's tooltip", () => {
 		expect(sectionHeaderTitle("timber (/work/timber)", true, true, "Drag to move.")).toBeUndefined();
 		expect(sectionHeaderTitle("timber (/work/timber)", false, false, "Drag to move.")).toBe("timber (/work/timber)");
 		expect(sectionHeaderTitle("timber (/work/timber)", false, true, "Drag to move.")).toBe("timber (/work/timber). Drag to move.");
+	});
+});
+
+describe("a row's menu entries that need no dialog", () => {
+	const worktree = { id: "w1", path: "/r-w/x" };
+	const recorded = () => {
+		const calls: string[] = [];
+		const store = {
+			snoozeWorktree: async (id: string) => void calls.push(`snooze ${id}`),
+			wakeWorktree: async (id: string) => void calls.push(`wake ${id}`),
+			setWorktreeTag: async (repository: string, path: string, tag: string) => void calls.push(`tag ${repository} ${path} ${tag}`),
+			copyWorktreePath: async (repository: string, path: string) => void calls.push(`copy ${repository} ${path}`),
+			showInFileManager: async (repository: string, path: string) => void calls.push(`show ${repository} ${path}`),
+			openTerminalIn: (repository: string, path: string) => void calls.push(`terminal ${repository} ${path}`),
+		} as unknown as Parameters<typeof rowChoiceDoneAtOnce>[0];
+		return { calls, store };
+	};
+
+	test("Snooze, Wake, a tag, and the folder's entries act at once for the row's worktree", () => {
+		const { calls, store } = recorded();
+		for (const id of ["snooze", "wake", "tag:review", "copy-path", "show-in-file-manager", "open-terminal"]) expect(rowChoiceDoneAtOnce(store, "/r", worktree, id)).toBe(true);
+		expect(calls).toEqual(["snooze w1", "wake w1", "tag /r /r-w/x review", "copy /r /r-w/x", "show /r /r-w/x", "terminal /r /r-w/x"]);
+	});
+
+	test("an entry that opens a dialog, or Tag itself, is left to the dialog", () => {
+		const { calls, store } = recorded();
+		for (const id of ["done", "sync:pull", "run-setup", "adopt", "tag"]) expect(rowChoiceDoneAtOnce(store, "/r", worktree, id)).toBe(false);
+		expect(calls).toEqual([]);
 	});
 });

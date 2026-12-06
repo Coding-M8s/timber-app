@@ -10201,6 +10201,36 @@ checkout both list as unassigned and a `timber new` one as assigned
   `useBaseSuggestions` (`base-suggestions.ts`), shared with Rebase and Set
   base.
 
+### A worktree's folder in its menus (issue 336)
+
+- **The entries.** `folderMenuEntries` in
+  `src/mainview/folder-actions-format.ts` gives `copy-path`,
+  `show-in-file-manager`, and `open-terminal`, each off with a note while
+  the folder is missing, and the last two while Timber removes the
+  worktree. `worktreeMenuItems` puts them after the sync entries and before
+  Tag; `workspaceMenuItems` after Rebase or Pull and before Done, so Done
+  stays last. Neither `worktreeMenuChoice` nor `workspaceMenuChoice` opens a
+  dialog for them. The file manager's name in the label (Files, Finder,
+  Explorer) comes from `navigator.platform` (`windowFileManager` in
+  `src/mainview/platform.ts`).
+- **Acting.** `folderActionChosen` (`src/mainview/folder-actions.ts`) is
+  called first by the row's `onMenuChoice` in `RepositorySection.tsx` and
+  by `WorkspaceMore`. Copy path is `store.copyWorktreePath`, which writes
+  the listed path with `writeClipboard` and shows a toast. Open terminal
+  here is `store.openTerminalIn`, as after a rebase that stopped on
+  conflicts: it selects the worktree, so it is the one entry of the row's
+  menu that does, shows the Workspace tab, and the shell takes the keyboard.
+- **The capability.** `showInFileManager({ repository, worktree })` on the
+  `Engine` contract, answered by `src/bun/file-manager.ts`. Like
+  `openInEditor`, it acts only on a worktree `findListedWorktree` finds
+  listed, with its folder there. `fileManagerCommand` builds `xdg-open`,
+  `open`, or `explorer.exe` with the folder as one argument, and
+  `startDetached` (shared with `openWebLink` in `src/bun/open-link.ts`)
+  finds it on the PATH and starts it detached, never through a shell,
+  without waiting, so `explorer.exe`'s exit code 1 is never read. The mock
+  answers the same way and records the folders it showed (`shownFolders`).
+  The phone does not offer it.
+
 ## App identity
 
 What the built app is called, how it is told apart, and what it looks like.

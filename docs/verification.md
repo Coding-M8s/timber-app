@@ -12236,3 +12236,42 @@ Cat 0.51 s, Monkey 0.73 s, Drums 1.91 s; the largest file is Drums at
   inside a running installed app was not exercised; macOS (`afplay`) and
   Windows (PowerShell's `SoundPlayer`) with the built app. The files are 16-bit mono
   PCM WAV, which both read.
+
+## A worktree's folder in its menus (issue 336)
+
+On 2026-12-05, Pop!_OS 24.04 (COSMIC) on Linux x64 with Bun 1.4.5 and Git
+2.43.
+
+The row's menu and the workspace header's More menu gain Copy path, Show
+in Files (Finder on macOS, Explorer on Windows), and Open terminal here.
+
+- `bun run test tests/file-manager.test.ts tests/folder-actions-format.test.ts
+  tests/folder-actions-store.test.ts tests/folder-actions-browser.test.ts
+  tests/worktree-menu.test.tsx tests/worktree-menu-parts.test.ts
+  tests/workspace-actions.test.ts tests/workspace-actions-format.test.ts
+  tests/workspace-actions-browser.test.ts tests/worktree-row.test.tsx
+  tests/adopt-worktree.test.tsx tests/sync-action-ui.test.tsx
+  tests/worktree-tags-ui.test.tsx tests/repository-section-parts.test.ts
+  tests/mock.test.ts tests/terminals.test.ts tests/store.test.ts
+  tests/done-dialog.test.tsx tests/timings.test.ts`: 509 passed, 0 failed.
+  The opener's arguments for Linux, macOS, and Windows; stand-in `xdg-open`
+  and `open` getting a folder with a space and `$(...)` in its name as one
+  argument, with nothing run by a shell; a missing, unlisted, or relative
+  folder and a missing opener refused with their messages; each entry off
+  with its reason while the folder is missing; both menus in a real
+  browser over the mock engine, Copy path to the clipboard, Show in Files
+  to the engine, and Open terminal here from either menu selecting the
+  worktree with the new shell taking the keyboard.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues.
+- `src/bun/file-manager.ts` run by hand with the real `xdg-open` on a
+  scratch folder with a space in its name: it answered "shown", and
+  `cosmic-files` started with the folder as its one argument and showed it.
+- Not run: the desktop window, so the menus were not clicked in the app
+  itself; macOS (`open`, Finder) and Windows (`explorer.exe`). Explorer
+  reads commas in its arguments as separators, so a folder whose name has
+  a comma may open somewhere else there; that is untried. So are a
+  forward-slash path turned into Windows' form before Explorer gets it,
+  Explorer started not hidden, and `open` on macOS for a worktree folder
+  whose name ends in `.app`, which it would launch rather than show.

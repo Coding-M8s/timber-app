@@ -592,6 +592,10 @@
     "tests/review-link-browser.test.ts": 2812,
     "tests/review-link-store.test.tsx": 259,
     "tests/remotes.test.ts": 135,
-    "tests/review-link.test.ts": 10
+    "tests/review-link.test.ts": 10,
+    "tests/folder-actions-browser.test.ts": 2960,
+    "tests/folder-actions-store.test.ts": 70,
+    "tests/file-manager.test.ts": 45,
+    "tests/folder-actions-format.test.ts": 6
   }
 }

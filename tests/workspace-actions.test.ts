@@ -7,6 +7,9 @@ import {
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { PULLING_REASON, pullInsteadOfRebase } from "../src/mainview/sync-action-format";
 import type { Worktree } from "../src/shared/model";
+import { COPY_PATH_LABEL, FOLDER_MISSING_FOR_FILE_MANAGER, FOLDER_MISSING_FOR_PATH, folderMenuEntries } from "../src/mainview/folder-actions-format";
+import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/palette";
+import { windowFileManager } from "../src/mainview/platform";
 
 const TIMBER = "/work/timber";
 const worktrees = sampleRepositories.flatMap(repository => repository.worktrees);
@@ -15,29 +18,40 @@ const linked = worktrees.find(worktree => !worktree.primary && worktree.pathExis
 const missing: Worktree = { ...linked, pathExists: false };
 const timber = sampleRepositories[0]!;
 const asking = { pullAsks: true, pulling: false };
+/** The folder's entries, between Rebase or Pull and Done (issue 336). */
+const folder = (worktree: Worktree, removing = false) => folderMenuEntries(worktree, removing, windowFileManager());
+const done = <T>(items: readonly T[]) => items[items.length - 1];
 
 describe("the workspace header's More menu", () => {
-	test("a linked worktree offers Rebase and Done, each with today's tooltip as its description", () => {
+	test("a linked worktree offers Rebase, the folder's entries, and Done, Rebase and Done with today's tooltip as their description", () => {
 		expect(workspaceMenuItems(linked)).toEqual([
 			{ id: "rebase", label: "Rebase…", disabled: false, note: null, description: REBASE_CONTROL_TITLE },
+			...folder(linked),
 			{ id: "done", label: "Done…", disabled: false, note: null, description: DONE_CONTROL_TITLE },
 		]);
 	});
 
 	test("a primary checkout's Done is off and says it is never removed", () => {
-		const [rebase, done] = workspaceMenuItems(primary);
-		expect(rebase!.disabled).toBe(false);
-		expect(done).toEqual({ id: "done", label: "Done…", disabled: true, note: DONE_PRIMARY_NOTE, description: null });
+		const items = workspaceMenuItems(primary);
+		expect(items[0]!.disabled).toBe(false);
+		expect(done(items)).toEqual({ id: "done", label: "Done…", disabled: true, note: DONE_PRIMARY_NOTE, description: null });
 	});
 
-	test("a missing folder turns Rebase off with its reason, and leaves Done on", () => {
-		const [rebase, done] = workspaceMenuItems(missing);
-		expect(rebase).toEqual({ id: "rebase", label: "Rebase…", disabled: true, note: REBASE_FOLDER_MISSING, description: null });
-		expect(done!.disabled).toBe(false);
+	test("a missing folder turns Rebase and the folder's entries off with their reasons, and leaves Done on", () => {
+		const items = workspaceMenuItems(missing);
+		expect(items[0]).toEqual({ id: "rebase", label: "Rebase…", disabled: true, note: REBASE_FOLDER_MISSING, description: null });
+		expect(items.slice(1, 4).map(item => [item.id, item.disabled, item.note, item.description])).toEqual([
+			["copy-path", true, FOLDER_MISSING_FOR_PATH, null],
+			["show-in-file-manager", true, FOLDER_MISSING_FOR_FILE_MANAGER, null],
+			["open-terminal", true, FOLDER_MISSING_FOR_SESSION, null],
+		]);
+		expect(done(items)!.disabled).toBe(false);
 	});
 
-	test("while Timber removes the worktree, both are off and say so", () => {
-		for (const item of workspaceMenuItems(linked, true)) {
+	test("while Timber removes the worktree, all but Copy path are off and say so", () => {
+		const items = workspaceMenuItems(linked, true);
+		expect(items.find(item => item.id === "copy-path")).toMatchObject({ label: COPY_PATH_LABEL, disabled: false, note: null });
+		for (const item of items.filter(item => item.id !== "copy-path")) {
 			expect(item.disabled).toBe(true);
 			expect(item.note).toBe(BEING_REMOVED_REASON);
 		}
@@ -51,12 +65,16 @@ describe("the workspace header's More menu", () => {
 		expect(workspaceMenuChoice(TIMBER, linked, "rebase", true)).toBeNull();
 	});
 
+	test("the folder's entries open no dialog: they act at once", () => {
+		for (const id of ["copy-path", "show-in-file-manager", "open-terminal"] as const) expect(workspaceMenuChoice(TIMBER, linked, id)).toBeNull();
+	});
+
 	test("the primary checkout whose base is its upstream offers Pull in place of Rebase, which opens the row's Pull", () => {
 		const pull = pullInsteadOfRebase(timber, primary, asking);
 		expect(pull).not.toBeNull();
-		const [first, done] = workspaceMenuItems(primary, false, pull);
-		expect(first).toEqual({ id: "pull", label: "Pull…", disabled: false, note: null, description: pull!.title });
-		expect(done!.id).toBe("done");
+		const items = workspaceMenuItems(primary, false, pull);
+		expect(items[0]).toEqual({ id: "pull", label: "Pull…", disabled: false, note: null, description: pull!.title });
+		expect(done(items)!.id).toBe("done");
 		expect(workspaceMenuItems(primary, false, pull).some(item => item.id === "rebase")).toBe(false);
 		expect(workspaceMenuChoice(TIMBER, primary, "pull", false, pull)).toEqual({ kind: "sync-action", action: "pull", repository: TIMBER, worktree: primary.id });
 		// Without the Pull it was drawn with, the entry is not there to choose.
@@ -83,7 +101,7 @@ describe("the workspace header's More menu", () => {
 		};
 		const pull = pullInsteadOfRebase(timber, feature, asking);
 		expect(pull).toBeNull();
-		expect(workspaceMenuItems(feature, false, pull).map(item => item.id)).toEqual(["rebase", "done"]);
+		expect(workspaceMenuItems(feature, false, pull).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "done"]);
 	});
 
 	test("linked worktrees, and a primary checkout whose fallback base is unknown, keep Rebase", () => {

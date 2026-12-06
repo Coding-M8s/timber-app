@@ -24,7 +24,7 @@ import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult,
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
-import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
+import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
 import type { RepositoryAgentChange, RepositoryAgents } from "./repository-agents";
 import type { RepositoryGroups } from "./repository-groups";
@@ -1071,6 +1071,14 @@ export interface Engine {
 	 * Timber.
 	 */
 	openInEditor(request: OpenInEditorRequest): Promise<OpenInEditorResult>;
+	/**
+	 * Show a worktree's folder in the system's file manager (issue 336): Files
+	 * or whatever `xdg-open` opens folders with on Linux, Finder on macOS, and
+	 * Explorer on Windows. Only a worktree Timber lists, in a repository in the
+	 * list, whose folder is there. The opener runs as an executable with the
+	 * folder as one argument, never through a shell, and is not waited for.
+	 */
+	showInFileManager(request: ShowInFileManagerRequest): Promise<ShowInFileManagerResult>;
 	/**
 	 * The changed files of a worktree of a repository in the list. Compared
 	 * with the base: every change since `git merge-base <base> HEAD`,

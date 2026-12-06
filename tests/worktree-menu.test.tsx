@@ -7,6 +7,8 @@ import {
 	WORKTREE_MENU_SHORTCUTS, describeWorktreeMenu, opensWorktreeMenu, placeMenu, worktreeMenuChoice, worktreeMenuItems, worktreeMenuKeyAction,
 } from "../src/mainview/worktree-menu-format";
 import type { Worktree } from "../src/shared/model";
+import { folderMenuEntries } from "../src/mainview/folder-actions-format";
+import { windowFileManager } from "../src/mainview/platform";
 
 const linked: Worktree = {
 	id: "/work/app/.git\0verified\0/work/app-worktrees/feat-x",
@@ -27,16 +29,19 @@ const linked: Worktree = {
 };
 const primary: Worktree = { ...linked, id: "/work/app/.git\0verified\0/work/app", path: "/work/app", canonicalPath: "/work/app", branch: "main", primary: true };
 
+/** The folder's entries, which come before Tag, Run setup, and Done (issue 336). */
+const folder = (worktree: Worktree, removing = false) => folderMenuEntries(worktree, removing, windowFileManager());
+
 const key = (name: string, change: Partial<{ shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }> = {}) =>
 	({ key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...change });
 
 describe("a worktree row's menu", () => {
 	test("offers Done for a linked worktree, described as the workspace header's Done is", () => {
-		expect(worktreeMenuItems(linked)).toEqual([{ id: "run-setup", label: "Run setup", disabled: false, note: null, description: "Opens Run setup for feat/x, which shows the Timber command before it runs." }, { id: "done", label: "Done", disabled: false, note: null, description: DONE_CONTROL_TITLE }]);
+		expect(worktreeMenuItems(linked)).toEqual([...folder(linked), { id: "run-setup", label: "Run setup", disabled: false, note: null, description: "Opens Run setup for feat/x, which shows the Timber command before it runs." }, { id: "done", label: "Done", disabled: false, note: null, description: DONE_CONTROL_TITLE }]);
 	});
 
 	test("offers Done disabled for a primary checkout, with the reason the header gives", () => {
-		expect(worktreeMenuItems(primary)).toEqual([{ id: "done", label: "Done", disabled: true, note: DONE_PRIMARY_NOTE, description: null }]);
+		expect(worktreeMenuItems(primary)).toEqual([...folder(primary), { id: "done", label: "Done", disabled: true, note: DONE_PRIMARY_NOTE, description: null }]);
 	});
 
 	test("offers Run setup for a linked worktree only, opening its dialog, and off while its folder is missing (issue 527)", () => {
@@ -48,7 +53,7 @@ describe("a worktree row's menu", () => {
 	});
 
 	test("offers Done disabled while Timber removes the worktree, saying so", () => {
-		expect(worktreeMenuItems(linked, true)).toEqual([{ id: "run-setup", label: "Run setup", disabled: true, note: BEING_REMOVED_REASON, description: null }, { id: "done", label: "Done", disabled: true, note: BEING_REMOVED_REASON, description: null }]);
+		expect(worktreeMenuItems(linked, true)).toEqual([...folder(linked, true), { id: "run-setup", label: "Run setup", disabled: true, note: BEING_REMOVED_REASON, description: null }, { id: "done", label: "Done", disabled: true, note: BEING_REMOVED_REASON, description: null }]);
 		expect(worktreeMenuChoice("/work/app", linked, "done", true)).toBeNull();
 	});
 
@@ -105,7 +110,7 @@ describe("WorktreeMenuView", () => {
 		const markup = render(linked);
 		expect(markup).toContain('role="menu" aria-label="Actions for feat/x"');
 		expect(markup).toContain('style="left:10px;top:20px"');
-		expect(markup).toContain('<button type="button" role="menuitem" id="m-item-1" class="session-menu-item worktree-menu-item" tabindex="-1" aria-describedby="m-description-1"><span class="session-menu-label">Done</span></button>');
+		expect(markup).toContain('<button type="button" role="menuitem" id="m-item-4" class="session-menu-item worktree-menu-item" tabindex="-1" aria-describedby="m-description-4"><span class="session-menu-label">Done</span></button>');
 		expect(markup).not.toContain("aria-disabled");
 		expect(markup).not.toContain("worktree-menu-note");
 	});
@@ -113,15 +118,15 @@ describe("WorktreeMenuView", () => {
 	test("has no tooltip over the menu: what an entry does is its description, for assistive technology", () => {
 		const markup = render(linked);
 		expect(markup).not.toContain("title=");
-		expect(markup).toContain(`<span id="m-description-1" hidden="">${DONE_CONTROL_TITLE}</span>`);
+		expect(markup).toContain(`<span id="m-description-4" hidden="">${DONE_CONTROL_TITLE}</span>`);
 	});
 
 	test("shows Done disabled for a primary checkout, with the reason under it and no tooltip", () => {
 		const markup = render(primary);
-		expect(markup).toContain('aria-disabled="true" aria-describedby="m-note-0"');
-		expect(markup).toContain(`<p id="m-note-0" class="worktree-menu-note" role="none">${DONE_PRIMARY_NOTE}</p>`);
+		expect(markup).toContain('aria-disabled="true" aria-describedby="m-note-3"');
+		expect(markup).toContain(`<p id="m-note-3" class="worktree-menu-note" role="none">${DONE_PRIMARY_NOTE}</p>`);
 		expect(markup).not.toContain("title=");
-		expect(markup).not.toContain("m-description-0");
+		expect(markup).not.toContain("m-description-3");
 	});
 });
 

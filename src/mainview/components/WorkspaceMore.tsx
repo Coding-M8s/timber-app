@@ -4,6 +4,7 @@ import { useAppState, useStore } from "../store/react";
 import { syncOptionsOf } from "../store/state";
 import { pullInsteadOfRebase } from "../sync-action-format";
 import { describeWorkspaceMenu, describeWorkspaceMore, workspaceMenuChoice, workspaceMenuItems, workspaceMoreKeyOpens } from "../workspace-actions-format";
+import { folderActionChosen } from "../folder-actions";
 import { MoreIcon } from "./MoreIcon";
 import { WorktreeMenu } from "./WorktreeMenu";
 
@@ -13,9 +14,10 @@ interface OpenMenu {
 }
 
 /**
- * More on the workspace header's title line, and its menu: Rebase and Done,
- * or Pull in place of Rebase for a primary checkout whose base is its own
- * upstream (`pullInsteadOfRebase`).
+ * More on the workspace header's title line, and its menu: Rebase, Copy
+ * path, Show in the file manager, Open terminal here, and Done, with Pull in
+ * place of Rebase for a primary checkout whose base is its own upstream
+ * (`pullInsteadOfRebase`).
  * Enter, Space, or Down open it on its first entry, Up on its last. Escape,
  * Tab, or choosing gives the keyboard back to More, so a dialog opened from
  * it hands the keyboard back to More when it closes.
@@ -67,6 +69,7 @@ export function WorkspaceMore({ repository, worktree, removing }: { repository: 
 						if (backToMore) button.current?.focus();
 					}}
 					onChoose={id => {
+						if (folderActionChosen(store, repository.path, worktree.path, id)) return;
 						const dialog = workspaceMenuChoice(repository.path, worktree, id, removing, pull);
 						if (dialog) store.openDialog(dialog);
 					}}

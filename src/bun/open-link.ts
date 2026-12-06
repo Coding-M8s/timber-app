@@ -28,11 +28,23 @@ export function openWebLink(url: string, platform: NodeJS.Platform = process.pla
 	if (link === null) return false;
 	const command = openerCommand(platform, link);
 	if (command === null) return false;
+	return startDetached(command, path);
+}
+
+/**
+ * Start an opener, such as `xdg-open`, as an executable plus its arguments,
+ * never through a shell: looked for on `path`, detached, with no standard
+ * input or output, and not waited for. Answers whether it started; false when
+ * the executable is not on `path`. On Windows its window starts hidden
+ * unless `hide` is false, as a program whose window is the point needs.
+ */
+export function startDetached(command: readonly string[], path: string, { hide = true }: { hide?: boolean } = {}): boolean {
 	const [opener, ...rest] = command;
-	const executable = Bun.which(opener!, { PATH: path });
+	if (opener === undefined) return false;
+	const executable = Bun.which(opener, { PATH: path });
 	if (executable === null) return false;
 	try {
-		const child = Bun.spawn([executable, ...rest], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, windowsHide: true });
+		const child = Bun.spawn([executable, ...rest], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, windowsHide: hide });
 		child.unref();
 		return true;
 	} catch {

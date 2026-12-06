@@ -1,20 +1,25 @@
 import type { Worktree } from "../shared/model";
 import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./done-format";
+import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./folder-actions-format";
 import { worktreeLabel } from "./format";
+import { windowFileManager } from "./platform";
 import { REBASE_CONTROL_TITLE, REBASE_FOLDER_MISSING } from "./rebase-format";
 import type { DialogRequest } from "./store/state";
 import { PULLING_REASON, type SyncMenuEntry } from "./sync-action-format";
 
 /**
  * Words and rules for the action bar on the workspace header's title line:
- * Open in editor, then More, whose menu holds Rebase and Done. Pure, so they
- * can be tested without a window. Each entry opens a dialog that shows the
- * command before anything runs, except a Pull the Pull setting runs at once.
+ * Open in editor, then More, whose menu holds Rebase, the folder's entries
+ * (Copy path, Show in the file manager, Open terminal here, issue 336), and
+ * Done. Pure but for the file manager's name, read from `navigator.platform`,
+ * so they can be tested without a window. Rebase and Done open a
+ * dialog that shows the command before anything runs, as Pull does unless the
+ * Pull setting runs it at once. The folder's entries act at once.
  * A primary checkout whose base is its own upstream has Pull in place of
  * Rebase (`pullInsteadOfRebase` in ./sync-action-format.ts).
  */
 
-export type WorkspaceMenuItemId = "rebase" | "pull" | "done";
+export type WorkspaceMenuItemId = FolderActionId | "rebase" | "pull" | "done";
 
 /** One entry of the More menu. A disabled entry says why in `note`, shown under it. */
 export interface WorkspaceMenuItem {
@@ -30,12 +35,16 @@ export interface WorkspaceMenuItem {
  * Rebase, off while the folder is missing or Timber removes the worktree,
  * or `pull` in its place when given: "Pull…" when it asks first, off while
  * Timber removes the worktree or a pull without the dialog runs there. Then
- * Done, never offered for a primary checkout nor while Timber removes it.
+ * the folder's entries, then Done, last, so Up opens the menu on it. Done is
+ * never offered for a primary checkout nor while Timber removes it.
  */
 export function workspaceMenuItems(worktree: Worktree, removing = false, pull: SyncMenuEntry | null = null): WorkspaceMenuItem[] {
 	const done = menuItem("done", "Done…", doneReason(worktree, removing), DONE_CONTROL_TITLE);
-	if (pull !== null) return [menuItem("pull", pull.opensDialog ? `${pull.label}…` : pull.label, pullReason(pull, removing), pull.title), done];
-	return [menuItem("rebase", "Rebase…", rebaseReason(worktree, removing), REBASE_CONTROL_TITLE), done];
+	const folder = folderMenuEntries(worktree, removing, windowFileManager());
+	const first = pull !== null
+		? menuItem("pull", pull.opensDialog ? `${pull.label}…` : pull.label, pullReason(pull, removing), pull.title)
+		: menuItem("rebase", "Rebase…", rebaseReason(worktree, removing), REBASE_CONTROL_TITLE);
+	return [first, ...folder, done];
 }
 
 /** A menu entry, off with `reason` as its note when there is one, else described by `title`. */
@@ -61,11 +70,12 @@ export function rebaseReason(worktree: Worktree, removing: boolean): string | nu
 /**
  * The dialog choosing an entry opens, with the same `pull` the menu was drawn
  * with. Pull opens the row's Pull, which the store runs at once when the Pull
- * setting skips the dialog. Null for a disabled entry, which does nothing.
+ * setting skips the dialog. Null for a disabled entry, which does nothing,
+ * and for the folder's entries, which open no dialog.
  */
 export function workspaceMenuChoice(repository: string, worktree: Worktree, id: WorkspaceMenuItemId, removing = false, pull: SyncMenuEntry | null = null): DialogRequest | null {
 	const item = workspaceMenuItems(worktree, removing, pull).find(candidate => candidate.id === id);
-	if (!item || item.disabled) return null;
+	if (!item || item.disabled || isFolderActionId(item.id)) return null;
 	switch (item.id) {
 		case "rebase":
 			return { kind: "rebase-worktree", repository, worktree: worktree.id };

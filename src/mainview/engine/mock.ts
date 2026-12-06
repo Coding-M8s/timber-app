@@ -11,7 +11,7 @@ import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED } from "../../shared/commit-staged";
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
 import { type Layout, defaultLayout, forgetGroup, forgetRepository, readLayout } from "../../shared/layout";
-import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
+import { type AddRepositoryResult, type BranchSuggestion, type IssueLink, type OpenInEditorRequest, type OpenInEditorResult, type Repository, type ShowInFileManagerRequest, type ShowInFileManagerResult, type RepositoryGroupsResult, type SavedBase, type SyncState, type TimberStatus, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
 import { applyOrder } from "../../shared/repository-order";
 import {
 	type GroupChange,
@@ -624,6 +624,8 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	failAppUpdateInstalls(message: string | null): void;
 	/** Every editor the mock acted out starting, oldest first. */
 	launchedEditors(): { request: OpenInEditorRequest; command: string }[];
+	/** Every folder the mock acted out showing in the file manager, oldest first. */
+	shownFolders(): string[];
 	/**
 	 * Decide what the Changes view of one worktree, named by its path, lists
 	 * from now on, each file with the text Git would print for it. Pass null
@@ -714,13 +716,24 @@ export type EditorEnding = typeof EDITOR_ENDINGS[number];
  * app reads it, asked only for one that is listed and available.
  */
 export function editorListedProblem(request: OpenInEditorRequest, repository: Repository | undefined, read: (repository: Repository) => Repository): OpenInEditorResult | null {
-	if (!repository) return { outcome: "not-listed", message: `${request.repository} is not a repository in this app's list. No editor was started.` };
-	if (!repository.available) return { outcome: "not-listed", message: `Git cannot read the repository at ${request.repository}. No editor was started.` };
+	const message = listedFolderProblem(request, repository, read, "No editor was started.");
+	return message === null ? null : { outcome: "not-listed", message };
+}
+
+/**
+ * Why nothing may be done in the request's worktree, as the main process says
+ * it (`findListedWorktree` in src/bun/listed-worktree.ts), each sentence ended
+ * by `consequence`, such as "No editor was started.". Null when it may.
+ */
+export function listedFolderProblem(request: { repository: string; worktree: string }, repository: Repository | undefined, read: (repository: Repository) => Repository, consequence: string): string | null {
+	if (!repository) return `${request.repository} is not a repository in this app's list. ${consequence}`;
+	if (!repository.available) return `Git cannot read the repository at ${request.repository}. ${consequence}`;
 	const listed = read(repository);
-	if (listed.failure !== null) return { outcome: "not-listed", message: `Timber could not list the worktrees of ${request.repository}, so no editor was started: ${listed.failure}` };
+	const ending = consequence.charAt(0).toLowerCase() + consequence.slice(1).replace(/\.$/, "");
+	if (listed.failure !== null) return `Timber could not list the worktrees of ${request.repository}, so ${ending}: ${listed.failure}`;
 	const target = listed.worktrees.find(candidate => candidate.path === request.worktree);
-	if (!target) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. No editor was started. Refresh the list.` };
-	if (!target.pathExists) return { outcome: "not-listed", message: `The folder ${request.worktree} is missing. No editor was started.` };
+	if (!target) return `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${consequence} Refresh the list.`;
+	if (!target.pathExists) return `The folder ${request.worktree} is missing. ${consequence}`;
 	return null;
 }
 
@@ -1112,6 +1125,14 @@ export function createMockEngine(
 	const NOT_RESTARTABLE = "This copy of the app runs from source in /home/sam/timber-app, so it cannot restart itself. Quit it and run the command again to use the saved setting.";
 	const NOT_INSTALLED = "This copy of the app was not installed, so there is nothing to uninstall. It runs from /home/sam/timber-app.";
 	const launches: { request: OpenInEditorRequest; command: string }[] = [];
+	const shown: string[] = [];
+	// As the main process does: only a listed worktree whose folder is there (see src/bun/file-manager.ts).
+	const showInFileManager = async (request: ShowInFileManagerRequest): Promise<ShowInFileManagerResult> => {
+		const problem = listedFolderProblem(request, current.find(candidate => candidate.path === request.repository), asRead, "No file manager was opened.");
+		if (problem !== null) return { outcome: "failed", message: problem };
+		shown.push(request.worktree);
+		return { outcome: "shown" };
+	};
 	const openInEditor = async (request: OpenInEditorRequest): Promise<OpenInEditorResult> => {
 		const { editor } = preferences;
 		if (editor === null) return { outcome: "not-configured" };
@@ -1748,12 +1769,14 @@ export function createMockEngine(
 			preferencesFailure = message;
 		},
 		openInEditor: async request => structuredClone(await openInEditor(request)),
+		showInFileManager: async request => structuredClone(await showInFileManager(structuredClone(request))),
 		endEditorLaunches(next) {
 			// Called from the browser console too, where nothing checks the word.
 			if (!EDITOR_ENDINGS.includes(next)) throw new Error(`Unknown ending: ${String(next)}`);
 			editorEnding = next;
 		},
 		launchedEditors: () => structuredClone(launches),
+		shownFolders: () => [...shown],
 		uninstallPlan: async () => uninstallEnding === "unavailable" ? { available: false, reason: NOT_INSTALLED } : structuredClone(sampleUninstallPlan),
 		async uninstall(request) {
 			if (uninstallEnding === "unavailable") return { outcome: "unavailable", message: NOT_INSTALLED };

@@ -50,7 +50,7 @@ import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptS
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, type FileDiffResult, sameFileChange } from "../../shared/file-changes";
 import type { PortsResult } from "../../shared/ports";
 import { type DiffLayout, type IssueView, type Layout, type SidePanelView, chooseComparison, chooseIssueFilters, chooseIssueList, chooseIssueView, chooseQuickFilters, chooseSavedIssueFilters, chosenComparison, clampChopsWidth, clampSidebarWidth, dismissSetup, forgetGroup, forgetRepository, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
-import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
+import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, RepositoryGroupsResult, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
@@ -130,6 +130,7 @@ import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount } from "../file-view-format";
+import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_MILLISECONDS, initialState, isBeingRemoved, keepLastGood, readsQuietly, syncOptionsOf,
 	reconcileRemovals, removalAt, reconcileSelection, botsPanelShown, listedBotWorktreesOf, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, sidePanelShown, sidePanelView, selectedWorktree, selectionFor, selectionForRepository, sessionOnScreen, sessionsOf, sessionsToVisit, workingSessions, shownChip, shownSession, timberReady, chipId, chipsOf, type SavedChip, staysAsleep, withSleptSessions, withTerminal, withWorktreeMoved, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
@@ -1063,10 +1064,17 @@ export interface AppStore {
 	/**
 	 * Start a plain shell session in a worktree and show it: select the
 	 * worktree and show the Workspace tab, as `startSessionsIn` does.
-	 * Used to resolve a rebase that stopped on conflicts. Not in the list:
-	 * nothing starts. Never throws.
+	 * Used to resolve a rebase that stopped on conflicts, and by Open terminal
+	 * here in a worktree's menus. Not in the list: nothing starts. Never throws.
 	 */
 	openTerminalIn(repository: string, worktreePath: string): void;
+	/** Put a listed worktree's path on the clipboard, and say so in a toast (issue 336). Never throws. */
+	copyWorktreePath(repository: string, worktreePath: string): Promise<void>;
+	/**
+	 * Show a listed worktree's folder in the file manager (issue 336). Nothing
+	 * while Timber removes it; a toast says why when it is not shown. Never throws.
+	 */
+	showInFileManager(repository: string, worktreePath: string): Promise<void>;
 	/**
 	 * Start the repository's default agent in a worktree whose rebase
 	 * stopped on conflicts, with one prompt to resolve them
@@ -5447,7 +5455,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function openTerminalIn(repositoryPath: string, worktreePath: string): void {
-		const worktree = state.repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath);
+		const worktree = worktreeAt(repositoryPath, worktreePath);
 		if (!worktree) return;
 		// The person asked for this session, so it takes the keyboard once it shows, also from a dialog that just closed.
 		wantTerminalFocus(worktree.id);
@@ -5455,6 +5463,29 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		select(worktree.id);
 		// The pane gives the session its real size once it shows.
 		void openTerminal({ repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 });
+	}
+
+	async function copyWorktreePath(repositoryPath: string, worktreePath: string): Promise<void> {
+		const worktree = worktreeAt(repositoryPath, worktreePath);
+		if (!worktree) return;
+		try {
+			await engine.writeClipboard(worktree.path);
+		} catch {
+			showToast(describePathNotCopied(worktree), true);
+			return;
+		}
+		showToast(describePathCopied(worktree));
+	}
+
+	async function showInFileManager(repositoryPath: string, worktreePath: string): Promise<void> {
+		if (!worktreeAt(repositoryPath, worktreePath) || isBeingRemoved(state, repositoryPath, worktreePath)) return;
+		let answer: ShowInFileManagerResult;
+		try {
+			answer = await engine.showInFileManager({ repository: repositoryPath, worktree: worktreePath });
+		} catch (error) {
+			answer = { outcome: "failed", message: notHeard("whether the file manager opened", error) };
+		}
+		if (answer.outcome === "failed") showToast(answer.message, true);
 	}
 
 	async function resolveRebaseConflicts(repositoryPath: string, worktreePath: string, base: string | null): Promise<void> {
@@ -6567,6 +6598,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		startAttemptAgent,
 		deleteBackup,
 		openTerminalIn,
+		copyWorktreePath,
+		showInFileManager,
 		resolveRebaseConflicts,
 		showSession,
 		startSavedChip: wakeChip,
