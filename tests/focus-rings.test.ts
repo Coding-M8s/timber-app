@@ -40,8 +40,8 @@ describe("focus rings inside a scrolling container", () => {
 		expect(reach(controlRing)).toBeGreaterThan(0);
 	});
 
-	test("draw a session chip's ring and the rename field's inside them, as a tab's is, so the scrolling row shows the whole ring", () => {
-		const chipRing = rule(".session-chip:has(> button:focus-visible),\n.session-rename:focus-visible");
+	test("draw a session chip's ring, the rename field's, and the one of + inside them, as a tab's is, so the scrolling chip area shows the whole ring", () => {
+		const chipRing = rule(".session-chip:has(> button:focus-visible),\n.session-rename:focus-visible,\n.session-add:focus-visible");
 		expect(chipRing).toContain("outline: 2px solid var(--focus);");
 		expect(reach(chipRing)).toBeLessThanOrEqual(0);
 		expect(reach(chipRing)).toBe(reach(rule(".tab:focus-visible,\n.tabpanel:focus-visible")));

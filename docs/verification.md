@@ -12500,5 +12500,12 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5:
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: exit 0, no
   introduced issues in the 9 changed files.
+- CI first failed on `tests/theme.test.ts` (the strip's own `--chip-line`
+  and `--chip-gap` are not theme properties, so they became plain 26px and
+  4px) and `tests/focus-rings.test.ts` (the chip ring's rule now names
+  `.session-add:focus-visible` too). After the fix, `bun run test` on the 14
+  test files that read the stylesheet, with
+  `tests/session-chips-wrap-browser.test.ts` and
+  `tests/terminal-panel-parts.test.ts`: 258 passed, 0 failed.
 - Not run: the desktop window on any system, and a screen reader on the
   tablist (its name was read from Chrome's accessibility tree only).

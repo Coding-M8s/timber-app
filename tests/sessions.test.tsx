@@ -410,11 +410,11 @@ describe("a full row of chips, and a middle click", () => {
 		expect(area).toMatch(/flex-wrap:\s*wrap/);
 		// At least half the strip, so the controls take a line of their own rather than leave the chips a narrow column.
 		expect(area).toMatch(/flex:\s*1 1 50%/);
-		expect(area).toMatch(/max-height:\s*calc\(3 \* var\(--chip-line\) \+ 2 \* var\(--chip-gap\)\)/);
+		expect(area).toMatch(/max-height:\s*calc\(3 \* 26px \+ 2 \* 4px\)/);
 		expect(area).toMatch(/overflow-x:\s*hidden/);
 		expect(area).toMatch(/overflow-y:\s*auto/);
 		// Every chip is one line tall, so three lines are always the same height.
-		expect(rule(".session-chip")).toMatch(/height:\s*var\(--chip-line\)/);
+		expect(rule(".session-chip")).toMatch(/height:\s*26px/);
 		const controls = rule(".session-controls");
 		expect(controls).toMatch(/margin-left:\s*auto/);
 		expect(controls).toMatch(/max-width:\s*100%/);
