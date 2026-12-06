@@ -1,3 +1,4 @@
+import type { AgentSkillView } from "../../shared/agent-skill";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
 import type { SessionsSlept } from "../../shared/sleep";
 import type { TimberConfigScope } from "../../shared/timber-config";
@@ -700,6 +701,11 @@ export interface AppState {
 	 */
 	statusHooks: readonly StatusHookView[] | null;
 	/**
+	 * Timber's agent skill as the engine last read it (`Engine.agentSkill`).
+	 * Null until it has answered.
+	 */
+	agentSkill: AgentSkillView | null;
+	/**
 	 * The chop order the latest move or star in the chops panel asked for,
 	 * shown until its save answers, so quick moves add up. Null when none
 	 * waits: the saved `preferences.chopOrder` shows (`shownChopOrder`).
@@ -1016,6 +1022,7 @@ export const initialState: AppState = {
 	usageResets: {},
 	agentUsageKeys: null,
 	statusHooks: null,
+	agentSkill: null,
 	chopOrderAim: null,
 	chopRenaming: null,
 	lastChops: {},

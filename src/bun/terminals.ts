@@ -22,6 +22,7 @@ import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/stat
 import { asWin32KeyEvents } from "../shared/win32-input";
 import type { RestoreTag, SavedTyped } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
+import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf, withFolderFirst } from "./timber";
 import { conversationExists, conversationFolder } from "./agent-conversations";
 import { endedKey } from "./session-layout";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
@@ -564,19 +565,41 @@ const COMPANION_VARIABLES = ["ALACRITTY_WINDOW_ID", "TERM_PROGRAM_VERSION", "TMU
 /** What no session gets from the app's own environment. */
 export const OTHER_TERMINAL_VARIABLES = [...SILENCING_VARIABLES, ...COMPANION_VARIABLES] as const;
 
-/** What a session's program gets: the app's environment without `OTHER_TERMINAL_VARIABLES`, with the terminal's own variables, the handoff folder with `TIMBER_APP_HANDOFF_SETUP=1` beside it, and the session's status file. */
-export function sessionEnvironment(environment: Record<string, string | undefined>, handoff: string | null, status: string | null = null): Record<string, string | undefined> {
+/**
+ * What a session's program gets: the app's environment without
+ * `OTHER_TERMINAL_VARIABLES`, with the terminal's own variables, the handoff
+ * folder with `TIMBER_APP_HANDOFF_SETUP=1` beside it, the session's status
+ * file, and the Timber the app runs (`sessionTimberOf` in ./timber.ts): its
+ * folder first on the search path, so `timber` in the session is the app's,
+ * and its path in `TIMBER_CLI`, where Timber's agent skill looks first.
+ */
+export function sessionEnvironment(
+	environment: Record<string, string | undefined>,
+	handoff: string | null,
+	status: string | null = null,
+	timber: SessionTimber | null = null,
+	platform: NodeJS.Platform = process.platform,
+): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" };
 	for (const name of OTHER_TERMINAL_VARIABLES) delete env[name];
 	// A folder or file from the app's own environment, as when it was started from one of its terminals, belongs to another run or session.
 	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
+	// So does the Timber another run of the app named.
+	delete env[TIMBER_CLI_VARIABLE];
 	if (handoff !== null) {
 		env[HANDOFF_VARIABLE] = handoff;
 		// The app runs the setup Timber leaves to it, in a Setup session in the new worktree.
 		env[HANDOFF_SETUP_VARIABLE] = "1";
 	}
 	if (status !== null) env[STATUS_VARIABLE] = status;
+	if (timber !== null) {
+		env[TIMBER_CLI_VARIABLE] = timber.cli;
+		if (timber.folder !== null) {
+			const key = searchPathKey(env);
+			env[key] = withFolderFirst(timber.folder, env[key], platform === "win32" ? ";" : ":");
+		}
+	}
 	return env;
 }
 
@@ -1102,6 +1125,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		typedRows: readonly AgentSetting[];
 		naming: SessionNaming;
 		handoff: string | null;
+		/** The Timber the app runs, as the session learns of it, or null while there is none (see `sessionEnvironment`). */
+		timberOfSession: SessionTimber | null;
 		folder: Awaited<ReturnType<NonNullable<TerminalDependencies["statusFolder"]>>>;
 		worktree: Worktree;
 	}
@@ -1258,7 +1283,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * from Timber, the agent from Settings, Timber for a worktree's setup, and
 	 * a workflow's agent.
 	 */
-	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "handoff" | "folder" | "worktree"> } | OpenRefusal> {
+	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
 		const checked = checkOpenRequest(request, chop, editor);
 		if (!checked.ok) return checked;
 		// Timber is asked first, since nothing may wait between finding the worktree and keeping the session.
@@ -1278,11 +1303,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
-	async function place(plan: Omit<OpenPlan, "naming" | "handoff" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
+	async function place(plan: Omit<OpenPlan, "naming" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
 		const { request, chop, run, attempt, agent } = plan;
 		// Naming is a convenience: when it cannot be read, the session is named as it always was.
 		const naming = run === null && chop?.kind !== "command" ? await sessionNaming().catch((): SessionNaming => "plain") : "plain";
 		const handoff = await handoffFolder().catch(() => null);
+		// The locator keeps its last answer, so this does not ask Timber again.
+		const timberOfSession = await timber().then(sessionTimberOf, () => null);
 		const folder = await statusFolder().catch(() => null);
 		const consequence = notStartedWords({
 			attempt: attempt?.name ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
@@ -1291,7 +1318,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
 		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
-		return { ok: true, plan: { ...plan, naming, handoff, folder, worktree: listed.worktree } };
+		return { ok: true, plan: { ...plan, naming, handoff, timberOfSession, folder, worktree: listed.worktree } };
 	}
 
 	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
@@ -1401,7 +1428,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const id = crypto.randomUUID();
 		const statusFile = folder === null ? null : folder.add(id);
 		// The shell that may take over from an agent gets the same environment, and so the same file.
-		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile);
+		const baseEnvironment = sessionEnvironment(environment, plan.handoff, statusFile, plan.timberOfSession, platform);
 		let live: Live | undefined;
 		let started: StartedChild;
 		try {

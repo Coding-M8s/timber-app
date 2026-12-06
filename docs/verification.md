@@ -12581,3 +12581,36 @@ On 2026-12-05, on Linux x64 with Bun 1.4.5 and the released Timber 0.5.0:
 - Not yet done: setting priority, sprint, milestone, and labels by hand in
   the real app on real GitHub, Jira, and Linear boards. They write to the
   tracker, so they are done on boards the owner picks before merging.
+
+## Agents know Timber: the app's `timber` first on PATH, and the agent skill (issue 687)
+
+On 2026-12-06, Pop!_OS 24.04 (COSMIC) on Linux x64 with Bun 1.4.5, Git
+2.43, and Timber 0.5.0 on PATH.
+
+- `timber-pin.json` names Timber 0.5.0, each SHA-256 copied from the
+  release's `SHA256SUMS` files. `bun run fetch:timber` downloaded the
+  Linux binary, `LICENSE`, and `THIRD_PARTY_NOTICES.txt` and every checksum
+  matched. `LICENSE` is unchanged from 0.3.0.
+- Timber 0.5.0 run by hand with `HOME` on a scratch folder: `skills status
+  --global --json` printed `schemaVersion` 1 with the `shared` and `claude`
+  targets; `skills install --global` wrote the shared stub and said `Wrote
+  <path>`; after the stub was edited, install exited 0 with `Left alone:
+  <path> was edited or is not Timber's stub. Rerun with --force to replace
+  it.`, and `skills remove --global` exited 1 with the same line for
+  removing. Timber 0.3.0 answered `Error: unknown command 'skills'`, exit 1,
+  which the app reads as a Timber without `skills`.
+- `bun run test tests/agent-skill.test.ts tests/agent-skill-ui.test.tsx
+  tests/session-timber.test.ts`: all passed, including the real Timber
+  0.5.0 installing and removing the stub in a temporary home folder, and a
+  real session's shell running the bundled stand-in Timber as `timber`
+  ahead of the person's own.
+- `bun run test tests/store.test.ts tests/status-hooks-ui.test.tsx
+  tests/timber-pin.test.ts tests/timber.test.ts tests/terminals.test.ts`:
+  269 passed, 0 failed.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no
+  introduced issues.
+- Not run: the desktop window, so Settings, Agents was not seen in the app
+  itself, and a new session's agent asked to make a worktree was not
+  watched running `timber new` with the app selecting it. Windows (`Path`,
+  `;`) is covered by tests only; macOS is untried.

@@ -54,6 +54,7 @@ import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
 import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SessionsSlept, SleepOutcome, SleepRequest } from "./sleep";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
+import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
 import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalSnapshot } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
@@ -559,6 +560,20 @@ export interface Engine {
 	 * The script stays, for other installs of the app that may use it.
 	 */
 	removeStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
+	/**
+	 * Timber's agent skill, as `timber skills status --global --json` says it
+	 * now, in the home folder (see ./agent-skill.ts). `unsupported` while no
+	 * Timber is ready or the Timber has no `skills`. Changes nothing.
+	 */
+	agentSkill(): Promise<AgentSkillView>;
+	/**
+	 * Run `timber skills install --global` (Install and Update) or
+	 * `timber skills remove --global` with the Timber the app found, and read
+	 * the skill again after, however it went. Timber writes the files; the
+	 * app never does. The command is `agentSkillCommand`, so the interface
+	 * shows it first.
+	 */
+	changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult>;
 	/**
 	 * Write a theme to a new file, in a folder the person picks
 	 * (`themeFileText` and `themeFileName` in ./theme-file.ts). A theme that

@@ -46,6 +46,7 @@ import type { Theme } from "./theme";
 import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
 import type { StatusHookRequest } from "./status-hooks";
+import type { AgentSkillAction } from "./agent-skill";
 import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSettingsSaveRequest } from "./timber-config";
@@ -125,6 +126,8 @@ export type AppRPC = {
 			statusHooks: { params: {}; response: Answer<"statusHooks"> };
 			installStatusHook: { params: StatusHookRequest; response: Answer<"installStatusHook"> };
 			removeStatusHook: { params: StatusHookRequest; response: Answer<"removeStatusHook"> };
+			agentSkill: { params: {}; response: Answer<"agentSkill"> };
+			changeAgentSkill: { params: { action: AgentSkillAction }; response: Answer<"changeAgentSkill"> };
 			/** Waits for the person to pick a folder, so the caller must not time it out. */
 			exportTheme: { params: { theme: Theme }; response: Answer<"exportTheme"> };
 			/** Waits for the person to pick a file, so the caller must not time it out. */

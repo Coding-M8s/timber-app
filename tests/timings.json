@@ -608,6 +608,9 @@
     "tests/folder-actions-store.test.ts": 70,
     "tests/file-manager.test.ts": 45,
     "tests/folder-actions-format.test.ts": 6,
-    "tests/phone-rows.test.tsx": 430
+    "tests/phone-rows.test.tsx": 430,
+    "tests/agent-skill.test.ts": 450,
+    "tests/agent-skill-ui.test.tsx": 60,
+    "tests/session-timber.test.ts": 400
   }
 }

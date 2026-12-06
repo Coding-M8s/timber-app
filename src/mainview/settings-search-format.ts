@@ -73,6 +73,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("Writing text", ["Generate text with"]),
 		{ label: "Per repository" },
 		...inGroup("Plan limits", ["Cursor API key for plan limits"]),
+		{ label: "Agent skill" },
 	],
 	chops: [
 		...inGroup("Behaviour", ["Use chops", "Play each chop's sound"]),

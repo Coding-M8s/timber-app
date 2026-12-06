@@ -8257,7 +8257,11 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   watches it, and removes it on quit. Every terminal session gets its path
   as `TIMBER_APP_HANDOFF`, with `TIMBER_APP_HANDOFF_SETUP=1` beside it
   (`sessionEnvironment` in `src/bun/terminals.ts`), waited for, so a session
-  opened while the app starts gets it too. Values the app inherited, as when
+  opened while the app starts gets it too. Every session also gets the
+  Timber the app runs (issue 687, `sessionTimberOf` in `src/bun/timber.ts`):
+  its path in `TIMBER_CLI`, and, for the bundled Timber only, its folder
+  first on the search path, so `timber` there is the app's and hands off
+  as the app expects. Values the app inherited, as when
   it was started from one of its own terminals, are dropped from its own
   environment at start (`forgetInheritedHandoff` in `src/bun/index.ts`), and
   again from every session and from the agents the app runs once
@@ -8322,7 +8326,7 @@ terminals"); the app's side is `src/bun/handoffs.ts`,
   worktree's own setup scripts through Timber (with a workflow the
   repository defines, named in the form Timber allows), and starts a shell
   or a saved agent. Nothing named in a record is run as a command.
-- **Older Timber.** Timber 0.3.0 (the pinned version) and earlier ignore
+- **Older Timber.** Timber 0.3.0 and earlier ignore
   `TIMBER_APP_HANDOFF_SETUP`: setup runs in the typing terminal, the record
   has no `setup`, and the app opens the session as before. Leaving setup to
   the app came after 0.3.0 (Timber PR 257). A Timber without the handoff
@@ -9812,6 +9816,45 @@ Off for every agent until the person turns it on.
   registry (Grok Build may run Cursor's hooks), or reported through its own
   stream since it started or since the last new prompt or full reset.
   Records from a hook end as those from the stream do.
+
+### Timber in sessions and the agent skill (issue 687)
+
+Agents in sessions made worktrees with Git, which the app never sees, and
+could find another `timber` on PATH than the one the app runs.
+
+- **Search path.** `sessionEnvironment` (`src/bun/terminals.ts`) takes a
+  `SessionTimber` from `sessionTimberOf(timber.current())`, read once per
+  session open; the locator keeps its answer, so Timber is not asked again.
+  A ready Timber is named in `TIMBER_CLI`, where Timber's agent skill looks
+  before PATH. Only the bundled Timber's folder goes first on the search
+  path: it holds nothing else, while the folder of a Timber chosen in
+  Settings or found on PATH may hold other programs whose order is the
+  person's. The variable already there is changed (`PATH`, else `Path` on
+  Windows, `searchPathKey`), with `;` on Windows and `:` elsewhere, and an
+  empty search path gets no separator, which would mean the current folder.
+  The person's folders follow in their order. A `TIMBER_CLI` inherited from
+  another run of the app is dropped, as the handoff variables are. Only
+  sessions get this; the app's own environment is unchanged. A shell
+  startup file that prepends folders can still put another `timber` first;
+  `TIMBER_CLI` is the skill's backstop. `timber skills` runs with the app's
+  own environment, so Claude Code's target follows the app's
+  `CLAUDE_CONFIG_DIR`, not an agent row's Config folder.
+- **Agent skill.** `src/bun/agent-skill.ts` runs the ready Timber in the
+  home folder as executable plus arguments: `skills status --global --json`
+  to read, `skills install --global` (Install and Update) or `skills remove
+  --global`, never `--force`, and reads the status again after any change,
+  whatever its outcome. Timber writes, checks, and removes the files; the
+  app only shows its answer (`readAgentSkillStatus` in
+  `src/shared/agent-skill.ts` refuses anything outside `schemaVersion` 1).
+  A Timber that is not ready, or one that answers `unknown command
+  'skills'` (0.3.0 prints it with `Error:`), is `unsupported`, and Settings
+  hides the group. `Engine.agentSkill` and `Engine.changeAgentSkill` carry
+  it; the store keeps `agentSkill` and drops an older answer than the one
+  shown. The mock (`src/mainview/engine/mock-agent-skill.ts`) acts out
+  status, install, and remove as Timber 0.5.0 does, edited stubs included.
+- **Pin.** `timber-pin.json` names Timber 0.5.0, the first release with
+  `skills`. The required version stays 0.3.0: a Timber without `skills`
+  only hides the group.
 
 ## Phone bridge
 

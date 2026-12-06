@@ -17,6 +17,8 @@ import { SettingsSavingContext } from "./settings-saving";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "../../../shared/status-hooks";
 import type { HookAction } from "../../status-hook-format";
 import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";
+import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "../../../shared/agent-skill";
+import { AgentSkillGroup } from "./AgentSkillGroup";
 import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
 
 export interface AgentsSectionViewProps {
@@ -46,6 +48,8 @@ export interface AgentsSectionViewProps {
 	onCopy?: (text: string) => void;
 	/** The API keys of agents whose plan limits are read with one. None shown when left out. */
 	usageKeys?: UsageKeyProps;
+	/** Timber's agent skill (`AppState.agentSkill`) and how Install, Update, and Remove run. Not drawn when left out. */
+	agentSkill?: { view: AgentSkillView | null; onRun: (action: AgentSkillAction) => Promise<AgentSkillResult> };
 }
 
 /** The status of a row, only while it is as saved: a row being edited says nothing until it is saved and read again. */
@@ -68,7 +72,7 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
 	const hintId = useId();
 	const idPrefix = useId();
@@ -99,6 +103,7 @@ export function AgentsSectionView(props: AgentsSectionViewProps) {
 			{generateWith && <SettingsGroup title="Writing text" description="The agent that writes commit messages and pull requests."><SettingsRows>{generateWithField(generateWith, drafts, model, idPrefix)}</SettingsRows></SettingsGroup>}
 			{(repositoryDefaults !== undefined || blocked !== null) && perRepositoryGroup(repositoryDefaults, blocked, drafts, model, firstFoundLabel(saved, locations))}
 			{usageKeys && planLimitsGroup(usageKeys, model)}
+			{agentSkill && <AgentSkillGroup view={agentSkill.view} onRun={agentSkill.onRun} />}
 			{dialog !== null && dialogView?.hook && hookDialog({ dialog, hook: dialogView.hook, reports: dialogView.reports, closeDialog, confirmHook, onCopy, setDialog })}
 		</SettingsSection>
 	);
@@ -568,7 +573,7 @@ function defaultsOrBlocked(unread: boolean, repositoryDefaults: NonNullable<Agen
 /**
  * Looked for again whenever the section shows, as one may have been installed since. Nothing runs to look.
  * Each agent found is asked again whether it is signed in, with its own status command, which its line shows.
- * Each agent's status hook is read again too: a file may have changed since. Nothing is written.
+ * Each agent's status hook is read again too: a file may have changed since. So is Timber's agent skill, with `timber skills status`. Nothing is written.
  */
 function useAgentChecks(store: AppStore): void {
 	useEffect(() => {
@@ -576,6 +581,7 @@ function useAgentChecks(store: AppStore): void {
 		void store.loadAgentSignIns();
 		void store.loadStatusHooks();
 		void store.loadAgentUsageKeys();
+		void store.loadAgentSkill();
 	}, [store]);
 }
 
@@ -593,7 +599,7 @@ function useAgentDrafts(saved: readonly AgentSetting[]) {
 /** The Agents section of Settings: the list of agents, edited row by row and saved with its own Save. */
 export function AgentsSection() {
 	const store = useStore();
-	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys } = useAppState();
+	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys, agentSkill } = useAppState();
 	useAgentChecks(store);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
 
@@ -657,6 +663,7 @@ export function AgentsSection() {
 			onHook={(action, request) => action === "install" ? store.installStatusHook(request) : store.removeStatusHook(request)}
 			onCopy={text => void store.copyText(text)}
 			usageKeys={{ keys: agentUsageKeys, onSet: (agent, key) => store.setAgentUsageKey(agent, key) }}
+			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
 		/>
 	);
 }
