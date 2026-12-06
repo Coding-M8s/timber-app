@@ -4,6 +4,7 @@ import { keyboardToFileTree } from "./components/FilesPanel";
 import { toggleSidePanel } from "./components/SidePanel";
 import { shownSession } from "./store/state";
 import { wantTerminalFocus } from "./terminal-focus";
+import { redrawTerminal } from "./terminal-redraw";
 
 /** The size to start a session at: the pane's own estimate, which the pane corrects once it shows. */
 export type SessionSize = () => { cols: number; rows: number };
@@ -60,6 +61,10 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 			return;
 		case "side-panel":
 			toggleSidePanel(store, action.view);
+			return;
+		case "redraw-terminal":
+			redrawTerminal(action.session);
+			keyboardToTerminal(store, action.worktree);
 			return;
 		case "collapse-folders":
 			store.closeAllFolders(action.worktree);

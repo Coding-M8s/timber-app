@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
 import {
-	ADDING_REPOSITORY, FETCHING_NOW, FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, OTHER_REPOSITORIES, STARTING_SESSION, describeHighlighted, describeScopeChip, describeUnavailable,
+	ADDING_REPOSITORY, FETCHING_NOW, FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, OTHER_REPOSITORIES, REDRAW_TERMINAL_LABEL, SHOWN_SESSION_ENDED, STARTING_SESSION, describeHighlighted, describeScopeChip, describeUnavailable,
 	isPaletteShortcut, matchEntries, paletteEntries, paletteHint, paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget,
 } from "../src/mainview/palette";
 import { REBASE_FOLDER_MISSING } from "../src/mainview/rebase-format";
-import { type AppState, initialState } from "../src/mainview/store/state";
+import { type AppState, initialState, sessionOnScreen } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Repository, Worktree } from "../src/shared/model";
 
@@ -560,5 +560,48 @@ describe("Pull in place of Rebase", () => {
 		const { store } = await sampleState();
 		store.select(FEATURE_ID);
 		expect(actionLabels(store.getState())).toContain("Rebase");
+	});
+});
+
+describe("Redraw terminal (issue 709)", () => {
+	const redrawOf = (state: AppState) => paletteEntries(state).find(entry => entry.id === "action:redraw-terminal");
+
+	async function withSessionOnScreen() {
+		const { store } = await sampleState();
+		store.select(FEATURE_ID);
+		store.showTab("workspace");
+		const worktree = store.getState().selection!.worktree;
+		const path = sampleRepositories[0]!.worktrees[1]!.path;
+		await store.openTerminal({ repository: TIMBER, worktree: path, cols: 80, rows: 24 });
+		await settle();
+		return { store, worktree };
+	}
+
+	test("is listed for the session on screen, and names it", async () => {
+		const { store, worktree } = await withSessionOnScreen();
+		const session = sessionOnScreen(store.getState());
+		if (session === null) throw new Error("no session on screen");
+		expect(redrawOf(store.getState())).toMatchObject({
+			section: "worktree", label: REDRAW_TERMINAL_LABEL, disabledReason: null,
+			action: { kind: "redraw-terminal", session: session.id, worktree },
+		});
+		expect(redrawOf(store.getState())!.hint).toContain(session.name);
+		expect(redrawOf(store.getState())!.keywords).toContain("refresh");
+	});
+
+	test("cannot run once the session on screen has ended", async () => {
+		const { store } = await withSessionOnScreen();
+		const state = store.getState();
+		const ended: AppState = { ...state, terminals: state.terminals.map(session => ({ ...session, state: { kind: "exited", exitCode: 0, signal: null } })) };
+		expect(redrawOf(ended)!.disabledReason).toBe(SHOWN_SESSION_ENDED);
+	});
+
+	test("is not listed when no session's terminal is on screen", async () => {
+		const { store } = await withSessionOnScreen();
+		expect(redrawOf({ ...store.getState(), tab: "review" })).toBeUndefined();
+		// The issues board covers the terminal.
+		expect(redrawOf({ ...store.getState(), board: {} as unknown as AppState["board"] })).toBeUndefined();
+		const { state } = await sampleState();
+		expect(redrawOf(state)).toBeUndefined();
 	});
 });

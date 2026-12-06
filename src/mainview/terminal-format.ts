@@ -386,6 +386,31 @@ export function leftInAlternateScreen(data: string): boolean {
 	return on > off;
 }
 
+/**
+ * Whether a drawn terminal changes its session's size for a moment after it
+ * drew a part, so the program draws its whole screen again (issue 709). Only
+ * after a part that starts the screen afresh: the session read once more, on
+ * the first show, after more was kept off screen than the window holds, or
+ * after the window fell behind. That text starts somewhere in the middle of
+ * the output, so a full-screen program is drawn from half a picture. A part
+ * that does not start afresh is the output as printed, and draws right.
+ *
+ * Full-screen means on the alternate screen, as vim, less, and htop are, or a
+ * coding agent, which draws its whole screen in the normal one: an agent
+ * session whose agent still runs, or an agent typed into a Terminal chip
+ * (known on Linux only). A shell at its prompt is left alone: a size change
+ * makes some shells print their prompt again. An empty read, as a session
+ * that just started gives, has nothing to draw again.
+ */
+export function redrawsAfter(draw: { data: string; reset: boolean }, session: Pick<TerminalSession, "kind" | "state" | "endedAgent" | "typed"> | undefined): boolean {
+	if (!draw.reset || draw.data === "") return false;
+	// An ended session has no program to draw again.
+	if (session?.state.kind === "exited") return false;
+	if (leftInAlternateScreen(draw.data)) return true;
+	if (session === undefined) return false;
+	return (session.kind === "agent" && session.endedAgent === undefined) || session.typed !== undefined;
+}
+
 /** The toast when running sessions ended because their worktree is no longer listed. One per worktree. */
 export function describeOrphanTerminal(path: string, count = 1): string {
 	const what = count === 1 ? "the session" : `${count} sessions`;

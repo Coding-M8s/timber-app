@@ -10,12 +10,13 @@ import type { AppStore } from "./store/store";
 import { TERMINAL_LINE_HEIGHT, type TerminalAppearance, terminalFontStack } from "../shared/terminal-appearance";
 import { TERMINAL_MINIMUM_CONTRAST, terminalColors, watchTerminalColors } from "./terminal-colors";
 import { terminalAppearance, watchTerminalAppearance } from "./terminal-look";
-import { NEW_LINE_INPUT, clipboardKey, leftInAlternateScreen, newLineKey, sessionChipId, sessionKey } from "./terminal-format";
+import { NEW_LINE_INPUT, clipboardKey, newLineKey, redrawsAfter, sessionChipId, sessionKey } from "./terminal-format";
 import { terminalLinks } from "./terminal-links";
 import { type Cell, type TerminalRow, pathsOnRow, placeOf } from "./terminal-paths";
 import { shellFolderOfOsc7 } from "./terminal-path-target";
 import { createShownDraws } from "./terminal-feed";
 import { createDrawWriter } from "./terminal-replies";
+import { createRedrawNudge, onRedrawRequest } from "./terminal-redraw";
 import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { isMac } from "./platform";
 
@@ -28,7 +29,8 @@ import { isMac } from "./platform";
  * with `detach`. While it is off screen, what the session prints is kept,
  * not drawn, and drawn in one go when it shows again; after a long time off
  * screen, its screen is drawn afresh from what the engine kept
- * (`createShownDraws` in ./terminal-feed.ts).
+ * (`createShownDraws` in ./terminal-feed.ts), and a full-screen program is
+ * made to draw its whole screen again (`redrawsAfter` in ./terminal-format.ts).
  */
 export interface TerminalView {
 	attach(container: HTMLElement): void;
@@ -228,16 +230,23 @@ function createView(store: AppStore, id: string): TerminalView {
 	});
 	// While text printed a while ago is drawn, the questions in it go unanswered: the answer would reach whatever runs now.
 	const writer = createDrawWriter(terminal);
+	// Changing the size for a moment makes a full-screen program draw its whole screen again (./terminal-redraw.ts).
+	const redraw = createRedrawNudge({
+		size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+		resize: (cols, rows) => store.resizeTerminal(id, cols, rows),
+		later: (milliseconds, run) => {
+			const timer = setTimeout(run, milliseconds);
+			return () => clearTimeout(timer);
+		},
+	});
+	const stopRedrawRequests = onRedrawRequest(id, () => redraw.nudge());
 	const draws = createShownDraws({
 		watch: draw => store.watchTerminal(id, draw),
 		write: (draw, replay, done) => writer.write(draw, replay, () => {
+			// The terminal is fitted to its place before this (by `done` when what was kept is drawn, at once on a fresh read), so the nudge starts from its size there.
 			done();
-			// What was kept starts somewhere in the middle, so a full-screen program is drawn from half a picture.
-			// Changing the size for a moment makes it draw the whole screen again.
-			if (draw.reset && leftInAlternateScreen(draw.data)) {
-				store.resizeTerminal(id, terminal.cols, Math.max(1, terminal.rows - 1));
-				store.resizeTerminal(id, terminal.cols, terminal.rows);
-			}
+			// Text read afresh starts somewhere in the middle, so a full-screen program is drawn from half a picture.
+			if (redrawsAfter(draw, store.getState().terminals.find(session => session.id === id))) redraw.nudge();
 		}),
 		limit: SCROLLBACK_LIMIT,
 	});
@@ -283,6 +292,8 @@ function createView(store: AppStore, id: string): TerminalView {
 		dispose() {
 			disposed = true;
 			draws.stop();
+			stopRedrawRequests();
+			redraw.dispose();
 			writer.dispose();
 			stopColors();
 			stopAppearance();
