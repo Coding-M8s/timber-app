@@ -51,10 +51,12 @@ change them here first when they change.
   that needs you or is done", with the shortcut beside it.
 - **Working agents** (issue 561). Apart from the button above, and after
   it, the title bar says "3 working" with the Working mark (the open ring)
-  while any agent session works, in any repository, and shows nothing when
-  none does. Only agent sessions count: a plain terminal never does, even
-  when its program reports working, and neither does a sleeping session or
-  one whose task needs you. Its tooltip names the key: "Show working agents
+  while any agent works, in any repository, and shows nothing when none
+  does. Agent sessions count, and so does a Terminal chip while an agent
+  typed into it runs there and reports working (issue 693, Linux only, as
+  the chip's mark is): each once. A plain terminal never counts, even when
+  its program reports working, and neither does a sleeping session or one
+  whose task needs you. Its tooltip names the key: "Show working agents
   (Ctrl+Shift+M)". A click opens a menu under it of every working agent,
   the one that has worked longest first, each with its agent's mark, its
   session name, "repository / branch", and how long it has worked ("45s",
@@ -71,8 +73,13 @@ change them here first when they change.
   closes, and joins it at the end when it works again. How long comes from
   the main process, so it holds after the window reloads. The palette has
   "Show next working agent" with the key, and "Go to agent: <session>"
-  with "repository / branch" for each working agent. Like any new default,
-  Ctrl+Shift+M takes the place of a key a person had saved for another
+  with "repository / branch" for each working agent. A typed agent's
+  chip name does not say which agent runs there, so its entry adds it,
+  "Go to agent: Terminal 2 (Codex)", and searching "codex" finds it; its
+  menu entry shows the agent's mark, and its accessible name says
+  "Terminal 2, running Codex" as the chip's does. A typed agent leaves
+  the list when it is done, needs you, or exits to the shell. Like any
+  new default, Ctrl+Shift+M takes the place of a key a person had saved for another
   shortcut, which then goes back to its own default, or to no key. `bun run dev:web`
   starts with agents working in timber and api-server, one that needs you,
   and one done.
@@ -1651,6 +1658,12 @@ logins. The app never reads a tracker login and never signs in.
   The name stays, whether numbered or renamed. When the agent exits, `>_`
   comes back. Status (working, needs you) shows only for an agent that
   reports it, as before; one that reports nothing keeps the plain dot.
+  When the agent exits, or another program takes its place in front,
+  what was reported doing (working, needs you, idle) ends, as at a new
+  prompt, while done and error stay; so a turn never finished does not
+  stay on the chip, carry over to the next agent, or stay in the working
+  agents (issue 693). While it works it counts among the title bar's working
+  agents.
 - Quitting and opening the app again brings every worktree's running
   sessions back as chips in their places, with the same chip showing. A
   chip starts only when it is shown: the shown chip of the selected

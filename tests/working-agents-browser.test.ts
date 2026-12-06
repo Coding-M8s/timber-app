@@ -126,6 +126,33 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the worki
 		await page.until(`document.querySelector(".titlebar-working")?.textContent === "2 working"`, "back to two");
 	});
 
+	test("an agent typed into a Terminal chip is listed while it works, with its mark and its name said, and leaves when it exits (issue 693)", async () => {
+		const typed = await page.evaluate<string>(`(async () => {
+			await ${STORE}.openTerminal({ repository: ${JSON.stringify(API)}, worktree: ${JSON.stringify(API)}, cols: 80, rows: 24 });
+			const id = ${STORE}.getState().terminals.at(-1).id;
+			${STORE}.writeTerminal(id, "codex\\r");
+			return id;
+		})()`);
+		// Closed even when a step fails, so the later tests still see two working agents.
+		try {
+			await page.until(`${STORE}.getState().terminals.find(one => one.id === ${JSON.stringify(typed)})?.typed?.program === "codex"`, "Codex was typed");
+			await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(typed)}, "fix the tests\\r")`);
+			await page.until(`document.querySelector(".titlebar-working")?.textContent === "3 working"`, "the typed agent works");
+			await page.click(".titlebar-working");
+			await page.until(`${MENU} !== null && ${FOCUSED_INDEX} === 0`, "the menu opened");
+			await page.press("End");
+			expect(await page.evaluate<number>(FOCUSED_INDEX)).toBe(2);
+			expect(await page.evaluate<boolean>(`document.activeElement.querySelector(".session-kind.branded") !== null`)).toBe(true);
+			expect(await page.evaluate<string>(`document.activeElement.querySelector(".visually-hidden").textContent`)).toBe(", running Codex");
+			await page.press("Enter");
+			await page.until(`${MENU} === null && ${ON_SCREEN} === ${JSON.stringify(typed)}`, "Enter showed the typed agent's terminal");
+			await page.evaluate(`${STORE}.writeTerminal(${JSON.stringify(typed)}, "exit\\r")`);
+			await page.until(`document.querySelector(".titlebar-working")?.textContent === "2 working"`, "it left once it exited to the shell");
+		} finally {
+			await page.evaluate(`${STORE}.closeTerminal(${JSON.stringify(typed)})`);
+		}
+	});
+
 	test("Ctrl+Shift+M with the menu open shows the agent and puts the menu away", async () => {
 		await hideTheRow();
 		await page.click(".titlebar-working");

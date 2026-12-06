@@ -1,11 +1,13 @@
 import { alertStatus } from "../shared/session-status";
 import type { TerminalSession } from "../shared/terminal";
+import { typedAgentName } from "./terminal-format";
 import { DEFAULT_SHORTCUTS, type Chord, describeChord } from "../shared/shortcuts";
 
 /**
- * The agent sessions at work, across every repository, in the order they
- * started working, and the words for them (issue 561). Everything here is
- * pure. The title bar's working button and its menu, the palette, and the
+ * The agents at work, across every repository, in the order they started
+ * working, and the words for them (issue 561): agent sessions, and agents
+ * typed into a Terminal chip (issue 693). Everything here is pure. The
+ * title bar's working button and its menu, the palette, and the
  * next-working shortcut all read this order. It is kept apart from the
  * sessions that need the person or are done (./waiting.ts), which have a
  * button and a shortcut of their own.
@@ -22,14 +24,16 @@ export interface WorkingAgent {
 }
 
 /**
- * Whether a session is an agent at work: an agent session that runs and
- * whose status, as alerts count it, is Working. A child that needs the
- * person makes it Needs you instead. A plain terminal is never one, even when
- * its program reports working, and a sleeping session is not in the list of
- * sessions at all.
+ * Whether a session is an agent at work: an agent session, or a Terminal
+ * chip with an agent typed into it (`typedAgentName`, which the main process
+ * reads on Linux only), that runs and whose status, as alerts count it, is
+ * Working (issue 693). A child that needs the person makes it Needs you
+ * instead. A plain terminal is never one, even when its program reports
+ * working, and a sleeping session is not in the list of sessions at all.
  */
-export function isWorkingAgent(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children">>): boolean {
-	return session.kind === "agent" && session.state.kind === "running" && alertStatus(session).status.kind === "working";
+export function isWorkingAgent(session: Pick<TerminalSession, "kind" | "state" | "status"> & Partial<Pick<TerminalSession, "children" | "typed">>): boolean {
+	const agent = session.kind === "agent" || typedAgentName(session) !== null;
+	return agent && session.state.kind === "running" && alertStatus(session).status.kind === "working";
 }
 
 /**
@@ -75,9 +79,13 @@ export const NONE_WORKING = "No agent is working.";
 /** The menu's name, for assistive technology. */
 export const WORKING_MENU_LABEL = "Working agents";
 
-/** The palette's entry for one working agent, such as "Go to agent: Claude Code". */
-export function goToAgentLabel(name: string): string {
-	return `Go to agent: ${name}`;
+/**
+ * The palette's entry for one working agent, such as "Go to agent: Claude
+ * Code", or "Go to agent: Terminal 2 (Codex)" for an agent typed into a
+ * Terminal chip, whose name does not say which agent runs there (issue 693).
+ */
+export function goToAgentLabel(name: string, typed: string | null = null): string {
+	return typed === null ? `Go to agent: ${name}` : `Go to agent: ${name} (${typed})`;
 }
 
 /** The title bar button's tooltip, which names the next-working key as set, for this platform. */

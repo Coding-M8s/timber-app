@@ -113,6 +113,11 @@ export interface TypedMark {
 	executable: string;
 }
 
+/** Whether two typed marks are the same agent typed as the same name; no mark is the same only as no mark. */
+export function sameTypedMark(one: TypedMark | null | undefined, other: TypedMark | null | undefined): boolean {
+	return one?.program === other?.program && one?.executable === other?.executable;
+}
+
 /** An agent that ended by itself, as its session keeps it once the session went on as a shell. */
 export interface EndedAgent {
 	/** What the session was launched as: the agent's name in Settings, the workflow's name, or the attempt's label. */

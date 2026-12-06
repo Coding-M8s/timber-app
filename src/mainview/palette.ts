@@ -19,7 +19,7 @@ import type { Repository } from "../shared/model";
 import { defaultAgent } from "../shared/agent-lookup";
 import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
 import type { SidePanelView } from "../shared/layout";
-import { type RowSessionMark, describeRowSessions } from "./terminal-format";
+import { type RowSessionMark, describeRowSessions, typedAgentName } from "./terminal-format";
 import { NONE_WAITING, WAITING_LABEL, describeToVisit } from "./waiting";
 import { NONE_WORKING, WORKING_LABEL, describeWorking, describeWorkingWhere, goToAgentLabel, type WorkingAgent } from "./working-agents";
 import { PULLING_REASON, SYNC_ACTION_WORDS, type SyncMenuEntry, pullInsteadOfRebase, syncMenuEntries } from "./sync-action-format";
@@ -471,8 +471,11 @@ function workingEntries(state: AppState, mac: boolean): PaletteEntry[] {
 }
 
 function goToAgentEntry({ session, repository, branch }: WorkingAgent): PaletteEntry {
-	return actionEntry(inApp("agent"), `go-to-agent:${session.id}`, goToAgentLabel(session.name), `Shows ${session.name}, working in ${repository} on ${branch}.`, null,
-		{ kind: "show-session", session: session.id }, ["working", "agent", repository, branch], describeWorkingWhere(repository, branch));
+	// An agent typed into a Terminal chip is named beside the chip's name, so it says, and a search finds, which agent it is (issue 693).
+	const typed = typedAgentName(session);
+	const running = typed === null ? "," : `, running ${typed},`;
+	return actionEntry(inApp("agent"), `go-to-agent:${session.id}`, goToAgentLabel(session.name, typed), `Shows ${session.name}${running} working in ${repository} on ${branch}.`, null,
+		{ kind: "show-session", session: session.id }, ["working", "agent", repository, branch, ...(typed === null ? [] : [typed])], describeWorkingWhere(repository, branch));
 }
 
 /** Show or hide chops, and Run chop. */

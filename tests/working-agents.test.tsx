@@ -81,6 +81,26 @@ describe("the working order", () => {
 		expect(workingOrder([terminal, exited, asks, quiet, finished, session("w", { status: working, workingSince: 5 })])).toEqual(["w"]);
 	});
 
+	test("counts an agent typed into a Terminal chip while it works, and only then (issue 693)", () => {
+		const typed = { program: "codex", executable: "codex" } as const;
+		const terminal = (id: string, change: Partial<TerminalSession> = {}) => session(id, { kind: "terminal", shell: "/usr/bin/zsh", command: "/usr/bin/zsh", typed, ...change });
+		const working = terminal("w", { status: { ...blocked, state: "working", kind: null }, workingSince: 5 });
+		expect(isWorkingAgent(working)).toBe(true);
+		const { typed: _left, ...left } = working;
+		// Quiet, done, or asking the person; an agent that left; a shell that ended; an editor with a stray mark.
+		const out = [
+			terminal("q"),
+			terminal("d", { status: done }),
+			terminal("b", { status: blocked }),
+			{ ...left, id: "l" },
+			{ ...working, id: "x", state: { kind: "exited", exitCode: 0, signal: null } } as TerminalSession,
+			{ ...working, id: "e", kind: "editor" } as TerminalSession,
+		];
+		for (const one of out) expect(isWorkingAgent(one)).toBe(false);
+		// Beside a launched agent, each is listed once, longest working first.
+		expect(workingOrder([...out, working, session("a", { status: { ...blocked, state: "working", kind: null }, workingSince: 1 })])).toEqual(["a", "w"]);
+	});
+
 	test("one with no time comes after those with one, and ties keep the order the sessions started", () => {
 		const unknown = session("u", { status: working });
 		const first = session("f", { status: working, workingSince: 50 });
@@ -105,6 +125,7 @@ describe("the working agents' words", () => {
 		expect(describeWorkingFor(5000, 1000)).toBe("0s");
 		expect(describeWorkingWhere("timber", "feat/login")).toBe("timber / feat/login");
 		expect(goToAgentLabel("Claude Code")).toBe("Go to agent: Claude Code");
+		expect(goToAgentLabel("Terminal 2", "Codex")).toBe("Go to agent: Terminal 2 (Codex)");
 		expect(workingHint(false)).toBe("Show working agents (Ctrl+Shift+M)");
 		expect(workingHint(true)).toBe("Show working agents (Cmd+Shift+M)");
 		expect(workingHint(false, "Ctrl+Shift+F")).toBe("Show working agents (Ctrl+Shift+F)");
@@ -250,6 +271,64 @@ describe("the next working agent, across repositories", () => {
 		expect(handleWaitingKey(press("J"), () => store.jumpToWorking(), false, DEFAULT_SHORTCUTS["next-working"])).toBe(false);
 		expect(handleWaitingKey(press("J"), () => store.jumpToWaiting(), false, DEFAULT_SHORTCUTS["next-waiting"])).toBe(true);
 		expect(sessionOnScreen(store.getState())?.id).toBe(claude.id);
+	});
+
+	test("an agent typed into a Terminal chip in another repository counts while it works, once, and the shortcut and palette reach it (issue 693)", async () => {
+		const { store, codex, report } = await inTwoRepositories();
+		await store.openTerminal({ repository: API, worktree: API, cols: 80, rows: 24 });
+		await settle();
+		const typedIn = store.getState().terminals.at(-1)!;
+		store.select(primaryId);
+		await settle();
+		const type = async (line: string) => {
+			store.writeTerminal(typedIn.id, `${line}\r`);
+			await settle();
+			await Bun.sleep(3);
+		};
+		// An idle shell and an ordinary command stay out.
+		await type("pwd");
+		expect(workingSessions(store.getState())).toEqual([]);
+		// Codex typed in, quiet: its mark shows, but it is not working.
+		await type("codex");
+		expect(store.getState().terminals.find(one => one.id === typedIn.id)!.typed?.program).toBe("codex");
+		expect(workingSessions(store.getState())).toEqual([]);
+		// The launched Codex works first, then the typed one: each once, in the order they started.
+		await report(codex.id, "state=working");
+		await type("fix the tests");
+		expect(workingSessions(store.getState())).toEqual([codex.id, typedIn.id]);
+		expect(render(store)).toContain("2 working");
+
+		const entries = paletteEntries(store.getState()).filter(candidate => candidate.label.startsWith("Go to agent: "));
+		const entry = entries.find(candidate => candidate.label === goToAgentLabel(typedIn.name, "Codex"))!;
+		expect(entry.detail).toBe("api-server / main");
+		expect(entry.hint).toBe(`Shows ${typedIn.name}, running Codex, working in api-server on main.`);
+		expect(entry.keywords).toContain("Codex");
+		expect(entries.find(candidate => candidate.label === goToAgentLabel(codex.name))!.hint).toBe(`Shows ${codex.name}, working in timber on feat/github-issue-lookup.`);
+
+		// The shortcut goes to the launched one, then to the typed one in its own worktree.
+		expect(store.jumpToWorking()).toBe(true);
+		expect(sessionOnScreen(store.getState())?.id).toBe(codex.id);
+		expect(store.jumpToWorking()).toBe(true);
+		expect(store.getState().selection).toEqual({ repository: API, worktree: apiId });
+		expect(sessionOnScreen(store.getState())?.id).toBe(typedIn.id);
+		store.select(primaryId);
+		await settle();
+		runPaletteEntry(store, entry, () => ({ cols: 80, rows: 24 }));
+		expect(sessionOnScreen(store.getState())?.id).toBe(typedIn.id);
+
+		// Done, it leaves; at work again, it joins at the end.
+		await type("done");
+		expect(workingSessions(store.getState())).toEqual([codex.id]);
+		await type("and the docs");
+		expect(workingSessions(store.getState())).toEqual([codex.id, typedIn.id]);
+		// It exits to the shell mid-turn: it leaves, and typed again it is not working until it says so.
+		await type("exit");
+		expect(workingSessions(store.getState())).toEqual([codex.id]);
+		const shell = store.getState().terminals.find(one => one.id === typedIn.id)!;
+		expect(shell.typed).toBeUndefined();
+		expect(shell.workingSince).toBeUndefined();
+		await type("codex");
+		expect(workingSessions(store.getState())).toEqual([codex.id]);
 	});
 
 	test("the menu's rows name each agent's repository and branch", async () => {
