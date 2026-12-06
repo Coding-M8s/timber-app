@@ -1,6 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
+import { planLimitsColor } from "../src/mainview/plan-limits-colors";
+import { contrastRatio, formatColor, over, parseColor } from "../src/shared/color";
+import { findTheme } from "../src/shared/theme";
 import { glanceDescription, glanceNames, readAgo, readingStatus, resetOutcomeText, resetQuestion, resetText, resetsText, glanceWindow, staleHint, staleText, warns } from "../src/mainview/agent-usage-format";
 import { agentDraftsOf, agentsDraftModel, agentSignInLine, editAgentDraft } from "../src/mainview/agent-format";
 import { PlanLimitsPanel, shownUsage, sidebarPopoverPlace } from "../src/mainview/components/PlanLimits";
@@ -60,6 +63,34 @@ describe("how plan limits are said", () => {
 		expect(readingStatus(read(["5-hour", 1]), "Codex")).toBeNull();
 		expect(glanceDescription("Codex", read(["5-hour", 84], ["Weekly", 31]))).toBe("Codex: 84% of the 5-hour limit used, nearly used up");
 		expect(glanceDescription("Claude Code", { state: "unavailable" })).toBe("Claude Code: Usage unavailable");
+	});
+});
+
+describe("plan limit text contrast", () => {
+	test("a dark theme keeps its meter fill when its critical numeral needs more contrast", () => {
+		const theme = findTheme("nord");
+		const { ui } = theme;
+		expect(contrastRatio(ui.error, ui.bgRaised)).toBeLessThan(4.5);
+
+		const { fill, text } = planLimitsColor(95, {}, theme);
+
+		expect(fill).toBe("var(--error)");
+		expect(text).not.toBe("var(--text)");
+		expect(contrastRatio(text, ui.bgRaised)).toBeGreaterThanOrEqual(4.5);
+	});
+
+	test("a light theme's compact reading stays readable against the hover fill", () => {
+		const theme = findTheme("solarized-light");
+		const { ui } = theme;
+		const hover = formatColor(over(parseColor(ui.fillHover)!, parseColor(ui.bgApp)!));
+		expect(contrastRatio(ui.ahead, hover)).toBeLessThan(4.5);
+
+		const { fill, text } = planLimitsColor(50, {}, theme, true);
+
+		expect(fill).toBe("var(--ahead)");
+		expect(text).not.toBe("var(--text)");
+		expect(contrastRatio(text, ui.bgApp)).toBeGreaterThanOrEqual(4.5);
+		expect(contrastRatio(text, hover)).toBeGreaterThanOrEqual(4.5);
 	});
 });
 
