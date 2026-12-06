@@ -79,10 +79,14 @@ change them here first when they change.
 - **Plan limits** (issue 555). A button after the waiting button and
   before Chops shows each agent's mark and its 5-hour window, such as "42%",
   by the owner's choice even when the weekly window is more used; a plan
-  without one, such as Codex Free, shows its first window (monthly). At 80%
-  used or more that number turns amber (`--behind`) and bold, with a
-  warning triangle, so color is not alone. An agent whose limits are on but that gave no numbers shows a
-  dash. When one agent has two accounts, such as two Claude subscriptions
+  without one, such as Codex Free, shows its first window (monthly). The
+  percentage and each detailed meter use their own reading's color: green
+  (`--untracked`) below 50%, the theme's blue (`--ahead`) from 50% to below
+  80%, amber (`--behind`) from 80% to below 95%, and red (`--error`) at 95%
+  and above. The theme's colors can be adjusted on the percentage for
+  text contrast. At 80% or higher, the number is bold, with a warning triangle
+  and the accessible text "nearly used up". An agent whose limits are on
+  but that gave no numbers shows a muted dash. When one agent has two accounts, such as two Claude subscriptions
   with their own config folders, each of its marks is followed by what is
   left of its row's name without the agent's words ("Personal" for "Claude
   Personal"), cut short with an ellipsis; one account shows no name. The
@@ -2772,7 +2776,12 @@ logins. The app never reads a tracker login and never signs in.
   agents" shows under the cards. A group with nothing to show is left out.
   Settings, Layout has three groups, in this order: "Window" (Sidebar side,
   then Zoom), "Plan limits" ("Where the limits show": in the title bar or
-  at the foot of the sidebar), and "Files" (Show ignored files). Its
+  at the foot of the sidebar, and "Usage colors", with one picker for each
+  range and "Restore default colors"), and "Files" (Show ignored files). The
+  colors take effect and save as they are picked. Restoring the defaults
+  makes the ranges follow the active theme again. A custom color with too
+  little contrast stays on the meter fill, and the percentage uses the
+  theme's text color. Layout's
   description is one sentence. Each choice follows what is saved until the
   person changes it, and again once it is put back to what is saved, so a
   zoom the zoom keys save while Settings is open is kept by a later Save

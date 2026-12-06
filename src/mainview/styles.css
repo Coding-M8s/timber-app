@@ -201,8 +201,8 @@ pre:focus-visible {
 
 /*
  * Plan limits (issue 555): each agent's mark and its 5-hour window, in the
- * title bar or at the foot of the sidebar. At 80% used the number turns the
- * amber of "behind" with a warning mark, so color is not alone.
+ * title bar or at the foot of the sidebar. From 80% used, a warning mark
+ * and bold text accompany the reading.
  */
 .limits-anchor {
 	position: relative;
@@ -388,11 +388,6 @@ pre:focus-visible {
 	display: block;
 	height: 100%;
 	border-radius: 3px;
-	background: var(--text-2);
-}
-
-.limits-row-warn .limits-fill {
-	background: var(--behind);
 }
 
 .limits-percent {
@@ -3383,6 +3378,12 @@ pre:focus-visible {
 .theme-color {
 	display: grid;
 	grid-template-columns: 28px minmax(0, 1fr) minmax(0, 168px) 74px;
+	align-items: center;
+	gap: 8px;
+}
+
+.plan-limits-color {
+	display: flex;
 	align-items: center;
 	gap: 8px;
 }

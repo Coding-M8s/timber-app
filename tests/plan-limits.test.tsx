@@ -192,6 +192,20 @@ describe("when the readout shows", () => {
 });
 
 describe("on the mock engine", () => {
+	test("color picks preview immediately and overlapping saves settle with the newest colors persisted", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		const first = store.setPlanLimitsColors({ low: "#f0c010" });
+		const latest = { low: "#f0c010", critical: "#f0c030" };
+		const second = store.setPlanLimitsColors(latest);
+		expect(store.getState().planLimitsColorsPending).toEqual(latest);
+		await second;
+		expect(store.getState().planLimitsColorsPending).toBeNull();
+		expect(store.getState().preferences.planLimitsColors).toEqual(latest);
+		expect((await engine.loadPreferences()).planLimitsColors).toEqual(latest);
+		await first;
+	});
+
 	async function started() {
 		const engine = createMockEngine();
 		const store = createAppStore(engine, () => () => {});

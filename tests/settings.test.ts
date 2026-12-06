@@ -1,3 +1,4 @@
+import { defaultPreferences } from "../src/shared/preferences";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,6 +38,16 @@ describe("writeSettings and readSettings", () => {
 		await writeSettings(file, saved);
 		expect(await readSettings(file)).toEqual(saved);
 		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, ...saved });
+	});
+
+	test("plan limit color overrides and restored defaults survive reading the settings file again", async () => {
+		const file = freshFile();
+		const preferences = { ...defaultPreferences(), planLimitsColors: { medium: "#123abc", critical: "#fbefff" } };
+		await writeSettings(file, { ...saved, preferences });
+		expect((await readSettings(file)).preferences?.planLimitsColors).toEqual(preferences.planLimitsColors);
+
+		await writeSettings(file, { ...saved, preferences: { ...preferences, planLimitsColors: {} } });
+		expect((await readSettings(file)).preferences?.planLimitsColors).toEqual({});
 	});
 
 	test("replace the file whole and leave no temporary file behind", async () => {

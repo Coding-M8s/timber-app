@@ -1,3 +1,4 @@
+import { PLAN_LIMITS_COLOR_LABELS } from "./plan-limits-colors";
 import { wordsOf } from "../shared/issue-search";
 import { SHORTCUT_LABELS, shortcutGroups } from "../shared/shortcuts";
 import { SETTINGS_NAV_FOOT, SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "./shell";
@@ -52,7 +53,7 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
 export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly SearchItem[]>> = {
 	layout: [
 		...inGroup("Window", ["Sidebar side", "Zoom"]),
-		...inGroup("Plan limits", ["Where the limits show"]),
+		...inGroup("Plan limits", ["Where the limits show", "Usage colors", ...Object.values(PLAN_LIMITS_COLOR_LABELS)]),
 		...inGroup("Files", ["Show ignored files"]),
 	],
 	tags: [{ label: "Tags" }, ...inGroup("Merged worktrees", ["Merged worktree name"])],

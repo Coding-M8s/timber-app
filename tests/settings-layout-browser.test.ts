@@ -17,7 +17,7 @@ const FOCUSED = `(() => {
 	const element = document.activeElement;
 	if (element instanceof HTMLInputElement && element.type === "radio") return element.name + ":" + element.value;
 	if (element instanceof HTMLInputElement && element.type === "checkbox") return element.closest("label").querySelector(".check-text").firstChild.textContent;
-	if (element instanceof HTMLSelectElement) return element.labels[0].textContent;
+	if (element instanceof HTMLSelectElement || element instanceof HTMLInputElement && element.type === "color") return element.labels[0].textContent.trim();
 	return element.textContent;
 })()`;
 
@@ -49,12 +49,70 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 4; step += 1) {
+		for (let step = 0; step < 8; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "Zoom", "plan-limits-place:title-bar", "Show ignored files", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "Zoom", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("usage colors reflect each window, save separately, and reset to the current theme", async () => {
+		const button = "document.querySelector('.limits-sidebar .limits-button')";
+		const picker = (index: number) => `${PANEL}.querySelectorAll('input[type=color]')[${index}]`;
+		const fillColors = "[...document.querySelectorAll('.limits-fill')].map(fill => getComputedStyle(fill).backgroundColor)";
+		await page.evaluate(`(async () => {
+			await ${STORE}.savePreferences({ planLimitsPlace: "sidebar" });
+			window.timberTestEngine.setUsage("claude", { state: "read", windows: [49.9, 50, 79.9, 80, 94.9, 95].map((percentUsed, index) => ({ label: index ? "Weekly" : "5-hour", percentUsed, resetsAt: null, model: index === 5 ? "Fable" : null })) });
+			window.timberTestEngine.setUsage("codex", { state: "unavailable" });
+			await ${STORE}.refreshAgentUsage();
+		})()`);
+		await page.until(`${button}?.textContent.includes("50%")`, "readings showed");
+		await page.evaluate(`${button}.click()`);
+		const defaults = await page.evaluate<string[]>(fillColors);
+		expect(defaults).toHaveLength(6);
+		expect(new Set(defaults).size).toBe(4);
+		expect(defaults[1]).toBe(defaults[2]!);
+		expect(defaults[3]).toBe(defaults[4]!);
+		expect(await page.evaluate(`document.querySelectorAll(".limits-row .limits-warning").length`)).toBe(3);
+		await page.press("Escape");
+		const unavailable = ".limits-glance-none";
+		const neutral = await page.evaluate<string>(`getComputedStyle(document.querySelector('${unavailable}')).color`);
+
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${picker(3)} != null`, "four usage color pickers showed");
+		const pick = (index: number, color: string) => page.evaluate(`(() => {
+			const field = ${picker(index)};
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "${color}");
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`);
+		await pick(0, "#ffe17b");
+		await pick(3, "#000000");
+		await page.until(`${STORE}.getState().preferences.planLimitsColors?.critical === "#000000"`, "the colors were saved");
+		expect(await page.evaluate(`${STORE}.getState().preferences.planLimitsColors`)).toEqual({ low: "#ffe17b", critical: "#000000" });
+		expect(await page.evaluate(`getComputedStyle(document.querySelector(".limits-glance-value")).color`)).toBe("rgb(255, 225, 123)");
+		expect(await page.evaluate(`getComputedStyle(document.querySelector('${unavailable}')).color`)).toBe(neutral);
+		await page.evaluate(`${STORE}.closeDialog()`);
+		await page.evaluate(`${button}.click()`);
+		expect(await page.evaluate(fillColors)).toEqual(["rgb(255, 225, 123)", ...defaults.slice(1, 5), "rgb(0, 0, 0)"]);
+		expect(await page.evaluate(`(() => {
+			const row = document.querySelector(".limits-model .limits-row");
+			const percent = row.querySelector(".limits-percent > span");
+			return getComputedStyle(percent).color === getComputedStyle(document.querySelector(".limits-title")).color
+				&& row.querySelector(".limits-warning") !== null
+				&& row.textContent.includes("nearly used up");
+		})()`)).toBe(true);
+		await page.press("Escape");
+
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
+		await page.until(`${picker(3)}?.value === "#000000"`, "saved colors showed on reopen");
+		await page.evaluate(`[...${PANEL}.querySelectorAll("button")].find(button => button.textContent === "Restore default colors").click()`);
+		await page.until(`Object.keys(${STORE}.getState().preferences.planLimitsColors).length === 0`, "default colors were saved");
+		await page.evaluate(`${STORE}.closeDialog()`);
+		await page.evaluate(`${button}.click()`);
+		expect(await page.evaluate(fillColors)).toEqual(defaults);
+		await page.press("Escape");
+		await page.evaluate(`${STORE}.savePreferences({ planLimitsPlace: "title-bar" })`);
 	}, 30_000);
 
 	test("Save keeps a zoom the zoom keys saved after the side was changed", async () => {
