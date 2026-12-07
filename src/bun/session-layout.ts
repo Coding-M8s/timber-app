@@ -68,7 +68,10 @@ import type { RunningSession } from "./terminals";
  *   in its conversation. A workflow's own agent (issue 640) is read as its
  *   agent typed into a Terminal chip by its own name, keeps its chip's name,
  *   and when it cannot come back whole stays running with a reason that
- *   names the workflow. Snoozed worktrees are kept with their sessions.
+ *   names the workflow. It is read the same way at quit, so a running one
+ *   found in its conversation comes back after a restart as that typed
+ *   agent, under its chip's name; one not found is left out, as before.
+ *   Snoozed worktrees are kept with their sessions.
  *   As for the rest, the file is written only at quit.
  */
 
@@ -291,6 +294,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	}
 
 	const READ_NONE: Reading = { attempts: false, workflows: false };
+	/** At quit a workflow's own agent is read as typed, so a running one comes back after a restart; an arena attempt's only when asked to sleep. */
+	const QUIT_READING: Reading = { attempts: false, workflows: true };
 
 	/** `attempt`: an arena attempt's agent, which Timber started in a new conversation with arguments of its own. */
 	interface Typed { program: AgentId; row: string | null; executable: string; process: ForegroundProcess; folder: string; attempt: boolean }
@@ -383,8 +388,8 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			const agent = typed.get(session.id);
 			if (agent !== undefined) {
 				const id = typedIds.get(session.id);
-				// Found nowhere, or found twice: a shell.
-				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: "terminal" as const, agent: null, typed: null, conversation: null };
+				// Found nowhere, or found twice: a shell, or for an agent from Timber's own command, an agent with no name, which is never saved.
+				if (id === undefined || [...typedIds.values()].filter(other => other === id).length > 1) return { ...session, kind: session.kind === "agent" ? "agent" as const : "terminal" as const, agent: null, typed: null, conversation: null };
 				return { ...session, kind: "terminal" as const, agent: null, typed: { program: agent.program, row: agent.row, executable: agent.executable, ...ownFolder(agent) }, conversation: id };
 			}
 			return found.has(session.id) ? { ...session, conversation: found.get(session.id)! } : session;
@@ -486,7 +491,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 	 * saved, and why it could not come back whole if it slept now, or null.
 	 * Every session is read, so the rules that tell conversations apart see
 	 * all of them, as at quit. A workflow's own agent is always read as typed
-	 * here (issue 640), never at quit: a running one is not saved.
+	 * here (issue 640), and at quit too (`QUIT_READING`).
 	 */
 	function inspect(ids: readonly string[], attempts = false): Inspected[] {
 		const all = running();
@@ -659,7 +664,7 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (saved || newer || discarded) return;
 			saved = true;
 			try {
-				const live = withConversations(running());
+				const live = withConversations(running(), undefined, QUIT_READING);
 				write(serializeSavedSessions(buildSavedSessions(live, shown, selected, carry)));
 			} catch (error) {
 				warn(`Could not save which sessions are open to ${file}: ${messageOf(error)}`);

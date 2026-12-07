@@ -13417,3 +13417,25 @@ Run on 2026-12-06, Linux x64 with Bun 1.4.5, against the mock engine:
 - Not run: the desktop app, so Copy and Paste in the pane menu and dragging
   an asleep tab are not verified in the desktop webview (update this line
   when they are tried); macOS; Windows; and the full suite (CI runs it).
+
+## A workflow's own agent still running at quit comes back after a restart (follows issue 640)
+
+On 2026-12-07, on Linux x64 with Bun 1.4.5:
+
+- tests/session-layout.test.ts, "a workflow's own agent (issue 640)": at
+  quit a running Claude Code started by a workflow's own command is saved
+  as its agent typed into a Terminal chip, with its chip's name, in the
+  conversation of its own process, reading only its own process; at quit
+  one whose conversation cannot be found (a Codex with a prompt among its
+  arguments, a wrapper that runs no agent Timber knows) is left out of the
+  file; at quit an arena attempt's agent is still not read.
+- tests/sleep-window.test.tsx, "a workflow's own agent in the mock (issue
+  640)": the mock engine saves a running one at quit as a typed chip with
+  its name and conversation, and leaves out one that is no agent Timber
+  can bring back.
+- Both new "saved at quit" tests fail with the fix stashed and pass with it.
+- `bun run test tests/session-layout.test.ts tests/sleep-window.test.tsx
+  tests/session-sleep.test.ts tests/session-layout-split.test.ts
+  tests/terminals.test.ts`: 288 pass, 0 fail. `bun run typecheck`,
+  `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base
+  origin/main` pass.

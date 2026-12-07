@@ -8326,8 +8326,13 @@ each starts when it is shown.
     snooze of its worktree puts none to sleep. Two such agents of one
     program in one worktree are never searched for, and one conversation
     found for both is kept for neither, so they never trade. It is read
-    only when asked to sleep, never at quit, so a running one is still not
-    saved. Finding it reads /proc, so on macOS and Windows it stays awake.
+    the same way at quit (`QUIT_READING` in `session-layout.ts`; the mock
+    engine saves it as it would sleep), so a running one found in its
+    conversation comes back after a restart as its agent typed into a
+    Terminal chip under its chip's name; one not found is left out of the
+    file, as an agent with no name always was. An arena attempt's agent is
+    still read only when asked to sleep. Finding it reads /proc, so on
+    macOS and Windows it stays awake and is not saved at quit.
   - *How.* `createSessionSleep` (`src/bun/session-sleep.ts`) takes one
     request at a time. The layout keeps each slept session in the carry
     (`SavedCarry.put`, `src/shared/saved-sessions.ts`) with `asleep`, at the

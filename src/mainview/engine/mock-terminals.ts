@@ -588,8 +588,8 @@ export function createMockTerminals(
 	}
 
 	function saveSessions(): void {
-		// One left out of saves still sleeps as any other does; only the save skips it.
-		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => liveOf(acted) ?? []);
+		// One left out of saves still sleeps as any other does; only the save skips it. A workflow's own agent is saved as it would sleep, as the main process reads it at quit.
+		const running = [...sessions.values()].filter(acted => !unsaved.has(acted.session.id)).flatMap(acted => sleepingOf(acted, false) ?? []);
 		storage.write(serializeSavedSessions(buildSavedSessions(running, shown, selectedId, carry)));
 	}
 
