@@ -101,6 +101,16 @@ describe("setupOf", () => {
 		expect(setup.ok && setup.setup?.[0]).toBe("/bin/timber");
 	});
 
+	test("resolving a paused rebase runs timber rebase --resolve, only while the rebase is paused there", () => {
+		const paused = () => true;
+		expect(setupOf(asked({ timberRebaseResolve: { note: "keep $(x)" } }), null, ready, undefined, paused))
+			.toEqual({ ok: true, setup: ["/bin/timber", "rebase", "--resolve", "--resolve-note=keep $(x)", "--", worktree.path] });
+		expect(setupOf(asked({ timberRebaseResolve: {} }), null, ready, undefined, paused)).toEqual({ ok: true, setup: ["/bin/timber", "rebase", "--resolve", "--", worktree.path] });
+		expect(failedWith(setupOf(asked({ timberRebaseResolve: {} }), null, ready))).toStartWith("No rebase is paused in");
+		expect(failedWith(setupOf(asked({ timberRebaseResolve: {}, agent: "Claude" }), claude, ready, undefined, paused))).toBe("The request to resolve the rebase with Timber cannot be read. Nothing was started.");
+		expect(sessionBaseNameOf(asked({ timberRebaseResolve: {} }), parts(), "main", () => "plain")).toBe("Resolve");
+	});
+
 	test("a request that cannot be read, or no Timber", () => {
 		expect(failedWith(setupOf(asked({ timberWorktreeSetup: {} }), claude, ready))).toBe("The request for Timber setup cannot be read. Nothing was started.");
 		expect(failedWith(setupOf(asked({ timberWorktreeSetup: { workflow: "../x" } }), null, ready))).toBe("The request for Timber setup cannot be read. Nothing was started.");

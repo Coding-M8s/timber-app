@@ -19,7 +19,7 @@ import { PROBE_ANSWER } from "../src/shared/program-status";
 import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
-import { PROMPT_STILL_STARTING, promptNotReadyMessage } from "../src/shared/agent-prompt";
+import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
 import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, type SessionNaming, type TerminalChange, type TerminalOutput, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
 import type { WorkflowList } from "../src/shared/workflows";
 
@@ -1235,15 +1235,6 @@ sleep 5
 				expect(printed(session.id)).not.toContain("Write tests");
 			});
 
-			test("the prompt to resolve a rebase that is never sent says the rebase is still paused, not to run a chop", async () => {
-				startWithAgents({ promptWaitMilliseconds: 300 });
-				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Claude Code" }, { ...prompt, rebase: true });
-				if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
-				expect(result.session.prompt).toEqual({ state: "pending" });
-				expect(await until(() => promptOf(result.session.id)?.state === "not-sent")).toBe(true);
-				expect(promptOf(result.session.id)).toEqual({ state: "not-sent", message: promptNotReadyMessage("Claude Code", 300, "rebase") });
-			});
-
 			test("an agent that ends first gets nothing, and the session says so", async () => {
 				startWithAgents();
 				const session = await openedWithPrompt("Claude Code");
@@ -1517,6 +1508,58 @@ sleep 5
 		function running(name: string): boolean {
 			return Bun.spawnSync(["pgrep", "-f", join(root, "agent bin", name)], { stdout: "pipe" }).exitCode === 0;
 		}
+
+		describe("timber rebase --resolve (issue 718)", () => {
+			/** A pretend Timber that writes each argument it got to `args`, ended by a NUL, as no shell would leave them. */
+			function argvTimber(): { path: string; args: () => string[] } {
+				const bin = mkdtempSync(join(root, "resolve bin "));
+				const path = join(bin, "timber");
+				const out = join(bin, "args");
+				writeFileSync(path, `#!/bin/sh\nprintf '%s\\0' "$@" > '${out}'\necho resolve-ran\n`);
+				chmodSync(path, 0o755);
+				return { path, args: () => existsSync(out) ? readFileSync(out, "utf8").split("\0").slice(0, -1) : [] };
+			}
+
+			test("runs the Timber found, by its arguments, with a hostile note as one argument no shell reads", async () => {
+				const timber = argvTimber();
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				const note = "Keep \"both\" sides; don't run $(touch pwned) or `touch pwned2`\n-x --base main";
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: { note } });
+				if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+				expect(result.session).toMatchObject({ kind: "timber", name: "Resolve" });
+				expect(await until(() => timber.args().length > 0)).toBe(true);
+				expect(timber.args()).toEqual(["rebase", "--resolve", `--resolve-note=${note}`, "--", worktree]);
+				expect(existsSync(join(worktree, "pwned")) || existsSync(join(worktree, "pwned2"))).toBe(false);
+			});
+
+			test("a blank note leaves --resolve-note out", async () => {
+				const timber = argvTimber();
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				expect((await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} })).outcome).toBe("opened");
+				expect(await until(() => timber.args().length > 0)).toBe(true);
+				expect(timber.args()).toEqual(["rebase", "--resolve", "--", worktree]);
+			});
+
+			test("with no rebase paused, as Git says in the worktree, Timber is not started, since it would start a new rebase", async () => {
+				const timber = argvTimber();
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }) });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} });
+				expect(result).toEqual({ outcome: "failed", message: `No rebase is paused in ${worktree} now, so Timber was not asked to resolve one. Nothing was started.` });
+				expect(sessions.list()).toEqual([]);
+			});
+
+			test("no usable Timber, a note Timber would refuse, or anything else asked beside it starts nothing", async () => {
+				const timber = argvTimber();
+				startWithAgents({ rebasePaused: async () => true });
+				expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {} })).toMatchObject({ outcome: "not-configured" });
+				startWithAgents({ timber: async () => ({ state: "ready", source: "path", path: timber.path, version: "0.5.0" }), rebasePaused: async () => true });
+				for (const extra of [{ agent: "Claude Code" }, { timberWorktreeSetup: {} }, { name: "mine" }, { timberRebaseResolve: { note: "x".repeat(4001) } }, { timberRebaseResolve: { note: 7 as never } }]) {
+					expect(await sessions.open({ repository, worktree, cols: 80, rows: 24, timberRebaseResolve: {}, ...extra })).toMatchObject({ outcome: "failed" });
+				}
+				expect(sessions.list()).toEqual([]);
+				expect(timber.args()).toEqual([]);
+			});
+		});
 
 		describe("arena attempts", () => {
 			const wanted = { arena: "demo", attempt: "codex-1" };

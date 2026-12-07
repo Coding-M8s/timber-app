@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ArenaLaunch } from "../src/shared/arenas";
 import {
-	attemptLaunchOf, checkOpenRequest, chopRequestProblem, notStartedWords, requestedAgentName, requestedAttemptOf, requestedSetupOf, reviewChopOf, savedAgentCalled, setupCommandOf,
+	attemptLaunchOf, checkOpenRequest, chopRequestProblem, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, reviewChopOf, savedAgentCalled, setupCommandOf,
 	workflowAgentOf, workflowRequestReadable,
 } from "../src/shared/open-request";
 import type { TimberStatus } from "../src/shared/model";
@@ -190,5 +190,42 @@ describe("workflowAgentOf", () => {
 		expect(workflowAgentOf(of(), { ok: false, message: "boom." })).toEqual({ ok: false, result: { outcome: "failed", message: "Could not read the agent of the review workflow: boom. Nothing was started." } });
 		expect(workflowAgentOf(of(), { ok: true, workflows: [] })).toMatchObject({ ok: false, result: { outcome: "not-configured", message: `Timber lists no workflow called "review" for /repo now. Nothing was started.` } });
 		expect(workflowAgentOf(of(), listing({ kind: "not-set" }))).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
+	});
+});
+
+describe("requestedResolveOf and resolveCommandOf (issue 718)", () => {
+	const unreadable = { ok: false, result: { outcome: "failed", message: "The request to resolve the rebase with Timber cannot be read. Nothing was started." } } as const;
+	const ready: TimberStatus = { state: "ready", source: "path", path: "/bin/timber", version: "0.5.0" };
+
+	test("no request, no note, a blank note, and a note kept as typed", () => {
+		expect(requestedResolveOf(request(), undefined)).toEqual({ ok: true, resolve: null });
+		expect(requestedResolveOf(request({ timberRebaseResolve: {} }), undefined)).toEqual({ ok: true, resolve: { note: null } });
+		expect(requestedResolveOf(request({ timberRebaseResolve: { note: " \n " } }), undefined)).toEqual({ ok: true, resolve: { note: null } });
+		expect(requestedResolveOf(request({ timberRebaseResolve: { note: " $(x) `y`\n" } }), undefined)).toEqual({ ok: true, resolve: { note: " $(x) `y`\n" } });
+	});
+
+	test("it starts on its own: with anything else beside it, it cannot be read", () => {
+		const extras: Partial<OpenTerminalRequest>[] = [
+			{ agent: "a" }, { multiplexer: "m" }, { timberWorktreeSetup: {} }, { arenaAttempt: { arena: "a", attempt: "b" } }, { workflowAgent: { workflow: "w" } },
+			{ review: "r" }, { resume: id }, { name: "n" }, { restore: { worktree: "w", index: 0 } },
+		];
+		for (const extra of extras) expect(requestedResolveOf(request({ timberRebaseResolve: {}, ...extra }), undefined)).toEqual(unreadable);
+		expect(requestedResolveOf(request({ timberRebaseResolve: {} }), { kind: "command", name: "c", text: "ls" })).toEqual(unreadable);
+		expect(requestedResolveOf(request({ timberRebaseResolve: null as never }), undefined)).toEqual(unreadable);
+		// Setup beside it is refused from the other side too.
+		expect(requestedSetupOf(request({ timberWorktreeSetup: {}, timberRebaseResolve: {} }), false)).toMatchObject({ ok: false });
+	});
+
+	test("a note Timber would refuse is refused before anything starts", () => {
+		for (const note of ["x".repeat(4001), "a\0b", 7 as never]) {
+			expect(requestedResolveOf(request({ timberRebaseResolve: { note } }), undefined)).toMatchObject({ ok: false, result: { outcome: "failed" } });
+		}
+	});
+
+	test("only a ready Timber runs it, with the arguments built from the note", () => {
+		expect(resolveCommandOf(ready, "/repo/w", { note: null })).toEqual({ ok: true, timber: "/bin/timber", arguments: ["rebase", "--resolve", "--", "/repo/w"] });
+		expect(resolveCommandOf(ready, "/repo/w", { note: "-x" })).toEqual({ ok: true, timber: "/bin/timber", arguments: ["rebase", "--resolve", "--resolve-note=-x", "--", "/repo/w"] });
+		expect(resolveCommandOf({ state: "not-found", source: "path", path: null }, "/repo/w", { note: null })).toMatchObject({ ok: false, result: { outcome: "not-configured" } });
+		expect(noPausedRebase("/repo/w")).toEqual({ ok: false, result: { outcome: "failed", message: "No rebase is paused in /repo/w now, so Timber was not asked to resolve one. Nothing was started." } });
 	});
 });

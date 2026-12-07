@@ -1,7 +1,8 @@
-import type { AgentSetting } from "../shared/agent";
-import { type AgentLocation, type RepositoryPick, defaultAgent, describeNoDefaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
+import { agentByExecutable, executableName } from "../shared/agent-registry";
 import type { Worktree } from "../shared/model";
-import { type RebaseResult, shortBase } from "../shared/timber-rebase";
+import type { TimberSettingsReadResult } from "../shared/timber-config";
+import { RESOLVE_NOTE_LIMIT, type RebaseResult, rebaseResolveArguments, resolveNoteOf, shortBase } from "../shared/timber-rebase";
+import { describeTimberCommand } from "../shared/timber-result";
 import type { SubmissionOutcome } from "./store/submission";
 
 /**
@@ -34,33 +35,79 @@ export function hasLocalChanges(worktree: Worktree): boolean {
 
 /** What the dialog does under its title when Timber reports how the rebase ended. */
 export const REBASE_REPORTS_RESULT =
-	"Timber rebases this worktree, and this dialog shows how it ended. A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with the repository's default agent.";
+	"Timber rebases this worktree, and this dialog shows how it ended. A rebase that stops on conflicts stays paused for you to resolve in this worktree, in a terminal or with Timber's configured agent.";
 
-/** The conflicts view's agent button, when there is no default agent to name. */
+/** The conflicts view's agent button, when there is no agent to name. */
 export const RESOLVE_WITH_AI = "Resolve with AI";
 
 /** What the conflicts view's agent button does, as its tooltip when it can start. */
 export const RESOLVE_WITH_AGENT_TITLE =
-	"Start this agent in the worktree, and send it one prompt to resolve the conflicts, stage them, and continue the rebase, asking you when a conflict is unclear. It never aborts the rebase.";
+	"Run the command shown in a new terminal in this worktree. Timber makes a recovery backup of the worktree first, then starts this agent there to resolve the conflicts, and asks you before it continues the rebase.";
 
-/** The conflicts view's agent button: the default agent to name, or why it cannot start. */
+/** The label of the conflicts view's optional note. */
+export const RESOLVE_NOTE_LABEL = "Note for the agent";
+
+/** Under the note. */
+export const RESOLVE_NOTE_HINT = "Optional. Timber adds it to what it tells the agent, as typed, with spaces at either end trimmed. Leave it empty to add nothing.";
+
+/** The toast when Resolve is asked for again while Timber still resolves the rebase in that worktree. */
+export const RESOLVE_ALREADY_RUNNING = "Timber is already resolving this rebase. Its session is shown.";
+
+/** The handoffs Timber takes in `[agent].resolve_handoff`. Timber never guesses one from the executable. */
+const RESOLVE_HANDOFFS: readonly unknown[] = ["codex", "claude", "cursor", "wrapper"];
+
+/** Why the agent button is off. */
+export const RESOLVE_BLOCKED = {
+	timber: "Timber is not ready, so it cannot resolve the rebase.",
+	reading: "Reading Timber's settings for this repository.",
+	noAgent: "Timber has no [agent] for this repository. Set one in Settings, Timber, or with timber setup.",
+	noHandoff: "Timber's [agent] has no resolve handoff (resolve_handoff), so Timber cannot hand it the conflicts. Choose one with timber setup, in the Rebase --resolve section.",
+	note: `The note is longer than ${RESOLVE_NOTE_LIMIT} characters, which Timber does not take.`,
+} as const;
+
+/** The conflicts view's agent button: the agent to name, or why it cannot start. */
 export interface ResolveChoice {
 	/** "Resolve with <agent>", or `RESOLVE_WITH_AI` when there is none. */
 	label: string;
-	/** Why the button is off, or null when it starts the agent. */
+	/** Why the button is off, or null when it starts Timber. */
 	blocked: string | null;
 }
 
 /**
- * The button for a repository's default agent (`defaultAgent`): the
- * repository's own pick when it names one, else the first saved agent found.
- * While the app does not know yet which agents are installed, it stays off,
- * so it never offers an agent that turns out to be missing.
+ * The button for Timber's `[agent]` as it applies to the repository
+ * (`effective` from `readTimberSettings`; null while it is read), named by
+ * the agent its command is, or else by the command's executable. Off, with
+ * the reason, while Timber is not ready, when the settings cannot be read,
+ * with no `[agent]` (left out, or turned off), or with no
+ * `resolve_handoff`, as Timber refuses `--resolve` then. Its `enabled` does
+ * not matter to Timber here.
  */
-export function resolveChoice(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: RepositoryPick): ResolveChoice {
-	const agent = defaultAgent(agents, locations, pick);
-	if (agent !== null) return { label: `Resolve with ${agent.name}`, blocked: null };
-	return { label: RESOLVE_WITH_AI, blocked: describeNoDefaultAgent(whyNoDefaultAgent(agents, locations, pick)) };
+export function resolveChoice(timberReady: boolean, settings: TimberSettingsReadResult | null): ResolveChoice {
+	const off = (blocked: string): ResolveChoice => ({ label: RESOLVE_WITH_AI, blocked });
+	if (!timberReady) return off(RESOLVE_BLOCKED.timber);
+	if (settings === null) return off(RESOLVE_BLOCKED.reading);
+	if (settings.outcome !== "read") return off(`Timber's settings for this repository could not be read: ${settings.failure.diagnostic}`);
+	const agent: unknown = settings.settings.effective.agent;
+	if (typeof agent !== "object" || agent === null) return off(RESOLVE_BLOCKED.noAgent);
+	const { command, resolve_handoff: handoff } = agent as { command?: unknown; resolve_handoff?: unknown };
+	if (typeof command !== "string" || command === "") return off(RESOLVE_BLOCKED.noAgent);
+	if (!RESOLVE_HANDOFFS.includes(handoff)) return off(RESOLVE_BLOCKED.noHandoff);
+	return { label: `Resolve with ${agentByExecutable(command)?.name ?? executableName(command)}`, blocked: null };
+}
+
+/**
+ * The command the agent button runs, worded from the same arguments the main
+ * process runs (`rebaseResolveArguments`), with the note as Timber gets it:
+ * left out when blank. A note Timber would refuse is shown left out too; the
+ * button is off then (`resolveNoteBlocked`).
+ */
+export function rebaseResolveCommandFor(worktreePath: string, noteText: string): string {
+	return describeTimberCommand(rebaseResolveArguments(worktreePath, resolveNoteOf(noteText) ?? null));
+}
+
+/** Why the note keeps the agent button off, or null when it does not. */
+export function resolveNoteBlocked(noteText: string): string | null {
+	return resolveNoteOf(noteText) === undefined ? RESOLVE_BLOCKED.note : null;
 }
 
 /** Above Timber's reason when it refused to start. */

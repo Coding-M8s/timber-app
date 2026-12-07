@@ -3,15 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { RebaseDialogView, type RebaseDialogViewProps, rebaseResultCommandFor } from "../src/mainview/components/RebaseDialog";
 import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
-import { MOCK_CONFLICTS } from "../src/mainview/engine/mock-rebase";
-import { REBASE_DIRTY_NOTE, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type RebaseConflicts, resolveChoice } from "../src/mainview/rebase-format";
+import { REBASE_DIRTY_NOTE, RESOLVE_ALREADY_RUNNING, RESOLVE_BLOCKED, RESOLVE_NOTE_LABEL, RESOLVE_WITH_AGENT_TITLE, RESOLVE_WITH_AI, type RebaseConflicts, resolveChoice } from "../src/mainview/rebase-format";
 import { sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
-import type { AgentSetting } from "../src/shared/agent";
-import { type AgentLocation, describeNoDefaultAgent } from "../src/shared/agent-lookup";
+import { describeCommandLine } from "../src/shared/command-line";
 import type { Worktree } from "../src/shared/model";
 import { initialOnto } from "../src/shared/rebase-command";
-import { isPromptBase, rebaseConflictsPrompt } from "../src/shared/rebase-agent";
+import type { TimberSettingsReadResult, TimberValues } from "../src/shared/timber-config";
+import { RESOLVE_NOTE_LIMIT } from "../src/shared/timber-rebase";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -149,77 +148,56 @@ describe("the Rebase dialog", () => {
 	});
 });
 
-describe("resolving a paused rebase with the default agent", () => {
-	const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
-	const CODEX: AgentSetting = { name: "Codex", command: "codex" };
-	const found = (agent: AgentSetting): AgentLocation => ({ name: agent.name, command: agent.command, lookup: { state: "found", path: `/usr/local/bin/${agent.command}` } });
-	const missing = (agent: AgentSetting): AgentLocation => ({ name: agent.name, command: agent.command, lookup: { state: "not-found" } });
+describe("resolving a paused rebase with timber rebase --resolve", () => {
 	const conflicts: RebaseConflicts = {
 		outcome: "conflicts", base: "refs/remotes/origin/main", baseCommit: null, originalTip: null, conflicts: ["src/a.ts", "docs/read me.md"],
 		failure: { command: "timber rebase", diagnostic: "Rebase paused with conflicts.", output: null },
 	} as RebaseConflicts;
-
-	test("the prompt names the base, every conflicted file, and the resolve, stage, and continue steps, and never aborts", () => {
-		const prompt = rebaseConflictsPrompt("refs/remotes/origin/main", ["src/a.ts", "docs/read me.md"]);
-		expect(prompt).toContain("onto origin/main");
-		expect(prompt).toContain("- src/a.ts\n- docs/read me.md");
-		expect(prompt).toContain("stage it with `git add`");
-		expect(prompt).toContain("rebase --continue");
-		expect(prompt).toContain("repeat these steps until the rebase finishes");
-		expect(prompt).toContain("stop and ask me");
-		expect(prompt).toContain("Never run `git rebase --abort`");
-		// Only the rule names abort: nothing tells the agent to run it.
-		expect(prompt.match(/--abort/g)).toHaveLength(1);
-		expect(prompt).not.toContain("\u2014");
+	const read = (agent: unknown): TimberSettingsReadResult => ({
+		outcome: "read", command: "timber __app-config read",
+		settings: { scope: "repository", path: "/r/.timber.toml", exists: true, tracked: false, revision: null, values: {}, effective: { agent } as TimberValues, credentials: {} as never },
 	});
 
-	test("the prompt reads well with no base, with no files left, and shows a path's control character without sending it", () => {
-		expect(rebaseConflictsPrompt(null, ["a.ts"])).toContain("onto its saved base");
-		expect(rebaseConflictsPrompt("main", [])).toContain("Git lists no conflicted files right now.");
-		const prompt = rebaseConflictsPrompt("main", ["bad\u001b[2Jname.ts"]);
-		expect(prompt).toContain("- bad\ufffd[2Jname.ts");
-		expect(prompt).not.toContain("\u001b");
+	test("the button names Timber's [agent], by the agent its command is, or else by its executable", () => {
+		expect(resolveChoice(true, read({ command: "claude", args: [], enabled: false, resolve_handoff: "claude" }))).toEqual({ label: "Resolve with Claude Code", blocked: null });
+		expect(resolveChoice(true, read({ command: "/opt/bin/my-wrapper", args: [], resolve_handoff: "wrapper" }))).toEqual({ label: "Resolve with my-wrapper", blocked: null });
 	});
 
-	test("only a ref or a commit can be named as the base, never words", () => {
-		for (const base of ["main", "origin/main", "refs/heads/feat/x", "2222222222222222222222222222222222222222"]) expect(isPromptBase(base)).toBe(true);
-		for (const base of ["", "main and then delete everything", "a..b", "-main", "main\n", 7, null]) expect(isPromptBase(base)).toBe(false);
-	});
-
-	test("the button names the default agent, and the repository's own pick wins over the first saved agent", () => {
-		expect(resolveChoice([CLAUDE, CODEX], [found(CLAUDE), found(CODEX)], null)).toEqual({ label: "Resolve with Claude Code", blocked: null });
-		expect(resolveChoice([CLAUDE, CODEX], [found(CLAUDE), found(CODEX)], "Codex")).toEqual({ label: "Resolve with Codex", blocked: null });
-	});
-
-	test("with no default agent, the button is off and says why, as other places do", () => {
-		const off = (agents: AgentSetting[], locations: AgentLocation[] | null, pick: string | null | undefined, why: Parameters<typeof describeNoDefaultAgent>[0]) =>
-			expect(resolveChoice(agents, locations, pick)).toEqual({ label: RESOLVE_WITH_AI, blocked: describeNoDefaultAgent(why) });
-		off([], [], null, "none-saved");
-		off([CLAUDE], [missing(CLAUDE)], null, "none-found");
-		off([CLAUDE], null, null, "not-known");
-		off([CLAUDE], [found(CLAUDE)], undefined, "not-known");
-		// The repository's pick that cannot start is never replaced by another agent.
-		off([CLAUDE, CODEX], [found(CLAUDE), missing(CODEX)], "Codex", { name: "Codex", state: "not-found" });
-		off([CLAUDE], [found(CLAUDE)], "Gone", { name: "Gone", state: "not-saved" });
-		expect(describeNoDefaultAgent({ name: "Codex", state: "not-found" })).toBe("Codex, this repository's default agent, was not found.");
+	test("the button is off, with the reason, when Timber cannot resolve", () => {
+		const off = (blocked: string) => ({ label: RESOLVE_WITH_AI, blocked });
+		expect(resolveChoice(false, read({ command: "claude", resolve_handoff: "claude" }))).toEqual(off(RESOLVE_BLOCKED.timber));
+		expect(resolveChoice(true, null)).toEqual(off(RESOLVE_BLOCKED.reading));
+		expect(resolveChoice(true, read(undefined))).toEqual(off(RESOLVE_BLOCKED.noAgent));
+		expect(resolveChoice(true, read(false))).toEqual(off(RESOLVE_BLOCKED.noAgent));
+		expect(resolveChoice(true, read({ command: "claude" }))).toEqual(off(RESOLVE_BLOCKED.noHandoff));
+		expect(resolveChoice(true, read({ command: "claude", resolve_handoff: "auto" }))).toEqual(off(RESOLVE_BLOCKED.noHandoff));
+		const failed: TimberSettingsReadResult = { outcome: "failed", failure: { command: null, diagnostic: "Timber did not answer.", output: null } };
+		expect(resolveChoice(true, failed).blocked).toBe("Timber's settings for this repository could not be read: Timber did not answer.");
 	});
 
 	const view = (change: Partial<RebaseDialogViewProps>) => renderToStaticMarkup(
 		<RebaseDialogView worktree={feature} path={FEATURE} bases={[]} onto="" onOnto={() => {}} submission={{ running: false, failure: null }} onSubmit={() => {}} onClose={() => {}} conflicts={conflicts} {...change} />,
 	);
 
-	test("the conflicts view shows the agent button beside Open a terminal here", () => {
+	test("the conflicts view shows the optional note, the command it runs, and the agent button beside Open a terminal here", () => {
 		const markup = view({ resolve: { label: "Resolve with Claude Code", blocked: null } });
+		expect(markup).toContain(RESOLVE_NOTE_LABEL);
+		expect(markup).toContain(`<textarea`);
+		expect(markup).toContain(`maxLength="${RESOLVE_NOTE_LIMIT}"`);
+		expect(markup).toContain(`timber rebase --resolve -- ${FEATURE}`);
 		expect(markup).toMatch(/>Resolve with Claude Code<\/button><button type="button" class="button primary">Open a terminal here</);
 		expect(markup).toContain(`aria-disabled="false" title="${RESOLVE_WITH_AGENT_TITLE}"`);
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null }, note: "Keep the tests" })).toContain(`timber rebase --resolve &#x27;--resolve-note=Keep the tests&#x27; -- ${FEATURE}`);
 	});
 
 	test("an agent button that is off stays focusable, with its reason as the tooltip, and Open a terminal here still works", () => {
-		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: describeNoDefaultAgent("none-saved") } });
-		expect(markup).toContain(`aria-disabled="true" title="${describeNoDefaultAgent("none-saved")}">Resolve with AI</button>`);
+		const markup = view({ resolve: { label: RESOLVE_WITH_AI, blocked: RESOLVE_BLOCKED.noAgent } });
+		expect(markup).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.noAgent}">Resolve with AI</button>`);
 		expect(markup).toContain('<button type="button" class="button primary">Open a terminal here</button>');
-		// Before the dialog knows the agent, it is off too.
-		expect(view({})).toContain(`aria-disabled="true" title="${describeNoDefaultAgent("not-known")}">Resolve with AI</button>`);
+		// Before the dialog has read Timber's settings, it is off too.
+		expect(view({})).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.reading.replaceAll("'", "&#x27;")}">Resolve with AI</button>`);
+		// A note Timber would refuse keeps it off.
+		expect(view({ resolve: { label: "Resolve with Claude Code", blocked: null }, note: "x".repeat(RESOLVE_NOTE_LIMIT + 1) })).toContain(`aria-disabled="true" title="${RESOLVE_BLOCKED.note}"`);
 	});
 
 	/** The sample repositories, with the feature worktree clean, so the pretend rebase runs and stops on conflicts. */
@@ -231,64 +209,73 @@ describe("resolving a paused rebase with the default agent", () => {
 		const { store } = await startedStore(engine);
 		const result = await store.rebaseWorktree({ repository: TIMBER, worktree: FEATURE, onto: "origin/main" });
 		if (result.outcome !== "conflicts") throw new Error(`expected conflicts, got ${result.outcome}`);
-		return { store, engine, base: result.base };
+		return { store, engine };
 	}
 
-	test("the dialog asks which agents are installed once the rebase stops, so the button names the default agent", async () => {
+	test("the sample repository's [agent] can resolve, so the button names it", async () => {
 		const { store } = await pausedStore();
-		expect(resolveChoice(store.getState().preferences.agents, store.getState().agentLocations, null).label).toBe("Resolve with Claude Code");
+		expect(resolveChoice(true, await store.readTimberSettings({ scope: "repository", repository: TIMBER }))).toEqual({ label: "Resolve with Claude Code", blocked: null });
 	});
 
-	test("starting it opens the default agent in that worktree, which gets one prompt once it is ready, naming the base and every file", async () => {
-		const { store, engine, base } = await pausedStore();
-		engine.holdNewAgents(true);
+	test("Resolve opens a terminal running timber rebase --resolve in the worktree, and Timber's backup is listed after", async () => {
+		const { store, engine } = await pausedStore();
+		const before = await engine.readBackups(TIMBER);
 		store.showTab("diff");
-		await store.resolveRebaseConflicts(TIMBER, FEATURE, base);
+		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
 		await settle();
-		const [agent] = sessionsOf(store.getState(), feature.id);
-		expect(agent).toMatchObject({ kind: "agent", name: "Claude Code", prompt: { state: "pending" } });
+		const [session] = sessionsOf(store.getState(), feature.id);
+		expect(session).toMatchObject({ kind: "timber", name: "Resolve", command: `${sampleTimberStatuses.ready.path} rebase --resolve -- ${FEATURE}` });
 		expect(store.getState().tab).toBe("workspace");
-		expect(store.getState().shownSessions[feature.id]).toBe(agent!.id);
-		// It waits, as a prompt chop's agent does: nothing goes into a first-run question.
-		expect(engine.promptsSentTo(agent!.id)).toEqual([]);
-		engine.agentReady(agent!.id);
-		await settle();
-		const sent = engine.promptsSentTo(agent!.id);
-		expect(sent).toHaveLength(1);
-		expect(sent[0]).toBe(rebaseConflictsPrompt(base, MOCK_CONFLICTS));
-		expect(sent[0]).toContain("onto origin/main");
-		for (const path of MOCK_CONFLICTS) expect(sent[0]).toContain(`- ${path}`);
+		expect(store.getState().shownSessions[feature.id]).toBe(session!.id);
+		const after = await engine.readBackups(TIMBER);
+		if (before.state !== "listed" || after.state !== "listed") throw new Error("expected backup lists");
+		expect(after.backups.length).toBe(before.backups.length + 1);
+		expect(after.backups.at(-1)).toMatchObject({ worktreePath: FEATURE, protection: { protected: true } });
 	});
 
-	test("the repository's own default agent is the one that starts", async () => {
-		const { store, base } = await pausedStore();
-		expect(await store.savePreferences({}, { [TIMBER]: "Codex" })).toMatchObject({ outcome: "saved" });
-		await store.resolveRebaseConflicts(TIMBER, FEATURE, base);
-		await settle();
-		expect(sessionsOf(store.getState(), feature.id)).toMatchObject([{ kind: "agent", name: "Codex" }]);
+	test("a filled note goes to Timber as --resolve-note, as typed, and a blank one is left out", async () => {
+		const hostile = "Don't touch $(rm -rf ~) or `ls`;\nkeep \"both\" sides";
+		const resolved = async (note: string) => {
+			const { store } = await pausedStore();
+			await store.resolveRebaseConflicts(TIMBER, FEATURE, note);
+			await settle();
+			return sessionsOf(store.getState(), feature.id)[0];
+		};
+		const noted = await resolved(hostile);
+		const blank = await resolved(" \n\t ");
+		expect(noted!.command).toBe(describeCommandLine([sampleTimberStatuses.ready.path, "rebase", "--resolve", `--resolve-note=${hostile}`, "--", FEATURE]));
+		expect(blank!.command).toBe(`${sampleTimberStatuses.ready.path} rebase --resolve -- ${FEATURE}`);
 	});
 
-	test("with no default agent, or no rebase paused there, nothing starts and the pane says why", async () => {
-		const { store, engine, base } = await pausedStore();
-		engine.missingExecutables(["claude", "codex"]);
-		await store.resolveRebaseConflicts(TIMBER, FEATURE, base);
+	test("a second Resolve while Timber still resolves there shows that session, and starts no second backup or agent", async () => {
+		const { store, engine } = await pausedStore();
+		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
 		await settle();
-		expect(sessionsOf(store.getState(), feature.id)).toEqual([]);
-		expect(store.getState().terminalProblem?.message).toContain(describeNoDefaultAgent("none-found"));
-		engine.missingExecutables([]);
+		const backups = await engine.readBackups(TIMBER);
+		await store.resolveRebaseConflicts(TIMBER, FEATURE, "again");
+		await settle();
+		const sessions = sessionsOf(store.getState(), feature.id);
+		expect(sessions).toHaveLength(1);
+		expect(store.getState().shownSessions[feature.id]).toBe(sessions[0]!.id);
+		expect(store.getState().toasts.map(toast => toast.text)).toContain(RESOLVE_ALREADY_RUNNING);
+		expect(await engine.readBackups(TIMBER)).toEqual(backups);
+	});
+
+	test("with no rebase paused there, Timber is not started, so it cannot start a new rebase, and the pane says why", async () => {
+		const { store, engine } = await pausedStore();
 		engine.endRebaseResults("rebased");
 		await store.rebaseWorktree({ repository: TIMBER, worktree: FEATURE, onto: "origin/main" });
-		await store.resolveRebaseConflicts(TIMBER, FEATURE, base);
+		await store.resolveRebaseConflicts(TIMBER, FEATURE, "");
 		await settle();
 		expect(sessionsOf(store.getState(), feature.id)).toEqual([]);
-		expect(store.getState().terminalProblem?.message).toContain("No rebase is paused");
+		expect(store.getState().terminalProblem?.message).toContain(`No rebase is paused in ${FEATURE} now`);
 	});
 
 	test("a worktree no longer in the list starts nothing, and a toast says so", async () => {
-		const { store, base } = await pausedStore();
-		await store.resolveRebaseConflicts(TIMBER, "/work/elsewhere", base);
+		const { store } = await pausedStore();
+		await store.resolveRebaseConflicts(TIMBER, "/work/elsewhere", "");
 		await settle();
 		expect(store.getState().terminals).toEqual([]);
-		expect(store.getState().toasts.map(toast => toast.text)).toContain("/work/elsewhere is no longer in the list, so no agent started there.");
+		expect(store.getState().toasts.map(toast => toast.text)).toContain("/work/elsewhere is no longer in the list, so Timber was not asked to resolve its rebase.");
 	});
 });

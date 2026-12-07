@@ -45,12 +45,12 @@ export interface TimberConfigControls {
 /** Where the mock's machine settings are. */
 export const MOCK_MACHINE_CONFIG = "/home/sam/.config/timber/config.toml";
 
-/** The sample machine defaults: an agent that starts by itself, the editor turned off, and GitHub's sprint as a milestone. */
+/** The sample machine defaults: an agent that starts by itself and takes rebase conflicts (`resolve_handoff`), the editor turned off, and GitHub's sprint as a milestone. */
 export const sampleMachineValues: TimberValues = {
 	default_tracker: "github",
 	github: { milestone: "v0.3" },
 	editor: false,
-	agent: { command: "claude", args: [], enabled: true },
+	agent: { command: "claude", args: [], enabled: true, resolve_handoff: "claude" },
 };
 
 /** Sample repository settings, by primary checkout. A repository not here has no `.timber.toml`. */

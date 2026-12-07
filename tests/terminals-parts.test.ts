@@ -8,9 +8,8 @@ const request = (more: Partial<OpenTerminalRequest> = {}): OpenTerminalRequest =
 const id = "0b6a9f43-6d5f-4b0e-9b1c-2f9a6c1d3e4f";
 
 describe("deliveredTextOf", () => {
-	test("a review, a rebase prompt, and a plain prompt", () => {
+	test("a review and a plain prompt", () => {
 		expect(deliveredTextOf({ kind: "prompt", text: "x", review: true })).toBe("review");
-		expect(deliveredTextOf({ kind: "prompt", text: "x", rebase: true })).toBe("rebase");
 		expect(deliveredTextOf({ kind: "prompt", text: "x" })).toBe("prompt");
 	});
 });

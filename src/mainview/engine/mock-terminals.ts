@@ -13,7 +13,7 @@ import type { Engine } from "../../shared/engine";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
 	type EndedAgent, type OpenTerminalResult, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
-	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
+	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
 import { recordsForWindow, withWorkingSince } from "../../shared/session-status";
@@ -27,7 +27,7 @@ import {
 import { notFoundOnPath } from "../../shared/search-path";
 import type { WorkflowList } from "../../shared/workflows";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, notStartedWords, requestedAgentName, requestedAttemptOf, requestedSetupOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../../shared/open-request";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 
@@ -139,6 +139,10 @@ export interface MockTerminalOptions {
 	openPullRequest?: (repository: string, worktree: string) => string | null;
 	/** The multiplexers saved in Settings, which a request can start by name as it starts an agent. None when left out. */
 	multiplexers?: () => readonly MultiplexerSetting[];
+	/** Whether a pretend rebase is paused in a worktree now, as Git would say before `timber rebase --resolve` starts. None when left out. */
+	rebasePaused?: (worktree: string) => boolean;
+	/** A pretend `timber rebase --resolve` started: Timber has made its recovery backup of the worktree. */
+	resolveStarted?: (repository: string, worktree: string) => void;
 }
 
 /** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
@@ -285,23 +289,41 @@ export function multiplexerOf(request: OpenTerminalRequest, agent: AgentSetting 
 	if (typeof request.multiplexer !== "string" || agent !== null || request.agent !== undefined) {
 		return refusal("not-configured", "The request names no multiplexer, or an agent as well. Nothing was started.");
 	}
-	if (request.timberWorktreeSetup !== undefined) return refusal("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
+	if (request.timberWorktreeSetup !== undefined || request.timberRebaseResolve !== undefined) return refusal("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
 	const found = findMultiplexer(multiplexers(), request.multiplexer);
 	return found === null ? refusal("not-configured", `No multiplexer called "${request.multiplexer}" is set in Settings, Multiplexers. Nothing was started.`) : { ok: true, multiplexer: found };
 }
 
 /** The multiplexer the request names, then the Timber setup it asks for, which an agent or the multiplexer may not be started with (`multiplexerOf`, `setupOf`). */
-export function multiplexerSetupOf(request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[], timber: () => TimberStatus): { ok: true; multiplexer: MultiplexerSetting | null; setup: string[] | null } | OpenRefusal {
+export function multiplexerSetupOf(
+	request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[], timber: () => TimberStatus,
+	chop?: ChopInput, paused: (worktree: string) => boolean = () => false,
+): { ok: true; multiplexer: MultiplexerSetting | null; setup: string[] | null } | OpenRefusal {
 	const mux = multiplexerOf(request, agent, multiplexers);
 	if (!mux.ok) return mux;
-	const setup = setupOf(request, agent ?? mux.multiplexer, timber);
+	const setup = setupOf(request, agent ?? mux.multiplexer, timber, chop, paused);
 	return setup.ok ? { ok: true, multiplexer: mux.multiplexer, setup: setup.setup } : setup;
 }
 
-/** The command of a Timber setup the request asks for, from the Timber found now, or null when it asks for none (`requestedSetupOf`, `setupCommandOf`). */
-export function setupOf(request: OpenTerminalRequest, agent: AgentSetting | null, timber: () => TimberStatus): { ok: true; setup: string[] | null } | OpenRefusal {
+/**
+ * The Timber command the request asks for, from the Timber found now, or null
+ * when it asks for none, decided as the main process decides it
+ * (`timberRunOf`): a worktree's setup, or resolving its paused rebase, only
+ * while one is paused there (`paused`).
+ */
+export function setupOf(
+	request: OpenTerminalRequest, agent: AgentSetting | null, timber: () => TimberStatus, chop?: ChopInput, paused: (worktree: string) => boolean = () => false,
+): { ok: true; setup: string[] | null } | OpenRefusal {
+	const resolve = requestedResolveOf(request, chop);
+	if (!resolve.ok) return resolve;
 	const asked = requestedSetupOf(request, agent !== null);
-	if (!asked.ok || asked.setup === null) return asked.ok ? { ok: true, setup: null } : asked;
+	if (!asked.ok) return asked;
+	if (resolve.resolve !== null) {
+		const command = resolveCommandOf(timber(), request.worktree, resolve.resolve);
+		if (!command.ok) return command;
+		return paused(request.worktree) ? { ok: true, setup: [command.timber, ...command.arguments] } : noPausedRebase(request.worktree);
+	}
+	if (asked.setup === null) return { ok: true, setup: null };
 	const command = setupCommandOf(timber(), request.worktree, asked.setup);
 	return command.ok ? { ok: true, setup: [command.timber, ...command.arguments] } : command;
 }
@@ -338,7 +360,7 @@ export function notStartedOf(
 ): string {
 	const { chop, editor, attempt, agent, setup } = started;
 	return notStartedWords({
-		attempt: attempt?.label ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: editor !== undefined, setup: setup === null ? null : "Setup", chop,
+		attempt: attempt?.label ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: editor !== undefined, setup: setup === null ? null : request.timberRebaseResolve !== undefined ? "Resolve" : "Setup", chop,
 	});
 }
 
@@ -480,6 +502,7 @@ export function sessionBaseNameOf(request: OpenTerminalRequest, parts: MockSessi
 	if (chop?.kind === "command") return chop.name;
 	if (attempt) return attempt.label;
 	if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
+	if (request.timberRebaseResolve) return REBASE_RESOLVE_SESSION_NAME;
 	return parts.savedName ?? sessionNameBase(naming(), launch ? launch.name : "Terminal", branch, launch !== null);
 }
 
@@ -797,7 +820,7 @@ export function createMockTerminals(
 		if (!arena.ok) return arena.result;
 		const picked = agentOf(request, agents);
 		if (!picked.ok) return picked.result;
-		const setupRead = multiplexerSetupOf(request, picked.agent, multiplexers, timber);
+		const setupRead = multiplexerSetupOf(request, picked.agent, multiplexers, timber, chop, options.rebasePaused);
 		if (!setupRead.ok) return setupRead.result;
 		// The agent to start: from Settings, or what the workflow sets now, never what the window saw. Timber is asked only for a workflow's agent.
 		const { workflowAgent } = request;
@@ -835,6 +858,12 @@ export function createMockTerminals(
 			const exitCode = worktreeSetupExit;
 			print(acted, `A pretend setup in ${session.path}, started as ${session.command}. Nothing runs in the browser.\r\n${exitCode ? MOCK_SETUP_FAILURE : ""}`);
 			if (exitCode !== null) later(() => end(acted, exitCode));
+			return;
+		}
+		if (request.timberRebaseResolve) {
+			// Timber backs the worktree up before its agent starts, so the backup is listed from now on.
+			options.resolveStarted?.(session.repository, session.path);
+			print(acted, `A pretend Timber resolving the paused rebase in ${session.path}, started as ${session.command}. Timber made a recovery backup of the worktree, and would start its agent here and ask before continuing. Nothing runs in the browser.\r\n`);
 			return;
 		}
 		if (parts.editor) {

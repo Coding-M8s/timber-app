@@ -38,7 +38,6 @@ import {
 import type { PullRequestEntry } from "../../shared/pull-requests";
 import type { FetchFailureKind, FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import type { RebaseResult } from "../../shared/timber-rebase";
-import type { ResolveRebaseConflictsRequest } from "../../shared/rebase-agent";
 import type { SetBaseResult } from "../../shared/timber-base";
 import { readTimberResult } from "../../shared/timber-result";
 import { APP_VERSION } from "../../shared/app-info";
@@ -47,7 +46,7 @@ import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
 import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice";
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
-import { type RebaseEnding, actOutRebase, isRebaseEnding, resolveRebaseStart } from "./mock-rebase";
+import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
 import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
@@ -1399,15 +1398,6 @@ export function createMockEngine(
 	}
 	/** The conflicted files of each worktree whose pretend rebase is paused, by path. */
 	const pausedRebases = new Map<string, readonly string[]>();
-	/** As the main process does (../../bun/rebase-agent.ts): the files from the paused rebase, never from the request, and the default agent only. */
-	async function resolveRebaseIn(request: ResolveRebaseConflictsRequest): ReturnType<Engine["resolveRebaseConflicts"]> {
-		const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-		const worktree = repository?.worktrees.find(candidate => candidate.path === request.worktree && candidate.pathExists) ?? null;
-		const start = resolveRebaseStart(request, worktree, worktree && (pausedRebases.get(worktree.path) ?? null), {
-			agents: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, request.repository),
-		});
-		return start.ok ? terminals.openChopTerminal(start.request, start.chop) : start.refusal;
-	}
 	const syncEndingOf: Record<SyncActionKind, SyncEnding> = { pull: "pulled", push: "pushed" };
 	const syncRequests: SyncActionRequest[] = [];
 	let pullRequestEnding: PullRequestEnding = "created";
@@ -1455,6 +1445,12 @@ export function createMockEngine(
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
 		unsavedFiles: () => unsaved,
 		multiplexers: () => preferences.multiplexers,
+		// As Git would say in the worktree, before Timber is asked to resolve its rebase.
+		rebasePaused: worktreePath => pausedRebases.has(worktreePath),
+		resolveStarted: (repositoryPath, worktreePath) => {
+			const branch = current.find(candidate => candidate.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null;
+			addRebaseBackup(repositoryPath, worktreePath, branch);
+		},
 		openPullRequest: (path, worktreePath) => {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			const branch = repository?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null;
@@ -1510,7 +1506,7 @@ export function createMockEngine(
 	const { peopleSupported, fieldsSupported, assigned, assigneeOf, made: madeInLists, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), asMoved, issueFields);
 	const issueStatuses = createMockIssueStatuses(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
 	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported(), assigneeOf, issueFields.priorityOf);
-	const backups = createMockBackups({
+	const { addRebaseBackup, ...backups } = createMockBackups({
 		listed: path => current.find(repository => repository.path === path && repository.available),
 		timber: () => currentTimber(),
 		// As `git worktree add -b` would: the recovery worktree is listed from now on, in Timber's order.
@@ -1745,9 +1741,6 @@ export function createMockEngine(
 			if (result.outcome === "conflicts") pausedRebases.set(worktree.path, result.conflicts);
 			else if (result.outcome === "rebased" || result.outcome === "up-to-date") pausedRebases.delete(worktree.path);
 			return structuredClone(result);
-		},
-		async resolveRebaseConflicts(request) {
-			return resolveRebaseIn(structuredClone(request));
 		},
 		async runSyncAction(request) {
 			syncRequests.push(structuredClone(request));

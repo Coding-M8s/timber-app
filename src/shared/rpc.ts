@@ -50,7 +50,6 @@ import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
 import type { StatusHookRequest } from "./status-hooks";
 import type { AgentSkillAction } from "./agent-skill";
-import type { ResolveRebaseConflictsRequest } from "./rebase-agent";
 import type { OpenTerminalRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSettingsSaveRequest } from "./timber-config";
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
@@ -258,7 +257,6 @@ export type AppRPC = {
 			setSnoozed: { params: { worktree: string; snoozed: boolean }; response: Answer<"setSnoozed"> };
 			moveSavedSessions: { params: { from: string; to: string }; response: Answer<"moveSavedSessions"> };
 			openTerminal: { params: OpenTerminalRequest; response: Answer<"openTerminal"> };
-			resolveRebaseConflicts: { params: ResolveRebaseConflictsRequest; response: Answer<"resolveRebaseConflicts"> };
 			readTerminal: { params: { id: string }; response: Answer<"readTerminal"> };
 			renameTerminal: { params: { id: string; name: string }; response: Answer<"renameTerminal"> };
 			closeTerminal: { params: { id: string }; response: Answer<"closeTerminal"> };

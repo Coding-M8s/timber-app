@@ -1,4 +1,5 @@
 import { type AgentSkillAction, type AgentSkillResult, type AgentSkillView, agentSkillCommand } from "../../shared/agent-skill";
+import { RESOLVE_ALREADY_RUNNING } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
 import { type AgentUsage, type AgentUsageKeys, USAGE_FLOOR_MILLISECONDS, type UsageResetOutcome } from "../../shared/agent-usage";
@@ -75,7 +76,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -1141,7 +1142,7 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	/**
 	 * Start a plain shell session in a worktree and show it: select the
 	 * worktree and show the Workspace tab, as `startSessionsIn` does.
-	 * Used to resolve a rebase that stopped on conflicts, and by Open terminal
+	 * Used by the Rebase dialog's Open a terminal here, and by Open terminal
 	 * here in a worktree's menus. Not in the list: nothing starts. Never throws.
 	 */
 	openTerminalIn(repository: string, worktreePath: string): void;
@@ -1153,16 +1154,18 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 */
 	showInFileManager(repository: string, worktreePath: string): Promise<void>;
 	/**
-	 * Start the repository's default agent in a worktree whose rebase
-	 * stopped on conflicts, with one prompt to resolve them
-	 * (`Engine.resolveRebaseConflicts`), and show it as `openTerminalIn`
-	 * does. `base` is the base the rebase went onto, as Timber reported it.
-	 * The main process reads the conflicted files and picks the agent; why
-	 * none started shows in the pane, as for any session. After any request
-	 * already being answered there, never dropped. Not in the list, or being
-	 * removed: nothing starts, and a toast says so. Never throws.
+	 * Hand a worktree's paused rebase to Timber's configured `[agent]`: a
+	 * session that runs `timber rebase --resolve` there
+	 * (`OpenTerminalRequest.timberRebaseResolve`), shown as `openTerminalIn`
+	 * does. Timber backs the worktree up, starts its agent in that session,
+	 * and asks before continuing. `note`, when it is not blank, goes to Timber
+	 * as `--resolve-note`, as typed; Timber trims it. While one such session
+	 * still runs there, it is shown instead, and a toast says so. Why nothing
+	 * started shows in the pane, as for any session. After any request already being answered
+	 * there, never dropped. Not in the list, or being removed: nothing starts,
+	 * and a toast says so. Never throws.
 	 */
-	resolveRebaseConflicts(repository: string, worktreePath: string, base: string | null): Promise<void>;
+	resolveRebaseConflicts(repository: string, worktreePath: string, note: string): Promise<void>;
 	/**
 	 * Start the sessions the New worktree dialog asks for in a worktree it
 	 * opened, as `openTerminal` does: select the worktree and show the
@@ -5241,9 +5244,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const key = terminalKey(request);
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
 		let opened: string | null = null;
-		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, or setup.
-		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null)
-			?? (request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : null);
+		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, setup, or Timber resolving a rebase.
+		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null) ?? timberCommandName(request);
 		const asking = track({ kind: "open-terminal", worktree: key, agent }, async () => {
 			let message: string;
 			let command: string | null = null;
@@ -5308,6 +5310,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * worktree, instead of being dropped as a second click is: what the New
 	 * worktree dialog asks for must start even while another session starts.
 	 */
+	/** The name of the session a request runs a Timber command in: setup, or resolving a paused rebase. Null for anything else. */
+	function timberCommandName(request: OpenTerminalRequest): string | null {
+		if (request.timberWorktreeSetup) return WORKTREE_SETUP_SESSION_NAME;
+		return request.timberRebaseResolve ? REBASE_RESOLVE_SESSION_NAME : null;
+	}
+
 	async function openTerminalInTurn(request: OpenTerminalRequest, start?: () => Promise<OpenTerminalResult>, chip?: SavedChip): Promise<string | null> {
 		for (let busy = askingTerminal.get(terminalKey(request)); busy !== undefined; busy = askingTerminal.get(terminalKey(request))) await busy;
 		return openTerminal(request, start, chip);
@@ -5772,10 +5780,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (answer.outcome === "failed") showToast(answer.message, true);
 	}
 
-	async function resolveRebaseConflicts(repositoryPath: string, worktreePath: string, base: string | null): Promise<void> {
+	async function resolveRebaseConflicts(repositoryPath: string, worktreePath: string, note: string): Promise<void> {
 		const worktree = state.repositories.find(repository => repository.path === repositoryPath)?.worktrees.find(candidate => candidate.path === worktreePath);
 		if (!worktree) {
-			showToast(`${worktreePath} is no longer in the list, so no agent started there.`, true);
+			showToast(`${worktreePath} is no longer in the list, so Timber was not asked to resolve its rebase.`, true);
 			return;
 		}
 		if (isBeingRemoved(state, repositoryPath, worktree.path)) {
@@ -5785,11 +5793,16 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wantTerminalFocus(worktree.id);
 		update({ tab: "workspace" });
 		select(worktree.id);
-		// The agent the main process will pick, to name it if it does not start. The main process looks again and decides.
-		const agent = defaultAgent(state.preferences.agents, state.agentLocations, repositoryPick(state, repositoryPath))?.name;
-		const request: OpenTerminalRequest = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24, ...(agent === undefined ? {} : { agent }) };
-		// The pane gives the session its real size once it shows.
-		await openTerminalInTurn(request, () => engine.resolveRebaseConflicts({ repository: repositoryPath, worktree: worktree.path, base, cols: 80, rows: 24 }));
+		// One Timber resolving a rebase at a time: a second would back up and start another agent on the same paused rebase.
+		const running = sessionsOf(state, worktree.id).find(session => session.kind === "timber" && session.name.startsWith(REBASE_RESOLVE_SESSION_NAME) && session.state.kind === "running");
+		if (running !== undefined) {
+			showSession(running.id);
+			showToast(RESOLVE_ALREADY_RUNNING);
+			return;
+		}
+		// A blank note is left out, so Timber gets no --resolve-note. The pane gives the session its real size once it shows.
+		const resolve = note.trim() === "" ? {} : { note };
+		await openTerminalInTurn({ repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24, timberRebaseResolve: resolve });
 	}
 
 	/**
@@ -5895,7 +5908,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/**
-	 * Whether this change stops a Timber session, such as setup, given the
+	 * Whether this change stops a Timber session, such as setup or resolving a rebase, given the
 	 * sessions known before it: the session ended, or it was closed while it
 	 * ran. What it did shows only in the repositories, never in how it ended.
 	 */
@@ -6084,7 +6097,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const prompt = change.session?.prompt;
 		if (change.session === null) forgetReviewOf(change.id);
 		if (prompt && promptBefore?.state === "pending" && prompt.state !== "pending") promptWent(change.id, change.session!, prompt);
-		// What a Timber session such as setup changed shows in the repositories. Read them all again,
+		// What a Timber session such as setup or resolving a rebase changed shows in the repositories. Read them all again,
 		// since how it ended does not say which ones it touched.
 		if (stopped) void reloadAll("all");
 	}
