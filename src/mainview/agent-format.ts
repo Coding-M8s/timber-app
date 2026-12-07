@@ -1,3 +1,4 @@
+import { type MultiplexerSetting, describeMultiplexerCommand } from "../shared/multiplexer";
 import { AGENT_LIMIT, AGENT_PRESETS, type AgentSetting, agentCommand, agentProblem, conversationsOf, describeAgentCommand, rowAgent, sameAgentList, sameAgentName, sameAgentSettings } from "../shared/agent";
 import { usageSetting } from "../shared/agent-usage";
 import { AGENTS, type AgentDefinition, type AgentId, agentByExecutable, agentById, executableName } from "../shared/agent-registry";
@@ -22,15 +23,18 @@ export interface SessionMenuItem {
 	/** Null for the shell, otherwise the agent's name, which the request names. */
 	agent: string | null;
 	label: string;
+	/** True for a multiplexer. `agent` is then the multiplexer's name. Absent for the shell and agents. */
+	multiplexer?: true;
 	/** What it starts: "Your shell", or the agent's exact command. */
 	detail: string;
 }
 
 /** The entries of the "+" menu: the shell first, then every agent in the order of Settings. */
-export function sessionMenuItems(agents: readonly AgentSetting[]): SessionMenuItem[] {
+export function sessionMenuItems(agents: readonly AgentSetting[], multiplexers: readonly MultiplexerSetting[] = []): SessionMenuItem[] { // Multiplexers, after the agents
 	return [
 		{ agent: null, label: "Terminal", detail: "Your shell" },
 		...agents.map(agent => ({ agent: agent.name, label: agent.name, detail: describeAgentCommand(agent) ?? agent.command })),
+		...multiplexers.map((multiplexer): SessionMenuItem => ({ agent: multiplexer.name, label: multiplexer.name, multiplexer: true, detail: describeMultiplexerCommand(multiplexer) ?? multiplexer.command })),
 	];
 }
 
@@ -60,13 +64,17 @@ export function menuIndexAfterKey(count: number, index: number, key: string): nu
  * shell and the agents (`items`), then the repository's command chops by
  * name (`chops`), then "Set up agents", which opens Settings at Agents.
  */
-export type SessionMenuChoice = { kind: "start"; agent: string | null } | { kind: "chop"; name: string } | { kind: "set-up" };
+export type SessionMenuChoice = { kind: "start"; agent: string | null; multiplexer?: true } | { kind: "chop"; name: string } | { kind: "set-up"; section?: "multiplexers" };
 
-export function sessionMenuChoice(items: readonly SessionMenuItem[], index: number, chops: readonly { name: string }[] = []): SessionMenuChoice | null {
-	if (!Number.isInteger(index) || index < 0 || index > items.length + chops.length) return null;
-	if (index < items.length) return { kind: "start", agent: items[index]!.agent };
+/** `withMultiplexers` adds the entry "Set up multiplexers" after "Set up agents", which opens Settings at Multiplexers. */
+export function sessionMenuChoice(items: readonly SessionMenuItem[], index: number, chops: readonly { name: string }[] = [], withMultiplexers = false): SessionMenuChoice | null {
+	if (!Number.isInteger(index) || index < 0 || index > items.length + chops.length + (withMultiplexers ? 1 : 0)) return null;
+	if (index < items.length) {
+		const item = items[index]!;
+		return item.multiplexer ? { kind: "start", agent: item.agent, multiplexer: true } : { kind: "start", agent: item.agent };
+	}
 	if (index < items.length + chops.length) return { kind: "chop", name: chops[index - items.length]!.name };
-	return { kind: "set-up" };
+	return index === items.length + chops.length ? { kind: "set-up" } : { kind: "set-up", section: "multiplexers" };
 }
 
 /** What a workflow's agent is called while it starts, or when it did not, before Timber has said what it runs. */
@@ -252,7 +260,7 @@ export interface AgentsDraftModel {
  * What the Agents section's rows amount to. A name is cleaned up as a
  * session name, and must differ from the names before it, ignoring case.
  */
-export function agentsDraftModel(drafts: readonly AgentDraft[], saved: readonly AgentSetting[]): AgentsDraftModel {
+export function agentsDraftModel(drafts: readonly AgentDraft[], saved: readonly AgentSetting[], multiplexerNames: readonly string[] = []): AgentsDraftModel {
 	const agents: AgentSetting[] = [];
 	const rows: AgentRowModel[] = drafts.map(draft => {
 		const setting: AgentSetting = { name: cleanSessionName(draft.name) ?? "", command: draft.command.trim() };
@@ -261,7 +269,9 @@ export function agentsDraftModel(drafts: readonly AgentDraft[], saved: readonly 
 		// A folder is kept only while its field shows: one typed for an agent that keeps no conversations in a folder is dropped.
 		if (kept) setting.configFolder = draft.configFolder.trim();
 		if (!draft.planLimits) setting.planLimits = false;
-		const problem = agentProblem(setting, agents.map(agent => agent.name));
+		// A name also differs from every multiplexer's.
+		const problem = agentProblem(setting, agents.map(agent => agent.name))
+			?? (multiplexerNames.some(other => sameAgentName(other, setting.name)) ? `A multiplexer is already called "${setting.name}". Choose another.` : null);
 		agents.push(setting);
 		return { key: draft.key, problem, example: describeAgentCommand(setting), ...extras, hint: problem === null ? extras.hint : null };
 	});

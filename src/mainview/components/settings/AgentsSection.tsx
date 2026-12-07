@@ -3,9 +3,8 @@ import { type RefObject, useContext, useEffect, useId, useRef, useState } from "
 import { type AgentSetting, configFolderProblem } from "../../../shared/agent";
 import type { AgentLocation } from "../../../shared/agent-lookup";
 import type { AgentSignIn } from "../../../shared/agent-sign-in";
-import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
-	AGENT_CHOICES, type AgentDraft, type AgentDraftChange, type AgentRowModel, type AgentsDraftModel, type GenerateOption, addAgentDraft, GONE_PICK, type RepositoryDefaultRow, agentDraftsOf, agentLookupLine, agentSignInLine, agentsDraftModel, generateOptions, editAgentDraft, presetsToAdd, removeAgentDraft, repositoryDefaultChange, repositoryDefaultRows,
+	AGENT_CHOICES, type AgentDraft, type AgentDraftChange, type AgentRowModel, type AgentsDraftModel, type GenerateOption, GONE_PICK, type RepositoryDefaultRow, agentLookupLine, agentSignInLine, agentsDraftModel, generateOptions, presetsToAdd, repositoryDefaultChange, repositoryDefaultRows,
 } from "../../agent-format";
 import { type AgentId, agentById } from "../../../shared/agent-registry";
 import { AgentUsageKeyField, type UsageKeyProps, keyAgentsOf } from "./AgentUsageKeyField";
@@ -19,6 +18,7 @@ import type { HookAction } from "../../status-hook-format";
 import { StatusHookDialog, StatusHookLine } from "./StatusHookParts";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "../../../shared/agent-skill";
 import { AgentSkillGroup } from "./AgentSkillGroup";
+import { NameCommandFields, draftHandlers, useSavedDrafts } from "./AgentDraftRows";
 import { agentsSavable, firstFoundLabel, generatePick, shownGenerateOption } from "./agents-section-parts";
 
 export interface AgentsSectionViewProps {
@@ -50,6 +50,8 @@ export interface AgentsSectionViewProps {
 	usageKeys?: UsageKeyProps;
 	/** Timber's agent skill (`AppState.agentSkill`) and how Install, Update, and Remove run. Not drawn when left out. */
 	agentSkill?: { view: AgentSkillView | null; onRun: (action: AgentSkillAction) => Promise<AgentSkillResult> };
+	/** The multiplexers' names, which an agent's name must also differ from. */
+	multiplexerNames?: readonly string[];
 }
 
 /** The status of a row, only while it is as saved: a row being edited says nothing until it is saved and read again. */
@@ -72,11 +74,11 @@ interface HookDialogState {
 
 /** The Agents section as drawn from its data, so it can be tested without a window. */
 export function AgentsSectionView(props: AgentsSectionViewProps) {
-	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill } = props;
+	const { drafts, saved, locations, signIns = null, save, onAdd, onEdit, onRemove, onSave, blocked = null, generateWith, idleSleep, repositoryDefaults, hooks, onHook, onCopy, usageKeys, agentSkill, multiplexerNames } = props;
 	const { dialog, setDialog, dialogView, closeDialog, confirmHook } = useHookDialog(hooks, onHook);
 	const hintId = useId();
 	const idPrefix = useId();
-	const model = agentsDraftModel(drafts, saved);
+	const model = agentsDraftModel(drafts, saved, multiplexerNames);
 	const presets = presetsToAdd(drafts);
 	const choicesChanged = generateWith?.changed === true || repositoryDefaults?.changed === true || idleSleep?.changed === true;
 	const addAnotherId = `${idPrefix}-add`;
@@ -326,40 +328,7 @@ function keyField(row: AgentRow, index: number, { usageKeys, keyRows }: AgentRow
 type AgentRow = AgentsDraftModel["rows"][number];
 
 function agentCommandFields(draft: AgentDraft, row: AgentRow, label: string, { idPrefix, hintId, onEdit, remove }: AgentRowsContext) {
-	const nameId = `${idPrefix}-name-${draft.key}`;
-	const commandId = `${idPrefix}-command-${draft.key}`;
-	return (
-		<div className="agent-row-fields">
-			<div className="field agent-name">
-				<label className="field-label" htmlFor={nameId}>Name</label>
-				<input
-					id={nameId}
-					className="field-input"
-					type="text"
-					autoComplete="off"
-					maxLength={SESSION_NAME_LIMIT}
-					value={draft.name}
-					aria-invalid={row.problem !== null}
-					onChange={event => onEdit(draft.key, { name: event.target.value })}
-				/>
-			</div>
-			<div className="field agent-command">
-				<label className="field-label" htmlFor={commandId}>Command</label>
-				<input
-					id={commandId}
-					className="field-input mono"
-					type="text"
-					spellCheck={false}
-					autoComplete="off"
-					aria-describedby={hintId}
-					aria-invalid={row.problem !== null}
-					value={draft.command}
-					onChange={event => onEdit(draft.key, { command: event.target.value })}
-				/>
-			</div>
-			<button type="button" id={removeIdOf(idPrefix, draft.key)} className="text-button agent-remove" aria-label={`Remove ${label}`} onClick={() => remove(draft.key)}>Remove</button>
-		</div>
-	);
+	return <NameCommandFields draft={draft} idPrefix={idPrefix} hintId={hintId} invalid={row.problem !== null} label={label} removeId={removeIdOf(idPrefix, draft.key)} onEdit={onEdit} onRemove={() => remove(draft.key)} />;
 }
 
 function agentWhichFields(draft: AgentDraft, row: AgentRow, { idPrefix, onEdit }: AgentRowsContext) {
@@ -587,10 +556,8 @@ function useAgentChecks(store: AppStore): void {
 
 /** The rows as drawn from what is saved, and the draft of them the person edits. */
 function useAgentDrafts(saved: readonly AgentSetting[]) {
-	const [shown, setShown] = useState<{ saved: readonly AgentSetting[]; drafts: AgentDraft[] }>(() => ({ saved, drafts: agentDraftsOf(saved) }));
 	// Rows keep their keys while what is saved stays the same, so a field keeps its focus.
-	const fromSaved = shown.saved === saved ? shown.drafts : agentDraftsOf(saved);
-	if (shown.saved !== saved) setShown({ saved, drafts: fromSaved });
+	const fromSaved = useSavedDrafts(saved);
 	// The rows only ever differ from what is saved by what the person did.
 	const { draft: drafts, save, change, commit, reset } = useDraftSection(fromSaved);
 	return { fromSaved, drafts, save, change, commit, reset };
@@ -602,10 +569,11 @@ export function AgentsSection() {
 	const { preferences: { agents: saved, generateWith, idleSleep }, agentLocations, agentSignIns, statusHooks, repositories, repositoryAgents, agentUsageKeys, agentSkill } = useAppState();
 	useAgentChecks(store);
 	const { fromSaved, drafts, save, change, commit, reset } = useAgentDrafts(saved);
+	const multiplexerNames = useAppState().preferences.multiplexers.map(multiplexer => multiplexer.name);
 
 	// The row picked to write text, by its key, so a rename keeps it and a removal clears it. Null while not changed.
 	const [pickedKey, setPickedKey] = useState<string | null>(null);
-	const { agents: draftAgents } = agentsDraftModel(drafts, saved);
+	const { agents: draftAgents } = agentsDraftModel(drafts, saved, multiplexerNames);
 	const generate = generatePick(generateWith, fromSaved, drafts, draftAgents, pickedKey);
 
 	// "Put idle agents to sleep" as picked, or null while not changed.
@@ -625,7 +593,7 @@ export function AgentsSection() {
 	const onSave = async () => {
 		// A rename saved without its picks would clear them.
 		if (repositoryAgents === null) return;
-		const model = agentsDraftModel(drafts, saved);
+		const model = agentsDraftModel(drafts, saved, multiplexerNames);
 		if (!agentsSavable(model, choicesChanged)) return;
 		await commit({ agents: model.agents, generateWith: generate.name, idleSleep: idleToSave }, () => {
 			setPickedIdle(null);
@@ -649,9 +617,7 @@ export function AgentsSection() {
 			locations={agentLocations}
 			signIns={agentSignIns}
 			save={save}
-			onAdd={preset => change(addAgentDraft(drafts, preset))}
-			onEdit={(key, edit) => change(editAgentDraft(drafts, key, edit))}
-			onRemove={key => change(removeAgentDraft(drafts, key))}
+			{...draftHandlers(drafts, change)}
 			onSave={() => void onSave()}
 			generateWith={{ key: generate.key, changed: generate.changed, onChange: pickGenerate }}
 			idleSleep={{ value: pickedIdle ?? idleSleep, changed: idleChanged, onChange: value => {
@@ -664,6 +630,7 @@ export function AgentsSection() {
 			onCopy={text => void store.copyText(text)}
 			usageKeys={{ keys: agentUsageKeys, onSet: (agent, key) => store.setAgentUsageKey(agent, key) }}
 			agentSkill={{ view: agentSkill, onRun: action => store.changeAgentSkill(action) }}
+			multiplexerNames={multiplexerNames}
 		/>
 	);
 }

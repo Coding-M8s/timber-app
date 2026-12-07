@@ -2274,6 +2274,111 @@ sleep 30
 			expect(asked).toEqual([]);
 		});
 	});
+
+	describe("multiplexer sessions", () => {
+		/** A pretend multiplexer client that prints its folder and arguments, then echoes lines. */
+		function startWithMultiplexers(overrides: Partial<TerminalDependencies> = {}): TerminalSessions {
+			const bin = join(root, "mux bin");
+			mkdirSync(bin, { recursive: true });
+			writeFileSync(join(bin, "fake-mux"), `#!/bin/sh\nprintf 'fake-mux in %s args' "$(pwd)"\nfor arg in "$@"; do printf ' [%s]' "$arg"; done\necho\nwhile read line; do echo "fake-mux got $line"; done\n`);
+			chmodSync(join(bin, "fake-mux"), 0o755);
+			return start({
+				environment: { PATH: `${bin}:${process.env.PATH}`, HOME: root, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
+				agents: async () => [{ name: "Agent Only", command: "fake-mux --agent" }],
+				multiplexers: async () => [
+					{ name: "Mux", command: "fake-mux attach --create {session}" },
+					{ name: "Named", command: "fake-mux --name={session} {session}x '{session}' $HOME" },
+					{ name: "Gone", command: "no-such-multiplexer {session}" },
+				],
+				...overrides,
+			});
+		}
+
+		const open = (multiplexer: string, extra: Record<string, unknown> = {}) => sessions.open({ repository, worktree, cols: 80, rows: 24, multiplexer, ...extra });
+		const seen = async (id: string, text: string) => {
+			if (!(await until(() => printed(id).includes(text)))) throw new Error(`Did not see ${text}. Printed: ${JSON.stringify(printed(id))}`);
+		};
+
+		test("starts like an agent, in the worktree's folder, with {session} made from the repository folder and the branch", async () => {
+			startWithMultiplexers();
+			const result = await open("Mux");
+			if (result.outcome !== "opened") throw new Error(JSON.stringify(result));
+			const { session } = result;
+			const executable = join(root, "mux bin", "fake-mux");
+			expect(session).toMatchObject({ kind: "multiplexer", name: "Mux", path: worktree, shell: executable, state: { kind: "running" } });
+			expect(session.command).toBe(`'${executable}' attach --create my-repo-feat-login`);
+			await seen(session.id, `fake-mux in ${worktree} args [attach] [--create] [my-repo-feat-login]`);
+			sessions.write(session.id, "hello\r");
+			await seen(session.id, "fake-mux got hello");
+		});
+
+		test("replaces {session} inside an argument and nothing else, and the name is the same each time", async () => {
+			startWithMultiplexers();
+			const first = await open("Named");
+			const second = await open("Named");
+			if (first.outcome !== "opened" || second.outcome !== "opened") throw new Error("not opened");
+			expect([first.session.name, second.session.name]).toEqual(["Named", "Named 2"]);
+			await seen(first.session.id, "args [--name=my-repo-feat-login] [my-repo-feat-loginx] [my-repo-feat-login] [$HOME]");
+			expect(second.session.command).toBe(first.session.command);
+			// Another worktree of the same repository gets another name.
+			const primary = await sessions.open({ repository, worktree: repository, cols: 80, rows: 24, multiplexer: "Mux" });
+			expect(primary.outcome === "opened" && primary.session.command).toContain("my-repo-main");
+		});
+
+		test("a detached HEAD uses the worktree's folder name", async () => {
+			startWithMultiplexers({
+				findRepository: async path => {
+					if (path !== repository) return null;
+					const repo = listed();
+					return { ...repo, worktrees: repo.worktrees.map(item => item.path === worktree ? { ...item, branch: null, detached: true } : item) };
+				},
+			});
+			const result = await open("Mux");
+			expect(result.outcome === "opened" && result.session.command).toContain(" my-repo-feat-login");
+		});
+
+		test("a name that is not saved starts nothing, not even a shell, and an agent's name is not a multiplexer's", async () => {
+			startWithMultiplexers();
+			const unsaved = await open("Zellij");
+			expect(unsaved).toEqual({ outcome: "not-configured", message: 'No multiplexer called "Zellij" is set in Settings, Multiplexers. Nothing was started.' });
+			expect((await open("mux")).outcome).toBe("not-configured");
+			expect((await open("Agent Only")).outcome).toBe("not-configured");
+			// A name saved only as a multiplexer is not an agent's.
+			expect((await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Mux" })).outcome).toBe("not-configured");
+			expect(sessions.list()).toEqual([]);
+			expect(changes).toEqual([]);
+		});
+
+		test("a request that names both an agent and a multiplexer, or a multiplexer and a Timber command, starts nothing", async () => {
+			startWithMultiplexers();
+			expect((await open("Mux", { agent: "Agent Only" })).outcome).toBe("not-configured");
+			expect((await open("Mux", { timberWorktreeSetup: {} })).outcome).toBe("failed");
+			expect(sessions.list()).toEqual([]);
+		});
+
+		test("a missing executable starts nothing and points at Settings, Multiplexers", async () => {
+			startWithMultiplexers();
+			const result = await open("Gone");
+			expect(result).toMatchObject({ outcome: "not-found", command: expect.stringMatching(/^no-such-multiplexer my-repo-feat-login$/), executable: "no-such-multiplexer" });
+			expect(result.outcome === "not-found" && result.message).toContain("Settings, Multiplexers");
+			expect(sessions.list()).toEqual([]);
+		});
+
+		test("without saved multiplexers nothing starts", async () => {
+			start();
+			expect((await open("Mux")).outcome).toBe("not-configured");
+		});
+
+		test("closing the chip ends the client", async () => {
+			startWithMultiplexers();
+			const result = await open("Mux");
+			if (result.outcome !== "opened") throw new Error("not opened");
+			await seen(result.session.id, "fake-mux in");
+			await sessions.close(result.session.id);
+			expect(sessions.list()).toEqual([]);
+			expect(Bun.spawnSync(["pgrep", "-f", join(root, "mux bin", "fake-mux")], { stdout: "pipe" }).exitCode).not.toBe(0);
+		});
+	});
 });
 
 // Skipped on Windows: the stand-in openers are shell scripts named xdg-open and open, the Linux and macOS openers.

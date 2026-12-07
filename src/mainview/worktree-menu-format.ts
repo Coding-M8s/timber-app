@@ -32,7 +32,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = FolderActionId | "adopt" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}`;
+export type WorktreeMenuItemId = FolderActionId | "adopt" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {

@@ -13396,3 +13396,24 @@ PATH, on this branch.
   repository's commits and files were unchanged.
 - Not run: the full suite (CI runs it), the desktop window, macOS, and
   Windows. Not yet tested by hand on real GitHub, Jira, and Linear boards.
+
+## Tab groups and bring-your-own multiplexers (issue 131)
+
+Run on 2026-12-06, Linux x64 with Bun 1.4.5, against the mock engine:
+
+- `bun run typecheck`: exit 0. `bun run typecheck:desktop`: exit 0.
+  `bun run check:fallow:quick`: exit 0.
+  `bunx --no-install fallow audit --base origin/main`: exit 0.
+- `bun run test` with the test files that cover the changed modules, among
+  them tests/tiling-layout.test.ts, tests/tiling-keys.test.ts,
+  tests/multiplexers.test.tsx, tests/shortcuts.test.ts,
+  tests/shortcuts-section.test.tsx, tests/preferences.test.ts,
+  tests/terminals.test.ts, tests/phone-action-params.test.ts, and the other
+  panel, settings, phone, and browser tests that import the changed
+  modules: 65 files, 1366 passed, 0 failed.
+- The browser build, driven with Playwright in Chromium
+  with real mouse drags: a tab dragged onto a strip, onto a pane's edge
+  (new split), and onto a pane's centre.
+- Not run: the desktop app, so Copy and Paste in the pane menu and dragging
+  an asleep tab are not verified in the desktop webview (update this line
+  when they are tried); macOS; Windows; and the full suite (CI runs it).

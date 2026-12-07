@@ -5,6 +5,7 @@ import {
 } from "../../../shared/shortcuts";
 import type { ZoomStep } from "../../../shared/zoom";
 import { isMac } from "../../platform";
+import { tilingKeys } from "../../tiling/keys";
 import { zoomKey } from "../../zoom-keys";
 import { useAppState } from "../../store/react";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
@@ -81,7 +82,7 @@ export function resetShortcutChange(id: ShortcutId, settings: ShortcutSettings, 
 
 /** The app's keys that cannot be changed, as Settings lists them in Fixed keys, under the ones that can. */
 export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
-	return mac
+	const others = mac
 		? [
 			{ keys: "Cmd+Shift+[ and Cmd+Shift+]", words: "Go to the previous or next session of the worktree, from a terminal" },
 			{ keys: "Cmd+C and Cmd+V", words: "Copy and paste in a terminal" },
@@ -92,6 +93,7 @@ export function fixedKeys(mac: boolean): { keys: string; words: string }[] {
 			{ keys: "Ctrl+Shift+C and Ctrl+Shift+V", words: "Copy and paste in a terminal" },
 			{ keys: "Ctrl+=, Ctrl+-, and Ctrl+0", words: "Zoom in, zoom out, and back to 100%" },
 		];
+	return [...others, ...tilingKeys(mac)];
 }
 
 /**

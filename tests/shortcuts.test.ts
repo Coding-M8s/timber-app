@@ -130,9 +130,10 @@ describe("the keys a changeable shortcut cannot take", () => {
 		expect(Object.keys(RESERVED_CHORDS).sort()).toEqual([
 			"Ctrl+-", "Ctrl+/", "Ctrl+0", "Ctrl+=", "Ctrl+A", "Ctrl+C", "Ctrl+D", "Ctrl+F", "Ctrl+G", "Ctrl+S", "Ctrl+Shift+0", "Ctrl+Shift+C", "Ctrl+Shift+U", "Ctrl+Shift+V", "Ctrl+Shift+Z", "Ctrl+V",
 			"Ctrl+X", "Ctrl+Y", "Ctrl+Z", "Ctrl+\\", "Ctrl+Q", "Ctrl+W", "Ctrl+H", "Ctrl+M", "Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+5",
+			"Ctrl+Shift+D", "Ctrl+Shift+W",
 		].sort());
-		// Ctrl+Shift and a letter keeps the four it kept before, so settings saved before read the same.
-		expect(Object.keys(RESERVED_CHORDS).filter(kept => /^Ctrl\+Shift\+[A-Z]$/.test(kept)).sort()).toEqual(["Ctrl+Shift+C", "Ctrl+Shift+U", "Ctrl+Shift+V", "Ctrl+Shift+Z"]);
+		// Ctrl+Shift and a letter keeps the four it kept before, and the two tab-group keys (D, W).
+		expect(Object.keys(RESERVED_CHORDS).filter(kept => /^Ctrl\+Shift\+[A-Z]$/.test(kept)).sort()).toEqual(["Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+Shift+U", "Ctrl+Shift+V", "Ctrl+Shift+W", "Ctrl+Shift+Z"]);
 		expect(clipboardKey(chord("C"), false)).toBe("copy");
 		expect(clipboardKey(chord("V"), false)).toBe("paste");
 		expect(clipboardKey(cmd("v"), true)).toBe("paste");
@@ -212,7 +213,11 @@ describe("the keys a changeable shortcut cannot take", () => {
 	test("on macOS a refusal says what Cmd and the key does there, or what it does on the others", () => {
 		expect(shortcutProblem("palette", "Ctrl+C", {}, { mac: true })).toBe("Cmd+C copies in a terminal, the text editor, and text fields, so it cannot be the key that opens the command palette.");
 		expect(shortcutProblem("palette", "Ctrl+Shift+Z", {}, { mac: true })).toBe("Cmd+Shift+Z redoes in the text editor, so it cannot be the key that opens the command palette.");
-		expect(shortcutProblem("palette", "Ctrl+D", {}, { mac: true })).toBe("Cmd+D is Ctrl+D on Linux and Windows, where it ends the input of the program in a terminal, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+D", {}, { mac: true })).toBe("Cmd+D opens a terminal in a new pane to the right, so it cannot be the key that opens the command palette.");
+		expect(shortcutProblem("palette", "Ctrl+Shift+D", {})).toBe("Ctrl+Shift+D opens a terminal in a new pane to the right, so it cannot be the key that opens the command palette.");
+		expect(reservedReason("Ctrl+Shift+D", true)).toBe("Cmd+Shift+D opens a terminal in a new pane below");
+		expect(reservedReason("Ctrl+D", true)).toBe("Cmd+D opens a terminal in a new pane to the right");
+		expect(reservedReason("Ctrl+Shift+W", false)).toBe("Ctrl+Shift+W merges a pane's tabs into the pane beside it");
 		expect(reservedReason("Ctrl+V", true)).toBe("Cmd+V pastes in a terminal, the text editor, and text fields");
 		expect(reservedReason("Ctrl+T", true)).toBeNull();
 		expect(shortcutProblem("palette", "Ctrl+Q", {}, { mac: true })).toBe("Cmd+Q quits the app, so it cannot be the key that opens the command palette.");
@@ -349,8 +354,8 @@ describe("the shortcuts as a preference", () => {
 	});
 
 	test("every key that could be saved before reads the same", () => {
-		// Before, a shortcut was Ctrl+Shift and a letter other than C, V, Z, and U.
-		const before = [..."ABDEFGHIJKLMNOPQRSTWXY"];
+		// Before, a shortcut was Ctrl+Shift and a letter other than C, V, Z, and U. D and W are the tab groups' keys now, and read as refused.
+		const before = [..."ABEFGHIJKLMNOPQRSTXY"];
 		for (const letter of before) {
 			const saved = { "run-chop": `Ctrl+Shift+${letter}` };
 			const other = SHORTCUT_IDS.find(id => id !== "run-chop" && DEFAULT_SHORTCUTS[id] === saved["run-chop"]);
@@ -358,6 +363,11 @@ describe("the shortcuts as a preference", () => {
 			expect(readShortcuts(saved)).toEqual(letter === "T" ? {} : saved);
 			expect(readPreferences({ shortcuts: saved }).shortcuts).toEqual(letter === "T" ? {} : saved);
 		}
+	});
+
+	test("Ctrl+Shift+D and Ctrl+Shift+W, the tab groups' keys, are refused as saved", () => {
+		expect(readShortcuts({ "run-chop": "Ctrl+Shift+D" })).toBeUndefined();
+		expect(readShortcuts({ "run-chop": "Ctrl+Shift+W" })).toBeUndefined();
 	});
 
 	test("a save that clashes or takes a kept key is refused, so the main process and the mock engine refuse it too", () => {

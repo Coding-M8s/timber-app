@@ -10,6 +10,8 @@ const ICON_PATHS: Record<SettingsSection, ReactNode> = {
 	rendering: <path d="M12 3v3M12 18v3M3 12h3M18 12h3M6.3 6.3l2 2M15.7 15.7l2 2M6.3 17.7l2-2M15.7 8.3l2-2" />,
 	editor: <path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />,
 	agents: <><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13v1M15 13v1" /></>,
+	// A grid of panes.
+	multiplexers: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16M3 12h9" /></>,
 	chops: <path d="M13 3 5 14h6l-1 7 8-11h-6l1-7z" />,
 	// A keyboard.
 	shortcuts: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,

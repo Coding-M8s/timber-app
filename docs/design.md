@@ -1788,6 +1788,49 @@ logins. The app never reads a tracker login and never signs in.
   height left below the strip and fits itself again when the strip gains or
   loses a line, in the stacked layout of a narrow window too, where the page
   no longer scrolls to hold a terminal sized from its rows.
+- Tab groups (issue 131). The Workspace tab shows a layout of panes, and
+  each pane has its own tab strip of chips and its own shown session. One
+  pane looks as it did before.
+  - Clicking a tab shows it in its pane only and gives that pane the
+    keyboard. A pinned tab has a pin mark and sits first in its strip.
+  - Dragging a tab starts after 10 pixels; Esc cancels. Over a tab strip a
+    bar shows where it lands, to reorder or to move it there. Over the
+    outer fifth of a side of a pane, half the pane is marked "New split":
+    the tab opens a new pane on that side. Over the middle of a pane, the
+    pane is marked and the tab moves into it. A mark shows only where the
+    drop changes something: the only tab of a pane cannot split its own
+    pane. Anywhere else nothing is marked and a drop does nothing. A
+    sleeping tab drags without waking.
+  - A pane closes when its last tab leaves, and the pane that lost its shown
+    tab shows the one used most recently. Dividers drag, and a double click
+    makes both sides equal.
+  - Right click a tab: Split right, Split down, Close others (keeps pinned
+    tabs), Close pane (with two or more panes), Rename, Pin tab or Unpin
+    tab. Right click in a pane: Copy, Paste, Split right, Split down,
+    Equalize pane sizes, Expand pane or Collapse pane.
+  - Keys (Linux and Windows / macOS): Ctrl+Shift+D / Cmd+D a new terminal
+    in a pane to the right; Alt+Shift+D / Cmd+Shift+D below; Ctrl+Shift+W
+    merge this pane's tabs into the pane beside it; Alt+Shift+Arrow
+    (Option on macOS) focus the pane that way; Ctrl+Alt+Shift+Arrow
+    (Ctrl+Option+Shift) swap panes; Alt+Shift+= and Alt+Shift+- grow or
+    shrink the pane; Alt+Shift+0 equalize; Ctrl+Shift+Enter expand or
+    restore the pane; Ctrl+Shift+PageUp and PageDown move the tab; Alt+1 to
+    Alt+9 (Ctrl+1 to Ctrl+9 on macOS) show that tab, 9 the last; Ctrl+Shift+[
+    and ] previous or next tab; Ctrl+Tab the tab used before. They are
+    listed in Settings, Shortcuts, which cannot be given to a custom
+    shortcut, and under the "?" beside the tabs.
+  - The layout, the pins, and an expanded pane are kept in memory: a restart
+    brings the sessions back in one pane.
+- Multiplexers (issue 131). Settings, Multiplexers lists a name and a
+  command for each, with Zellij and tmux as presets; `{session}` in the
+  command stands for a name made from the repository and branch, so each
+  worktree attaches to its own multiplexer session. A multiplexer starts
+  from the "+" menu (after the agents; "Set up multiplexers" opens the
+  section), from the Start buttons of a worktree with no session, and from
+  the New worktree dialog's "Agent or multiplexer" field. Its chip has its
+  own mark. Closing it hangs up on the client only; the multiplexer's
+  sessions keep running, and the close button says so. The phone cannot
+  start one and shows such a session as "Shell".
 - When an agent's process ends by itself, such as after `/exit` in Claude
   Code, Ctrl+C twice, or Codex quitting, its chip does not go dead. The same
   session goes on as a shell in the worktree's folder, so the person can

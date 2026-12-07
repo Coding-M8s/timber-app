@@ -39,10 +39,10 @@ export { defaultAgent };
  * the default agent: the one the repository names, `repositoryAgent`, or the
  * first found.
  */
-export function chosenAgent(agents: readonly AgentSetting[], pick: AgentPick, locations: readonly AgentLocation[] | null, repositoryAgent: RepositoryPick): AgentSetting | null {
+export function chosenAgent(agents: readonly AgentSetting[], pick: AgentPick, locations: readonly AgentLocation[] | null, repositoryAgent: RepositoryPick, multiplexers: readonly AgentSetting[] = []): AgentSetting | null { // Multiplexers can be picked, never the default
 	if (pick === null) return null;
 	if (pick !== undefined) {
-		const picked = findAgent(agents, pick);
+		const picked = findAgent(agents, pick) ?? findAgent(multiplexers, pick);
 		if (picked) return picked;
 	}
 	return defaultAgent(agents, locations, repositoryAgent);
@@ -68,8 +68,8 @@ export type AgentPlan =
  * have, or any workflow while the list is not there, leaves it to the pick
  * too, marked `unread`: the main process reads the workflow when it starts.
  */
-export function plannedAgent(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: AgentPick, workflows: WorkflowOptions, workflow: string | null, repositoryAgent: RepositoryPick): AgentPlan {
-	const agent = chosenAgent(agents, pick, locations, repositoryAgent);
+export function plannedAgent(agents: readonly AgentSetting[], locations: readonly AgentLocation[] | null, pick: AgentPick, workflows: WorkflowOptions, workflow: string | null, repositoryAgent: RepositoryPick, multiplexers: readonly AgentSetting[] = []): AgentPlan {
+	const agent = chosenAgent(agents, pick, locations, repositoryAgent, multiplexers);
 	if (workflow === null) return { source: "pick", agent, workflow: null, unread: false };
 	const found = workflows?.ok ? workflows.workflows.find(candidate => candidate.name === workflow) : undefined;
 	if (found === undefined) return { source: "pick", agent, workflow, unread: true };

@@ -20,6 +20,8 @@ import { useNewBranchMode } from "./worktree-modes/new-branch";
 interface AgentFieldProps {
 	/** The agents saved in Settings, Agents, in menu order. */
 	agents: readonly AgentSetting[];
+	/** The multiplexers saved in Settings, Multiplexers, offered after the agents. */
+	multiplexers?: readonly AgentSetting[];
 	/** Whether each agent's executable was found, as last looked for, or null before the first look. */
 	locations: readonly AgentLocation[] | null;
 	/** Whether each agent is signed in, as last asked, or null before that. */
@@ -37,7 +39,7 @@ interface AgentFieldProps {
  * the picked workflow decides the agent, the field shows what it decided,
  * locked, and says why.
  */
-export function AgentField({ agents, locations, signIns, plan, repositoryAgent, onPick }: AgentFieldProps) {
+export function AgentField({ agents, multiplexers = [], locations, signIns, plan, repositoryAgent, onPick }: AgentFieldProps) {
 	if (plan.source === "workflow") {
 		const { workflow } = plan;
 		const [option, hint] = plan.kind === "command"
@@ -54,11 +56,13 @@ export function AgentField({ agents, locations, signIns, plan, repositoryAgent, 
 		);
 	}
 	const chosen = plan.agent;
+	const hasMultiplexers = multiplexers.length > 0;
 	return (
 		<label className="field">
-			<span className="field-label">Agent</span>
+			<span className="field-label">{hasMultiplexers ? "Agent or multiplexer" : "Agent"}</span>
 			<select className="field-input" name="agent" value={chosen?.name ?? ""} onChange={event => onPick(pickOfOption(event.target.value))}>
 				{agents.map(agent => <option key={agent.name} value={agent.name}>{agentOptionLabel(agent, locations, signIns)}</option>)}
+				{multiplexers.map(multiplexer => <option key={multiplexer.name} value={multiplexer.name}>{`${multiplexer.name} (multiplexer)`}</option>)}
 				<option value="">None</option>
 			</select>
 			<span className="field-hint">{agentPickHint(agents, locations, plan, repositoryAgent, signIns)}</span>
@@ -76,6 +80,8 @@ interface WorktreeDialogFrameProps {
 	submission: SubmissionState;
 	/** The agents saved in Settings, Agents. */
 	agents: readonly AgentSetting[];
+	/** The multiplexers saved in Settings, Multiplexers. */
+	multiplexers?: readonly AgentSetting[];
 	/** Whether each agent's executable was found (`AppState.agentLocations`). */
 	agentLocations: readonly AgentLocation[] | null;
 	/** Whether each agent is signed in (`AppState.agentSignIns`). Nothing is marked signed out when left out. */
@@ -138,7 +144,7 @@ export function WorktreeDialogFrame(props: WorktreeDialogFrameProps) {
 		>
 			{/* Keyed by mode, so a switch mounts the new mode's fields afresh, with none of the last mode's field state. */}
 			<Fragment key={mode.label}>{mode.fields}</Fragment>
-			{!mode.ownFollowUps && <AgentField agents={agents} locations={agentLocations} signIns={agentSignIns} plan={plan} repositoryAgent={props.repositoryAgent} onPick={onPickAgent} />}
+			{!mode.ownFollowUps && <AgentField agents={agents} multiplexers={props.multiplexers ?? []} locations={agentLocations} signIns={agentSignIns} plan={plan} repositoryAgent={props.repositoryAgent} onPick={onPickAgent} />}
 		</OperationDialog>
 	);
 }
@@ -217,7 +223,7 @@ export function NewWorktreeDialog({ repository, initialMode = "new", selector = 
 		useArenaMode(repository, submission, selected === MODE_INDEX.arena, tagChoice),
 	];
 	const app = useAppState();
-	const { preferences: { agents }, agentLocations, agentSignIns } = app;
+	const { preferences: { agents, multiplexers }, agentLocations, agentSignIns } = app;
 	return (
 		<WorktreeDialogFrame
 			repository={repository}
@@ -225,6 +231,7 @@ export function NewWorktreeDialog({ repository, initialMode = "new", selector = 
 			selected={selected}
 			submission={state}
 			agents={agents}
+			multiplexers={multiplexers}
 			agentLocations={agentLocations}
 			agentSignIns={agentSignIns}
 			plan={controller.plan}

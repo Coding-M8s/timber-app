@@ -2,6 +2,7 @@ import { SLEEP_REFUSALS, type SessionsSlept, type SleepOutcome, readsAsTyped, wo
 import { agentWrappedPath, currentFolderReport, terminalSample, testFailures } from "../terminal-sample";
 import { MOCK_SCREENSHOT } from "./mock-worktree-files";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
+import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../../shared/multiplexer";
 import type { ArenaLaunch } from "../../shared/arenas";
 import type { AgentLookup } from "../../shared/agent-lookup";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent } from "../../shared/agent-resume";
@@ -136,6 +137,8 @@ export interface MockTerminalOptions {
 	 * local ref. Answers the pull request's link, or null when none opened.
 	 */
 	openPullRequest?: (repository: string, worktree: string) => string | null;
+	/** The multiplexers saved in Settings, which a request can start by name as it starts an agent. None when left out. */
+	multiplexers?: () => readonly MultiplexerSetting[];
 }
 
 /** The folder a pretend `cd` goes to: below the session's own folder, or that folder itself. */
@@ -276,6 +279,25 @@ export function agentOf(request: OpenTerminalRequest, agents: () => readonly Age
 	return savedAgentCalled(agents(), asked.name);
 }
 
+/** The multiplexer from Settings the request names, or null when it names none, decided as the main process decides it. */
+export function multiplexerOf(request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[]): { ok: true; multiplexer: MultiplexerSetting | null } | OpenRefusal {
+	if (request.multiplexer === undefined) return { ok: true, multiplexer: null };
+	if (typeof request.multiplexer !== "string" || agent !== null || request.agent !== undefined) {
+		return refusal("not-configured", "The request names no multiplexer, or an agent as well. Nothing was started.");
+	}
+	if (request.timberWorktreeSetup !== undefined) return refusal("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
+	const found = findMultiplexer(multiplexers(), request.multiplexer);
+	return found === null ? refusal("not-configured", `No multiplexer called "${request.multiplexer}" is set in Settings, Multiplexers. Nothing was started.`) : { ok: true, multiplexer: found };
+}
+
+/** The multiplexer the request names, then the Timber setup it asks for, which an agent or the multiplexer may not be started with (`multiplexerOf`, `setupOf`). */
+export function multiplexerSetupOf(request: OpenTerminalRequest, agent: AgentSetting | null, multiplexers: () => readonly MultiplexerSetting[], timber: () => TimberStatus): { ok: true; multiplexer: MultiplexerSetting | null; setup: string[] | null } | OpenRefusal {
+	const mux = multiplexerOf(request, agent, multiplexers);
+	if (!mux.ok) return mux;
+	const setup = setupOf(request, agent ?? mux.multiplexer, timber);
+	return setup.ok ? { ok: true, multiplexer: mux.multiplexer, setup: setup.setup } : setup;
+}
+
 /** The command of a Timber setup the request asks for, from the Timber found now, or null when it asks for none (`requestedSetupOf`, `setupCommandOf`). */
 export function setupOf(request: OpenTerminalRequest, agent: AgentSetting | null, timber: () => TimberStatus): { ok: true; setup: string[] | null } | OpenRefusal {
 	const asked = requestedSetupOf(request, agent !== null);
@@ -344,6 +366,13 @@ export function launchOf(editor: MockEditorLaunch | undefined, agent: AgentSetti
 	}
 	if (editor) return { ok: true, launch: { name: editor.name, executable: editor.executable, arguments: editor.arguments, command: "The editor command", section: "Settings, Editor" } };
 	return { ok: true, launch: workflowLaunch };
+}
+
+/** A multiplexer's launch, with `{session}` replaced by the worktree's session name. */
+export function multiplexerLaunchOf(multiplexer: MultiplexerSetting, sessionName: string): { ok: true; launch: MockLaunch } | OpenRefusal {
+	const built = multiplexerCommand(multiplexer, sessionName);
+	if (!built.ok) return refusal("failed", `${built.message} Change it in Settings, Multiplexers. Nothing was started.`);
+	return { ok: true, launch: { name: multiplexer.name, executable: built.executable, arguments: built.arguments, command: `The command of ${multiplexer.name}`, section: "Settings, Multiplexers" } };
 }
 
 /** How a launch is named when it cannot start: the editor, the agent from Settings, or the workflow's agent. */
@@ -429,6 +458,8 @@ export interface MockSessionParts {
 	launch: MockLaunch | null;
 	attempt: MockAttempt | null;
 	agent: AgentSetting | null;
+	/** The multiplexer that starts, whose launch is `launch`. */
+	multiplexer?: MultiplexerSetting | null;
 	setup: string[] | null;
 	savedName: string | null;
 	shell: string;
@@ -436,8 +467,9 @@ export interface MockSessionParts {
 }
 
 /** The kind of session the parts start. */
-export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" | "attempt" | "setup">): TerminalSession["kind"] {
+export function sessionKindOf(parts: Pick<MockSessionParts, "editor" | "launch" | "attempt" | "setup" | "multiplexer">): TerminalSession["kind"] {
 	if (parts.editor) return "editor";
+	if (parts.multiplexer) return "multiplexer";
 	if (parts.launch || parts.attempt) return "agent";
 	return parts.setup ? "timber" : "terminal";
 }
@@ -528,6 +560,7 @@ export function createMockTerminals(
 	let clipboard = "";
 	const links: string[] = [];
 	const storage = options.savedSessions ?? memorySessionStorage();
+	const multiplexers = options.multiplexers ?? (() => []);
 	// What the last run saved, read once, as the main process reads sessions.json at launch.
 	let saved: SavedSessions | null = (() => {
 		const text = storage.read();
@@ -764,7 +797,7 @@ export function createMockTerminals(
 		if (!arena.ok) return arena.result;
 		const picked = agentOf(request, agents);
 		if (!picked.ok) return picked.result;
-		const setupRead = setupOf(request, picked.agent, timber);
+		const setupRead = multiplexerSetupOf(request, picked.agent, multiplexers, timber);
 		if (!setupRead.ok) return setupRead.result;
 		// The agent to start: from Settings, or what the workflow sets now, never what the window saw. Timber is asked only for a workflow's agent.
 		const { workflowAgent } = request;
@@ -773,18 +806,20 @@ export function createMockTerminals(
 		const { attempt } = arena;
 		const { setup } = setupRead;
 		const { agent } = chosen;
+		const { multiplexer } = setupRead;
+		const starter = agent ?? multiplexer;
 		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent, setup })} Refresh the list.` };
+		if (!worktree) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${notStartedOf(request, { chop, editor, attempt, agent: starter, setup })} Refresh the list.` };
 		const { resume, savedName, restored } = restoredNamesOf(request, chop, agent, setup, attempt);
-		const launched = launchOf(editor, agent, chosen.launch);
+		const launched = multiplexer ? multiplexerLaunchOf(multiplexer, multiplexerSessionName(request.repository, worktree.branch, request.worktree)) : launchOf(editor, agent, chosen.launch);
 		if (!launched.ok) return launched.result;
 		const { launch } = launched;
-		const shelled = launchedShell(launch, editor, agent, missing);
+		const shelled = launchedShell(launch, editor, starter, missing);
 		if (!shelled.ok) return shelled.result;
 		const started = agent ? agentStartOf(agent, launch!, shelled.args, resume, goneConversations) : { resumable: null, conversation: null, args: shelled.args };
 		const { shell, args } = commandOf({ shell: shelled.shell, args: started.args }, setup, attempt);
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
-		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, setup, savedName, shell, args };
+		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, setup, savedName, shell, args };
 		const session = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
 		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false));
 		sessions.set(session.id, acted);

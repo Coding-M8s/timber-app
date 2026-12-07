@@ -47,7 +47,7 @@ const view = (shortcuts: ShortcutSettings, more: { useChops?: boolean; mac?: boo
 describe("Settings, Shortcuts", () => {
 	test("is listed under Workflow, after Chops", () => {
 		expect(SETTINGS_SECTION_LABELS.shortcuts).toBe("Shortcuts");
-		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections).toEqual(["editor", "agents", "chops", "shortcuts", "phone"]);
+		expect(SETTINGS_NAV_GROUPS.find(group => group.label === "Workflow")?.sections).toEqual(["editor", "agents", "multiplexers", "chops", "shortcuts", "phone"]);
 	});
 
 	test("lists every app shortcut with its key as set, and Reset only for one that is not its default", () => {
@@ -169,7 +169,12 @@ describe("Settings, Shortcuts", () => {
 	});
 
 	test("lists the keys that stay as they are, for this platform", () => {
-		expect(fixedKeys(false).map(entry => entry.keys)).toEqual(["Ctrl+PageUp and Ctrl+PageDown", "Ctrl+Shift+C and Ctrl+Shift+V", "Ctrl+=, Ctrl+-, and Ctrl+0"]);
+		expect(fixedKeys(false).map(entry => entry.keys).slice(0, 3)).toEqual(["Ctrl+PageUp and Ctrl+PageDown", "Ctrl+Shift+C and Ctrl+Shift+V", "Ctrl+=, Ctrl+-, and Ctrl+0"]);
+		// The tab groups' keys follow, as this platform has them.
+		expect(fixedKeys(false).map(entry => entry.keys)).toContain("Ctrl+Shift+D");
+		expect(fixedKeys(false).map(entry => entry.keys)).toContain("Alt+1 to Alt+9");
+		expect(fixedKeys(true).map(entry => entry.keys)).toEqual(expect.arrayContaining(["Cmd+D", "Cmd+Shift+D", "Ctrl+1 to Ctrl+9"]));
+		expect(fixedKeys(true).map(entry => entry.keys)).not.toContain("Alt+1 to Alt+9");
 		const markup = view({});
 		expect(markup).toContain('<dl class="settings-rows shortcut-fixed-list">');
 		expect(markup).toContain("These follow the ways of terminals and browsers.");
@@ -252,9 +257,9 @@ describe("the shortcuts as set, over the mock engine", () => {
 describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves each key as set to the app, and sends each default set aside to the program", async () => {
 		const { store } = await startedStore();
-		// Each moved to a letter no default has, so every default is set aside at once.
-		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "quick-open": "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+F", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+D", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
-			"new-worktree": "Ctrl+Shift+W", "new-terminal": "Ctrl+Shift+B", "new-agent-session": "Ctrl+Shift+I", settings: "Ctrl+Shift+H",
+		// Each moved to a key no default has, so every default is set aside at once.
+		const moved: ShortcutSettings = { palette: "Ctrl+Shift+O", "quick-open": "Ctrl+Shift+Q", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+F", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y",
+			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+B", "new-agent-session": "Ctrl+Shift+I", settings: "Ctrl+Shift+H",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
 		const before = store.getState();

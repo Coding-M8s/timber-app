@@ -47,6 +47,12 @@ export interface TerminalView {
 }
 
 const views = new Map<string, TerminalView>();
+/** The xterm Terminal of each session, once its view exists (read by the pane menu and expand). */
+const terminals = new Map<string, Terminal>();
+/** The tiling keys; true means the key is the app's and the program must not get it. */
+export const tilingKeyHook: { current: ((event: KeyboardEvent) => boolean) | null } = { current: null };
+/** The xterm Terminal of a session, once its view exists. */
+export const sessionTerminal = (id: string): Terminal | undefined => terminals.get(id);
 
 /** How long a terminal waits for its font before it draws with whatever is there. */
 const FONT_WAIT_MILLISECONDS = 1500;
@@ -81,6 +87,55 @@ function appearanceOptions(appearance: TerminalAppearance) {
 /** Off once the window showed it cannot draw with WebGL, so no later terminal tries again. */
 let webglWorks = true;
 
+/** Switching sessions and going to the chips are the app's keys, never the program's: whether this was one. */
+export function handleSessionKey(store: AppStore, id: string, event: KeyboardEvent, mac: boolean): boolean {
+	const keys = store.getState().preferences.shortcuts;
+	const move = sessionKey(event, mac, shortcutChord(keys, "session-chips"));
+	if (move === null) return false;
+	event.preventDefault();
+	if (move === "chips") document.getElementById(sessionChipId(id))?.focus();
+	else store.stepSession(id, move === "next" ? 1 : -1);
+	return true;
+}
+
+/** Shift+Enter sends what Alt+Enter does, so agent CLIs add a new line instead of submitting: whether this was it. Stopping the key press keeps the browser from also sending a plain Enter. */
+export function handleNewLineKey(terminal: Terminal, event: KeyboardEvent): boolean {
+	if (!newLineKey(event)) return false;
+	event.preventDefault();
+	terminal.input(NEW_LINE_INPUT);
+	return true;
+}
+
+/** Copy and paste keys act on the terminal's selection and the clipboard: whether this was one. */
+/** A row of the buffer as cells, for finding paths that may wrap onto the next rows. Undefined past either end. */
+export function bufferRow(buffer: { getLine(index: number): { length: number; isWrapped: boolean; getCell(column: number): { getChars(): string; getWidth(): number } | undefined } | undefined }, index: number): TerminalRow | undefined {
+	const line = index < 0 ? undefined : buffer.getLine(index);
+	if (!line) return undefined;
+	const cells: Cell[] = [];
+	for (let column = 0; column < line.length; column++) {
+		const cell = line.getCell(column);
+		cells.push({ chars: cell?.getChars() ?? "", width: cell?.getWidth() ?? 1 });
+	}
+	return { cells, wrapped: line.isWrapped };
+}
+
+/** What a released press copies (issue 415): the selection it made, as copied text, or null when it made none. */
+export function releasedSelection(terminal: Pick<Terminal, "getSelectionPosition" | "hasSelection" | "getSelection">, made: TerminalPress): string | null {
+	const after = terminal.getSelectionPosition() ?? null;
+	if (!terminal.hasSelection() || !pressMadeSelection(made, after)) return null;
+	return textToCopy(terminal.getSelection());
+}
+
+export function handleClipboardKey(store: AppStore, terminal: Terminal, event: KeyboardEvent, mac: boolean): boolean {
+	const action = clipboardKey(event, mac);
+	if (action === null) return false;
+	event.preventDefault();
+	if (action === "copy" && terminal.hasSelection()) void store.copyText(terminal.getSelection());
+	// `paste` marks it as pasted for programs that ask to know, so a pasted line is not run by itself.
+	if (action === "paste") void store.pasteText().then(text => text && terminal.paste(text));
+	return true;
+}
+
 function createView(store: AppStore, id: string): TerminalView {
 	const host = document.createElement("div");
 	host.className = "terminal-host";
@@ -107,6 +162,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			leave: () => links.leave(),
 		},
 	});
+	terminals.set(id, terminal);
 	const fitAddon = new FitAddon();
 	terminal.loadAddon(fitAddon);
 	// Emoji and other wide characters take the two cells that today's programs count for them, so a full-screen program's columns line up.
@@ -118,16 +174,7 @@ function createView(store: AppStore, id: string): TerminalView {
 	}, { hover: () => links.hover(), leave: () => links.leave() }));
 	// File paths, such as `docs/plan.md` or `src/a.ts:45` an agent wrote, open in the file viewer of the session's worktree with a plain click: they stay in the app.
 	// A path that wraps onto the next rows is one link over all of them (`pathsOnRow`), whichever row the pointer is on.
-	const rowAt = (index: number): TerminalRow | undefined => {
-		const line = index < 0 ? undefined : terminal.buffer.active.getLine(index);
-		if (!line) return undefined;
-		const cells: Cell[] = [];
-		for (let column = 0; column < line.length; column++) {
-			const cell = line.getCell(column);
-			cells.push({ chars: cell?.getChars() ?? "", width: cell?.getWidth() ?? 1 });
-		}
-		return { cells, wrapped: line.isWrapped };
-	};
+	const rowAt = (index: number): TerminalRow | undefined => bufferRow(terminal.buffer.active, index);
 	// The shell's current folder, when it reports it through OSC 7 (only shells and prompts set up to send it do), so a path it prints relative to it opens (issue 535).
 	let shellFolder: string | null = null;
 	terminal.parser.registerOscHandler(7, data => {
@@ -154,39 +201,14 @@ function createView(store: AppStore, id: string): TerminalView {
 	terminal.onData(data => store.writeTerminal(id, data));
 	terminal.onResize(({ cols, rows }) => store.resizeTerminal(id, cols, rows));
 	terminal.attachCustomKeyEventHandler(event => {
-		// The app's shortcuts, by the keys set in Settings, Shortcuts, are never sent to the program.
-		if (terminalLeavesToApp(event, store.getState(), mac)) return false;
-		const keys = store.getState().preferences.shortcuts;
-		// Switching sessions and going to the chips are the app's keys, never the program's.
-		const move = sessionKey(event, mac, shortcutChord(keys, "session-chips"));
-		if (move !== null) {
-			event.preventDefault();
-			if (move === "chips") document.getElementById(sessionChipId(id))?.focus();
-			else store.stepSession(id, move === "next" ? 1 : -1);
-			return false;
-		}
-		// Shift+Enter sends what Alt+Enter does, so agent CLIs add a new line instead of submitting.
-		// Stopping the key press keeps the browser from also sending a plain Enter.
-		if (newLineKey(event)) {
-			event.preventDefault();
-			terminal.input(NEW_LINE_INPUT);
-			return false;
-		}
-		const action = clipboardKey(event, mac);
-		if (action === "copy") {
-			if (terminal.hasSelection()) void store.copyText(terminal.getSelection());
-			event.preventDefault();
-			return false;
-		}
-		if (action === "paste") {
-			event.preventDefault();
-			// `paste` marks it as pasted for programs that ask to know, so a pasted line is not run by itself.
-			void store.pasteText().then(text => {
-				if (text) terminal.paste(text);
-			});
-			return false;
-		}
-		return true;
+		const appKeys = [
+			() => tilingKeyHook.current?.(event),
+			// The app's shortcuts, by the keys set in Settings, Shortcuts, are never sent to the program.
+			() => terminalLeavesToApp(event, store.getState(), mac),
+			() => handleSessionKey(store, id, event, mac),
+			() => handleNewLineKey(terminal, event),
+		];
+		return !appKeys.some(takes => takes()) && !handleClipboardKey(store, terminal, event, mac);
 	});
 	// Copy on select (issue 415): what a press selected is copied once, as the button is released.
 	// A press that started while a program takes the mouse, without Shift, copies nothing: the program copies by itself.
@@ -205,12 +227,10 @@ function createView(store: AppStore, id: string): TerminalView {
 	});
 	// The window hears the release after xterm's own listener on the document has ended the selection.
 	const onRelease = (event: MouseEvent) => {
-		if (event.button !== 0 || press === null) return;
 		const made = press;
+		if (event.button !== 0 || made === null) return;
 		press = null;
-		const after = terminal.getSelectionPosition() ?? null;
-		if (!terminal.hasSelection() || !pressMadeSelection(made, after)) return;
-		const text = textToCopy(terminal.getSelection());
+		const text = releasedSelection(terminal, made);
 		if (text !== null) void store.copyText(text);
 	};
 	window.addEventListener("mouseup", onRelease);
@@ -327,6 +347,7 @@ function createView(store: AppStore, id: string): TerminalView {
 			stopAppearance();
 			drawWithElements();
 			terminal.dispose();
+			terminals.delete(id);
 			host.remove();
 		},
 	};

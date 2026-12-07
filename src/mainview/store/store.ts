@@ -1405,7 +1405,9 @@ export const FETCH_TRIGGER_SPACING_MS = 30_000;
 export { FILE_CHECK_MILLISECONDS } from "./file-viewer";
 
 /** The part of a request that names a new worktree's agent: a saved one, or a workflow's, with the pick it falls back to. */
-function agentRequest(agent: SessionAgent): Pick<OpenTerminalRequest, "agent" | "workflowAgent"> {
+function agentRequest(agent: SessionAgent, preferences: Pick<AppState["preferences"], "agents" | "multiplexers">): Pick<OpenTerminalRequest, "agent" | "multiplexer" | "workflowAgent"> {
+	// A saved name that is a multiplexer, and no agent, starts a multiplexer (names differ across both lists).
+	if (agent.kind === "saved" && !preferences.agents.some(saved => saved.name === agent.name) && preferences.multiplexers.some(saved => saved.name === agent.name)) return { multiplexer: agent.name };
 	if (agent.kind === "saved") return { agent: agent.name };
 	return { workflowAgent: { workflow: agent.workflow, ...(agent.agent === undefined ? {} : { agent: agent.agent }) } };
 }
@@ -5240,7 +5242,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.operations.some(operation => operation.kind === "open-terminal" && operation.worktree === key)) return null;
 		let opened: string | null = null;
 		// What did not start, for the problem shown in the pane: the agent, the workflow whose agent it is, or setup.
-		const agent = request.agent ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null)
+		const agent = request.agent ?? request.multiplexer ?? (request.workflowAgent ? workflowAgentLabel(request.workflowAgent.workflow) : null)
 			?? (request.timberWorktreeSetup ? WORKTREE_SETUP_SESSION_NAME : null);
 		const asking = track({ kind: "open-terminal", worktree: key, agent }, async () => {
 			let message: string;
@@ -5872,7 +5874,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return;
 			}
 		}
-		started(await openTerminalInTurn({ ...request, ...agentRequest(agent) }), sessionAgentLabel(agent));
+		started(await openTerminalInTurn({ ...request, ...agentRequest(agent, state.preferences) }), sessionAgentLabel(agent));
 	}
 
 	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {

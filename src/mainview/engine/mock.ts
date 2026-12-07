@@ -1454,6 +1454,7 @@ export function createMockEngine(
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
 		...(options.terminalMilliseconds ? { terminalMilliseconds: options.terminalMilliseconds } : {}),
 		unsavedFiles: () => unsaved,
+		multiplexers: () => preferences.multiplexers,
 		openPullRequest: (path, worktreePath) => {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			const branch = repository?.worktrees.find(candidate => candidate.path === worktreePath)?.branch ?? null;

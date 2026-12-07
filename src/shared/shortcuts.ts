@@ -138,7 +138,7 @@ export interface ReservedChord {
  */
 export const RESERVED_CHORDS: Readonly<Record<Chord, ReservedChord>> = {
 	"Ctrl+C": { does: "stops the program in a terminal", mac: "copies in a terminal, the text editor, and text fields" },
-	"Ctrl+D": { does: "ends the input of the program in a terminal" },
+	"Ctrl+D": { does: "ends the input of the program in a terminal", mac: "opens a terminal in a new pane to the right" },
 	"Ctrl+Z": { does: "suspends the program in a terminal and undoes in the text editor", mac: "undoes in the text editor" },
 	"Ctrl+\\": { does: "quits the program in a terminal" },
 	"Ctrl+Shift+C": { does: "copies in a terminal", mac: true },
@@ -149,6 +149,9 @@ export const RESERVED_CHORDS: Readonly<Record<Chord, ReservedChord>> = {
 	"Ctrl+S": { does: "saves in the text editor", mac: true },
 	"Ctrl+F": { does: "finds in the text editor", mac: true },
 	"Ctrl+G": { does: "finds the next match in the text editor", mac: true },
+	// The tab groups' keys (src/mainview/tiling/keys.ts) that a chord can be: the others have Alt, or are no letter or digit.
+	"Ctrl+Shift+D": { does: "opens a terminal in a new pane to the right", mac: "opens a terminal in a new pane below" },
+	"Ctrl+Shift+W": { does: "merges a pane's tabs into the pane beside it" },
 	"Ctrl+Y": { does: "redoes in the text editor" },
 	"Ctrl+Shift+Z": { does: "redoes in the text editor", mac: true },
 	"Ctrl+Shift+U": { does: "redoes a selection in the text editor on macOS", mac: "redoes a selection in the text editor" },
