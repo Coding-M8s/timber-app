@@ -128,6 +128,41 @@ describe.skipIf(browserPath === null || process.platform === "win32")("each agen
 		await closeSession(page, AGENTS.find(agent => agent.id === "claude")!);
 	}, 60_000);
 
+	test("a click on an agent's mark on the row shows its session, from another worktree too, and a sleeping one's chip", async () => {
+		const mark = (agent: string) => `.row-item[data-worktree-path=${JSON.stringify(WORKTREE)}] .row-agent:has(.agent-icon-${agent})`;
+		const worktreeId = await page.evaluate<string>(`${STORE}.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path === ${JSON.stringify(WORKTREE)}).id`);
+		const other = await page.evaluate<string>(`${STORE}.getState().repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path !== ${JSON.stringify(WORKTREE)} && worktree.path.startsWith(${JSON.stringify(REPOSITORY)})).id`);
+		for (const agent of ["Claude Code", "Codex"]) await page.evaluate(`${STORE}.openTerminal({ repository: ${JSON.stringify(REPOSITORY)}, worktree: ${JSON.stringify(WORKTREE)}, cols: 80, rows: 24, agent: ${JSON.stringify(agent)} })`);
+		await page.until(`document.querySelector(${JSON.stringify(mark("claude"))}) && document.querySelector(${JSON.stringify(mark("codex"))})`, "both marks showed");
+		const claude = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.program === "claude").id`);
+		const shown = `${STORE}.getState().shownSessions[${JSON.stringify(worktreeId)}]`;
+		expect(await page.evaluate<string>(shown)).not.toBe(claude);
+
+		await page.evaluate(`${STORE}.select(${JSON.stringify(other)})`);
+		await page.until(`${STORE}.getState().selection?.worktree === ${JSON.stringify(other)}`, "another worktree was selected");
+		const click = async () => {
+			// The pointer on the row first: the row may lay its second line out again under it, as a person's pointer sees it.
+			await page.hover(mark("claude"));
+			await Bun.sleep(50);
+			await page.click(mark("claude"));
+		};
+		await click();
+		await page.until(`${STORE}.getState().selection?.worktree === ${JSON.stringify(worktreeId)} && ${shown} === ${JSON.stringify(claude)}`, "Claude Code's session showed");
+
+		await page.evaluate(`${STORE}.sleepSession(${JSON.stringify(claude)})`);
+		await page.until(`document.querySelector(${JSON.stringify(`${mark("claude")}.asleep`)})`, "Claude Code's mark slept");
+		await page.evaluate(`${STORE}.showSession(${STORE}.getState().terminals.find(session => session.program === "codex").id)`);
+		await click();
+		// Its chip is chosen, and stays asleep, as a chip put to sleep does when chosen (issue 533).
+		const chip = await page.evaluate<string>(`${STORE}.getState().savedChips.find(chip => chip.worktree === ${JSON.stringify(worktreeId)} && !${STORE}.getState().settledChips.includes(chip.id)).id`);
+		await page.until(`${shown} === ${JSON.stringify(chip)}`, "the sleeping chip was chosen");
+
+		for (const id of ["claude", "codex"]) {
+			const session = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.program === "${id}")?.id ?? ""`);
+			if (session !== "") await page.evaluate(`${STORE}.closeTerminal(${JSON.stringify(session)})`);
+		}
+	}, 60_000);
+
 	test("a one-color mark is one color in each theme, and not the same in light and dark", () => {
 		const light = [...oneColor.get("timber-light") ?? []];
 		const dark = [...oneColor.get("timber-dark") ?? []];

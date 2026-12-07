@@ -1882,6 +1882,16 @@ pre:focus-visible {
 	gap: 4px;
 }
 
+/* An agent's marks, a click on which shows its session. Laid out as the marks alone, so the row looks the same. */
+.row-agent-pick {
+	display: contents;
+	cursor: pointer;
+}
+
+.row-agent-pick:hover .row-agent {
+	background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
 /* One agent: a thin rounded outline in its state's color, around the state's shape and the agent's mark or letters. */
 .row-agent {
 	display: inline-flex;

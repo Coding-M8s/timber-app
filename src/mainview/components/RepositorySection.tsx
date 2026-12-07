@@ -292,6 +292,16 @@ function rowOf(props: RepositorySectionProps, worktree: Worktree, label?: string
 			issue={state.issues[worktree.id]}
 			removal={removal?.status ?? null}
 			sessions={rowSessionsOf(state, worktree.id)}
+			onShowSession={id => {
+				// A running session shows as a notification's click shows it; a sleeping chip is chosen in its worktree, which starts it.
+				if (state.terminals.some(session => session.id === id)) {
+					store.revealSession(id);
+					return;
+				}
+				if (state.tab === "workspace") wantTerminalFocus(worktree.id);
+				store.select(worktree.id);
+				store.showSession(id);
+			}}
 			edited={editedThisTurnOf(state, worktree)}
 			seen={state.seenStatuses}
 			tag={tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path))}

@@ -224,6 +224,13 @@ interface WorktreeRowProps {
 	 * other running sessions are a count. Nothing shows when there are none.
 	 */
 	sessions?: readonly RowSession[];
+	/**
+	 * An agent's mark on the row was clicked: show its session (a sleeping
+	 * chip's too). A shortcut for the pointer, as the second line's click is;
+	 * the keyboard reaches each session by its chip. Without it the marks only
+	 * show.
+	 */
+	onShowSession?: ((id: string) => void) | undefined;
 	/** The Done, Error, and crash statuses the person has seen, which show quiet (see ../seen-status.ts). */
 	seen?: SeenStatuses;
 	/** The worktree's tag (issue 409), washed over the row in its color and said in its tooltip and description. Work unless given. */
@@ -533,13 +540,30 @@ function otherSessions(running: RowParts["look"]["running"]) {
 	);
 }
 
-function rowSessions(running: RowParts["look"]["running"]) {
+/** An agent's marks, a click on which shows its session when `onShow` is given, rather than selecting the row. */
+function pickableMarks(mark: RowSessionMark, onShow: ((id: string) => void) | undefined) {
+	if (!onShow) return <AgentMarks key={mark.id} mark={mark} />;
+	return (
+		<span
+			key={mark.id}
+			className="row-agent-pick"
+			onClick={event => {
+				event.stopPropagation();
+				onShow(mark.id);
+			}}
+		>
+			<AgentMarks mark={mark} />
+		</span>
+	);
+}
+
+function rowSessions(running: RowParts["look"]["running"], onShow: ((id: string) => void) | undefined) {
 	if (running.marks.length === 0 && running.others === 0) return false;
 	return (
 		// Each agent's state as a shape and a color with its subagents and review beside it, past a few the rest as "+4", then the other sessions as a count.
 		// Every sentence, the counted agents' too, is in the row's description.
 		<span className="row-sessions" aria-hidden="true">
-			{running.shown.map(mark => <AgentMarks key={mark.id} mark={mark} />)}
+			{running.shown.map(mark => pickableMarks(mark, onShow))}
 			{running.hidden.count > 0 && <span className="row-agents-more" title={running.hidden.words}>+{running.hidden.count}</span>}
 			{otherSessions(running)}
 		</span>
@@ -564,7 +588,7 @@ function rowMeta(parts: RowParts) {
 			{look.progress !== null && <ProgressMark progress={look.progress} />}
 			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
 			{rowFlags(parts, flags)}
-			{rowSessions(look.running)}
+			{rowSessions(look.running, p.onShowSession)}
 			{look.editing !== null && <EditingMark editing={look.editing} />}
 			{at(parts, "changes")}
 		</div>
