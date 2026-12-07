@@ -215,9 +215,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 			await page.until(`${PANEL}.scrollTop + ${PANEL}.clientHeight >= ${PANEL}.scrollHeight - 1`, "the report scrolled to its end");
 			expect(await page.evaluate<[number, number]>("[scrollY, document.scrollingElement.scrollTop]")).toEqual([0, 0]);
 
-			// Nor can a script or a focus move it.
+			// Nor can a script, nor a focus on a hidden input far down the report.
 			await page.evaluate("scrollTo(0, 1e6)");
 			expect(await page.evaluate<number>("scrollY")).toBe(0);
+			await page.evaluate(`${PANEL}.scrollTop = 0`);
+			await page.evaluate(`[...document.querySelectorAll(".report-choice input")].at(-1).focus()`);
+			expect(await page.evaluate<[number, boolean]>(`[scrollY, ${PANEL}.scrollTop > 0]`)).toEqual([0, true]);
 		} finally {
 			await page.resize(width, height);
 		}
