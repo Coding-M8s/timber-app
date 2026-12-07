@@ -42,6 +42,23 @@ body,
 	height: 100%;
 }
 
+/*
+ * The window never scrolls: only a panel inside it does (docs/decision-window-never-scrolls.md).
+ * A box that sticks out of a panel, such as a visually hidden label whose positioned box is
+ * outside its panel, would otherwise make the page taller than the window, and a wheel turned
+ * past a panel's end would carry on into the window and scroll the whole app out of sight.
+ * The root is the positioned box of last resort and clips what sticks out: clip, not hidden,
+ * so a focus or scrollIntoView cannot scroll it either. The page itself takes no wheel.
+ */
+html {
+	overflow: hidden;
+}
+
+#root {
+	position: relative;
+	overflow: clip;
+}
+
 body {
 	margin: 0;
 	background: var(--bg-app);
@@ -11560,6 +11577,8 @@ pre:focus-visible {
  * setting (issue 663) scales through --review-text-size; the window's zoom applies on top.
  */
 .report-tab {
+	/* The box of its visually hidden labels and choices, so they scroll with it (docs/decision-window-never-scrolls.md). */
+	position: relative;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;

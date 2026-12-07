@@ -2117,6 +2117,12 @@ The window is a title bar over a sidebar and a workspace
 (`src/mainview/components`). The words and keyboard rules of that frame are
 pure functions in `src/mainview/shell.ts`.
 
+The window never scrolls, only panels inside it: `#root` is positioned with
+`overflow: clip` and `html` takes no wheel, so a box that sticks out of a
+panel cannot make the page taller than the window, and each panel that
+scrolls is the positioned box of its own hidden labels (as decided in
+[docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
+
 - **Title bar.** The logo, a breadcrumb of the selected repository and
   worktree, the Chops button while chops are in use, and the command
   palette button.

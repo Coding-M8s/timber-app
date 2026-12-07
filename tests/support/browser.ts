@@ -108,6 +108,8 @@ export interface BrowserPage {
 	hover(selector: string): Promise<void>;
 	/** Move the pointer to a point of the page, without pressing. */
 	pointAt(at: { x: number; y: number }): Promise<void>;
+	/** Turn the mouse wheel at a point of the page, the pointer moved there first: a positive `deltaY` scrolls down. */
+	wheelAt(at: { x: number; y: number }, deltaY: number): Promise<void>;
 	/** A real click at a point of the page, the pointer moved there first. `count` 2 is a double click and 3 a triple click, each press counted as the browser counts them. */
 	clickAt(at: { x: number; y: number }, count?: number): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
@@ -197,6 +199,11 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 		},
 		async pointAt(at) {
 			await mouse("mouseMoved", at, false);
+			pointer = at;
+		},
+		async wheelAt(at, deltaY) {
+			await mouse("mouseMoved", at, false);
+			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY, pointerType: "mouse" });
 			pointer = at;
 		},
 		async clickAt(at, count = 1) {

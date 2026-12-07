@@ -13315,3 +13315,30 @@ Run for copy on select (issue 415), on 2026-12-06, Linux x64 with Bun
   alike, outside this change.
 - Not run: the full suite (CI runs it), the desktop window, macOS, and
   Windows.
+
+## The window never scrolls, only panels do
+
+Run for the Review tab scrolling the whole app away, on 2026-12-07, Linux
+x64 with Bun 1.4.5, against the mock engine
+(docs/decision-window-never-scrolls.md):
+
+- Before the fix, the new test in `tests/review-tab-browser.test.ts`
+  failed: at 1270 by 480 the page was 1575 pixels tall. A probe listed the
+  boxes past the window's bottom: `.visually-hidden` labels and the hidden
+  inputs of `.report-choice`, all placed against `<body>`.
+- With `#root` positioned and `overflow: clip`, and `html` with
+  `overflow: hidden`, but `.report-tab` not positioned, the test passed, so
+  the app-wide rule alone holds the window still.
+- `bun run test` with tests/review-tab-browser.test.ts,
+  tests/issue-details-browser.test.ts, tests/review-panel-browser.test.ts,
+  tests/settings-layout-browser.test.ts,
+  tests/sidebar-reveal-browser.test.ts, tests/dialog-dismiss-browser.test.ts,
+  tests/reviewers-field-browser.test.ts, and
+  tests/issues-board-views-browser.test.ts (headless Chrome): 46 passed,
+  0 failed. The new test checks the page is the window's height, turns a
+  real mouse wheel 40 times past the report's end, and checks `scrollY`
+  stays 0, also after `scrollTo(0, 1e6)`.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
+  the changed files.
+- Not yet run in the desktop window on any platform.
