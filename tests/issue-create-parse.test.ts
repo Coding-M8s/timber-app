@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createIssueCreator } from "../src/bun/issue-create";
-import { isIssueCreateRequest, issueCreateArguments, issueCreateCommand, readIssueCreate } from "../src/shared/issue-create";
+import { ISSUE_CREATE_TIMEOUT_MS, ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS, createIssueCreator, issueCreateTimeout } from "../src/bun/issue-create";
+import { hasIssueParts, isIssueCreateRequest, issueCreateArguments, issueCreateCommand, readIssueCreate } from "../src/shared/issue-create";
 import { bunStandIn, readyAt } from "./support/timber";
 import { windows } from "./support/runtime";
 
@@ -15,7 +15,10 @@ import { windows } from "./support/runtime";
  * `--tracker=jira --body-file`. `created.json` is Timber's own `createIssue`
  * run against a stubbed GitHub that answered issue 41, as Timber's
  * integration test runs it, since the command cannot be pointed at a
- * pretend GitHub. `unknown-command-0.4.0.stderr` was written by hand to
+ * pretend GitHub. `created-part-not-set.json` is the same, with `--label bug
+ * --assignee ghost` and a GitHub that cannot assign ghost, as Timber's test
+ * "a part that fails after the GitHub issue exists" runs it, which exits 0.
+ * `unknown-command-0.4.0.stderr` was written by hand to
  * Commander's words, as Timber 0.4.0 has no such command.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-app-issue-create", name), "utf8");
@@ -25,7 +28,31 @@ const changed = (name: string, change: Record<string, unknown>) => `${JSON.strin
 
 describe("readIssueCreate", () => {
 	test("reads a created issue's key, link, and title", () => {
-		expect(read(fixture("created.json"), 0)).toEqual({ outcome: "created", key: "41", url: "https://github.com/acme/widgets/issues/41", title: "Build is broken" });
+		expect(read(fixture("created.json"), 0)).toEqual({ outcome: "created", key: "41", url: "https://github.com/acme/widgets/issues/41", title: "Build is broken", bodyCut: false, labels: [], notSet: [], problem: null });
+	});
+
+	test("a created issue says which parts were not set, and why, and keeps the issue", () => {
+		// Timber's record when `__app-issue-update` refused the assignee: nothing of the update was written (docs/ide-contract.md in Timber).
+		const diagnostic = "octo cannot be assigned 41.";
+		const record = changed("created.json", {
+			bodyCut: true, labels: [],
+			assignee: { outcome: "unknown-person", id: "octo" }, priority: { outcome: "not-attempted", name: "High" },
+			sprint: { outcome: "not-asked", name: null }, milestone: { outcome: "not-attempted", id: "3", name: "v1" },
+			reason: "failed", diagnostic,
+		});
+		expect(read(record, 0)).toEqual({ outcome: "created", key: "41", url: "https://github.com/acme/widgets/issues/41", title: "Build is broken", bodyCut: true, labels: [], notSet: ["assignee", "priority", "milestone"], problem: diagnostic });
+	});
+
+	test("Timber's own record of a part not set reads as created, with the part and Timber's words", () => {
+		expect(read(fixture("created-part-not-set.json"), 0)).toEqual({
+			outcome: "created", key: "41", url: "https://github.com/acme/widgets/issues/41", title: "Build is broken", bodyCut: false, labels: [], notSet: ["assignee"],
+			problem: "The issue was created, but not every part was set: The --assignee person cannot be assigned this issue. Nothing was changed.",
+		});
+	});
+
+	test("a created issue lists the labels the tracker took", () => {
+		const record = changed("created.json", { labels: ["bug", "ui"], priority: { outcome: "set", name: "High" }, sprint: { outcome: "set", name: "Sprint 14" } });
+		expect(read(record, 0)).toMatchObject({ outcome: "created", labels: ["bug", "ui"], notSet: [], problem: null });
 	});
 
 	test("reads a failure with Timber's reason and words", () => {
@@ -62,6 +89,31 @@ describe("readIssueCreate", () => {
 
 describe("issue create arguments", () => {
 	const request = { tracker: "jira" as const, title: "-x Build", body: "Steps" };
+	const parts = { labels: ["bug", "-ui"], assignee: "me", priority: "High", sprint: "current" as const, milestone: "3" };
+
+	test("each part has its own option, in the order Timber sets them", () => {
+		expect(issueCreateArguments({ ...request, ...parts }, "/tmp/f/body.md")).toEqual([
+			"__app-issue-create", "--tracker=jira", "--title=-x Build", "--body-file=/tmp/f/body.md",
+			"--label=bug", "--label=-ui", "--assignee=me", "--priority=High", "--sprint=current", "--milestone=3",
+		]);
+		expect(hasIssueParts(request)).toBe(false);
+		expect(hasIssueParts({ ...request, labels: [] })).toBe(false);
+		expect(hasIssueParts({ ...request, labels: ["bug"] })).toBe(true);
+		expect(hasIssueParts({ ...request, sprint: "current" })).toBe(true);
+	});
+
+	test("the command shown names each part, but never the title or the body", () => {
+		expect(issueCreateCommand({ ...request, ...parts })).toBe("timber __app-issue-create --tracker=jira --title=<title> --body-file=<body> --label=bug --label=-ui --assignee=me --priority=High --sprint=current --milestone=3");
+	});
+
+	test("a part must be text with no NUL, and none is refused where a new issue has none", () => {
+		expect(isIssueCreateRequest({ ...request, ...parts })).toBe(true);
+		for (const bad of [
+			{ labels: ["bug", " "] }, { labels: "bug" }, { labels: ["a\0b"] },
+			{ assignee: "none" }, { assignee: "" }, { assignee: "a\0" },
+			{ priority: " " }, { sprint: "none" }, { sprint: "next" }, { milestone: "none" }, { milestone: "" },
+		]) expect(isIssueCreateRequest({ ...request, ...bad })).toBe(false);
+	});
 
 	test("join each value to its option, and leave out what is not given", () => {
 		expect(issueCreateArguments(request, "/tmp/f/body.md")).toEqual(["__app-issue-create", "--tracker=jira", "--title=-x Build", "--body-file=/tmp/f/body.md"]);
@@ -153,6 +205,20 @@ process.exit(plan.exitCode ?? 0);
 	test("a Timber without the command is unsupported", async () => {
 		const timber = standIn({ stderr: fixture("unknown-command-0.4.0.stderr"), exitCode: 1 });
 		expect(await timber.creator.create(folder, { tracker: null, title: "Build is broken", body: "" })).toEqual({ outcome: "unsupported" });
+	});
+
+	test("sends each part asked for", async () => {
+		const timber = standIn({ stdout: fixture("created.json") });
+		await timber.creator.create(folder, { tracker: "github", title: "Build is broken", body: "", labels: ["bug"], assignee: "me", milestone: "3" });
+		expect(timber.runs().map(run => run.arguments)).toEqual([["__app-issue-create", "--tracker=github", "--title=Build is broken", "--label=bug", "--assignee=me", "--milestone=3"]]);
+	});
+
+	test("waits longer when parts are asked, as Timber then runs a lookup and an update besides the create", () => {
+		const request = { tracker: null, title: "Build", body: "" };
+		expect(issueCreateTimeout(request)).toBe(ISSUE_CREATE_TIMEOUT_MS);
+		expect(issueCreateTimeout({ ...request, priority: "High" })).toBe(ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS);
+		// Timber stops each of its three steps after 30 seconds; the app waits past all three.
+		expect(ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS).toBeGreaterThan(90_000);
 	});
 
 	test("runs nothing for a repository not in the list, or a request that is not complete", async () => {

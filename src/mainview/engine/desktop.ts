@@ -217,8 +217,8 @@ export function createDesktopEngine(): Engine {
 		takeBot: (repository, name, key, options) => rpc.request.takeBot({ repository, name, key, ...(options === undefined ? {} : { options }) }, { maxRequestTime: Infinity }),
 		verifyBot: (repository, name, worktree) => rpc.request.verifyBot({ repository, name, worktree }, { maxRequestTime: 240_000 }),
 		updateIssue: (repository, key, update) => rpc.request.updateIssue({ repository, key, update }, { maxRequestTime: 90_000 }),
-		// The main process waits 45 seconds for Timber (src/bun/issue-create.ts).
-		createIssue: (repository, request) => rpc.request.createIssue({ repository, request }, { maxRequestTime: 90_000 }),
+		// The main process waits up to 120 seconds for Timber (src/bun/issue-create.ts).
+		createIssue: (repository, request) => rpc.request.createIssue({ repository, request }, { maxRequestTime: 150_000 }),
 		newBot: (repository, template, name) => rpc.request.newBot({ repository, template, name }, { maxRequestTime: 60_000 }),
 		approveBot: (repository, name, digest, workflowDigest) => rpc.request.approveBot({ repository, name, digest, workflowDigest }),
 		setBotEnabled: (repository, name, on) => rpc.request.setBotEnabled({ repository, name, on }),

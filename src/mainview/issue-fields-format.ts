@@ -171,7 +171,7 @@ export function milestoneFieldMenu(milestones: MilestonesResult | undefined, cur
 }
 
 /** Why the open milestones are not all in the menu, or null when they are. */
-function milestonesNote(milestones: MilestonesResult | undefined, tracker: IssueTracker): string | null {
+export function milestonesNote(milestones: MilestonesResult | undefined, tracker: IssueTracker): string | null {
 	if (milestones === undefined) return "Reading the open milestones.";
 	if (!milestones.ok) return milestones.message;
 	if (milestones.outcome === "failed") return `Timber could not list the milestones in ${TRACKER_NAMES[tracker]}: ${milestones.diagnostic}`;

@@ -1461,6 +1461,36 @@ logins. The app never reads a tracker login and never signs in.
   "This Timber cannot set an issue's priority, sprint, or milestone.
   Timber 0.5.0 or newer can. Nothing was changed." The board's list, and
   the panel, are read again after any outcome.
+- New issue (issue 635). A New issue button sits right of Refresh in the
+  board's title line, for the board's tracker ("Create an issue in Jira").
+  It opens a dialog, "New Jira issue in <repository>": Title (the keyboard
+  starts there), Description (Markdown, optional), then Assignee,
+  Priority, Milestone, Sprint, and Labels, each optional. Assignee offers
+  the people Timber lists, the signed-in one marked "(you)", read as the
+  dialog opens; before they are read, or with a Timber that cannot list
+  them, it offers Me. Priority and Labels offer what the details panel
+  offers, from the issues of the list shown, and say where the others
+  are; Milestone offers the open milestones; Sprint is a box, "Put it in
+  TIM Sprint 14", only where the details panel can set the sprint, with
+  the same line where it cannot. None of them offers nobody or none,
+  since a new issue has none already. With Assigned to me or Current
+  sprint on, the dialog starts with the person as assignee or the box
+  ticked, so the new issue shows on the board as filtered; both are
+  visible and can be changed before anything runs. The exact command shows
+  in the footer and follows each pick, such as `timber __app-issue-create
+  --tracker=jira --title=<title> --label=proxy --assignee=me
+  --sprint=current`; the title and description are left out of it, as for
+  an issue made from Slack. Create issue is disabled until the title has
+  text. Timber makes the issue, then sets the parts. Once it is made the
+  dialog closes and a toast names it ("Created TIM-101 in Jira."), and
+  the board reads its lists again, so the issue shows once a list shown
+  holds it. A part Timber could not set leaves the issue made: the toast
+  says which, in Timber's words, and to set them on the board, and is
+  marked as a problem; a description over 30,000 characters is cut, and
+  the toast says so. A create that failed stays in the dialog with
+  Timber's reason, which says when the issue may have been made anyway. A
+  Timber without the command (before 0.5.0) says "New issue needs Timber
+  0.5.0 or later. This Timber is 0.4.0."
 - Check out PR opens a pull request someone is already working on, for
   review. The pull requests are the ones the tracker itself links to the
   issue, as Timber lists them; the app never guesses them from branch

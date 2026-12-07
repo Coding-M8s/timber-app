@@ -8967,6 +8967,39 @@ pre:focus-visible {
 	padding: 0 10px;
 }
 
+.board-new-issue {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 0;
+	height: 26px;
+	padding: 0 10px;
+}
+
+/* New issue (issue 635): the parts sit two to a row, and the labels wrap. */
+.new-issue-parts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 0 12px;
+}
+
+.new-issue-body {
+	resize: vertical;
+	min-height: 80px;
+}
+
+.new-issue-labels {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+.new-issue-label-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}
+
 .board-summary,
 .board-hint,
 .board-foot {

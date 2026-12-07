@@ -13345,3 +13345,52 @@ x64 with Bun 1.4.5, against the mock engine
   `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
   the changed files.
 - Not yet run in the desktop window on any platform.
+
+## New issue on the issues board (issue 635)
+
+Run on Linux x64 (Omarchy, Hyprland) with Bun 1.4.5 and Timber 0.5.0 on
+PATH, on this branch.
+
+- `bun run test tests/issue-create-parse.test.ts tests/new-issue-format.test.ts
+  tests/new-issue-view.test.tsx tests/new-issue-browser.test.ts
+  tests/mock-issue-lists.test.ts tests/bots.test.ts tests/dialogs-parts.test.tsx
+  tests/issue-fields-format.test.ts tests/issue-fields-view.test.tsx
+  tests/issue-board.test.tsx tests/bots-panel.test.tsx tests/slack-items.test.ts
+  tests/mock-slack.test.ts`: 328 passed, 0 failed.
+  - `tests/issue-create-parse.test.ts`: a created record with parts not set
+    reads as `created` with `notSet`, the labels taken, `bodyCut`, and
+    Timber's words; each part becomes its own `=`-joined option in Timber's
+    order and shows in the command, the title and body never; `none` is
+    refused for the assignee, sprint, and milestone; with a stand-in Timber
+    the parts are sent, and the app waits 120 seconds when a part is asked.
+    `created-part-not-set.json` is the record Timber's own `createIssue`
+    gives for "a part that fails after the GitHub issue exists" (a GitHub
+    stub that cannot assign `ghost`), printed from Timber at b18731a.
+  - `tests/new-issue-format.test.ts`: the choices offer no nobody or none,
+    the signed-in person as `me`, the board's labels and priorities with
+    where the others are, the open milestones, and the sprint only where
+    the details panel can set it; the toast names the issue and any part or
+    label not set; a Timber without the command says New issue needs 0.5.0.
+  - `tests/new-issue-view.test.tsx`: the button, the dialog's fields and
+    command, the sprint and assignee taken from the board's toggles on a
+    Jira sprint, an issue made shown on the board's next read, and a Timber
+    without the command reading nothing again.
+  - `tests/new-issue-browser.test.ts` (headless Chrome): the button opens
+    the dialog with the keyboard in Title, the people are read, the command
+    follows the picks, Enter creates the issue once, the dialog closes, the
+    toast names #101, and the board lists it. A Timber without the command
+    keeps the dialog open with "New issue needs Timber 0.5.0 or later."
+    after one create; a create with a part not set closes the dialog after
+    one create, with a problem toast naming the part in Timber's words.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: verdict warn, exit 0;
+  `repositoryDialog` gained one case (cyclomatic 16 to 17).
+- `timber __app-issue-create --tracker=jira --title=Smoke --label=bug
+  --assignee=me --priority=High --sprint=current --milestone=3` with
+  Timber 0.5.0 in a new repository with no tracker set up: exit 1, a
+  `failed` record with `not-configured`, every part `not-attempted` with the
+  values as sent; `--tracker=github --assignee=none`: `failed`, "a new
+  issue has nobody to unassign". Nothing was contacted, and the
+  repository's commits and files were unchanged.
+- Not run: the full suite (CI runs it), the desktop window, macOS, and
+  Windows. Not yet tested by hand on real GitHub, Jira, and Linear boards.
