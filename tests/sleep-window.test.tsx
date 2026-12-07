@@ -5,6 +5,7 @@ import { BUSY_NOTE, asleepNote, sleepMenuItem, snoozeEntry } from "../src/mainvi
 import { sleepingChipName } from "../src/mainview/sleeping-chip";
 import { type SavedChip, chipsOf, isSnoozed, sessionsOf, shownChip, withSleptSessions } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
+import { parseSavedSessions } from "../src/shared/saved-sessions";
 import type { TerminalSession } from "../src/shared/terminal";
 
 const settle = async (rounds = 8) => {
@@ -126,6 +127,13 @@ describe("a workflow's own agent in the mock (issue 640)", () => {
 		return { engine, store, storage, agent: agent! };
 	}
 
+	/** FEATURE's sessions in the file the mock wrote. */
+	function savedWorktree(storage: MockSessionStorage) {
+		const read = parseSavedSessions(storage.read()!);
+		if (!read.ok) throw new Error(`The saved file is ${read.reason}.`);
+		return read.saved.worktrees[featureId];
+	}
+
 	test("sleeps as its agent typed into a Terminal chip with its chip's name and conversation, kept after a restart, and Start keeps the name", async () => {
 		const { engine, store, storage, agent } = await withWorkflowAgent("claude");
 		expect(agent.name).toBe("loop-review");
@@ -148,6 +156,20 @@ describe("a workflow's own agent in the mock (issue 640)", () => {
 		const woken = sessionsOf(next.store.getState(), featureId)[0]!;
 		// The pretend engine starts a typed chip as its shell; the main process starts the agent in its conversation (tests/terminals.test.ts).
 		expect(woken.name).toBe("loop-review");
+	});
+
+	test("a running one is saved at quit as its agent typed into a Terminal chip, with its chip's name and conversation", async () => {
+		const { engine, store, storage } = await withWorkflowAgent("claude");
+		await quit(engine, store);
+		const [session] = savedWorktree(storage)?.sessions ?? [];
+		expect(session).toMatchObject({ kind: "terminal", name: "loop-review", typed: { program: "claude", executable: "claude" } });
+		expect(session?.kind === "terminal" ? session.typed?.conversation : undefined).toBeString();
+	});
+
+	test("a running one that is no agent Timber can bring back is not saved at quit", async () => {
+		const { engine, store, storage } = await withWorkflowAgent("my-wrapper");
+		await quit(engine, store);
+		expect(savedWorktree(storage)).toBeUndefined();
 	});
 
 	test("its worktree snoozes", async () => {

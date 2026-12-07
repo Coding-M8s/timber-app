@@ -3813,7 +3813,11 @@ claude-personal script that sets the config folder and runs claude, sleeps
 the same way, and Start brings the agent back in that config folder. Only an agent found by its own process, such as Claude Code,
 or one started with nothing that could pick a conversation, such as a
 Codex with no prompt after its name, can be found; on macOS and Windows a
-workflow's own agent always stays awake with that reason; for
+workflow's own agent always stays awake with that reason. A workflow's
+own agent that is still running when the app quits comes back after a
+restart the same way, as a sleeping chip under its chip's name that Start
+brings back in its conversation; one whose conversation is not found does
+not come back. For
 a session that is working or waits for the person it says "It is working:
 sleeping stops it." and asks nothing more. Snooze sits before Done in a
 worktree's menu and reads Wake while the worktree is snoozed. A snoozed row

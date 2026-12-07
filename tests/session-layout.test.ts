@@ -1039,8 +1039,23 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			expect(readsAsTyped({ ...own, workflow: null, attempt: true }, { attempts: true, workflows: false })).toBe(true);
 		});
 
-		test("at quit a running one is not saved, and its process is not read", async () => {
+		test("at quit a running one is saved as its agent typed into a Terminal chip, with its chip's name, in its conversation", async () => {
 			live = [workflowAgent("a", 300, "claude")];
+			typedLayout({ 300: [program(300, ["claude", "/loop-review"])] }, { byProcess: () => CLAUDE }).save();
+			expect((await saved())?.w1?.sessions).toEqual([{ ...typed("claude", CLAUDE), name: "loop-review" }]);
+			// Its own process is read alone, never as a terminal's foreground.
+			expect(seen.at(-1)).toEqual({ leaders: [], self: [300] });
+		});
+
+		test("at quit a running one whose conversation cannot be found is left out", async () => {
+			live = [workflowAgent("a", 300, "codex"), workflowAgent("b", 301, "claude", { program: null })];
+			// A prompt among the workflow's arguments may pick a conversation; a wrapper that runs no agent Timber knows.
+			typedLayout({ 300: [program(300, ["codex", "/review"])], 301: [program(301, ["vim"])] }, { findTyped: () => FOUND }).save();
+			expect(await saved()).toBeUndefined();
+		});
+
+		test("at quit an arena attempt's agent is still not read", async () => {
+			live = [session("a", "w1", { kind: "agent", agent: null, pid: 300, attempt: true, program: "claude", resumable: null, conversationFolder: `${HOME}/.claude` })];
 			typedLayout({ 300: [program(300, ["claude"])] }, { byProcess: () => CLAUDE }).save();
 			expect(await saved()).toBeUndefined();
 			expect(seen).toEqual([]);
