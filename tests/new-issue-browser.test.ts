@@ -78,4 +78,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("New issue
 		expect(toast).toMatchObject({ text: "Created #41 in GitHub, but Timber did not set its assignee: The --assignee person cannot be assigned this issue. Nothing was changed. Set them on the board.", problem: true });
 		expect(await page.evaluate(`${creates}.length`)).toBe(1);
 	}, 30_000);
+
+	test("a label typed in, though no issue on the board has it, is added with Enter, ticked, and sent; Enter there creates nothing", async () => {
+		await opened();
+		await page.type("Fold long logs");
+		await page.click(`dialog.new-issue-dialog input[name="new-label"]`);
+		await page.type("needs design");
+		await page.press("Enter");
+		await page.until(`${DIALOG}.querySelector('input[name=label][value="needs design"]')?.checked === true`, "the typed label showed ticked");
+		const after = await page.evaluate<Record<string, unknown>>(`({ open: ${DIALOG}.open, typed: ${DIALOG}.querySelector('input[name="new-label"]').value, creates: ${creates}.length, command: ${DIALOG}.querySelector(".dialog-command").textContent })`);
+		expect(after).toEqual({ open: true, typed: "", creates: 0, command: "timber __app-issue-create --tracker=github --title=<title> --label=needs design" });
+		await page.click(`dialog.new-issue-dialog button[type=submit]`);
+		await page.until(`${DIALOG} == null`, "the dialog closed");
+		expect(await page.evaluate(creates)).toEqual([[{ tracker: "github", title: "Fold long logs", body: "", labels: ["needs design"] }]]);
+	}, 30_000);
 });

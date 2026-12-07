@@ -1468,9 +1468,15 @@ logins. The app never reads a tracker login and never signs in.
   Priority, Milestone, Sprint, and Labels, each optional. Assignee offers
   the people Timber lists, the signed-in one marked "(you)", read as the
   dialog opens; before they are read, or with a Timber that cannot list
-  them, it offers Me. Priority and Labels offer what the details panel
-  offers, from the issues of the list shown, and say where the others
-  are; Milestone offers the open milestones; Sprint is a box, "Put it in
+  them, it offers Me. Priority offers what the details panel offers,
+  from the issues of the list shown, and says where the others are.
+  Labels lists a box for each label seen on the board, for a quick pick,
+  and a field under them takes any other name: Enter or Add puts it among
+  the boxes, ticked (Enter there never creates the issue), and a name the
+  board has, typed in another case, ticks the board's own. On Linear the
+  line under it says Linear adds only labels the team already has, and a
+  label Linear did not take is named in the toast. Milestone offers the
+  open milestones; Sprint is a box, "Put it in
   TIM Sprint 14", only where the details panel can set the sprint, with
   the same line where it cannot. None of them offers nobody or none,
   since a new issue has none already. With Assigned to me or Current

@@ -8994,6 +8994,17 @@ pre:focus-visible {
 	min-width: 0;
 }
 
+.new-issue-label-add {
+	display: flex;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.new-issue-label-add .field-input {
+	flex: 1;
+	min-width: 0;
+}
+
 .new-issue-label-list {
 	display: flex;
 	flex-wrap: wrap;
