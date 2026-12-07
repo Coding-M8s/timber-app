@@ -8422,9 +8422,13 @@ each starts when it is shown.
     nothing starts.
   - Shell integration (OSC 133 prompts) is not set up for PowerShell, and
     the shell cannot be chosen in Settings yet.
-- **Not built.** Split views showing two sessions side by side, keeping
-  what a session printed after a restart, keeping sessions running while
-  the app is closed.
+- **Side by side.** Each pane of a worktree has its own tab strip, and a
+  multiplexer starts from "+" like an agent. See
+  [Tab groups and multiplexers](#tab-groups-and-multiplexers). Why, and what
+  was measured, is in
+  [decision 0001](decisions/0001-side-by-side-sessions.md).
+- **Not built.** Keeping what a session printed after a restart, keeping
+  sessions running while the app is closed.
 
 In `bun run dev:web` the mock engine acts out a shell that echoes what is
 typed and knows `pwd`, `clear`, `exit`, and `sample`, which prints a box,
@@ -8557,6 +8561,81 @@ notice instead.
   `tests/timber-rebase-parse.test.ts` maps each one. With the installed
   Timber, `tests/worktree-rebase.test.ts` checks that a conflict leaves Git's
   paused rebase in place and that a refusal changes nothing.
+
+### Tab groups and multiplexers
+
+The Workspace tab of a worktree is a layout of panes, and each pane is a tab
+group: its own strip of session chips and the shown session's terminal. One
+pane looks as the tab did before.
+
+- **Modules** (`src/mainview/tiling/`).
+  - `layout.ts` is pure, with no React or DOM: the tree (`Leaf` is a group
+    with `tabs`, `active`, and `recent`; `Split` has an axis, children, and
+    sizes), drops (`dropOnStrip`, `dropOnPane`, `dropResult`,
+    `dropChanges`), neighbours, resizing, reconcile with the session list,
+    `orderTabs` (pinned first), `othersToClose`, `paneToClose`.
+  - `layout-state.ts` holds the state and what keys, clicks, and drops do to
+    it: `layouts`, `pins`, and `expanded` per worktree, `commit`,
+    `handleKey`, `applyDrop`, `tabClick`, `togglePin`, `toggleExpand`.
+    `host` is what the mounted view lends it (the worktree, the sessions,
+    and how to show a session and focus its terminal).
+  - `drag.ts` is the pointer drag, `keys.ts` the key table (`tilingKeys`),
+    `menus.ts` the entries of the tab menu and the pane menu, and
+    `tiling.tsx` the view: panes, dividers, drop marks, the help popover, and
+    the pane menu.
+  - `TerminalPanel.tsx` wires them to the chips, the "+" menu, and the
+    session list; `terminal-view.ts` gives the pane menu each session's
+    xterm Terminal (`sessionTerminal`) and lets the tiling keys take a key
+    before the program gets it (`tilingKeyHook`).
+- **Data flow.** The session list stays the store's. `reconcile` fits the
+  layout to it each render: a new session joins the focused group, or the
+  group a new-pane key asked for (`takeAsk`, which lapses after 15
+  seconds); a closed one leaves its group, and an empty group goes. A
+  sleeping chip that wakes under a new id keeps its group and place. A
+  change of layout is `commit`ted first, then the shown session follows the
+  focused group's active tab (`host.show`).
+- **Drops.** `targetAt` finds a strip (insertion index from the tabs'
+  midpoints, following wrapped lines) or a pane body (`zoneAt`: the outer
+  fifth of a side is an edge, else the centre). `liveTarget` keeps only
+  targets where `dropChanges` is true, so a mark means the release changes
+  the layout. A drag begins after 10 pixels; Esc cancels; the click that
+  follows a drag is swallowed. A sleeping chip drags the same way and is
+  not woken.
+- **Invariants.** A pane closes when its last tab leaves, and the last pane
+  cannot be taken out. A group whose shown tab leaves shows its most
+  recently used tab. Each split has at least `MIN_SIZE` per child. A split
+  with one child collapses, and a child split on the same axis joins its
+  parent. An expanded pane collapses when the focus leaves it or the panes
+  change. A session is in exactly one group.
+- **Where state lives.** In memory in the web view only. The layout, the
+  pins, and the expanded pane are not saved: after a restart the restored
+  sessions start in one pane. Nothing is sent to the main process, and the
+  main process knows nothing of panes.
+- **Multiplexers.** `src/shared/multiplexer.ts` (pure) holds the
+  `MultiplexerSetting` (name and command), the presets (Zellij, tmux),
+  `multiplexerSessionName` (repository and branch, cut to `[A-Za-z0-9_-]`
+  and 60 characters), `multiplexerCommand` (replaces `{session}` in each
+  argument but the executable), and the checks. The `multiplexers`
+  preference is read whole like `agents` (`src/shared/preferences.ts`).
+  `src/mainview/multiplexer-format.ts` and
+  `components/settings/MultiplexersSection.tsx` are the Settings section.
+  An `OpenTerminalRequest` with `multiplexer: <name>` starts it in
+  `src/bun/terminals.ts`: the command comes from the saved preferences only
+  (never from the request), it is found and started as an agent is, never
+  through a shell, and it is refused together with an agent, a workflow, an
+  arena attempt, an editor, a chop, or a Timber command. The session's kind
+  is `multiplexer`. Closing its chip hangs up on the client only; the
+  multiplexer's server keeps running.
+- **Where it starts.** The "+" menu (with "Set up multiplexers"), the Start
+  buttons of an empty Workspace, and the New worktree dialog's "Agent or
+  multiplexer" field.
+- **The phone** cannot start a multiplexer (`PHONE_METHODS` refuses the
+  parameter, and no method reads or writes preferences); it shows such a
+  session as "Shell".
+- **Tests.** `tests/tiling-layout.test.ts`, `tests/tiling-keys.test.ts`,
+  `tests/multiplexers.test.tsx`, `tests/terminals.test.ts`,
+  `tests/shortcuts.test.ts`, `tests/shortcuts-section.test.tsx`,
+  `tests/preferences.test.ts`, `tests/phone-action-params.test.ts`.
 
 ## Agent sessions
 

@@ -84,7 +84,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 
 	beforeAll(async () => {
 		page = await openSidebarPage();
-		await page.resize(480, 700);
+		await page.resize(520, 700);
 		await page.until(`${STORE}.getState().selection !== null`, "a worktree was selected");
 		await sessions(1);
 	}, 60_000);

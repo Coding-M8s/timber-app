@@ -7,6 +7,7 @@ import type { AgentLocation, AgentLookup } from "../shared/agent-lookup";
 import { type AgentId, type ConversationStore, agentByExecutable, agentById } from "../shared/agent-registry";
 import { type ResumableAgent, agentProgram, agentStartArguments, conversationMissingNote, resumableAgent, typedShellNote } from "../shared/agent-resume";
 import { describeCommandLine } from "../shared/command-line";
+import { type MultiplexerSetting, findMultiplexer, multiplexerCommand, multiplexerSessionName } from "../shared/multiplexer";
 import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-command";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
@@ -86,6 +87,8 @@ export interface TerminalDependencies {
 	 * here, never from the interface. None when left out.
 	 */
 	agents?: () => Promise<readonly AgentSetting[]>;
+	/** The multiplexers as saved in Settings. Their command comes only from here, as an agent's does. None when left out. */
+	multiplexers?: () => Promise<readonly MultiplexerSetting[]>;
 	/**
 	 * How new terminal and agent sessions are named, as saved in Settings.
 	 * Plain when left out, or when it cannot be read.
@@ -433,8 +436,8 @@ export interface AgentLaunch {
 	section: string;
 	/** Other names to look for when the executable is not on the PATH, such as `zeditor` for `zed`. */
 	otherNames?: readonly string[];
-	/** "editor" for the person's terminal editor: a session of that kind, not an agent. Only "Open in editor" starts one. */
-	kind?: "editor";
+	/** "editor" for the person's terminal editor: a session of that kind, not an agent. Only "Open in editor" starts one. "multiplexer" for a multiplexer from Settings. */
+	kind?: "editor" | "multiplexer";
 	/** The session is named `name` as it is, not by the naming setting: an arena attempt, named by its label everywhere. */
 	fixedName?: boolean;
 	/** Set on top of the session's environment, and taken out of it, as Timber asks for an arena attempt. */
@@ -459,6 +462,17 @@ function launchOfSetting(agent: AgentSetting): { ok: true; launch: AgentLaunch }
 			...(agent.agent !== undefined ? { chosen: agent.agent } : {}),
 			...(agent.configFolder ? { configFolder: agent.configFolder } : {}),
 		},
+	};
+}
+
+/** A multiplexer from Settings, started as an agent is, with `{session}` in its command replaced by `sessionName`. */
+function launchOfMultiplexer(multiplexer: MultiplexerSetting, sessionName: string): { ok: true; launch: AgentLaunch } | { ok: false; result: OpenTerminalResult } {
+	const built = multiplexerCommand(multiplexer, sessionName);
+	const section = "Settings, Multiplexers";
+	if (!built.ok) return { ok: false, result: { outcome: "failed", message: `${built.message} Change it in ${section}. Nothing was started.` } };
+	return {
+		ok: true,
+		launch: { name: multiplexer.name, executable: built.executable, arguments: built.arguments, words: { what: multiplexer.name, command: `The command of ${multiplexer.name}`, section }, section, kind: "multiplexer" },
 	};
 }
 
@@ -635,6 +649,11 @@ export function sessionEnvironment(
  *   editor quits, the session goes on as the person's shell, as an agent's
  *   does, with no `endedAgent` mark. It is not saved or started again after
  *   a restart as an editor; the shell it became is saved as any shell.
+ * - a multiplexer session starts like an agent's, from the saved
+ *   multiplexers (`multiplexer` in the request names it), with `{session}` in
+ *   its command replaced by a name made from the repository and the worktree
+ *   (`multiplexerSessionName`). Its kind is "multiplexer". Closing the chip
+ *   hangs up on the client only; the multiplexer's server keeps its sessions.
  * - Every session's output, shown or not, passes a scanner for the Program
  *   Status Protocol (OSC 7501, see ../shared/program-status.ts) before it is
  *   kept: a control sequence a program addresses to the terminal, like a
@@ -694,7 +713,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -985,6 +1004,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const argv = [lookup.path, ...launch.arguments];
 		if (windows && isWindowsBatch(lookup.path)) return { ok: false, result: batchRefusal(lookup.path, argv, launch.name, launch.section) };
 		if (launch.kind === "editor") return { ok: true, kind: "editor", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
+		if (launch.kind === "multiplexer") return { ok: true, kind: "multiplexer", base: launch.name, argv, command: describeCommandLine(argv), ...plain };
 		return agentStartOf(launch, lookup.path, resume, settings, typed);
 	}
 
@@ -1118,6 +1138,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		attempt: AgentLaunch | null;
 		/** The agent from Settings that starts, asked for by name or picked for a workflow. */
 		agent: AgentSetting | null;
+		/** The multiplexer from Settings that starts, asked for by name. */
+		multiplexer: MultiplexerSetting | null;
 		run: TimberRun | null;
 		workflowLaunch: AgentLaunch | null;
 		/** The agent typed into the saved Terminal chip this shell opens again, from the saved file only, never from the request. */
@@ -1292,15 +1314,19 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (attempt.refused) return { ok: false, result: attempt.refused };
 		const asked = await requestedAgent(request);
 		if (!asked.ok) return asked;
-		const setup = await setupRunOf(request, asked.agent);
+		const multiplexer = await requestedMultiplexer(request, asked.agent);
+		if (!multiplexer.ok) return multiplexer;
+		const setup = await setupRunOf(request, asked.agent ?? multiplexer.multiplexer);
 		if (!setup.ok) return setup;
 		const workflow = await workflowOf(request, asked.agent);
 		if (!workflow.ok) return workflow;
 		// A shell restored from a Terminal chip an agent was typed into: that agent, in its conversation, from the saved file only, never from the request.
-		const typedSaved = setup.run === null && attempt.launch === null && editor === undefined && workflow.agent === null && request.workflowAgent === undefined && checked.chop === undefined && request.resume === undefined
+		const otherStart = attempt.launch !== null || editor !== undefined || workflow.agent !== null || request.workflowAgent !== undefined || checked.chop !== undefined;
+		const typedSaved = setup.run === null && multiplexer.multiplexer === null && !otherStart && request.resume === undefined
 			? typedAt(request.restore) : null;
+		if (multiplexer.multiplexer !== null && otherStart) return refused("failed", "A multiplexer cannot start together with an agent, a workflow, an arena attempt, an editor, or a chop. Nothing was started.");
 		const typedRows = typedSaved?.row !== undefined ? await agents().catch((): readonly AgentSetting[] => []) : [];
-		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
+		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, multiplexer: multiplexer.multiplexer, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
 	}
 
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
@@ -1313,7 +1339,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
 		const folder = await statusFolder().catch(() => null);
 		const consequence = notStartedWords({
-			attempt: attempt?.name ?? null, agent: agent?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
+			attempt: attempt?.name ?? null, agent: (agent ?? plan.multiplexer)?.name ?? null, workflow: request.workflowAgent?.workflow ?? null, editor: plan.editor !== undefined, setup: run?.what ?? null, chop,
 		});
 		// Only a session that runs a Timber command, which may change the repository, waits for Timber to list it again.
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
@@ -1327,6 +1353,24 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const asked = requestedAgentName(request);
 		if (!asked.ok || asked.name === null) return asked.ok ? { ok: true, agent: null } : asked;
 		return savedAgent(asked.name);
+	}
+
+	/** The multiplexer from Settings the request names, or null when it names none. Never together with an agent, and never falls back to a shell. */
+	async function requestedMultiplexer(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; multiplexer: MultiplexerSetting | null } | OpenRefusal> {
+		if (request.multiplexer === undefined) return { ok: true, multiplexer: null };
+		if (typeof request.multiplexer !== "string" || agent !== null || request.agent !== undefined) {
+			return refused("not-configured", "The request names no multiplexer, or an agent as well. Nothing was started.");
+		}
+		if (request.timberWorktreeSetup !== undefined) return refused("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
+		let saved: readonly MultiplexerSetting[];
+		try {
+			saved = await multiplexers();
+		} catch (error) {
+			return refused("failed", `Could not read the multiplexers in Settings: ${messageOf(error)}. Nothing was started.`);
+		}
+		const found = findMultiplexer(saved, request.multiplexer);
+		if (found === null) return refused("not-configured", `No multiplexer called "${request.multiplexer}" is set in Settings, Multiplexers. Nothing was started.`);
+		return { ok: true, multiplexer: found };
 	}
 
 	/** A worktree's setup runs the Timber the app found, and only that one. Null when the request asks for no setup. */
@@ -1370,6 +1414,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** What the session launches: an attempt's, a workflow's, or an editor's command, or the agent's from Settings. Null for a shell or a Timber command. */
 	function launchFor(plan: OpenPlan): { ok: true; launch: AgentLaunch | null } | OpenRefusal {
 		if (plan.agent !== null) return launchOfSetting(plan.agent);
+		if (plan.multiplexer !== null) return launchOfMultiplexer(plan.multiplexer, multiplexerSessionName(plan.request.repository, plan.worktree.branch, plan.request.worktree));
 		return { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null };
 	}
 
@@ -1379,7 +1424,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const launched = launchFor(plan);
 		if (!launched.ok) return launched.result;
 		// Only an agent from Settings or a shell gets what was saved before a restart, never a Timber command, an arena attempt, or a workflow's own agent.
-		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null);
+		const ownLaunch = run === null && plan.attempt === null && plan.editor === undefined && (agent !== null || plan.workflowLaunch === null) && plan.multiplexer === null;
 		const saved = savedPartsOf(request, ownLaunch, agent !== null, chop);
 		const { launch, start, typed } = typedOrPlanned(plan, launched.launch, saved.resume);
 		if (!start.ok) return start.result;

@@ -98,7 +98,7 @@ export function createWorktreeDialogController(
 
 	const plan = (workflow: string | null) => {
 		const { preferences, agentLocations } = store.getState();
-		return plannedAgent(preferences.agents, agentLocations, state.pick, state.workflows, workflow, repositoryPick(store.getState(), repository));
+		return plannedAgent(preferences.agents, agentLocations, state.pick, state.workflows, workflow, repositoryPick(store.getState(), repository), preferences.multiplexers);
 	};
 
 	async function locateAgents(): Promise<void> {

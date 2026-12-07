@@ -12,7 +12,7 @@ import { MOCK_BUNDLED_TIMBER, type MockEngine, createMockEngine } from "../src/m
 import { selectedWorktree } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
-import { DEFAULT_AGENTS } from "../src/shared/agent";
+import { type AgentSetting, DEFAULT_AGENTS } from "../src/shared/agent";
 import type { AgentLocation, AgentLookup } from "../src/shared/agent-lookup";
 import type { NewWorktreeRequest, OpenWorktreeRequest } from "../src/shared/model";
 
@@ -68,8 +68,8 @@ async function openedDialog(engine: MockEngine = createMockEngine()) {
 		await settle();
 		return worked;
 	};
-	const render = () => renderToStaticMarkup(
-		<WorktreeDialogFrame repositoryAgent={null}
+	const render = (multiplexers: readonly AgentSetting[] = []) => renderToStaticMarkup(
+		<WorktreeDialogFrame repositoryAgent={null} multiplexers={multiplexers}
 			repository={repository} modes={modes()} selected={controller.getState().selected} submission={submission.getState()}
 			agents={store.getState().preferences.agents} agentLocations={store.getState().agentLocations} plan={controller.plan}
 			onSelect={controller.select} onPickAgent={controller.pickAgent} onSubmit={mode => void controller.submit(mode)} onClose={() => {}}
@@ -416,6 +416,45 @@ describe("agents that are not installed", () => {
 		await store.savePreferences({ agents: [{ name: "Aider", command: "aider --yes" }] });
 		await settle();
 		expect(store.getState().agentLocations).toEqual([{ name: "Aider", command: "aider --yes", lookup: { state: "not-found" } }]);
+	});
+});
+
+describe("creating a worktree with a multiplexer picked", () => {
+	test("the Agent field offers each multiplexer after the agents, labelled as one, and none without a saved agent", async () => {
+		const { store, render } = await openedDialog();
+		const { multiplexers } = store.getState().preferences;
+		expect(render(multiplexers)).toContain('<span class="field-label">Agent or multiplexer</span><select class="field-input" name="agent"><option value="Claude Code" selected="">Claude Code</option><option value="Codex">Codex</option><option value="Zellij">Zellij (multiplexer)</option><option value="tmux">tmux (multiplexer)</option><option value="">None</option></select>');
+		await store.savePreferences({ agents: [] });
+		expect(render(multiplexers)).toContain('<select class="field-input" name="agent"><option value="Zellij">Zellij (multiplexer)</option><option value="tmux">tmux (multiplexer)</option><option value="" selected="">None</option></select>');
+	});
+
+	test("the field offers each multiplexer to pick, never as the default, and the footer shows its command", async () => {
+		const { render, pickAgent, store } = await openedDialog();
+		const { multiplexers } = store.getState().preferences;
+		expect(chosenAgent(DEFAULT_AGENTS, undefined, FOUND, null, multiplexers)).toEqual(DEFAULT_AGENTS[0]!);
+		expect(chosenAgent([], undefined, FOUND, null, multiplexers)).toBeNull();
+		pickAgent("tmux");
+		const markup = render(multiplexers);
+		expect(markup).toContain('<option value="tmux" selected="">tmux (multiplexer)</option>');
+		expect(markup).toContain("tmux new-session -A -s &#x27;{session}&#x27;");
+	});
+
+	test("starts that multiplexer beside setup, as a multiplexer session, in the new worktree", async () => {
+		const { engine, model, submit, sessions, selected, shown, pickAgent } = await openedDialog();
+		engine.endWorktreeSetups(null);
+		pickAgent("Zellij");
+		model.edit({ name: "feat/mux" });
+		expect(await submit()).toBe(true);
+		const worktree = selected()!;
+		expect(sessions().map(session => [session.kind, session.name, session.worktree])).toEqual([["timber", "Setup", worktree.id], ["multiplexer", "Zellij", worktree.id]]);
+		expect(shown()?.name).toBe("Zellij");
+	});
+
+	test("a multiplexer no longer saved when the dialog submits falls back to the first agent", async () => {
+		const { store, pickAgent, controller } = await openedDialog();
+		pickAgent("Zellij");
+		await store.savePreferences({ multiplexers: [] });
+		expect(controller.plan(null)).toMatchObject({ source: "pick", agent: DEFAULT_AGENTS[0]! });
 	});
 });
 

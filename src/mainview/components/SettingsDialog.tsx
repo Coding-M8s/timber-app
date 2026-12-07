@@ -4,6 +4,7 @@ import { useAppState, useStore } from "../store/react";
 import { SETTINGS_SECTIONS, type SettingsSection } from "../store/state";
 import { AboutSection } from "./settings/AboutSection";
 import { AgentsSection } from "./settings/AgentsSection";
+import { MultiplexersSection } from "./settings/MultiplexersSection";
 import { ChopsSection } from "./settings/ChopsSection";
 import { EditorSection } from "./settings/EditorSection";
 import { PhoneSection } from "./settings/PhoneSection";
@@ -41,6 +42,7 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	rendering: RenderingSection,
 	editor: EditorSection,
 	agents: AgentsSection,
+	multiplexers: MultiplexersSection,
 	chops: ChopsSection,
 	shortcuts: ShortcutsSection,
 	phone: PhoneSection,

@@ -5,6 +5,7 @@
  * the app's settings file. Everything here is pure.
  */
 import { type IdleSleepMinutes, readIdleSleep } from "./idle-sleep";
+import { MULTIPLEXER_PRESETS, type MultiplexerSetting, readMultiplexerSettings, sameMultiplexerSettings, writeMultiplexerSettings } from "./multiplexer";
 import { DEFAULT_AGENTS, type AgentSetting, readAgentSettings, sameAgentList, writeAgentSettings } from "./agent";
 import { type ChopArrangements, readChopArrangements, salvageChopArrangements, sameChopArrangements, writeChopArrangements } from "./chop-order";
 import { type FileChopSounds, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds, writeFileChopSounds } from "./chop-sounds";
@@ -84,6 +85,8 @@ export interface Preferences {
 	 * presets back, and the next save of the Agents section writes them.
 	 */
 	agents: readonly AgentSetting[];
+	/** The multiplexers the "+" menu starts after the agents. Zellij and tmux until a list is saved; read whole, as `agents`. */
+	multiplexers: readonly MultiplexerSetting[];
 	/**
 	 * The name of the agent that writes commit messages and pull requests'
 	 * text (./generate-text.ts), or "" for the first saved one that can and is
@@ -374,6 +377,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		same: sameShortcuts,
 		write: writeShortcuts,
 		salvage: salvageShortcuts,
+	},
+	multiplexers: {
+		fallback: () => MULTIPLEXER_PRESETS.map(multiplexer => ({ ...multiplexer })),
+		read: readMultiplexerSettings,
+		same: sameMultiplexerSettings,
+		write: writeMultiplexerSettings,
 	},
 	fetch: {
 		fallback: defaultFetchSetting,

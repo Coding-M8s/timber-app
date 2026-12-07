@@ -209,8 +209,15 @@ export function shellName(shell: string): string {
 }
 
 /** What the close control of a session says it does. */
-export function closeTerminalLabel(session: Pick<TerminalSession, "state" | "name">): string {
+export function closeTerminalLabel(session: Pick<TerminalSession, "state" | "name"> & Partial<Pick<TerminalSession, "kind">>): string {
+	// Closing a multiplexer's chip hangs up on the client only; its server keeps the sessions.
+	if (session.state.kind === "running" && session.kind === "multiplexer") return `Close ${session.name}. Its multiplexer sessions keep running`;
 	return session.state.kind === "running" ? `Close ${session.name} and end its processes` : `Dismiss ${session.name}`;
+}
+
+/** The mark of a kind of session on its chip and in the "+" menu: `>_` for a shell, a star for an agent, a small 2x2 grid for a multiplexer. */
+export function sessionKindMark(kind: TerminalSession["kind"]): string {
+	return kind === "agent" ? "\u2726" : kind === "multiplexer" ? "\u229E" : ">_";
 }
 
 /**

@@ -23,7 +23,7 @@ export type TerminalState =
  * Timber command such as `timber open --setup`, or the person's terminal
  * editor, which "Open in editor" starts.
  */
-export const SESSION_KINDS = ["terminal", "agent", "timber", "editor"] as const;
+export const SESSION_KINDS = ["terminal", "agent", "timber", "editor", "multiplexer"] as const;
 export type SessionKind = typeof SESSION_KINDS[number];
 
 /** One session in a pseudo terminal, in one worktree. A worktree can have several. */
@@ -164,6 +164,14 @@ export interface OpenTerminalRequest {
 	 */
 	agent?: string;
 	/**
+	 * The name of a multiplexer in the saved Settings to start instead
+	 * of the shell, with `{session}` in its command replaced by a name made
+	 * from the repository and the worktree (`multiplexerSessionName` in
+	 * ./multiplexer.ts). Taken from the saved setting only, as `agent` is.
+	 * Not together with `agent` or `timberWorktreeSetup`.
+	 */
+	multiplexer?: string;
+	/**
 	 * Run this worktree's setup scripts with `timber open --setup` instead of
 	 * the shell (`worktreeSetupArguments` in ./worktree-commands.ts), with the
 	 * workflow the worktree was made with, if any: Timber does not remember it.
@@ -229,7 +237,7 @@ export type OpenTerminalResult =
 	/** Terminals cannot run on this operating system yet. */
 	| { outcome: "unsupported"; message: string }
 	/**
-	 * The saved Settings have no agent with the requested name, Timber is not
+	 * The saved Settings have no agent or multiplexer with the requested name, Timber is not
 	 * ready for setup, or the requested workflow is gone or sets no agent now.
 	 * Nothing started, not even a shell.
 	 */
@@ -280,7 +288,7 @@ export const TERMINAL_UNSUPPORTED_REASON =
 /** The longest name a session can have, in characters. */
 export const SESSION_NAME_LIMIT = 40;
 
-const KIND_NAMES: Record<SessionKind, string> = { terminal: "Terminal", agent: "Agent", timber: "Timber", editor: "Editor" };
+const KIND_NAMES: Record<SessionKind, string> = { terminal: "Terminal", agent: "Agent", timber: "Timber", editor: "Editor", multiplexer: "Multiplexer" };
 
 /** The name of a session that runs a worktree's setup scripts. */
 export const WORKTREE_SETUP_SESSION_NAME = "Setup";

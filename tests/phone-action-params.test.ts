@@ -102,6 +102,10 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.readSetupWait.params("/r")).toEqual({ ok: true, value: "/r" });
 		expect(PHONE_METHODS.readSetupWait.params("")).toMatchObject({ ok: false });
 		expect(PHONE_METHODS.openTerminal.params({ ...shell, arenaAttempt: {} })).toMatchObject({ ok: false, reason: expect.stringContaining("arenaAttempt") });
+		// A multiplexer is never started from a phone, and no method writes settings (issue 131).
+		expect(PHONE_METHODS.openTerminal.params({ ...shell, multiplexer: "tmux" })).toMatchObject({ ok: false, reason: expect.stringContaining("multiplexer") });
+		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null, multiplexer: "tmux" })).toMatchObject({ ok: false });
+		expect(Object.keys(PHONE_METHODS).filter(name => /preferences|settings|multiplexer/i.test(name))).toEqual([]);
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "n", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "n", base: null } });
 	});
 });

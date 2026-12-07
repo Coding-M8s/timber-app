@@ -70,6 +70,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("New sessions", ["Name new sessions after"]),
 	],
 	rendering: inGroup("Renderer", ["DMA-BUF renderer"]),
+	multiplexers: inGroup("Your multiplexers", []),
 	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }],
 	agents: [
 		...inGroup("Your agents", ["Show plan limits"]),

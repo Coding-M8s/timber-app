@@ -59,9 +59,9 @@ describe("palette shortcuts", () => {
 
 	test("the new session, New worktree, and Settings keys read as set, and the agent session's names the default agent's row", async () => {
 		const { store } = await sampleState();
-		await store.savePreferences({ shortcuts: { "new-worktree": "Ctrl+Shift+W", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+Shift+A", settings: "Ctrl+U" } });
+		await store.savePreferences({ shortcuts: { "new-worktree": "Ctrl+Shift+Y", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+Shift+A", settings: "Ctrl+U" } });
 		const state = store.getState();
-		expect(keys(state, false)).toMatchObject({ "action:new": "Ctrl+Shift+W", "action:terminal": "Ctrl+3", "action:agent:Claude Code": "Ctrl+Shift+A", "action:settings": "Ctrl+U" });
+		expect(keys(state, false)).toMatchObject({ "action:new": "Ctrl+Shift+Y", "action:terminal": "Ctrl+3", "action:agent:Claude Code": "Ctrl+Shift+A", "action:settings": "Ctrl+U" });
 		// Only the default agent's row: the first saved agent found, as the repository names none.
 		expect(keys(state, false)["action:agent:Codex"]).toBeUndefined();
 		// The repository's own default agent is the one the key starts.
@@ -70,7 +70,7 @@ describe("palette shortcuts", () => {
 		expect(keys(picked, true)["action:agent:Claude Code"]).toBeUndefined();
 		// With no worktree selected the rows still name their keys.
 		const none = { ...state, selection: null } as AppState;
-		expect(keys(none, false)).toMatchObject({ "action:new": "Ctrl+Shift+W", "action:terminal": "Ctrl+3", "action:settings": "Ctrl+U" });
+		expect(keys(none, false)).toMatchObject({ "action:new": "Ctrl+Shift+Y", "action:terminal": "Ctrl+3", "action:settings": "Ctrl+U" });
 	});
 
 	test("Run setup opens its dialog for a selected linked worktree, and is not listed for a primary checkout (issue 527)", async () => {

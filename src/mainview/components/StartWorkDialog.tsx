@@ -178,6 +178,7 @@ export function StartWorkDialog({ request, repository }: { request: Extract<Dial
 			selected={0}
 			submission={submissionState}
 			agents={state.preferences.agents}
+			multiplexers={state.preferences.multiplexers}
 			agentLocations={state.agentLocations}
 			agentSignIns={state.agentSignIns}
 			plan={controller.plan}

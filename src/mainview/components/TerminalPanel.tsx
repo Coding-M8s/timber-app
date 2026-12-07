@@ -1,5 +1,5 @@
 import { asleepNote, sleepMenuItem } from "../sleep-format";
-import { Fragment, type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type SessionMenuChoice, type SessionMenuItem, describeSessionProblemTitle, menuIndexAfterKey, sessionMenuChoice, sessionMenuItems } from "../agent-format";
 import type { Repository, Worktree } from "../../shared/model";
 import { SESSION_NAME_LIMIT, type TerminalSession } from "../../shared/terminal";
@@ -13,19 +13,24 @@ import { terminalAppearance } from "../terminal-look";
 import { useAppState, useStore } from "../store/react";
 import { DROP_SESSION_ATTRIBUTE, watchPathDrops } from "../path-drop";
 import type { AppStore } from "../store/store";
-import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, shownChip, staysAsleep } from "../store/state";
+import { type AppState, type Chip as WorktreeChip, type SavedChip, chipId, chipsOf, chopsEnabled, isBeingRemoved, sessionsOf, shownChip, staysAsleep } from "../store/state";
 import { SLEEPING_NOTE, describeSleepingChip, sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
 import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
-import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
+import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, opensWorktreeMenu } from "../worktree-menu-format";
 import { WorktreeMenu } from "./WorktreeMenu";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { isMac } from "../platform";
+import { beginDrag } from "../tiling/drag";
+import type { Layout } from "../tiling/layout";
+import { focusLeaf, isPinned, othersOf, paneOf, splitTab, stripOrder, tabAfterClose, tabClick, togglePin, useTabLayout } from "../tiling/layout-state";
+import { tabMenuItems } from "../tiling/menus";
+import { HelpButton, Tiling } from "../tiling/tiling";
 import { dropTerminalFocus, onTerminalFocusWish, takeTerminalFocus, wantTerminalFocus } from "../terminal-focus";
 import {
-	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
+	chipAfterClose, chipAfterKey, chipBrand, chipButtonCommand, chipCommand, closeTerminalLabel, sessionKindMark, describeTerminalState, sessionChipId, shellName, shortExit, typedAgentName,
 } from "../terminal-format";
 
 /** The drawn terminals load with xterm.js, the first time one shows, and stay loaded. */
@@ -96,7 +101,7 @@ function takesKeyboardOnShow(worktree: TerminalSession["worktree"]): boolean {
 }
 
 /** Where a session's terminal is drawn. It borrows the session's drawn terminal while it shows. */
-function TerminalScreen({ session }: { session: TerminalSession }) {
+export function TerminalScreen({ session }: { session: TerminalSession }) {
 	const store = useStore();
 	const place = useRef<HTMLDivElement>(null);
 	const running = session.state.kind === "running";
@@ -316,12 +321,26 @@ function useChipMenu(session: TerminalSession) {
  * beside it, which takes the focus, or "+" when it was the last one. A
  * sleeping chip shown so stays asleep.
  */
-function closeChip(store: AppStore, id: string, ids: readonly string[], look: { shownId: string; closing: boolean; closingIds: readonly string[] }): void {
-	const after = chipAfterClose(ids, id, look);
+function closeChip(store: AppStore, id: string, ids: readonly string[], look: { shownId: string; closing: boolean; closingIds: readonly string[] }, several = false): void {
+	const after = afterCloseTarget(ids, id, look, several);
 	if (after === null) return;
 	if (after.show !== null) store.showSession(after.show, false);
 	focusSoon(after.focus !== null ? sessionChipId(after.focus) : ADD_SESSION_ID);
 	void store.closeTerminal(id);
+}
+
+/** Which chip shows and which takes the focus once `id` closes, or null when it cannot close. */
+export function afterCloseTarget(ids: readonly string[], id: string, look: { shownId: string; closing: boolean; closingIds: readonly string[] }, several: boolean): ReturnType<typeof chipAfterClose> {
+	const after = chipAfterClose(ids, id, look);
+	// With several groups, a closed active tab gives way to the group's most recently used tab. Not while closing several: that tab may be closing too.
+	const used = after !== null && !several && after.show !== null ? tabAfterClose(id) : null;
+	return used === null ? after : { show: used, focus: used };
+}
+
+/** Closes several chips through the same path as one chip's close. None of them is chosen for the next to show. */
+function closeChips(store: AppStore, close: readonly string[], ids: readonly string[], look: { shownId: string; closingIds: readonly string[] }): void {
+	const closingIds = [...look.closingIds, ...close];
+	for (const id of close) closeChip(store, id, ids, { shownId: look.shownId, closing: false, closingIds }, true);
 }
 
 /** A middle click closes the chip, as for tabs in a browser. Its press must not start autoscroll or paste the primary selection on Linux. */
@@ -385,7 +404,7 @@ export function chipKind(session: TerminalSession) {
 	const brand = chipBrand(session);
 	return brand !== null
 		? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={brand} /></span>
-		: <span className="session-kind" aria-hidden="true">{session.kind === "agent" ? "\u2726" : ">_"}</span>;
+		: <span className="session-kind" aria-hidden="true">{sessionKindMark(session.kind)}</span>;
 }
 
 /** What a chip's tab shows, and its description for assistive technology. */
@@ -399,6 +418,7 @@ function chipTabContent({ session, seen, unseen, descriptionId, description }: {
 			{badge !== null && <ChildBadge badge={badge} />}
 			{chipKind(session)}
 			<span className="session-name">{session.name}</span>
+			{isPinned(session.id) && <span className="session-exit" title="Pinned">📌</span>}
 			{running !== null && <span className="visually-hidden">, running {running}</span>}
 			{exit !== null && <span className="session-exit" aria-hidden="true">{exit}</span>}
 			{unseen && <span className="session-unseen" aria-hidden="true" />}
@@ -408,8 +428,7 @@ function chipTabContent({ session, seen, unseen, descriptionId, description }: {
 }
 
 /** A chip's tab: chosen or reached by the arrows, it shows its session or hands the keyboard to it. */
-function chipTab({ store, props, menuOpen, descriptionId, description, onKeyDown }: {
-	store: AppStore;
+function chipTab({ props, menuOpen, descriptionId, description, onKeyDown }: {
 	props: ChipProps;
 	menuOpen: boolean;
 	descriptionId: string;
@@ -433,13 +452,12 @@ function chipTab({ store, props, menuOpen, descriptionId, description, onKeyDown
 			tabIndex={selected ? 0 : -1}
 			// No tooltip while its menu is open: it would cover the menu.
 			title={chipTabTitle(description, menuOpen)}
-			onClick={() => {
-				// The chip that shows already has its terminal on screen: hand it the keyboard now.
-				if (selected) views?.terminalView(store, session.id).focus();
-				else {
-					wantTerminalFocus(session.worktree);
-					store.showSession(session.id);
-				}
+			// A press activates on pointer up, unless it became a drag.
+			onPointerDown={event => beginDrag(event, session.id, session.name, () => tabClick(session.id))}
+			onClick={event => {
+				// The pointer already acted on release; a click from the keyboard (no pointer) acts here.
+				if (event.detail !== 0) return;
+				tabClick(session.id);
 			}}
 			onDoubleClick={onRename}
 			onKeyDown={onKeyDown}
@@ -449,24 +467,55 @@ function chipTab({ store, props, menuOpen, descriptionId, description, onKeyDown
 	);
 }
 
+type TilingTabContext = Pick<ChipProps, "session" | "ids" | "shownId" | "closingIds" | "onRename">;
+
+/** What each tiling entry of a chip's menu does, by its name. */
+const TILING_TAB_ACTIONS: Record<string, (store: AppStore, c: TilingTabContext) => void> = {
+	"split-right": (_store, c) => splitTab(c.session.id, "right"),
+	"split-down": (_store, c) => splitTab(c.session.id, "bottom"),
+	rename: (_store, c) => c.onRename(),
+	pin: (_store, c) => togglePin(c.session.id),
+	unpin: (_store, c) => togglePin(c.session.id),
+	// This tab shows first, so no close picks another to show.
+	"close-others": (store, c) => {
+		const close = othersOf(c.session.id);
+		tabClick(c.session.id);
+		closeChips(store, close, c.ids, { shownId: c.session.id, closingIds: c.closingIds });
+	},
+	"close-pane": (store, c) => closeChips(store, paneOf(c.session.id), c.ids, { shownId: c.shownId, closingIds: c.closingIds }),
+};
+
+/** What a tiling entry of a chip's menu does. */
+export function chooseTilingTabItem(store: AppStore, name: string, context: TilingTabContext): void {
+	TILING_TAB_ACTIONS[name]?.(store, context);
+}
+
+/** What a chosen entry of a chip's menu does: sleep, a tiling entry, or inserting a chop into its terminal. */
+export function chooseChipMenuItem(store: AppStore, id: WorktreeMenuItemId, { session, selected, ids, shownId, closingIds, onRename }: Pick<ChipProps, "session" | "selected" | "ids" | "shownId" | "closingIds" | "onRename">): void {
+	if (id === "sleep") return void store.sleepSession(session.id);
+	if (id.startsWith("tiling:")) return chooseTilingTabItem(store, id.slice("tiling:".length), { session, ids, shownId, closingIds, onRename });
+	const chop = sessionChipMenuChop(id);
+	if (chop === null) return;
+	// The text goes into the terminal, which takes the keyboard so it can be edited at once.
+	if (!selected) store.showSession(session.id);
+	wantTerminalFocus(session.worktree);
+	void store.insertChop(session.id, chop).then(() => views?.terminalView(store, session.id).focus());
+}
+
 /** A chip's menu, which inserts a chop into its terminal. */
-function chipMenu(store: AppStore, { session, selected, chops, sleepRefusal }: ChipProps, at: MenuAt, closeMenu: (backToChip: boolean) => void) {
+function chipMenu(store: AppStore, { session, selected, chops, sleepRefusal, ids, shownId, closingIds, onRename }: ChipProps, at: MenuAt, closeMenu: (backToChip: boolean) => void) {
+	// The tiling entries follow the usual ones, set apart by a line.
+	const usual = [sleepMenuItem(session, sleepRefusal), ...sessionChipMenuItems(session.state.kind === "running", chops)];
+	const tiling = tabMenuItems(session.id);
+	usual[usual.length - 1] = { ...usual[usual.length - 1]!, separatorAfter: true };
 	return (
 		<WorktreeMenu
 			label={describeSessionChipMenu(session.name)}
 			// Sleep first (issue 533), then the chops it can insert.
-			items={[sleepMenuItem(session, sleepRefusal), ...sessionChipMenuItems(session.state.kind === "running", chops)]}
+			items={[...usual, ...tiling]}
 			at={at}
 			onClose={closeMenu}
-			onChoose={id => {
-				if (id === "sleep") return void store.sleepSession(session.id);
-				const chop = sessionChipMenuChop(id);
-				if (chop === null) return;
-				// The text goes into the terminal, which takes the keyboard so it can be edited at once.
-				if (!selected) store.showSession(session.id);
-				wantTerminalFocus(session.worktree);
-				void store.insertChop(session.id, chop).then(() => views?.terminalView(store, session.id).focus());
-			}}
+			onChoose={id => chooseChipMenuItem(store, id, { session, selected, ids, shownId, closingIds, onRename })}
 		/>
 	);
 }
@@ -489,10 +538,11 @@ function Chip(props: ChipProps) {
 		<span
 			className={chipClassName({ selected, running, unseen, closing })}
 			role="presentation"
+			data-chip={session.id} // where a dragged tab lands
 			{...middleClickCloses(close)}
 			onContextMenu={menu.onContextMenu}
 		>
-			{chipTab({ store, props, menuOpen: menu.menuAt !== null, descriptionId, description, onKeyDown })}
+			{chipTab({ props, menuOpen: menu.menuAt !== null, descriptionId, description, onKeyDown })}
 			<button type="button" className="session-chip-close" tabIndex={-1} aria-label={closeTerminalLabel(session)} title={closeTerminalLabel(session)} disabled={closing} onClick={close}>
 				<span aria-hidden="true">×</span>
 			</button>
@@ -533,6 +583,7 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 		<span
 			className={`session-chip sleeping${selected ? " selected" : ""}`}
 			role="presentation"
+			data-chip={chip.id}
 			{...middleClickCloses(close)}
 		>
 			<button
@@ -546,6 +597,7 @@ function SleepingChip({ chip, agents, selected, ids, shownId, closingIds }: {
 				aria-keyshortcuts="Delete"
 				tabIndex={selected ? 0 : -1}
 				title={`${description}. Delete closes.`}
+				onPointerDown={event => beginDrag(event, chip.id, name)} // a sleeping tab drags as a running one does; a press without a drag is the click below
 				onClick={() => {
 					// Showing it starts it, and the terminal takes the keyboard once it is there.
 					if (!selected) store.showSession(chip.id);
@@ -613,6 +665,7 @@ function TerminalProblemNote({ worktree }: { worktree: Worktree }) {
 }
 
 const SET_UP_AGENTS = "Set up agents";
+const SET_UP_MULTIPLEXERS = "Set up multiplexers";
 
 interface SessionMenuProps {
 	items: readonly SessionMenuItem[];
@@ -622,9 +675,9 @@ interface SessionMenuProps {
 	agentsSaved: number;
 	disabled: boolean;
 	title: string;
-	onStart: (agent: string | null) => void;
+	onStart: (agent: string | null, multiplexer?: boolean) => void;
 	onRunChop: (name: string) => void;
-	onSetUp: () => void;
+	onSetUp: (section?: "multiplexers") => void;
 }
 
 /** The "+" menu closes on a press outside it and "+", and when nothing can start. The title bar's working agents menu closes the same way. */
@@ -665,9 +718,9 @@ function useClosesWhenMoved(open: boolean, button: RefObject<HTMLButtonElement |
 
 /** Do what an entry of the "+" menu was chosen for: start a session, run a chop, or set up the worktree. */
 function runSessionMenuChoice(choice: SessionMenuChoice, run: Pick<SessionMenuProps, "onStart" | "onRunChop" | "onSetUp">) {
-	if (choice.kind === "start") run.onStart(choice.agent);
+	if (choice.kind === "start") run.onStart(choice.agent, choice.multiplexer === true);
 	else if (choice.kind === "chop") run.onRunChop(choice.name);
-	else run.onSetUp();
+	else run.onSetUp(choice.section);
 }
 
 /** The position of the focused entry among the `entries` of the "+" menu, or the first when none has the keyboard. */
@@ -698,7 +751,7 @@ function sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace
 	};
 
 	const choose = (index: number) => {
-		const choice = sessionMenuChoice(items, index, chops);
+		const choice = sessionMenuChoice(items, index, chops, true);
 		close(true);
 		if (choice !== null) runSessionMenuChoice(choice, { onStart, onRunChop, onSetUp });
 	};
@@ -785,6 +838,12 @@ function sessionMenuChops({ items, chops, agentsSaved, itemId, choose }: Session
 	);
 }
 
+/** The mark of a "+" menu entry and the class of its detail: a shell's detail is plain words, a command is in a fixed width font. */
+export function sessionMenuItemLook(item: Pick<SessionMenuItem, "agent" | "multiplexer">): { mark: string; detailClass: string } {
+	const kind = item.agent === null ? "terminal" : item.multiplexer ? "multiplexer" : "agent";
+	return { mark: sessionKindMark(kind), detailClass: item.agent === null ? "session-menu-detail" : "session-menu-detail mono" };
+}
+
 /** The open "+" menu: the shell and every agent, the chops, and a way to Settings, Agents. */
 function sessionMenuList(props: SessionMenuListProps) {
 	const { menu, menuId, place, items, chops, itemId, choose, onMenuKey } = props;
@@ -800,15 +859,18 @@ function sessionMenuList(props: SessionMenuListProps) {
 					tabIndex={-1}
 					onClick={() => choose(index)}
 				>
-					<span className="session-kind" aria-hidden="true">{item.agent === null ? ">_" : "\u2726"}</span>
+					<span className="session-kind" aria-hidden="true">{sessionMenuItemLook(item).mark}</span>
 					<span className="session-menu-label">{item.label}</span>
-					<span className={item.agent === null ? "session-menu-detail" : "session-menu-detail mono"}>{item.detail}</span>
+					<span className={sessionMenuItemLook(item).detailClass}>{item.detail}</span>
 				</button>
 			))}
 			{chops.length > 0 && sessionMenuChops(props)}
 			<div className="session-menu-separator" role="separator" />
 			<button type="button" role="menuitem" id={itemId(items.length + chops.length)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length)}>
 				<span className="session-menu-label">{SET_UP_AGENTS}</span>
+			</button>
+			<button type="button" role="menuitem" id={itemId(items.length + chops.length + 1)} className="session-menu-item" tabIndex={-1} onClick={() => choose(items.length + chops.length + 1)}>
+				<span className="session-menu-label">{SET_UP_MULTIPLEXERS}</span>
 			</button>
 		</div>
 	);
@@ -830,7 +892,7 @@ function SessionMenu(props: SessionMenuProps) {
 	const [place, setPlace] = useState<SessionMenuPlace>({ top: 0, left: 0, maxHeight: 0 });
 	const button = useRef<HTMLButtonElement>(null);
 	const menu = useRef<HTMLDivElement>(null);
-	const entries = items.length + chops.length + 1;
+	const entries = items.length + chops.length + 2; // "Set up multiplexers" follows "Set up agents"
 	const itemId = (index: number) => `${menuId}-item-${index}`;
 	const { show, close, choose, onButtonKey, onMenuKey } = sessionMenuHandlers({ props, entries, itemId, button, setOpen, setPlace });
 	useSessionMenuClosing(open, disabled, menu, button, setOpen);
@@ -898,36 +960,39 @@ interface PanelParts {
 	look: TerminalPanelLook;
 	unavailable: string | null;
 	agents: AppState["preferences"]["agents"];
-	start: (agent?: string | null) => void;
-	setUpAgents: () => void;
+	multiplexers: AppState["preferences"]["multiplexers"];
+	/** The worktree's tab groups. */
+	layout: Layout | undefined;
+	start: (agent?: string | null, multiplexer?: boolean) => void;
+	setUpAgents: (section?: "multiplexers") => void;
 	runChop: (name: string) => void;
 }
 
 /** What the Workspace tab's buttons start: a session of the shell or an agent, Settings, Agents, or a chop. */
 function panelActions(store: AppStore, repository: Repository, worktree: Worktree, panel: RefObject<HTMLDivElement | null>) {
 	// A guess at the pane's size, so the first prompt fits. The pane fits it exactly as soon as it shows.
-	const start = (agent: string | null = null) =>
-		void store.openTerminal({ repository: repository.path, worktree: worktree.path, ...estimateTerminalSize(panel.current), ...(agent === null ? {} : { agent }) });
-	const setUpAgents = () => store.openDialog({ kind: "settings", section: "agents" });
+	const start = (agent: string | null = null, multiplexer = false) =>
+		void store.openTerminal({ repository: repository.path, worktree: worktree.path, ...estimateTerminalSize(panel.current), ...(agent === null ? {} : multiplexer ? { multiplexer: agent } : { agent }) });
+	const setUpAgents = (section?: "multiplexers") => store.openDialog({ kind: "settings", section: section ?? "agents" });
 	const runChop = (name: string) => void store.runChop(repository.path, worktree.id, name, estimateTerminalSize(panel.current));
 	return { start, setUpAgents, runChop };
 }
 
 /** The empty pane's buttons that start the shell or an agent. */
-function emptyStartButtons({ worktree, look: { starting, startingAgent, keys }, unavailable, agents, start }: PanelParts) {
+function emptyStartButtons({ worktree, look: { starting, startingAgent, keys }, unavailable, agents, multiplexers, start }: PanelParts) {
 	return (
 		<>
 			<button type="button" className="button" id={ADD_SESSION_ID} disabled={starting || unavailable !== null} title={unavailable !== null ? unavailable : startButtonTitle(worktree.path, null, keys)} onClick={() => start()}>
 				{startingAgent === null ? "Starting" : "Open terminal"}
 			</button>
-			{sessionMenuItems(agents).slice(1).map(item => (
+			{sessionMenuItems(agents, multiplexers).slice(1).map(item => (
 				<button
-					key={item.agent!}
+					key={item.agent!} // names differ across agents and multiplexers
 					type="button"
 					className="button quiet"
 					disabled={starting || unavailable !== null}
 					title={unavailable !== null ? unavailable : startButtonTitle(`Start ${item.label}: ${item.detail}`, item.agent, keys)}
-					onClick={() => start(item.agent)}
+					onClick={() => start(item.agent, item.multiplexer === true)}
 				>
 					{startingAgent === item.agent ? `Starting ${item.label}` : `Start ${item.label}`}
 				</button>
@@ -980,39 +1045,60 @@ function emptyPanel(parts: PanelParts) {
 				{emptyStartButtons(parts)}
 			</div>
 			{look.pane.chops.length > 0 && emptyChopButtons(parts)}
-			<button type="button" className="text-button" onClick={setUpAgents}>{SET_UP_AGENTS}</button>
+			<button type="button" className="text-button" onClick={() => setUpAgents()}>{SET_UP_AGENTS}</button>
+			<button type="button" className="text-button" onClick={() => setUpAgents("multiplexers")}>{SET_UP_MULTIPLEXERS}</button>
 			{unavailable !== null && <p className="empty-text">{unavailable}</p>}
 			<TerminalProblemNote worktree={worktree} />
 		</div>
 	);
 }
 
-/** The shown chip's controls and its pane: a session's terminal, or what a sleeping chip will start. */
-function shownParts(parts: PanelParts, shown: WorktreeChip, renaming: string | null) {
-	if (shown.kind === "sleeping") return <SleepingPane chip={shown.chip} parts={parts} />;
-	const { session } = shown;
+/** The shown chip's pane: a session's terminal, or what a sleeping chip will start. */
+function shownParts(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, strip: (list: WorktreeChip[], active: string, group: string, help: boolean) => ReactNode, multi: boolean) {
+	if (shown.kind === "sleeping" && !multi) return <SleepingPane chip={shown.chip} parts={parts} />;
+	const single = shown.kind === "session" ? <Session key={shown.session.id} session={shown.session} renaming={renaming === shown.session.id} /> : null;
 	return (
 		<>
 			<TerminalProblemNote worktree={parts.worktree} />
-			<Session key={session.id} session={session} renaming={renaming === session.id} />
+			<Tiling
+				worktree={parts.worktree.id}
+				ids={chips.map(chipId)}
+				sessions={sessionsOf(parts.state, parts.worktree.id)}
+				shownId={chipId(shown)}
+				single={single}
+				start={parts.start}
+				screen={session => <TerminalScreen session={session} />}
+				strip={(tabs, active, group, first) => strip(tabs.flatMap(id => chips.filter(c => chipId(c) === id)), active, group, first)}
+				sleeping={id => {
+					const chip = chips.find(c => chipId(c) === id);
+					return chip?.kind === "sleeping" ? <SleepingPane chip={chip.chip} parts={parts} /> : null;
+				}}
+			/>
 		</>
 	);
 }
 
-/** The Workspace tab with chips: their tabs, "+", the shown session's controls and its terminal, or a sleeping chip's pane. */
-function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, setRenaming: (id: string | null) => void) {
-	const { state, worktree, panel, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, start, setUpAgents, runChop } = parts;
-	const ids = chips.map(chipId);
-	const shownId = chipId(shown);
+/**
+ * A row of chips: their tabs, "+", and the controls of the active one. One for the whole worktree, or, with several
+ * groups, one above each pane with that group's chips.
+ */
+function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, shownId: string, renaming: string | null, setRenaming: (id: string | null) => void, group: string | undefined, help: boolean) {
+	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop } = parts;
+	const ids = list.map(chipId);
+	const active = list.find(chip => chipId(chip) === activeId);
+	// "+" in a group's strip starts its session there.
+	const inGroup = (action: () => void) => () => {
+		if (group !== undefined) focusLeaf(group, false);
+		action();
+	};
 	return (
-		<div className="sessions" ref={panel}>
-			<div className="session-strip">
+		<div className="session-strip" data-strip={group}>
 				{/* The chips and "+" wrap onto up to three lines, then scroll up and down here. */}
 				<div className="session-chip-area">
 					<div className="session-chips" role="tablist" aria-label="Sessions in this worktree">
-						{chips.map(chip => {
+						{list.map(chip => {
 							if (chip.kind === "sleeping") {
-								return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === shownId} ids={ids} shownId={shownId} closingIds={closingIds} />;
+								return <SleepingChip key={chip.chip.id} chip={chip.chip} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} />;
 							}
 							const { session } = chip;
 							return renaming === session.id ? (
@@ -1021,7 +1107,7 @@ function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: Worktree
 								<Chip
 									key={session.id}
 									session={session}
-									selected={session.id === shownId}
+									selected={session.id === activeId}
 									unseen={state.unseenSessions.includes(session.id)}
 									seen={isSeen(state.seenStatuses, session)}
 									ids={ids}
@@ -1034,12 +1120,32 @@ function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: Worktree
 								/>
 							);
 						})}
-					</div>
-					<SessionMenu items={sessionMenuItems(agents)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={start} onRunChop={runChop} onSetUp={setUpAgents} />
 				</div>
-				{shown.kind === "session" && <SessionControls key={shownId} session={shown.session} sleepRefusal={state.sleepRefusals[shownId]} onRename={() => setRenaming(shownId)} />}
-			</div>
-			{shownParts(parts, shown, renaming)}
+				<SessionMenu items={sessionMenuItems(agents, multiplexers)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={(agent, multiplexer) => { inGroup(() => start(agent, multiplexer))(); }} onRunChop={name => inGroup(() => runChop(name))()} onSetUp={setUpAgents} />
+				{help && <HelpButton />}
+				</div>
+			{active?.kind === "session" && <SessionControls key={activeId} session={active.session} sleepRefusal={state.sleepRefusals[activeId]} onRename={() => setRenaming(activeId)} />}
+		</div>
+	);
+}
+
+/** The Workspace tab with chips: their tabs, "+", the shown session's controls and its terminal, or a sleeping chip's pane. */
+function sessionsPanel(parts: PanelParts, chips: WorktreeChip[], shown: WorktreeChip, renaming: string | null, setRenaming: (id: string | null) => void) {
+	const { panel, layout } = parts;
+	const shownId = chipId(shown);
+	// With several groups each pane has its own strip; with one, the strip is the worktree's.
+	const multi = layout?.tree.kind === "split";
+	// With one group its strip follows the group's order (moves and pins).
+	if (layout?.tree.kind === "leaf") {
+		const order = stripOrder(layout.tree.tabs);
+		const at = (chip: WorktreeChip) => { const i = order.indexOf(chipId(chip)); return i < 0 ? order.length : i; };
+		chips = [...chips].sort((a, b) => at(a) - at(b));
+	}
+	const strip = (list: WorktreeChip[], active: string, group: string, help: boolean) => chipStrip(parts, list, active, shownId, renaming, setRenaming, group, help);
+	return (
+		<div className="sessions" ref={panel}>
+			{!multi && chipStrip(parts, chips, shownId, shownId, renaming, setRenaming, layout?.tree.kind === "leaf" ? layout.tree.id : undefined, true)}
+			{shownParts(parts, chips, shown, renaming, strip, multi)}
 		</div>
 	);
 }
@@ -1056,12 +1162,15 @@ export function TerminalPanel({ repository, worktree }: { repository: Repository
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const chips = chipsOf(state, worktree.id);
 	const shown = shownChip(state, worktree.id);
+	const layout = useTabLayout(worktree.id);
 	const look = describeTerminalPanel(state, repository, worktree, isMac());
 	usePanelFocus(worktree.id, chips.length, shown, look.starting, panel);
 	const parts: PanelParts = {
 		store, state, repository, worktree, panel, look,
 		unavailable: panelUnavailable(state, repository, worktree),
 		agents: state.preferences.agents,
+		multiplexers: state.preferences.multiplexers,
+		layout,
 		...panelActions(store, repository, worktree, panel),
 	};
 	if (!shown) return emptyPanel(parts);

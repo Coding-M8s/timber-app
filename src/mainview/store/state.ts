@@ -561,7 +561,7 @@ export type DialogRequest =
 	| { kind: "new-issue"; repository: string; tracker: IssueTracker };
 
 /** The sections of the Settings dialog, in the order they are listed. */
-export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
+export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "multiplexers", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /**

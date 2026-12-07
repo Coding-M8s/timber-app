@@ -1497,6 +1497,10 @@ export interface Engine {
 	 * named, a workflow that is gone, cannot be read, or sets no agent starts
 	 * nothing. Nothing
 	 * else starts an agent: Timber's New and Open never do. With
+	 * `multiplexer`, the multiplexer of that name from the saved preferences
+	 * starts the same way, with `{session}` in its command replaced by the
+	 * worktree's session name (`multiplexerSessionName` in ./multiplexer.ts),
+	 * as a session of kind "multiplexer". With
 	 * `timberWorktreeSetup`, the worktree's setup scripts run with
 	 * `timber open --setup` instead (`worktreeSetupArguments` in
 	 * ./worktree-commands.ts), with the Timber that was found, and nothing
