@@ -7,6 +7,9 @@ change them here first when they change.
 
 - One window: a sidebar of worktrees and, opposite it, the workspace for the
   selected worktree. Sidebar side (left or right) is a setting, not a button.
+- The window itself never scrolls; only panels inside it do, and a wheel
+  turned past a panel's end goes nowhere (see
+  [docs/decision-window-never-scrolls.md](decision-window-never-scrolls.md)).
 - No built-in code editor beyond a small text editor for quick fixes in the
   File tab (see File viewer). "Open in editor" launches the configured one; a terminal editor
   opens as a new session.

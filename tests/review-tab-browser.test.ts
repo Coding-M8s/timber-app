@@ -199,6 +199,30 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		await page.until(`getComputedStyle(${PANEL}).fontSize === "13px"`, "the tab went back to its usual size");
 	}, 30_000);
 
+	test("a report taller than a short window scrolls inside itself: wheeling past its end never scrolls the window (docs/decision-window-never-scrolls.md)", async () => {
+		const [width, height] = await page.evaluate<[number, number]>("[innerWidth, innerHeight]");
+		await page.resize(1270, 480);
+		try {
+			const sizes = await page.evaluate<{ page: number; window: number; panel: boolean }>(`({
+				page: document.documentElement.scrollHeight, window: innerHeight,
+				panel: ${PANEL}.scrollHeight > ${PANEL}.clientHeight,
+			})`);
+			expect(sizes).toEqual({ page: 480, window: 480, panel: true });
+
+			// Wheel well past the report's end, as a person scrolling to the bottom and on would.
+			const at = await page.evaluate<{ x: number; y: number }>(`(() => { const box = ${PANEL}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+			for (let turn = 0; turn < 40; turn += 1) await page.wheelAt(at, 400);
+			await page.until(`${PANEL}.scrollTop + ${PANEL}.clientHeight >= ${PANEL}.scrollHeight - 1`, "the report scrolled to its end");
+			expect(await page.evaluate<[number, number]>("[scrollY, document.scrollingElement.scrollTop]")).toEqual([0, 0]);
+
+			// Nor can a script or a focus move it.
+			await page.evaluate("scrollTo(0, 1e6)");
+			expect(await page.evaluate<number>("scrollY")).toBe(0);
+		} finally {
+			await page.resize(width, height);
+		}
+	}, 30_000);
+
 	test("a Timber without __app-review shows no tab", async () => {
 		await page.evaluate(`${ENGINE}.setReviewSupport(false)`);
 		await select("/work/timber");
