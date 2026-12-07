@@ -14,7 +14,8 @@ It became taller again and again, each time a new scrolling panel came in:
 
 1. A panel holds a box with `position: absolute`. The usual one is a
    `.visually-hidden` label for screen readers; another is a hidden
-   `<input>` behind a drawn choice, as `.report-choice` has.
+   `<input>` behind a drawn choice, as `.report-choice` has. In the Review
+   tab both kinds were found placed against `<body>`.
 2. An absolute box is placed against its nearest positioned ancestor. When
    the scrolling panel is not positioned, that ancestor is `<body>`, outside
    the panel, so the panel's scrolling does not hold the box in: the box
@@ -80,9 +81,11 @@ the panel's edge, and say so in a comment.
   depends on every future panel remembering it, which is how this came back.
 - **`overflow: hidden` on `#root` or `body`.** Still scrollable by focus
   and `scrollIntoView`, as above.
-- **Making all 42 scrolling panels positioned at once.** Some have absolute
-  children placed outside them on purpose, such as menus that must not be
-  cut off. Each is checked when it is next changed instead.
+- **Making every scrolling panel positioned at once.** Roughly 40 rules in
+  `styles.css` scroll without one; they have not been audited one by one,
+  and making one positioned changes where its absolute children are drawn,
+  which matters for anything meant to show past the panel's edge. Each is
+  checked when it is next changed instead.
 
 ## How it is checked
 
@@ -90,7 +93,8 @@ the panel's edge, and say so in a comment.
 Review tab open, checks the page is exactly as tall as the window while the
 report is taller than its tab, turns a real mouse wheel well past the
 report's end, and checks the window did not scroll, nor after
-`scrollTo(0, 1e6)`. With the app-wide rule alone it passes; without it, the
+`scrollTo(0, 1e6)`, nor after a focus on the report's last hidden input
+(which scrolls the report instead). With the app-wide rule alone it passes; without it, the
 page is taller than the window and it fails.
 `tests/issue-details-browser.test.ts` checks the same for the issue details
 panel.

@@ -13324,8 +13324,10 @@ x64 with Bun 1.4.5, against the mock engine
 
 - Before the fix, the new test in `tests/review-tab-browser.test.ts`
   failed: at 1270 by 480 the page was 1575 pixels tall. A probe listed the
-  boxes past the window's bottom: `.visually-hidden` labels and the hidden
-  inputs of `.report-choice`, all placed against `<body>`.
+  absolutely positioned boxes past the window's bottom, all placed against
+  `<body>`: `.visually-hidden` labels, and unnamed ones taken to be the
+  hidden inputs of `.report-choice` (the only other absolute rule in the
+  report's styles).
 - With `#root` positioned and `overflow: clip`, and `html` with
   `overflow: hidden`, but `.report-tab` not positioned, the test passed, so
   the app-wide rule alone holds the window still.
@@ -13337,7 +13339,8 @@ x64 with Bun 1.4.5, against the mock engine
   tests/issues-board-views-browser.test.ts (headless Chrome): 46 passed,
   0 failed. The new test checks the page is the window's height, turns a
   real mouse wheel 40 times past the report's end, and checks `scrollY`
-  stays 0, also after `scrollTo(0, 1e6)`.
+  stays 0, also after `scrollTo(0, 1e6)` and after a focus on the
+  report's last hidden input, which scrolls the report instead.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
   the changed files.
