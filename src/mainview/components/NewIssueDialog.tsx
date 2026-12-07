@@ -5,7 +5,7 @@ import type { IssueTracker, Repository } from "../../shared/model";
 import { UNASSIGNED_LABEL } from "../issue-assign-format";
 import { NO_MILESTONE_LABEL, NO_PRIORITY } from "../issue-fields-format";
 import { TRACKER_NAMES } from "../issue-format";
-import { type NewIssueBoard, type NewIssueFields, describeNewIssue, describeNewIssueFailure, newIssueChoices, newIssueFields, newIssueRequest } from "../new-issue-format";
+import { type NewIssueBoard, type NewIssueFields, describeNewIssue, describeNewIssueFailure, newIssueChoices, newIssueFields, newIssueRequest, labelBoxes, withTypedLabel } from "../new-issue-format";
 import { type BoardView, type IssueBoard, boardKey, boardView, emptyBoard } from "../store/issue-board";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import type { AppState, DialogRequest } from "../store/state";
@@ -105,7 +105,13 @@ export function NewIssueDialog({ request, repository }: { request: Extract<Dialo
 			return { ok: true, toast: said.text, problem: said.problem };
 		});
 	};
-	const toggleLabel = (label: string, on: boolean) => edit({ labels: on ? [...fields.labels, label] : fields.labels.filter(one => one !== label) });
+	const [typedLabel, setTypedLabel] = useState("");
+	const labels = labelBoxes(choices.labels, fields.labels);
+	const addTyped = () => {
+		edit({ labels: withTypedLabel(fields.labels, typedLabel, choices.labels) });
+		setTypedLabel("");
+	};
+		const toggleLabel = (label: string, on: boolean) => edit({ labels: on ? [...fields.labels, label] : fields.labels.filter(one => one !== label) });
 
 	return (
 		<OperationDialog
@@ -149,9 +155,9 @@ export function NewIssueDialog({ request, repository }: { request: Extract<Dialo
 			</div>
 			<fieldset className="field new-issue-labels">
 				<legend className="field-label">Labels</legend>
-				{choices.labels.length > 0 && (
+				{labels.length > 0 && (
 					<div className="new-issue-label-list">
-						{choices.labels.map(label => (
+						{labels.map(label => (
 							<label key={label} className="done-check">
 								<input type="checkbox" name="label" value={label} checked={fields.labels.includes(label)} onChange={event => toggleLabel(label, event.target.checked)} />
 								<span>{label}</span>
@@ -159,6 +165,25 @@ export function NewIssueDialog({ request, repository }: { request: Extract<Dialo
 						))}
 					</div>
 				)}
+				<div className="new-issue-label-add">
+					<input
+						className="field-input"
+						name="new-label"
+						aria-label="Another label"
+						placeholder="Type a label"
+						value={typedLabel}
+						autoComplete="off"
+						spellCheck={false}
+						onChange={event => setTypedLabel(event.target.value)}
+						onKeyDown={event => {
+							// Enter adds the label here, and does not create the issue.
+							if (event.key !== "Enter") return;
+							event.preventDefault();
+							addTyped();
+						}}
+					/>
+					<button type="button" className="button quiet" disabled={typedLabel.trim() === ""} onClick={addTyped}>Add</button>
+				</div>
 				<span className="field-hint">{choices.labelNote}</span>
 			</fieldset>
 		</OperationDialog>

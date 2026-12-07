@@ -13356,7 +13356,7 @@ PATH, on this branch.
   tests/mock-issue-lists.test.ts tests/bots.test.ts tests/dialogs-parts.test.tsx
   tests/issue-fields-format.test.ts tests/issue-fields-view.test.tsx
   tests/issue-board.test.tsx tests/bots-panel.test.tsx tests/slack-items.test.ts
-  tests/mock-slack.test.ts`: 328 passed, 0 failed.
+  tests/mock-slack.test.ts`: 331 passed, 0 failed.
   - `tests/issue-create-parse.test.ts`: a created record with parts not set
     reads as `created` with `notSet`, the labels taken, `bodyCut`, and
     Timber's words; each part becomes its own `=`-joined option in Timber's
@@ -13381,7 +13381,9 @@ PATH, on this branch.
     toast names #101, and the board lists it. A Timber without the command
     keeps the dialog open with "New issue needs Timber 0.5.0 or later."
     after one create; a create with a part not set closes the dialog after
-    one create, with a problem toast naming the part in Timber's words.
+    one create, with a problem toast naming the part in Timber's words. A
+    label no issue on the board has, typed and added with Enter, shows
+    ticked without creating anything, and is sent with `--label`.
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: verdict warn, exit 0;
   `repositoryDialog` gained one case (cyclomatic 16 to 17).

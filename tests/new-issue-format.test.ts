@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { IssueCreateResult } from "../src/shared/issue-create";
 import type { SuggestedIssue } from "../src/shared/issue-search";
-import { describeNewIssue, describeNewIssueFailure, newIssueChoices, newIssueFields, newIssueRequest } from "../src/mainview/new-issue-format";
+import { describeNewIssue, describeNewIssueFailure, newIssueChoices, newIssueFields, newIssueRequest, labelBoxes, withTypedLabel } from "../src/mainview/new-issue-format";
 
 const seen = (labels: string[], priority: string | null): SuggestedIssue => ({
 	tracker: "github", key: "1", url: "https://github.com/acme/widgets/issues/1", title: "One", status: { name: "Open", category: "open" }, assignee: null,
@@ -42,7 +42,8 @@ describe("New issue's choices", () => {
 	test("offer the labels and priorities seen on the board, and say where the others are", () => {
 		const choices = newIssueChoices(base);
 		expect(choices.labels).toEqual(["bug", "ui"]);
-		expect(choices.labelNote).toBe("Only the labels seen on the board are listed. Add another in GitHub once the issue exists.");
+		expect(choices.labelNote).toBe("Pick a label seen on the board, or type any other.");
+		expect(newIssueChoices({ ...base, tracker: "linear" }).labelNote).toBe("Pick a label seen on the board, or type any other. Linear adds only labels the team already has.");
 		expect(choices.priorities).toEqual([{ value: "P1", name: "P1" }]);
 		expect(newIssueChoices({ ...base, tracker: "linear" }).priorities.map(one => one.name)).toEqual(["Urgent", "High", "P1", "Medium", "Low"]);
 		expect(newIssueChoices({ ...base, tracker: "linear" }).priorityNote).toBeNull();
@@ -95,3 +96,18 @@ describe("how New issue went", () => {
 		expect(describeNewIssueFailure({ outcome: "failed", reason: "not-configured", message: "No Jira project." }, "0.5.0")).toBe("No Jira project.");
 	});
 });
+
+describe("typing a label", () => {
+	test("adds the typed name, trimmed, once, case ignored", () => {
+		expect(withTypedLabel([], "  needs design ")).toEqual(["needs design"]);
+		expect(withTypedLabel(["bug"], "Bug")).toEqual(["bug"]);
+		expect(withTypedLabel(["bug"], "   ")).toEqual(["bug"]);
+		// A board's label typed in another case ticks the board's box.
+		expect(withTypedLabel([], "UI", ["bug", "ui"])).toEqual(["ui"]);
+	});
+
+	test("a typed label shows ticked beside the board's own, which keep their order", () => {
+		expect(labelBoxes(["bug", "ui"], ["needs design", "UI"])).toEqual(["bug", "ui", "needs design"]);
+	});
+});
+

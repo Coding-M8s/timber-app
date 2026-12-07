@@ -84,6 +84,24 @@ export interface NewIssueBoard {
 	sprintShown: boolean;
 }
 
+const TYPE_LABEL_NOTE = "Pick a label seen on the board, or type any other.";
+
+/**
+ * The labels with a typed one added: trimmed, spelled as the board's own
+ * label of that name when there is one, and not again when one of that
+ * name, case ignored, is chosen already.
+ */
+export function withTypedLabel(labels: readonly string[], typed: string, offered: readonly string[] = []): string[] {
+	const trimmed = typed.trim();
+	const name = offered.find(one => sameLabel(one, trimmed)) ?? trimmed;
+	if (name === "" || labels.some(one => sameLabel(one, name))) return [...labels];
+	return [...labels, name];
+}
+
+/** The label boxes: the board's labels in their order, then each chosen one the board does not have, such as one typed. */
+export const labelBoxes = (offered: readonly string[], chosen: readonly string[]) =>
+	[...offered, ...chosen.filter(label => !offered.some(one => sameLabel(one, label)))];
+
 /** Why the priorities are not all listed. Linear's are always the same five. */
 function priorityNote(tracker: IssueTracker): string | null {
 	if (tracker === "linear") return null;
@@ -109,7 +127,7 @@ export function newIssueChoices(board: NewIssueBoard): NewIssueChoices {
 		priorities: priorities.map(choice => ({ value: choice.value, name: choice.name })),
 		priorityNote: priorityNote(tracker),
 		labels: labelsMenu([], seen.flatMap(issue => issue.labels ?? []), tracker).choices.map(choice => choice.name),
-		labelNote: `Only the labels seen on the board are listed. Add another in ${TRACKER_NAMES[tracker]} once the issue exists.`,
+		labelNote: tracker === "linear" ? `${TYPE_LABEL_NOTE} Linear adds only labels the team already has.` : TYPE_LABEL_NOTE,
 		sprint: sprintShown && notSettable === null ? { name: sprint?.name ?? "the current sprint" } : null,
 		sprintNote: notSettable,
 		milestones: listed.map(one => ({ value: one.id, name: one.name })),
