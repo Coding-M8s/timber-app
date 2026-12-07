@@ -1021,13 +1021,16 @@ export interface Engine {
 	/**
 	 * Make one tracker issue with `timber __app-issue-create` (./issue-create.ts):
 	 * its title, and its body when not blank, in the request's tracker or the
-	 * repository's default. The body goes to Timber in a temporary file only
-	 * this user can read, removed after; the command shown
-	 * (`issueCreateCommand`) holds neither title nor body. Writes the tracker,
-	 * not the repository. Not safe to call again blindly: a `failed` create
-	 * may have made the issue, when Timber's create went unanswered, or the
-	 * app stopped Timber or could not read its record, and its message says
-	 * so. `unsupported` for a Timber older than the command.
+	 * repository's default, then any labels, assignee, priority, current
+	 * sprint, and milestone asked (New issue on the issues board, issue 635).
+	 * The body goes to Timber in a temporary file only this user can read,
+	 * removed after; the command shown (`issueCreateCommand`) holds neither
+	 * title nor body, and names each part. Writes the tracker, not the
+	 * repository. Not safe to call again blindly: a `failed` create may have
+	 * made the issue, when Timber's create went unanswered, or the app
+	 * stopped Timber or could not read its record, and its message says so;
+	 * a `created` one with parts not set kept the issue. `unsupported` for a
+	 * Timber older than the command (before 0.5.0).
 	 */
 	createIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult>;
 	/**

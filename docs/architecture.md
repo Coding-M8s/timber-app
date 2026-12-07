@@ -5346,14 +5346,35 @@ checks the merge, and marks the issue done (#376).
   (`issueCreateCommand`) has `<title>` and `<body>` in place of both, which
   may be a Slack message's text. It writes the tracker, not the repository,
   so it does not wait for the repository's turn; the app waits 45 seconds,
-  longer than Timber's 30 for the create. A failed create is not always
+  longer than Timber's 30 for the create, or 120 seconds when a part is
+  asked, as Timber then may look up the milestone and runs one update after
+  the create, each with its own 30 (the window waits 150). A failed create is not always
   nothing made: one whose create Timber sent and got no answer to, one the
   app stopped, and one whose record cannot be read may have made the issue,
   and the message (Timber's words, or the app's) says so. The title goes on
   the command line, as Timber has no title file, so other users of the
   machine can see it while Timber runs. A Timber without the command
   (`unknown command`) is `unsupported`.
-  Only the title and body for now: New issue (issue 635) adds the rest.
+  New issue on the issues board (issue 635) also asks for labels
+  (`--label` each), an assignee, a priority, `--sprint=current`, and a
+  milestone ID, each joined to its option with `=` and shown in the
+  command; a Slack bot asks for none. Timber sets them with
+  `__app-issue-update`'s writers once the issue exists, and refuses `none`
+  for the assignee, sprint, and milestone of a new issue, so the dialog
+  never offers it. One part it cannot set writes none of them and leaves
+  the issue: the record stays `created`, and the app reads which parts were
+  not set, the labels the tracker took, whether the body was cut, and
+  Timber's words for why (`notSet`, `labels`, `bodyCut`, `problem`).
+- **New issue.** `NewIssueDialog` (`src/mainview/new-issue-format.ts` for
+  its choices and words) offers what the board already read for its
+  tracker: the people (read as the dialog opens, as Assign to does), the
+  labels and priorities of the issues in the list shown, the open
+  milestones, and the current sprint where the details panel offers it.
+  The store's `createBoardIssue` runs the create once and never again by
+  itself; after an issue was made it reads the board's lists again, which
+  is the only way the issue reaches the board. The mock engine lists an
+  issue it made in the next reads of its tracker's lists that would hold
+  it.
 - **Issue updates.** `updateIssue` is not tied to a bot, so it is not gated
   by an approval: a bot's `pr` and `done` text must come only from a bot
   listed as approved. `fillPlaceholders` fills that text as Timber does, in

@@ -552,7 +552,13 @@ export type DialogRequest =
 	 * linked and assigned. `repository` is the path of the primary checkout;
 	 * `issue` is the card as the board listed it.
 	 */
-	| { kind: "start-work"; repository: string; issue: SuggestedIssue };
+	| { kind: "start-work"; repository: string; issue: SuggestedIssue }
+	/**
+	 * Make an issue from the issues board (issue 635) with `timber
+	 * __app-issue-create`. `repository` is the path of the primary checkout;
+	 * `tracker` is the board's tracker when the dialog opened.
+	 */
+	| { kind: "new-issue"; repository: string; tracker: IssueTracker };
 
 /** The sections of the Settings dialog, in the order they are listed. */
 export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "chops", "shortcuts", "phone", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;

@@ -9,6 +9,7 @@ import type { SavedFilter, SavedFiltersResult } from "../../shared/saved-filters
 import type { TimberValues } from "../../shared/timber-config";
 import { type IssuePeopleRequest, type IssuePeopleResult, type IssuePerson, UNSUPPORTED_PEOPLE_MESSAGE } from "../../shared/issue-people";
 import { type MilestonesResult, UNSUPPORTED_MILESTONES_MESSAGE } from "../../shared/issue-milestones";
+import type { IssueCreateRequest } from "../../shared/issue-create";
 import { inMilestone, sampleMilestoneList, sampleMilestoneOf } from "./mock-issue-milestones";
 
 /** The part of the engine about the issues board's lists. */
@@ -68,6 +69,8 @@ export interface IssueListNotes {
 	peopleSupported(): boolean;
 	/** Whether the Timber acted out has `--priority`, `--sprint`, and `--milestone`, which came with the milestones list. */
 	fieldsSupported(): boolean;
+	/** An issue New issue made, listed by the next reads of its tracker's lists that would hold it. */
+	made(repository: string, request: IssueCreateRequest, issue: { key: string; url: string; title: string; labels: string[] }): void;
 	/**
 	 * Assign a sample issue as `--assignee` would: `me`, `none`, or a sample
 	 * person's ID. The person's ID, null for nobody, or undefined for an ID
@@ -134,6 +137,19 @@ const sampleSprints: Readonly<Record<IssueTracker, { sprint: Sprint; issues: Iss
 };
 
 const BACKLOG = { name: "Backlog", category: "open" } as const;
+
+/** Whether a list read is narrowed by a label, a milestone, or a filter. */
+const narrowed = ({ label, milestone, boardFilters, savedFilters }: IssueListRequest) =>
+	label !== undefined || milestone !== undefined || (boardFilters?.length ?? 0) > 0 || (savedFilters?.length ?? 0) > 0;
+
+/** Whether a list holds an issue made here: a sprint list only one put in the sprint, an assigned list only the person's. */
+function listHolds(list: IssueList, { issue, inSprint }: { issue: SuggestedIssue; inSprint: boolean }): boolean {
+	if (isSprintList(list) && !inSprint) return false;
+	return list === "open" || list === "sprint" || issue.assignedToMe === true;
+}
+
+/** The status a new issue starts in, in each sample tracker. */
+const NEW_STATUS: Readonly<Record<IssueTracker, Issue["status"]>> = { github: { name: "Open", category: "open" }, jira: TO_DO, linear: BACKLOG };
 
 /** What is open in each sample tracker, newest first, beyond its sprint. */
 const sampleOpen: Readonly<Record<IssueTracker, Issue[]>> = {
@@ -532,6 +548,18 @@ export function createMockIssueLists(
 	let milestones: MilestonesResult | null = null;
 	let milestoneOption = true;
 	const milestoneReadsMade: IssueTracker[] = [];
+	/** The issues New issue made, newest first, each with whether it was put in the sprint, by repository. */
+	const madeIssues = new Map<string, { issue: SuggestedIssue; inSprint: boolean }[]>();
+	/**
+	 * The issues made here that a read lists, as the tracker would: every
+	 * open list holds them, Assigned to me those assigned to the person, the
+	 * sprint those put in it. A read narrowed by a label, a milestone, or a
+	 * filter leaves them out.
+	 */
+	const madeFor = (request: IssueListRequest): SuggestedIssue[] => {
+		if (narrowed(request)) return [];
+		return (madeIssues.get(request.repository) ?? []).filter(made => made.issue.tracker === request.tracker && listHolds(request.list, made)).map(({ issue }) => structuredClone(issue));
+	};
 	/** Who each sample issue was assigned to here, by repository, tracker, and key: a name, or null for nobody. */
 	const assignments = new Map<string, string | null>();
 	const assignmentKey = (repository: string, tracker: IssueTracker, key: string) => `${repository}\0${tracker}\0${key.toUpperCase()}`;
@@ -600,6 +628,7 @@ export function createMockIssueLists(
 			const filters: SampleFilters = { board: board ?? [], saved: saved ?? [] };
 			const answer = requestAnswer(request, filters);
 			if (!answer.ok || answer.outcome !== "found") return answer;
+			answer.issues = [...madeFor(request), ...answer.issues];
 			// A list of open issues no longer holds one moved to a closed status. Anything else is listed as answered.
 			// A sprint list no longer holds one taken out of the sprint. Fields set on the board show; an older Timber lists no priority.
 			answer.issues = answer.issues.flatMap(issue => {
@@ -698,6 +727,16 @@ export function createMockIssueLists(
 			return { id: person.id };
 		},
 		fieldsSupported: () => milestoneOption,
+		made(repository, request, { key, url, title, labels }) {
+			const tracker = request.tracker ?? "github";
+			const person = request.assignee === undefined ? undefined : samplePeople[tracker].find(one => request.assignee === "me" ? one.me === true : one.id === request.assignee);
+			const assignee = person?.name ?? null;
+			const issue: SuggestedIssue = {
+				tracker, key, url, title, status: NEW_STATUS[tracker], assignee, worktree: null, pullRequests: [], assignedToMe: sampleAssignedToMe({ tracker, assignee }),
+				blockedBy: [], blocked: false, labels, projectStatus: null, milestone: null, priority: request.priority ?? null,
+			};
+			madeIssues.set(repository, [{ issue, inSprint: request.sprint === "current" }, ...madeIssues.get(repository) ?? []]);
+		},
 		assigneeOf(repository, tracker, key) {
 			const at = assignmentKey(repository, tracker, key);
 			return assignments.has(at) ? assignments.get(at)! : undefined;

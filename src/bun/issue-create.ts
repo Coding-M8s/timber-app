@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type IssueCreateRequest, type IssueCreateResult, hasIssueBody, isIssueCreateRequest, issueCreateArguments, issueCreateCommand, readIssueCreate } from "../shared/issue-create";
+import { type IssueCreateRequest, type IssueCreateResult, hasIssueBody, hasIssueParts, isIssueCreateRequest, issueCreateArguments, issueCreateCommand, readIssueCreate } from "../shared/issue-create";
 import type { TimberStatus } from "../shared/model";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
 
@@ -12,6 +12,16 @@ import { runTimberRecord, withReadyTimber } from "./timber-record";
  */
 export const ISSUE_CREATE_TIMEOUT_MS = 45_000;
 
+/**
+ * With a part asked, Timber may look up the milestone, create the issue,
+ * and run one update, each stopped after 30 seconds. The app waits past all
+ * three. The window waits longer still (src/mainview/engine/desktop.ts).
+ */
+export const ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS = 120_000;
+
+/** How long the app waits for one create. */
+export const issueCreateTimeout = (request: IssueCreateRequest) => hasIssueParts(request) ? ISSUE_CREATE_WITH_PARTS_TIMEOUT_MS : ISSUE_CREATE_TIMEOUT_MS;
+
 /** A create record is small. */
 const RECORD_LIMIT_BYTES = 1024 * 1024;
 
@@ -21,6 +31,7 @@ export interface IssueCreatorOptions {
 	/** Whether a path is the primary checkout of a repository in the app's list. */
 	isListed: (repository: string) => Promise<boolean>;
 	environment?: Record<string, string | undefined>;
+	/** How long to wait for Timber. `issueCreateTimeout` of the request by default. */
 	timeoutMs?: number;
 	/** Where the body's folder is made. The system's temporary folder by default. */
 	temporaryRoot?: string;
@@ -55,7 +66,7 @@ async function withBodyFile<Result>(root: string, body: string, work: (path: str
  * never logged.
  */
 export function createIssueCreator(options: IssueCreatorOptions): IssueCreator {
-	const { timber, isListed, environment = process.env, timeoutMs = ISSUE_CREATE_TIMEOUT_MS, temporaryRoot = tmpdir() } = options;
+	const { timber, isListed, environment = process.env, timeoutMs, temporaryRoot = tmpdir() } = options;
 	return {
 		async create(repository, request) {
 			const failed = (reason: "refused" | "failed" | "stopped", message: string): IssueCreateResult => ({ outcome: "failed", reason, message });
@@ -63,7 +74,7 @@ export function createIssueCreator(options: IssueCreatorOptions): IssueCreator {
 			const command = issueCreateCommand(request);
 			const run = async (executable: string, bodyFile: string | null): Promise<IssueCreateResult> => {
 				const output = await runTimberRecord({
-					executable, arguments: issueCreateArguments(request, bodyFile), folder: repository, environment, timeoutMs, limitBytes: RECORD_LIMIT_BYTES,
+					executable, arguments: issueCreateArguments(request, bodyFile), folder: repository, environment, timeoutMs: timeoutMs ?? issueCreateTimeout(request), limitBytes: RECORD_LIMIT_BYTES,
 					command, where: `in ${repository}`, tooLong: "an issue create record holds.", reportStopped: true,
 				});
 				if (!output.ok) return output.stopped ? failed("stopped", `${output.message} The issue may have been made; look in the tracker before trying again.`) : failed("failed", output.message);

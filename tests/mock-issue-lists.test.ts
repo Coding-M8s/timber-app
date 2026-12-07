@@ -139,3 +139,37 @@ describe("the mock's milestones (issue 636)", () => {
 		expect(plain.ok && plain.outcome === "found" && plain.issues.every(found => found.milestone === null)).toBe(true);
 	});
 });
+
+describe("the mock engine's New issue", () => {
+	const listKeys = async (engine: ReturnType<typeof createMockEngine>, list: "open" | "assigned" | "sprint", tracker: "github" | "jira") => {
+		const answer = await engine.listIssues({ repository: "/work/timber", tracker, list });
+		return answer.ok && answer.outcome === "found" ? answer.issues.map(found => found.key) : answer;
+	};
+
+	test("makes the issue in the tracker asked, with its parts, and the next read lists it", async () => {
+		const engine = createMockEngine();
+		const made = await engine.createIssue("/work/timber", { tracker: "jira", title: "Proxy login loops", body: "", labels: ["proxy"], assignee: "me", sprint: "current" });
+		expect(made).toEqual({ outcome: "created", key: "TIM-101", url: "https://example.atlassian.net/browse/TIM-101", title: "Proxy login loops", bodyCut: false, labels: ["proxy"], notSet: [], problem: null });
+		expect(await listKeys(engine, "open", "jira")).toContain("TIM-101");
+		expect(await listKeys(engine, "assigned", "jira")).toContain("TIM-101");
+		expect(await listKeys(engine, "sprint", "jira")).toContain("TIM-101");
+		const open = await engine.listIssues({ repository: "/work/timber", tracker: "jira", list: "open" });
+		const listed = open.ok && open.outcome === "found" ? open.issues.find(found => found.key === "TIM-101") : undefined;
+		expect(listed).toMatchObject({ title: "Proxy login loops", assignee: "Alex Doe", assignedToMe: true, labels: ["proxy"], status: { category: "open" } });
+		// Another tracker's lists do not hold it.
+		expect(await listKeys(engine, "open", "github")).not.toContain("TIM-101");
+	});
+
+	test("an issue made out of the sprint and not assigned to me shows only among the open issues", async () => {
+		const engine = createMockEngine();
+		await engine.createIssue("/work/timber", { tracker: "github", title: "Fold long logs", body: "" });
+		expect(await listKeys(engine, "open", "github")).toContain("101");
+		expect(await listKeys(engine, "assigned", "github")).not.toContain("101");
+	});
+
+	test("a Timber older than 0.5.0 cannot make issues", async () => {
+		const engine = createMockEngine();
+		engine.setSlackSupport(false);
+		expect(await engine.createIssue("/work/timber", { tracker: "github", title: "Fold long logs", body: "" })).toEqual({ outcome: "unsupported" });
+	});
+});

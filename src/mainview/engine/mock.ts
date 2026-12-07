@@ -1506,7 +1506,7 @@ export function createMockEngine(
 	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));
 	const { move: moveIssue, listed: asMoved, ...moveSupport } = issueMoves;
 	const issueFields = createMockIssueFields();
-	const { peopleSupported, fieldsSupported, assigned, assigneeOf, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), asMoved, issueFields);
+	const { peopleSupported, fieldsSupported, assigned, assigneeOf, made: madeInLists, ...issueLists } = createMockIssueLists(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), asMoved, issueFields);
 	const issueStatuses = createMockIssueStatuses(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path));
 	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported(), assigneeOf, issueFields.priorityOf);
 	const backups = createMockBackups({
@@ -1625,6 +1625,12 @@ export function createMockEngine(
 		...arenas,
 		...bots,
 		...slack,
+		// As the tracker would: an issue New issue made is listed by the next read of its tracker's lists.
+		async createIssue(repository, request) {
+			const made = await bots.createIssue(repository, request);
+			if (made.outcome === "created") madeInLists(repository, request, made);
+			return made;
+		},
 		// As the tracker would: a comment it took is listed by the next read of the issue's details, an assignee shows on the next read, and so does a status the board asked for.
 		async updateIssue(repository, key, update) {
 			const refused = refusedByOlderTimber(update);

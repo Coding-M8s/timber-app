@@ -10,6 +10,7 @@ import type { IssuePeopleResult } from "../../shared/issue-people";
 import type { MilestonesResult } from "../../shared/issue-milestones";
 import { type AssigneeChoice, describeAssigned } from "../issue-assign-format";
 import { type IssueFieldChange, describeFieldChanged, fieldUpdate } from "../issue-fields-format";
+import type { IssueCreateRequest, IssueCreateResult } from "../../shared/issue-create";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
 import { type MoveSupportResult, moveUpdate, readMove } from "../../shared/issue-moves";
 import { MOVE_SUPPORT_KEY, moveStatusKey, needsOwnStatuses, withMoveEnded, withMoveStarted, movesOn, withMovesForgotten, withMoveRefused, withStatusesRead, withStatusesSeen } from "./issue-moves";
@@ -331,6 +332,15 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * the board's lists and the panel are read again after any outcome.
 	 */
 	changeIssueField(repository: string, issue: { tracker: IssueTracker; key: string }, change: IssueFieldChange): Promise<void>;
+	/**
+	 * Make an issue from New issue (issue 635) with `timber
+	 * __app-issue-create`, which writes the tracker. Never retried: a create
+	 * may have made the issue even when it failed, and its message says so.
+	 * Once an issue was made, even with a part Timber did not set, the
+	 * board's lists are read again, so it shows when a list holds it. Never
+	 * throws.
+	 */
+	createBoardIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult>;
 	/**
 	 * Get ready to move an issue on the board (issue 631), as its card is
 	 * picked up or its Move to menu opens: read which moves the Timber found
@@ -4639,6 +4649,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		await Promise.all([readBoardLists(repository), showsIssue(details, tracker, key) ? detailsOnBoard(repository, details.target) : null]);
 	}
 
+	async function createBoardIssue(repository: string, request: IssueCreateRequest): Promise<IssueCreateResult> {
+		let result: IssueCreateResult;
+		try {
+			result = await engine.createIssue(repository, request);
+		} catch (error) {
+			result = { outcome: "failed", reason: "unreadable", message: `${unheard("the new issue", error)}. The issue may have been made; look in the tracker before trying again.` };
+		}
+		if (result.outcome === "created") void readBoardLists(repository);
+		return result;
+	}
+
 	/** Read the details of the issue in the panel. An answer about an issue no longer shown lands nowhere. */
 	async function detailsOnBoard(repository: string, target: DetailsTarget): Promise<void> {
 		const { tracker, key } = target;
@@ -6474,6 +6495,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		readIssuePeople: peopleOnBoard,
 		assignIssue,
 		changeIssueField,
+		createBoardIssue,
 		prepareMove,
 		refuseMove: (repository: string, why: string) => changeBoard(repository, board => withMoveRefused(board, why)),
 		moveIssue,

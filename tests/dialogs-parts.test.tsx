@@ -22,6 +22,7 @@ import { SettingsDialog } from "../src/mainview/components/SettingsDialog";
 import { SetupWizardDialog } from "../src/mainview/components/SetupWizardDialog";
 import { SidebarIconDialog } from "../src/mainview/components/SidebarIconDialog";
 import { StartWorkDialog } from "../src/mainview/components/StartWorkDialog";
+import { NewIssueDialog } from "../src/mainview/components/NewIssueDialog";
 import { SyncActionDialog } from "../src/mainview/components/SyncActionDialog";
 import { SetTagDialog } from "../src/mainview/components/TagField";
 import { UnsavedFileDialog } from "../src/mainview/components/UnsavedFileDialog";
@@ -84,6 +85,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "new-bot", repository: R }, NewBotDialog, R],
 			[{ kind: "check-out-pull-request", repository: R, issue: { url: "u" } }, CheckOutPullRequestDialog, `${R}\nu`],
 			[{ kind: "start-work", repository: R, issue: { url: "u" } }, StartWorkDialog, `${R}\nu`],
+			[{ kind: "new-issue", repository: R, tracker: "jira" }, NewIssueDialog, `${R}\njira`],
 			[{ kind: "set-up-timber", repository: R }, SetupWizardDialog, `${R}\n`],
 			[{ kind: "set-up-timber", repository: R, scope: "machine" }, SetupWizardDialog, `${R}\nmachine`],
 		];

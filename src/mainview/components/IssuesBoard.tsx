@@ -5,6 +5,7 @@ import type { IssueTracker, Repository } from "../../shared/model";
 import { allRefused, checkOutChoice } from "../check-out-format";
 import { describeAgo } from "../fetch-format";
 import { TRACKER_NAMES } from "../issue-format";
+import { NEW_ISSUE_LABEL } from "../new-issue-format";
 import {
 	ISSUES_ROW_LABEL, NO_CURRENT_SPRINT, NO_TRACKER, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
 	boardColumns, boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeEmptyList, describeGoneFilters, describeGoneSavedFilters, describeHiddenList, describeListCommand, describeSavedFiltersNotRead, emptyFiltered, describeListFailure,
@@ -396,8 +397,9 @@ function boardFilterHint(parts: BoardParts): string | null {
 	return lines.length === 0 ? null : lines.join(" ");
 }
 
+/** The board's title line: its name, when the list was read, Refresh, and New issue in the board's tracker (issue 635). */
 function boardTitleLine({ store, repository, view, now }: BoardParts) {
-	const { latest, reading } = view;
+	const { latest, reading, tracker } = view;
 	const word = boardWord(view);
 	return (
 		<div className="board-title-line">
@@ -405,6 +407,12 @@ function boardTitleLine({ store, repository, view, now }: BoardParts) {
 			{word && <span className="board-word" title={word.title}>{word.text}</span>}
 			<span className="board-read">{reading ? "Reading" : latest !== null ? `Read ${describeAgo(latest.at, now)}` : ""}</span>
 			<button type="button" className="button quiet board-refresh" disabled={reading} title="Read the list again" onClick={() => void store.refreshBoard(repository)}>Refresh</button>
+			{tracker !== null && (
+				<button type="button" className="button primary board-new-issue" title={`Create an issue in ${TRACKER_NAMES[tracker]}`} onClick={() => store.openDialog({ kind: "new-issue", repository, tracker })}>
+					<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 2v8M2 6h8" /></svg>
+					{NEW_ISSUE_LABEL}
+				</button>
+			)}
 		</div>
 	);
 }

@@ -7,26 +7,49 @@ import { type Fields, displayText, failureText, isFields, openRecord } from "./t
  * the Timber repository). Pure: the main process writes the body to a file,
  * runs Timber, and hands what it printed here (see src/bun/issue-create.ts).
  *
- * Kept to the title and body: the issues board's New issue (issue 635) adds
- * labels, assignee, priority, sprint, and milestone. Timber cleans the title
- * and body and owns every rule about them; nothing here repeats one. Neither
- * is shown or logged. The body goes in a file; the title goes on the command
- * line, as Timber has no title file, so other users of the machine may see
- * it while Timber runs.
+ * A Slack bot sends the title and body; the issues board's New issue
+ * (issue 635) may add labels, an assignee, a priority, the current sprint,
+ * and a milestone, which Timber sets with `__app-issue-update`'s writers
+ * once the issue exists. Timber cleans the title and body and owns every
+ * rule about them and the parts; nothing here repeats one. Neither title
+ * nor body is shown or logged. The body goes in a file; the title goes on
+ * the command line, as Timber has no title file, so other users of the
+ * machine may see it while Timber runs.
  */
 export const SUPPORTED_ISSUE_CREATE_SCHEMA_VERSION = 1;
 
-/** One issue to make. `tracker` null: the repository's default tracker. A blank body sends none. */
+/**
+ * One issue to make. `tracker` null: the repository's default tracker. A
+ * blank body sends none. Each part left out is not asked for. A new issue
+ * has no assignee, sprint, or milestone, so Timber refuses `none` for them.
+ */
 export interface IssueCreateRequest {
 	tracker: BotTracker | null;
 	title: string;
 	body: string;
+	/** Label names, each added once the issue exists. */
+	labels?: string[];
+	/** A person ID as `__app-issues people` lists it, or `me`. */
+	assignee?: string;
+	/** The tracker's name of a priority. */
+	priority?: string;
+	sprint?: "current";
+	/** A milestone ID as `__app-issues milestones` lists it. */
+	milestone?: string;
 }
+
+/** The parts Timber sets after the create, one at a time, besides labels. */
+export const ISSUE_CREATE_PARTS = ["assignee", "priority", "sprint", "milestone"] as const;
+export type IssueCreatePart = typeof ISSUE_CREATE_PARTS[number];
 
 /**
  * What one create came to:
  * - `created`: the issue exists, with its key (a GitHub number without `#`,
  *   or a Jira or Linear key), its link, and its title as Timber sent it;
+ *   whether Timber cut the body; the labels the tracker took; the parts it
+ *   did not set (asked, and refused or never reached) and Timber's words for
+ *   why, or null when every part asked was set. A part not set leaves the
+ *   issue in place, so trying again would make a second one;
  * - `failed`: in Timber's words, or the app's own reason (`refused`,
  *   `unreadable`, `stopped`). Not always nothing made: Timber says when a
  *   create it sent went unanswered (the issue may or may not exist), and the
@@ -35,7 +58,7 @@ export interface IssueCreateRequest {
  * - `unsupported`: the Timber found has no `__app-issue-create`.
  */
 export type IssueCreateResult =
-	| { outcome: "created"; key: string; url: string; title: string }
+	| { outcome: "created"; key: string; url: string; title: string; bodyCut: boolean; labels: string[]; notSet: IssueCreatePart[]; problem: string | null }
 	| { outcome: "failed"; reason: IssueCreateFailureReason; message: string }
 	| { outcome: "unsupported" };
 
@@ -43,13 +66,29 @@ export type IssueCreateFailureReason = TrackerReason | "refused" | "unreadable" 
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
-/** Whether a request has the shape of one, with no NUL in the title. The body goes in a file, so it may hold anything. */
+/** Text with something visible and no NUL, as a value on the command line must be. */
+const isOptionText = (value: unknown): value is string => isText(value) && value.trim() !== "" && !value.includes("\0");
+
+/** Whether an optional part is left out or text an option can take, and not `none`, which Timber refuses on a new issue. */
+const isPartText = (value: unknown) => value === undefined || (isOptionText(value) && value !== "none");
+
+/** Whether the parts of a request are left out or have the shape Timber takes. */
+function hasPartShapes({ labels, assignee, priority, sprint, milestone }: Fields): boolean {
+	if (!(labels === undefined || (Array.isArray(labels) && labels.every(isOptionText)))) return false;
+	if (!(sprint === undefined || sprint === "current")) return false;
+	return isPartText(assignee) && (priority === undefined || isOptionText(priority)) && isPartText(milestone);
+}
+
+/** Whether a request has the shape of one, with no NUL in the title or a part. The body goes in a file, so it may hold anything. */
 export function isIssueCreateRequest(value: unknown): value is IssueCreateRequest {
 	if (!isFields(value)) return false;
 	const { tracker, title, body } = value;
 	if (!(tracker === null || (isText(tracker) && (BOT_TRACKERS as readonly string[]).includes(tracker)))) return false;
-	return isText(title) && title.trim() !== "" && !title.includes("\0") && isText(body);
+	return isOptionText(title) && isText(body) && hasPartShapes(value);
 }
+
+/** Whether a request asks for any part, so Timber runs an update after the create. */
+export const hasIssueParts = (request: IssueCreateRequest) => (request.labels?.length ?? 0) > 0 || ISSUE_CREATE_PARTS.some(part => request[part] !== undefined);
 
 /** Whether a body sends anything: a blank one sends none, as Timber would. */
 export const hasIssueBody = (request: Pick<IssueCreateRequest, "body">) => request.body.trim() !== "";
@@ -64,13 +103,16 @@ export function issueCreateArguments(request: IssueCreateRequest, bodyFile: stri
 	if (request.tracker !== null) args.push(`--tracker=${request.tracker}`);
 	args.push(`--title=${request.title}`);
 	if (bodyFile !== null) args.push(`--body-file=${bodyFile}`);
+	for (const label of request.labels ?? []) args.push(`--label=${label}`);
+	for (const part of ISSUE_CREATE_PARTS) if (request[part] !== undefined) args.push(`--${part}=${request[part]}`);
 	return args;
 }
 
 /**
  * The command a create runs, as it is shown before it runs and named in its
  * failures: the title and body are left out, since they may be a Slack
- * message's text, which is never shown or logged by the app.
+ * message's text, which is never shown or logged by the app. The parts are
+ * shown as given, as `issueUpdateCommand` shows them.
  */
 export function issueCreateCommand(request: IssueCreateRequest): string {
 	return `timber ${issueCreateArguments({ ...request, title: "<title>" }, hasIssueBody(request) ? "<body>" : null).join(" ")}`;
@@ -83,9 +125,21 @@ const isTrackerReason = (value: unknown): value is TrackerReason => isText(value
 
 const isFilledText = (value: unknown): value is string => isText(value) && value !== "";
 
-/** A created issue's key, link, and title, or why they cannot be read. */
-function readCreated({ key, url, title }: Fields): IssueCreateResult | string {
-	return isFilledText(key) && isFilledText(url) && isText(title) ? { outcome: "created", key, url, title } : "it names no issue";
+/** Whether a part of a record was asked and not set: refused, or not reached. A record without the part says nothing of it. */
+const partNotSet = (part: unknown) => isFields(part) && isText(part.outcome) && part.outcome !== "set" && part.outcome !== "not-asked";
+
+/** A created issue's key, link, and title, what of its parts was not set, or why they cannot be read. */
+function readCreated(record: Fields): IssueCreateResult | string {
+	const { key, url, title, labels, diagnostic } = record;
+	if (!(isFilledText(key) && isFilledText(url) && isText(title))) return "it names no issue";
+	const notSet = ISSUE_CREATE_PARTS.filter(part => partNotSet(record[part]));
+	return {
+		outcome: "created", key, url, title,
+		bodyCut: record.bodyCut === true,
+		labels: Array.isArray(labels) ? labels.filter(isText) : [],
+		notSet,
+		problem: isFilledText(diagnostic) ? failureText(diagnostic, 300) : null,
+	};
 }
 
 /** A failure's reason and words, or why they cannot be read. A failed create names no issue. */

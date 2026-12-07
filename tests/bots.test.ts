@@ -1001,7 +1001,7 @@ describe("the mock engine's bots", () => {
 
 	test("createIssue makes a GitHub issue, or answers as set", async () => {
 		const engine = createMockEngine();
-		expect(await engine.createIssue("/work/timber", { tracker: null, title: "Build is broken", body: "Steps" })).toEqual({ outcome: "created", key: "101", url: "https://github.com/example/timber/issues/101", title: "Build is broken" });
+		expect(await engine.createIssue("/work/timber", { tracker: null, title: "Build is broken", body: "Steps" })).toEqual({ outcome: "created", key: "101", url: "https://github.com/example/timber/issues/101", title: "Build is broken", bodyCut: false, labels: [], notSet: [], problem: null });
 		expect(await engine.createIssue("/work/timber", { tracker: null, title: " ", body: "" })).toMatchObject({ outcome: "failed", reason: "refused" });
 		engine.setIssueCreates({ outcome: "failed", reason: "offline", message: "Offline." });
 		expect(await engine.createIssue("/work/timber", { tracker: "jira", title: "Build", body: "" })).toEqual({ outcome: "failed", reason: "offline", message: "Offline." });

@@ -1,7 +1,7 @@
 import type { AgentSetting } from "../../shared/agent";
 import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import {
-	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
+	BOT_TEMPLATES, FIELD_PARTS_NOT_ASKED, type BotApprovals, type BotTracker, type BotCheck, type BotEntry, type BotIssue, type BotLevel, type BotRecordList, type BotSettings, type BotSkips, type BotTake, type BotVerify,
 	type BotFinishResult, type BotPullRequestResult, type TakeBotOptions, type BotWorktree, type BotWorktrees, type IssueUpdate, type IssueUpdateResult, UNSUPPORTED_BOTS_MESSAGE, UNSUPPORTED_SLACK_TAKE_MESSAGE, botAgent, botApproval, botEventSent, botEventUpdate, botPrompt,
 	botPullRequestRequest, botRecordsOf, isBotDigest, isBotOperand, isIssueUpdate, savedBot, withApprovals, withBotApproval, withBotEnabled, withBotSkip, withBotWorktree, withBotWorktreeDone,
 	withBotWorktreePullRequest, withBotWorktreeStarted, withoutBotSkip,
@@ -49,7 +49,7 @@ export interface BotControls {
 	 * --slack` is unsupported, and so is `createIssue`.
 	 */
 	setSlackSupport(on: boolean): void;
-	/** Decide what `createIssue` answers from now on, or null to make a GitHub issue numbered from 101. */
+	/** Decide what `createIssue` answers from now on, or null to make an issue numbered from 101 in the tracker asked, GitHub by default, with every part set. */
 	setIssueCreates(result: IssueCreateResult | null): void;
 	/** Decide what issue updates answer from now on, or null for one that worked. */
 	setIssueUpdates(result: IssueUpdateResult | null): void;
@@ -208,6 +208,13 @@ function withoutSlack(list: BotRecordList): BotRecordList {
 	return { state: "listed", bots, slack: false };
 }
 
+/** The key and link of the `number`th issue the pretend tracker made, as the sample issues have them. */
+function madeIssue(tracker: BotTracker, number: number): { key: string; url: string } {
+	if (tracker === "jira") return { key: `TIM-${number}`, url: `https://example.atlassian.net/browse/TIM-${number}` };
+	if (tracker === "linear") return { key: `API-${number}`, url: `https://linear.app/example/issue/API-${number}` };
+	return { key: String(number), url: `https://github.com/example/timber/issues/${number}` };
+}
+
 /**
  * Bots acted out in memory, for the browser build and tests. As the main
  * process does, a repository must be in the list and Timber must be ready,
@@ -350,7 +357,8 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			await wait();
 			if (creates !== null) return structuredClone(creates);
 			created += 1;
-			return { outcome: "created", key: String(created), url: `https://github.com/example/timber/issues/${created}`, title: request.title.split("\n").map(line => line.trim()).find(line => line !== "")! };
+			const title = request.title.split("\n").map(line => line.trim()).find(line => line !== "")!;
+			return { outcome: "created", ...madeIssue(request.tracker ?? "github", created), title, bodyCut: false, labels: [...request.labels ?? []], notSet: [], problem: null };
 		},
 
 		async listBots(repository) {
