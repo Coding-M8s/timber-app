@@ -7068,6 +7068,9 @@ Run for stopping the Changes list flashing on every background read (issue
 
 ## Resolving a paused rebase with the default agent (issue 513)
 
+Replaced by issue 718, below: the app no longer starts an agent for a paused
+rebase, and `src/bun/rebase-agent.ts` and `tests/rebase-agent.test.ts` are gone.
+
 Run on Linux x64 with Bun 1.4.5, Git 2.43.0, and Timber 0.3.0 on PATH.
 
 - The window never sends the prompt. `Engine.resolveRebaseConflicts` takes
@@ -13439,3 +13442,49 @@ On 2026-12-07, on Linux x64 with Bun 1.4.5:
   tests/terminals.test.ts`: 288 pass, 0 fail. `bun run typecheck`,
   `bun run check:fallow:quick`, and `bunx --no-install fallow audit --base
   origin/main` pass.
+
+## Resolve with AI runs `timber rebase --resolve` (issue 718)
+
+On 2026-12-07, on Linux x64 with Bun 1.4.5 and Timber 0.5.0:
+
+- With the installed Timber 0.5.0, in a temporary repository whose `[agent]`
+  is a wrapper script (`resolve_handoff = "wrapper"`) that prints the end of
+  `$TIMBER_TASK_FILE`, a worktree's rebase stopped on conflicts, then
+  `timber rebase --resolve '--resolve-note=<note>' -- <worktree>` run in a
+  pseudo terminal (`script`), with the note `keep "both" $(touch PWNED)
+  `touch PWNED2`` and a second line: Timber made and verified a recovery
+  backup (listed by `timber backup list`), started the agent, whose task
+  ended with the note exactly as given, line break included, created no
+  `PWNED` file, and left the rebase paused. So Timber 0.5.0 takes the
+  `--resolve-note=<text>` form the app sends.
+- `tests/terminals.test.ts`, "timber rebase --resolve (issue 718)": the main
+  process runs the Timber it found by its arguments; a pretend Timber
+  records them: a note with quotes, `$()`, backticks, a line break, and a
+  leading dash arrives as one argument, nothing it names runs, a blank note
+  leaves `--resolve-note` out, a worktree with no paused rebase starts
+  nothing, and no Timber, a note over 4000 characters or not text, or an
+  agent, setup, or name beside it starts nothing.
+- `tests/rebase-paused.test.ts`: `rebasePausedIn` is true only while Git has
+  a rebase stopped on conflicts in a temporary repository, and leaves the
+  conflicted file as it was.
+- `tests/rebase-dialog-parts.test.ts`: `rebaseResolveArguments`,
+  `resolveNoteOf`, and the shown command with hostile and blank notes.
+- `tests/rebase-dialog.test.tsx`: the button names Timber's `[agent]`, and
+  is off with each reason; the note box, the command, and the buttons in the
+  conflicts view; through the mock engine, Resolve opens a `timber` session
+  named Resolve on the Workspace tab with the exact command, a protected
+  backup is listed after, a filled and a blank note, a second Resolve shows
+  the running session, no paused rebase, and a worktree not listed.
+- `tests/mock-rebase.test.ts`, `tests/mock-terminals.test.ts`, and
+  `tests/open-request.test.ts`: the mock engine's act, and the request
+  checks shared with the main process.
+- `bun run test` on the 72 test files that import the changed modules
+  (every non-browser test file importing open-request, agent-prompt,
+  terminals-parts, mock-backups, timber-rebase, rebase-format, RebaseDialog,
+  read-git, mock-timber-config, or terminal), plus
+  tests/launch-listing.test.ts, tests/mock-rebase.test.ts, and
+  tests/rebase-paused.test.ts: 1546 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: pass.
+- Not run: a click in the desktop app or a browser, Windows (where a batch
+  file Timber is refused for this), macOS, and the full suite (CI runs it).

@@ -151,3 +151,13 @@ export async function readGit(args: readonly string[], options: ReadGitOptions =
 		clearTimeout(deadline);
 	}
 }
+
+/**
+ * Whether Git says a rebase is paused in a worktree now, waiting for the
+ * person: `REBASE_HEAD` is there only then. Read only. False when Git cannot
+ * say in time.
+ */
+export async function rebasePausedIn(worktree: string): Promise<boolean> {
+	const run = await readGit(["rev-parse", "--quiet", "--verify", "REBASE_HEAD"], { cwd: worktree, timeoutMs: 10_000, limitBytes: 4096 });
+	return run.started && !run.timedOut && run.exitCode === 0;
+}

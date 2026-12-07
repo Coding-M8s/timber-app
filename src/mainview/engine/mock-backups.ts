@@ -30,6 +30,16 @@ export interface BackupControls {
 	endBackupCommands(ending: BackupEnding): void;
 }
 
+/** What the rest of the mock engine adds to the pretend backups. */
+export interface BackupRecords {
+	/**
+	 * The recovery backup `timber rebase --resolve` makes of a worktree whose
+	 * rebase is paused, before its agent starts. Protected, as Timber protects
+	 * a backup whose source worktree has a rebase in progress.
+	 */
+	addRebaseBackup(repository: string, worktreePath: string, branch: string | null): void;
+}
+
 const digest = (seed: string) => Array.from({ length: 64 }, (_, index) => "0123456789abcdef"[(seed.charCodeAt(index % seed.length) + index) % 16]).join("");
 
 const backup = (id: string, branch: string | null, createdAt: string, worktreePath: string, fields: Partial<Backup> = {}): Backup => ({
@@ -87,7 +97,7 @@ interface MockBackupOptions {
  * ready. Each outcome is written as Timber's record and read with the same
  * code as the real one.
  */
-export function createMockBackups(options: MockBackupOptions): BackupCapabilities & BackupControls {
+export function createMockBackups(options: MockBackupOptions): BackupCapabilities & BackupControls & BackupRecords {
 	const { listed, timber, addWorktree, delay } = options;
 	const lists = new Map<string, BackupList>();
 	const reads = new Map<string, number>();
@@ -114,7 +124,20 @@ export function createMockBackups(options: MockBackupOptions): BackupCapabilitie
 		[command === "backup-restore" ? "backupRestore" : "backupDelete"]: fields,
 	});
 
+	let made = 0;
+
 	return {
+		addRebaseBackup(repository, worktreePath, branch) {
+			const list = listOf(repository);
+			if (list.state !== "listed") return;
+			made += 1;
+			const createdAt = new Date().toISOString();
+			const id = `${createdAt.replace(/[-:]/g, "").replace(/\.\d+/, "")}-${String(made).padStart(8, "0")}`;
+			const added = backup(id, branch, createdAt, worktreePath, { protection: { protected: true, reason: "its source worktree has a rebase in progress" } });
+			list.backups.push(added);
+			list.totalBytes += added.bytes;
+		},
+
 		async readBackups(repository) {
 			reads.set(repository, (reads.get(repository) ?? 0) + 1);
 			const problem = ready(repository);

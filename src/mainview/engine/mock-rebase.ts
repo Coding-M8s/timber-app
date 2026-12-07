@@ -1,9 +1,4 @@
-import type { AgentSetting } from "../../shared/agent";
-import type { AgentLocation, RepositoryPick } from "../../shared/agent-lookup";
 import { isCommitHash } from "../../shared/file-changes";
-import { REBASE_AGENT_NOT_STARTED, type ResolveRebaseConflictsRequest, isPromptBase, rebaseAgentStart, rebaseRequestReadable } from "../../shared/rebase-agent";
-import type { OpenTerminalRequest, OpenTerminalResult } from "../../shared/terminal";
-import type { ChopInput } from "../../shared/open-request";
 import type { Repository, Worktree } from "../../shared/model";
 import { type RebaseRequest, type RebaseResult, readRebaseResult, rebaseResultArguments } from "../../shared/timber-rebase";
 import { hasLocalChanges } from "../rebase-format";
@@ -106,25 +101,4 @@ export function actOutRebase(repository: Repository, worktree: Worktree, request
 			return written({ result: "failed", ...baseFields, baseSaved: false }, "failed", diagnostic, "error: Git rebase failed (hook rejection or another non-conflict error).\n");
 		}
 	}
-}
-
-/**
- * What the pretend main process starts for `resolveRebaseConflicts`, decided
- * with the main process's `rebaseAgentStart` (../../shared/rebase-agent.ts): the worktree as the list has it, or
- * null when it is not listed with its folder there; the files of its paused
- * rebase, or null when none is paused; and the saved agents, where they were
- * found, and the repository's pick. The prompt is built from those files,
- * never from the request. The pretend rebase goes onto the base Timber
- * reported, so a base worth naming (`isPromptBase`) is named; any other is
- * named as the saved base.
- */
-export function resolveRebaseStart(
-	request: ResolveRebaseConflictsRequest, worktree: Worktree | null, conflicts: readonly string[] | null,
-	choice: { agents: readonly AgentSetting[]; locations: readonly AgentLocation[]; pick: RepositoryPick },
-): { ok: true; request: OpenTerminalRequest; chop: ChopInput } | { ok: false; refusal: OpenTerminalResult } {
-	const refuse = (outcome: "failed" | "not-listed", message: string) => ({ ok: false as const, refusal: { outcome, message } });
-	if (!rebaseRequestReadable(request)) return refuse("failed", `The request to resolve a rebase is not complete. ${REBASE_AGENT_NOT_STARTED}`);
-	if (worktree === null) return refuse("not-listed", `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${REBASE_AGENT_NOT_STARTED} Refresh the list.`);
-	if (conflicts === null) return refuse("failed", `No rebase is paused in ${worktree.path} now. ${REBASE_AGENT_NOT_STARTED}`);
-	return rebaseAgentStart(request, worktree.path, isPromptBase(request.base) ? request.base : null, conflicts, choice);
 }

@@ -14,6 +14,7 @@ import type { TimberStatus } from "./model";
 import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem } from "./terminal";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName } from "./workflows";
 import { worktreeSetupArguments } from "./worktree-commands";
+import { RESOLVE_NOTE_LIMIT, rebaseResolveArguments, resolveNoteOf } from "./timber-rebase";
 
 /** A request `open` turns down, with the answer it gives. */
 export type OpenRefusal = { ok: false; result: OpenTerminalResult };
@@ -21,9 +22,12 @@ export type OpenRefusal = { ok: false; result: OpenTerminalResult };
 /** A review from the window, as the prompt chop it becomes: pasted with no Enter. */
 export type ReviewChop = { kind: "prompt"; text: string; review: true };
 
-/** Whether the request also asks for Timber setup, an arena attempt, or a workflow's agent. */
+/** Whether the request asks for a Timber command in place of the shell: a worktree's setup, or resolving a paused rebase. */
+const startsTimber = (request: OpenTerminalRequest) => request.timberWorktreeSetup !== undefined || request.timberRebaseResolve !== undefined;
+
+/** Whether the request also asks for a Timber command, an arena attempt, or a workflow's agent. */
 export const startsOther = (request: OpenTerminalRequest) =>
-	request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined || request.workflowAgent !== undefined;
+	startsTimber(request) || request.arenaAttempt !== undefined || request.workflowAgent !== undefined;
 
 /**
  * A review from the window goes to a fresh agent from Settings only, as a
@@ -45,7 +49,7 @@ export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
 	if (workflowAgent === undefined) return true;
 	return typeof workflowAgent === "object" && workflowAgent !== null && isWorkflowName(workflowAgent.workflow)
 		&& (workflowAgent.agent === undefined || typeof workflowAgent.agent === "string")
-		&& request.agent === undefined && request.timberWorktreeSetup === undefined && request.arenaAttempt === undefined;
+		&& request.agent === undefined && !startsTimber(request) && request.arenaAttempt === undefined;
 }
 
 /**
@@ -60,12 +64,9 @@ export type ChopInput =
 	/**
 	 * `text` is as `pasteProblem` accepts it. The session is named as any
 	 * agent's. With `review`, the text is a review from the window
-	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `rebase`, it
-	 * is the prompt to resolve a paused rebase (./rebase-agent.ts),
-	 * sent as any prompt is, and only the words for a prompt that was not
-	 * sent differ.
+	 * (`OpenTerminalRequest.review`), pasted with no Enter.
 	 */
-	| { kind: "prompt"; text: string; review?: boolean; rebase?: boolean };
+	| { kind: "prompt"; text: string; review?: boolean };
 
 const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
 
@@ -137,7 +138,7 @@ export function requestedAttemptOf(request: OpenTerminalRequest): { ok: true; at
 	const wanted: unknown = request.arenaAttempt;
 	if (wanted === undefined) return { ok: true, attempt: null };
 	const { arena, attempt } = (typeof wanted === "object" && wanted !== null ? wanted : {}) as { arena?: unknown; attempt?: unknown };
-	if (!isArenaName(arena) || !isAttemptLabel(attempt) || request.agent !== undefined || request.timberWorktreeSetup !== undefined || request.workflowAgent !== undefined) {
+	if (!isArenaName(arena) || !isAttemptLabel(attempt) || request.agent !== undefined || startsTimber(request) || request.workflowAgent !== undefined) {
 		return failed("The request for an arena attempt cannot be read. Nothing was started.");
 	}
 	return { ok: true, attempt: { arena, attempt } };
@@ -180,10 +181,44 @@ export function requestedSetupOf(request: OpenTerminalRequest, agentFound: boole
 	const setup: unknown = request.timberWorktreeSetup;
 	if (setup === undefined) return { ok: true, setup: null };
 	const workflow = typeof setup === "object" && setup !== null ? (setup as { workflow?: unknown }).workflow : undefined;
-	if (agentFound || typeof setup !== "object" || setup === null || (workflow !== undefined && !isWorkflowName(workflow))) {
+	if (agentFound || request.timberRebaseResolve !== undefined || typeof setup !== "object" || setup === null || (workflow !== undefined && !isWorkflowName(workflow))) {
 		return failed("The request for Timber setup cannot be read. Nothing was started.");
 	}
 	return { ok: true, setup: workflow === undefined ? {} : { workflow } };
+}
+
+const RESOLVE_UNREADABLE = "The request to resolve the rebase with Timber cannot be read. Nothing was started.";
+
+/**
+ * The note a request to resolve a paused rebase with Timber asks for (null
+ * for none), or null for `resolve` when it asks for no such thing. It starts
+ * on its own: no agent, multiplexer, setup, arena attempt, workflow, chop,
+ * review, earlier conversation, name, or saved session goes with it. A note
+ * Timber would refuse is refused here (`resolveNoteOf`).
+ */
+export function requestedResolveOf(request: OpenTerminalRequest, chop: ChopInput | undefined): { ok: true; resolve: { note: string | null } | null } | OpenRefusal {
+	const asked: unknown = request.timberRebaseResolve;
+	if (asked === undefined) return { ok: true, resolve: null };
+	if (typeof asked !== "object" || asked === null) return failed(RESOLVE_UNREADABLE);
+	const others = request.agent !== undefined || request.multiplexer !== undefined || request.timberWorktreeSetup !== undefined || request.arenaAttempt !== undefined
+		|| request.workflowAgent !== undefined || chop !== undefined || request.review !== undefined || request.resume !== undefined || request.name !== undefined || request.restore !== undefined;
+	if (others) return failed(RESOLVE_UNREADABLE);
+	const text: unknown = (asked as { note?: unknown }).note;
+	if (text === undefined) return { ok: true, resolve: { note: null } };
+	const note = typeof text === "string" ? resolveNoteOf(text) : undefined;
+	if (note === undefined) return failed(`The note for the agent cannot be passed to Timber: it must be text of at most ${RESOLVE_NOTE_LIMIT} characters. Nothing was started.`);
+	return { ok: true, resolve: { note } };
+}
+
+/** The Timber that resolves a paused rebase, and its arguments: only the Timber found now, when it is ready. */
+export function resolveCommandOf(status: TimberStatus, worktree: string, resolve: { note: string | null }): { ok: true; timber: string; arguments: string[] } | OpenRefusal {
+	if (status.state !== "ready") return { ok: false, result: { outcome: "not-configured", message: "No usable Timber was found, so the rebase cannot be handed to its agent. Nothing was started." } };
+	return { ok: true, timber: status.path, arguments: rebaseResolveArguments(worktree, resolve.note) };
+}
+
+/** Why Timber is not started to resolve a rebase in a worktree where Git says none is paused now: Timber would start a new rebase there. */
+export function noPausedRebase(worktree: string): OpenRefusal {
+	return failed(`No rebase is paused in ${worktree} now, so Timber was not asked to resolve one. Nothing was started.`);
 }
 
 /** The Timber that runs a worktree's setup, and its arguments: only the Timber found now, when it is ready. */

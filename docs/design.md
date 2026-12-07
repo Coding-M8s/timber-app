@@ -2826,12 +2826,19 @@ logins. The app never reads a tracker login and never signs in.
   does. The dialog says how the rebase ended. One that stops on conflicts
   lists the files and offers a terminal in the worktree, leaving the rebase
   paused for the person to finish or abort. Beside it, "Resolve with
-  <agent>" starts the repository's default agent in the worktree and sends
-  it one prompt, once it is ready, as a prompt chop's is: the base, every
-  conflicted file, the steps to resolve, stage, and continue, repeated on new
-  conflicts, and to stop and ask when a conflict is unclear. It never aborts.
-  With no default agent to start, it reads "Resolve with AI" and is off, with
-  the reason as its tooltip.
+  <agent>" hands the conflicts to Timber: it opens a terminal in the worktree
+  that runs `timber rebase --resolve -- <worktree>`, shown above the button,
+  and closes the dialog. Timber makes a recovery backup of the worktree (listed
+  in Settings, Backups), starts its configured `[agent]` there with its own
+  instructions, and asks before it continues the rebase. An optional "Note
+  for the agent" box above the button adds `--resolve-note=<note>` with the
+  text as typed; left blank, the option is left out. The button names
+  Timber's `[agent]` for the repository, and reads "Resolve with AI" and is
+  off, with the reason as its tooltip, while Timber is not ready, while its
+  settings are read or when they cannot be, when the repository has no
+  `[agent]`, when that table has no `resolve_handoff`, or when the note is
+  longer than Timber takes. While Timber still resolves there, a second
+  click shows that session instead of starting another.
 - **Set base:** a Base field filled with the saved base, with the
   repository's branches as suggestions, and the exact `timber base --set`
   command under it. It says that only Timber's record of the base changes,

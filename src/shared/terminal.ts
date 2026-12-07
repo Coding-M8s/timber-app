@@ -179,6 +179,18 @@ export interface OpenTerminalRequest {
 	 */
 	timberWorktreeSetup?: { workflow?: string };
 	/**
+	 * Hand the worktree's paused rebase to Timber's configured `[agent]` with
+	 * `timber rebase --resolve` instead of the shell
+	 * (`rebaseResolveArguments` in ./timber-rebase.ts): Timber makes a
+	 * recovery backup first, then runs the agent in this terminal and asks
+	 * before continuing. `note`, when it is not blank, goes to Timber as
+	 * `--resolve-note`, one argument no shell reads. The main process runs
+	 * the Timber it found, and only while Git says a rebase is paused there.
+	 * Not together with anything else that starts in place of the shell, a
+	 * chop, a review, `resume`, `name`, or `restore`.
+	 */
+	timberRebaseResolve?: { note?: string };
+	/**
 	 * Start the agent of this arena attempt instead of the shell, with the
 	 * program, folder, and environment that `timber __app-arena launch` gives
 	 * for it (see ../shared/arenas.ts). The main process asks Timber; the
@@ -292,6 +304,9 @@ const KIND_NAMES: Record<SessionKind, string> = { terminal: "Terminal", agent: "
 
 /** The name of a session that runs a worktree's setup scripts. */
 export const WORKTREE_SETUP_SESSION_NAME = "Setup";
+
+/** The name of the session that runs `timber rebase --resolve`. */
+export const REBASE_RESOLVE_SESSION_NAME = "Resolve";
 
 /** What a kind of session is called, such as "Terminal". */
 export function sessionKindName(kind: SessionKind): string {

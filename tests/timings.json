@@ -279,7 +279,6 @@
     "tests/bitbucket-login.test.tsx": 591,
     "tests/pull-request-create.test.tsx": 599,
     "tests/rebase-dialog.test.tsx": 374,
-    "tests/rebase-agent.test.ts": 708,
     "tests/repository-groups-sidebar.test.tsx": 548,
     "tests/new-worktree-workflow.test.tsx": 524,
     "tests/new-worktree-agent.test.tsx": 252,

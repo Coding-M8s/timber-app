@@ -51,8 +51,10 @@ shared:
   (`requestedSetupOf`, `setupCommandOf`), a workflow's agent
   (`workflowAgentOf`), and the words for what did not start
   (`notStartedWords`).
-- Starting an agent to resolve a paused rebase: `rebaseRequestReadable` and
-  `rebaseAgentStart` in `src/shared/rebase-agent.ts`.
+- Running `timber rebase --resolve` in a session: `requestedResolveOf`,
+  `resolveCommandOf`, and `noPausedRebase` in `src/shared/open-request.ts`,
+  with the arguments from `rebaseResolveArguments` in
+  `src/shared/timber-rebase.ts`.
 - Saving a file from the editor over one changed on disk: `changedOnDisk`
   in `src/shared/worktree-files.ts`.
 
@@ -1027,14 +1029,12 @@ that name is none too: no other agent takes its place.
 repository's agent missing (with its name) it is, and the messages that say why no agent started key off it;
 the main process and the mock say the same with `noPromptAgent`. The one rule
 serves the New worktree and Start work dialogs' Agent field, the `timber new`
-handoff, a review sent to a new agent, a prompt chop that names no
-agent, and the Rebase dialog's "Resolve with <agent>". The window looks for the agents again before the handoff, a new
+handoff, a review sent to a new agent, and a prompt chop that names no
+agent. The window looks for the agents again before the handoff, a new
 review agent, or a prompt chop's new agent starts (`AppStore.locateAgents`),
-and the Send review and Send prompt dialogs look again as they open, as the
-Rebase dialog does once a rebase stops on conflicts, so the
+and the Send review and Send prompt dialogs look again as they open, so the
 text that names the default agent names the one that starts. The main
-process applies the same rule itself for prompt chops and for resolving a
-paused rebase (`src/bun/rebase-agent.ts`), with
+process applies the same rule itself for prompt chops, with
 `TerminalSessions.locateAgent` (`locateAgent` in `src/bun/find-executable.ts`
 on the PATH the app was started with), since it picks the agent there; the
 mock engine applies it to its own look. An agent picked in a dialog, or
@@ -5453,8 +5453,7 @@ checks the merge, and marks the issue done (#376).
   so a new worktree at an old path is not taken for the bot's.
 - **Starting a bot's agent.** The window cannot send a prompt with Enter
   (its `openTerminal` never carries a chop), so `startBotAgent` takes only
-  the repository, the worktree, and a size, as `resolveRebaseConflicts` does
-  with the base (see [rebasing a worktree](#rebasing-a-worktree)). The main process finds the
+  the repository, the worktree, and a size. The main process finds the
   worktree's link, lists the bots with Timber, and requires the bot to be
   approved as it is now, so the instructions typed are the ones approved.
   The prompt (`botPrompt`) is the instructions, a blank line, `<key>:
@@ -8523,38 +8522,51 @@ notice instead.
   --continue` or `git rebase --abort` themselves. "Open a terminal here"
   starts a plain shell session in the worktree (the store's `openTerminalIn`,
   as `startSessionsIn` does for an agent) and closes the dialog.
-- **Resolving with the default agent.** Beside it, "Resolve with <agent>"
-  names the default agent (`resolveChoice` in `src/mainview/rebase-format.ts`:
-  the repository's own pick, else the first saved agent found). The dialog
-  looks for the agents again once the rebase stops. With none to start (none
-  saved, none found, the repository's pick missing, or not known yet), it
-  reads "Resolve with AI", stays focusable with `aria-disabled`, and its
-  tooltip gives the reason in the same words as the other places that offer a
-  new default agent (`describeNoDefaultAgent` in
-  `src/shared/agent-lookup.ts`). A click closes the dialog and calls the
-  store's `resolveRebaseConflicts`, which selects the worktree, shows the
-  Workspace tab, waits for any session already starting there, and asks the
-  engine's `resolveRebaseConflicts` with only the worktree and the base
-  Timber reported. The window cannot send a prompt with Enter, so the main
-  process (`src/bun/rebase-agent.ts`) builds it: it checks the worktree is
-  listed (`findListedWorktree`), that Git has a rebase paused there
-  (`REBASE_HEAD`), reads the conflicted files with read-only Git (`git diff
-  --name-only --diff-filter=U -z`) and the commit the rebase goes onto
-  (`rebase-merge/onto`, or `rebase-apply/onto`), picks the default agent as a
-  prompt chop does, and starts it with the prompt (`rebaseConflictsPrompt` in
-  `src/shared/rebase-agent.ts`) as a prompt chop is sent. The base the window
-  names is used only when `git rev-parse --verify` resolves it to that same
-  commit; otherwise the prompt names the commit. A path with a character that
-  could act in a terminal shows it as U+FFFD. So nothing in the prompt is
-  words from the window. The prompt names the base and every file, asks the agent to
-  check `git status`, resolve and stage each file, and run `git -c
-  core.editor=true rebase --continue`, repeating on new conflicts, to stop and
-  ask when a conflict's intent is unclear, and never to abort, skip, or
-  reset. Why no agent started shows in the pane, as for any session. A prompt
-  not sent in time says the rebase is still paused (`promptNotReadyMessage`
-  with `"rebase"`). The mock engine remembers the files of a pretend rebase
-  that stopped on conflicts until a later rebase of that worktree finishes, and acts
-  this out the same way.
+- **Resolving with Timber's agent (issue 718).** Beside it, "Resolve with
+  <agent>" runs `timber rebase <worktree> --resolve`, so Timber, not the app,
+  backs the worktree up before any agent runs and checks what changed after.
+  The app builds no prompt and starts no agent for a paused rebase. The
+  conflicts view shows the command (`rebaseResolveCommandFor` in
+  `src/mainview/rebase-format.ts`, from the same `rebaseResolveArguments` in
+  `src/shared/timber-rebase.ts` the main process runs) and an optional "Note
+  for the agent". A note that is blank or whitespace only is left out; any
+  other goes as typed (Timber trims it) in one argument, `--resolve-note=<note>`, so a note that
+  starts with a dash is not read as an option. A note Timber refuses (over
+  4000 characters once trimmed, or with a NUL: `resolveNoteOf`) keeps the
+  button off. The button names Timber's `[agent]` as it applies to the
+  repository, read with `readTimberSettings` once the rebase stops
+  (`resolveChoice`): by the agent its command is (`agentByExecutable`), else
+  by its executable. It is off, focusable with `aria-disabled` and the reason
+  as its tooltip, while Timber is not ready, while the settings are read or
+  when they cannot be, with no `[agent]` (left out or `false`), or with no
+  `resolve_handoff` of `codex`, `claude`, `cursor`, or `wrapper`, the cases
+  where Timber refuses `--resolve`. A click closes the dialog and calls the
+  store's `resolveRebaseConflicts` with the note, which selects the worktree,
+  shows the Workspace tab, and opens a session with
+  `OpenTerminalRequest.timberRebaseResolve`. As for a worktree's setup, the
+  main process runs the Timber it found by its arguments in a pseudo
+  terminal, never through a shell, so quotes, `$()`, backticks, and line
+  breaks in the note reach Timber unchanged (tried on Linux only). On
+  Windows a Timber that is a batch file is refused for this, since cmd.exe
+  would read the note. The request
+  starts on its own (`requestedResolveOf`): no agent, multiplexer, setup,
+  attempt, workflow, chop, review, conversation, name, or saved session goes
+  with it, and the phone cannot ask for it. Before it starts, the main process
+  checks with read-only Git that a rebase is paused there (`REBASE_HEAD`,
+  `rebasePausedIn` in `src/bun/read-git.ts`), since on an idle worktree
+  Timber would start a new rebase; otherwise nothing starts and the pane says
+  why. Git can still finish the rebase between that check and Timber
+  starting, and a rebase stopped by an `edit` or `break` step has no
+  `REBASE_HEAD`, so it reads as not paused. Timber then asks before
+  continuing, in the same terminal. While a Resolve session still runs in the
+  worktree, a second click shows it, with a toast, instead of starting
+  another backup and agent. The session
+  is a `timber` session named Resolve, never saved at quit, and the
+  repositories are read again when it stops, as after setup. The mock engine
+  acts it out (`setupOf` in `src/mainview/engine/mock-terminals.ts`): only
+  while its pretend rebase is paused, printing what would run and adding
+  Timber's protected recovery backup to the pretend backups. Its sample
+  machine `[agent]` has `resolve_handoff = "claude"`.
 - **Afterwards.** The store reads the repository again before it answers,
   whatever the outcome, even when the engine does not answer.
 - **In the browser.** The mock engine acts out Timber and writes the record

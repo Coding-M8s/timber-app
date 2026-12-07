@@ -12,7 +12,7 @@ import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-co
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
-	type TerminalSnapshot, type TypedMark, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
+	type TerminalSnapshot, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark,
 } from "../shared/terminal";
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
@@ -28,11 +28,12 @@ import { conversationExists, conversationFolder } from "./agent-conversations";
 import { endedKey } from "./session-layout";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { rebasePausedIn } from "./read-git";
 import { killProcessTree, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { messageOf } from "../shared/error-message";
 import {
-	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, notStartedWords, requestedAgentName, requestedAttemptOf, requestedSetupOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
+	type ChopInput, type OpenRefusal, attemptLaunchOf, checkOpenRequest, noPausedRebase, notStartedWords, requestedAgentName, requestedAttemptOf, requestedResolveOf, requestedSetupOf, resolveCommandOf, savedAgentCalled, setupCommandOf, workflowAgentOf,
 } from "../shared/open-request";
 import { batchRefusal, conversationPick, deliveredTextOf, lookupRefusal, nextPromptWait, savedPartsOf, sessionBaseOf } from "./terminals-parts";
 
@@ -96,6 +97,12 @@ export interface TerminalDependencies {
 	sessionNaming?: () => Promise<SessionNaming>;
 	/** Where Timber is, for worktree setup sessions. Setup never starts while it is not ready. */
 	timber?: () => Promise<TimberStatus>;
+	/**
+	 * Whether Git says a rebase is paused in a worktree now, read only, before
+	 * `timber rebase --resolve` starts there: on a worktree with no paused
+	 * rebase Timber would start a new one. Asks Git itself when left out.
+	 */
+	rebasePaused?: (worktree: string) => Promise<boolean>;
 	/**
 	 * What Timber says an arena attempt's agent runs (`timber __app-arena
 	 * launch`, see ./arenas.ts). The only source of an attempt's command.
@@ -713,7 +720,7 @@ export function sessionEnvironment(
  */
 export function createTerminalSessions(dependencies: TerminalDependencies): TerminalSessions {
 	const {
-		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
+		findRepository, findKnownRepository, multiplexers = async () => [], onOutput, onPart, onChange, agents: readSavedAgents = async () => [], typedAt = () => null, sessionNaming = async (): Promise<SessionNaming> => "plain", timber = async (): Promise<TimberStatus> => ({ state: "not-found", source: "path", path: null }), rebasePaused = rebasePausedIn, environment = process.env, handoffFolder = async () => null, statusFolder = async () => null, platform = process.platform,
 		arenaLaunch = async () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
@@ -987,6 +994,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	function startOfLaunch(launch: AgentLaunch | null, run: TimberRun | null, resume: string | null, settings: boolean, typed: AgentId | null): Start {
 		if (run !== null) {
 			const argv = [run.timber, ...run.arguments];
+			// A batch file would hand the note to cmd.exe, which reads it: only a Timber executable gets it.
+			if (windows && run.name === REBASE_RESOLVE_SESSION_NAME && isWindowsBatch(run.timber)) {
+				return { ok: false, result: { outcome: "failed", message: `Timber at ${run.timber} is a batch file, which would pass the note through cmd.exe, so the rebase was not handed to its agent. Nothing was started.` } };
+			}
 			return { ok: true, kind: "timber", base: run.name, argv, command: describeCommandLine(argv), ...plain };
 		}
 		if (launch === null) {
@@ -1120,7 +1131,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		}
 	}
 
-	/** A Timber command to run in place of the shell: a worktree's setup, with the Timber the app found. */
+	/** A Timber command to run in place of the shell: a worktree's setup, or resolving its paused rebase, with the Timber the app found. */
 	interface TimberRun {
 		timber: string;
 		arguments: string[];
@@ -1316,7 +1327,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!asked.ok) return asked;
 		const multiplexer = await requestedMultiplexer(request, asked.agent);
 		if (!multiplexer.ok) return multiplexer;
-		const setup = await setupRunOf(request, asked.agent ?? multiplexer.multiplexer);
+		const setup = await timberRunOf(request, asked.agent ?? multiplexer.multiplexer, checked.chop);
 		if (!setup.ok) return setup;
 		const workflow = await workflowOf(request, asked.agent);
 		if (!workflow.ok) return workflow;
@@ -1361,7 +1372,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (typeof request.multiplexer !== "string" || agent !== null || request.agent !== undefined) {
 			return refused("not-configured", "The request names no multiplexer, or an agent as well. Nothing was started.");
 		}
-		if (request.timberWorktreeSetup !== undefined) return refused("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
+		if (request.timberWorktreeSetup !== undefined || request.timberRebaseResolve !== undefined) return refused("failed", "A multiplexer cannot start together with a Timber command. Nothing was started.");
 		let saved: readonly MultiplexerSetting[];
 		try {
 			saved = await multiplexers();
@@ -1373,19 +1384,32 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return { ok: true, multiplexer: found };
 	}
 
-	/** A worktree's setup runs the Timber the app found, and only that one. Null when the request asks for no setup. */
-	async function setupRunOf(request: OpenTerminalRequest, agent: AgentSetting | null): Promise<{ ok: true; run: TimberRun | null } | OpenRefusal> {
-		const asked = requestedSetupOf(request, agent !== null);
-		if (!asked.ok || asked.setup === null) return asked.ok ? { ok: true, run: null } : asked;
+	/**
+	 * The Timber command a session runs in place of the shell, with the Timber
+	 * the app found and only that one: a worktree's setup, or resolving its
+	 * paused rebase, only while Git says one is paused there. Null when the
+	 * request asks for neither.
+	 */
+	async function timberRunOf(request: OpenTerminalRequest, agent: AgentSetting | null, chop: ChopInput | undefined): Promise<{ ok: true; run: TimberRun | null } | OpenRefusal> {
+		const resolve = requestedResolveOf(request, chop);
+		if (!resolve.ok) return resolve;
+		const setup = requestedSetupOf(request, agent !== null);
+		if (!setup.ok) return setup;
+		if (resolve.resolve === null && setup.setup === null) return { ok: true, run: null };
 		let status: TimberStatus;
 		try {
 			status = await timber();
 		} catch (error) {
 			return refused("failed", `Could not find Timber: ${messageOf(error)}. Nothing was started.`);
 		}
-		const command = setupCommandOf(status, request.worktree, asked.setup);
+		if (setup.setup !== null) {
+			const command = setupCommandOf(status, request.worktree, setup.setup);
+			return command.ok ? { ok: true, run: { timber: command.timber, arguments: command.arguments, name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" } } : command;
+		}
+		const command = resolveCommandOf(status, request.worktree, resolve.resolve!);
 		if (!command.ok) return command;
-		return { ok: true, run: { timber: command.timber, arguments: command.arguments, name: WORKTREE_SETUP_SESSION_NAME, what: "Setup" } };
+		if (!await rebasePaused(request.worktree).catch(() => false)) return noPausedRebase(request.worktree);
+		return { ok: true, run: { timber: command.timber, arguments: command.arguments, name: REBASE_RESOLVE_SESSION_NAME, what: "Resolve" } };
 	}
 
 	/**
