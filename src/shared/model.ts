@@ -163,6 +163,21 @@ export interface Worktree {
 	 * unassigned, or invalid), or no commit yet.
 	 */
 	baseCounts: BaseCounts | null;
+	/**
+	 * The latest round of the branch's review (issue 731), from the local
+	 * review ref or the review remote's copy the background fetch keeps,
+	 * whichever is newer. Null when the branch has none; absent when Git could
+	 * not say, or on a detached HEAD.
+	 */
+	review?: ReviewRound | null;
+	/** That round, while it is newer than the last one the person saw in the Review tab. Absent otherwise. */
+	newReview?: ReviewRound;
+}
+
+/** The latest round of a branch's review, and who ran it (its `ranBy`, as one safe line) when its document says. */
+export interface ReviewRound {
+	round: number;
+	by: string | null;
 }
 
 /**

@@ -4,6 +4,7 @@ import { type BaseCounts, type Repository, type SetupState, type SyncState, type
 import type { ListedWorktree } from "../shared/timber-ls";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
 import { commonDirectory, readBaseCounts, readBranchUpstreams, readRemoteDefaults, readUnpushedCount } from "./git-engine";
+import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
 import { listWorktrees } from "./timber-ls";
@@ -147,7 +148,18 @@ export function createRepositoryReader(
 	timber: () => Promise<TimberStatus>,
 	environment: Record<string, string | undefined> = process.env,
 	configuredBase: ConfiguredBaseReader = createConfiguredBaseReader(environment),
+	reviewRounds: ReviewRoundsReader = createReviewRoundsReader(),
+	/** Whether background fetching is on, so the app's copies of the review remote's reviews are kept current and count. */
+	fetchedReviews: () => boolean = () => true,
 ): RepositoryReader {
+	/** The latest review round of each listed branch (issue 731), or null when Git could not list the review refs. */
+	async function readReviews(commonGitDir: string, primaryRoot: string, setup: SetupState, timber: string, listed: readonly ListedWorktree[]) {
+		// With background fetching off the copies are neither updated nor pruned, so only the local review counts.
+		const remote = fetchedReviews() ? await readReviewRemote({ timber, commonGitDir, primaryRoot, setup, configuredBase }) : null;
+		const branches = listed.flatMap(worktree => worktree.branch === null ? [] : [worktree.branch]);
+		return reviewRounds.read(commonGitDir, branches, remote);
+	}
+
 	async function find(folder: string): Promise<RepositoryRead> {
 		// Git says whether this is a repository at all, so a missing folder is not mistaken for a Timber failure.
 		if (await commonDirectory(folder) === null) return { outcome: "not-a-repository" };
@@ -166,12 +178,17 @@ export function createRepositoryReader(
 		]);
 		const branches = upstreams?.sync ?? null;
 		const syncs = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
-		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => ({
-			id: worktreeId(commonGitDir, listed),
-			...listed,
-			sync: syncs[index] ?? null,
-			baseCounts: baseCounts[index] ?? null,
-		}));
+		const reviews = await readReviews(commonGitDir, primaryWorktreeRoot, setup, status.path, listing.worktrees);
+		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
+			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);
+			return {
+				id: worktreeId(commonGitDir, listed),
+				...listed,
+				sync: syncs[index] ?? null,
+				baseCounts: baseCounts[index] ?? null,
+				...(review === undefined ? {} : { review }),
+			};
+		});
 		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase });
 		return {
 			outcome: "read",

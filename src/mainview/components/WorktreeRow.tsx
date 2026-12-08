@@ -13,7 +13,7 @@ import { DEFAULT_TAGS, type Tag, describeTag } from "../../shared/worktree-tags"
 import { useTagStyle } from "../tag-style";
 import { MOVE_WORKTREE_HINT, MOVE_WORKTREE_SHORTCUTS } from "../repository-drag";
 import { AgentIcon } from "./AgentIcon";
-import { EditingMark, ReviewMark, SubagentsMark } from "./ActivityMarks";
+import { EditingMark, LensGlyph, ReviewMark, SubagentsMark } from "./ActivityMarks";
 import { describeOpenPullRequest } from "../pull-request-format";
 import { type RowLead, describeRowLead, markersBesideLead } from "../row-lead-format";
 import { type RowProgress, describeRowProgress, pullRequestStateWord } from "../row-progress-format";
@@ -60,6 +60,7 @@ const markerClass: Record<RowMarkerKind, string> = {
 	"review-required": "row-flag pr",
 	"modified": "count modified",
 	"untracked": "count untracked",
+	"new-review": "row-new-review",
 };
 
 /**
@@ -72,6 +73,7 @@ export function Marker({ marker }: { marker: RowMarker }) {
 		<span className={markerClass[marker.kind]} title={marker.tooltip} aria-hidden="true">
 			{marker.kind === "behind" && <Arrow direction="down" />}
 			{marker.kind === "ahead" && <Arrow direction="up" />}
+			{marker.kind === "new-review" && <LensGlyph />}
 			{marker.text}
 		</span>
 	);
@@ -587,6 +589,7 @@ function rowMeta(parts: RowParts) {
 		<div className="row-line row-meta" title={title} onClick={p.onSelect}>
 			{look.progress !== null && <ProgressMark progress={look.progress} />}
 			<RowLeadPart lead={look.lead} onOpen={p.onOpenLink} />
+			{at(parts, "review")}
 			{rowFlags(parts, flags)}
 			{rowSessions(look.running, p.onShowSession)}
 			{look.editing !== null && <EditingMark editing={look.editing} />}

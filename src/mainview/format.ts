@@ -8,6 +8,7 @@ import { SAVED_BASE_UNKNOWN, describeBaseCounts, describeInvalidBase } from "./b
 import { NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE } from "./adopt-format";
 import { describePullRequestMarkers } from "./pull-request-format";
 import type { GroupNameProblem, ListNotice, RemovalStatus } from "./store/state";
+import { describeNewReview } from "../shared/review-rounds";
 
 /** The command Timber's own quick start gives for installing and for updating. */
 export const TIMBER_INSTALL_COMMAND = "curl -fsSL https://github.com/Coding-M8s/timber/releases/latest/download/install.sh | sh";
@@ -244,13 +245,18 @@ export type RowMarkerKind =
 	| "review-changes"
 	| "review-required"
 	| "modified"
-	| "untracked";
+	| "untracked"
+	| "new-review";
 
 /** One thing worth knowing about a worktree at a glance. */
 export interface RowMarker {
 	kind: RowMarkerKind;
-	/** Where in the row it sits: beside the branch name, on the line below it, with the pull request after that, or with the change counts. */
-	place: "branch" | "state" | "pull-request" | "changes";
+	/**
+	 * Where in the row it sits: beside the branch name, on the line below it,
+	 * with the pull request after that, or with the change counts. A new
+	 * review round sits right after what the worktree is for, before the flags.
+	 */
+	place: "branch" | "review" | "state" | "pull-request" | "changes";
 	/** What the row shows. For "behind" and "ahead" this is the count alone, and the row draws the arrow. */
 	text: string;
 	/** A whole sentence in plain words, for the tooltip and for assistive technology. */
@@ -298,6 +304,8 @@ function syncMarkers(worktree: Worktree): RowMarker[] {
  */
 export function describeRowMarkers(worktree: Worktree, pullRequest: PullRequestEntry | null = null, removal: RemovalStatus | null = null, pullRequestHost?: PullRequestHost): RowMarker[] {
 	const markers = syncMarkers(worktree);
+	// A review round the person has not seen (issue 731), said before the flags as it is drawn before them.
+	if (worktree.newReview !== undefined) markers.push({ kind: "new-review", place: "review", text: `review ${worktree.newReview.round}`, tooltip: asSentence(describeNewReview(worktree.newReview)) });
 	// First among the flags: a worktree not created with Timber (issue 324), quiet because nothing is broken.
 	if (notFromTimber(worktree)) markers.push(stateMarker("not-from-timber", NOT_FROM_TIMBER_FLAG, NOT_FROM_TIMBER_SENTENCE));
 	markers.push(...removalMarkers(removal));

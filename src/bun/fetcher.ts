@@ -7,6 +7,7 @@ import { type GitRun, type RunGit, batchSshCommand } from "./fetch-git";
 import type { WatchTarget } from "./repository-watcher";
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 import { messageOf } from "../shared/error-message";
+import { REVIEW_REF_FORMAT, reviewRefPatterns, reviewRefspec } from "../shared/review-rounds";
 
 /** The first background fetch of a repository waits this long after the app starts or the repository is added. */
 export const FIRST_FETCH_MILLISECONDS = 10_000;
@@ -27,6 +28,12 @@ export interface FetcherOptions {
 	marks?: ForcePushMarks;
 	/** Remember the marks of every repository, called whenever they change. */
 	saveMarks?: (marks: ForcePushMarks) => void;
+	/**
+	 * The repository's review remote (issue 731), whose reviews a background
+	 * fetch copies into the app's own namespace, or null when it cannot be
+	 * told. Without it no review is fetched.
+	 */
+	reviewRemote?: (target: WatchTarget) => Promise<string | null>;
 	/** The environment Git runs in, to tell whether the person chose an SSH command. */
 	environment?: Record<string, string | undefined>;
 	schedule?: Schedule;
@@ -40,8 +47,10 @@ export interface FetcherOptions {
 /**
  * Fetches the repositories in the list, in the background on an interval and
  * when asked, and notices upstreams that were rewritten. Its own fetches
- * write only remote-tracking refs. A sync action's fetch (`fetchWith`) runs
- * the arguments it showed, in its turn.
+ * write only remote-tracking refs, and, while background fetching is on, the
+ * review remote's reviews into `refs/timber/app-reviews/<remote>/`, a
+ * namespace of the app's own (see src/shared/review-rounds.ts). A sync
+ * action's fetch (`fetchWith`) runs the arguments it showed, in its turn.
  *
  * - One fetch at a time per repository: asking while one runs waits for it.
  *   At most two repositories are fetched at the same time.
@@ -128,6 +137,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		onChanged,
 		onStatus,
 		saveMarks = () => {},
+		reviewRemote = async () => null,
 		environment = process.env,
 		schedule = scheduleWithTimer,
 		now = Date.now,
@@ -243,16 +253,39 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		return stopped() || !current(entry) || (!asked && !entry.asked && !setting?.background);
 	}
 
-	/** Fetch one remote into its remote-tracking refs, and Git's answer, or null when it has none to fetch into. */
-	async function fetchRemote(gitDir: string, remote: string, env: Record<string, string>): Promise<GitRun | null> {
+	/**
+	 * Fetch one remote into its remote-tracking refs, and Git's answer, or null
+	 * when it has none to fetch into. `reviews` adds the refspec that copies
+	 * its reviews into the app's own namespace, never alone: `--prune` then
+	 * also drops a copy whose review is gone from the remote.
+	 */
+	async function fetchRemote(gitDir: string, remote: string, env: Record<string, string>, reviews: boolean): Promise<GitRun | null> {
 		const configured = await read(["--git-dir", gitDir, "config", "--get-all", `remote.${remote}.fetch`]);
 		const refspecs = remoteTrackingRefspecs((configured ?? "").split("\n"));
 		if (refspecs.length === 0) return null;
+		const review = reviews ? reviewRefspec(remote) : null;
 		return runGit([
 			"--git-dir", gitDir, "-c", "credential.interactive=false", "fetch",
 			"--prune", "--no-prune-tags", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-gc", "--refmap=",
-			"--", remote, ...refspecs,
+			"--", remote, ...refspecs, ...(review === null ? [] : [review]),
 		], { network: true, signal: stopping.signal, env });
+	}
+
+	/** The review remote whose reviews a fetch copies now: only while background fetching is on, and only when Timber's choice can be told. */
+	async function reviewRemoteNow(entry: Entry): Promise<string | null> {
+		if (!setting?.background) return null;
+		try {
+			return await reviewRemote(entry.target);
+		} catch {
+			return null;
+		}
+	}
+
+	/** The app's copies of a remote's reviews, as one text to compare before and after a fetch, or null without one. */
+	async function reviewCopies(gitDir: string, remote: string | null): Promise<string | null> {
+		if (remote === null) return null;
+		const [, fetched] = reviewRefPatterns(remote);
+		return fetched === undefined ? null : read(["--git-dir", gitDir, "for-each-ref", `--format=${REVIEW_REF_FORMAT}`, fetched]);
 	}
 
 	/**
@@ -271,6 +304,8 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		if (listed === null || before === null) return { failure: unreadable(), cutShort: false, ran: 0 };
 		const branches = parseTrackedBranches(listed);
 		const env = await sshEnvironment(gitDir);
+		const reviewsFrom = await reviewRemoteNow(entry);
+		const reviewsBefore = await reviewCopies(gitDir, reviewsFrom);
 
 		let failure: FetchFailure | null = null;
 		let cutShort = false;
@@ -281,12 +316,12 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 				cutShort = true;
 				break;
 			}
-			const answer = await fetchRemote(gitDir, remote, env);
+			const answer = await fetchRemote(gitDir, remote, env, remote === reviewsFrom);
 			if (answer === null) continue;
 			ran++;
 			if (answer.exitCode !== 0 && failure === null) failure = readFetchFailure(answer.stderr, now());
 		}
-		const after = await afterFetch(entry, branches, before);
+		const after = await afterFetch(entry, branches, before, async () => reviewsFrom !== null && await reviewCopies(gitDir, reviewsFrom) !== reviewsBefore);
 		if (after === "unreadable") return { failure: failure ?? unreadable(), cutShort, ran };
 		// A repository that left the list meanwhile keeps no marks and reports nothing.
 		if (after === "left") return { failure, cutShort: true, ran };
@@ -298,13 +333,14 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 	 * when a remote-tracking ref or a mark changed. `before` is every
 	 * remote-tracking ref from before the fetch.
 	 */
-	async function afterFetch(entry: Entry, branches: readonly TrackedBranch[], before: Map<string, string>): Promise<"done" | "unreadable" | "left"> {
+	async function afterFetch(entry: Entry, branches: readonly TrackedBranch[], before: Map<string, string>, reviewsMoved: () => Promise<boolean> = async () => false): Promise<"done" | "unreadable" | "left"> {
 		const after = await remoteRefs(entry.target.commonDir);
 		if (after === null) return "unreadable";
 		if (!current(entry)) return "left";
 		const marked = await noteRewrites(entry, branches, before, after);
 		const changed = before.size !== after.size || [...after].some(([ref, object]) => before.get(ref) !== object);
-		if ((changed || marked) && current(entry)) onChanged(entry.target.path);
+		// A review copy that moved may bring a round nobody saw: the repository is read again, as for a moved branch.
+		if ((changed || marked || await reviewsMoved()) && current(entry)) onChanged(entry.target.path);
 		return "done";
 	}
 

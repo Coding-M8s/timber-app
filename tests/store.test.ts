@@ -224,6 +224,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		fetchNow: async repository => ({ outcome: "not-listed", message: `${repository} is not listed.` }),
 		onFetchChanged: () => () => {},
 		forcePushSeen: () => {},
+		reviewSeen: () => {},
 		onRepositoryChanged(listener) {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);

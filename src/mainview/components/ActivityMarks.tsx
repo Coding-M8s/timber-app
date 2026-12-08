@@ -21,8 +21,8 @@ function FanGlyph() {
 	);
 }
 
-/** A magnifier, for the review mark. */
-function LensGlyph() {
+/** A magnifier, for the review mark and a new review round's chip on a row. */
+export function LensGlyph() {
 	return (
 		<svg className="activity-glyph" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
 			<circle cx="4.2" cy="4.2" r="2.8" />

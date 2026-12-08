@@ -937,6 +937,18 @@ change them here first when they change.
   breaks instead of reaching past its edge. The row's accessible name still
   says "Worktree". The primary checkout reads "Primary checkout", with its
   pull request after it among the flags, as below.
+- A branch with a review round the person has not seen (issue 731) shows a
+  small outlined chip right after what the worktree is for: a magnifier and
+  `review 3`, in the text color with a thin outline of the same color. Its
+  tooltip is the sentence, "New review round 3 by alice." (the round's
+  `ranBy`, or "New review round 3." when the round does not say), and the
+  row's description says it too. It is not a button: a click on it selects
+  the row. It goes once the worktree's Review tab shows that round in a
+  window that shows and has the focus, and stays gone after a restart; while
+  the tab cannot bring that round, as offline, it stays. A
+  round someone else pushes shows after the next background fetch; one
+  published in the worktree shows within two seconds. The phone's rows show
+  it the same way.
 - A row whose branch has a pull request shows its state, on the line under
   the branch, after its number: nothing more while open, or `draft`,
   `merged`, `closed`; `open` when another state's mark leads the line, such

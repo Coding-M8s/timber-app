@@ -60,6 +60,11 @@ import { createReviews } from "./reviews";
 import { createPullRequestReader } from "./pull-requests";
 import { createRepositoryList } from "./repository-list";
 import { createRepositoryReader } from "./repository-reader";
+import { readReviewRemote } from "./review-rounds";
+import type { FetchSetting } from "../shared/fetch-setting";
+import { createConfiguredBaseReader } from "./configured-base";
+import { readSetupState } from "./setup-state";
+import { createReviewsSeen } from "./reviews-seen";
 import { createSettingsHolder, settingsFilePath } from "./settings";
 import { checkTimber, chooseTimber, createTimberLocator, describeTimberStatus, findBundledTimber } from "./timber";
 import { atMost, createReleaseWatcher, lookUpLatestRelease, releaseFilePath, timberFinder } from "./timber-release";
@@ -200,7 +205,11 @@ const pace = createListingPace({
 });
 // Made before the listings, which ask it which watch hears a repository. It hears nothing until the first sync below.
 const watcher = createRepositoryWatcher({ onChange: heard });
-const listings = createRecentListings(createRepositoryReader(() => timber.current()), { listing: pace.listing, watching: path => watcher.watching(path) });
+// One reader of Timber's base and remote settings, kept per repository, for the listings and the fetcher's review remote.
+const configuredBase = createConfiguredBaseReader();
+// Whether background fetching is on, as last configured: the app's copies of reviews count only then.
+let backgroundFetching = false;
+const listings = createRecentListings(createRepositoryReader(() => timber.current(), process.env, configuredBase, undefined, () => backgroundFetching), { listing: pace.listing, watching: path => watcher.watching(path) });
 const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader: listings });
 const sidebarIcons = createSidebarIcons({ settings, pickFile });
 const sidebarTags = createSidebarTags(settings);
@@ -376,7 +385,22 @@ const fetcher = createFetcher({
 	},
 	marks: await savedForcePushes.load(),
 	saveMarks: marks => void savedForcePushes.save(marks),
+	reviewRemote: async target => {
+		const status = await timber.current();
+		const setup = await readSetupState(target.path);
+		return readReviewRemote({ timber: status.state === "ready" ? status.path : null, commonGitDir: target.commonDir, primaryRoot: target.path, setup, configuredBase });
+	},
 });
+/** Fetch in the background or not, as the preferences say, and count the app's review copies only while it does. */
+function configureFetching(setting: FetchSetting): void {
+	const changed = backgroundFetching !== setting.background;
+	backgroundFetching = setting.background;
+	fetcher.configure(setting);
+	// The rows' review rounds count the copies or not from now on.
+	if (changed) for (const target of watchTargets) refreshPolicy.changed(target.path);
+}
+// The review rounds the person saw (issue 731): a row is marked while its branch has a newer one.
+const reviewsSeen = createReviewsSeen(settings, (await settings.current()).reviewsSeen ?? {});
 /*
  * Sync actions, Pull and Push (see ./sync-actions.ts), for a listed worktree, in the repository's turn. Pull's fetch
  * runs as one fetch of the fetcher's, so it never runs beside another and a force-push it brings in is marked. Push
@@ -395,7 +419,7 @@ const syncActions = createSyncActions({
 const watching = createWatching({ attend: next => refreshPolicy.attend(next), setVisible: visible => fetcher.setVisible(visible) });
 // Nothing is fetched in the background until the preferences say whether to.
 void preferences.load().then(
-	saved => fetcher.configure(saved.fetch),
+	saved => configureFetching(saved.fetch),
 	error => console.warn(`Could not read whether to fetch in the background, so nothing is fetched until Fetch now: ${messageOf(error)}`),
 );
 
@@ -407,7 +431,7 @@ void preferences.load().then(
 function marked(repository: Repository, marks: ForcePushMarks[string] | undefined): Repository {
 	const { repository: shown, stale } = withForcePushes(repository, marks);
 	if (stale.length > 0) fetcher.forget(repository.path, stale);
-	return shown;
+	return reviewsSeen.mark(shown);
 }
 
 /** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
@@ -851,6 +875,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				const result = await repositories.remove(path);
 				if (result.outcome === "removed") {
 					fetcher.remove(path);
+					reviewsSeen.remove(path);
 					slackBots.forget(path);
 				}
 				await watchRepositories();
@@ -902,7 +927,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				const result = await preferences.save(change, repositoryAgents);
 				if (result.outcome === "saved") {
 					if (!sameTimberChoice(before.timber, result.preferences.timber)) void lookForTimberAgain();
-					fetcher.configure(result.preferences.fetch);
+					configureFetching(result.preferences.fetch);
 					applyZoom(result.preferences.zoom);
 					applyAlertPreferences(result.preferences);
 				}
@@ -1178,6 +1203,9 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			forcePushSeen: ({ repository, branch, at }) => {
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
+			},
+			reviewSeen: ({ repository, branch, round }) => {
+				if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
 			},
 		},
 	} satisfies BunHandlers,
