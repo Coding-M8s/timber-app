@@ -13517,3 +13517,36 @@ On 2026-12-08, on Linux x64 with Bun 1.4.5:
 - Not run: a real Bitbucket review remote with Timber carrying
   Coding-M8s/timber#301 (the app pins Timber 0.5.0), a click in the desktop
   app or a browser, and the full suite (CI runs it).
+
+## Choose the base when a worktree opens an existing branch (issue 725)
+
+- Timber 0.5.0, the pinned release, run by hand: `timber open --base
+  origin/main --no-setup --result-file <file> --no-editor --no-agent -- x`
+  printed `error: unknown option '--base'`, exit 1, no result file. That is
+  the refusal `isOpenBaseUnknown` reads, after which the app runs the open
+  once more without `--base`.
+- `tests/worktree-commands.test.ts`: `--base <ref>` among the options after
+  `--issue`; an empty or non-text base refused before anything runs; a
+  stand-in Timber that refuses `--base` as 0.5.0 does gets exactly one
+  rerun without it, marked `baseLeftOut`, and a failed rerun carries the
+  command that ran and the note; no rerun without a base or for another
+  unknown option.
+- `tests/open-dialog.test.tsx`: the Base field, the footer command with and
+  without a base, the request the engine gets, the base the mock saves, the
+  default saved with the field empty, Timber's refusal for a worktree that
+  is already there, the field hidden and no base passed for a kept
+  worktree, and the toast when the base was left out.
+- `tests/check-out-pull-request.test.tsx`: the request has no `--base`, and
+  the checked-out worktree has the default base on the mock engine.
+- `tests/mock-commands.test.ts`: the mock's saved base, its refusal of the
+  local branch itself, and of `--base` for a worktree that is there, before
+  the issue lookup.
+- `bun run test` on the 177 test files that import worktree-commands,
+  existing-branch, mock-commands, the mock engine, check-out-format, or
+  CheckOutPullRequestDialog: 3668 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: pass (the audit warns only on inherited
+  complexity).
+- Not verified: saving a base on open against a real Timber with
+  `open --base` (Timber PR 300, unreleased); the app pins 0.5.0. A click in
+  the desktop app, Windows, macOS, and the full suite (CI runs it).

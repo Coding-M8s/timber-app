@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { issueAssignmentFor, linkFound, newBranchProblem } from "../src/mainview/engine/mock-commands";
+import { actOutOpen, issueAssignmentFor, linkFound, newBranchProblem } from "../src/mainview/engine/mock-commands";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import type { Issue } from "../src/shared/issues";
-import type { IssueLink, NewWorktreeRequest, Worktree } from "../src/shared/model";
+import type { BranchSuggestion, IssueLink, NewWorktreeRequest, OpenWorktreeRequest, Worktree } from "../src/shared/model";
 
 const repository = sampleRepositories[0]!;
 const primary = repository.worktrees.find(worktree => worktree.primary)!;
@@ -79,5 +79,29 @@ describe("linkFound", () => {
 		const replaced = { ...unlinked, issue: link("1") };
 		expect(linkFound(unlinked, link("1"))).toEqual({ found: replaced, replaced });
 		expect(linkFound({ ...linked, issue: link("1") }, link("1"))).toEqual({ found: replaced, replaced });
+	});
+});
+
+describe("actOutOpen and the base", () => {
+	const branches: BranchSuggestion[] = [{ selector: "feat/new", kind: "local" }, { selector: "main", kind: "local" }, { selector: "origin/main", kind: "remote" }];
+	const bare = { ...repository, worktrees: repository.worktrees.filter(worktree => worktree.branch !== "main") };
+	const open = (extra: Partial<OpenWorktreeRequest>, on = repository) => actOutOpen(on, { repository: on.path, selector: "feat/new", ...extra }, "succeeds", branches);
+
+	test("a branch opened here saves the base asked for, else Timber's default", () => {
+		expect(open({ base: "origin/release/0.2" }).created?.base).toEqual({ kind: "assigned", ref: "refs/remotes/origin/release/0.2" });
+		expect(open({}).created?.base).toEqual({ kind: "assigned", ref: "refs/remotes/origin/main" });
+	});
+
+	test("the local branch itself is refused as a base; its remote branch is a base like any other", () => {
+		const refused = actOutOpen(bare, { repository: bare.path, selector: "main", base: "refs/heads/main" }, "succeeds", branches);
+		expect(refused.created).toBeNull();
+		expect(refused.result.outcome === "failed" && refused.result.failure.diagnostic).toContain("Cannot use the branch main as its own base");
+		expect(actOutOpen(bare, { repository: bare.path, selector: "main" }, "succeeds", branches).created?.base).toEqual({ kind: "assigned", ref: "refs/remotes/origin/main" });
+	});
+
+	test("a base for a worktree that is there is refused before the issue is looked up, and names timber base", () => {
+		const acted = open({ selector: linked.path, base: "origin/main", issue: "github:999999" });
+		expect(acted.created).toBeNull();
+		expect(acted.result.outcome === "failed" && acted.result.failure.diagnostic).toBe(`--base applies only when timber open creates a worktree; ${linked.path} already exists and nothing was changed. Change its base with: timber base --set <ref> -- ${linked.path}`);
 	});
 });

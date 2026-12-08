@@ -14,7 +14,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import type { BranchSuggestion, OpenWorktreeRequest, WorktreeCommandResult } from "../src/shared/model";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../src/shared/timber-result";
-import { openWorktreeArguments } from "../src/shared/worktree-commands";
+import { baseLeftOutNote, openWorktreeArguments } from "../src/shared/worktree-commands";
 
 const settle = () => Bun.sleep(0);
 const TIMBER = "/work/timber";
@@ -170,6 +170,48 @@ describe("the Existing branch fields", () => {
 		expect(render()).not.toContain('type="checkbox"');
 	});
 
+	test("a Base field, empty for Timber's default: a typed base is --base in the command and the request, and is saved", async () => {
+		const { form, mode, render, submit, calls, store } = await openedDialog();
+		const markup = render();
+		expect(markup).toContain('<span class="field-label">Base</span>');
+		expect(markup).toContain('placeholder="Timber&#x27;s configured base"');
+		form.setSelector("origin/feat/config-reload");
+		expect(mode().command).toBe("timber open --no-setup --result-file <temporary file> --no-editor --no-agent -- origin/feat/config-reload");
+		form.setBase("  origin/release/0.2 ");
+		const shown = mode().command;
+		expect(shown).toBe("timber open --base origin/release/0.2 --no-setup --result-file <temporary file> --no-editor --no-agent -- origin/feat/config-reload");
+		expect(await submit()).toBe(true);
+		expect(calls.at(-1)).toEqual({ repository: TIMBER, selector: "origin/feat/config-reload", base: "origin/release/0.2" });
+		expect(describeTimberCommand(openWorktreeArguments(calls.at(-1)!, RESULT_FILE_PLACEHOLDER))).toBe(shown);
+		await settle();
+		expect(selectedWorktree(store.getState())?.worktree).toMatchObject({ branch: "feat/config-reload", base: { kind: "assigned", ref: "refs/remotes/origin/release/0.2" } });
+	});
+
+	test("with the Base field empty, a branch opened here gets Timber's default base", async () => {
+		const { form, submit, store } = await openedDialog();
+		form.setSelector("origin/feat/config-reload");
+		expect(await submit()).toBe(true);
+		await settle();
+		expect(selectedWorktree(store.getState())?.worktree).toMatchObject({ branch: "feat/config-reload", base: { kind: "assigned", ref: "refs/remotes/origin/main" } });
+	});
+
+	test("a base for a worktree that is already there is Timber's refusal, and nothing changes", async () => {
+		const { form, submit, render, timberRows } = await openedDialog();
+		const before = timberRows();
+		form.setSelector("feat/github-issue-lookup");
+		form.setBase("origin/main");
+		expect(await submit()).toBe(false);
+		expect(render()).toContain("--base applies only when timber open creates a worktree");
+		expect(timberRows()).toBe(before);
+	});
+
+	test("the toast says so when this Timber could not save the base", () => {
+		const worktree = { id: "x", path: "/work/timber-worktrees/feat-login", branch: "feat/login" };
+		expect(describeOpened(worktree, true, true)).toBe("Created worktree feat/login. This Timber has no open --base, so it ran without --base and saved no base. Choose Set up with Timber on the row to save one, or update Timber.");
+		// A worktree that was there keeps whatever base it had, so nothing points at a row to fix.
+		expect(describeOpened(worktree, false, true)).toBe(`Opened feat/login. Its worktree was already there. ${baseLeftOutNote(false)}`);
+	});
+
 	test("the command shown is the command that runs: the engine gets the request the footer was worded from", async () => {
 		const { form, mode, submit, calls } = await openedDialog();
 		for (const [typed, selector] of [["feat/github-issue-lookup", "feat/github-issue-lookup"], ["  two words \t", "two words"], ["--setup", "--setup"]] as const) {
@@ -183,8 +225,13 @@ describe("the Existing branch fields", () => {
 	});
 
 	test("the spaces around what was typed are left off, and nothing but spaces cannot be submitted", async () => {
-		expect(openRequest(TIMBER, { selector: "  feat/login\n" })).toEqual({ repository: TIMBER, selector: "feat/login" });
-		expect(openRequest(TIMBER, { selector: "two  words" })).toEqual({ repository: TIMBER, selector: "two  words" });
+		expect(openRequest(TIMBER, { selector: "  feat/login\n", base: "", kept: null })).toEqual({ repository: TIMBER, selector: "feat/login" });
+		expect(openRequest(TIMBER, { selector: "two  words", base: "", kept: null })).toEqual({ repository: TIMBER, selector: "two  words" });
+		expect(openRequest(TIMBER, { selector: "a", base: " origin/dev ", kept: null })).toEqual({ repository: TIMBER, selector: "a", base: "origin/dev" });
+		expect(openRequest(TIMBER, { selector: "a", base: "  ", kept: null })).toEqual({ repository: TIMBER, selector: "a" });
+		// A kept worktree is there already, and Timber refuses a base for it.
+		const kept = { worktree: { id: "x", path: SPARE, branch: "chore/update-deps" }, created: true, workflow: null };
+		expect(openRequest(TIMBER, { selector: SPARE, base: "origin/dev", kept })).toEqual({ repository: TIMBER, selector: SPARE });
 		expect(canOpen({ selector: "" })).toBe(false);
 		expect(canOpen({ selector: " \t " })).toBe(false);
 		expect(canOpen({ selector: " x " })).toBe(true);
@@ -353,6 +400,8 @@ describe("a failure in the dialog", () => {
 		expect(markup).not.toContain("Could not open the worktree");
 		expect(markup).toContain("Could not save the base association; created worktree retained at");
 		expect(markup).toContain("chore/update-deps has its worktree, and it is selected in the list. Nothing needs to be created again. The fields now name that worktree: once the cause is fixed, submit to open it and run its setup in a terminal, or close this dialog.");
+		// Timber refuses a base for a worktree that is there, so the field goes while the fields name it.
+		expect(markup).not.toContain('name="base"');
 
 		// The fields now name exactly that worktree, whose setup the next run owes. Nothing ran by itself.
 		expect(form.getState()).toMatchObject({ selector: SPARE, kept: { created: true } });

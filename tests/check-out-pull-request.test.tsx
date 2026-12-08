@@ -96,7 +96,7 @@ describe("which cards offer Check out PR", () => {
 		expect(firstOption(checkOutChoice(elsewhere, HERE)!)).toBe(0);
 	});
 
-	test("the request opens the head branch exactly as the tracker gave it, after --, and links the issue", () => {
+	test("the request opens the head branch exactly as the tracker gave it, after --, and links the issue, with no --base: Timber saves its default", () => {
 		const odd = issue({ pullRequests: [pr(9, "--force")] });
 		const choice = checkOutChoice(odd, HERE)!;
 		const request = checkOutRequest(TIMBER, choice, choice.options[0]!.pullRequest);
@@ -174,7 +174,8 @@ describe("Check out PR on the board", () => {
 		const state = store.getState();
 		expect(state.board).toBeNull();
 		expect(state.tab).toBe("pull-request");
-		expect(selectedWorktree(state)?.worktree).toMatchObject({ branch: "feat/linked-issue-header", issue: { kind: "linked", tracker: "github", key: "42" } });
+		// Passed no base, Timber saves its default, so the row is not flagged as not from Timber.
+		expect(selectedWorktree(state)?.worktree).toMatchObject({ branch: "feat/linked-issue-header", issue: { kind: "linked", tracker: "github", key: "42" }, base: { kind: "assigned", ref: "refs/remotes/origin/main" } });
 		expect(state.terminals.map(session => session.name)).toEqual(["Setup"]);
 
 		store.openBoard(TIMBER);
