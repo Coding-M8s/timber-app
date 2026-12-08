@@ -6,9 +6,9 @@ import { readBranches } from "../src/bun/git-engine";
 import { listWorktrees } from "../src/bun/timber-ls";
 import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { type NewWorktreeRequest, type OpenWorktreeRequest, type TimberStatus, worktreeId } from "../src/shared/model";
-import { newWorktreeArguments, openWorktreeArguments, setupOwed, worktreeSetupArguments } from "../src/shared/worktree-commands";
+import { baseLeftOutNote, newWorktreeArguments, openWorktreeArguments, setupOwed, worktreeSetupArguments } from "../src/shared/worktree-commands";
 import { until } from "./support/runtime";
-import { type StandInRun, REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, recordedResult, standInResultTimber } from "./support/timber";
+import { type StandInRun, REAL_TIMBER_TIMEOUT_MS, bunStandIn, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, recordedResult, standInResultTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -184,6 +184,79 @@ describe("createWorktreeCommands, with a stand-in Timber", () => {
 		expect(notes.arguments).toEqual(openWorktreeArguments(request, notes.resultFile!));
 		expect(notes.arguments.slice(0, 3)).toEqual(["open", "--issue", "github:42"]);
 		expect(notes.arguments.slice(-2)).toEqual(["--", "feat/login"]);
+	});
+
+	test("a base is --base <ref> among the options, after --issue; anything but non-empty text is refused before anything runs", async () => {
+		const opened = JSON.stringify({ ...JSON.parse(recordedResult.succeeded), command: "open" });
+		const { commands, timber } = commandsOn({ result: opened });
+		for (const base of ["", 42, null]) {
+			const result = await commands.open({ repository, selector: "feat/login", base } as unknown as OpenWorktreeRequest);
+			expect(result.outcome === "failed" && result.failure.diagnostic).toBe("The request for timber open is not complete. Nothing was run.");
+		}
+		expect(() => timber.notes()).toThrow();
+
+		const request = { repository, selector: "feat/login", issue: "github:42", base: "origin/dev" };
+		expect(await commands.open(request)).not.toHaveProperty("baseLeftOut");
+		const notes = timber.notes();
+		expect(notes.arguments).toEqual(openWorktreeArguments(request, notes.resultFile!));
+		expect(notes.arguments.slice(0, 5)).toEqual(["open", "--issue", "github:42", "--base", "origin/dev"]);
+		expect(notes.arguments.slice(-2)).toEqual(["--", "feat/login"]);
+	});
+
+	/**
+	 * A stand-in for a Timber older than `open --base`, such as 0.5.0: it
+	 * refuses `--base` as Commander does, before writing anything, and
+	 * otherwise acts out `run`. Every run's arguments are noted, in order.
+	 */
+	function olderTimber(run: { result: string | null; exitCode: number; stderr?: string }, refusal = "error: unknown option '--base'\n") {
+		const folder = join(root, `older-${++count}`);
+		mkdirSync(folder, { recursive: true });
+		const path = bunStandIn(folder, `
+const { appendFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const given = process.argv.slice(2);
+appendFileSync(join(folder, "calls.jsonl"), JSON.stringify(given) + "\\n");
+if (given.includes("--base")) { process.stderr.write(${JSON.stringify(refusal)}); process.exit(1); }
+const run = ${JSON.stringify(run)};
+if (run.result !== null) writeFileSync(given[given.indexOf("--result-file") + 1], run.result);
+if (run.stderr) process.stderr.write(run.stderr);
+process.exit(run.exitCode);
+`);
+		const commands = createWorktreeCommands({ timber: async () => ready(path), findRepository: async () => null, isListed: async () => true, temporaryRoot: temporary });
+		const calls = () => readFileSync(join(folder, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
+		return { commands, calls };
+	}
+
+	test("a Timber without open --base refuses it before anything, so the open runs once more without it, and says the base was left out", async () => {
+		const opened = JSON.stringify({ ...JSON.parse(recordedResult.succeeded), command: "open" });
+		const { commands, calls } = olderTimber({ result: opened, exitCode: 0 });
+		const request = { repository, selector: "feat/login", base: "origin/dev" };
+		expect(await commands.open(request)).toMatchObject({ outcome: "succeeded", created: true, baseLeftOut: true });
+		const [first, second, ...more] = calls();
+		expect(first).toContain("--base");
+		expect(second).toEqual(openWorktreeArguments({ repository, selector: "feat/login" }, second![second!.indexOf("--result-file") + 1]!));
+		expect(more).toEqual([]);
+	});
+
+	test("the open without --base runs once: its failure is the answer, with the command that ran and the note", async () => {
+		const failed = JSON.stringify({ ...JSON.parse(recordedResult.succeeded), command: "open", outcome: "failed", exitCode: 1, materialized: false, worktree: null, diagnostic: "No existing branch matches." });
+		const { commands, calls } = olderTimber({ result: failed, exitCode: 1 });
+		const result = await commands.open({ repository, selector: "feat/login", base: "origin/dev" });
+		expect(result).toMatchObject({ outcome: "failed", baseLeftOut: true });
+		expect(result.outcome === "failed" && result.failure.diagnostic).toBe(`No existing branch matches.\n${baseLeftOutNote(false)}`);
+		expect(result.outcome === "failed" && result.failure.command).not.toContain("--base");
+		expect(calls()).toHaveLength(2);
+	});
+
+	test("without a base, or when the refusal is about another option, nothing runs again", async () => {
+		const { commands, calls } = olderTimber({ result: null, exitCode: 1, stderr: "error: unknown option '--issue'\n" });
+		const plain = await commands.open({ repository, selector: "feat/login", issue: "github:42" });
+		expect(plain).not.toHaveProperty("baseLeftOut");
+		expect(calls()).toHaveLength(1);
+
+		const other = olderTimber({ result: null, exitCode: 1 }, "error: unknown option '--issue'\n");
+		expect(await other.commands.open({ repository, selector: "feat/login", issue: "github:42", base: "origin/dev" })).toMatchObject({ outcome: "failed" });
+		expect(other.calls()).toHaveLength(1);
 	});
 
 	test("Start work's --branch, -c, and --assign or --reassign run as shown, only beside a whole issue selector", async () => {

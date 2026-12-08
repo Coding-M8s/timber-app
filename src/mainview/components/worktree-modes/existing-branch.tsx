@@ -32,6 +32,23 @@ export function existingBranchMode(
 	const fields = (
 		<>
 			<BranchField label="Branch, ticket, or worktree path" value={selector} branches={branches} disabled={running} autoFocus={false} onChange={form.setSelector} />
+			{/* A kept worktree is there already, and Timber refuses a base for it, so the field goes while the fields name it. */}
+			{!kept && (
+				<label className="field">
+					<span className="field-label">Base</span>
+					<input
+						className="field-input"
+						name="base"
+						value={state.base}
+						placeholder="Timber's configured base"
+						autoComplete="off"
+						spellCheck={false}
+						disabled={running}
+						onChange={event => form.setBase(event.target.value)}
+					/>
+					<span className="field-hint">Optional. Saved only for a worktree this creates: Timber refuses a base for one that is already there.</span>
+				</label>
+			)}
 			{/* Only a worktree this run creates takes it: one that is there already keeps its own. */}
 			{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={running} onPick={tag.onPick} />}
 			<WorkflowField options={workflows} chosen={workflow} disabled={running} onPick={form.setWorkflow} />

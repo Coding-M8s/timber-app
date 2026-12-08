@@ -1,5 +1,5 @@
 import type { BranchSuggestion, OpenWorktreeRequest, ReportedWorktree } from "../../../shared/model";
-import { setupOwed } from "../../../shared/worktree-commands";
+import { baseLeftOutNote, setupOwed } from "../../../shared/worktree-commands";
 import { reportedLabel } from "./new-branch-model";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
@@ -21,6 +21,8 @@ export interface KeptWorktree {
 export interface ExistingBranchFormState {
 	/** What to open, as typed or picked. Timber alone decides what it means. */
 	selector: string;
+	/** The Base field as typed. Empty for the base Timber saves by default. */
+	base: string;
 	/** The Workflow field as picked, or null for None. What it passes depends on the list (see ./workflow-choice.tsx). */
 	workflow: string | null;
 	/** The branches to pick from. Undefined while they are read, null when they could not be read. */
@@ -39,12 +41,15 @@ export interface ExistingBranchForm {
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
 	setSelector(selector: string): void;
+	setBase(base: string): void;
 	setWorkflow(workflow: string | null): void;
 	/** Read the branches to pick from. Only the latest read counts. */
 	readBranches(): Promise<void>;
 	/**
 	 * Run `timber open --no-setup` with the fields as they are now. Runs
-	 * once: a failure is shown, never tried again. A run that worked reports
+	 * once: a failure is shown, never tried again (the main process alone
+	 * runs it once more without `--base` for a Timber that has no
+	 * `open --base`; see `baseLeftOut`). A run that worked reports
 	 * the worktree as created when Timber made it, or when it opens again a
 	 * worktree an earlier run of this form made. A worktree that was already
 	 * there is never reported as created. Setup is asked for only when the
@@ -64,12 +69,16 @@ function sameReported(one: ReportedWorktree, other: ReportedWorktree): boolean {
 }
 
 /**
- * The request the fields make: the selector without the spaces around it,
- * and otherwise exactly as given. The dialog words its command from this, and
- * `run` sends this. `workflow` is the one the command passes, or null for none.
+ * The request the fields make: the selector and the base without the spaces
+ * around them, and otherwise exactly as given. An empty base passes none, so
+ * Timber saves its default. A kept worktree is there already, and Timber
+ * refuses a base for it, so none is passed then. The dialog words its command
+ * from this, and `run` sends this. `workflow` is the one the command passes,
+ * or null for none.
  */
-export function openRequest(repository: string, state: Pick<ExistingBranchFormState, "selector">, workflow: string | null = null): OpenWorktreeRequest {
-	return { repository, selector: state.selector.trim(), ...workflowPart(workflow) };
+export function openRequest(repository: string, state: Pick<ExistingBranchFormState, "selector" | "base" | "kept">, workflow: string | null = null): OpenWorktreeRequest {
+	const base = state.kept === null ? state.base.trim() : "";
+	return { repository, selector: state.selector.trim(), ...(base === "" ? {} : { base }), ...workflowPart(workflow) };
 }
 
 /** False while there is nothing to open. Timber judges everything else about the text. */
@@ -80,10 +89,12 @@ export function canOpen(state: Pick<ExistingBranchFormState, "selector">): boole
 /**
  * The toast after `timber open` worked. A worktree that was already there was
  * only opened, and the toast says so instead of claiming something was made.
+ * When the run left out the base this Timber does not take, it says so too.
  */
-export function describeOpened(worktree: ReportedWorktree, created: boolean): string {
+export function describeOpened(worktree: ReportedWorktree, created: boolean, baseLeftOut = false): string {
 	const label = reportedLabel(worktree);
-	return created ? `Created worktree ${label}` : `Opened ${label}. Its worktree was already there.`;
+	const opened = created ? `Created worktree ${label}` : `Opened ${label}. Its worktree was already there.`;
+	return baseLeftOut ? `${created ? `${opened}.` : opened} ${baseLeftOutNote(created)}` : opened;
 }
 
 /**
@@ -97,7 +108,7 @@ export function createExistingBranchForm(
 	submission: Pick<Submission, "clearFailure">,
 	selector = "",
 ): ExistingBranchForm {
-	let state: ExistingBranchFormState = { selector, workflow: null, branches: undefined, kept: null };
+	let state: ExistingBranchFormState = { selector, base: "", workflow: null, branches: undefined, kept: null };
 	const listeners = new Set<() => void>();
 	let latestRead = 0;
 	/** Counts edits, so a run can tell whether the fields changed while it ran. */
@@ -128,6 +139,7 @@ export function createExistingBranchForm(
 			return () => void listeners.delete(listener);
 		},
 		setSelector: selector => edit({ selector }),
+		setBase: base => edit({ base }),
 		setWorkflow: workflow => edit({ workflow }),
 		readBranches,
 		run(workflow = null, tag) {
@@ -164,8 +176,8 @@ export function finishesCreation(before: KeptWorktree | null, reported: Reported
  * whether this dialog made the worktree (Timber now, or an earlier run), and
  * `setup` the worktree when its setup is to run.
  */
-export function succeededRun(opened: { worktree: ReportedWorktree; created: boolean }, created: boolean, setup: ReportedWorktree | null, workflow: string | null): ModeRun {
-	const toast = describeOpened(opened.worktree, opened.created);
+export function succeededRun(opened: { worktree: ReportedWorktree; created: boolean; baseLeftOut?: true }, created: boolean, setup: ReportedWorktree | null, workflow: string | null): ModeRun {
+	const toast = describeOpened(opened.worktree, opened.created, opened.baseLeftOut === true);
 	// Finishing a worktree this dialog created: the toast says setup started, once it has.
 	const startedToast = created && !opened.created && setup ? `Setup started in ${reportedLabel(opened.worktree)}` : undefined;
 	return { outcome: { ok: true, toast }, created: created ? opened.worktree : null, setup, workflow, ...(startedToast === undefined ? {} : { startedToast }) };

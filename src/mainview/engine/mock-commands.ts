@@ -1,4 +1,4 @@
-import { type Assignment, type BranchSuggestion, type IssueLink, type NewWorktreeRequest, type OpenWorktreeRequest, type Repository, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
+import { type Assignment, type BranchSuggestion, type IssueLink, type NewWorktreeRequest, type OpenWorktreeRequest, type Repository, type SavedBase, type Worktree, type WorktreeCommandResult, worktreeId } from "../../shared/model";
 import { isCommitHash } from "../../shared/file-changes";
 import type { Issue } from "../../shared/issues";
 import { RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
@@ -88,7 +88,7 @@ const ambiguousDiagnostic = (input: string) =>
  * `origin/main`, as a canonical ref. A full commit hash, in any case, is saved
  * as a commit base in lowercase, as Timber does.
  */
-function savedBaseFor(base: string | null): Worktree["base"] {
+function savedBaseFor(base: string | null): SavedBase {
 	const chosen = base ?? "origin/main";
 	if (isCommitHash(chosen.toLowerCase())) return { kind: "commit", commit: chosen.toLowerCase() };
 	return { kind: "assigned", ref: chosen.startsWith("refs/") ? chosen : `refs/remotes/${chosen}` };
@@ -241,6 +241,17 @@ function openedExisting(acted: Staged, found: Worktree, replaced: Worktree | und
 	}
 }
 
+/**
+ * The base `timber open` saves for the branch `name` it creates a worktree
+ * for, as Timber decides it: `--base` if given, else the default,
+ * `origin/main`. The local branch itself is refused as a base.
+ */
+function openedBase(name: string, base: string | undefined): { saved: SavedBase } | { refused: string } {
+	const saved = savedBaseFor(base ?? null);
+	if (saved.kind === "assigned" && saved.ref === `refs/heads/${name}`) return { refused: `Cannot use the branch ${name} as its own base; nothing was changed. Choose another --base.` };
+	return { saved };
+}
+
 /** How `timber open` ends for a branch with no worktree, which it then creates, linked to `link`. */
 function openedBranch(
 	acted: Staged, repository: Repository, request: OpenWorktreeRequest, ending: Exclude<CommandEnding, "ambiguous">,
@@ -253,8 +264,10 @@ function openedBranch(
 	if (!branch || ending === "refused") return { result: acted.failed(`No existing branch or worktree matches "${selector}". Check the exact branch or absolute worktree path.`), created: null };
 	// A remote-tracking branch becomes a local branch that follows it. A new worktree always leaves its setup to the app.
 	const name = branch.kind === "remote" ? branch.selector.slice(branch.selector.indexOf("/") + 1) : branch.selector;
-	// As Timber does: opening a branch saves no base. With --issue, it saves the link.
-	const created = { ...newWorktreeIn(repository, name, { kind: "unassigned" }, branch.kind === "remote" ? { kind: "tracking", upstream: branch.selector, ahead: 0, behind: 0 } : { kind: "unpublished" }), issue: link };
+	const base = openedBase(name, request.base);
+	if ("refused" in base) return { result: acted.failed(base.refused), created: null };
+	// As Timber does: opening a branch saves the base asked for, else the default. With --issue, it saves the link.
+	const created = { ...newWorktreeIn(repository, name, base.saved, branch.kind === "remote" ? { kind: "tracking", upstream: branch.selector, ahead: 0, behind: 0 } : { kind: "unpublished" }), issue: link };
 	const fields = { materialized: true, worktree: worktreeRecord(created) };
 	const printed = `Created worktree at ${created.path}\n`;
 	switch (ending) {
@@ -286,11 +299,16 @@ export function actOutOpen(
 	const refused = (diagnostic: string) => ({ result: acted.failed(diagnostic), created: null });
 	if (request.workflow !== undefined && !workflows.includes(request.workflow)) return refused(UNKNOWN_WORKFLOW_DIAGNOSTIC);
 	if (ending === "ambiguous") return refused(ambiguousDiagnostic(selector));
+	const existing = repository.worktrees.find(worktree => worktree.path === selector || worktree.branch === selector);
+	// As Timber does: --base only for a worktree this creates, refused before the issue lookup.
+	if (existing && request.base !== undefined) {
+		return refused(`--base applies only when timber open creates a worktree; ${existing.path} already exists and nothing was changed. Change its base with: timber base --set <ref> -- ${existing.path}`);
+	}
 	// As Timber does with --issue: the issue is looked up once, before anything is created.
 	const link = request.issue === undefined ? null : sampleIssueLink(request.issue);
 	if (request.issue !== undefined && link === null) return refused(`Could not find ${request.issue}. Nothing was changed.`);
 
-	const linked = linkFound(repository.worktrees.find(worktree => worktree.path === selector || worktree.branch === selector), link);
+	const linked = linkFound(existing, link);
 	if ("refused" in linked) return refused(linked.refused);
 	if (linked.found) return openedExisting(acted, linked.found, linked.replaced, ending);
 	return openedBranch(acted, repository, request, ending, branches, link);

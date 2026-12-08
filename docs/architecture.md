@@ -829,7 +829,7 @@ capabilities of the `Engine` contract.
 - **The arguments.** Options first, then `--`, then what the person typed as
   one argument: `new [--base <ref>] [--workflow <name>] [--branch <name>]
   [-c] [--assign] --no-setup --result-file <path> --no-editor
-  --no-agent -- <name>` and `open
+  --no-agent -- <name>` and `open [--issue <selector>] [--base <ref>]
   [--workflow <name>] --no-setup --result-file <path> --no-editor --no-agent
   -- <selector>`. Text that starts with a dash is therefore never read as an
   option. Both launch flags are always passed, so an editor or an agent
@@ -874,7 +874,12 @@ capabilities of the `Engine` contract.
   once, read that repository again after every outcome, including a request
   that threw, and select the reported worktree when the list has it, by its
   identity or else by its registered path in that repository. Nothing is
-  retried. Sessions start afterwards through `startSessionsIn`, never from
+  retried, but for one case in the main process: `timber open --base` on a
+  Timber without `open --base`, such as 0.5.0, which Commander refuses
+  before anything is done (`isOpenBaseUnknown`), runs once more, in the same
+  turn, without `--base`. The answer then has `baseLeftOut`, and the toast
+  or the failure says the base was not saved and how to save one.
+  Sessions start afterwards through `startSessionsIn`, never from
   these two.
 
 The New worktree dialog (`src/mainview/components/NewWorktreeDialog.tsx`)
@@ -944,6 +949,16 @@ key, or a worktree path. The Timber command always has `--no-setup`.
   says the setup line applies only if the run creates the worktree
   (`SetupStart` `if-created`). There is no checkbox to run setup again.
 
+- **The base.** A Base field, empty by default. Empty passes no `--base`,
+  and Timber saves its default base when it creates the worktree; a typed
+  base, without the spaces around it, is `--base <ref>`, the base Timber
+  saves. Timber refuses `--base` for a worktree that is already there, with
+  a message naming `timber base --set`; the app does not guess what the
+  selector names. While the fields name a kept worktree, the field is
+  hidden and no base is passed. Check out PR passes no base. Saving a base
+  on open needs a Timber with `open --base` (Timber PR 300, after 0.5.0):
+  0.5.0 saves none, so its rows are flagged "not from Timber" until a base
+  is saved with Set up with Timber.
 - **The selector.** Typed, or picked from the list under the field. The
   spaces around it are left off, as for the name in "New branch", and nothing
   else about it is changed or checked: Timber alone decides what it means,
@@ -2073,7 +2088,10 @@ and its setup script then fails in the setup session), or `"no-result"`
 (exit code 0 and no result file). Every mock repository has a pretend setup
 script, so a worktree Timber creates always gets a setup session. A name whose
 branch is already checked out is refused whatever the ending, and so is text
-for `timber open` that matches no worktree and no listed branch.
+for `timber open` that matches no worktree and no listed branch. As Timber
+does, `timber open` saves the base asked for, else `origin/main`, for a
+worktree it creates, refuses the local branch itself as `--base`, and
+refuses `--base` for a worktree that is already there.
 `timberMock.endRebaseResults(ending)` chooses how `timber rebase` ends from
 then on: `"rebased"` (the start), `"up-to-date"`, `"conflicts"` (two sample
 paths, one with a space), `"refused"`, `"failed"`, or `"no-result"` (exit

@@ -2735,7 +2735,16 @@ logins. The app never reads a tracker login and never signs in.
   agent or a shell, and the terminal it was typed in is free at once.
   Setup runs only in a worktree the dialog creates: "Existing branch" on a
   worktree that is already there, also one made with the CLI, only opens
-  it and selects it, with no setup and no checkbox to run it again. When Timber created the worktree but stopped before setup, the
+  it and selects it, with no setup and no checkbox to run it again.
+  "Existing branch" has a Base field under the branch, empty for the base
+  Timber saves by default, with the placeholder "Timber's configured base"
+  and the hint "Optional. Saved only for a worktree this creates: Timber
+  refuses a base for one that is already there."; a typed base adds
+  `--base <ref>`. Check out PR passes none, so Timber saves its default,
+  and neither row is flagged "not from Timber". This needs a Timber with
+  `open --base`, newer than 0.5.0, which saves no base on open; with 0.5.0
+  a typed base is left out and the toast says so.
+  When Timber created the worktree but stopped before setup, the
   dialog says so and offers "Run setup" instead of creating again. A
   Workflow field, None by default, lists the repository's workflows with
   their descriptions; a pick adds `--workflow <name>`, and the Setup
