@@ -594,7 +594,7 @@ decides, both when it previews and again when it removes.
   a worktree whose `__app-pr` entry says `viewerIsAuthor: true`, read once
   as the dialog opens, starting as the `reviewDelete` preference says
   (`src/shared/review-delete-setting.ts`). The main process does not check
-  authorship again before a preview: that would cost a GitHub read per
+  authorship again before a preview: that would cost a pull request read per
   preview, and the options come from the window, which the app trusts as
   it trusts its other requests. The done record's `reviewCleanup` is read
   by `readDoneReviewOutcome` into `DoneApplyResult.review`; the store adds
@@ -3898,8 +3898,9 @@ after two minutes, nothing printed logged, and never retried:
 - **`listReviews`** runs `timber review list --json`. Timber lists
   `refs/timber/reviews/*` on the review remote, fetches them into a private
   namespace to count rounds, deletes that namespace, and reads every
-  branch's pull request in one GitHub lookup. `readReviewList` in
-  `src/shared/timber-reviews.ts` reads version 1 as a whole: exit code 0,
+  branch's pull request in one lookup on GitHub or Bitbucket.
+  `readReviewList` in `src/shared/timber-reviews.ts` reads version 1 as a
+  whole: exit code 0,
   each review's branch, ref, rounds, pull request and `viewerIsAuthor`, and
   whether the pull requests were read; a review remote it could not read is
   Timber's line from standard error. The interface lists only
@@ -3917,7 +3918,12 @@ after two minutes, nothing printed logged, and never retried:
 
 The mock (`src/mainview/engine/mock-reviews.ts`) prints what Timber would
 and reads it with the same parsers, with controls for unread authorship, an
-unreadable remote, and each deletion ending.
+unreadable remote, and each deletion ending. It answers by host: billing's
+pull requests are on Bitbucket, with Bitbucket's links and diagnostics,
+`failed` there being a token without the `read:user:bitbucket` scope; any
+other repository's are on GitHub. While authorship is unread, a deletion of
+a review with a pull request is refused with the same reason and words, as
+Timber refuses it (issue 727).
 
 ## Who can review
 

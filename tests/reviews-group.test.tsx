@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReviewsGroupView, type ReviewsGroupViewProps } from "../src/mainview/components/settings/ReviewsGroup";
 import { REVIEWS_TEXT, authoredReviews, describeDeleteOutcome, describeNoAuthoredReviews } from "../src/mainview/components/settings/reviews-group-parts";
-import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	REVIEW_DELETE_LIMIT, defaultReviewDeleteSetting, forgetReviewDeleteRepository, readReviewDeleteSetting, reviewDeleteChoice, withReviewDeleteChoice,
@@ -12,6 +12,7 @@ import type { RemoteReview, ReviewList } from "../src/shared/timber-reviews";
 /** Settings, Repository, Reviews (issue 688). */
 
 const TIMBER = "/work/timber";
+const BILLING = "/work/billing";
 
 const review = (name: string, viewerIsAuthor: boolean | null, state: "open" | "merged" = "merged", rounds = 2): RemoteReview => ({
 	branch: name, name, ref: `refs/timber/reviews/${name}`, rounds, viewerIsAuthor,
@@ -64,10 +65,21 @@ describe("the list of reviews", () => {
 		expect(describeNoAuthoredReviews(read([review("feat/theirs", false)]))).toBe(REVIEWS_TEXT.none);
 		expect(describeNoAuthoredReviews(read([]))).toBe(REVIEWS_TEXT.empty);
 		const unread = read([{ ...review("feat/mine", null) }], { reason: "sign-in-needed", diagnostic: "Run gh auth login." });
-		expect(describeNoAuthoredReviews(unread)).toBe("Who opened each pull request could not be read (GitHub needs a sign-in: Run gh auth login.), so no review can be deleted here.");
+		expect(describeNoAuthoredReviews(unread)).toBe("Who opened each pull request could not be read (GitHub or Bitbucket needs a sign-in, with gh auth login or GH_TOKEN for GitHub, or timber setup or BITBUCKET_EMAIL and BITBUCKET_API_TOKEN for Bitbucket: Run gh auth login.), so no review can be deleted here.");
 		const markup = render({ list: { state: "read", list: unread } });
 		expect(markup).not.toContain(REVIEWS_TEXT.confirm);
 		expect(markup).toContain("could not be read");
+	});
+
+	test("names GitHub or Bitbucket, never GitHub alone, and a remote on neither as such (issue 727)", () => {
+		expect(REVIEWS_TEXT.listHint).toBe("Listing reads the review remote and its pull requests on GitHub or Bitbucket. Nothing is changed by it.");
+		const words = (reason: "offline" | "sign-in-needed" | "not-github" | "failed") => describeNoAuthoredReviews(read([review("feat/mine", null)], { reason, diagnostic: "Timber's words." }));
+		expect(words("not-github")).toContain("(the review remote is on neither GitHub nor Bitbucket: Timber's words.)");
+		expect(words("offline")).toContain("(GitHub or Bitbucket could not be reached: ");
+		expect(words("failed")).toContain("(the pull request lookup failed: ");
+		for (const reason of ["offline", "sign-in-needed", "not-github", "failed"] as const) {
+			expect(words(reason)!.replaceAll("GitHub or Bitbucket", "").replaceAll("GitHub nor Bitbucket", "").replaceAll("GH_TOKEN for GitHub", "")).not.toContain("GitHub");
+		}
 	});
 
 	test("a list that failed shows Timber's words", () => {
@@ -101,7 +113,8 @@ describe("the list of reviews", () => {
 
 describe("the reviews, acted out by the mock as Timber would", () => {
 	async function started() {
-		const engine = createMockEngine(sampleRepositories);
+		// The browser build's repositories: billing's pull requests are on Bitbucket.
+		const engine = createMockEngine([...sampleRepositories, sampleStatesRepository]);
 		const store = createAppStore(engine, () => () => {});
 		store.start();
 		await Bun.sleep(0);
@@ -128,8 +141,40 @@ describe("the reviews, acted out by the mock as Timber would", () => {
 		expect(unread.ok && authoredReviews(unread)).toEqual([]);
 		engine.setReviewRemoteUnreadable(TIMBER, true);
 		expect((await store.listReviews(TIMBER)).ok).toBe(false);
+		// While authorship is unread, Timber refuses to delete a review with a pull request, with the same reason and words.
+		const refused = await store.deleteReview({ repository: TIMBER, branch: "fix/merged-login" });
+		expect(refused).toMatchObject({ ok: true, outcome: "refused", reason: "offline", diagnostic: "GitHub could not be reached; check connectivity and try again." });
+		// One without a pull request is refused as having none, since Timber looks no further.
+		expect(await store.deleteReview({ repository: TIMBER, branch: "spike/no-pull-request" })).toMatchObject({ ok: true, outcome: "refused", reason: "no-pull-request" });
+		expect(engine.deletedReviews()).toEqual([]);
 		engine.setReviewDeleteEnding("feat/github-issue-lookup", "failed");
 		expect(await store.deleteReview({ repository: TIMBER, branch: "feat/github-issue-lookup" })).toMatchObject({ ok: true, outcome: "failed" });
+	});
+
+	test("on a Bitbucket review remote, your reviews are listed with Bitbucket links and can be deleted (issue 727)", async () => {
+		const { engine, store } = await started();
+		const list = await store.listReviews(BILLING);
+		if (!list.ok) throw new Error(list.message);
+		const mine = authoredReviews(list);
+		expect(mine.map(entry => entry.name)).toEqual(["feat/github-issue-lookup", "fix/merged-login"]);
+		expect(mine[0]!.pullRequest?.url).toBe("https://bitbucket.org/example/timber/pull-requests/42");
+		expect(await store.deleteReview({ repository: BILLING, branch: "fix/merged-login" })).toMatchObject({ ok: true, outcome: "deleted" });
+		expect(engine.deletedReviews()).toEqual(["fix/merged-login"]);
+	});
+
+	test("a Bitbucket token without the read:user:bitbucket scope shows Timber's words naming it, in the list and on delete", async () => {
+		const { engine, store } = await started();
+		engine.setReviewAuthorship(BILLING, "failed");
+		const list = await store.listReviews(BILLING);
+		if (!list.ok) throw new Error(list.message);
+		expect(describeNoAuthoredReviews(list)).toBe("Who opened each pull request could not be read (the pull request lookup failed: Who opened the pull request cannot be checked: The Bitbucket API token cannot read your account; give it the read:user:bitbucket scope.), so no review can be deleted here.");
+		const refused = await store.deleteReview({ repository: BILLING, branch: "fix/merged-login" });
+		expect(refused).toMatchObject({ ok: true, outcome: "refused", reason: "failed" });
+		expect(describeDeleteOutcome(refused)).toEqual({ text: "Timber did not delete the review of fix/merged-login: Who opened the pull request cannot be checked: The Bitbucket API token cannot read your account; give it the read:user:bitbucket scope.", problem: true });
+		expect(engine.deletedReviews()).toEqual([]);
+		engine.setReviewAuthorship(BILLING, "sign-in-needed");
+		const signIn = await store.listReviews(BILLING);
+		expect(signIn.ok && signIn.authorship?.diagnostic).toContain("BITBUCKET_API_TOKEN");
 	});
 
 	test("the choice is saved in the app's preferences, by repository", async () => {

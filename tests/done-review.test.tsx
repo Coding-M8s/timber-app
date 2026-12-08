@@ -168,7 +168,15 @@ describe("the outcome after Done", () => {
 	test("deleted, kept with the reason, or not deleted, with the ref", () => {
 		expect(describeReviewOutcome({ kind: "deleted" })).toBe("Review deleted for everyone");
 		expect(describeReviewOutcome({ kind: "kept", reason: "different-commit", diagnostic: null })).toBe("Review kept: the pull request merged a different commit than the branch's last one");
-		expect(describeReviewOutcome({ kind: "kept", reason: "offline", diagnostic: "x" })).toBe("Review kept: the review remote or GitHub could not be reached");
+		expect(describeReviewOutcome({ kind: "kept", reason: "offline", diagnostic: null })).toBe("Review kept: the review remote, or GitHub or Bitbucket, could not be reached");
+		expect(describeReviewOutcome({ kind: "kept", reason: "not-github", diagnostic: "x" })).toBe("Review kept: the review remote is on neither GitHub nor Bitbucket");
+		// Which host, and which sign-in, only Timber's words say (issue 727).
+		const login = "No usable Bitbucket login. Run timber setup to save an Atlassian email and Bitbucket API token, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.";
+		expect(describeReviewOutcome({ kind: "kept", reason: "sign-in-needed", diagnostic: login })).toBe(`Review kept: the review remote, or GitHub or Bitbucket, needs a sign-in. Timber says: ${login}`);
+		expect(describeReviewOutcome({ kind: "kept", reason: "offline", diagnostic: "GitHub did not answer in time." })).toBe("Review kept: the review remote, or GitHub or Bitbucket, could not be reached. Timber says: GitHub did not answer in time.");
+		const failed = "GitHub answered with an error.";
+		expect(describeReviewOutcome({ kind: "kept", reason: "lookup-failed", diagnostic: failed })).toBe(`Review kept: the pull request could not be read. Timber says: ${failed}`);
+		expect(describeReviewOutcome({ kind: "kept", reason: "lookup-failed", diagnostic: null })).toBe("Review kept: the pull request could not be read");
 		expect(describeReviewOutcome({ kind: "failed", ref: "refs/timber/reviews/feat/x", diagnostic: null })).toBe("Couldn't delete the review: refs/timber/reviews/feat/x");
 		expect(withReviewOutcome("Removed feat/x", { kind: "deleted" })).toBe("Removed feat/x. Review deleted for everyone");
 		expect(withReviewOutcome("Removed feat/x", null)).toBe("Removed feat/x");

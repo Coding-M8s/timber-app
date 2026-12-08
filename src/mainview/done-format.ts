@@ -48,17 +48,25 @@ export function describeRemoteEffect(preview: DonePreview, asked: boolean): stri
 	return `If your pull request merged this branch's last commit, ${target} is deleted for everyone after the branch is. Otherwise it stays. ${rest}`;
 }
 
+/**
+ * Each reason in words that name GitHub or Bitbucket, never GitHub alone
+ * (issue 727). The record does not say which host, or whether the review
+ * remote itself failed, so the reasons below add Timber's own words, which do.
+ */
 const KEPT_WORDS: Record<DoneReviewKeptReason, string> = {
 	"not-author": "the pull request is someone else's",
 	"not-merged": "the pull request has not merged",
 	"different-commit": "the pull request merged a different commit than the branch's last one",
 	"no-pull-request": "no pull request from the branch was found",
-	offline: "the review remote or GitHub could not be reached",
-	"sign-in-needed": "GitHub needs a sign-in",
-	"not-github": "the review remote is not on GitHub",
+	offline: "the review remote, or GitHub or Bitbucket, could not be reached",
+	"sign-in-needed": "the review remote, or GitHub or Bitbucket, needs a sign-in",
+	"not-github": "the review remote is on neither GitHub nor Bitbucket",
 	"lookup-failed": "the pull request could not be read",
 	setting: "Timber's delete_review_after_merge setting keeps it",
 };
+
+/** The reasons whose fix only Timber's words name: which host, which sign-in, or what the lookup lacked. */
+const TOLD_REASONS: ReadonlySet<DoneReviewKeptReason> = new Set(["offline", "sign-in-needed", "lookup-failed"]);
 
 /** What became of the branch's review, as the done record says it (issue 688). */
 export function describeReviewOutcome(outcome: DoneReviewOutcome): string {
@@ -66,7 +74,9 @@ export function describeReviewOutcome(outcome: DoneReviewOutcome): string {
 		case "deleted":
 			return "Review deleted for everyone";
 		case "kept":
-			return `Review kept: ${KEPT_WORDS[outcome.reason]}`;
+			return TOLD_REASONS.has(outcome.reason) && outcome.diagnostic !== null
+				? `Review kept: ${KEPT_WORDS[outcome.reason]}. Timber says: ${outcome.diagnostic}`
+				: `Review kept: ${KEPT_WORDS[outcome.reason]}`;
 		case "failed":
 			return `Couldn't delete the review: ${outcome.ref}`;
 	}

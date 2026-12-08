@@ -13,7 +13,7 @@ export const REVIEWS_TEXT = {
 	settingHint: "Where the Done dialog's \"Delete the review for everyone\" switch starts when you opened the branch's pull request. You can still flip it there. It never applies to anyone else's review. Kept in the app's settings.",
 	merged: "When the PR merged",
 	always: "Always",
-	listHint: "Listing reads the review remote and GitHub. Nothing is changed by it.",
+	listHint: "Listing reads the review remote and its pull requests on GitHub or Bitbucket. Nothing is changed by it.",
 	list: "List my reviews",
 	readAgain: "Read again",
 	listing: "Reading the reviews on the review remote and their pull requests.",
@@ -26,11 +26,15 @@ export const REVIEWS_TEXT = {
 	deleting: "Deleting the review.",
 } as const;
 
+/** How to sign in for a pull request lookup on either host, as Timber's own diagnostics name it. */
+const SIGN_IN_FIX = "with gh auth login or GH_TOKEN for GitHub, or timber setup or BITBUCKET_EMAIL and BITBUCKET_API_TOKEN for Bitbucket";
+
+/** Said for either host: the list does not say which one the review remote is on. */
 const AUTHORSHIP_WORDS: Record<ReviewAuthorshipFailure, string> = {
-	offline: "GitHub could not be reached",
-	"sign-in-needed": "GitHub needs a sign-in",
-	"not-github": "the review remote is not on GitHub",
-	failed: "GitHub did not answer",
+	offline: "GitHub or Bitbucket could not be reached",
+	"sign-in-needed": `GitHub or Bitbucket needs a sign-in, ${SIGN_IN_FIX}`,
+	"not-github": "the review remote is on neither GitHub nor Bitbucket",
+	failed: "the pull request lookup failed",
 };
 
 /** The reviews whose pull request the signed-in login opened, the only ones listed. */

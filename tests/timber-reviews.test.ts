@@ -10,8 +10,9 @@ import { readyAt, standIn } from "./support/timber";
 /**
  * `timber review list --json` and `timber review delete --json` (issue 688).
  * The `not-github` fixtures are what Timber 0.5.0 printed in a repository
- * whose review remote is a local bare repository; `read` is a list as its
- * contract describes it when GitHub answered.
+ * whose review remote is a local bare repository, on neither GitHub nor
+ * Bitbucket; `read` is a list as its contract describes it when the pull
+ * request host answered.
  */
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "timber-reviews", name), "utf8");
 
