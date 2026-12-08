@@ -1,7 +1,8 @@
 import type { Engine } from "../../shared/engine";
 import type { Repository, TimberStatus } from "../../shared/model";
-import type { PullRequestState } from "../../shared/pull-requests";
+import type { PullRequestHost, PullRequestState } from "../../shared/pull-requests";
 import { type ReviewAuthorshipFailure, readReviewDelete, readReviewList } from "../../shared/timber-reviews";
+import { samplePullRequestHosts } from "./mock-pull-requests";
 import { timberNotReady } from "./mock-timber-ready";
 
 /** The part of the engine about the reviews on the review remote. */
@@ -32,12 +33,31 @@ export interface ReviewControls {
 }
 
 const REMOTE = "origin";
-const DIAGNOSTICS: Record<ReviewAuthorshipFailure, string> = {
-	offline: "GitHub could not be reached; check connectivity and try again.",
-	"sign-in-needed": "GitHub needs a sign-in: run gh auth login, or set GH_TOKEN.",
-	"not-github": "The review remote is not on github.com.",
-	failed: "GitHub answered with an error.",
+const NEITHER_HOST = `The review remote ${JSON.stringify(REMOTE)} is on neither github.com nor bitbucket.org, so who opened the pull request cannot be read.`;
+
+/** What Timber says of a pull request lookup that failed, by the host the review remote is on. On Bitbucket, `failed` is a token without the account scope, in Timber's exact words. */
+const DIAGNOSTICS: Record<PullRequestHost, Record<ReviewAuthorshipFailure, string>> = {
+	github: {
+		offline: "GitHub could not be reached; check connectivity and try again.",
+		"sign-in-needed": "GitHub needs a sign-in: run gh auth login, or set GH_TOKEN.",
+		"not-github": NEITHER_HOST,
+		failed: "GitHub answered with an error.",
+	},
+	bitbucket: {
+		offline: "Bitbucket did not answer in time; check connectivity and try again.",
+		"sign-in-needed": "No usable Bitbucket login. Run timber setup to save an Atlassian email and Bitbucket API token, or set BITBUCKET_EMAIL and BITBUCKET_API_TOKEN.",
+		"not-github": NEITHER_HOST,
+		failed: "Who opened the pull request cannot be checked: The Bitbucket API token cannot read your account; give it the read:user:bitbucket scope.",
+	},
 };
+
+/** The host a sample repository's pull requests are on: Bitbucket for those the samples say, GitHub for any other. */
+const hostOf = (repository: string): PullRequestHost => samplePullRequestHosts[repository] ?? "github";
+
+/** A pull request's link on its host. */
+const pullRequestLink = (host: PullRequestHost, number: number): string => host === "bitbucket"
+	? `https://bitbucket.org/example/timber/pull-requests/${number}`
+	: `https://github.com/example/timber/pull/${number}`;
 
 const review = (branch: string, rounds: number, number: number | null, state: PullRequestState, mine: boolean): MockRemoteReview => ({
 	branch, rounds, viewerIsAuthor: number !== null && mine,
@@ -58,11 +78,11 @@ const ref = (branch: string) => `refs/timber/reviews/${branch}`;
 const REFUSALS: ReadonlySet<MockReviewDeleteEnding> = new Set(["not-author", "no-pull-request", "offline"]);
 
 /** What Timber says of a deletion that did not happen, or null for one that did, or found nothing. */
-function deleteDiagnostic(ending: MockReviewDeleteEnding, branch: string): string | null {
+function deleteDiagnostic(ending: MockReviewDeleteEnding, branch: string, host: PullRequestHost): string | null {
 	const words: Partial<Record<MockReviewDeleteEnding, string>> = {
 		"not-author": "Only the pull request's author can delete its review.",
 		"no-pull-request": `No pull request from ${branch} was found, so its author is unknown.`,
-		offline: DIAGNOSTICS.offline,
+		offline: DIAGNOSTICS[host].offline,
 		failed: `The remote refused to delete ${ref(branch)}.`,
 	};
 	return words[ending] ?? null;
@@ -88,13 +108,26 @@ export function createMockReviews(listed: (path: string) => Repository | undefin
 		const notReady = timberNotReady(timber());
 		return notReady === null ? null : `${notReady}.`;
 	};
-	const pullRequestOf = (entry: MockRemoteReview) => entry.pullRequest === null ? null : { ...entry.pullRequest, url: `https://github.com/example/timber/pull/${entry.pullRequest.number}` };
+	const pullRequestOf = (repository: string, entry: MockRemoteReview) => entry.pullRequest === null ? null : { ...entry.pullRequest, url: pullRequestLink(hostOf(repository), entry.pullRequest.number) };
 
 	/** How Timber would end a deletion of this review: only its pull request's author may delete it. */
 	const endingFor = (entry: MockRemoteReview | undefined): MockReviewDeleteEnding => {
 		if (entry === undefined) return "absent";
 		if (entry.pullRequest === null) return "no-pull-request";
 		return entry.viewerIsAuthor ? "deleted" : "not-author";
+	};
+
+	/** Timber refuses a deletion, with the lookup's reason and words, when it cannot read who opened the pull request. */
+	const lookupRefusal = (repository: string, branch: string): { text: string; exitCode: number } | null => {
+		const failure = authorship.get(repository);
+		// Timber reads who opened a pull request only once it found one: a branch without one is refused as having none.
+		const entry = reviewsOf(repository).find(candidate => candidate.branch === branch);
+		if (failure === undefined || endings.has(branch) || entry?.pullRequest == null) return null;
+		const record = {
+			schemaVersion: 1, branch, remote: REMOTE, ref: ref(branch), outcome: "refused", reason: failure,
+			pullRequest: null, deletedRefs: [], retainedRefs: [], diagnostic: DIAGNOSTICS[hostOf(repository)][failure],
+		};
+		return { text: `${JSON.stringify(record)}\n`, exitCode: 1 };
 	};
 
 	const deleteRecord = (repository: string, branch: string): { text: string; exitCode: number } => {
@@ -104,14 +137,14 @@ export function createMockReviews(listed: (path: string) => Repository | undefin
 		endings.delete(branch);
 		const refused = REFUSALS.has(ending);
 		const outcome = refused ? "refused" : ending;
-		const diagnostic = deleteDiagnostic(ending, branch);
+		const diagnostic = deleteDiagnostic(ending, branch, hostOf(repository));
 		if (outcome === "deleted") {
 			chosen.set(repository, reviews.filter(candidate => candidate.branch !== branch));
 			deleted.push(branch);
 		}
 		const record = {
 			schemaVersion: 1, branch, remote: REMOTE, ref: ref(branch), outcome, reason: refused ? ending : null,
-			pullRequest: entry ? pullRequestOf(entry) : null,
+			pullRequest: entry ? pullRequestOf(repository, entry) : null,
 			deletedRefs: outcome === "deleted" ? [{ ref: ref(branch), commit: "0".repeat(40) }] : [], retainedRefs: [], diagnostic,
 		};
 		return { text: `${JSON.stringify(record)}\n`, exitCode: refused || outcome === "failed" ? 1 : 0 };
@@ -125,10 +158,10 @@ export function createMockReviews(listed: (path: string) => Repository | undefin
 			const failure = authorship.get(repository) ?? null;
 			const record = {
 				schemaVersion: 1, remote: REMOTE,
-				pullRequests: failure === null ? { outcome: "read", reason: null, diagnostic: null } : { outcome: "failed", reason: failure, diagnostic: DIAGNOSTICS[failure] },
+				pullRequests: failure === null ? { outcome: "read", reason: null, diagnostic: null } : { outcome: "failed", reason: failure, diagnostic: DIAGNOSTICS[hostOf(repository)][failure] },
 				reviews: [...reviewsOf(repository)].sort((one, other) => one.branch < other.branch ? -1 : 1).map(entry => ({
 					branch: entry.branch, ref: ref(entry.branch), commit: "1".repeat(40), rounds: entry.rounds,
-					pullRequest: failure === null ? pullRequestOf(entry) : null,
+					pullRequest: failure === null ? pullRequestOf(repository, entry) : null,
 					viewerIsAuthor: failure === null ? entry.viewerIsAuthor : null,
 				})),
 			};
@@ -137,7 +170,7 @@ export function createMockReviews(listed: (path: string) => Repository | undefin
 		async deleteReview({ repository, branch }) {
 			const refused = refusal(repository);
 			if (refused !== null) return { ok: false, message: refused };
-			const printed = deleteRecord(repository, branch);
+			const printed = lookupRefusal(repository, branch) ?? deleteRecord(repository, branch);
 			return readReviewDelete(printed.text, "", printed.exitCode, branch);
 		},
 		setRemoteReviews(repository, reviews) {

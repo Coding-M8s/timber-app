@@ -273,6 +273,8 @@ describe("readDoneReviewOutcome", () => {
 	test("kept, with Timber's reason; kept on request, absent, or no review says nothing", () => {
 		expect(readDoneReviewOutcome(cleanup(remote("kept", "not-merged")))).toEqual({ kind: "kept", reason: "not-merged", diagnostic: null });
 		expect(readDoneReviewOutcome(cleanup(remote("kept", "offline", "GitHub could not be reached.")))).toEqual({ kind: "kept", reason: "offline", diagnostic: "GitHub could not be reached." });
+		const scope = "Who opened the pull request cannot be checked: The Bitbucket API token cannot read your account; give it the read:user:bitbucket scope.";
+		expect(readDoneReviewOutcome(cleanup(remote("kept", "lookup-failed", scope)))).toEqual({ kind: "kept", reason: "lookup-failed", diagnostic: scope });
 		expect(readDoneReviewOutcome(cleanup(remote("kept", "keep-review")))).toBeNull();
 		expect(readDoneReviewOutcome(cleanup(remote("absent")))).toBeNull();
 		expect(readDoneReviewOutcome(cleanup(null))).toBeNull();

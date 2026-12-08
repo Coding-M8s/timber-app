@@ -13488,3 +13488,32 @@ On 2026-12-07, on Linux x64 with Bun 1.4.5 and Timber 0.5.0:
   fallow audit --base origin/main`: pass.
 - Not run: a click in the desktop app or a browser, Windows (where a batch
   file Timber is refused for this), macOS, and the full suite (CI runs it).
+
+## Reviews settings and the Done outcome name GitHub or Bitbucket (issue 727)
+
+On 2026-12-08, on Linux x64 with Bun 1.4.5:
+
+- `tests/reviews-group.test.tsx`: the list hint and every authorship reason
+  name GitHub or Bitbucket, never GitHub alone; `not-github` reads "on
+  neither GitHub nor Bitbucket"; through the mock engine, billing's reviews
+  (on Bitbucket) are listed with Bitbucket links and the author's one is
+  deleted; a Bitbucket token without `read:user:bitbucket` shows Timber's
+  words naming the scope in the list and on a refused deletion; with
+  authorship unread, a deletion is refused with the same reason, and a
+  review without a pull request as having none.
+- `tests/done-review.test.tsx`: the Done outcome's kept reasons in
+  host-neutral words, with "Timber says:" and Timber's words for offline,
+  sign-in needed, and a failed lookup.
+- `tests/timber-done-parse.test.ts`: a done record kept with `lookup-failed`
+  and the scope diagnostic is read with it.
+- `bun run test` on the 20 test files that import the changed modules
+  (chop-run, chops-panel, clean-up-merged, done-background, done-dialog,
+  done-review, done, folder-actions-format, mock, palette-split, palette,
+  review-notes, reviews-group, store, sync-action-ui, timber-done-parse,
+  timber-reviews, workspace-actions-format, workspace-actions,
+  worktree-menu): 592 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: pass.
+- Not run: a real Bitbucket review remote with Timber carrying
+  Coding-M8s/timber#301 (the app pins Timber 0.5.0), a click in the desktop
+  app or a browser, and the full suite (CI runs it).

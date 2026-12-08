@@ -2902,7 +2902,10 @@ logins. The app never reads a tracker login and never signs in.
   after Remove adds the done record's outcome: "Review deleted for
   everyone", "Review kept: <reason>", or, as the failure's first words,
   "Couldn't delete the review: <ref>". A review kept on request or not on
-  the remote adds nothing.
+  the remote adds nothing. A reason never names GitHub alone where
+  Bitbucket also applies (issue 727). Offline, sign-in needed, and a failed
+  pull request lookup add "Timber says:" and Timber's words, which name the
+  host and the fix.
 - **Clean up merged:** every linked worktree of one repository whose pull
   request merged, previewed with Timber's defaults and `--keep-review`, as
   Ready or Skipped with the reason. It never deletes a review: "Each
@@ -2947,9 +2950,10 @@ logins. The app never reads a tracker login and never signs in.
   undone, and `timber review delete --branch <branch> --yes --json`, with
   Cancel and "Delete for everyone". The list is read again after every
   outcome, and a refusal or failure shows Timber's words. With no authored
-  reviews, or authors that could not be read, the list says why and offers
-  nothing to delete. "Only a review's PR author can delete it." stands
-  under the list.
+  reviews, or authors that could not be read, the list says why, in words
+  that name GitHub or Bitbucket, never GitHub alone (issue 727), followed by
+  Timber's own, and offers nothing to delete. "Only a review's PR author
+  can delete it." stands under the list.
 - **Settings:** sections for editor, agents, chops, notifications, fetching, pull, Jira, setup scripts,
   pre-done scripts, starting branch, remote, worktree folder, and layout.
   Presets where they help, but every value is editable free-form, and every

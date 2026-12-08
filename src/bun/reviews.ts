@@ -7,8 +7,9 @@ import { runTimberRecord, withReadyTimber } from "./timber-record";
 
 /**
  * `review list` lists the review remote, fetches every review into a
- * scratch namespace, and reads the pull requests in one GitHub lookup of 15
- * seconds; `review delete` reads one pull request and pushes one deletion.
+ * scratch namespace, and reads the pull requests in one lookup of 15
+ * seconds on GitHub or Bitbucket; `review delete` reads one pull request and
+ * pushes one deletion.
  * Anything slower than this is stuck.
  */
 export const REVIEWS_TIMEOUT_MS = 120_000;
