@@ -175,6 +175,44 @@ describe("the Review tab's store", () => {
 /** A record of a review with two rounds, the second the latest. */
 const twoRounds = (): ReviewRecord => ({ ...found(), commit: "1".repeat(40), round: 2, rounds: [1, 2] });
 
+describe("bringing the tab up to a round the sidebar marks (issue 731)", () => {
+	test("reads first, syncs once more when the read did not bring it and background fetching is on, and asks once per round", async () => {
+		const { tabs, calls, state } = await looked();
+		const round = found().round!;
+		const catching = tabs.catchUp(ID, round + 1, true);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["read"]);
+		calls.shift()!.answer({ ok: true, record: found() });
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced", round: round + 1, rounds: [...found().rounds, round + 1] } });
+		await catching;
+		expect(state().reviewTabs[ID]!.record!.round).toBe(round + 1);
+		// Up to date, or asked already: nothing more runs.
+		await tabs.catchUp(ID, round + 1, true);
+		await tabs.catchUp(ID, round, true);
+		expect(calls).toEqual([]);
+	});
+
+	test("a round the local read brings, as one published here, needs no sync, and with background fetching off none runs", async () => {
+		const round = found().round!;
+		for (const [background, local] of [[true, true], [false, false]] as const) {
+			const { tabs, calls } = await looked();
+			const catching = tabs.catchUp(ID, round + 1, background);
+			await settle();
+			calls.shift()!.answer({ ok: true, record: local ? { ...found(), round: round + 1, rounds: [...found().rounds, round + 1] } : found() });
+			await catching;
+			expect(calls).toEqual([]);
+		}
+	});
+
+	test("a worktree with no tab is left alone", async () => {
+		const { tabs, calls } = setUp();
+		await tabs.catchUp(ID, 4, true);
+		expect(calls).toEqual([]);
+	});
+});
+
 describe("opening a review from a review link (issue 676)", () => {
 	test("reads, then syncs out loud, showing the tab and the round asked for as soon as the local read has them", async () => {
 		const { tabs, calls, shown, state } = setUp();

@@ -1,6 +1,7 @@
 import { type BotApprovals, type BotSkips, type BotWorktrees, readBotApprovals, readBotSkips, readBotWorktrees } from "./bots";
 import { type ChopApprovals, readChopApprovals } from "./chops";
 import { type ForcePushMarks, readForcePushMarks } from "./git-fetch";
+import { type SeenReviews, readSeenReviews } from "./review-rounds";
 import { DEFAULT_CHOPS_WIDTH, type Layout, readLayout } from "./layout";
 import { type RepositoryGroup, readGroups } from "./repository-groups";
 import { isAgentName } from "./repository-agents";
@@ -72,6 +73,12 @@ export interface Settings {
 	 * repository, so the marks outlive a restart. Absent when there are none.
 	 */
 	forcePushes?: ForcePushMarks;
+	/**
+	 * The last review round the person saw of each branch, by repository
+	 * (issue 731), so a round already seen stays quiet after a restart.
+	 * Absent when there are none.
+	 */
+	reviewsSeen?: SeenReviews;
 	/**
 	 * Where the window was and how large. Absent until the window is first
 	 * moved or resized, and in files written before the app remembered it.
@@ -223,14 +230,16 @@ function readRepositoryLook(repository: SavedRepository, entry: Record<string, u
 }
 
 /** The layout, preferences, and force-push marks of a settings file, each left out when absent or empty. */
-function layoutFields(value: Record<string, unknown>): Pick<Settings, "layout" | "preferences" | "forcePushes"> {
-	const fields: Pick<Settings, "layout" | "preferences" | "forcePushes"> = {};
+function layoutFields(value: Record<string, unknown>): Pick<Settings, "layout" | "preferences" | "forcePushes" | "reviewsSeen"> {
+	const fields: Pick<Settings, "layout" | "preferences" | "forcePushes" | "reviewsSeen"> = {};
 	if (value.layout !== undefined) fields.layout = readLayout(value.layout);
 	if (value.preferences !== undefined) fields.preferences = readPreferences(value.preferences);
 	if (value.forcePushes !== undefined) {
 		const forcePushes = readForcePushMarks(value.forcePushes);
 		if (Object.keys(forcePushes).length > 0) fields.forcePushes = forcePushes;
 	}
+	const reviewsSeen = readSeenReviews(value.reviewsSeen);
+	if (Object.keys(reviewsSeen).length > 0) fields.reviewsSeen = reviewsSeen;
 	return fields;
 }
 
@@ -332,12 +341,14 @@ function windowField(saved: SavedWindow | undefined) {
 	return window ? { window: { frame: { x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height }, maximized: window.maximized } } : {};
 }
 
-/** The force-push marks and chop approvals as written to a settings file, each only when it holds any. */
+/** The force-push marks, seen review rounds, and chop approvals as written to a settings file, each only when it holds any. */
 function approvalFields(settings: Settings) {
 	const forcePushes = settings.forcePushes && Object.keys(settings.forcePushes).length > 0 ? readForcePushMarks(settings.forcePushes) : null;
 	const chopApprovals = settings.chopApprovals ? readChopApprovals(settings.chopApprovals) : {};
+	const reviewsSeen = readSeenReviews(settings.reviewsSeen);
 	return {
 		...(forcePushes ? { forcePushes } : {}),
+		...(Object.keys(reviewsSeen).length > 0 ? { reviewsSeen } : {}),
 		...(Object.keys(chopApprovals).length > 0 ? { chopApprovals } : {}),
 	};
 }
@@ -348,7 +359,7 @@ export function serializeSettings(settings: Settings): string {
 	const groups = settings.groups && settings.groups.length > 0 ? settings.groups.map(writeGroup) : null;
 	const layout = settings.layout && writeLayout(settings.layout);
 	const preferences = settings.preferences && writePreferences(settings.preferences);
-	const { forcePushes, chopApprovals } = approvalFields(settings);
+	const { forcePushes, reviewsSeen, chopApprovals } = approvalFields(settings);
 	// Written only once an icon is set, so a file without icons stays as it was.
 	const icons = hasIcons(settings.icons) ? writeIcons(settings.icons) : null;
 	return `${JSON.stringify({
@@ -358,6 +369,7 @@ export function serializeSettings(settings: Settings): string {
 		...(layout ? { layout } : {}),
 		...(preferences ? { preferences } : {}),
 		...(forcePushes ? { forcePushes } : {}),
+		...(reviewsSeen ? { reviewsSeen } : {}),
 		...windowField(settings.window),
 		...(chopApprovals ? { chopApprovals } : {}),
 		...botFields(settings),

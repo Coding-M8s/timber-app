@@ -273,3 +273,30 @@ describe("a snoozed row (issue 533)", () => {
 		expect(renderToStaticMarkup(<WorktreeRow worktree={busy} selected={false} onSelect={() => {}} snooze={{ snoozed: false, note: null }} />)).toBe(render(busy));
 	});
 });
+
+describe("a new review round on the row (issue 731)", () => {
+	const reviewed: Worktree = { ...clean, review: { round: 3, by: "alice" }, newReview: { round: 3, by: "alice" } };
+
+	test("is an outlined chip with a magnifier and the round, right after what the worktree is for, with its sentence as tooltip", () => {
+		const markup = render(reviewed);
+		const chip = /<span class="row-new-review" title="([^"]*)" aria-hidden="true">(<svg.*?<\/svg>)(.*?)<\/span>/.exec(markup);
+		expect(chip?.[1]).toBe("New review round 3 by alice.");
+		expect(chip?.[2]).toContain("<circle");
+		expect(chip?.[3]).toBe("review 3");
+		// After the lead, before anything else on the second line, and not a button.
+		const line = /<div class="row-line row-meta"[^>]*>(.*)<\/div>/.exec(markup)![1]!;
+		expect(line.indexOf("row-new-review")).toBeGreaterThan(line.indexOf("Worktree"));
+		expect(markup).not.toMatch(/<button[^>]*row-new-review/);
+	});
+
+	test("says its sentence to assistive technology with the row, and is left out once seen", () => {
+		expect(descriptionOf(render(reviewed))).toContain("New review round 3 by alice.");
+		expect(describeRowMarkers({ ...reviewed, newReview: { round: 2, by: null } }).find(marker => marker.kind === "new-review")).toEqual({
+			kind: "new-review", place: "review", text: "review 2", tooltip: "New review round 2.",
+		});
+		const { newReview: _seen, ...rest } = reviewed;
+		const seen = render(rest);
+		expect(seen).not.toContain("row-new-review");
+		expect(descriptionOf(seen) ?? "").not.toContain("review");
+	});
+});

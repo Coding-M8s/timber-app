@@ -1,0 +1,27 @@
+/*
+ * A review round the person has not seen (issue 731): a magnifier and
+ * "review 3" in a thin outline, in the text color, right after what the
+ * worktree is for on a sidebar row. Its words say it, so it is never told by
+ * color alone. Not a button: a click on it selects the row, as anywhere on
+ * the line. The desktop (src/mainview/stylesheets.ts) and the phone page
+ * (src/phone/main.tsx) both load this file.
+ */
+.row-new-review {
+	flex: none;
+	align-self: center;
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 0 4px;
+	border: 1px solid var(--text);
+	border-radius: 4px;
+	color: var(--text);
+	font-size: 11px;
+	line-height: 14px;
+	white-space: nowrap;
+}
+
+.row-new-review .activity-glyph {
+	flex: none;
+	display: block;
+}

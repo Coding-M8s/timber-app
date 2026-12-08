@@ -38,6 +38,14 @@ export interface ReviewTabs {
 	sync(worktreeId: string, quiet?: boolean): Promise<void>;
 	/** After a fetch of a repository ended: sync the shown worktree's review when it has one. */
 	fetched(repository: string): void;
+	/**
+	 * The listing says the worktree's branch has round `round`, newer than
+	 * its tab shows (issue 731): read it, and sync once more when the read
+	 * does not bring it and background fetching is on, as the round may be on
+	 * the review remote only. Once per round, so a round Timber cannot bring
+	 * is not asked for again and again.
+	 */
+	catchUp(worktreeId: string, round: number, background: boolean): Promise<void>;
 	/** Record the person's own decision. Never throws. */
 	decide(worktreeId: string, decision: ReportDecision): string | null;
 	/** Run a decision that failed again. */
@@ -78,6 +86,8 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	 * later answer never pulls the person back from where they went since.
 	 */
 	const wanted = new Map<string, { round: number; tabShown: boolean }>();
+	/** The latest listed round each worktree's tab was brought up to, by `catchUp`. */
+	const caughtUp = new Map<string, number>();
 
 	const tab = (worktreeId: string): ReviewTab | undefined => state().reviewTabs[worktreeId];
 	const change = (worktreeId: string, patch: Partial<ReviewTab>) => {
@@ -276,6 +286,13 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			if (selected === null || selected.repository !== repository) return;
 			// A branch with no review yet is synced too, so a round published since shows.
 			if (tab(selected.worktree)) void sync(selected.worktree, true);
+		},
+		async catchUp(worktreeId, round, background) {
+			const behind = () => (tab(worktreeId)?.record?.round ?? 0) < round;
+			if (state().reviewUnsupported || !tab(worktreeId) || !behind() || (caughtUp.get(worktreeId) ?? 0) >= round) return;
+			caughtUp.set(worktreeId, round);
+			await read(worktreeId);
+			if (background && behind()) await sync(worktreeId, true);
 		},
 		decide,
 		retry(worktreeId, slug) {

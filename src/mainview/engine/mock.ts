@@ -37,6 +37,7 @@ import {
 } from "../../shared/timber-done";
 import type { PullRequestEntry } from "../../shared/pull-requests";
 import type { FetchFailureKind, FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
+import type { ReviewSeen } from "../../shared/review-rounds";
 import type { RebaseResult } from "../../shared/timber-rebase";
 import type { SetBaseResult } from "../../shared/timber-base";
 import { readTimberResult } from "../../shared/timber-result";
@@ -722,6 +723,15 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	forcePush(path: string, branch: string): number | null;
 	/** Every force-push the interface said the person saw, oldest first. */
 	seenForcePushes(): ForcePushSeen[];
+	/**
+	 * Act out a new round of a branch's review in the repository at `path`
+	 * (issue 731), by `by`: its worktree is marked with it until the interface
+	 * says it was seen, and the interface is told. Answers whether a worktree
+	 * of that repository is on that branch.
+	 */
+	markNewReview(path: string, branch: string, round: number, by: string | null): boolean;
+	/** Every review round the interface said the person saw, oldest first. */
+	seenReviewRounds(): ReviewSeen[];
 }
 
 export const FETCH_ENDINGS = ["fetches", "offline", "authentication", "failed"] as const;
@@ -1049,6 +1059,7 @@ export function createMockEngine(
 	let agentPullRequests = 0;
 	const running = new Map<string, Promise<FetchResult>>();
 	const seen: ForcePushSeen[] = [];
+	const seenRounds: ReviewSeen[] = [];
 	const fetchOf = (path: string): RepositoryFetch => fetches.get(path) ?? { repository: path, fetching: false, lastFetched: null, failure: null };
 	const tellFetch = (status: RepositoryFetch) => {
 		fetches.set(status.repository, status);
@@ -1059,19 +1070,22 @@ export function createMockEngine(
 	};
 	let changeTimer: ReturnType<typeof setInterval> | null = null;
 	let agentFiles = 0;
-	/** Change the sync state of every worktree of `path` on `branch`. Answers whether one was there. */
-	const changeSync = (path: string, branch: string, change: (sync: SyncState | null) => SyncState | null): boolean => {
+	/** Change every worktree of `path` on `branch`. Answers whether one was there. */
+	const changeWorktree = (path: string, branch: string, change: (worktree: Worktree) => Worktree): boolean => {
 		let found = false;
 		current = current.map(repository => repository.path !== path ? repository : withFetchFlag({
 			...repository,
 			worktrees: repository.worktrees.map(candidate => {
 				if (candidate.branch !== branch) return candidate;
 				found = true;
-				return { ...candidate, sync: change(candidate.sync) };
+				return change(candidate);
 			}),
 		}));
 		return found;
 	};
+	/** Change the sync state of every worktree of `path` on `branch`. Answers whether one was there. */
+	const changeSync = (path: string, branch: string, change: (sync: SyncState | null) => SyncState | null): boolean =>
+		changeWorktree(path, branch, candidate => ({ ...candidate, sync: change(candidate.sync) }));
 
 	// The Done dialog. As in the main process, what a preview printed stays here and the interface gets a name for it.
 	const ignored = new Map<string, readonly string[]>(Object.entries(sampleIgnored));
@@ -2248,6 +2262,25 @@ export function createMockEngine(
 			return at;
 		},
 		seenForcePushes: () => structuredClone(seen),
+		reviewSeen(next) {
+			seenRounds.push(structuredClone(next));
+			// As the main process does: told only when the mark went.
+			let cleared = false;
+			changeWorktree(next.repository, next.branch, worktree => {
+				if (worktree.newReview === undefined || worktree.newReview.round > next.round) return worktree;
+				cleared = true;
+				const { newReview: _seen, ...rest } = worktree;
+				return rest;
+			});
+			if (cleared) announce(next.repository);
+		},
+		markNewReview(path, branch, round, by) {
+			const review = { round, by };
+			const found = changeWorktree(path, branch, worktree => ({ ...worktree, review, newReview: review }));
+			if (found) announce(path);
+			return found;
+		},
+		seenReviewRounds: () => structuredClone(seenRounds),
 		failReads(message) {
 			failure = message;
 		},

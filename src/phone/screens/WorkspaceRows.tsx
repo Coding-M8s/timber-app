@@ -193,6 +193,7 @@ function WorktreeItem({ repository, worktree, ...props }: WorkspaceListProps & {
 			<div className="row-line row-meta" onClick={open}>
 				{look.progress !== null && <ProgressMark progress={look.progress} />}
 				<Lead look={look} />
+				{drawMarkers(look, "review", row.host, openWebLink, replaced)}
 				<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} />
 				<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
 				{drawMarkers(look, "changes", row.host, openWebLink, replaced)}

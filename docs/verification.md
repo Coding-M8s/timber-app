@@ -13550,3 +13550,60 @@ On 2026-12-08, on Linux x64 with Bun 1.4.5:
 - Not verified: saving a base on open against a real Timber with
   `open --base` (Timber PR 300, unreleased); the app pins 0.5.0. A click in
   the desktop app, Windows, macOS, and the full suite (CI runs it).
+
+## Show on a worktree row when its branch has a new review (issue 731)
+
+- `tests/review-rounds.test.ts`: the refspec
+  (`+refs/timber/reviews/*:refs/timber/app-reviews/<remote>/*`, none for a
+  remote name that cannot be one part of a ref), the review remote as
+  Timber chooses it (configured, else origin, else the only remote),
+  parsing the review refs, the latest round and who ran it, the seen
+  rounds read from the settings file, and the seen-versus-latest
+  comparison: a newer round marks, a decision (same round) does not, a
+  review gone forgets its entry, a listing older than what was seen keeps
+  it, and branch names such as `constructor` or `__proto__` never reach a
+  prototype. Against a real repository: the newer of the local review and
+  the review remote's copy, other remotes and Timber's own copies left
+  out, no ref or file changed, and the review remote read from `git
+  remote` and Timber's settings.
+- `tests/fetcher.test.ts`: with background fetching on, the review
+  remote's fetch carries the refspec and no destination in
+  `refs/timber/reviews/` or `refs/timber/review-remotes/`; off, or with
+  the review remote unknown or untracked, none. Against real repositories:
+  a review pushed by someone else lands in
+  `refs/timber/app-reviews/origin/`, the local review ref and Timber's
+  copy are not moved, the repository is reported changed, and a review
+  deleted on the remote is pruned from the app's copy only; with
+  background fetching off nothing under `refs/timber` is written.
+- `tests/reviews-seen.test.ts`: the `reviewsSeen` part of the settings
+  file round-trips and a damaged one costs nothing else; a round marks
+  until seen, stays seen across a restart, is never lowered, and a
+  repository leaving the list drops its entries; a failed save warns
+  without branch names.
+- `tests/review-tabs.test.ts`: `catchUp` reads, syncs once more only when
+  the read did not bring the round and background fetching is on, and asks
+  once per round.
+- `tests/review-mark-store.test.tsx`: over the mock engine, the chip shows
+  until the Review tab shows the round in a shown, focused window, is told
+  once, is told again when the same round is marked again, and is not seen
+  with another tab, a hidden window, or no focus.
+- `tests/worktree-row.test.tsx`: the chip's class, magnifier, `review 3`
+  text, tooltip "New review round 3 by alice.", place after the lead, not
+  a button, and the sentence in the row's description.
+- `bun run test` on those files and the files that import the changed
+  modules (git-fetch, repository-reader, settings, settings-parse,
+  force-pushes, review-tab-view, review-link-store, worktree-row-parts,
+  format, fetch-store, phone-rows, phone-format, row-lead-format, store,
+  phone-demo-engine, phone-bridge, row-activity-marks,
+  pull-request-markers, preferences, sidebar-row-width-browser,
+  review-tab-browser): 588 pass, 1 skip, 0 fail.
+- `bun run typecheck` and `bun run check:fallow:quick`: pass. `bunx
+  --no-install fallow audit --base origin/main`: pass; one advisory,
+  `css-token-drift` for the chip's 11px type, which the approved design
+  asks for.
+- Drawn in a real browser over the mock engine in Timber Dark and Timber
+  Light, the chip matched the approved mock.
+- Not verified: a round pushed to a real GitHub or Bitbucket remote (the
+  refspec is plain Git, tested against local bare remotes), the
+  watcher-to-chip timing in the desktop app, the phone rows in a browser,
+  Windows, macOS, and the full suite (CI runs it).

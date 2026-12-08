@@ -9,6 +9,7 @@ import { type ForcePushMarks, type RepositoryFetch, withForcePushes } from "../s
 import { manualClock } from "./support/clock";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
+import { placeReview, reviewCommit } from "./support/reviews";
 
 const settle = async () => {
 	for (let round = 0; round < 10; round++) await Bun.sleep(0);
@@ -105,14 +106,14 @@ function plainAnswer(state: { offline: boolean } = { offline: false }) {
 }
 const plainRepository = (state?: { offline: boolean }) => scriptedGit(plainAnswer(state));
 
-function scheduled(runGit: RunGit, marks?: ForcePushMarks) {
+function scheduled(runGit: RunGit, marks?: ForcePushMarks, reviewRemote?: (target: WatchTarget) => Promise<string | null>) {
 	const clock = manualClock();
 	const changed: string[] = [];
 	const statuses: RepositoryFetch[] = [];
 	const saved: ForcePushMarks[] = [];
 	const fetcher = createFetcher({
 		runGit, onChanged: path => changed.push(path), onStatus: status => statuses.push(status), schedule: clock.schedule, now: clock.now,
-		environment: {}, ...(marks ? { marks } : {}), saveMarks: next => saved.push(next),
+		environment: {}, ...(marks ? { marks } : {}), saveMarks: next => saved.push(next), ...(reviewRemote ? { reviewRemote } : {}),
 	});
 	async function advance(milliseconds: number) {
 		clock.advance(milliseconds);
@@ -290,6 +291,49 @@ describe("createFetcher, when it fetches", () => {
 			"--", "origin", "+refs/heads/*:refs/remotes/origin/*",
 		]]);
 		expect(scripted.fetches()[0]!.env).toEqual({ GIT_SSH_COMMAND: BATCH_SSH_COMMAND });
+	});
+
+	test("with background fetching on, the review remote's reviews come in its fetch, into the app's own namespace only; off, never", async () => {
+		const scripted = scriptedGit((args, network) => {
+			if (network) return {};
+			if (args.includes("refs/heads")) return { stdout: tracks("main") + tracks("fork", "upstream") };
+			if (args.includes("core.sshCommand")) return { exitCode: 1 };
+			if (args.includes("remote.origin.fetch")) return { stdout: "+refs/heads/*:refs/remotes/origin/*\n" };
+			if (args.includes("remote.upstream.fetch")) return { stdout: "+refs/heads/*:refs/remotes/upstream/*\n" };
+			return {};
+		});
+		const asked: WatchTarget[] = [];
+		const { fetcher } = scheduled(scripted.runGit, undefined, async target => {
+			asked.push(target);
+			return "origin";
+		});
+		fetcher.sync([REPO]);
+		fetcher.configure({ background: true, intervalMinutes: 5 });
+		await fetcher.fetchNow(REPO.path);
+		const fetched = () => scripted.fetches().map(call => call.args.slice(call.args.indexOf("--") + 1));
+		expect(fetched()).toEqual([
+			["origin", "+refs/heads/*:refs/remotes/origin/*", "+refs/timber/reviews/*:refs/timber/app-reviews/origin/*"],
+			["upstream", "+refs/heads/*:refs/remotes/upstream/*"],
+		]);
+		expect(asked).toEqual([REPO]);
+		// Never a destination in Timber's own namespaces.
+		expect(scripted.fetches().flatMap(call => call.args).some(arg => /:refs\/timber\/(reviews|review-remotes)\//.test(arg))).toBe(false);
+
+		scripted.calls.length = 0;
+		fetcher.configure({ background: false, intervalMinutes: 5 });
+		await fetcher.fetchNow(REPO.path);
+		expect(fetched()).toEqual([["origin", "+refs/heads/*:refs/remotes/origin/*"], ["upstream", "+refs/heads/*:refs/remotes/upstream/*"]]);
+	});
+
+	test("fetches no reviews when the review remote cannot be told, or is one no branch tracks", async () => {
+		for (const remote of [null, "elsewhere"]) {
+			const scripted = plainRepository();
+			const { fetcher } = scheduled(scripted.runGit, undefined, async () => remote);
+			fetcher.sync([REPO]);
+			fetcher.configure({ background: true, intervalMinutes: 5 });
+			await fetcher.fetchNow(REPO.path);
+			expect(scripted.fetches().map(call => call.args.at(-1))).toEqual(["+refs/heads/*:refs/remotes/origin/*"]);
+		}
 	});
 
 	test("with no remote left to fetch, nothing reaches the network and it says so: not fetched, and an old failure goes", async () => {
@@ -870,6 +914,48 @@ describe("createFetcher against real repositories", () => {
 		expect(head(mine, "origin/main")).toBe(head(theirs, "main"));
 		expect(git(mine, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/doomed").trim()).toBe("");
 		expect(() => git(mine, "rev-parse", "--verify", "-q", "FETCH_HEAD")).toThrow();
+	});
+
+	test("a review pushed by someone else comes into the app's copy, never moving the local review or Timber's copy, and a deleted one's copy goes", async () => {
+		const changed: string[] = [];
+		const fetcher = createFetcher({
+			runGit: createGitRunner("git", testEnvironment), onChanged: path => changed.push(path), onStatus: () => {}, environment: testEnvironment,
+			reviewRemote: async () => "origin",
+		});
+		fetcher.sync([target]);
+		fetcher.configure({ background: true, intervalMinutes: 60 });
+		await fetcher.fetchNow(mine);
+		changed.length = 0;
+		// Decisions not pushed yet on the local review, and Timber's last fetched copy.
+		const local = placeReview(mine, reviewCommit(root, { 1: "alice" }, { sam: "{}" }), "refs/timber/reviews/feature");
+		const timbers = placeReview(mine, reviewCommit(root, { 1: "alice" }), "refs/timber/review-remotes/origin/feature");
+		const pushed = placeReview(remote, reviewCommit(root, { 1: "alice", 2: "alice" }), "refs/timber/reviews/feature");
+
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		const ref = (name: string) => git(mine, "for-each-ref", "--format=%(objectname)", name).trim();
+		expect(ref("refs/timber/app-reviews/origin/feature")).toBe(pushed);
+		expect(ref("refs/timber/reviews/feature")).toBe(local);
+		expect(ref("refs/timber/review-remotes/origin/feature")).toBe(timbers);
+		expect(changed).toEqual([mine]);
+
+		git(remote, "update-ref", "-d", "refs/timber/reviews/feature");
+		changed.length = 0;
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		expect(ref("refs/timber/app-reviews/origin/feature")).toBe("");
+		expect(ref("refs/timber/reviews/feature")).toBe(local);
+		expect(ref("refs/timber/review-remotes/origin/feature")).toBe(timbers);
+		expect(changed).toEqual([mine]);
+	});
+
+	test("with background fetching off, no review is fetched", async () => {
+		const fetcher = createFetcher({
+			runGit: createGitRunner("git", testEnvironment), onChanged: () => {}, onStatus: () => {}, environment: testEnvironment, reviewRemote: async () => "origin",
+		});
+		fetcher.sync([target]);
+		fetcher.configure({ background: false, intervalMinutes: 60 });
+		placeReview(remote, reviewCommit(root, { 1: "alice" }), "refs/timber/reviews/feature");
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		expect(git(mine, "for-each-ref", "refs/timber").trim()).toBe("");
 	});
 
 	test("a remote no local branch tracks is not fetched", async () => {

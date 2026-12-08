@@ -4,6 +4,7 @@ import { readAppearance } from "./appearance";
 import { browserPlatform } from "./platform";
 import "./styles.css";
 import "../mainview/status-colors.css";
+import "../mainview/review-chip.css";
 
 // Timber Light or Timber Dark, through the desktop's own theme variables, as the saved choice says, before the first draw.
 const platform = browserPlatform();

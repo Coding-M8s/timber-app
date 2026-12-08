@@ -16,6 +16,7 @@ import type { ChopList, ChopsRequest, RunChopRequest, RunChopResult } from "./ch
 import type { BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
+import type { ReviewSeen } from "./review-rounds";
 import type { FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
 import type { IndexWriteRequest, IndexWriteResult } from "./index-writes";
 import type { CommitRequest, CommitResult } from "./commit-staged";
@@ -438,6 +439,13 @@ export interface Engine {
 	 * reported changed when a mark went.
 	 */
 	forcePushSeen(seen: ForcePushSeen): void;
+	/**
+	 * Say that the person saw a round of a branch's review in its Review tab
+	 * (issue 731), so the row's mark for it goes and stays gone after a
+	 * restart. A round seen already is never lowered. Nothing comes back; the
+	 * repository is reported changed when the mark went.
+	 */
+	reviewSeen(seen: ReviewSeen): void;
 	/**
 	 * How the window was arranged when the layout was last saved: the sidebar
 	 * width, the collapsed repository groups, and the repositories whose setup

@@ -52,6 +52,7 @@ import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-for
 import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
 import type { WorktreeHandoff } from "../../shared/handoff";
 import { type FetchResult, type ForcePushSeen, type RepositoryFetch, fetchEnded } from "../../shared/git-fetch";
+import type { ReviewSeen } from "../../shared/review-rounds";
 import { type ChopList, type ListedChop, type RunChopResult, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { reviewWaiting } from "../agent-sessions";
 import { describePromptCopied, describePromptCopiedNoAgentFound, describePromptSent } from "../chop-format";
@@ -1493,6 +1494,67 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/*
+	 * A new review round marks its worktree's row (issue 731) until the
+	 * person has seen it: the latest round showed in the selected worktree's
+	 * Review tab while the window showed and had the focus. The engine is told
+	 * the round the tab showed, which may be older than the listed one while
+	 * the tab could not sync: then the row stays marked. Each round is told once.
+	 */
+	let toldReviewSeen: string | null = null;
+
+	/** After a change: bring the Review tab up to a new round the listing brought, and say a round was seen. */
+	function followReviewMarks(change: Partial<AppState>): void {
+		if (change.repositories) catchUpReview();
+		noteReviewSeen();
+	}
+
+	/** The selected worktree and its branch, while its row is marked with a new review round. */
+	function markedSelection() {
+		const selected = selectedWorktree(state);
+		const branch = selected?.worktree.branch;
+		return selected && branch && selected.worktree.newReview !== undefined ? { selected, branch } : null;
+	}
+
+	/** The round the selected worktree's Review tab shows now, while its row is marked with a new one, or null. */
+	function reviewShownNow(): ReviewSeen | null {
+		const marked = state.tab === "review" && state.board === null ? markedSelection() : null;
+		if (marked === null) return null;
+		const { selected, branch } = marked;
+		const shown = state.reviewTabs[selected.worktree.id];
+		const round = shown?.record?.round;
+		// An older round picked in the tab is not the new one.
+		if (round == null || shown!.round !== null || shown!.branch !== branch) return null;
+		return { repository: selected.repository.path, branch, round };
+	}
+
+	function noteReviewSeen(): void {
+		if (!attending || !windowState.visible || !windowState.focused) return;
+		const seen = reviewShownNow();
+		// Nothing marked to see: a round marked again later, as after a review deleted and published again, is told again.
+		if (seen === null) {
+			if (markedSelection() === null) toldReviewSeen = null;
+			return;
+		}
+		const told = JSON.stringify([seen.repository, seen.branch, seen.round]);
+		if (told === toldReviewSeen) return;
+		toldReviewSeen = told;
+		try {
+			engine.reviewSeen(seen);
+		} catch {
+			// The mark stays, and is seen again next time.
+			toldReviewSeen = null;
+		}
+	}
+
+	/** The selected worktree's row has a round its Review tab does not show yet: bring the tab up to it. */
+	function catchUpReview(): void {
+		const selected = selectedWorktree(state);
+		const round = selected?.worktree.newReview?.round;
+		if (!selected || round === undefined || !timberReady(state)) return;
+		void reviewTabs.catchUp(selected.worktree.id, round, state.preferences.fetch.background);
+	}
+
+	/*
 	 * Linked issues come from trackers through Timber, one worktree per run,
 	 * so they are read as often as pull requests: when a worktree is first
 	 * listed with a link or its link changes, and for every linked worktree
@@ -1705,6 +1767,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		for (const listener of [...listeners]) listener();
 		attend();
 		noteForcePush();
+		followReviewMarks(change);
 		followFileTree();
 		fileViewer.follow();
 	}
@@ -6899,7 +6962,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		lookReview(repository, worktreeId) {
 			const worktree = worktreeOf(repository, worktreeId);
 			if (!worktree || !timberReady(state)) return;
-			void reviewTabs.look(repository, worktreeId, worktree.path, worktree.branch, state.preferences.fetch.background);
+			void reviewTabs.look(repository, worktreeId, worktree.path, worktree.branch, state.preferences.fetch.background).then(() => catchUpReview());
 		},
 		syncReview: worktreeId => reviewTabs.sync(worktreeId),
 		decideReview: (worktreeId, decision) => reviewTabs.decide(worktreeId, decision),

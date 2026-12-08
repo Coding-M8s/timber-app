@@ -14,6 +14,7 @@ import type { BackupDeleteRequest, BackupRestoreRequest } from "./backups";
 import type { AgentId } from "./agent-registry";
 import type { Engine } from "./engine";
 import type { ForcePushSeen, RepositoryFetch } from "./git-fetch";
+import type { ReviewSeen } from "./review-rounds";
 import type { FileChangesRequest, FileDiffRequest } from "./file-changes";
 import type { IndexWriteRequest } from "./index-writes";
 import type { CommitRequest } from "./commit-staged";
@@ -296,6 +297,8 @@ export type AppRPC = {
 			attend: Attention;
 			/** The person saw a branch marked force-pushed (see `Engine.forcePushSeen`). */
 			forcePushSeen: ForcePushSeen;
+			/** The person saw a round of a branch's review (see `Engine.reviewSeen`). */
+			reviewSeen: ReviewSeen;
 			/** The interface has drawn itself, so the window can show (see `Engine.windowReady`). */
 			windowReady: {};
 			/** How many files the window holds unsaved edits of (see `Engine.reportUnsavedFiles`). */

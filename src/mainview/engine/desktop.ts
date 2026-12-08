@@ -135,6 +135,7 @@ export function createDesktopEngine(): Engine {
 		fetchNow: repository => rpc.request.fetchNow({ repository }, { maxRequestTime: Infinity }),
 		onFetchChanged: fetches.add,
 		forcePushSeen: seen => rpc.send.forcePushSeen(seen),
+		reviewSeen: seen => rpc.send.reviewSeen(seen),
 		loadLayout: () => rpc.request.loadLayout({}),
 		saveLayout: layout => rpc.request.saveLayout({ layout }),
 		loadPreferences: () => rpc.request.loadPreferences({}),

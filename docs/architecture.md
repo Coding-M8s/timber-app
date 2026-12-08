@@ -1719,7 +1719,9 @@ repository through the path described [above](#shared-state-and-live-updates).
 Ahead and behind counts, "upstream gone", and "force-pushed" are only as
 good as the last fetch. So the app fetches every repository in the list, in
 the background and when asked, without anyone fetching by hand. The
-fetcher's own fetches write only remote-tracking refs. Pull's fetch (see
+fetcher's own fetches write only remote-tracking refs and, while background
+fetching is on, the app's own copies of the review remote's reviews (see
+"New review rounds" below). Pull's fetch (see
 [sync actions](#sync-actions)) takes the same turn but runs the plain `git
 fetch <remote>` it showed, so, like a fetch typed in a terminal, it follows
 the remote's configured refspecs and may also fetch tags and write
@@ -1870,6 +1872,50 @@ the remote's configured refspecs and may also fetch tags and write
   is not marked, unless it lands while the app's fetch is on the network:
   the comparison cannot tell who moved the ref. Such a mark goes as soon
   as the branch is level with its upstream, which a push leaves it.
+- **New review rounds (issue 731).** A branch's review lives on
+  `refs/timber/reviews/<branch>`, and Timber keeps its last fetched copy on
+  `refs/timber/review-remotes/<remote>/<branch>`, which it reads to tell that
+  a review was deleted on the remote. The app writes neither. While
+  background fetching is on, the fetch of the review remote adds one more
+  refspec, `+refs/timber/reviews/*:refs/timber/app-reviews/<remote>/*`
+  (`reviewRefspec` in `src/shared/review-rounds.ts`), so the same `git
+  fetch` copies the remote's reviews into a namespace of the app's own,
+  which Timber never reads, and `--prune` drops the copy of a review deleted
+  there. It is plain Git, so it works the same on GitHub and Bitbucket. The
+  review remote is Timber's: its effective `remote` setting, read through
+  `timber __app-config read` only when a settings file exists, else
+  `origin`, else the only remote (`readReviewRemote` in
+  `src/bun/review-rounds.ts`). It is fetched only when a local branch tracks
+  it, as any remote, and never alone; when it cannot be told, or its name
+  cannot be one part of a ref (a slash, a leading dot or dash), no review is
+  fetched. With background fetching off, Fetch now fetches no review, and
+  the copies, no longer kept current, are not read either: only the local
+  review counts, so a review published in a worktree still marks its row. A
+  fetch that moved a copy reports its repository as a moved branch does.
+  Reading the repository (`src/bun/repository-reader.ts`) then gives each
+  worktree's branch its latest round (`Worktree.review`): the newer of the
+  local review and the review remote's copy, from `git ls-tree` of
+  `rounds/` and the round's `review.json` for who ran it (`ranBy`, made one
+  safe line). Each commit is read once and remembered. A review published
+  in a worktree moves the local ref, which the watcher hears, so the row
+  shows it within the watcher's two seconds. The main process
+  (`src/bun/reviews-seen.ts`) marks a worktree with `newReview` while that
+  round is newer than the last one the person saw, kept per repository and
+  branch in the settings file (`reviewsSeen`). The window sends
+  `reviewSeen` with the round its Review tab shows, once the tab shows it
+  in the selected worktree while the window shows and has the focus; a
+  round seen is never lowered. When the listing has a newer round than the
+  tab, the tab reads again, and syncs once more when background fetching is
+  on (`catchUp` in `src/mainview/store/review-tabs.ts`), so the round the
+  row names is the one the tab shows. A decision adds no round, so the
+  person's own never marks the row; a round replaced with `--round <n>`
+  keeps its number and does not either. A branch's entry goes when its
+  worktree has no review any more, so a review deleted and published again
+  marks the row from round 1 once a listing saw it gone, and a repository's
+  when it leaves the list. A listing whose round is older than the one seen,
+  as one read just before a sync brought a newer round, marks nothing and
+  keeps the entry. A round marked again after it was seen is told again. Right after this ships, every branch with a review shows it
+  once, as nothing was seen yet.
 - **Reporting.** A fetch that moved a remote-tracking ref, or a mark, reports
   its repository through the refresh policy, so the window reloads it as for
   any other change, and a hidden window catches up when it returns. The
