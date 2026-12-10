@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { InstallControlsView } from "../src/mainview/components/AppUpdate";
-import { type Context, MarkdownAnchor, MarkdownView } from "../src/mainview/components/MarkdownView";
+import { type Context, MarkdownAnchor, MarkdownView, blocks } from "../src/mainview/components/MarkdownView";
 import { RestartPromptView } from "../src/mainview/components/settings/RestartPrompt";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { updateConfirmText } from "../src/mainview/app-update-format";
 import { afterSave, describeQuitQuestion, describeUnsavedFileQuestion, describeUnsavedFiles, hasUnsavedEdits, unsavedFileCount } from "../src/mainview/file-view-format";
-import { decodeEntities, headingId, headingIds, markdownLink } from "../src/mainview/markdown-format";
+import { decodeEntities, headingId, headingIds, markdownLink, markdownTokens, taskBoxes } from "../src/mainview/markdown-format";
 import { restartStepAfterPlan } from "../src/mainview/restart-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileView } from "../src/mainview/store/state";
@@ -118,7 +118,7 @@ describe("rendering Markdown", () => {
 		const opened: string[] = [];
 		const files: string[] = [];
 		const scrolled: string[] = [];
-		const context: Context = { path: "docs/a.md", onOpenLink: url => opened.push(url), onOpenFile: path => files.push(path), nextHeadingId: headingIds(), scrollTo: id => scrolled.push(id) };
+		const context: Context = { path: "docs/a.md", onOpenLink: url => opened.push(url), onOpenFile: path => files.push(path), nextHeadingId: headingIds(), scrollTo: id => scrolled.push(id), tasks: new Map() };
 		const follow = (href: string, how: "click" | "enter" | "space") => {
 			const element = MarkdownAnchor({ target: markdownLink(href, context.path), href, context, children: "x" }) as ReactElement<{ onClick?: (event: unknown) => void; onKeyDown?: (event: unknown) => void; href?: string }>;
 			expect(element.props.href).toBeUndefined();
@@ -458,5 +458,170 @@ describe("the Markdown reader in the File tab", () => {
 
 		store.discardEdits(FEATURE.id);
 		expect(engine.unsavedFilesReported()).toBe(0);
+	});
+});
+
+describe("ticking a task in the rendered Markdown", () => {
+	const boxes = (markup: string) => [...markup.matchAll(/<input type="checkbox" class="markdown-checkbox"[^>]*\/>/g)].map(match => match[0]);
+	const enabled = (markup: string) => boxes(markup).filter(box => !box.includes("disabled"));
+
+	async function opened(text: string, path = "tasks.md") {
+		const engine = createMockEngine();
+		engine.setWorktreeFile(FEATURE.path, path, text);
+		const store = await started(engine);
+		store.openFile(FEATURE.id, path);
+		await settle();
+		return { engine, store };
+	}
+
+	test("a box can be clicked when the text can be changed, and says what a click does", () => {
+		const markup = renderToStaticMarkup(<MarkdownView text={"- [x] done\n- [ ] to do\n"} path="docs/plan.md" onOpenLink={nothing} onOpenFile={nothing} onToggleTask={nothing} />);
+		expect(boxes(markup)).toEqual([
+			'<input type="checkbox" class="markdown-checkbox" aria-label="Mark not done" title="Mark not done" checked=""/>',
+			'<input type="checkbox" class="markdown-checkbox" aria-label="Mark done" title="Mark done"/>',
+		]);
+		// An issue's text, with no way to open files or tick tasks, keeps every box disabled.
+		const issue = renderToStaticMarkup(<MarkdownView text={"- [ ] to do\n"} path="" onOpenLink={nothing} />);
+		expect(boxes(issue)).toEqual(['<input type="checkbox" class="markdown-checkbox" disabled="" readOnly="" aria-label="Not done"/>']);
+	});
+
+	test("a click on a box asks for its own task, in the order the tasks show, as it shows", () => {
+		const text = "- [ ] a\n  - [x] b\n    1. [ ] c\n- [x] d\n\n  more\n\n> - [ ] e\n";
+		const tokens = markdownTokens(text);
+		const toggled: [number, boolean][] = [];
+		const context: Context = {
+			path: "docs/plan.md", onOpenLink: nothing, onOpenFile: nothing, onToggleTask: (task, done) => toggled.push([task, done]),
+			nextHeadingId: headingIds(), scrollTo: nothing, tasks: new Map(taskBoxes(tokens).map((box, index) => [box, index])),
+		};
+		const inputs: ReactElement<{ onChange: () => void; type: string }>[] = [];
+		const walk = (node: unknown): void => {
+			if (Array.isArray(node)) node.forEach(walk);
+			else if (node !== null && typeof node === "object" && "props" in node) {
+				const element = node as ReactElement<{ type?: string; children?: unknown }>;
+				if (element.type === "input") inputs.push(element as ReactElement<{ onChange: () => void; type: string }>);
+				walk(element.props.children);
+			}
+		};
+		walk(blocks(tokens, context));
+		for (const input of inputs) input.props.onChange();
+		expect(toggled).toEqual([[0, false], [1, true], [2, false], [3, true], [4, false]]);
+	});
+
+	test("a click flips that task only and saves the file, as it was otherwise", async () => {
+		const { engine, store } = await opened("# Tasks\n\n- [ ] one\n  - [X] two\n\n1. [ ] three\n");
+		expect(enabled(render(store))).toHaveLength(3);
+
+		expect(await store.toggleTask(FEATURE.id, 1, true)).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("# Tasks\n\n- [ ] one\n  - [ ] two\n\n1. [ ] three\n");
+		expect(await store.toggleTask(FEATURE.id, 2, false)).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("# Tasks\n\n- [ ] one\n  - [ ] two\n\n1. [x] three\n");
+		// The file is not edited: no draft, no Save, nothing unsaved.
+		const view = store.getState().files[FEATURE.id]!;
+		expect(view).toMatchObject({ mode: "rendered", draft: null, saveProblem: null });
+		const markup = render(store);
+		expect(markup).not.toContain(">Unsaved</span>");
+		expect(markup).not.toContain(">Save</button>");
+		expect(enabled(markup)[2]).toContain('aria-label="Mark not done"');
+	});
+
+	test("a file with CR LF line endings keeps them", async () => {
+		const { engine, store } = await opened("- [ ] one\r\n- [ ] two\r\n");
+		expect(await store.toggleTask(FEATURE.id, 1, false)).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\r\n- [x] two\r\n");
+	});
+
+	test("a file changed on disk since it was read shows the save problem and is not written over", async () => {
+		const { engine, store } = await opened("- [ ] one\n");
+		engine.setWorktreeFile(FEATURE.path, "tasks.md", "- [ ] one\n- [ ] the agent's\n");
+
+		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n- [ ] the agent's\n");
+		expect(store.getState().files[FEATURE.id]).toMatchObject({ draft: "- [x] one\n", saveProblem: { kind: "changed" } });
+		const markup = render(store);
+		expect(markup).toContain("tasks.md changed on disk since it was opened. Nothing was saved.");
+		expect(markup).toContain(">Save over it</button>");
+		// The ticked text is unsaved now, so no box can be clicked until it is saved or dropped.
+		expect(enabled(markup)).toEqual([]);
+
+		expect(await store.saveFile(FEATURE.id, { overwrite: true })).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
+	});
+
+	test("a draft with nothing unsaved follows the ticked file, and Edit shows it", async () => {
+		const { engine, store } = await opened("- [ ] one\n");
+		store.editFile(FEATURE.id);
+		store.showFileAs(FEATURE.id, "rendered");
+		expect(enabled(render(store))).toHaveLength(1);
+
+		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
+		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
+		expect(hasUnsavedEdits(store.getState().files[FEATURE.id]!)).toBe(false);
+		store.editFile(FEATURE.id);
+		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
+		expect(render(store)).not.toContain(">Unsaved</span>");
+	});
+
+	test("a draft started while the tick saves follows the file, and one typed meanwhile stays", async () => {
+		const { engine, store } = await opened("- [ ] one\n");
+		engine.delayFileSaves(20);
+		const saving = store.toggleTask(FEATURE.id, 0, false);
+		store.editFile(FEATURE.id);
+		expect(await saving).toBe(true);
+		expect(store.getState().files[FEATURE.id]?.draft).toBe("- [x] one\n");
+		expect(hasUnsavedEdits(store.getState().files[FEATURE.id]!)).toBe(false);
+
+		store.discardEdits(FEATURE.id);
+		const again = store.toggleTask(FEATURE.id, 0, true);
+		store.editFile(FEATURE.id);
+		store.changeDraft(FEATURE.id, "typed\n");
+		expect(await again).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n");
+		expect(store.getState().files[FEATURE.id]?.draft).toBe("typed\n");
+	});
+
+	test("nothing is ticked over unsaved edits, while saving, for a task shown otherwise, or in a file that is not Markdown", async () => {
+		const { engine, store } = await opened("- [ ] one\n");
+		store.editFile(FEATURE.id);
+		store.changeDraft(FEATURE.id, "- [ ] one\n- [ ] typed\n");
+		store.showFileAs(FEATURE.id, "rendered");
+		expect(boxes(render(store))).toHaveLength(2);
+		expect(enabled(render(store))).toEqual([]);
+		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		store.discardEdits(FEATURE.id);
+
+		// A box drawn before the file was read again: the task no longer shows as it did.
+		expect(await store.toggleTask(FEATURE.id, 0, true)).toBe(false);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [ ] one\n");
+
+		engine.delayFileSaves(20);
+		const saving = store.toggleTask(FEATURE.id, 0, false);
+		expect(store.getState().files[FEATURE.id]?.saving).toBe(true);
+		expect(enabled(render(store))).toEqual([]);
+		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(await saving).toBe(true);
+		expect(engine.readWorktreeFileNow(FEATURE.path, "tasks.md")).toBe("- [x] one\n");
+
+		const text = await opened("- [ ] one\n", "tasks.txt");
+		expect(await text.store.toggleTask(FEATURE.id, 0, false)).toBe(false);
+		expect(text.engine.readWorktreeFileNow(FEATURE.path, "tasks.txt")).toBe("- [ ] one\n");
+	});
+
+	test("a file outside the worktree shows its tasks disabled", async () => {
+		const engine = createMockEngine();
+		const outside = `${FEATURE.path}-notes/tasks.md`;
+		const store = await started({
+			...engine,
+			async readFileOutside(request) {
+				return request.path === outside ? { outcome: "read", path: outside, content: { kind: "text", text: "- [ ] one\n", lines: 1 } } : engine.readFileOutside(request);
+			},
+		});
+		store.openFile(FEATURE.id, outside);
+		await settle();
+		expect(store.getState().files[FEATURE.id]).toMatchObject({ outside: true, mode: "rendered" });
+		const markup = render(store);
+		expect(boxes(markup)).toHaveLength(1);
+		expect(enabled(markup)).toEqual([]);
+		expect(await store.toggleTask(FEATURE.id, 0, false)).toBe(false);
 	});
 });

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { terminalFontStack } from "../../shared/terminal-appearance";
 import { type EditorAction, OPEN_IN_EDITOR } from "../editor-format";
-import { describeImageSize, hasUnsavedEdits } from "../file-view-format";
+import { canTickTasks, describeImageSize, hasUnsavedEdits } from "../file-view-format";
 import { useStore } from "../store/react";
 import type { FileMode, FileView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -206,7 +206,13 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
 	if (mode === "rendered") {
 		return (
 			<div className="file-viewer-body file-viewer-rendered" tabIndex={0} aria-label={`${view.path}, rendered`}>
-				<MarkdownView text={text} path={view.path} onOpenLink={url => void store.openLink(url)} onOpenFile={path => store.openFile(id, path)} />
+				<MarkdownView
+					text={text}
+					path={view.path}
+					onOpenLink={url => void store.openLink(url)}
+					onOpenFile={path => store.openFile(id, path)}
+					onToggleTask={canTickTasks(view) ? (task, done) => void store.toggleTask(id, task, done) : undefined}
+				/>
 			</div>
 		);
 	}
@@ -232,7 +238,8 @@ function fileBody({ store, id, view, look, font, save }: FileViewerParts, memory
  * file shows in the small editor (`TextEditor`), ready to type, or read-only
  * with the reason when it is outside the worktree or its line endings could
  * not be saved as they were. A Markdown file shows rendered first, with a
- * switch to its source, read-only, and to Edit when it can be edited. A file
+ * switch to its source, read-only, and to Edit when it can be edited; its
+ * task boxes, rendered, tick a task and save the file at once. A file
  * outside the worktree shows its complete path above it, and has no Save and
  * no Open in editor, which opens only files of the worktree. An image shows
  * as a picture, view-only, with its size in pixels and on disk.

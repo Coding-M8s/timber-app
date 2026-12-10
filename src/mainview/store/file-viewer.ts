@@ -2,7 +2,8 @@ import type { Engine } from "../../shared/engine";
 import { relativePathProblem } from "../../shared/file-changes";
 import type { Schedule } from "../../shared/schedule";
 import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteResult, textToSave } from "../../shared/worktree-files";
-import { afterSave, canEditFile, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
+import { afterSave, canEditFile, canTickTasks, editableFileText, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
+import { toggleTask as toggledTask } from "../markdown-format";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
 import { fileReadStep, readOutdated, unheardRead } from "./open-file";
 import type { AppState, FileView } from "./state";
@@ -287,24 +288,56 @@ export function createFileViewer(host: FileViewerHost) {
 	async function save(worktreeId: string, options: { overwrite?: boolean } = {}): Promise<boolean> {
 		const view = host.state().files[worktreeId];
 		if (!view || view.draft === null || view.saving || view.outside) return false;
+		return saveText(worktreeId, view, view.draft, options);
+	}
+
+	/**
+	 * Tick or untick task `task` of an open Markdown file shown as `done`,
+	 * and save the file at once, through the same checks as Save; true when
+	 * it was written. Not while it saves or holds unsaved edits, and not when
+	 * the task no longer shows as `done` (the file was read again since).
+	 * When nothing was written, the ticked text stays as a draft, so the save
+	 * problem's Save over it writes it.
+	 */
+	async function toggleTask(worktreeId: string, task: number, done: boolean): Promise<boolean> {
+		const view = host.state().files[worktreeId];
+		if (!view || !canTickTasks(view)) return false;
+		// The text shown, which can be edited, so it is not null.
+		const text = view.draft ?? editableFileText(view)!;
+		const toggled = toggledTask(text, task, done);
+		if (toggled === null) return false;
+		// The ticked text becomes the draft when it was not written, and a draft that held nothing unsaved follows the file.
+		// Read from the view as the save answers: a draft that changed meanwhile is the person's and stays.
+		return saveText(worktreeId, view, toggled, {}, (saved, now) => {
+			if (now.draft === null) return saved ? {} : { draft: toggled };
+			return now.draft === text ? { draft: toggled } : {};
+		});
+	}
+
+	/**
+	 * Save `edited` over the open file `view` of a worktree; true when it was
+	 * written. `after` says what else changes in the view, as it is when the
+	 * save answers, with the answer.
+	 */
+	async function saveText(worktreeId: string, view: FileView, edited: string, options: { overwrite?: boolean }, after: (saved: boolean, now: FileView) => Partial<FileView> = () => ({})): Promise<boolean> {
 		const original = fileText(view);
 		// A file that is not text any more is saved over only when asked to.
 		if (original === null && !options.overwrite) {
-			change(worktreeId, { saveProblem: { kind: "changed", message: `${view.path} is not the text it was when it was opened. Nothing was saved.` } });
+			change(worktreeId, { ...after(false, view), saveProblem: { kind: "changed", message: `${view.path} is not the text it was when it was opened. Nothing was saved.` } });
 			return false;
 		}
-		const text = textToSave(original ?? "", view.draft);
+		const text = textToSave(original ?? "", edited);
 		// A read on its way may be from before the write or after it: the save's answer says what the file is.
 		takeTicket(worktreeId);
 		change(worktreeId, { saving: true, saveProblem: null });
 		const answer = await write(view, text, options.overwrite ? null : original);
 		takeTicket(worktreeId);
-		saveAnswered(worktreeId, view, answer);
+		saveAnswered(worktreeId, view, answer, now => after(answer.outcome === "saved", now));
 		return answer.outcome === "saved";
 	}
 
-	/** What a save's answer changes: the stamp, the repository's row, and the view, while it still shows the file saved. */
-	function saveAnswered(worktreeId: string, view: FileView, answer: WorktreeFileWriteResult): void {
+	/** What a save's answer changes: the stamp, the repository's row, and the view, with what `also` says, while it still shows the file saved. */
+	function saveAnswered(worktreeId: string, view: FileView, answer: WorktreeFileWriteResult, also: (now: FileView) => Partial<FileView>): void {
 		// Nothing written: a read dropped while the save ran may have had news, so the next check reads again.
 		if (answer.outcome !== "saved") forgetStamp(worktreeId);
 		// The row's counts follow at once, also when the file was closed meanwhile. Not waited for: the save has ended.
@@ -312,8 +345,8 @@ export function createFileViewer(host: FileViewerHost) {
 		const now = host.state().files[worktreeId];
 		// Closed or replaced meanwhile: nothing here to tell.
 		if (!now || now.path !== view.path || now.worktreePath !== view.worktreePath) return;
-		host.update({ files: { ...host.state().files, [worktreeId]: afterSave(now, answer) } });
+		host.update({ files: { ...host.state().files, [worktreeId]: { ...afterSave(now, answer), ...also(now) } } });
 	}
 
-	return { read, change, editMemory, forgetGoneMemories, follow, stop, load, discardEdits, changeDraft, discarded, save };
+	return { read, change, editMemory, forgetGoneMemories, follow, stop, load, discardEdits, changeDraft, discarded, save, toggleTask };
 }

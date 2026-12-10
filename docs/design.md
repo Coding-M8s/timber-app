@@ -2565,7 +2565,13 @@ logins. The app never reads a tracker login and never signs in.
   their description and are never loaded, a web link opens in the browser,
   a relative link opens that file of the worktree in the File tab, a `#`
   link goes to the heading, and any other link is plain text with its
-  address in the tooltip.
+  address in the tooltip. A task's box in Rendered can be clicked, as on
+  GitHub: it flips that task's `[ ]` or `[x]` in the text and saves the file
+  at once, through Save's checks, so a file changed on disk shows the save
+  problem with "Save over it" and is not written over. The box shows a
+  pointer, and its label says what a click does ("Mark done", "Mark not
+  done"). Boxes stay disabled in a file outside the worktree, in an issue's
+  text, while a save runs, and while the text holds unsaved edits.
 - Review notes: in the diff tab, in either comparison, hovering a line
   that takes notes lights its row and shows a small `+` in the focus color
   at the left edge of its numbers. A click on `+` starts a note on that

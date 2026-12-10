@@ -10855,6 +10855,11 @@ pre:focus-visible {
 	vertical-align: middle;
 }
 
+/* A task that can be ticked from the rendered file (issue 743). */
+.markdown-checkbox:enabled {
+	cursor: pointer;
+}
+
 .markdown-body blockquote {
 	padding: 0 1em;
 	border-left: 3px solid var(--line-raised);
