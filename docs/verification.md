@@ -13709,8 +13709,8 @@ CLI 1.5.28 (`agy --version`), installed as one executable at
 - `agy --help` and `agy help login`: `login --status` checks the sign-in and
   exits, 0 if signed in and 1 otherwise. `--conversation <id>` and
   `--continue` go back to a conversation, but no flag sets a new one's id.
-  `agy usage --json` shows the account's quota (left to the plan limits
-  issue).
+  `agy usage --json` shows the account's quota (read for plan limits since
+  issue 740).
 - `agy login --status` signed in: exit code 0, "Signed in as <email> (Google
   OAuth)." on standard output, nothing on standard error. About 0.26 s.
 - With `HOME` set to a new empty folder it still said signed in: the login is
@@ -13752,6 +13752,38 @@ CLI 1.5.28 (`agy --version`), installed as one executable at
   lists the presets; with Antigravity added to
   `tests/fixtures/setup-wizard-fields/markup.json`, `bun run test
   tests/setup-wizard-fields.test.tsx tests/arenas-view.test.tsx`: 45 passed,
+  0 failed.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.
+
+## Antigravity plan limits, through agy usage --json (issue 740)
+
+Run on 2026-12-10, Linux x64 (kernel 7.2.15) with Bun 1.4.5 and Antigravity
+CLI 1.5.28, signed in:
+
+- `agy usage --json` in a new empty folder: exit code 0, one line of JSON on
+  standard output, nothing on standard error. `usage` showed 0 tokens and 0
+  turns. Its quota sat at `command.data.groups[].buckets[]`, in two groups,
+  "Gemini Models" and "Claude and GPT models", each with a `weekly` and a
+  `5h` bucket: `id`, `name`, `description`, `window`, `remaining_fraction`,
+  and `reset_time`. The two buckets not yet used left out `description` and
+  `reset_time`. The line
+  also held a `conversation_id` and a text `response` of the same numbers.
+- As the app runs it, `setsid -w agy usage --json </dev/null` in a new empty
+  folder: exit code 0 after 1.83 s, the same line. No file was added under
+  `~/.gemini/antigravity-cli/conversations`. The run wrote one log file,
+  `~/.gemini/antigravity-cli/log/cli-<time>.log` (about 12 KB), and updated
+  `conversation_summaries.db` and files under `cache/`, as any `agy` run
+  does.
+- Not run: `agy usage --json` signed out, since signing out would end the
+  owner's session. The status command, which the reader asks first, was
+  checked signed out in issue 739. The desktop app with `agy` saved in
+  Settings, Agents, and Windows or macOS.
+- `tests/fixtures/agent-usage/agy-usage.json` has the recorded line's fields,
+  with invented numbers, times, model names, and conversation id.
+- `bun run test tests/agent-usage-parse.test.ts
+  tests/agent-usage-reader.test.ts tests/no-agent-credentials.test.ts
+  tests/agent-registry.test.ts tests/plan-limits.test.tsx`: 116 passed,
   0 failed.
 - `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
   fallow audit --base origin/main`: passed.

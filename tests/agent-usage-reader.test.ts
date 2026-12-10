@@ -13,6 +13,7 @@ import { until, windows } from "./support/runtime";
 
 const CLAUDE: AgentSetting = { name: "Claude Code", command: "claude" };
 const CODEX: AgentSetting = { name: "Codex", command: "codex" };
+const AGY: AgentSetting = { name: "Antigravity", command: "agy" };
 const fixture = (name: string) => join(import.meta.dir, "fixtures", "agent-usage", name);
 
 let root: string;
@@ -34,6 +35,14 @@ if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
 ${RECORD}
 while read line; do echo "$line" >> "$OUT/stdin"; case "$line" in *rateLimits/read*) cat '${fixture(answer)}';; *rateLimitResetCredit/consume*) sleep 0.3; echo '{"id":2,"result":{"outcome":"${outcome}"}}';; esac; done
 echo ended > "$OUT/ended"`;
+
+/* Antigravity CLI reads nothing, prints one line, and ends on its own, with the exit code given. */
+const agyScript = (answer: string, { signedIn = true, exit = 0 }: { signedIn?: boolean; exit?: number } = {}) => `
+if [ "$1" = login ]; then ${signedIn ? `echo 'Signed in as sam@example.com (Sample).'; exit 0` : `echo "Error: not signed in; run 'agy login' to sign in" >&2; exit 1`}; fi
+${RECORD}
+cat > "$OUT/stdin"
+cat '${fixture(answer)}'
+sleep 0.3; echo ended > "$OUT/ended"; exit ${exit}`;
 
 function sample(name: string, scripts: Record<string, string>, initial: readonly AgentSetting[], { timeout, start = 1_000_000 }: { timeout?: number; start?: number } = {}) {
 	const folder = join(root, name);
@@ -265,6 +274,37 @@ describe.skipIf(windows)("asking the agents' own clients for their plan limits, 
 		writeFileSync(join(folder, "go"), "");
 		expect(await asking).toEqual([]);
 		expect(s.runs("claude")).toEqual([]);
+	}, 30_000);
+
+	test("Antigravity CLI: usage --json in an empty folder, sent nothing, waited for until it ends, and only its windows kept", async () => {
+		const s = sample("agy", { agy: agyScript("agy-usage.json") }, [AGY]);
+		const usage = await s.reader.read();
+		expect(usage.map(entry => [entry.setting.name, entry.agent, entry.reading.state])).toEqual([["Antigravity", "antigravity", "read"]]);
+		expect(usage[0]?.reading).toMatchObject({ windows: [{ label: "5-hour", model: null }, { label: "Weekly", model: null }, { label: "5-hour", model: "Claude and GPT models" }, { label: "Weekly", model: "Claude and GPT models" }] });
+		expect(s.runs("agy")).toEqual(["usage --json"]);
+		expect(s.read("agy", "stdin")).toBe("");
+		// It answered before it ended, and was left to end.
+		expect(s.read("agy", "ended").trim()).toBe("ended");
+		expect(s.read("agy", "cwd").trim()).toStartWith(join(root, "agy", "tmp", "timber-app-usage-"));
+		expect(JSON.stringify(usage)).not.toContain("11111111-2222-4333-8444-555555555555");
+		expect(s.left()).toEqual([]);
+		// The 5 minutes hold for it as for every agent.
+		await s.reader.read();
+		expect(s.runs("agy")).toHaveLength(1);
+	}, 30_000);
+
+	test("Antigravity CLI: an exit code other than 0 is unavailable, even with an answer printed, and so is an answer of another shape", async () => {
+		const failed = sample("agy-failed", { agy: agyScript("agy-usage.json", { exit: 1 }) }, [AGY]);
+		expect((await failed.reader.read()).map(entry => entry.reading)).toEqual([{ state: "unavailable" }]);
+		expect(failed.runs("agy")).toHaveLength(1);
+		const other = sample("agy-other", { agy: agyScript("codex-rate-limits-plus.jsonl") }, [AGY]);
+		expect((await other.reader.read()).map(entry => entry.reading)).toEqual([{ state: "unavailable" }]);
+	}, 30_000);
+
+	test("Antigravity CLI signed out, as its status command says: not signed in, and usage is never run", async () => {
+		const s = sample("agy-signed-out", { agy: agyScript("agy-usage.json", { signedIn: false }) }, [AGY]);
+		expect((await s.reader.read()).map(entry => entry.reading)).toEqual([{ state: "not-signed-in" }]);
+		expect(s.runs("agy")).toEqual([]);
 	}, 30_000);
 
 	test("after stopAll nothing is asked", async () => {

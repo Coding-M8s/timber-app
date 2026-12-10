@@ -113,7 +113,8 @@ change them here first when they change.
   the reset time in local time: today the time ("Resets 4:30 PM"), within
   a week the weekday ("Resets Fri 9:00 AM"), further out the date ("Resets
   Dec 28"). A model's own limits, such as Claude's Fable weekly limit or a
-  Codex model's, sit under "<model> only" below the main windows and never
+  Codex model's, or a group's, such as Antigravity's "Claude and GPT
+  models", sit under "<model> only" below the main windows and never
   set the button's number. An answer that cannot be read is a status in the
   section, never a dialog: "Not signed in" or "Usage unavailable", each
   saying the app asks again in 5 minutes. Refresh asks every agent again at
@@ -3016,8 +3017,9 @@ logins. The app never reads a tracker login and never signs in.
   Presets where they help, but every value is editable free-form, and every
   section has Save.
   Settings, Agents has a "Show plan limits" switch on each row whose agent's
-  limits can be read (Claude Code, Codex, and Cursor), under its Sign-in
-  and Status lines, on by default and saved with the section. Off, that
+  limits can be read (Claude Code, Codex, Cursor, and Antigravity CLI),
+  under its Sign-in and Status lines, on by default and saved with the
+  section. Off, that
   agent's client is never asked and its reading leaves the readout at once.
   Turned on again within 5 minutes of its last question, it is left out of
   the readout until those 5 minutes have passed, since its client is asked

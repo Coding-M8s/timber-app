@@ -33,7 +33,11 @@ export interface UsageWindow {
 	percentUsed: number;
 	/** When it resets, as an ISO time, or null when the client did not say. */
 	resetsAt: string | null;
-	/** The model a window holds for alone, such as "Fable", or null for the plan's main windows. */
+	/**
+	 * The model a window holds for alone, such as "Fable", or the group of
+	 * models, such as Antigravity's "Claude and GPT models", or null for the
+	 * plan's main windows.
+	 */
 	model: string | null;
 }
 
@@ -138,14 +142,15 @@ export interface UsageResetProtocol {
 
 /** How a protocol talks to a client: what it is sent, when it has answered, and how its answer is read. */
 export interface UsageProtocol {
-	/** Written to the client's standard input, as lines. */
-	input: string;
+	/** Written to the client's standard input, as lines, or null when it reads none. */
+	input: string | null;
 	/**
 	 * True once what it printed holds the answer: the client is then stopped.
 	 * Its input stays open until then, since a client may end when its input
-	 * closes, before it answers.
+	 * closes, before it answers. Left out, the client runs until it ends, and
+	 * an exit code other than 0 reads unavailable without reading its answer.
 	 */
-	answered(out: string): boolean;
+	answered?(out: string): boolean;
 	read(out: string): UsageReading;
 	/** How it uses a reset, for a client that has them. */
 	reset?: UsageResetProtocol;
@@ -307,6 +312,50 @@ export function readCodexUsage(out: string): UsageReading {
 	return resets === undefined ? { state: "read", windows } : { state: "read", windows, resets };
 }
 
+/* Antigravity CLI: `agy usage --json`, one JSON line, after which it ends. */
+
+/** The plan's own group of buckets: Gemini's. Every other group is a group of models apart from it. */
+const AGY_MAIN_GROUP = /^gemini\b/i;
+const AGY_WINDOWS: Record<string, string> = { "5h": "5-hour", weekly: "Weekly" };
+const AGY_ORDER = ["5-hour", "Weekly"];
+
+/** True when a group holds the plan's own windows: by its name, or every bucket's id starting with `gemini-`. */
+function agyMain(name: string, buckets: readonly unknown[]): boolean {
+	return AGY_MAIN_GROUP.test(name) || (buckets.length > 0 && buckets.every(bucket => isRecord(bucket) && typeof bucket.id === "string" && bucket.id.startsWith("gemini-")));
+}
+
+/** A bucket's window: used is what is not remaining, and a bucket not yet used has no reset time. Another window length is skipped. */
+function agyWindow(bucket: unknown, model: string | null): UsageWindow[] {
+	if (!isRecord(bucket) || typeof bucket.window !== "string" || typeof bucket.remaining_fraction !== "number") return [];
+	const label = Object.hasOwn(AGY_WINDOWS, bucket.window) ? AGY_WINDOWS[bucket.window]! : null;
+	const percentUsed = percentOf((1 - bucket.remaining_fraction) * 100);
+	if (label === null || percentUsed === null) return [];
+	return [{ label, percentUsed, resetsAt: typeof bucket.reset_time === "string" ? isoOf(bucket.reset_time) : null, model }];
+}
+
+/** A group's windows, 5-hour before Weekly, or none when it has no name. */
+function agyGroup(group: unknown): { main: boolean; windows: UsageWindow[] } {
+	if (!isRecord(group) || typeof group.name !== "string" || group.name.trim() === "" || !Array.isArray(group.buckets)) return { main: false, windows: [] };
+	const name = group.name.trim();
+	const main = agyMain(name, group.buckets);
+	const windows = group.buckets.flatMap(bucket => agyWindow(bucket, main ? null : name));
+	return { main, windows: windows.sort((one, other) => AGY_ORDER.indexOf(one.label) - AGY_ORDER.indexOf(other.label)) };
+}
+
+/**
+ * Antigravity CLI's answer: Gemini's windows, the plan's own, then each other
+ * group's as windows for those models. Only the windows are kept: the
+ * envelope's conversation id, the descriptions, and the bucket ids are dropped.
+ */
+export function readAgyUsage(out: string): UsageReading {
+	const answer = jsonLines(out).find(line => line.status === "SUCCESS" && isRecord(line.command) && line.command.name === "usage");
+	const data = isRecord(answer?.command) ? answer.command.data : null;
+	if (!isRecord(data) || !Array.isArray(data.groups)) return UNAVAILABLE;
+	const groups = data.groups.map(agyGroup);
+	const windows = [...groups.filter(group => group.main), ...groups.filter(group => !group.main)].flatMap(group => group.windows);
+	return windows.length === 0 ? UNAVAILABLE : { state: "read", windows };
+}
+
 const CODEX_OUTCOMES: Record<string, UsageResetOutcome> = { reset: "reset", nothingToReset: "nothing-to-reset", noCredit: "no-credit", alreadyRedeemed: "already-redeemed" };
 
 /** Codex's answer to `account/rateLimitResetCredit/consume`. */
@@ -341,6 +390,11 @@ export const USAGE_PROTOCOLS: Record<AgentClientUsage["protocol"], UsageProtocol
 			answered: out => codexAnswer(out) !== null,
 			read: readCodexReset,
 		},
+	},
+	// Nothing is sent, and it runs until it ends, not stopped once it answered, since it may still be saving its own sign-in.
+	"agy-usage": {
+		input: null,
+		read: readAgyUsage,
 	},
 };
 

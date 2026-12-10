@@ -9219,11 +9219,11 @@ person as signed out, as an Antigravity CLI session started there would be.
 ### Plan limits
 
 `Engine.agentUsage` gives the plan limits of the saved agents whose limits
-can be read: Claude Code and Codex through their own clients (issue 555),
-never around them, and Cursor with a user API key the person pastes in
-Settings (issue 556). The rule holds for every agent: the app never reads an
-agent's credentials, from a file or the system keychain, and never calls a
-vendor's usage service with them (such as `api.anthropic.com/api/oauth/usage`
+can be read: Claude Code and Codex (issue 555) and Antigravity CLI (issue
+740) through their own clients, never around them, and Cursor with a user
+API key the person pastes in Settings (issue 556). The rule holds for every
+agent: the app never reads an agent's credentials, from a file or the
+system keychain, and never calls a vendor's usage service with them (such as `api.anthropic.com/api/oauth/usage`
 or ChatGPT's `backend-api/wham/usage`, which other tools call with the
 agent's stored token, or Cursor's `cursor.com/api/usage` with the editor's
 session cookie). An agent gets a usage recipe in the registry
@@ -9232,8 +9232,13 @@ session cookie). An agent gets a usage recipe in the registry
 can (`source: "key"`).
 `tests/no-agent-credentials.test.ts` fails if any file under `src` names a
 credentials file, a keychain item, the Cursor editor's state database
-(`state.vscdb`), its stored sign-in (`cursorAuth/`), its session cookie, or
-such an endpoint, so the names are kept out of the code and its comments.
+(`state.vscdb`), its stored sign-in (`cursorAuth/`), its session cookie,
+Antigravity's or Gemini CLI's token files (`acp_token.json`,
+`oauth_creds.json`), Google's Code Assist backend
+(`cloudcode-pa.googleapis.com`) or its quota methods
+(`retrieveUserQuotaSummary`, `fetchAvailableModels`), which an older
+third-party client called with Antigravity's token, or such an endpoint, so
+the names are kept out of the code and its comments.
 It allows one name, the token field of Cursor's key exchange, once, in
 `src/shared/cursor-usage.ts`, and checks that no other file names Cursor's
 host.
@@ -9242,6 +9247,7 @@ host.
 | --- | --- | --- | --- |
 | Claude Code 2.1.337 | `claude -p --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence --input-format stream-json --output-format stream-json --verbose` | one `control_request` with `subtype` `get_usage` and `skip_behaviors: true` | a `control_response` line: `rate_limits_available`, and `rate_limits` with `five_hour`, `seven_day`, and `model_scoped` windows, each `utilization` (0 to 100) and `resets_at`, and `seven_day_breakdown.as_of`, the server's time for the numbers |
 | Codex CLI 0.172.0 | `codex app-server` | JSON-RPC lines: `initialize`, `initialized`, `account/rateLimits/read` | `rateLimitsByLimitId` (`codex` is the plan's, others a model's) and `rateLimits`, each with `primary` and `secondary` windows: `usedPercent`, `windowDurationMins`, `resetsAt` in seconds |
+| Antigravity CLI 1.5.28 | `agy usage --json` | nothing; it ends on its own | one JSON line: `status` `SUCCESS`, and `command.data.groups[]`, each a `name` and `buckets[]` of `window` (`5h` or `weekly`), `remaining_fraction` (0 to 1), and `reset_time`, missing for a bucket not yet used |
 
 Run on Linux on 2026-12-02. Claude Code with these arguments ran no hooks,
 MCP servers, or tools, and kept no conversation; with its input closed it
@@ -9253,6 +9259,26 @@ says authentication is required. Its answer also holds the account's id,
 which is dropped, and its free resets (`rateLimitResetCredits`), of which
 only the count and each available reset's title and expiry are kept (see
 "Codex's resets" below).
+
+**Antigravity CLI** (issue 740), run on Linux on 2026-12-10. `agy usage
+--json` asks no model and spends no tokens; with its input closed and no
+terminal it printed one line and ended with exit code 0 in about 1.8
+seconds. It is not stopped once it answered, as the others are: it is sent
+nothing (`UsageProtocol.input` is null, with no `answered`) and the app
+waits for it to end, and an exit code other than 0 reads `unavailable`
+whatever it printed. The group "Gemini Models", or one whose buckets' ids
+all start with `gemini-`, gives the plan's own windows; every other group,
+such as "Claude and GPT models", gives windows for those models, under the
+group's name. A bucket's percent used is `1 - remaining_fraction`, its label
+`5-hour` or `Weekly` from `window` (another length is skipped), and its
+reset time `reset_time`, or none when the bucket has none. Everything else
+is dropped: the envelope's `conversation_id` and text `response`, the
+descriptions, and the bucket ids. Signed out, its status command
+(`agy login --status`) says so first and `usage` is not run. It added no
+conversation, but each run writes a log file of its own under
+`~/.gemini/antigravity-cli/log/` and updates its caches there, as any `agy`
+run does. Antigravity CLI has no config folder variable, so a wrapper row
+gets no limits.
 
 **Cursor** (issue 556). cursor-agent 2026.12.02-5c6ebdc shows its usage
 only in its interactive screen (`/usage`); `status` and `about --format
@@ -9409,7 +9435,9 @@ the team's pooled use, so it shows no On-demand window.
   window above the button. The mock engine (`src/mainview/engine/mock-usage.ts`)
   answers sample readings for the rows that would be asked, Cursor's too:
   it starts with a Cursor key saved, has no Cursor row by default, and
-  reads `no-key` once the key is removed. Its Codex has two resets; using
+  reads `no-key` once the key is removed. Its Antigravity has Gemini's
+  windows and a "Claude and GPT models" group, one window of which has no
+  reset time. Its Codex has two resets; using
   one empties the plan's windows, and a repeated attempt key answers
   `already-redeemed`.
 - **Codex's resets.** Codex grants free resets of its limits, each one

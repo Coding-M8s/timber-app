@@ -87,13 +87,14 @@ export interface AgentSignInStatus {
  * the app reading its credentials or calling a usage endpoint itself: only
  * these arguments after its executable, never the ones typed in Settings, in
  * a new empty folder, talking the named protocol on standard input and
- * output (see ./agent-usage.ts, `USAGE_PROTOCOLS`).
+ * output, or for a client that ends on its own, reading what it printed
+ * once it ended (see ./agent-usage.ts, `USAGE_PROTOCOLS`).
  */
 export interface AgentClientUsage {
 	source: "client";
 	arguments: readonly string[];
 	/** How the client is spoken to, and how its answer is read. */
-	protocol: "claude-control" | "codex-app-server";
+	protocol: "claude-control" | "codex-app-server" | "agy-usage";
 	/** The version and system this was run with, and when. */
 	checked: string;
 }
@@ -643,8 +644,14 @@ const ROWS = [
 		},
 		// It has a print mode (`-p`), but it was not run with its tools switched off.
 		generate: null,
-		// `agy usage --json` shows its quota; reading it is left to the plan limits issue.
-		usage: null,
+		/*
+		 * `usage --json` prints one JSON line and exits 0, with no input,
+		 * spending no tokens and asking no model. Its quota is under
+		 * `command.data.groups[].buckets[]`; the line also holds a
+		 * conversation id, which is dropped. Signed out, its status command
+		 * says so first and this is not run.
+		 */
+		usage: { source: "client", arguments: ["usage", "--json"], protocol: "agy-usage", checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
 		// No read-only mode was run by hand with a write refused.
 		answer: null,
 		/*

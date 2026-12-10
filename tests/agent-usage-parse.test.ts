@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENTS, agentById } from "../src/shared/agent-registry";
-import { USAGE_PROTOCOLS, USAGE_STALE_MILLISECONDS, mainWindows, readClaudeUsage, readCodexReset, readCodexUsage, usageTime, windowLabel } from "../src/shared/agent-usage";
+import { USAGE_PROTOCOLS, USAGE_STALE_MILLISECONDS, mainWindows, readAgyUsage, readClaudeUsage, readCodexReset, readCodexUsage, usageTime, windowLabel } from "../src/shared/agent-usage";
 import { cursorExchangeRequest, cursorUsageRequest, readCursorExchange, readCursorUsage } from "../src/shared/cursor-usage";
 
 /*
@@ -53,9 +53,9 @@ describe("Claude Code's get_usage answer", () => {
 
 	test("it is sent with skip_behaviors, and its input stays open until the answer is there", () => {
 		const protocol = USAGE_PROTOCOLS["claude-control"];
-		expect(JSON.parse(protocol.input)).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage", skip_behaviors: true } });
-		expect(protocol.answered("")).toBe(false);
-		expect(protocol.answered(fixture("claude-get-usage-skip-behaviors.jsonl"))).toBe(true);
+		expect(JSON.parse(protocol.input!)).toEqual({ type: "control_request", request_id: "timber-usage", request: { subtype: "get_usage", skip_behaviors: true } });
+		expect(protocol.answered!("")).toBe(false);
+		expect(protocol.answered!(fixture("claude-get-usage-skip-behaviors.jsonl"))).toBe(true);
 	});
 
 	test("signed out, or with an API key: rate_limits_available is false", () => {
@@ -161,7 +161,7 @@ describe("Codex's account/rateLimits/read answer", () => {
 	});
 
 	test("its input stays open until the answer is there", () => {
-		const { answered } = USAGE_PROTOCOLS["codex-app-server"];
+		const answered = USAGE_PROTOCOLS["codex-app-server"].answered!;
 		expect(answered(fixture("codex-rate-limits-plus.jsonl").split("\n").slice(0, 2).join("\n"))).toBe(false);
 		expect(answered(fixture("codex-rate-limits-plus.jsonl"))).toBe(true);
 		expect(answered(fixture("codex-rate-limits-signed-out.jsonl"))).toBe(true);
@@ -199,14 +199,74 @@ test("a reading's time: the client's own when before it was read, else when read
 	expect(usageTime({ state: "unavailable" }, at)).toEqual({ readAt: at, stale: false });
 });
 
+/*
+ * Antigravity CLI's answer. agy-usage.json has the fields `agy usage --json`
+ * printed with Antigravity CLI 1.5.28 on Linux on 2026-12-10, one line, with
+ * invented numbers, times, model names, and conversation id.
+ */
+describe("Antigravity CLI's usage --json answer", () => {
+	const envelope = (groups: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ status: "SUCCESS", conversation_id: "11111111-2222-4333-8444-555555555555", command: { name: "usage", data: { groups } }, ...extra });
+	const bucket = (window: string, remaining: unknown, reset?: string) => ({ id: "gemini-x", name: "Limit Remaining", window, remaining_fraction: remaining, ...(reset === undefined ? {} : { reset_time: reset }) });
+
+	test("Gemini's windows are the plan's, the Claude and GPT group's are for those models; a bucket not yet used has no reset time", () => {
+		const reading = readAgyUsage(fixture("agy-usage.json"));
+		expect(reading).toEqual({ state: "read", windows: [
+			{ label: "5-hour", percentUsed: 60, resetsAt: "2026-12-10T14:30:00.000Z", model: null },
+			{ label: "Weekly", percentUsed: 25, resetsAt: "2026-12-16T09:00:00.000Z", model: null },
+			{ label: "5-hour", percentUsed: 0, resetsAt: null, model: "Claude and GPT models" },
+			{ label: "Weekly", percentUsed: expect.closeTo(10, 6), resetsAt: "2026-12-15T12:00:00.000Z", model: "Claude and GPT models" },
+		] });
+		expect(mainWindows(reading).map(window => window.label)).toEqual(["5-hour", "Weekly"]);
+	});
+
+	test("nothing but the windows is kept: not the conversation id, the descriptions, the ids, or the text answer", () => {
+		const kept = JSON.stringify(readAgyUsage(fixture("agy-usage.json")));
+		for (const left of ["11111111-2222-4333-8444-555555555555", "Models within this group", "Sample Model", "gemini-weekly", "3p-5h", "Limit Remaining", "refresh in", "tokens"]) expect(kept).not.toContain(left);
+	});
+
+	test("the plan's group by its name or, renamed, by its buckets' gemini- ids; a group with no name is skipped", () => {
+		const renamed = readAgyUsage(envelope([{ name: "Other", buckets: [{ id: "3p-5h", window: "5h", remaining_fraction: 0.5 }] }, { name: "Renamed", buckets: [bucket("5h", 0.75)] }, { name: " ", buckets: [bucket("weekly", 0)] }]));
+		expect(renamed).toEqual({ state: "read", windows: [
+			{ label: "5-hour", percentUsed: 25, resetsAt: null, model: null },
+			{ label: "5-hour", percentUsed: 50, resetsAt: null, model: "Other" },
+		] });
+	});
+
+	test("a window of another length or with no remaining fraction is skipped; a fraction outside 0 to 1 is held to it; a reset time that cannot be read is null", () => {
+		const reading = readAgyUsage(envelope([{ name: "Gemini Models", buckets: [bucket("daily", 0.5), bucket("5h", "half"), bucket("5h", -0.5, "soon"), bucket("weekly", 2)] }]));
+		expect(reading).toEqual({ state: "read", windows: [
+			{ label: "5-hour", percentUsed: 100, resetsAt: null, model: null },
+			{ label: "Weekly", percentUsed: 0, resetsAt: null, model: null },
+		] });
+	});
+
+	test("a warning line before the answer is skipped", () => {
+		expect(readAgyUsage(`warning: something\n${fixture("agy-usage.json")}`)).toMatchObject({ state: "read" });
+	});
+
+	test("anything else is unavailable", () => {
+		for (const out of ["", "not json", "Error: not signed in; run 'agy login' to sign in", envelope([]), envelope([{ name: "Gemini Models", buckets: [] }]), envelope([{ name: "Gemini Models", buckets: [bucket("5h", 0.5)] }], { status: "ERROR" }), JSON.stringify({ status: "SUCCESS", command: { name: "other", data: { groups: [{ name: "Gemini Models", buckets: [bucket("5h", 0.5)] }] } } }), JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: {} } })]) {
+			expect(readAgyUsage(out)).toEqual({ state: "unavailable" });
+		}
+	});
+
+	test("it is sent nothing and runs until it ends", () => {
+		const protocol = USAGE_PROTOCOLS["agy-usage"];
+		expect(protocol.input).toBeNull();
+		expect(protocol.answered).toBeUndefined();
+		expect(protocol.reset).toBeUndefined();
+	});
+});
+
 test("a window's label from its length", () => {
 	expect([300, 10080, 43200, 40320, 60, 1440, 2880, 90].map(windowLabel)).toEqual(["5-hour", "Weekly", "Monthly", "Monthly", "1-hour", "1-day", "2-day", "90-minute"]);
 });
 
-test("Claude Code and Codex are asked through their clients, Cursor with a key, each with a protocol the app reads", () => {
-	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex", "cursor"]);
+test("Claude Code, Codex, and Antigravity CLI are asked through their clients, Cursor with a key, each with a protocol the app reads", () => {
+	expect(AGENTS.filter(agent => agent.usage !== null).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "antigravity"]);
 	expect(agentById("claude").usage?.protocol).toBe("claude-control");
 	expect(agentById("codex").usage?.protocol).toBe("codex-app-server");
+	expect(agentById("antigravity").usage).toMatchObject({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage" });
 	expect(agentById("cursor").usage).toMatchObject({ source: "key", protocol: "cursor-dashboard" });
 	for (const agent of AGENTS) if (agent.usage?.source === "client") expect(USAGE_PROTOCOLS[agent.usage.protocol]).toBeDefined();
 });
