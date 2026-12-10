@@ -9002,9 +9002,9 @@ one whose setup Timber left to the app (a workflow name in place of null for
 Every agent the app knows by name is one row of one table, `AGENTS` in
 `src/shared/agent-registry.ts`: pure data, read by the main process and the
 interface alike. Its rows are Claude Code, Codex, Cursor CLI, Gemini CLI,
-Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp, and Pi. An agent
-that is not in it still runs from Settings, as typed, fresh after a restart, with letters
-for its mark. Each row has:
+Antigravity CLI, Grok Build, OpenCode, GitHub Copilot CLI, Qwen Code, Amp,
+and Pi. An agent that is not in it still runs from Settings, as typed, fresh
+after a restart, with letters for its mark. Each row has:
 
 - **`id`**: stable, such as `claude`, `codex`, or `cursor`. A running
   session and the shell an ended agent leaves carry it (`program` and
@@ -9043,11 +9043,11 @@ for its mark. Each row has:
   Cursor's is `cursor-agent`, not `agent`, since `agent` may be another
   program's, as above.
 - **`arenaTool`**: its tool for `timber arena new --tool`, as Timber names
-  it, or null when Timber runs no arena of it natively. Every row has one
-  today, equal to its id. Amp's is not offered in an arena group, since
-  Timber lists it as not interactive. An arena group offers the tool only
-  while the Timber found lists it (see [arenas](#arenas), "Which tools a group
-  offers").
+  it, or null when Timber runs no arena of it natively. Every row but
+  Antigravity CLI's has one, equal to its id. Amp's is not offered in an
+  arena group, since Timber lists it as not interactive. An arena group
+  offers the tool only while the Timber found lists it (see
+  [arenas](#arenas), "Which tools a group offers").
 - **`mark`**: the official mark as SVG path data (`paths`, each with its
   own `fillRule` or `opacity` when the maker's has one), its view box, its
   fill (a color, `currentColor` for the theme's text color, or the maker's
@@ -9095,8 +9095,10 @@ for its mark. Each row has:
   in the home folder, its format, the events, the state each gives and any
   matcher, the timeout in seconds, and the version checked); see
   [status hooks](#status-hooks). OpenCode's row is a `hook` too, for
-  OpenCode 1; OpenCode 2 reports through OSC 7501 under the same row. Any
-  program may still report through OSC 7501, whatever its row says.
+  OpenCode 1; OpenCode 2 reports through OSC 7501 under the same row.
+  Antigravity CLI's is `none`: it was not run in a session, so whether it
+  reports is not known. Any program may still report through OSC 7501,
+  whatever its row says.
 
 **Adding an agent.**
 
@@ -9129,7 +9131,8 @@ for its mark. Each row has:
    own settings and hooks in place: only the first may work. Add the run
    to docs/verification.md.
 6. Give it a `signIn.status` only after running the command signed in, signed
-   out in an empty home folder, and with settings it cannot read, and add it
+   out in an empty home folder (and without its keyring, for an agent that
+   keeps its login there), and with settings it cannot read, and add it
    to the table under [signed in or not](#signed-in-or-not). A new kind of
    answer needs a reader in `src/shared/agent-sign-in.ts`.
 7. Add it to the tests in `tests/agent-registry.test.ts`, which check that
@@ -9146,8 +9149,10 @@ The app reads none of an agent's files and holds no login.
 | Claude Code 2.1.332 | `claude auth status --json` | exit code 0 and `loggedIn` true; an API key, a token, or Bedrock in the environment counts | exit code 1 and `loggedIn` false |
 | Codex CLI 0.169.0 | `codex login status` | exit code 0 and a line "Logged in ..." on standard error | exit code 1 and the line "Not logged in" |
 | Cursor CLI 2026.11.22-e9042b2 | `cursor-agent status --format json` | exit code 0, `status` "authenticated", `isAuthenticated` true | exit code 0, `status` "unauthenticated", `isAuthenticated` false |
+| Antigravity CLI 1.5.28 | `agy login --status` | exit code 0 and a line "Signed in as ..." on standard output | exit code 1 and a line "Error: not signed in; ..." on standard error |
 
-Checked on Linux on 2026-11-25, signed in and in an empty home folder. Codex
+Claude Code, Codex, and Cursor CLI were checked on Linux on 2026-11-25,
+signed in and in an empty home folder. Codex
 also exits 1 for a `config.toml` it cannot read, so its exit code alone says
 nothing. Gemini CLI, Grok Build, and GitHub Copilot CLI have no status
 command that is known of. OpenCode 1.19.6 has `opencode auth list`, but from
@@ -9160,6 +9165,18 @@ removed in its `--help`; it signs in with `/auth` inside it. `amp login`
 signs in through a device code in the browser, and no command says whether
 Amp is signed in. Pi signs in with `/login` inside it and has no status
 command. Their rows have `signIn.status` null.
+
+Antigravity CLI 1.5.28 was checked on Linux on 2026-12-10. It keeps its
+login in the system keyring, so an empty home folder alone still says
+signed in; signed out was run with an empty home folder and no keyring
+to reach, where it first logs a warning on standard error. A settings file
+it cannot read changed neither answer, and it wrote no file. With
+`GEMINI_API_KEY` or `GOOGLE_API_KEY` set it still says signed out, and
+`agy -p` with only that key asks to sign in, so no key is left uncounted.
+It asks Google to refresh its token: offline it ends with 1 and "Error:
+could not verify saved credentials", which is not known. An app started
+without a session bus cannot reach the keyring, so it shows a signed in
+person as signed out, as an Antigravity CLI session started there would be.
 
 - **States.** Signed in or signed out only when the exit code and the answer
   both say so (`readSignIn` in `src/shared/agent-sign-in.ts`). Anything else
@@ -9196,6 +9213,8 @@ command. Their rows have `signIn.status` null.
 - **Platforms.** It runs on every platform and was run on Linux only. On
   macOS an agent may keep its login in the system keychain, and the system
   may then show a dialog of its own, which the app cannot keep from showing.
+  Antigravity CLI reads the system keyring on Linux too, so a locked keyring
+  may show its own unlock dialog.
 
 ### Plan limits
 
@@ -10141,7 +10160,7 @@ What the agent prints on screen is still never read, parsed, or answered.
   show their makers' official marks instead of letters (`AgentIcon.tsx`,
   drawing each row's `mark`): Claude's spark in its own orange, Gemini's
   spark in its gradient, and the others (OpenAI's mark, Cursor's cube,
-  Grok's mark, OpenCode's mark, GitHub's Copilot mark, Qwen Code's mark,
+  Antigravity's mark, Grok's mark, OpenCode's mark, GitHub's Copilot mark, Qwen Code's mark,
   Amp's wordmark, Pi's mark) in the text color. On its chip, the same mark in a quiet
   outline takes the place of the agent star, and the same shape, with the decoded
   message in the chip's tooltip and its state in words beside the chips. A

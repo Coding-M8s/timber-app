@@ -13699,3 +13699,59 @@ headless Chromium 158:
 - Not run: the desktop app, so whether its own window stays responsive
   while 500 rows draw, and whether it lets Ctrl+Shift+F through, is not checked;
   Windows and macOS. The rest of the suite was left to CI.
+
+## Antigravity CLI preset, mark, and sign-in state (issue 739)
+
+Run on 2026-12-10, Linux x64 (kernel 7.2.15) with Bun 1.4.5 and Antigravity
+CLI 1.5.28 (`agy --version`), installed as one executable at
+`~/.local/bin/agy`:
+
+- `agy --help` and `agy help login`: `login --status` checks the sign-in and
+  exits, 0 if signed in and 1 otherwise. `--conversation <id>` and
+  `--continue` go back to a conversation, but no flag sets a new one's id.
+  `agy usage --json` shows the account's quota (left to the plan limits
+  issue).
+- `agy login --status` signed in: exit code 0, "Signed in as <email> (Google
+  OAuth)." on standard output, nothing on standard error. About 0.26 s.
+- With `HOME` set to a new empty folder it still said signed in: the login is
+  in the system keyring. With `HOME` empty and
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`: exit code 1, nothing on
+  standard output, and on standard error a warning that the keyring could not
+  be read, then "Error: not signed in; run 'agy login' to sign in". It wrote
+  no file into the empty home folder.
+- A `~/.gemini/antigravity-cli/settings.json` holding `{not json`, and the same
+  file with mode 000: signed out still exit code 1 with the same line; signed
+  in through the keyring still exit code 0 with "Signed in as".
+- Signed out with `GEMINI_API_KEY=dummy` or `GOOGLE_API_KEY=dummy`: still exit
+  code 1, "not signed in". `agy -p hi` with only `GEMINI_API_KEY` set printed
+  a Google sign-in URL and waited, so the row counts no key.
+- Offline (`unshare -rn`), signed in: exit code 1 after 0.13 s, nothing on
+  standard output, "Error: could not verify saved credentials: ..." on
+  standard error, which the app reads as not known.
+- Not run in a session: whether it reports through OSC 7501 is not known, so
+  its row's status is `none`. Its mark is the one-color icon of the brand kit
+  at https://antigravity.google/press/, taken on 2026-12-10.
+- Not run: the desktop app with `agy` saved in Settings, Agents (the Found
+  and Sign-in lines rest on the unit and browser tests over the mock
+  engine), and Windows or macOS.
+- `bun run test tests/agent-conversations.test.ts tests/agent-icon.test.tsx
+  tests/agent-lookup.test.ts tests/agent-marks-browser.test.ts
+  tests/agent-registry.test.ts tests/agent-row-pick.test.tsx
+  tests/agent-sign-in.test.tsx tests/agent-sign-in-browser.test.ts
+  tests/agents.test.tsx tests/agent-usage-parse.test.ts
+  tests/chops-section.test.tsx tests/editor.test.ts
+  tests/generate-store.test.tsx tests/generate-text.test.ts
+  tests/handoffs.test.ts tests/multiplexers.test.tsx
+  tests/new-worktree-agent.test.tsx tests/opencode-status-hook.test.ts
+  tests/open-in-editor.test.tsx tests/phone-screens-browser.test.ts
+  tests/plan-limits.test.tsx tests/preferences.test.ts
+  tests/repository-agents.test.tsx tests/shell.test.ts
+  tests/sidebar-row-width-browser.test.ts tests/slack-answer.test.ts
+  tests/status-hooks.test.ts tests/terminals.test.ts`: 793 passed, 0 failed.
+  CI then failed `tests/setup-wizard-fields.test.tsx`, whose pinned markup
+  lists the presets; with Antigravity added to
+  `tests/fixtures/setup-wizard-fields/markup.json`, `bun run test
+  tests/setup-wizard-fields.test.tsx tests/arenas-view.test.tsx`: 45 passed,
+  0 failed.
+- `bun run typecheck`, `bun run check:fallow:quick`, and `bunx --no-install
+  fallow audit --base origin/main`: passed.
