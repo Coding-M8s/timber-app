@@ -7495,7 +7495,10 @@ matching line in the File tab (issue 734).
   answer back and let it come after a newer search, as an answer already
   on its way would, so a browser test can check the box drops it.
 - **What Git runs.** Only a worktree Timber lists, in a repository in the
-  app's list, with its folder there (`findListedWorktree`), and only a
+  app's list, with its folder there (`findListedWorktree`, given the last
+  listing first, `findKnown`, as a launch is, and `findRecent` when that
+  does not list the worktree: `timber ls` takes most of a second on a
+  large repository, and would otherwise run after many pauses in typing), and only a
   query that is not blank, under 1,000 characters, and on one line
   (`textQueryProblem`): an empty pattern would match every line. Then one
   `git grep` through `readGit`, an executable with an argument array,
@@ -7532,8 +7535,12 @@ matching line in the File tab (issue 734).
   `searchFilesModel` and `searchFilesRow` in
   `src/mainview/search-files-format.ts`, pure, decide the rows, their
   marks (`matchPositions`, over characters, as `Marked` draws them), and
-  the words. The list is `.search-files-list`, positioned, as the window
-  never scrolls (docs/decision-window-never-scrolls.md).
+  the words. Each row carries its text in marked and plain pieces
+  (`markedRuns`), drawn as one node each rather than one per character as
+  `Marked` does, and `MatchRow` is memoized with a stable `pick`, so moving
+  the highlight through 500 rows draws two again. The list is
+  `.search-files-list`, positioned, as the window never scrolls
+  (docs/decision-window-never-scrolls.md).
 - **Opening.** Enter or a click closes the box first, then calls the
   store's `openFile(worktree, path, { line, column })`, as quick open does,
   so a file with unsaved edits asks first.

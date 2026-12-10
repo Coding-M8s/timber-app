@@ -13659,7 +13659,7 @@ headless Chromium 158:
   tests/preferences.test.ts tests/store.test.ts tests/files-panel.test.tsx
   tests/app-parts.test.ts tests/dialog-dismiss.test.ts
   tests/dialogs-parts.test.tsx tests/workspace-keys.test.ts
-  tests/terminal-paths.test.ts`: 442 passed, 0 failed.
+  tests/terminal-paths.test.ts`: 444 passed, 0 failed.
 - `bun run test tests/search-files-browser.test.ts
   tests/quick-open-browser.test.ts tests/run-chop-browser.test.ts
   tests/shortcut-keys-browser.test.ts tests/workspace-keys-browser.test.ts
@@ -13677,13 +13677,25 @@ headless Chromium 158:
   cut, 78 KB answer), `e` 167 ms, `include` 177 ms, `Kconfig` 202 ms (each
   500 lines, cut, at most 90 KB), `copy_from_user_nofault` 474 ms (12
   lines), and no match 477 ms, the same on a second run. A search with no
-  match stopped after 50 ms answered `stopped` at 51 ms.
+  match stopped after 50 ms answered `stopped` at 51 ms. These times leave
+  out finding the worktree: the app now takes the last listing for it
+  (`findKnown`), and reads the repository again only when that does not
+  list the worktree. A fresh `timber ls --json` in the clone took 756 to
+  762 ms, which a search would wait for only then.
+- Drawing, in headless Chromium (not the desktop's WebKit), a one-off
+  measurement not kept as a test: a mock file of 600 lines, each with 40
+  matches of `zebra`, searched for `zebra`. The 500 rows, with 20,000
+  marks, showed 433 ms after typing, the 150 ms pause and the search
+  included, with a longest task of 159 ms while they first drew. Each of
+  ten ArrowDown presses reached the next frame in 15 to 32 ms, with no long
+  task.
 - `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
 - `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
   --base origin/main`: exit 0, after the box's worktree name and upkeep
-  moved to `search-box-parts.tsx`, shared with quick open; warnings left:
+  moved to `search-box-parts.tsx`, shared with quick open, and its elements
+  to `useBoxElements`; warnings left:
   `otherDialog` one case longer, and clones between the two boxes' input
   and row markup.
-- Not run: the desktop app, so whether its window stays responsive while
-  500 rows draw, and whether it lets Ctrl+Shift+F through, is not checked;
+- Not run: the desktop app, so whether its own window stays responsive
+  while 500 rows draw, and whether it lets Ctrl+Shift+F through, is not checked;
   Windows and macOS. The rest of the suite was left to CI.

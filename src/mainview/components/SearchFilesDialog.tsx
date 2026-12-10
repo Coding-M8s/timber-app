@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type RefObject, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { textQueryProblem } from "../../shared/worktree-text-search";
 import type { PointerAt } from "../palette";
 import { isMac } from "../platform";
@@ -10,7 +10,7 @@ import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { quickOpenStep } from "./quick-open-parts";
-import { FooterKeys, Marked, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
+import { FooterKeys, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
 
 /**
  * The latest answer for the query as typed. Each change of the query stops
@@ -71,33 +71,41 @@ interface SearchFilesParts {
 	setQuery: (query: string) => void;
 	setActive: (index: number) => void;
 	rowId: (index: number) => string;
+	/** Close the box and open a row's file at its line; the same function on every draw, so rows that did not change are not drawn again. */
+	pick: (row: SearchFilesRow) => void;
+}
+
+/** The box's elements, and the ids of its list's rows. */
+function useBoxElements() {
+	const dialog = useRef<HTMLDialogElement>(null);
+	const input = useRef<HTMLInputElement>(null);
+	const pointer = useRef<PointerAt | null>(null);
+	const id = useId();
+	useModalSearch(dialog, input);
+	return { dialog, input, pointer, id, rowId: (index: number) => `${id}-row-${index}` };
 }
 
 /** The box's state, and the focus and scrolling that follow it. */
 function useSearchFiles(worktree: string): SearchFilesParts {
 	const store = useStore();
 	const name = useWorktreeName(worktree);
-	const dialog = useRef<HTMLDialogElement>(null);
-	const input = useRef<HTMLInputElement>(null);
-	const pointer = useRef<PointerAt | null>(null);
+	const { dialog, input, pointer, id, rowId } = useBoxElements();
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(0);
 	const { answer, searching } = useSearch(store, worktree, query);
-	const id = useId();
 	const label = name ?? "the worktree";
 	const model = useMemo(() => searchFilesModel(query, answer, searching, label), [query, answer, searching, label]);
 	const current = Math.min(active, model.rows.length - 1);
-	const rowId = (index: number) => `${id}-row-${index}`;
-	useModalSearch(dialog, input);
 	useWorktreeBoxUpkeep(store, name, current, rowId);
 	// New rows start from the first.
 	useEffect(() => setActive(0), [answer]);
 	const highlighted = current >= 0 ? model.rows[current] : undefined;
-	return { store, worktree, name, model, query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId };
+	const pick = useCallback((row: SearchFilesRow) => choose(store, worktree, row), [store, worktree]);
+	return { store, worktree, name, model, query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId, pick };
 }
 
 /** Close the box, then open the file at the matched line, as quick open does, so unsaved edits ask first. */
-function choose({ store, worktree }: SearchFilesParts, row: SearchFilesRow | undefined) {
+function choose(store: AppStore, worktree: string, row: SearchFilesRow | undefined) {
 	if (row === undefined) return;
 	store.closeDialog();
 	store.openFile(worktree, row.path, { line: row.line, column: row.column });
@@ -105,7 +113,7 @@ function choose({ store, worktree }: SearchFilesParts, row: SearchFilesRow | und
 
 /** The search box, and the worktree whose files it searches. */
 function searchBox(parts: SearchFilesParts) {
-	const { model, query, current, highlighted, id, input, name, setQuery, setActive, rowId } = parts;
+	const { model, query, current, highlighted, id, input, name, setQuery, setActive, rowId, pick } = parts;
 	return (
 		<div className="palette-search">
 			<input
@@ -128,8 +136,8 @@ function searchBox(parts: SearchFilesParts) {
 					const step = quickOpenStep(event.nativeEvent, query, model.rows.length, current);
 					if (step === null) return;
 					event.preventDefault();
-					if (step.kind === "open") choose(parts, highlighted);
-					else setActive(step.index);
+					if (step.kind === "move") setActive(step.index);
+					else if (highlighted !== undefined) pick(highlighted);
 				}}
 			/>
 			{name !== null && <span className="quick-open-where">in {name}</span>}
@@ -137,25 +145,36 @@ function searchBox(parts: SearchFilesParts) {
 	);
 }
 
-/** One matching line: the line with the query marked, then the file and line number, dimmed. */
-function matchRow(parts: SearchFilesParts, row: SearchFilesRow, index: number) {
-	const { current, pointer, setActive, rowId } = parts;
-	const active = index === current;
+interface MatchRowProps {
+	row: SearchFilesRow;
+	index: number;
+	active: boolean;
+	elementId: string;
+	pointer: RefObject<PointerAt | null>;
+	setActive: (index: number) => void;
+	pick: (row: SearchFilesRow) => void;
+}
+
+/**
+ * One matching line: the line with the query marked, a node per marked or
+ * plain piece, then the file and line number, dimmed. Drawn again only when
+ * its own props change, so moving the highlight through 500 rows redraws two.
+ */
+const MatchRow = memo(function MatchRow({ row, index, active, elementId, pointer, setActive, pick }: MatchRowProps) {
 	return (
 		<li
-			key={row.key}
-			id={rowId(index)}
+			id={elementId}
 			role="option"
 			aria-selected={active}
 			className={active ? "palette-row search-files-row active" : "palette-row search-files-row"}
 			onMouseMove={event => onRowPointer(pointer, event, () => setActive(index))}
-			onClick={() => choose(parts, row)}
+			onClick={() => pick(row)}
 		>
-			<span className="search-files-text"><Marked text={row.text} positions={row.positions} /></span>
+			<span className="search-files-text">{row.runs.map((run, at) => run.marked ? <mark key={at} className="palette-mark">{run.text}</mark> : run.text)}</span>
 			<span className="search-files-place">{row.path}:{row.line}</span>
 		</li>
 	);
-}
+});
 
 /**
  * Search in files: one box over the text of every file of the worktree
@@ -179,7 +198,9 @@ export function SearchFilesDialog({ worktree }: { worktree: string }) {
 		>
 			{searchBox(parts)}
 			<ul className="palette-list search-files-list" id={`${id}-list`} role="listbox" aria-label="Matching lines">
-				{model.rows.map((row, index) => matchRow(parts, row, index))}
+				{model.rows.map((row, index) => (
+					<MatchRow key={row.key} row={row} index={index} active={index === parts.current} elementId={parts.rowId(index)} pointer={parts.pointer} setActive={parts.setActive} pick={parts.pick} />
+				))}
 				{model.empty !== null && <li className="palette-empty" role="presentation">{model.empty}</li>}
 			</ul>
 			<div className="palette-footer">
