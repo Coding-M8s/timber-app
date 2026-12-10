@@ -38,7 +38,7 @@
 
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
-	"palette", "quick-open", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop",
+	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "chops-panel", "run-chop",
 	"new-worktree", "new-terminal", "new-agent-session", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
@@ -60,6 +60,7 @@ export const DEFAULT_SHORTCUTS = {
 	palette: "Ctrl+Shift+P",
 	// Taken from shells on purpose, as Ctrl+N is below: there Ctrl+P recalls the previous command.
 	"quick-open": "Ctrl+P",
+	"search-files": "Ctrl+Shift+F",
 	"next-waiting": "Ctrl+Shift+J",
 	"next-working": "Ctrl+Shift+M",
 	"session-chips": "Ctrl+Shift+S",
@@ -86,6 +87,7 @@ export function defaultChord(id: ShortcutId): Chord | null {
 export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	palette: "Open the command palette",
 	"quick-open": "Quick open a file in the selected worktree",
+	"search-files": "Search the text of every file in the selected worktree",
 	"next-waiting": "Show the next session that needs you",
 	"next-working": "Show the next working agent",
 	"session-chips": "Go to the session chips from a terminal",
@@ -103,6 +105,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	palette: "opens the command palette",
 	"quick-open": "opens quick open",
+	"search-files": "opens search in files",
 	"next-waiting": "shows the next session that needs you or is done",
 	"next-working": "shows the next working agent",
 	"session-chips": "goes to the session chips",
@@ -360,7 +363,7 @@ export interface ShortcutGroup {
 }
 
 const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
-	{ title: "General", ids: ["palette", "quick-open", "settings", "next-waiting", "next-working", "session-chips"] },
+	{ title: "General", ids: ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"] },
 	{ title: "Panels", ids: ["files-panel", "changes-panel"] },
 	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },
 	{ title: "Chops", ids: CHOP_SHORTCUT_IDS },

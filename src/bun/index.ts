@@ -42,6 +42,7 @@ import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createWorktreeFileList } from "./worktree-file-list";
+import { createWorktreeTextSearch } from "./worktree-text-search";
 import { createPorts } from "./ports";
 import { createWorktreePaths } from "./worktree-paths";
 import { readBranches } from "./git-engine";
@@ -485,6 +486,8 @@ const worktreeFolders = createWorktreeFolders({
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
+// The text of every file of a worktree, for the search in files box, from `git grep`, one search at a time (see ./worktree-text-search.ts).
+const worktreeTextSearch = createWorktreeTextSearch({ findRepository: path => repositories.findRecent(path) });
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
 // A chop's text comes from that read only, never from the window; a repository chop runs once its text is approved (see ./chops.ts).
 const chopApprovals = createSavedChopApprovals(settings);
@@ -1104,6 +1107,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			// Lists one folder, only inside a worktree Timber lists, never following a link (see ./worktree-folders.ts). Git runs only to ask what it ignores.
 			listWorktreeFolder: request => worktreeFolders.list(request),
 			listWorktreeFiles: request => worktreeFileList.list(request),
+			searchWorktreeText: request => worktreeTextSearch.search(request),
 			// Read-only Docker and process table, only in a worktree Timber lists, never while the window is hidden (see ./ports.ts).
 			readPorts: request => ports.read(request),
 			listChops: request => chops.list(request),
@@ -1198,6 +1202,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			windowReady: () => windowReveal.ready(),
 			watchWorktreeFolders: ({ folders }) => void worktreeFolders.watch(folders),
+			stopWorktreeTextSearch: () => worktreeTextSearch.stop(),
 			unsavedFiles: ({ count }) => {
 				unsavedFiles = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 			},

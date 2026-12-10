@@ -48,6 +48,7 @@ import { type FolderListing, type WorktreeTree, readingListing, shownFolders, wi
 import { sameTreeMarks, treeMarks } from "../file-marks";
 import type { WorktreeFolderChange, WorktreeFolderResult, WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
+import type { WorktreeTextSearchResult } from "../../shared/worktree-text-search";
 import { quickOpenBlockedReason, quickOpenShowsIgnored } from "../quick-open-format";
 import { shellFolderInWorktree, terminalPathTarget } from "../terminal-path-target";
 import type { WorktreeHandoff } from "../../shared/handoff";
@@ -998,6 +999,19 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * engine that could not answer is a failure with the reason.
 	 */
 	listWorktreeFiles(worktreeId: string): Promise<WorktreeFilesResult>;
+	/**
+	 * Open search in files over the selected worktree, or close it when it
+	 * is open. It opens only when quick open could (`quickOpenBlockedReason`).
+	 */
+	toggleSearchFiles(): void;
+	/**
+	 * The lines of a worktree's files that hold a text, for search in files.
+	 * A new search stops the one before, which answers `stopped`. Read-only.
+	 * Never throws: an engine that could not answer is a failure with the reason.
+	 */
+	searchWorktreeText(worktreeId: string, query: string): Promise<WorktreeTextSearchResult>;
+	/** Stop the search in files still running, if any. */
+	stopWorktreeTextSearch(): void;
 	/**
 	 * Ask Timber what removing a worktree would do. Read-only. Never throws: an
 	 * engine that could not answer is a failed preview with the reason.
@@ -2870,6 +2884,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return await engine.listWorktreeFiles({ repository: selection.repository, worktree: worktree.path, ignored });
 		} catch (error) {
 			return { outcome: "failed", message: notHeard("back about the files", error, ". The files were not listed.") };
+		}
+	}
+
+	/** The lines of a worktree's files that hold a text. Never throws. */
+	async function searchWorktreeText(worktreeId: string, query: string): Promise<WorktreeTextSearchResult> {
+		const selection = selectionFor(state.repositories, worktreeId);
+		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
+		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not searched." };
+		try {
+			return await engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query });
+		} catch (error) {
+			return { outcome: "failed", message: notHeard("back about the search", error, ". The files were not searched.") };
 		}
 	}
 
@@ -7017,6 +7043,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
+		toggleSearchFiles() {
+			if (state.dialog?.kind === "search-files") update({ dialog: null });
+			else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
+				update({ dialog: { kind: "search-files", worktree: state.selection.worktree } });
+			}
+		},
+		searchWorktreeText,
+		stopWorktreeTextSearch() {
+			try {
+				engine.stopWorktreeTextSearch();
+			} catch {
+				// Not heard: the search still stops at its time limit, and its answer is dropped.
+			}
+		},
 		openTerminalPath,
 		previewDone,
 		applyDone,

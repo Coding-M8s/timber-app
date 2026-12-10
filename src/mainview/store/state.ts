@@ -541,6 +541,8 @@ export type DialogRequest =
 	 * `choice`, from a terminal link that several files end in (issue 535): only those files, opening at the link's line.
 	 */
 	| { kind: "quick-open"; worktree: string; choice?: TerminalPathChoice }
+	/** Search the text of every file of one worktree and open a matching line in the File tab. `worktree` is `Worktree.id`, the one selected when it opened. */
+	| { kind: "search-files"; worktree: string }
 	/**
 	 * Check out one of an issue's open pull requests from the issues board.
 	 * `repository` is the path of the primary checkout; `issue` is the card as

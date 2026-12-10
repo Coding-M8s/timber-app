@@ -21,6 +21,10 @@ export interface ReadGitOptions {
 	timeoutMs?: number;
 	/** Standard output is kept up to this many bytes, and Git is stopped beyond it. No limit by default. */
 	limitBytes?: number;
+	/** Standard output is kept up to this many line feeds, and Git is stopped beyond it, as `limitBytes`. No limit by default. */
+	limitLines?: number;
+	/** Git is stopped when this aborts, as for `timeoutMs`, and the run answers with what it printed by then. */
+	signal?: AbortSignal;
 	/** Standard error is kept up to this many bytes, for a failure's message. Not read by default. */
 	stderrBytes?: number;
 	/** Given to Git on standard input, such as the paths for `--stdin`. Standard input is closed without it. */
@@ -51,14 +55,28 @@ export type ReadGitRun =
 		stderr: string;
 	};
 
+/** How much of a chunk fits in `room` more line feeds: all of it (-1), or this many bytes, up to and with the last one that fits. Also how many line feeds that keeps. */
+function linesFit(chunk: Uint8Array, room: number): { keep: number; feeds: number } {
+	let feeds = 0;
+	for (let index = 0; index < chunk.byteLength; index++) {
+		if (chunk[index] !== 0x0a) continue;
+		feeds++;
+		if (feeds === room && index + 1 < chunk.byteLength) return { keep: index + 1, feeds };
+	}
+	if (room === 0 && chunk.byteLength > 0) return { keep: 0, feeds: 0 };
+	return { keep: -1, feeds };
+}
+
 /**
- * Read a stream up to `limit` bytes. Returns what was read and whether there
- * was more. `stops` gets a function that ends the reading early, for when
- * Git is stopped: a process Git started could otherwise hold the stream open.
+ * Read a stream up to `limit` bytes and `lines` line feeds. Returns what was
+ * read and whether there was more. `stops` gets a function that ends the
+ * reading early, for when Git is stopped: a process Git started could
+ * otherwise hold the stream open.
  */
-async function readUpTo(stream: ReadableStream<Uint8Array>, limit: number, onOver: () => void, stops: (() => void)[]): Promise<{ bytes: Uint8Array; over: boolean }> {
+async function readUpTo(stream: ReadableStream<Uint8Array>, limit: number, onOver: () => void, stops: (() => void)[], lines = Number.POSITIVE_INFINITY): Promise<{ bytes: Uint8Array; over: boolean }> {
 	const chunks: Uint8Array[] = [];
 	let size = 0;
+	let feeds = 0;
 	let over = false;
 	const reader = stream.getReader();
 	stops.push(() => void reader.cancel().catch(() => {}));
@@ -67,15 +85,18 @@ async function readUpTo(stream: ReadableStream<Uint8Array>, limit: number, onOve
 			const { done, value } = await reader.read();
 			if (done) break;
 			const room = limit - size;
-			if (value.byteLength > room) {
-				chunks.push(value.subarray(0, room));
-				size = limit;
+			const fit = Number.isFinite(lines) ? linesFit(value, lines - feeds) : { keep: -1, feeds: 0 };
+			const keep = Math.min(room, fit.keep < 0 ? value.byteLength : fit.keep);
+			if (keep < value.byteLength) {
+				chunks.push(value.subarray(0, keep));
+				size += keep;
 				over = true;
 				onOver();
 				break;
 			}
 			chunks.push(value);
 			size += value.byteLength;
+			feeds += fit.feeds;
 		}
 	} finally {
 		await reader.cancel().catch(() => {});
@@ -111,7 +132,7 @@ async function readTail(stream: ReadableStream<Uint8Array>, limit: number, stops
 
 /** Run one read-only Git query. Nothing it printed is logged here. */
 export async function readGit(args: readonly string[], options: ReadGitOptions = {}): Promise<ReadGitRun> {
-	const { git = "git", cwd, timeoutMs, limitBytes = Number.POSITIVE_INFINITY, stderrBytes, input, environment, asTerminal } = options;
+	const { git = "git", cwd, timeoutMs, limitBytes = Number.POSITIVE_INFINITY, limitLines, stderrBytes, input, environment, asTerminal, signal } = options;
 	let child: Bun.Subprocess<"ignore" | Blob, "pipe", "pipe" | "ignore">;
 	try {
 		child = Bun.spawn([git, ...args], {
@@ -133,6 +154,12 @@ export async function readGit(args: readonly string[], options: ReadGitOptions =
 		timedOut = true;
 		for (const stop of stops) stop();
 	}, timeoutMs);
+	const stop = () => {
+		child.kill();
+		for (const each of stops) each();
+	};
+	signal?.addEventListener("abort", stop, { once: true });
+	if (signal?.aborted) stop();
 	try {
 		const { stderr } = child;
 		const decoder = new TextDecoder();
@@ -142,13 +169,14 @@ export async function readGit(args: readonly string[], options: ReadGitOptions =
 			return { started: true, exitCode: child.exitCode, timedOut, stdout: decoder.decode(out), truncated: false, stderr: decoder.decode(err) };
 		}
 		const [out, err] = await Promise.all([
-			readUpTo(child.stdout, limitBytes, () => child.kill(), stops),
+			readUpTo(child.stdout, limitBytes, () => child.kill(), stops, limitLines),
 			stderr instanceof ReadableStream ? readUpTo(stderr, stderrBytes ?? 0, () => {}, stops) : null,
 			child.exited,
 		]);
 		return { started: true, exitCode: child.exitCode, timedOut, stdout: decoder.decode(out.bytes), truncated: out.over, stderr: err === null ? "" : decoder.decode(err.bytes) };
 	} finally {
 		clearTimeout(deadline);
+		signal?.removeEventListener("abort", stop);
 	}
 }
 

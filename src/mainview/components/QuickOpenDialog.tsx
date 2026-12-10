@@ -1,24 +1,15 @@
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
-import { worktreeLabel } from "../format";
 import type { PointerAt } from "../palette";
 import {
 	type QuickOpenList, type QuickOpenModel, type QuickOpenRow, choiceList, describeQuickOpenRow, quickOpenKeys, quickOpenModel, quickOpenPlace, quickOpenRowClass, quickOpenWords, takesQuickOpenKey,
 } from "../quick-open-format";
-import { useAppState, useStore } from "../store/react";
-import { type FilePlace, type TerminalPathChoice, selectionFor } from "../store/state";
+import { useStore } from "../store/react";
+import type { FilePlace, TerminalPathChoice } from "../store/state";
 import type { AppStore } from "../store/store";
 import { isMac } from "../platform";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { quickOpenStep } from "./quick-open-parts";
-import { FooterKeys, Marked, onRowPointer, useModalSearch } from "./search-box-parts";
-
-/** The name the box gives the worktree, or null once it is no longer listed. */
-function useWorktreeName(worktree: string): string | null {
-	const state = useAppState();
-	const selection = selectionFor(state.repositories, worktree);
-	const found = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktree);
-	return found ? worktreeLabel(found) : null;
-}
+import { FooterKeys, Marked, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
 
 /** The files of the worktree, listed once when the box opens; an answer after it closed is dropped. A choice's files are not listed again. */
 function useFiles(store: AppStore, worktree: string, choice: TerminalPathChoice | undefined): QuickOpenList {
@@ -74,13 +65,7 @@ function useQuickOpen(worktree: string, choice: TerminalPathChoice | undefined):
 	const current = Math.min(active, model.rows.length - 1);
 	const rowId = (index: number) => `${id}-row-${index}`;
 	useModalSearch(dialog, input);
-	// The worktree went from the list while the box was open: nothing is left to open there.
-	useEffect(() => {
-		if (name === null) store.closeDialog();
-	}, [name === null]);
-	useEffect(() => {
-		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
-	}, [current]);
+	useWorktreeBoxUpkeep(store, name, current, rowId);
 	const highlighted = current >= 0 ? model.rows[current] : undefined;
 	return { store, worktree, name, model, at: quickOpenPlace(model.at, choice), words: quickOpenWords(choice), query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId };
 }

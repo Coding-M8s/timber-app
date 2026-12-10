@@ -13607,3 +13607,83 @@ On 2026-12-08, on Linux x64 with Bun 1.4.5:
   refspec is plain Git, tested against local bare remotes), the
   watcher-to-chip timing in the desktop app, the phone rows in a browser,
   Windows, macOS, and the full suite (CI runs it).
+
+## Search the text of every file in the selected worktree (issue 734)
+
+Run on 2026-12-09, Linux x64 (kernel 7.3.6) with Bun 1.4.5, Git 2.56.1, and
+headless Chromium 158:
+
+- `tests/worktree-text-search.test.ts`: the pure rules (case ignored only
+  without a capital letter, `-F` and `-e` so `-n.*` is only text, blank,
+  multi-line, and over-long queries refused, `-n -z` records read in order
+  with a path holding a line feed, a record cut short, and a path that
+  steps out, a long line cut around its first match, the mock's matcher
+  and its limit), then a real temporary repository with a linked worktree
+  whose config sets `color.ui=always`, `grep.column=true`, and
+  `grep.patternType=perl`: matches with path, line, and text, an untracked
+  file found, ignored files in `node_modules` and a `.log` skipped, a
+  binary file skipped, a capital letter minding case, no match answered as
+  found with nothing, the match limit reported as `matches`, a slow fake
+  Git stopped at a 300 ms time limit with its first line answered and
+  `time` reported, a new search and `stop` each stopping the one still
+  running, which answers `stopped`, refusals, and files, refs, worktrees,
+  status, and the index left as they were.
+- `tests/search-files.test.ts`: marks for every match by character, rows
+  without leading spaces and with `...` where a line was cut, the box's
+  words before typing, while searching, after a failure, with no match,
+  past the limits, and the footer, Ctrl+Shift+F taken only with a worktree
+  selected and from a terminal then, Cmd+Shift+F on macOS, a key set in
+  Settings, `toggleSearchFiles`, the store and mock engine searching
+  (ignored and binary files skipped, the 500 limit), the mock holding an
+  answer past a newer search, and the palette row.
+- `tests/search-files-browser.test.ts` in headless Chromium over the mock
+  engine: Ctrl+Shift+F from anywhere, named for the worktree, closing on a
+  second press and on Escape; typing, the marked match, and Enter putting
+  the caret on line 6, column 4 of `docs/plan.md`; a click on the second
+  row; a capital letter minding case; a held answer for `line 1` released
+  after `line 12` showed, which leaves the newer rows (with the box's guard
+  taken out this test fails, the older 32 rows replacing the newer 2), and
+  the keystroke counted as a stop; Ctrl+Shift+F from a focused terminal and
+  from the text editor, without CodeMirror's own search opening; unsaved
+  edits asked about first; the palette row with Ctrl+Shift+F; 500 rows in a
+  1270 by 480 window, with the page 480 pixels tall, the list scrolling
+  inside itself and positioned, and the line saying only the first 500 are
+  shown; and a new key set in Settings, Shortcuts.
+- `bun run test tests/worktree-text-search.test.ts tests/search-files.test.ts
+  tests/quick-open.test.ts tests/worktree-file-list.test.ts
+  tests/mock-worktree-files.test.ts tests/palette-split.test.ts
+  tests/palette.test.ts tests/command-palette.test.tsx
+  tests/command-palette-parts.test.ts tests/run-chop.test.tsx
+  tests/run-chop-format.test.ts tests/run-chop-dialog-parts.test.tsx
+  tests/shortcuts.test.ts tests/shortcuts-section.test.tsx
+  tests/preferences.test.ts tests/store.test.ts tests/files-panel.test.tsx
+  tests/app-parts.test.ts tests/dialog-dismiss.test.ts
+  tests/dialogs-parts.test.tsx tests/workspace-keys.test.ts
+  tests/terminal-paths.test.ts`: 442 passed, 0 failed.
+- `bun run test tests/search-files-browser.test.ts
+  tests/quick-open-browser.test.ts tests/run-chop-browser.test.ts
+  tests/shortcut-keys-browser.test.ts tests/workspace-keys-browser.test.ts
+  tests/files-panel-browser.test.ts tests/focus-return-browser.test.ts
+  tests/dialog-dismiss-browser.test.ts`: 59 passed, 0 failed.
+- `readGit` gained `limitLines` and `signal`, so test files that read Git
+  through it: `bun run test tests/changes.test.ts tests/file-changes.test.ts
+  tests/git-engine.test.ts tests/remotes.test.ts
+  tests/repository-reader.test.ts tests/review-rounds.test.ts
+  tests/worktree-files.test.ts tests/worktree-folders.test.ts`: 103 passed,
+  1 skipped, 0 failed.
+- At real size, `createWorktreeTextSearch` over a shallow clone of the
+  Linux kernel (97,399 tracked files, 2.1 GB, on a tmpfs in memory, so the
+  files were cached), on 22 cores: `spin_lock_irqsave` 231 ms (500 lines,
+  cut, 78 KB answer), `e` 167 ms, `include` 177 ms, `Kconfig` 202 ms (each
+  500 lines, cut, at most 90 KB), `copy_from_user_nofault` 474 ms (12
+  lines), and no match 477 ms, the same on a second run. A search with no
+  match stopped after 50 ms answered `stopped` at 51 ms.
+- `bun run typecheck` and `bun run typecheck:desktop`: exited 0.
+- `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: exit 0, after the box's worktree name and upkeep
+  moved to `search-box-parts.tsx`, shared with quick open; warnings left:
+  `otherDialog` one case longer, and clones between the two boxes' input
+  and row markup.
+- Not run: the desktop app, so whether its window stays responsive while
+  500 rows draw, and whether it lets Ctrl+Shift+F through, is not checked;
+  Windows and macOS. The rest of the suite was left to CI.

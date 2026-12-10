@@ -1,11 +1,37 @@
 import { type MouseEvent, type RefObject, useEffect } from "react";
+import { worktreeLabel } from "../format";
 import { type PointerAt, pointerMoved } from "../palette";
+import { useAppState } from "../store/react";
+import { selectionFor } from "../store/state";
+import type { AppStore } from "../store/store";
 import { returnFocusToOpener } from "./OperationDialog";
 
 /**
- * What the search boxes on the palette's frame share: the chop search and
- * quick open.
+ * What the search boxes on the palette's frame share: the chop search,
+ * quick open, and search in files.
  */
+
+/** The name a box over one worktree gives it, or null once it is no longer listed. */
+export function useWorktreeName(worktree: string): string | null {
+	const state = useAppState();
+	const selection = selectionFor(state.repositories, worktree);
+	const found = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktree);
+	return found ? worktreeLabel(found) : null;
+}
+
+/**
+ * What a box over one worktree keeps up as it changes: it closes once the
+ * worktree went from the list, as nothing is left there, and the
+ * highlighted row stays in view.
+ */
+export function useWorktreeBoxUpkeep(store: AppStore, name: string | null, current: number, rowId: (index: number) => string): void {
+	useEffect(() => {
+		if (name === null) store.closeDialog();
+	}, [name === null]);
+	useEffect(() => {
+		if (current >= 0) document.getElementById(rowId(current))?.scrollIntoView?.({ block: "nearest" });
+	}, [current]);
+}
 
 /** Text with the letters at `positions` marked, as the palette marks a match. */
 export function Marked({ text, positions }: { text: string; positions: readonly number[] }) {

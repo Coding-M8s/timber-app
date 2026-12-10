@@ -23,6 +23,7 @@ import type { DiscardRequest } from "./discard-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileWriteRequest } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest } from "./worktree-file-list";
+import type { WorktreeTextSearchRequest } from "./worktree-text-search";
 import type { Layout } from "./layout";
 import type { PortsRequest } from "./ports";
 import type { RebaseRequest } from "./timber-rebase";
@@ -246,6 +247,7 @@ export type AppRPC = {
 			writeWorktreeFile: { params: WorktreeFileWriteRequest; response: Answer<"writeWorktreeFile"> };
 			listWorktreeFolder: { params: WorktreeFolderRequest; response: Answer<"listWorktreeFolder"> };
 			listWorktreeFiles: { params: WorktreeFilesRequest; response: Answer<"listWorktreeFiles"> };
+			searchWorktreeText: { params: WorktreeTextSearchRequest; response: Answer<"searchWorktreeText"> };
 			readPorts: { params: PortsRequest; response: Answer<"readPorts"> };
 			listChops: { params: ChopsRequest; response: Answer<"listChops"> };
 			runChop: { params: RunChopRequest; response: Answer<"runChop"> };
@@ -305,6 +307,8 @@ export type AppRPC = {
 			unsavedFiles: { count: number };
 			/** The folders the file explorer shows (see `Engine.watchWorktreeFolders`). */
 			watchWorktreeFolders: { folders: WorktreeFolderWatch | null };
+			/** Stop the search in files still running (see `Engine.stopWorktreeTextSearch`). */
+			stopWorktreeTextSearch: {};
 		};
 	}>;
 	webview: RPCSchema<{

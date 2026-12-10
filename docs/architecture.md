@@ -7478,6 +7478,69 @@ every file of the selected worktree, to open one by name in the File tab.
   no worktree selected it is listed among the idle entries with
   `NO_WORKTREE_SELECTED`.
 
+## Search in files
+
+Ctrl+Shift+F (Cmd+Shift+F), or the key set in Settings, Shortcuts, opens a
+box over the text of every file of the selected worktree, to open a
+matching line in the File tab (issue 734).
+
+- **The capability.** `searchWorktreeText({ repository, worktree, query })`
+  on the `Engine` contract answers the matching lines, and
+  `stopWorktreeTextSearch()`, a one-way message, stops the one still
+  running. Types and pure rules are in `src/shared/worktree-text-search.ts`,
+  the main process side is `src/bun/worktree-text-search.ts`, and the
+  mock's is `searchTexts` over `texts` in
+  `src/mainview/engine/mock-worktree-files.ts`, the same pretend disk as
+  quick open. The mock's `holdTextSearch` and `releaseTextSearch` hold an
+  answer back and let it come after a newer search, as an answer already
+  on its way would, so a browser test can check the box drops it.
+- **What Git runs.** Only a worktree Timber lists, in a repository in the
+  app's list, with its folder there (`findListedWorktree`), and only a
+  query that is not blank, under 1,000 characters, and on one line
+  (`textQueryProblem`): an empty pattern would match every line. Then one
+  `git grep` through `readGit`, an executable with an argument array,
+  never a shell, without optional locks and with `core.fsmonitor` off
+  (`grepArguments`): `-n -z` for `path NUL line NUL text` records, `-F`
+  for literal text, after `-e` so a query starting with `-` is no option,
+  `-i` only when `ignoresCase` (no capital letter), `-I` to skip binary
+  files, `--untracked` so untracked files are searched and ignored ones
+  are not, and `--no-color --no-column --no-recurse-submodules` so a
+  person's `color.ui`, `grep.column`, or `submodule.recurse` cannot change
+  the output. Exit code 1 is no match, not a failure.
+- **Limits.** `readGit` gained `limitLines` and `signal`. Git is stopped
+  once it printed one line more than `MAX_TEXT_MATCHES` (500), past 8 MB,
+  after `TEXT_SEARCH_MILLISECONDS` (10 seconds), or when the signal
+  aborts. The lines read by then are answered, with `cut` saying which
+  limit was reached. `parseGrepOutput` reads records in order, so a path
+  holding a line feed is still read, drops one cut short and any path
+  that is not plain and relative, and `matchOf` cuts a line longer than
+  `MATCH_TEXT_CHARACTERS` (240) down around its first match, so one
+  minified file cannot fill the answer. Each match carries the column of
+  its first match, for the caret.
+- **One search at a time.** The main process keeps the running search's
+  `AbortController`. A new search, or `stopWorktreeTextSearch`, aborts it:
+  Git is killed and that search answers `{ outcome: "stopped" }`.
+- **The box.** `{ kind: "search-files", worktree }` in `state.dialog`.
+  `SearchFilesShortcut` listens on the window in the capture phase and
+  takes the key only when it acts (`takesSearchFilesKey`, with the same
+  blocking reasons as quick open), and `terminalLeavesToApp` passes it
+  from a terminal then. `SearchFilesDialog.tsx`, on the palette's frame,
+  stops the running search on each change of the query, starts a new one
+  after `SEARCH_FILES_PAUSE_MILLISECONDS` (150), and keeps only the newest
+  search's answer: each change counts up, and an answer for an older count
+  is dropped. Closing the box stops the search still running.
+  `searchFilesModel` and `searchFilesRow` in
+  `src/mainview/search-files-format.ts`, pure, decide the rows, their
+  marks (`matchPositions`, over characters, as `Marked` draws them), and
+  the words. The list is `.search-files-list`, positioned, as the window
+  never scrolls (docs/decision-window-never-scrolls.md).
+- **Opening.** Enter or a click closes the box first, then calls the
+  store's `openFile(worktree, path, { line, column })`, as quick open does,
+  so a file with unsaved edits asks first.
+- **The palette.** "Search in files" is a worktree entry with the key
+  shown, blocked by `quickOpenBlockedReason`, and an idle entry with
+  `NO_WORKTREE_SELECTED`.
+
 ## Review notes
 
 Notes on lines of a diff in the diff tab, sent to an agent as one
