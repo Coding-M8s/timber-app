@@ -12,7 +12,7 @@ import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
-	type EndedAgent, type OpenTerminalResult, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
+	type EndedAgent, type OpenTerminalResult, type QuitRequest, type Scrollback, type TerminalChange, type TerminalOutput, type TerminalSession, type TypedMark, cleanSessionName, createScrollback,
 	agentEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, PASTE_NOT_READY, CHOP_NOT_TYPED,
 	type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes,
 } from "../../shared/terminal";
@@ -34,7 +34,7 @@ import { type MockSessionStorage, memorySessionStorage } from "./mock-session-st
 /** The part of the engine about terminals, and how they are acted out. */
 export type TerminalCapabilities = Pick<Engine,
 	| "listTerminals" | "openTerminal" | "renameTerminal" | "readTerminal" | "drawnTerminal" | "writeTerminal" | "pasteTerminal" | "resizeTerminal" | "closeTerminal"
-	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
+	| "onTerminalOutput" | "onTerminalChanged" | "onQuitRequested" | "confirmQuit" | "keptSessionsPlan" | "stopKeptSessions" | "writeClipboard" | "readClipboard" | "openLink" | "takeSavedSessions"
 	| "forgetSavedSessions" | "dropSavedSession" | "locateAgents" | "sleepable" | "sleepSessions" | "setSnoozed" | "moveSavedSessions" | "onSessionsSlept"
 >;
 
@@ -131,6 +131,12 @@ export interface MockTerminalOptions {
 	terminalMilliseconds?: number;
 	/** How many files the window last said it holds unsaved edits of. Quitting asks while there are any, as in the main process. */
 	unsavedFiles?: () => number;
+	/**
+	 * Whether new terminal and agent sessions are kept running when the app
+	 * quits (the keepSessions preference), read as each session opens. Never
+	 * kept when left out.
+	 */
+	keepSessions?: () => boolean;
 	/**
 	 * `gh pr create` typed into an agent session: open a pull request for its
 	 * worktree on the pretend host, as an agent's own `gh` would, changing no
@@ -575,7 +581,7 @@ export function createMockTerminals(
 	const sessions = new Map<string, Acted>();
 	const output = new Set<(output: TerminalOutput) => void>();
 	const changes = new Set<(change: TerminalChange) => void>();
-	const quitListeners = new Set<(live: number) => void>();
+	const quitListeners = new Set<(request: QuitRequest) => void>();
 	const sleepListeners = new Set<(slept: SessionsSlept) => void>();
 	let failing: Exclude<OpenTerminalResult, { outcome: "opened" }> | null = null;
 	let missing: readonly string[] = [];
@@ -647,7 +653,10 @@ export function createMockTerminals(
 	}
 
 	const later = (task: () => void) => void Promise.resolve().then(task);
-	const live = () => [...sessions.values()].filter(acted => acted.session.state.kind === "running").length;
+	/** Running sessions the app itself runs, which end when it quits. */
+	const live = () => [...sessions.values()].filter(acted => acted.session.state.kind === "running" && acted.session.kept !== true).length;
+	/** Running kept sessions, which go on when the app quits. */
+	const kept = () => [...sessions.values()].filter(acted => acted.session.state.kind === "running" && acted.session.kept === true).length;
 	const prompt = (acted: Acted) => acted.session.kind !== "terminal" ? "\x1b[35m>\x1b[0m " : `\x1b[32m${acted.session.path.split("/").at(-1)}\x1b[0m $ `;
 
 	function print(acted: Acted, data: string): void {
@@ -817,6 +826,11 @@ export function createMockTerminals(
 		}
 	}
 
+	/** As the main process does: only terminal and agent sessions are kept, and only while the preference is on. */
+	function keptIfWanted(opened: TerminalSession): TerminalSession {
+		return (opened.kind === "terminal" || opened.kind === "agent") && options.keepSessions?.() === true ? { ...opened, kept: true } : opened;
+	}
+
 	/** Start a session as the main process would. With `chop`, a pretend shell named after the chop, with the chop's text typed in. */
 	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: MockEditorLaunch): Promise<OpenTerminalResult> {
 		if (failing) return structuredClone(failing);
@@ -850,7 +864,8 @@ export function createMockTerminals(
 		const { shell, args } = commandOf({ shell: shelled.shell, args: started.args }, setup, attempt);
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
 		const parts: MockSessionParts = { chop, editor, launch, attempt, agent, multiplexer, setup, savedName, shell, args };
-		const session = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
+		const opened = sessionOf(`mock-terminal-${++lastId}`, request, worktree, parts, taken, sessionNaming);
+		const session = keptIfWanted(opened);
 		const acted = actedOf(session, request, parts, started, restored, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false));
 		sessions.set(session.id, acted);
 		announce({ id: session.id, session: acted.session });
@@ -1100,14 +1115,24 @@ export function createMockTerminals(
 			quitListeners.add(listener);
 			return () => void quitListeners.delete(listener);
 		},
-		async confirmQuit() {
-			// As the main process does: the sessions are saved while they still run, then ended.
+		async confirmQuit(quitOptions) {
+			// As the main process does: the sessions are saved while they still run, then the app's own are ended, and the kept ones too only when asked.
 			if (!confirmed) saveSessions();
 			confirmed = true;
-			for (const id of [...sessions.keys()]) {
+			for (const [id, acted] of [...sessions]) {
+				if (acted.session.kept === true && quitOptions?.stopKept !== true) continue;
 				sessions.delete(id);
 				announce({ id, session: null });
 			}
+		},
+		keptSessionsPlan: async () => ({ available: true, reason: null, kept: [...sessions.values()].filter(acted => acted.session.kept === true).length, foreign: 0 }),
+		async stopKeptSessions() {
+			const ids = [...sessions].filter(([, acted]) => acted.session.kept === true).map(([id]) => id);
+			for (const id of ids) {
+				sessions.delete(id);
+				announce({ id, session: null });
+			}
+			return { outcome: "stopped" as const, count: ids.length };
 		},
 		// As the main process looks: a relative path cannot start, a missing executable is not found, the rest is on MOCK_PATH.
 		locateAgents: async () => agents().map(agent => {
@@ -1130,13 +1155,14 @@ export function createMockTerminals(
 		},
 		requestQuit() {
 			const count = live();
+			// Only kept sessions run: the app quits at once, and they go on.
 			if (confirmed || (count === 0 && (options.unsavedFiles?.() ?? 0) === 0)) {
 				// Quitting at once saves what runs, which is nothing, so closed sessions stay closed.
 				if (!confirmed) saveSessions();
 				confirmed = true;
 				return true;
 			}
-			for (const listener of [...quitListeners]) listener(count);
+			for (const listener of [...quitListeners]) listener({ live: count, kept: kept() });
 			return false;
 		},
 		quitConfirmed: () => confirmed,

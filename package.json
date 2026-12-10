@@ -26,13 +26,14 @@
     "check:fallow:quick": "fallow --skip health,dupes --fail-on-issues",
     "prepare:devkit": "electrobun prepare",
     "hmr": "electrobun prepare && vite --port 5173 --strictPort",
-    "start": "electrobun prepare && vite build && bun run build:phone && electrobun dev",
-    "dev": "electrobun prepare && vite build && bun run build:phone && electrobun dev --watch",
+    "build:host": "bun build src/bun/session-host.ts --target=bun --outfile=dist-host/session-host.js",
+    "start": "electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun dev",
+    "dev": "electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun dev --watch",
     "dev:hmr": "concurrently --kill-others --success first \"bun run hmr\" \"bun run start\"",
     "typecheck:desktop": "electrobun prepare && tsc --noEmit -p tsconfig.desktop.json",
     "fetch:timber": "bun scripts/fetch-timber.ts",
-    "build": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && electrobun build --env=stable",
-    "build:canary": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && electrobun build --env=canary"
+    "build": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun build --env=stable",
+    "build:canary": "bun scripts/fetch-timber.ts && electrobun prepare && vite build && bun run build:phone && bun run build:host && electrobun build --env=canary"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

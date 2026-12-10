@@ -76,6 +76,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	terminal: [
 		...inGroup("Appearance", ["Font", "Text size", "Cursor"]),
 		...inGroup("New sessions", ["Name new sessions after"]),
+		...inGroup("When Timber quits", ["Keep sessions running when Timber quits"]),
 	],
 	rendering: inGroup("Renderer", ["DMA-BUF renderer"]),
 	multiplexers: inGroup("Your multiplexers", []),

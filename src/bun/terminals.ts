@@ -1,5 +1,6 @@
 import type { IdleCandidate } from "../shared/idle-sleep";
 import { accessSync, constants, realpathSync } from "node:fs";
+import { join } from "node:path";
 import type { ArenaLaunch } from "../shared/arenas";
 import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, findAgent, rowAgent } from "../shared/agent";
@@ -12,7 +13,7 @@ import { type EnvCommand, readEnvCommand, startsWithEnv } from "../shared/env-co
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
 	type EndedAgent, type OpenTerminalRequest, type OpenTerminalResult, type PasteModeScanner, type PasteResult, type PromptDelivery, type Scrollback, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession,
-	type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
+	type StopKeptResult, type TerminalReading, type TypedMark, REBASE_RESOLVE_SESSION_NAME, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, SCROLLBACK_LIMIT, clampTerminalSize, cleanSessionName, createScrollback, defaultSessionName, pickShell, sessionNameBase,
 	pickWindowsShell, agentEndedNote, PASTE_NOT_READY, CHOP_NOT_TYPED, chopRunBytes, createPasteModeScanner, pasteProblem, promptBytes, sameTypedMark,
 } from "../shared/terminal";
 import { recordsForWindow, withWorkingSince } from "../shared/session-status";
@@ -21,15 +22,17 @@ import { PROBE_ANSWER, type StatusEvent, type StatusRecords, type StatusScanner,
 import { HANDOFF_SETUP_VARIABLE, HANDOFF_VARIABLE, HANDOFF_VARIABLES } from "../shared/handoff";
 import { STATUS_VARIABLE, type StatusLine, statusFromLine } from "../shared/status-hooks";
 import { asWin32KeyEvents } from "../shared/win32-input";
-import type { RestoreTag, SavedTyped } from "../shared/saved-sessions";
+import { type RestoreTag, type SavedTyped, isRestoreTag } from "../shared/saved-sessions";
 import type { Workflow, WorkflowList } from "../shared/workflows";
 import { type SessionTimber, TIMBER_CLI_VARIABLE, searchPathKey, sessionTimberOf, withFolderFirst } from "./timber";
 import { conversationExists, conversationFolder } from "./agent-conversations";
-import { endedKey } from "./session-layout";
+import { type AdoptedSession, endedKey } from "./session-layout";
+import type { HostPort, KeptSession, KeptTerminal } from "./kept-sessions";
+import type { KeptCarry } from "../shared/host-protocol";
 import { type ExecutableWords, findExecutable, isWindowsBatch, locateAgent } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { rebasePausedIn } from "./read-git";
-import { killProcessTree, sessionMembers, signalEach, signalGroup } from "./process-session";
+import { killProcessTree, membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
 import { type PseudoTerminal, type StartPseudoTerminal, startPseudoTerminal } from "./pseudo-terminal";
 import { messageOf } from "../shared/error-message";
 import {
@@ -72,6 +75,11 @@ const CHOP_WAIT_MILLISECONDS = 5000;
  * longest wait.
  */
 const CHOP_QUIET_MILLISECONDS = 300;
+
+/** What a kept session prints when its host is gone. */
+const HOST_LOST_NOTE = "\r\n\x1b[2mThe session host went away, so this session ended.\x1b[0m\r\n";
+/** What a kept session prints when another Timber window took the sessions over: they run on there. */
+const HOST_TAKEN_NOTE = "\r\n\x1b[2mAnother Timber window took over these sessions, which run on there. This window is closing.\x1b[0m\r\n";
 
 export interface TerminalDependencies {
 	/** The repository in the app's list, read again (see ./listed-worktree.ts). Asked when the kept listing is not enough. */
@@ -173,6 +181,16 @@ export interface TerminalDependencies {
 	 * it cannot: never a fresh agent. None when left out.
 	 */
 	typedAt?: (tag: unknown) => SavedTyped | null;
+	/**
+	 * The session host kept sessions run in (issue 171,
+	 * docs/decision-kept-sessions.md). Never touched while `keepSessions`
+	 * answers false: a session then runs in the app, as it always did.
+	 */
+	host?: HostPort | null;
+	/** Another app attached to the host and took its sessions, which run on there. Called once the note is shown; the app is then to quit without ending them. */
+	onHostTaken?: () => void;
+	/** Whether new terminal and agent sessions are kept running when the app quits (the keepSessions preference). Read as each session opens. False when left out. */
+	keepSessions?: () => Promise<boolean>;
 	/** The clock, for when a session started. */
 	now?: () => number;
 	/** Tests change the waits and the limit. */
@@ -266,12 +284,32 @@ export interface TerminalSessions {
 	 * call again.
 	 */
 	close(id: string): Promise<void>;
-	/** Close every session, for quitting once the person agreed. */
+	/**
+	 * Close every session the app runs, for quitting once the person agreed.
+	 * Kept sessions are let go, not closed: they run on in the session host.
+	 */
 	closeAll(): Promise<void>;
-	/** Kill everything in every session at once and forget them, for quitting with no time to wait. */
+	/** Close every session, kept ones too: the host ends them. */
+	stopAll(): Promise<void>;
+	/**
+	 * End the kept sessions and the host, whatever version it is, and forget
+	 * the kept sessions the app listed. The sessions the app runs go on. Counts
+	 * what ended; failed with a reason when the host did not end them in time.
+	 */
+	stopKept(): Promise<StopKeptResult>;
+	/** Kill everything in every session the app runs at once and forget them, for quitting with no time to wait. Kept sessions are let go. */
 	killAll(): void;
-	/** How many sessions still run. */
+	/** How many sessions still run, kept ones too. */
 	liveCount(): number;
+	/** How many of those run in the session host. */
+	keptCount(): number;
+	/**
+	 * Take over the sessions a session host still held when the app started
+	 * (`HostClient.attach`), each with the output it kept, nothing typed, and
+	 * its status as the host read it. `match` finds the saved session each is,
+	 * so it takes that chip's place. Returns the sessions it took over.
+	 */
+	adopt(attached: readonly KeptSession[], match?: (session: { id: string; worktree: string; kind: "terminal" | "agent"; conversation: string | null }) => AdoptedSession | null): TerminalSession[];
 	/** Each running session's shell, which leads the session's processes, for looking up what they listen on. Read-only. */
 	leaders(): SessionLeader[];
 	/** Every running terminal and agent session in chip order, as the quit save needs them. */
@@ -334,6 +372,8 @@ export interface RunningSession {
 	pid: number;
 	/** The saved typed agent it runs, when it was started as one; null otherwise. */
 	typed: TypedRun | null;
+	/** The session's id at the session host, left out for a session the app runs, so a launch finds it again (`SavedSession.kept`). */
+	kept?: string;
 	/** It runs the agent of an arena attempt, as Timber started it (`OpenTerminalRequest.arenaAttempt`), which begins a new conversation. */
 	attempt: boolean;
 	/** The chip's name of an arena attempt's agent, such as codex-1, which it is saved under at quit (issue 791); null for any other session. Sleeping it does not keep it. */
@@ -353,6 +393,8 @@ export interface TypedRun {
 interface Live {
 	session: TerminalSession;
 	process: PseudoTerminal;
+	/** The session runs in the session host: `process` is then a `KeptTerminal`, and what the app does to the program goes through the host. */
+	kept: boolean;
 	scrollback: Scrollback;
 	pending: string;
 	flushTimer: ReturnType<typeof setTimeout> | null;
@@ -551,13 +593,6 @@ function members(live: Live): number[] | null {
 	return membersOf({ pid: live.process.pid, leftovers: live.leftovers });
 }
 
-/** The members of one process's session that may be signalled now, given what was left when it ended (null while it runs). */
-function membersOf(leader: { pid: number; leftovers: number[] | null }): number[] | null {
-	const now = sessionMembers(leader.pid);
-	if (now === null || leader.leftovers === null) return now;
-	return now.filter(pid => leader.leftovers!.includes(pid));
-}
-
 /**
  * Signal everything in a session. Where members cannot be listed, the shell's
  * process group stands in, but only while the shell runs, because only then
@@ -727,7 +762,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		workflows = async (): Promise<WorkflowList> => ({ ok: false, message: "Workflows cannot be read here." }),
 		startTerminal = startPseudoTerminal(platform),
 		closeMilliseconds = CLOSE_MILLISECONDS, flushMilliseconds = FLUSH_MILLISECONDS, undrawnLimit = UNDRAWN_LIMIT, chopWaitMilliseconds = CHOP_WAIT_MILLISECONDS, chopQuietMilliseconds = CHOP_QUIET_MILLISECONDS,
-		now = Date.now,
+		now = Date.now, host = null, onHostTaken, keepSessions = async () => false,
 		promptWaitMilliseconds = PROMPT_WAIT_MILLISECONDS, promptQuietMilliseconds = PROMPT_QUIET_MILLISECONDS, promptEnterMilliseconds = PROMPT_ENTER_MILLISECONDS, promptBusyMilliseconds = PROMPT_BUSY_MILLISECONDS,
 	} = dependencies;
 	const conversations = dependencies.conversations ?? {
@@ -765,6 +800,22 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	const inWorktree = (worktreeId: string) => [...sessions.values()].filter(live => live.session.worktree === worktreeId);
+
+	/** Kept sessions that wait for the host to start them: their names are taken already, so two that open at once are named apart. */
+	const starting = new Set<{ worktree: string; name: string }>();
+	/** The names a new session of a worktree must differ from: its sessions' and the ones starting. */
+	const namesIn = (worktreeId: string) => [...inWorktree(worktreeId).map(live => live.session.name), ...[...starting].filter(entry => entry.worktree === worktreeId).map(entry => entry.name)];
+
+	/** The kept session behind a live session. Only for one with `kept` set. */
+	const keptOf = (live: Live) => live.process as KeptTerminal;
+	const isKept = (child: PseudoTerminal): child is KeptTerminal => "closeAndWait" in child;
+
+	/** An environment as the host takes it: text only. */
+	function textOnly(env: Record<string, string | undefined>): Record<string, string> {
+		const text: Record<string, string> = {};
+		for (const [name, value] of Object.entries(env)) if (value !== undefined) text[name] = value;
+		return text;
+	}
 
 	function send(live: Live, output: TerminalOutput): void {
 		live.undrawn.push({ seq: output.seq, size: output.data.length });
@@ -812,6 +863,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** Answer a probe on the session's input, at most once a while. */
 	function answerProbe(live: Live): void {
 		if (live.prompt !== null) live.prompt.probed = true;
+		// The host answers every probe of a session it keeps, whether the app is attached or not.
+		if (live.kept) return;
 		const now = Date.now();
 		if (live.session.state.kind === "running" && now - live.probedAt >= PROBE_INTERVAL_MILLISECONDS) {
 			live.probedAt = now;
@@ -953,9 +1006,21 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		onPart?.({ id: live.session.id, seq, data });
 	}
 
+	/** What the host keeps of a session beside its record, for the app that takes it over. */
+	function carryOf(live: Live): KeptCarry {
+		const { typed } = live;
+		return {
+			agent: live.agent, resumable: live.resumable, conversation: live.conversation, conversationFolder: live.conversationFolder,
+			typed: typed === null ? null : { program: typed.program, row: typed.row, executable: typed.executable, ...(typed.folder === undefined ? {} : { folder: typed.folder }) },
+			startedAt: live.startedAt, attempt: live.attempt, workflow: live.workflow, terminalBase: live.terminalBase,
+		};
+	}
+
 	function changed(live: Live, session: TerminalSession | null): void {
 		// When it became Working is stamped here, the one place a session changes, so the window can tell how long it has worked.
 		if (session) live.session = withWorkingSince(live.session, session, now());
+		// The host keeps what the app knows of the session, for the notices it shows while the app is away.
+		if (session && live.kept) keptOf(live).meta({ ...live.session }, carryOf(live));
 		onChange({ id: live.session.id, session: session ? { ...live.session } : null });
 	}
 
@@ -1160,6 +1225,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		/** The agent rows in Settings, read only when the typed agent names one. */
 		typedRows: readonly AgentSetting[];
 		naming: SessionNaming;
+		/** Whether a terminal or agent session starts in the session host. */
+		keep: boolean;
 		handoff: string | null;
 		/** The Timber the app runs, as the session learns of it, or null while there is none (see `sessionEnvironment`). */
 		timberOfSession: SessionTimber | null;
@@ -1215,26 +1282,58 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			data: text => {
 				const live = owner();
 				if (!live || live.process !== child) return;
-				take(live, text);
-				if (live.pending.length >= PART_LIMIT) flush(live);
-				else live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
+				receive(live, text);
 			},
 		});
-		const ended = child.exited.then(async () => {
+		return { child, ended: watch(child, owner) };
+	}
+
+	/** Take in what a session's program printed, and send it on in a part once enough is gathered or a frame passed. */
+	function receive(live: Live, text: string): void {
+		take(live, text);
+		if (live.pending.length >= PART_LIMIT) flush(live);
+		else live.flushTimer ??= setTimeout(() => flush(live), flushMilliseconds);
+	}
+
+	/**
+	 * An agent or a terminal editor goes on as the person's shell. Everything
+	 * else, a shell and a Timber command, stays ended, as does any kept session
+	 * while they are being stopped: the host is going away.
+	 */
+	async function goesOnAsShell(live: Live, child: PseudoTerminal, keptChild: KeptTerminal | null, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }): Promise<boolean> {
+		if (live.session.kind !== "agent" && live.session.kind !== "editor") return false;
+		if (keptChild === null) return continueAsShell(live, child, end, notSent);
+		return !stoppingKept && await continueKeptAsShell(live, keptChild, end, notSent);
+	}
+
+	/**
+	 * Watch a program end, and deal with how: the session's records, an agent
+	 * that goes on as a shell, the exit shown. For a program in the session
+	 * host, which hung up on what it left and listed it already, the host's
+	 * word is taken instead.
+	 */
+	/** What the end of a session's program changes before the window is told: what it left, and the status. */
+	function recordExit(live: Live, child: PseudoTerminal, keptChild: KeptTerminal | null): void {
+		// What the shell left running is hung up on, as when a terminal closes. A program started with nohup goes on; closing the session ends it too.
+		// On Windows closing the pseudo console already hung up on what was attached to it.
+		if (keptChild === null) hangUp(live);
+		live.leftovers = keptChild === null ? sessionMembers(child.pid) ?? [] : keptChild.leftovers() ?? [];
+		// The exit is told in one change with the status: working and blocked end with the process.
+		live.records.exited();
+		live.native = false;
+		live.statusChanged = false;
+		flush(live);
+	}
+
+	function watch(child: PseudoTerminal, owner: () => Live | undefined): Promise<void> {
+		const keptChild = isKept(child) ? child : null;
+		return child.exited.then(async () => {
 			// Output can still be on its way after the shell ended. A program left in the background can hold the terminal open, so do not wait for long.
 			await Promise.race([child.drained, wait(DRAIN_MILLISECONDS)]);
-			child.close();
+			if (keptChild === null) child.close();
 			const live = owner();
 			if (!live || live.process !== child) return;
-			// What the shell left running is hung up on, as when a terminal closes. A program started with nohup goes on; closing the session ends it too.
-			// On Windows closing the pseudo console above already hung up on what was attached to it.
-			hangUp(live);
-			live.leftovers = sessionMembers(child.pid) ?? [];
-			// The exit is told in one change with the status: working and blocked end with the process.
-			live.records.exited();
-			live.native = false;
-			live.statusChanged = false;
-			flush(live);
+			recordExit(live, child, keptChild);
 			// A session closed meanwhile is already gone and stays gone.
 			if (sessions.get(live.session.id) !== live) return;
 			const end = child.ended() ?? { exitCode: null, signal: null };
@@ -1242,14 +1341,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const notSent = unsent ? { prompt: { state: "not-sent" as const, message: promptEndedMessage(live.session.name, unsent.what), ...reviewTag(unsent.what) } } : {};
 			dropChop(live);
 			noteEnded(live);
-			// An agent or a terminal editor goes on as the person's shell. Everything else, a shell and a Timber command, stays ended.
-			if ((live.session.kind === "agent" || live.session.kind === "editor") && continueAsShell(live, child, end, notSent)) return;
+			if (await goesOnAsShell(live, child, keptChild, end, notSent)) return;
+			if (sessions.get(live.session.id) !== live) return;
 			live.pasteMode.reset();
 			releaseStatusFile(live);
 			const { typed: _typedMark, ...ending } = live.session;
 			changed(live, { ...ending, state: { kind: "exited", ...end }, ...recordsForWindow(live.records), ...notSent });
 		});
-		return { child, ended };
 	}
 
 	/**
@@ -1267,6 +1365,40 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		} catch {
 			return false;
 		}
+		swapToShell(live, old, end, notSent, shell, started);
+		return true;
+	}
+
+	/**
+	 * `continueAsShell` for a session in the session host: the host starts the
+	 * shell in the same session, keeping its output. Until it answers, what is
+	 * typed goes to the ended program and is dropped. False when the host
+	 * cannot start it, and the session then ends as an agent's did before.
+	 */
+	async function continueKeptAsShell(live: Live, old: KeptTerminal, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }): Promise<boolean> {
+		const shell = shellOf();
+		const sink = keptSink(() => live);
+		let child: KeptTerminal;
+		try {
+			child = await host!.start({
+				id: live.session.id, argv: [shell], cwd: live.session.path, env: textOnly(live.environment), cols: live.cols, rows: live.rows,
+				session: { ...live.session, kept: true }, statusFile: live.environment[STATUS_VARIABLE] !== undefined, replaces: live.session.id,
+			}, sink.data);
+		} catch {
+			return false;
+		}
+		// Closed while the host started it: the new shell goes with it.
+		if (sessions.get(live.session.id) !== live) {
+			child.close();
+			return true;
+		}
+		swapToShell(live, old, end, notSent, shell, { child, ended: watch(child, () => live) });
+		sink.bind(child);
+		return true;
+	}
+
+	/** Put the shell that `started` in the place of the program that ended, in the same session. Nothing waits. */
+	function swapToShell(live: Live, old: PseudoTerminal, end: { exitCode: number | null; signal: string | null }, notSent: { prompt?: PromptDelivery }, shell: string, started: StartedChild): void {
 		const endedAgent: EndedAgent = {
 			name: live.launchName, agent: live.agent, program: live.program, resumable: live.resumable, conversation: live.conversation,
 			command: live.session.command, exitCode: end.exitCode, signal: end.signal,
@@ -1301,15 +1433,20 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			? defaultSessionName(live.terminalBase, inWorktree(live.session.worktree).filter(other => other !== live).map(other => other.session.name))
 			: live.session.name;
 		changed(live, { ...shellSession, name, kind: "terminal", shell, command: describeCommandLine([shell]), state: { kind: "running" }, status: null, children: [], ...mark, ...notSent });
-		return true;
 	}
 
 	async function open(request: OpenTerminalRequest, chop?: ChopInput, editor?: AgentLaunch): Promise<OpenTerminalResult> {
 		if (startTerminal === null) return { outcome: "unsupported", message: TERMINAL_UNSUPPORTED_REASON };
+		// A saved session the host kept was taken over at launch: its chip is that session, so nothing starts again.
+		const taken = keptHolding(request.restore);
+		if (taken !== null) return { outcome: "opened", session: { ...taken.session } };
 		const looked = await lookUp(request, chop, editor);
 		if (!looked.ok) return looked.result;
 		const prepared = await place(looked.plan);
 		if (!prepared.ok) return prepared.result;
+		// A host that missed the launch attach can answer while the request waited, its sessions taken over meanwhile: asked again, so none starts twice.
+		const takenSince = keptHolding(request.restore);
+		if (takenSince !== null) return { outcome: "opened", session: { ...takenSince.session } };
 		// From here to the new session being kept nothing waits, so two sessions that start at once get different names.
 		return startSession(prepared.plan);
 	}
@@ -1319,7 +1456,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	 * from Timber, the agent from Settings, Timber for a worktree's setup, and
 	 * a workflow's agent.
 	 */
-	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
+	async function lookUp(request: OpenTerminalRequest, chop: ChopInput | undefined, editor: AgentLaunch | undefined): Promise<{ ok: true; plan: Omit<OpenPlan, "naming" | "keep" | "handoff" | "timberOfSession" | "folder" | "worktree"> } | OpenRefusal> {
 		const checked = checkOpenRequest(request, chop, editor);
 		if (!checked.ok) return checked;
 		// Timber is asked first, since nothing may wait between finding the worktree and keeping the session.
@@ -1342,11 +1479,32 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return { ok: true, plan: { request, chop: checked.chop, editor, attempt: attempt.launch, agent: workflow.agent, multiplexer: multiplexer.multiplexer, run: setup.run, workflowLaunch: workflow.launch, typedSaved, typedRows } };
 	}
 
+	/** Whether a new session starts in the host. Asked only where a host can run, so with the setting off the host is never touched. */
+	async function keepsInHost(): Promise<boolean> {
+		if (host === null || platform !== "linux") return false;
+		return await keepSessions().catch(() => false) && await hostUsable();
+	}
+
+	/**
+	 * Whether a new session can start in the host. A host of another version is
+	 * no place for one (it cannot be attached to): the session then runs in the
+	 * app. Any other trouble is left for the start to report.
+	 */
+	async function hostUsable(): Promise<boolean> {
+		try {
+			await host!.ensure();
+		} catch {
+			return !host!.otherVersion();
+		}
+		return true;
+	}
+
 	/** Read the session's naming and folders, and find the worktree in the app's list, the last wait before the session starts. */
-	async function place(plan: Omit<OpenPlan, "naming" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
+	async function place(plan: Omit<OpenPlan, "naming" | "keep" | "handoff" | "timberOfSession" | "folder" | "worktree">): Promise<{ ok: true; plan: OpenPlan } | OpenRefusal> {
 		const { request, chop, run, attempt, agent } = plan;
 		// Naming is a convenience: when it cannot be read, the session is named as it always was.
 		const naming = run === null && chop?.kind !== "command" ? await sessionNaming().catch((): SessionNaming => "plain") : "plain";
+		const keep = await keepsInHost();
 		const handoff = await handoffFolder().catch(() => null);
 		// The locator keeps its last answer, so this does not ask Timber again.
 		const timberOfSession = await timber().then(sessionTimberOf, () => null);
@@ -1358,7 +1516,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const finders = run === null && findKnownRepository !== undefined ? { known: findKnownRepository, fresh: findRepository } : findRepository;
 		const listed = await findListedWorktree(finders, request.repository, request.worktree, consequence);
 		if (!listed.ok) return { ok: false, result: { outcome: "not-listed", message: listed.message } };
-		return { ok: true, plan: { ...plan, naming, handoff, timberOfSession, folder, worktree: listed.worktree } };
+		return { ok: true, plan: { ...plan, naming, keep, handoff, timberOfSession, folder, worktree: listed.worktree } };
 	}
 
 	/** The agent from Settings the request names, or null when it names none. A request for one never falls back to a shell. */
@@ -1445,8 +1603,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		return { ok: true, launch: plan.attempt ?? plan.workflowLaunch ?? plan.editor ?? null };
 	}
 
-	/** Start the session the plan is for and keep it. Nothing here waits. */
-	function startSession(plan: OpenPlan): OpenTerminalResult {
+	/** Start the session the plan is for and keep it. A session in the app starts at once; one in the host waits for it, with its name taken meanwhile. */
+	function startSession(plan: OpenPlan): OpenTerminalResult | Promise<OpenTerminalResult> {
 		const { request, chop, agent, run } = plan;
 		const launched = launchFor(plan);
 		if (!launched.ok) return launched.result;
@@ -1457,7 +1615,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!start.ok) return start.result;
 		if (chop?.kind === "prompt" && start.kind !== "agent") return { outcome: "failed", message: "A prompt goes to an agent only. Nothing was started." };
 		const base = sessionBaseOf({ chop, savedName: saved.name, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
-		const name = defaultSessionName(base, inWorktree(plan.worktree.id).map(live => live.session.name));
+		const name = defaultSessionName(base, namesIn(plan.worktree.id));
+		if (plan.keep && (start.kind === "terminal" || start.kind === "agent")) return spawnKept(plan, start, name, { ...saved, typed });
 		return spawn(plan, start, name, { ...saved, typed });
 	}
 
@@ -1511,20 +1670,169 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
 		}
 		const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored);
-		live = {
-			session, process: started.child, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: started.ended,
-			environment: baseEnvironment, cols, rows, launchName: start.base,
+		live = liveOf(plan, start, saved, { session, child: started.child, ended: started.ended, environment: baseEnvironment, cols, rows, kept: false });
+		keep(live, plan, start.missing, start.shellInstead === true);
+		return { outcome: "opened", session: { ...session } };
+	}
+
+	/** The record of a session that just started: nothing printed, nothing reported, its program and the conversation it runs as the start gave them. */
+	function liveOf(
+		plan: OpenPlan, start: Extract<Start, { ok: true }>, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null },
+		made: { session: TerminalSession; child: PseudoTerminal; ended: Promise<void>; environment: Record<string, string | undefined>; cols: number; rows: number; kept: boolean },
+	): Live {
+		return {
+			session: made.session, process: made.child, kept: made.kept, scrollback: createScrollback(), pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: null, former: null, ended: made.ended,
+			environment: made.environment, cols: made.cols, rows: made.rows, launchName: start.base,
 			scanner: createStatusScanner(), records: createStatusRecords(), pasteMode: createPasteModeScanner(), statusChanged: false, native: false, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
 			agent: plan.agent?.name ?? null, resumable: start.resumable, program: start.program, conversation: start.conversation, conversationFolder: start.conversationFolder, startedAt: now(), lastActive: now(), renamed: saved.name !== null, terminalBase: sessionNameBase(plan.naming, "Terminal", plan.worktree.branch, false), restored: saved.restored, typed: saved.typed,
 			attempt: plan.attempt !== null && start.kind === "agent",
 			workflow: workflowOfLaunch(plan, start),
 		};
-		keep(live, plan, start.missing, start.shellInstead === true);
-		return { outcome: "opened", session: { ...session } };
+	}
+
+	/**
+	 * `spawn` for a session that runs in the session host. The host starts the
+	 * program, so this waits for its process id; the name is taken meanwhile.
+	 * What the program prints before the session is kept waits until it is.
+	 */
+	async function spawnKept(plan: OpenPlan, start: Extract<Start, { ok: true }>, name: string, saved: { name: string | null; restored: RestoreTag | null; typed: TypedRun | null }): Promise<OpenTerminalResult> {
+		const { request } = plan;
+		const port = host!;
+		const shell = start.argv[0]!;
+		const reservation = { worktree: plan.worktree.id, name };
+		starting.add(reservation);
+		try {
+			try {
+				await port.ensure();
+			} catch (error) {
+				return { outcome: "failed", command: start.command, message: messageOf(error) };
+			}
+			// This connect can be the one the host answers, its sessions taken over meanwhile: the saved chip may be one of them.
+			const taken = keptHolding(request.restore);
+			if (taken !== null) return { outcome: "opened", session: { ...taken.session } };
+			const { cols, rows } = clampTerminalSize(request.cols, request.rows);
+			const id = crypto.randomUUID();
+			const folders = port.folders();
+			// The host makes the session's status file in its own folder, and its handoff folder is the one `timber new` hands to.
+			const statusFile = folders.status === null ? null : join(folders.status, id);
+			const baseEnvironment = sessionEnvironment(environment, folders.handoff, statusFile);
+			const session = sessionRecord(plan, start, id, name, start.shell ?? shell, saved.restored, true);
+			let live: Live | undefined;
+			const sink = keptSink(() => live);
+			let child: KeptTerminal;
+			try {
+				child = await port.start({
+					id, argv: start.argv, cwd: request.worktree, env: textOnly(withChanges(baseEnvironment, start.environment, start.unset)), cols, rows, session, statusFile: statusFile !== null,
+				}, sink.data);
+			} catch (error) {
+				return { outcome: "failed", command: start.command, message: `Could not start ${shell} in ${request.worktree}: ${messageOf(error)}` };
+			}
+			wire();
+			live = liveOf(plan, start, saved, { session, child, ended: watch(child, () => live), environment: baseEnvironment, cols, rows, kept: true });
+			keep(live, plan, start.missing, start.shellInstead === true);
+			sink.bind(child);
+			return { outcome: "opened", session: { ...session } };
+		} finally {
+			starting.delete(reservation);
+		}
+	}
+
+	/** Gets the output of a program in the host, held until the session it belongs to is made, then handed to it in order. */
+	function keptSink(owner: () => Live | undefined): { data: (text: string, resync?: boolean) => void; bind: (child: KeptTerminal) => void } {
+		let bound: KeptTerminal | null = null;
+		const early: { text: string; resync: boolean }[] = [];
+		const deliver = (child: KeptTerminal, text: string, resync: boolean) => {
+			const live = owner();
+			if (live && live.process === child) receiveKept(live, text, resync);
+		};
+		return {
+			data: (text, resync = false) => {
+				if (bound === null) early.push({ text, resync });
+				else deliver(bound, text, resync);
+			},
+			bind(child) {
+				bound = child;
+				for (const part of early.splice(0)) deliver(child, part.text, part.resync);
+			},
+		};
+	}
+
+	/** Take in what a program in the host printed. After the app fell behind, the host sends what it kept in one part, which replaces what this session has. */
+	function receiveKept(live: Live, text: string, resync: boolean): void {
+		if (!resync) {
+			receive(live, text);
+			return;
+		}
+		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+		live.flushTimer = null;
+		live.pending = "";
+		live.scrollback = createScrollback(SCROLLBACK_LIMIT, live.scrollback.snapshot().seq);
+		// What came while behind was not read, so the status is read again from all that is kept.
+		live.scanner = createStatusScanner();
+		live.records = createStatusRecords();
+		live.native = false;
+		live.pasteMode.reset();
+		live.pasteMode.scan(text);
+		for (const event of live.scanner.scan(text)) takeEvent(live, event);
+		const seq = live.scrollback.append(text);
+		live.undrawn = [];
+		live.undrawnSize = 0;
+		live.held = false;
+		const output: TerminalOutput = { id: live.session.id, seq, data: text, reset: true };
+		send(live, output);
+		onPart?.(output);
+		flush(live);
+	}
+
+	/** Kept sessions are being stopped: one that ends then is not given a shell by the host that is going away. */
+	let stoppingKept = false;
+	let wired = false;
+	/** Listen to the host, once, when the first session is kept. With the setting off nothing ever asks it anything. */
+	function wire(): void {
+		if (wired || host === null) return;
+		wired = true;
+		host.onHook((id, line) => hookLine(id, line));
+		host.onLost(reason => reason === "taken" ? hostTaken() : hostLost());
+	}
+
+	/** The host went away: its sessions are gone with their programs, so they end with a note. */
+	function hostLost(): void {
+		for (const live of sessions.values()) {
+			if (!live.kept || live.session.state.kind !== "running") continue;
+			dropChop(live);
+			live.pending += HOST_LOST_NOTE;
+			live.records.exited();
+			live.native = false;
+			live.statusChanged = false;
+			flush(live);
+			if (sessions.get(live.session.id) !== live) continue;
+			const { typed: _typedMark, ...ending } = live.session;
+			changed(live, { ...ending, state: { kind: "exited", exitCode: null, signal: null }, ...recordsForWindow(live.records) });
+		}
+	}
+
+	/**
+	 * Another app took the host's sessions: they run on there, so they are not
+	 * ended here and nothing is said to them. The note says why this window
+	 * closes, and the app is asked to quit without ending them.
+	 */
+	function hostTaken(): void {
+		for (const live of sessions.values()) {
+			if (!live.kept || live.session.state.kind !== "running") continue;
+			live.pending += HOST_TAKEN_NOTE;
+			flush(live);
+		}
+		onHostTaken?.();
+	}
+
+	/** The kept session a saved session's restore tag was taken over by, or null. */
+	function keptHolding(tag: unknown): Live | null {
+		if (!isRestoreTag(tag)) return null;
+		return [...sessions.values()].find(live => live.kept && live.restored?.worktree === tag.worktree && live.restored.index === tag.index) ?? null;
 	}
 
 	/** A new session's record, as the window first sees it. */
-	function sessionRecord(plan: OpenPlan, start: Extract<Start, { ok: true }>, id: string, name: string, shell: string, restored: RestoreTag | null): TerminalSession {
+	function sessionRecord(plan: OpenPlan, start: Extract<Start, { ok: true }>, id: string, name: string, shell: string, restored: RestoreTag | null, kept = false): TerminalSession {
 		const { request, chop } = plan;
 		return {
 			id,
@@ -1539,6 +1847,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			status: null,
 			children: [],
 			...(restored === null ? {} : { restored }),
+			...(kept ? { kept: true as const } : {}),
 			...(start.program !== null ? { program: start.program } : {}),
 			...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		};
@@ -1571,6 +1880,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Delete a session's status file, once it ended for good or closed. Safe to call again. */
 	function releaseStatusFile(live: Live): void {
+		// The host made the file of a kept session, and removes it when the session ends.
+		if (live.kept) return;
 		void statusFolder().then(folder => folder?.remove(live.session.id), () => undefined);
 	}
 
@@ -1613,6 +1924,102 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (live.program !== null && live.session.state.kind === "running") agentsEnded.set(endedKey(live.program, live.session.worktree), now());
 	}
 
+	/**
+	 * Let go of the kept sessions, which run on in the host: ended ones are
+	 * dismissed first, or the host would hold them for good. Nothing else is
+	 * said to the host, so with none kept it is not touched.
+	 */
+	function letGo(): void {
+		const kept = [...sessions.values()].filter(live => live.kept);
+		if (kept.length === 0) return;
+		for (const live of kept) {
+			dropChop(live);
+			if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+			if (live.process.ended() !== null) keptOf(live).dismiss();
+			sessions.delete(live.session.id);
+		}
+		host!.detach();
+	}
+
+	/** What an adopted session knows of what it runs: the saved session's word first, then what the host carried, with what a carry from an older app left out read as its default. */
+	function adoptedAgent(item: KeptSession, from: AdoptedSession | null): Pick<Live, "agent" | "resumable" | "conversation" | "conversationFolder" | "typed" | "startedAt" | "attempt" | "workflow" | "terminalBase"> {
+		const carry = item.carry ?? { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: now() };
+		return {
+			agent: from?.agent ?? carry.agent, resumable: carry.resumable, conversation: from?.conversation ?? carry.conversation, conversationFolder: carry.conversationFolder,
+			typed: carry.typed, startedAt: carry.startedAt, attempt: carry.attempt ?? false, workflow: carry.workflow ?? null, terminalBase: carry.terminalBase ?? "Terminal",
+		};
+	}
+
+	/**
+	 * The window's record of an adopted session: the host's, kept, and the
+	 * saved session's place and name when it had them. With no saved session
+	 * matched (after a crash), the place the host kept is from a file read
+	 * at an earlier launch, so it is dropped: it would name another chip.
+	 */
+	function adoptedRecord(record: TerminalSession, from: AdoptedSession | null): TerminalSession {
+		const { restored: _earlier, ...rest } = record;
+		return { ...rest, kept: true, ...(from === null ? {} : { restored: from.restored }), ...(from?.name ? { name: from.name } : {}) };
+	}
+
+	/** The record of a session the host held, as far as the app knows it: what the host carried, and what the saved session it takes the place of knew. */
+	function adoptedLive(item: KeptSession, from: AdoptedSession | null, made: { session: TerminalSession; child: KeptTerminal; ended: Promise<void>; environment: Record<string, string | undefined> }): Live {
+		const { cols, rows } = clampTerminalSize(item.cols, item.rows);
+		const scrollback = createScrollback();
+		if (item.replay !== "") scrollback.append(item.replay);
+		const known = adoptedAgent(item, from);
+		return {
+			session: made.session, process: made.child, kept: true, scrollback, pending: "", flushTimer: null, undrawn: [], undrawnSize: 0, held: false, leftovers: item.leftovers, former: null, ended: made.ended,
+			environment: made.environment, cols, rows, launchName: known.agent ?? item.session.name,
+			scanner: createStatusScanner(), records: createStatusRecords(item.status), pasteMode: createPasteModeScanner(item.pasteMode), statusChanged: false, native: item.status.native, probedAt: Number.NEGATIVE_INFINITY, chop: null, prompt: null,
+			...known, program: item.session.program ?? null, lastActive: now(),
+			renamed: from?.name != null, restored: from?.restored ?? null,
+		};
+	}
+
+	/** Take over one session the host held, and tell the window. */
+	function adoptOne(item: KeptSession, port: HostPort, match: Parameters<TerminalSessions["adopt"]>[1]): TerminalSession {
+		const { session: record } = item;
+		const from = match?.({ id: record.id, worktree: record.worktree, kind: record.kind === "agent" ? "agent" : "terminal", conversation: item.carry?.conversation ?? null }) ?? null;
+		const folders = port.folders();
+		const statusFile = folders.status === null ? null : join(folders.status, record.id);
+		let live: Live | undefined;
+		const sink = keptSink(() => live);
+		const child = port.adopt(item, sink.data);
+		live = adoptedLive(item, from, { session: adoptedRecord(record, from), child, ended: watch(child, () => live), environment: sessionEnvironment(environment, folders.handoff, statusFile) });
+		sessions.set(record.id, live);
+		changed(live, live.session);
+		sink.bind(child);
+		return { ...live.session };
+	}
+
+	/** Take over the sessions the host held at launch (see `TerminalSessions.adopt`). */
+	function adopt(attached: readonly KeptSession[], match?: Parameters<TerminalSessions["adopt"]>[1]): TerminalSession[] {
+		if (host === null) return [];
+		const port = host;
+		const adoptable = attached.filter(item => (item.session.kind === "terminal" || item.session.kind === "agent") && !sessions.has(item.session.id));
+		if (adoptable.length > 0) wire();
+		return adoptable.map(item => adoptOne(item, port, match));
+	}
+
+	async function stopKept(): Promise<StopKeptResult> {
+		if (host === null) return { outcome: "stopped", count: 0 };
+		stoppingKept = true;
+		try {
+			const stopped = await host.stopAll();
+			if (stopped.outcome === "failed") return stopped;
+			for (const [id, live] of [...sessions]) {
+				if (!live.kept) continue;
+				dropChop(live);
+				if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+				sessions.delete(id);
+				changed(live, null);
+			}
+			return stopped;
+		} finally {
+			stoppingKept = false;
+		}
+	}
+
 	async function close(id: string): Promise<void> {
 		const live = sessions.get(id);
 		if (!live) return;
@@ -1621,6 +2028,13 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		releaseStatusFile(live);
 		dropChop(live);
 		if (live.flushTimer !== null) clearTimeout(live.flushTimer);
+		if (live.kept) {
+			// The host hangs up, waits, and kills, and says when it is done.
+			await keptOf(live).closeAndWait();
+			await live.ended;
+			changed(live, null);
+			return;
+		}
 		// Hanging up the terminal sends SIGHUP to the shell and what runs in front; the rest of its session gets it too.
 		// On Windows it closes the pseudo console, and every process attached to it is told to close.
 		live.process.close();
@@ -1715,9 +2129,17 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		},
 		close,
 		async closeAll() {
-			await Promise.all([...sessions.keys()].map(close));
+			const own = [...sessions].filter(([, live]) => !live.kept).map(([id]) => id);
+			await Promise.all(own.map(close));
+			letGo();
 		},
+		async stopAll() {
+			await Promise.all([...sessions.keys()].filter(id => !sessions.get(id)!.kept).map(close));
+			if ([...sessions.values()].some(live => live.kept)) await stopKept();
+		},
+		stopKept,
 		killAll() {
+			letGo();
 			for (const live of sessions.values()) {
 				dropChop(live);
 				// Killed first: on Windows the process tree is found through the shell, which closing the pseudo console may end first.
@@ -1727,6 +2149,8 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			sessions.clear();
 		},
 		liveCount: () => [...sessions.values()].filter(live => live.session.state.kind === "running").length,
+		keptCount: () => [...sessions.values()].filter(live => live.kept && live.session.state.kind === "running").length,
+		adopt,
 		leaders: () => [...sessions.values()]
 			.filter(live => live.session.state.kind === "running")
 			.map(live => ({ id: live.session.id, name: live.session.name, path: live.session.path, pid: live.process.pid })),
@@ -1740,6 +2164,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				// A workflow's own agent keeps its chip's name when it sleeps as typed (issue 640).
 				conversation: live.conversation, conversationFolder: live.conversationFolder, startedAt: live.startedAt, name: live.renamed || live.workflow !== null ? session.name : null, restored: live.restored,
 				pid: live.process.pid, typed: live.typed, attempt: live.attempt, label: live.attempt ? session.name : null, workflow: live.workflow,
+				...(live.kept ? { kept: session.id } : {}),
 			}];
 		}),
 		activity: () => [...sessions.values()].flatMap(live => {

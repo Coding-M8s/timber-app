@@ -54,7 +54,7 @@ import type { SoundChoice } from "./sound-setting";
 import type { RepositoryAgentChange } from "./repository-agents";
 import type { StatusHookRequest } from "./status-hooks";
 import type { AgentSkillAction } from "./agent-skill";
-import type { OpenTerminalRequest, TerminalChange, TerminalOutput } from "./terminal";
+import type { OpenTerminalRequest, QuitRequest, TerminalChange, TerminalOutput } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberSettingsRequest, TimberSettingsSaveRequest } from "./timber-config";
 import type { DoneApplyRequest, DonePreviewRequest } from "./timber-done";
 import type { UninstallRequest } from "./uninstall";
@@ -271,7 +271,9 @@ export type AppRPC = {
 			renameTerminal: { params: { id: string; name: string }; response: Answer<"renameTerminal"> };
 			closeTerminal: { params: { id: string }; response: Answer<"closeTerminal"> };
 			pasteTerminal: { params: { id: string; text: string }; response: Answer<"pasteTerminal"> };
-			confirmQuit: { params: {}; response: Answer<"confirmQuit"> };
+			confirmQuit: { params: { stopKept?: boolean }; response: Answer<"confirmQuit"> };
+			keptSessionsPlan: { params: {}; response: Answer<"keptSessionsPlan"> };
+			stopKeptSessions: { params: {}; response: Answer<"stopKeptSessions"> };
 			writeClipboard: { params: { text: string }; response: Answer<"writeClipboard"> };
 			readClipboard: { params: {}; response: Answer<"readClipboard"> };
 			openLink: { params: { url: string }; response: Answer<"openLink"> };
@@ -321,7 +323,7 @@ export type AppRPC = {
 	webview: RPCSchema<{
 		requests: {
 			/** Show the question before quitting. Answers whether the window shows it, at once. */
-			askQuit: { params: { live: number }; response: boolean };
+			askQuit: { params: QuitRequest; response: boolean };
 		};
 		messages: {
 			/** A repository changed. `path` is its primary checkout. */

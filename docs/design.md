@@ -2972,6 +2972,10 @@ logins. The app never reads a tracker login and never signs in.
 
 ## Dialogs
 
+- The Quit dialog, when sessions are kept running (issue 171), says how many
+  keep running and how many end, and has the buttons Cancel, "Stop all and
+  quit", and Quit. When only kept sessions are running, Quit closes without
+  asking. With none kept it is as before.
 - Every dialog that runs Timber shows the exact command in its footer.
 - A click outside a dialog, on its backdrop, closes it whenever Escape
   would, and does what Escape does there: Quit and the unsaved-file
@@ -3670,7 +3674,14 @@ logins. The app never reads a tracker login and never signs in.
   Settings, Terminal (issue 592) has two groups: "Appearance" (Font, Text
   size, then Cursor; open terminals change their look as soon as you save)
   and "New sessions" (Name new sessions after; open sessions keep their
-  names). Its description is one sentence. A font or a size that cannot be
+  names), and, after them, "When Timber quits" (issue 171): a checkbox "Keep
+  sessions running when Timber quits" with the hint "Applies to sessions
+  started after it is turned on. Notifications and sounds still come while
+  Timber is closed. A phone cannot see sessions while Timber is closed.";
+  where sessions cannot be kept (not Linux x64, or a socket path too long)
+  the reason shows in its place; and "N sessions running in the background"
+  with a Stop all button whenever sessions are kept or a host of another
+  version holds some. Its description is one sentence. A font or a size that cannot be
   saved is told under its own field, in place of the field's hint, each at
   once when both are wrong, and holds Save. Text size stays a field to type
   in, as before.

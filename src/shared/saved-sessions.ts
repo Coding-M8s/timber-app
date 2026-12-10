@@ -73,7 +73,16 @@ export interface SleepMarks {
 /** The most minutes idle a file is read with: a day. */
 const IDLE_LIMIT = 24 * 60;
 
-export type SavedSession = SleepMarks & (
+/**
+ * The id a session had at the session host (issue 171) when the app quit
+ * with it running there, so the next launch finds it again. A UUID, as the
+ * app made it. An older app reads none, and starts the session as saved.
+ */
+export interface KeptMark {
+	kept?: string;
+}
+
+export type SavedSession = SleepMarks & KeptMark & (
 	/** A shell, or one an agent was typed into (`typed`). `name` only when the person renamed the chip, or it is the chip of an agent from Timber's own command read as typed (issues 640, 791). An older version reads it as a shell. */
 	| { kind: "terminal"; name?: string; missed?: number; typed?: SavedTyped }
 	/**
@@ -160,6 +169,7 @@ function readSession(value: unknown): SavedSession | null {
 	const missed = value.missed;
 	const extra = {
 		...(name === null ? {} : { name }),
+		...(isConversationId(value.kept) && value.asleep !== true ? { kept: value.kept } : {}),
 		...(Number.isInteger(missed) && (missed as number) >= 1 && (missed as number) < SAVED_MISS_LIMIT ? { missed: missed as number } : {}),
 		...readSleepMarks(value),
 	};
@@ -249,6 +259,8 @@ export interface LiveSession {
 	name: string | null;
 	/** The saved session it opened again, when it did. */
 	restored?: RestoreTag | null;
+	/** Set when the session runs in the session host (`RunningSession.kept`): its id there, saved so the next launch finds it. */
+	kept?: string | null;
 	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`), and its folder when not the app's (`SavedTyped.folder`). */
 	typed?: { program: AgentId; row: string | null; executable: string; folder?: string } | null;
 }
@@ -496,7 +508,8 @@ function liveItems(live: readonly LiveSession[]): Map<string, SavedItem[]> {
 	for (const session of live) {
 		// An agent is always named; one that is not could not be opened again.
 		if (session.kind === "agent" && session.agent === null) continue;
-		const saved = savedSessionOf(session);
+		// A session in the session host keeps its id there, so the next launch finds it. A session put to sleep never does (`savedSessionOf`).
+		const saved: SavedSession = { ...savedSessionOf(session), ...(session.kept ? { kept: session.kept } : {}) };
 		const tag = session.restored;
 		const index = tag && tag.worktree === session.worktree ? tag.index : null;
 		const list = items.get(session.worktree) ?? [];

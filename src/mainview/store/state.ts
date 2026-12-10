@@ -44,7 +44,7 @@ import { type TurnStarts, editedThisTurn } from "../turn-edits";
 import type { AttendedWorktree } from "../../shared/attention";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { SavedSession } from "../../shared/saved-sessions";
-import type { TerminalSession } from "../../shared/terminal";
+import type { QuitRequest, TerminalSession } from "../../shared/terminal";
 import type { RowSession } from "../terminal-format";
 import { sleepingChipBrand, sleepingChipName } from "../sleeping-chip";
 import type { RenderingStatus } from "../../shared/rendering";
@@ -904,10 +904,11 @@ export interface AppState {
 	seenStatuses: SeenStatuses;
 	terminalProblem: TerminalProblem | null;
 	/**
-	 * How many terminals ran when the app was asked to quit, while the
-	 * question is on screen. Null when nothing is asked.
+	 * How many sessions would end, and how many kept sessions would keep
+	 * running, when the app was asked to quit, while the question is on
+	 * screen. Null when nothing is asked.
 	 */
-	quitRequest: number | null;
+	quitRequest: QuitRequest | null;
 	/** Which view of the selected worktree shows. */
 	tab: WorkspaceTab;
 	/** The changes of the selected worktree as last read, for the Changes view and a diff tab. Null before either first showed. */

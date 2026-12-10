@@ -151,3 +151,11 @@ describe("restarting through the store and the mock engine", () => {
 		expect(await store.restart()).toEqual({ outcome: "failed", message: "No answer came back from the restart: timed out. If the app is still open, quit it and start it again." });
 	});
 });
+
+describe("a restart with kept sessions", () => {
+	test("counts only the sessions that end, and says how many keep running", () => {
+		expect(restartStepAfterPlan({ available: true }, 0)).toBe("restart");
+		const html = renderToStaticMarkup(<RestartPromptView step={{ kind: "confirm" }} liveTerminals={1} keptTerminals={2} onRestart={() => {}} onLater={() => {}} onConfirm={() => {}} onCancel={() => {}} />);
+		expect(html).toContain("1 terminal is running and will be ended. 2 sessions keep running in the background.");
+	});
+});

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createQuitGuard } from "../src/bun/quit-guard";
 import {
-	SCROLLBACK_LIMIT, clampTerminalSize, createScrollback, describeQuitRequest, describeTerminalExit, isWebLink, pickShell, pickWindowsShell, webLink,
+	SCROLLBACK_LIMIT, clampTerminalSize, createPasteModeScanner, createScrollback, describeQuitRequest, describeTerminalExit, isWebLink, pickShell, pickWindowsShell, webLink,
 } from "../src/shared/terminal";
 import { Terminal } from "@xterm/xterm";
 import { type Draw, createShownDraws, createTerminalFeed, mergeDraw } from "../src/mainview/terminal-feed";
@@ -445,5 +445,18 @@ describe("the mock shell's sample", () => {
 		const { terminalSample } = await import("../src/mainview/terminal-sample");
 		const rows = terminalSample().split("\r\n").slice(0, 6);
 		expect(new Set(rows.map(row => [...row].length)).size).toBe(1);
+	});
+});
+
+describe("the paste mode scanner's start", () => {
+	test("begins on when the host knew the program had turned bracketed paste on, and follows what it prints after", () => {
+		const scanner = createPasteModeScanner(true);
+		expect(scanner.on()).toBe(true);
+		scanner.scan("\x1b[?2004l");
+		expect(scanner.on()).toBe(false);
+		expect(createPasteModeScanner().on()).toBe(false);
+		const again = createPasteModeScanner(true);
+		again.reset();
+		expect(again.on()).toBe(false);
 	});
 });

@@ -79,7 +79,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, pasteProblem } from "../../shared/terminal";
+import { type KeptSessionsPlan, type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type PromptDelivery, type StopKeptResult, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME, pasteProblem } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, markOutdated, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -1475,6 +1475,10 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	listPhones(): Promise<PairedPhone[]>;
 	/** Remove the app from this computer. The app quits right after a good answer, unless the answer has something to tell. */
 	uninstall(request: UninstallRequest): Promise<UninstallResult>;
+	/** Whether sessions can be kept running when the app quits, and how many a host of another version holds. A failed read says so in `reason`. Never throws. */
+	keptSessionsPlan(): Promise<KeptSessionsPlan>;
+	/** End every session the session host holds, and the host. A failed ask says why. Never throws. */
+	stopKeptSessions(): Promise<StopKeptResult>;
 	/** Whether this copy of the app can restart itself. A failed read says why in `reason`. Never throws. */
 	restartPlan(): Promise<RestartPlan>;
 	/**
@@ -1502,8 +1506,8 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	cancelUpdateRestart(): void;
 	/** The person said Later to the downloaded update: the banner goes away until another version is ready. */
 	appUpdateLater(): void;
-	/** The person agreed to quit while terminals run. */
-	confirmQuit(): Promise<void>;
+	/** The person agreed to quit while terminals run. `stopKept` ends the kept sessions too. */
+	confirmQuit(stopKept?: boolean): Promise<void>;
 	/** The person chose to keep the app open. */
 	cancelQuit(): void;
 }
@@ -6974,7 +6978,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 					terminalChanged(change);
 				}),
 				engine.onTerminalOutput(terminalOutput),
-				engine.onQuitRequested(live => update({ quitRequest: live })),
+				engine.onQuitRequested(request => update({ quitRequest: request })),
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onShowSession(id => revealSession(id)),
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
@@ -7710,6 +7714,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return { outcome: "failed", message: `No answer came back from the uninstaller: ${messageOf(error)}` };
 			}
 		},
+		async keptSessionsPlan() {
+			try {
+				return await engine.keptSessionsPlan();
+			} catch (error) {
+				return { available: false, reason: `Could not check whether sessions can be kept: ${messageOf(error)}`, kept: 0, foreign: 0 };
+			}
+		},
+		async stopKeptSessions() {
+			try {
+				return await engine.stopKeptSessions();
+			} catch (error) {
+				return { outcome: "failed", message: messageOf(error) };
+			}
+		},
 		async restartPlan() {
 			try {
 				return await engine.restartPlan();
@@ -7753,10 +7771,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		appUpdateLater() {
 			if (state.appUpdate.kind === "ready") update({ appUpdateLater: state.appUpdate.version });
 		},
-		async confirmQuit() {
+		async confirmQuit(stopKept) {
 			update({ quitRequest: null });
 			try {
-				await engine.confirmQuit();
+				await engine.confirmQuit(stopKept === true ? { stopKept: true } : undefined);
 			} catch {
 				// The app is quitting, or did not hear the answer. Quitting again asks again.
 			}

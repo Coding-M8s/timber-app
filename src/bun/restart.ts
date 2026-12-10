@@ -51,6 +51,8 @@ export interface Restarter {
 	plan(): Promise<RestartPlan>;
 	/** Start the waiter, then quit. Runs at most once at a time. */
 	restart(): Promise<RestartResult>;
+	/** How an installed copy was started, to start it again, or null for a copy that cannot be (run from source, or its launcher unreadable). */
+	launch(): Promise<Launch | null>;
 }
 
 const BY_HAND = "Quit and start it again to use the saved setting.";
@@ -147,6 +149,15 @@ export function createRestarter(dependencies: RestarterDependencies): Restarter 
 	}
 
 	return {
+		async launch() {
+			try {
+				const found = await find();
+				return typeof found === "string" ? null : found.launch;
+			} catch {
+				return null;
+			}
+		},
+
 		async plan() {
 			const found = await find();
 			return typeof found === "string" ? { available: false, reason: found } : { available: true };

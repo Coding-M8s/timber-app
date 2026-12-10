@@ -92,6 +92,13 @@ Timber?", so the app and the command stay until Quit.
 
 What each of the three leaves behind was observed on Linux only.
 
+**`bun run build:host`** bundles the session host (`src/bun/session-host.ts`)
+to `dist-host/session-host.js` (ignored by Git). `start`, `dev`, `build`, and
+`build:canary` run it, because Electrobun builds one entry and the host is a
+second one (see [kept sessions](#kept-sessions-issue-171)). A kept session of a copy run from source stays running after the dev app
+quits; end it with Settings, Terminal, Stop all, or `bun dist-host/session-host.js
+--stop-all`.
+
 None of them fetches the bundled Timber, so they run the timber on PATH
 until `bun run fetch:timber` has run once (see
 [the bundled Timber](#the-bundled-timber)).
@@ -8145,7 +8152,10 @@ shell, running in its folder, drawn in the Workspace tab under a chip of its
 own. Every session keeps running while another one, or another worktree,
 shows, and coming back shows it as it was. The terminal and agent sessions
 that run when the app quits come back as sleeping chips when it starts, and
-each starts when it is shown.
+each starts when it is shown. With Settings, Terminal, "Keep sessions running
+when Timber quits" on, sessions started afterwards keep running when the app
+quits (see [kept sessions](#kept-sessions-issue-171) and
+[the decision record](decision-kept-sessions.md)).
 
 - **Who owns it.** The main process (`src/bun/terminals.ts`). Each session is
   a pseudo terminal from `Bun.Terminal`, started with `SHELL` when that is a
@@ -8976,6 +8986,113 @@ to the browser's localStorage (`timber-app.mock.sessions`) as quitting saves
 them, when the page goes away and on `timberMock.saveSessionsNow()`, so a
 reload opens them again; `timberMock.missingConversations([id])` acts out a
 conversation that is gone.
+
+### Kept sessions (issue 171)
+
+Settings, Terminal, "Keep sessions running when Timber quits" (`keepSessions`,
+off by default, Linux x64 only so far) keeps sessions started afterwards
+running when the app quits. The reasons and the options not chosen are in
+[the decision record](decision-kept-sessions.md); this is what is built.
+
+- **The host.** A second Bun process, `src/bun/session-host.ts`, with
+  `src/bun/session-host-core.ts` behind it. It owns the pseudo terminals of
+  kept sessions (`startPseudoTerminal`), keeps each session's last 512 KiB of
+  output and the app's record of the session, reads status (OSC 7501, OSC
+  133, paste mode) and answers probes, and ends itself when it holds no
+  session and no app is attached. It never loads Electrobun, so the app's own
+  Bun runs it. `bun run build:host` bundles it to `dist-host/session-host.js`,
+  which `electrobun.config.ts` copies into the app as `bun/session-host.js`;
+  `start`, `dev`, `build`, and `build:canary` run the step. With the setting
+  off, with no kept session, and on any other platform, no host is made or
+  touched.
+- **Where it listens.** A Unix socket `host.sock` and a token file `token`
+  (mode 0600) in a folder of mode 0700 under `$XDG_RUNTIME_DIR` (else the
+  settings folder), `timber-app-host-<channel>`, and for a copy run from
+  source `timber-app-host-dev-<hash of the checkout>`
+  (`src/bun/host-paths.ts`). The path must fit 107 bytes, else Settings says
+  why sessions cannot be kept.
+- **The protocol.** `src/shared/host-protocol.ts`: length-prefixed frames, a
+  JSON header and the output as the body, a version in the first frame
+  (`PROTOCOL_VERSION`). Client and host builds need not match: the host
+  attaches an app of its version or newer, and the app speaks the host's
+  version (`canSend`), reading a host from `MIN_HOST_VERSION` up to its own;
+  an older app is a visitor and a host out of that range is foreign, both able
+  only to count and stop the sessions. Each side ignores a message type it
+  does not know. Changes are additive, each bumps the version and adds
+  `tests/fixtures/host-protocol/v<N>.json`, and frames carry nothing tied to
+  one platform (see "Changing the protocol" in
+  docs/decision-kept-sessions.md). The framing, both hellos' `version`, the
+  token, the session list, `stop-all`, and `lost` are frozen for good. One app is attached at a time; a second one of the
+  channel takes over, and the first, sent `lost`, shows a note that another
+  window took the sessions and quits without ending them, but only when that loses no in-app session and no unsaved file; otherwise it stays open with the note and its own quit asks (a host that dies is
+  told apart: its sessions end with a note). Each session also carries what
+  the app knows beside its record (`KeptCarry`: agent, conversation, folder,
+  typed agent, start time) and its size, so the app that takes it over keeps
+  agents across the next quit save and can match them by conversation after a
+  crash. Every connect, not only the launch attach, hands the sessions it
+  finds to be taken over and shown.
+- **The client.** `src/bun/kept-sessions.ts` (`createHostClient`) attaches or
+  starts a host, and gives `terminals.ts` a `KeptTerminal` that looks like a
+  `PseudoTerminal`, so the scanner, paste mode, chop typing, and flow control
+  stay in the app. A host newer than the app, or older than
+  `MIN_HOST_VERSION`, is counted as foreign and never used, and a start says
+  which of the two it is.
+- **In `terminals.ts`.** The `host` and `keepSessions` dependencies; with the
+  setting off the host gets no call at all. A kept session's `TerminalSession`
+  has `kept: true`. `adopt` takes over the sessions a host held at launch,
+  each with the output it kept, nothing typed, and its status as the host
+  read it.
+- **Quitting.** The quit table, with *k* kept sessions and *n* sessions the
+  app itself holds:
+
+  | Quit through | *n* = 0 | *n* > 0 |
+  | --- | --- | --- |
+  | The Quit dialog | quits at once, kept sessions run on | asks: Cancel, "Stop all and quit" (ends the *k* kept ones too), "Quit" (ends the *n*, detaches from the *k*) |
+  | The window could not ask, SIGTERM | ends the *n*, keeps the *k* | same |
+  | The last-moment quit in `guardQuit` | drops the connection only | ends the *n*, drops the connection |
+  | Restart now (Settings) | keeps the *k*; the new app reattaches | same |
+  | Uninstall | ends the *k* first, and stops if that fails | same |
+
+  `QuitRequest` is `{live, kept}`; `confirmQuit({stopKept})` carries the choice.
+  Settings, Terminal shows "N sessions running in the background" with Stop
+  all whenever a host holds sessions, whatever the setting says now.
+- **Without the app.** `bun session-host.js --stop-all [--socket <path>]`
+  stops every kept session and the host of every `timber-app-host-*` folder
+  under `$XDG_RUNTIME_DIR` and under the settings folder, or of one socket. The
+  app also finds a host in the folder it did not choose (`findHostPaths`).
+- **While the app is away.** `src/bun/session-host-alerts.ts` raises the
+  notices (D-Bus, `src/bun/desktop-notices.ts`) and sounds
+  (`src/bun/sounds.ts`) of [agent status](#agent-status) for Needs you, Done,
+  Error, and a crashed agent, from the settings the app last pushed
+  (`settings` frame), only while no app is attached; it withdraws them when
+  one attaches. A click on a notice starts the installed app and shows that
+  session; a copy run from source does nothing. Nothing reaches a phone while
+  the app is closed: the phone bridge lives in the app.
+- **The handoff and status folders.** A kept session's `TIMBER_APP_HANDOFF`
+  and `TIMBER_APP_STATUS` point into folders the host makes (mode 0700). The
+  host queues `timber new` records for the next attach and forwards hook
+  lines while an app is attached (see [status hooks](#status-hooks)).
+- **The saved layout.** `sessions.json` stores, for a kept session, `kept`:
+  its session id. A saved session that a kept session stands for is not
+  started again and counts as opened (`src/bun/session-layout.ts`,
+  `src/shared/saved-sessions.ts`).
+- **Preferences and restart.** `keepSessions` is not marked `restart: true`,
+  so saving it offers no restart: it applies to sessions started after it is
+  turned on, and the hint says so. The restart prompt counts only the
+  sessions that would end.
+- **Updating and uninstalling.** An update leaves a host running, and the new
+  app reattaches to it when the host is not older than `MIN_HOST_VERSION`,
+  speaking the host's version. The update does not ask and does not end kept
+  sessions; a host too old (or, after a downgrade, newer) is "foreign":
+  new sessions then run in the app, not kept, and Settings offers Stop all for
+  it (this has run in tests only). Settings' Stop all and uninstall go through
+  the sessions' own stop path (`terminals.stopKept`). The host runs with the
+  home folder as its working directory. As observed, a new build's
+  `bin/launcher` renames `app` to `app.previous`, deletes it, and installs fresh,
+  without ending a running app; processes running from the old `app`, the host
+  included, keep running; and the app it starts stays in the caller's process
+  session, so a launcher run from a kept shell needs `setsid`.
+- **Not built.** macOS and Windows (see [the decision record](decision-kept-sessions.md#platforms)).
 
 ## Rebasing a worktree
 
@@ -10357,6 +10474,10 @@ checkout made one (`sampleAgentsRepository` and
 
 ### Agent status
 
+(A kept session's status is read by the session host too, which answers the
+probes of a session while the app is away; see
+[kept sessions](#kept-sessions-issue-171).)
+
 Each agent's state shows on the sidebar row, on its chip, and on a collapsed
 repository header, from the **Program Status Protocol** (OSC 7501,
 [spec](https://www.superlogical.com/rex/docs/build/program-status)). A
@@ -10886,6 +11007,9 @@ it (Claude Code's own ids are flat; the nested one shows the tree), and
 `subagents clear` clears every record.
 
 ### Status hooks
+
+(With kept sessions, the host forwards hook lines while the app is attached;
+see [kept sessions](#kept-sessions-issue-171).)
 
 For an agent that does not report through OSC 7501, the app can add entries
 to the agent's own settings file that report its events, or a plugin file of
@@ -12107,6 +12231,12 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
 
 ## Open decisions
 
+- **Kept sessions on macOS and Windows are not built.** Linux x64 only (issue
+  171). macOS would find only the shell's process group when ending a session
+  and nothing has been tried there; Windows has two unsolved problems with a
+  named pipe and with an update replacing files a running host holds open
+  (see [the decision record](decision-kept-sessions.md#platforms)). Settings
+  says so there, and sessions run in the app as before.
 - **Timber's machine interface is experimental.** The app spawns the
   `timber` executable and reads version 1 of its JSON records, which keeps the
   two releasable apart. Timber calls that interface experimental, so a new

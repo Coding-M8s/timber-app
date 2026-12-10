@@ -223,6 +223,12 @@ export interface Preferences {
 	 */
 	dmabuf: DmabufChoice;
 	/**
+	 * Whether terminal and agent sessions started from now on keep running in the
+	 * session host after the app quits (issue 171, docs/decision-kept-sessions.md).
+	 * Off by default. It applies to new sessions only, so it never asks for a restart.
+	 */
+	keepSessions: boolean;
+	/**
 	 * Which Timber the app runs: the one that comes with the app, the one on
 	 * PATH, or a file (see ./timber-choice.ts). Bundled by default. A saved
 	 * change makes the app look for Timber again at once.
@@ -498,6 +504,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 		// WebKitGTK reads its variable once, before the window is made.
 		restart: true,
+	},
+	keepSessions: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
 	},
 	timber: {
 		fallback: defaultTimberChoice,

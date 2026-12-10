@@ -81,3 +81,14 @@ export function signalGroup(leader: number, signal: NodeJS.Signals): void {
 		// No such group.
 	}
 }
+
+/**
+ * The members of one process's session that may be signalled now, given what
+ * was left when it ended (null while it runs): a process id that came after
+ * is not one of them. Null when the members cannot be listed.
+ */
+export function membersOf(leader: { pid: number; leftovers: number[] | null }): number[] | null {
+	const now = sessionMembers(leader.pid);
+	if (now === null || leader.leftovers === null) return now;
+	return now.filter(pid => leader.leftovers!.includes(pid));
+}

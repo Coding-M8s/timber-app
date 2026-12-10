@@ -181,6 +181,20 @@ describe("records", () => {
 		expect(records.size()).toBe(2);
 	});
 
+	test("a seed starts the records where a kept session left them, and later reports go on from there", () => {
+		const source = createStatusRecords();
+		source.apply(event("state=blocked:kind=permission"));
+		source.apply(event("state=working:id=b"));
+		source.apply(event("state=done:id=a"));
+		const records = createStatusRecords({ root: source.root(), children: source.children() });
+		expect(records.root()).toEqual(source.root());
+		expect(records.children()).toEqual(source.children());
+		expect(records.size()).toBe(3);
+		expect(records.apply(event("state=done:id=a"))).toBe(false);
+		expect(records.apply(event("state=working"))).toBe(true);
+		expect(createStatusRecords({ root: null, children: [] }).size()).toBe(0);
+	});
+
 	test("children come ordered by path, a record right before its descendants, and the root apart", () => {
 		const records = createStatusRecords();
 		records.apply(event("state=working"));

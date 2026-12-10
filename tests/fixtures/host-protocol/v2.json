@@ -1,0 +1,454 @@
+{
+	"version": 2,
+	"client": [
+		{
+			"header": {
+				"type": "hello",
+				"version": 2,
+				"token": "abc"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "attach"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "settings",
+				"alerts": {
+					"notify": true,
+					"notifyStates": [
+						"done"
+					],
+					"sounds": {
+						"needs-you": null,
+						"done": null,
+						"error": null,
+						"crashed": null
+					}
+				},
+				"searchPath": "/usr/bin",
+				"cacheFolder": "/tmp/c",
+				"launch": null
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "settings",
+				"alerts": {
+					"notify": true,
+					"notifyStates": [],
+					"sounds": {
+						"needs-you": null,
+						"done": null,
+						"error": null,
+						"crashed": null
+					}
+				},
+				"searchPath": "",
+				"cacheFolder": "",
+				"launch": {
+					"executable": "/x/launcher",
+					"args": [
+						"a"
+					],
+					"env": {
+						"A": "b"
+					},
+					"cwd": "/"
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "start",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"argv": [
+					"/bin/sh"
+				],
+				"cwd": "/repo",
+				"env": {
+					"TERM": "xterm"
+				},
+				"cols": 80,
+				"rows": 24,
+				"session": {
+					"id": "6f1c2a3e-1111-4222-8333-444455556666",
+					"kind": "terminal",
+					"name": "Terminal 1",
+					"repository": "/repo",
+					"worktree": "wt",
+					"path": "/repo",
+					"shell": "/bin/sh",
+					"command": "/bin/sh",
+					"state": {
+						"kind": "running"
+					},
+					"status": null,
+					"children": []
+				},
+				"statusFile": true,
+				"replaces": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "meta",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"session": {
+					"id": "6f1c2a3e-1111-4222-8333-444455556666",
+					"kind": "terminal",
+					"name": "Renamed",
+					"repository": "/repo",
+					"worktree": "wt",
+					"path": "/repo",
+					"shell": "/bin/sh",
+					"command": "/bin/sh",
+					"state": {
+						"kind": "running"
+					},
+					"status": null,
+					"children": []
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "meta",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"session": {
+					"id": "6f1c2a3e-1111-4222-8333-444455556666",
+					"kind": "terminal",
+					"name": "Terminal 1",
+					"repository": "/repo",
+					"worktree": "wt",
+					"path": "/repo",
+					"shell": "/bin/sh",
+					"command": "/bin/sh",
+					"state": {
+						"kind": "running"
+					},
+					"status": null,
+					"children": []
+				},
+				"carry": {
+					"agent": null,
+					"resumable": null,
+					"conversation": null,
+					"conversationFolder": null,
+					"typed": null,
+					"startedAt": 1
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "meta",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"session": {
+					"id": "6f1c2a3e-1111-4222-8333-444455556666",
+					"kind": "terminal",
+					"name": "Terminal 1",
+					"repository": "/repo",
+					"worktree": "wt",
+					"path": "/repo",
+					"shell": "/bin/sh",
+					"command": "/bin/sh",
+					"state": {
+						"kind": "running"
+					},
+					"status": null,
+					"children": []
+				},
+				"carry": null
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "meta",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"session": {
+					"id": "6f1c2a3e-1111-4222-8333-444455556666",
+					"kind": "agent",
+					"name": "Terminal 1",
+					"repository": "/repo",
+					"worktree": "wt",
+					"path": "/repo",
+					"shell": "/bin/sh",
+					"command": "/bin/sh",
+					"state": {
+						"kind": "running"
+					},
+					"status": null,
+					"children": []
+				},
+				"carry": {
+					"agent": null,
+					"resumable": null,
+					"conversation": null,
+					"conversationFolder": null,
+					"typed": null,
+					"startedAt": 2,
+					"attempt": true,
+					"workflow": "review",
+					"terminalBase": "feature-login"
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "write",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": "ls\ré🌳"
+		},
+		{
+			"header": {
+				"type": "resize",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"cols": 100,
+				"rows": 30
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "close",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "dismiss",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "stop-all"
+			},
+			"body": ""
+		}
+	],
+	"host": [
+		{
+			"header": {
+				"type": "hello",
+				"version": 2,
+				"handoffFolder": "/h",
+				"statusFolder": "/s",
+				"sessions": [
+					{
+						"id": "6f1c2a3e-1111-4222-8333-444455556666",
+						"pid": 42,
+						"session": {
+							"id": "6f1c2a3e-1111-4222-8333-444455556666",
+							"kind": "terminal",
+							"name": "Terminal 1",
+							"repository": "/repo",
+							"worktree": "wt",
+							"path": "/repo",
+							"shell": "/bin/sh",
+							"command": "/bin/sh",
+							"state": {
+								"kind": "running"
+							},
+							"status": null,
+							"children": []
+						},
+						"status": {
+							"root": null,
+							"children": [],
+							"native": false
+						},
+						"pasteMode": true,
+						"exit": null,
+						"leftovers": null,
+						"bytes": 5,
+						"carry": null,
+						"cols": 80,
+						"rows": 24
+					},
+					{
+						"id": "6f1c2a3e-1111-4222-8333-444455556666",
+						"pid": 42,
+						"session": {
+							"id": "6f1c2a3e-1111-4222-8333-444455556666",
+							"kind": "terminal",
+							"name": "Terminal 1",
+							"repository": "/repo",
+							"worktree": "wt",
+							"path": "/repo",
+							"shell": "/bin/sh",
+							"command": "/bin/sh",
+							"state": {
+								"kind": "running"
+							},
+							"status": null,
+							"children": []
+						},
+						"status": {
+							"root": null,
+							"children": [],
+							"native": false
+						},
+						"pasteMode": true,
+						"exit": {
+							"exitCode": 1,
+							"signal": null
+						},
+						"leftovers": [
+							7
+						],
+						"bytes": 5,
+						"carry": {
+							"agent": "Claude",
+							"resumable": "claude",
+							"conversation": "c-1",
+							"conversationFolder": "/h/.claude",
+							"typed": {
+								"program": "claude",
+								"row": null,
+								"executable": "claude",
+								"folder": "/f"
+							},
+							"startedAt": 5
+						},
+						"cols": 132,
+						"rows": 40
+					}
+				],
+				"handoffs": [
+					{
+						"repository": "/r",
+						"worktree": "/r-w",
+						"agent": true
+					}
+				],
+				"show": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "hello",
+				"version": 2,
+				"handoffFolder": null,
+				"statusFolder": null,
+				"sessions": [],
+				"handoffs": [],
+				"show": null
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "replay",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"resync": false
+			},
+			"body": "past\r\n"
+		},
+		{
+			"header": {
+				"type": "replay",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"resync": true
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "started",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"pid": 9
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "failed",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"message": "no shell"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "output",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": "\u001b]7501;state=done\u001b\\"
+		},
+		{
+			"header": {
+				"type": "exit",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"exitCode": null,
+				"signal": "SIGKILL",
+				"leftovers": [
+					3,
+					4
+				]
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "exit",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"exitCode": 0,
+				"signal": null,
+				"leftovers": null
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "closed",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666"
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "hook",
+				"id": "6f1c2a3e-1111-4222-8333-444455556666",
+				"line": {
+					"agent": "cursor",
+					"event": "stop"
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "handoff",
+				"handoff": {
+					"repository": "/r",
+					"worktree": "/r-w",
+					"agent": false
+				}
+			},
+			"body": ""
+		},
+		{
+			"header": {
+				"type": "lost"
+			},
+			"body": ""
+		}
+	]
+}

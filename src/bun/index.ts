@@ -72,7 +72,7 @@ import { checkTimber, chooseTimber, createTimberLocator, describeTimberStatus, f
 import { atMost, createReleaseWatcher, lookUpLatestRelease, releaseFilePath, timberFinder } from "./timber-release";
 import { openWebLink } from "./open-link";
 import { createAppUpdates } from "./app-updates";
-import { createQuitGuard } from "./quit-guard";
+import { createQuitGuard, createTakeoverQuit } from "./quit-guard";
 import { createRestarter } from "./restart";
 import { createListingPace } from "./listing-pace";
 import { createRecentListings } from "./recent-listings";
@@ -80,6 +80,10 @@ import { createRefreshPolicy } from "./refresh-policy";
 import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
 import { createWorktreeStamps } from "./worktree-stamp";
 import { createTerminalSessions } from "./terminals";
+import { createHostClient } from "./kept-sessions";
+import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
+import type { HostLaunch } from "../shared/host-protocol";
+import type { WorktreeHandoff } from "../shared/handoff";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { createForegroundWatch, readForeground } from "./foreground";
 import { createTypedWatch } from "./typed-watch";
@@ -630,6 +634,26 @@ const desktopNotices = createDesktopNotices({
 // cache folder the first time they play; the recorded ones play from the app's own sounds folder.
 const sounds = createSoundPlayer({ path: searchPath, cacheFolder: join(Utils.paths.userCache, "sounds"), soundsFolder: bundledSoundsFolder() });
 
+/*
+ * Sessions kept running when the app quits (issue 171, docs/decision-kept-sessions.md): a small session host of the app's
+ * own owns their pseudo terminals, and the app reattaches to it as it starts (see ./kept-sessions.ts). Linux x64 only so
+ * far. With the setting off nothing here ever talks to the host.
+ */
+const hostChannel = await Updater.localInfo.channel().catch(() => "dev");
+const hostFolderPaths = findHostPaths({ environment: process.env, channel: hostChannel, checkout: process.cwd(), settingsFolder: dirname(settingsFile) });
+const keptUnavailable = keptSessionsUnavailable({ platform: process.platform, arch: process.arch, socket: hostFolderPaths.socket });
+const hostClient = keptUnavailable === null ? createHostClient({ socketPath: hostFolderPaths.socket, tokenFile: hostFolderPaths.token }) : null;
+/** How the installed app starts, for a click on a notice while it is closed. Null for a copy run from source: a click then does nothing. */
+let hostLaunch: HostLaunch | null = null;
+/** Tell the host what its alerts need while the app is away: the saved settings, where programs are, and how to start the app. */
+function pushHostSettings(): void {
+	hostClient?.settings({ alerts: alertSettings, searchPath, cacheFolder: join(Utils.paths.userCache, "sounds"), launch: hostLaunch });
+}
+/** The session whose notice was clicked while the app was closed, shown once the window took the saved sessions. */
+let pendingShow: string | null = null;
+/** Records `timber new` handed over while the app was closed, opened once the window took the saved sessions. */
+let pendingHandoffs: WorktreeHandoff[] = [];
+
 /** The saved settings, kept here so each change is decided at once, in the order the changes came. Read on start and after each save. */
 let alertSettings: AlertSettings = settingsForAlerts(defaultPreferences());
 function settingsForAlerts(saved: Preferences): AlertSettings {
@@ -659,6 +683,7 @@ const phoneAlerts = createAlertRunner({
 function applyAlertPreferences(saved: Preferences): void {
 	alertSettings = settingsForAlerts(saved);
 	alerts.review();
+	pushHostSettings();
 }
 void preferences.load().then(applyAlertPreferences, () => {
 	// The defaults stay: notifications on, no sound.
@@ -720,6 +745,15 @@ const statusReady: Promise<StatusFolder | null> = openStatusFolder({
 
 // What a terminal prints is private, like what a command prints: it goes to the window and is never logged.
 const terminals = createTerminalSessions({
+	host: hostClient,
+	// Another window took the kept sessions, which run on there: this one shows why, then quits without ending them (see ./terminals.ts),
+	// unless that would lose a session it runs itself or unsaved edits: then the person's own quit asks as usual.
+	onHostTaken: createTakeoverQuit({
+		delay: 1500,
+		counts: () => ({ inApp: terminals.liveCount() - terminals.keptCount(), unsaved: unsavedFiles }),
+		confirm: () => quitGuard.confirm(),
+	}),
+	keepSessions: async () => (await preferences.load()).keepSessions,
 	handoffFolder: () => handoffReady,
 	statusFolder: () => statusReady,
 	findRepository: path => repositories.find(path),
@@ -812,12 +846,15 @@ const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => 
 // Files with unsaved edits in a file tab, as the window last said. Quitting asks while there are any.
 let unsavedFiles = 0;
 const quitGuard = createQuitGuard({
-	liveCount: () => terminals.liveCount(),
+	// Only the sessions that would end count: kept ones run on, so when only they run the app quits at once.
+	liveCount: () => terminals.liveCount() - terminals.keptCount(),
+	keptCount: () => terminals.keptCount(),
 	unsavedCount: () => unsavedFiles,
 	// The window answers at once whether it shows the question. One that is broken, or no longer drawn because
 	// Electrobun's native side stopped it (as on SIGTERM), does not answer in time, and then the app quits.
-	ask: live => rpc.request.askQuit({ live }, { maxRequestTime: 2000 }),
-	endAll: () => terminals.closeAll(),
+	ask: (live, kept) => rpc.request.askQuit({ live, kept }, { maxRequestTime: 2000 }),
+	// The kept sessions are let go and run on, unless the person chose to stop them too.
+	endAll: options => options?.stopKept ? terminals.stopAll() : terminals.closeAll(),
 	quit: () => Utils.quit(),
 	// Which sessions run is saved before they end, so they open again on the next launch.
 	save: () => sessionLayout.save(),
@@ -860,7 +897,8 @@ const appUpdates = createAppUpdates({
 			return Updater.getStatusHistory().at(-1)?.status === "launching-new-version";
 		},
 	},
-	liveCount: () => terminals.liveCount(),
+	// Kept sessions run on through the update: a host of the same protocol is attached again by the new app, and one of another is refused there, with Stop all in Settings.
+	liveCount: () => terminals.liveCount() - terminals.keptCount(),
 	// The person agreed, so the sessions are saved and end without another question, as for a restart.
 	restartInto: apply => quitGuard.confirmWith(apply),
 	onChange: state => tell("the app update", () => rpc.send.appUpdateChanged(state)),
@@ -1126,7 +1164,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			runChop: request => chops.run(request),
 			listTerminals: () => terminals.list(),
 			// Answered once per run, so a reloaded window shows no sleeping chip twice. Each chip starts with openTerminal, when it is shown, which checks it.
-			takeSavedSessions: () => sessionLayout.take(),
+			takeSavedSessions: async () => {
+				// A host slow to say hello has the sessions already: they are taken over first, so no saved one starts a second time.
+				await hostClient?.slow();
+				const saved = sessionLayout.take();
+				showKeptSession();
+				return saved;
+			},
 			forgetSavedSessions: ({ worktrees }) => sessionLayout.forget(worktrees),
 			// The person closed a sleeping chip: it is forgotten, so the save at quit does not carry it.
 			dropSavedSession: ({ tag }) => sessionLayout.drop(tag),
@@ -1154,9 +1198,15 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			readTerminal: ({ id }) => terminals.read(id),
 			renameTerminal: ({ id, name }) => terminals.rename(id, name),
 			closeTerminal: ({ id }) => terminals.close(id),
-			confirmQuit: async () => {
-				await quitGuard.confirm();
+			confirmQuit: async ({ stopKept }) => {
+				await quitGuard.confirm(stopKept === true ? { stopKept: true } : undefined);
 			},
+			keptSessionsPlan: async () => {
+				// A host that is there but was not attached to (the launch attach was too slow) is looked for now, so its sessions are counted and can be stopped.
+				await hostClient?.look().catch(() => undefined);
+				return { available: keptUnavailable === null, reason: keptUnavailable, kept: hostClient?.count() ?? 0, foreign: hostClient?.foreign() ?? 0 };
+			},
+			stopKeptSessions: () => terminals.stopKept(),
 			writeClipboard: ({ text }) => Utils.clipboardWriteText(text),
 			readClipboard: () => Utils.clipboardReadText(),
 			// Only web links, to the person's browser, never through a shell (see ./open-link.ts).
@@ -1166,7 +1216,12 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			fetchNow: ({ repository }) => fetcher.fetchNow(repository),
 			uninstallPlan: () => uninstaller.plan(),
 			// Removes the app, and its settings only when asked. Then the app quits (see ./uninstall.ts).
-			uninstall: request => uninstaller.uninstall(request),
+			uninstall: async request => {
+				// Kept sessions end first, awaited: their host and its folders are the app's, and go with it.
+				const stopped = await terminals.stopKept();
+				if (stopped.outcome === "failed") return { outcome: "failed", message: `The sessions kept running in the background did not end, so nothing was removed: ${stopped.message}` };
+				return uninstaller.uninstall(request);
+			},
 			restartPlan: () => restarter.plan(),
 			// Quits, ending every terminal without asking again, and starts the same app again (see ./restart.ts).
 			restart: () => restarter.restart(),
@@ -1386,6 +1441,19 @@ repositoryChanges.subscribe(path => tellPhone("repositoryChanged", { path }));
 if (phonePairing.problem() !== null) console.warn(`The phone bridge is off: ${phonePairing.problem()}`);
 else if (phonePairing.enabled()) startPhoneBridgeNow();
 
+/** A notice was clicked while the app was closed: once the window took the saved sessions, show that session. */
+function showKeptSession(): void {
+	const id = pendingShow;
+	const handoffs = pendingHandoffs;
+	pendingShow = null;
+	pendingHandoffs = [];
+	if (id === null && handoffs.length === 0) return;
+	setTimeout(() => {
+		for (const handoff of handoffs) tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff));
+		if (id !== null) tell("a session to show", () => rpc.send.showSession({ id }));
+	}, 100);
+}
+
 /** The usable area of each display, the primary one first. Empty when the displays cannot be read. */
 function displayAreas(): WindowFrame[] {
 	try {
@@ -1405,6 +1473,31 @@ const windowMemory = createWindowMemory({
 	read: () => ({ frame: mainWindow.getFrame(), maximized: mainWindow.isMaximized(), fullScreen: mainWindow.isFullScreen() }),
 });
 const savedWindow = await windowMemory.load();
+
+/*
+ * Sessions the host kept while the app was away are taken over before the window opens, so the window lists them at once:
+ * each takes the place of the saved chip it was (see ./session-layout.ts), with the output it kept.
+ */
+if (hostClient !== null) {
+	// Sessions found by any later connect (a slow launch attach, a host that came back) are taken over and shown as these are.
+	hostClient.onAttached(found => {
+		terminals.adopt(found.sessions, session => sessionLayout.adopted(session));
+		if (found.show !== null) pendingShow = found.show;
+	});
+	hostClient.onHandoff(handoff => tell("a handed-off worktree", () => rpc.send.worktreeHandedOff(handoff)));
+	const attached = await hostClient.attach().catch(() => null);
+	if (attached !== null) {
+		terminals.adopt(attached.sessions, session => sessionLayout.adopted(session));
+		// Records `timber new` handed over while the app was closed are opened once the window can take them, as when it was open.
+		pendingHandoffs = attached.handoffs;
+		pendingShow = attached.show;
+	}
+	pushHostSettings();
+	void restarter.launch().then(launch => {
+		hostLaunch = launch;
+		pushHostSettings();
+	});
+}
 
 /* The saved theme is on the page before it is first drawn (see docs/architecture.md, "Themes"). */
 const startingPreferences = await preferences.load().catch(() => defaultPreferences());

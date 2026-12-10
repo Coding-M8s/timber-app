@@ -643,6 +643,16 @@ Issue 457 gave the page Timber Light and each agent's mark.
   minimums; the agent's name and "Agent" are always beside a mark in words.
   The Terminal screen of issue 450 names the session and "Agent" or "Shell" in words in its header, with no mark.
 
+## Sessions kept running while the app is closed (issue 171)
+
+With Settings, Terminal, "Keep sessions running when Timber quits" on, the
+sessions run on in a session host after the desktop app quits, but nothing
+reaches a phone while the app is closed. The phone bridge, the phone's push
+notices, and the terminal view live in the app, so a phone sees no session
+and gets no push until the app starts again and reattaches to the host. The
+desktop's own notices and sounds do still come from the host. The setting's
+hint says so. See [the decision record](decision-kept-sessions.md).
+
 ## Losing the desktop
 
 Phones close sockets when the screen locks. Every screen then shows "Not

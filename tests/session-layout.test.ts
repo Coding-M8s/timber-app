@@ -7,6 +7,7 @@ import { findCodexConversation, findCursorConversation } from "../src/bun/agent-
 import { SESSIONS_FILE_LIMIT, createSessionLayout, endedKey, sessionsFilePath, type SessionLayoutDependencies } from "../src/bun/session-layout";
 import type { RunningSession } from "../src/bun/terminals";
 import type { AgentSetting } from "../src/shared/agent";
+import { parseSavedSessions } from "../src/shared/saved-sessions";
 import type { Attention } from "../src/shared/attention";
 import { SLEEP_REFUSALS, readsAsTyped, workflowSleepRefusal } from "../src/shared/sleep";
 import type { ForegroundProcess } from "../src/shared/typed-agent";
@@ -1092,5 +1093,58 @@ describe.skipIf(process.platform === "win32")("agents typed into a terminal, sav
 			typedLayout({ 300: [program(300, ["codex", "/review"])], 301: [program(301, ["vim"])] }, { findTyped: () => FOUND }).save();
 			expect(await saved()).toBeUndefined();
 		});
+	});
+});
+
+describe("sessions the host kept, taken over at launch", () => {
+	const KEPT = "6f1c2a3e-1111-4222-8333-444455556666";
+
+	/** What a run saved at quit, with the kept ids, read by the next launch. */
+	async function nextLaunch(saved: RunningSession[]) {
+		live = saved;
+		layout().save();
+		const next = layout();
+		await next.load();
+		return next;
+	}
+
+	test("a kept session takes the place of the chip saved with its id, once, and carries what the file knew of it", async () => {
+		const next = await nextLaunch([session("a", "w1", { kept: KEPT, name: "dev server" }), claude("b", "w1", { kept: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a99" })]);
+		expect(next.adopted({ id: KEPT, worktree: "w1", kind: "terminal", conversation: null })).toEqual({ restored: { worktree: "w1", index: 0 }, agent: null, conversation: null, name: "dev server" });
+		expect(next.adopted({ id: KEPT, worktree: "w1", kind: "terminal", conversation: null })).toBeNull();
+		expect(next.adopted({ id: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a99", worktree: "w1", kind: "agent", conversation: null })).toEqual({ restored: { worktree: "w1", index: 1 }, agent: "Claude Code", conversation: CLAUDE, name: null });
+	});
+
+	test("it is settled, so the next save does not carry the chip it replaced", async () => {
+		const next = await nextLaunch([session("a", "w1", { kept: KEPT })]);
+		next.adopted({ id: KEPT, worktree: "w1", kind: "terminal", conversation: null });
+		live = [session("a", "w1", { kept: KEPT, restored: { worktree: "w1", index: 0 } })];
+		next.save();
+		const saved = parseSavedSessions(readFileSync(file, "utf8"));
+		expect(saved.ok && saved.saved.worktrees.w1!.sessions).toEqual([{ kind: "terminal", kept: KEPT }]);
+	});
+
+	test("a kept session saved with no match, or one in another worktree, adopts nothing", async () => {
+		const next = await nextLaunch([session("a", "w1", { kept: KEPT })]);
+		expect(next.adopted({ id: "6f1c2a3e-1111-4222-8333-000000000000", worktree: "w1", kind: "terminal", conversation: null })).toBeNull();
+		expect(next.adopted({ id: KEPT, worktree: "w2", kind: "terminal", conversation: null })).toBeNull();
+		// The saved chip is still there to start as today.
+		expect(next.take()?.worktrees.w1!.sessions).toEqual([{ kind: "terminal", kept: KEPT }]);
+	});
+
+	test("after a crash left no ids, an agent is matched by its worktree and conversation", async () => {
+		const next = await nextLaunch([claude("b", "w1")]);
+		expect(next.adopted({ id: KEPT, worktree: "w1", kind: "agent", conversation: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" })).toEqual({ restored: { worktree: "w1", index: 0 }, agent: "Claude Code", conversation: CLAUDE, name: null });
+		const other = await nextLaunch([claude("b", "w1")]);
+		expect(other.adopted({ id: KEPT, worktree: "w1", kind: "agent", conversation: "11111111-7a52-4f0e-9d53-2f1f6f0c7a11" })).toBeNull();
+		expect(other.adopted({ id: KEPT, worktree: "w1", kind: "terminal", conversation: null })).toBeNull();
+	});
+
+	test("a session put to sleep is saved with no kept id", async () => {
+		live = [claude("b", "w1", { kept: KEPT })];
+		const next = layout();
+		const outcomes = next.sleep(["b"]);
+		expect(outcomes[0]).toMatchObject({ id: "b", outcome: "asleep" });
+		expect((outcomes[0] as { saved: object }).saved).not.toHaveProperty("kept");
 	});
 });

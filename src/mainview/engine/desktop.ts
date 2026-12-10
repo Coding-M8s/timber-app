@@ -8,7 +8,7 @@ import type { PairedPhone, PhoneBridgeStatus } from "../../shared/phone/settings
 import type { AppRPC } from "../../shared/rpc";
 import type { SlackActivity } from "../../shared/slack";
 import type { SlackCall } from "../../shared/slack-events";
-import type { TerminalChange, TerminalOutput } from "../../shared/terminal";
+import type { QuitRequest, TerminalChange, TerminalOutput } from "../../shared/terminal";
 import type { WorktreeFolderChange } from "../../shared/worktree-folders";
 
 /** A set of listeners, and the function that adds one and returns how to take it away. */
@@ -31,7 +31,7 @@ export function createDesktopEngine(): Engine {
 	const changes = listeners<string>();
 	const terminalOutput = listeners<TerminalOutput>();
 	const terminalChanges = listeners<TerminalChange>();
-	const quitRequests = listeners<number>();
+	const quitRequests = listeners<QuitRequest>();
 	const sleeps = listeners<SessionsSlept>();
 	const fetches = listeners<RepositoryFetch>();
 	const timberChanges = listeners<void>();
@@ -50,9 +50,9 @@ export function createDesktopEngine(): Engine {
 		handlers: {
 			requests: {
 				// The question shows only when the interface listens. Without it, nobody can be asked, and the app quits.
-				askQuit: ({ live }) => {
+				askQuit: request => {
 					if (quitRequests.size() === 0) return false;
-					quitRequests.call(live);
+					quitRequests.call(request);
 					return true;
 				},
 			},
@@ -303,7 +303,10 @@ export function createDesktopEngine(): Engine {
 		onWorktreeHandedOff: handoffs.add,
 		onQuitRequested: quitRequests.add,
 		// Ending every session can take a moment, and the app quits right after.
-		confirmQuit: () => rpc.request.confirmQuit({}, { maxRequestTime: 30_000 }),
+		confirmQuit: options => rpc.request.confirmQuit({ ...(options?.stopKept ? { stopKept: true } : {}) }, { maxRequestTime: 30_000 }),
+		keptSessionsPlan: () => rpc.request.keptSessionsPlan({}),
+		// Each session gets two seconds to end, all at once.
+		stopKeptSessions: () => rpc.request.stopKeptSessions({}, { maxRequestTime: 30_000 }),
 		writeClipboard: text => rpc.request.writeClipboard({ text }),
 		readClipboard: () => rpc.request.readClipboard({}),
 		openLink: url => rpc.request.openLink({ url }),

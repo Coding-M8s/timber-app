@@ -85,6 +85,12 @@ export interface TerminalSession {
 	 */
 	prompt?: PromptDelivery;
 	/**
+	 * Set when the session runs in the session host and so outlives the app
+	 * (issue 171, docs/decision-kept-sessions.md). Left out for a session the
+	 * app itself runs.
+	 */
+	kept?: true;
+	/**
 	 * Set when an agent's process ended by itself and the session went on as
 	 * the person's shell in the same chip. It says which agent it was and how
 	 * it ended. It is kept for offering Resume (#284), and it stays when the
@@ -493,11 +499,12 @@ export interface Scrollback {
 	snapshot(): TerminalSnapshot;
 }
 
-export function createScrollback(limit: number = SCROLLBACK_LIMIT): Scrollback {
+/** `from` is the number of the part before the first one, for a scrollback that replaces another, so the numbers go on rising. */
+export function createScrollback(limit: number = SCROLLBACK_LIMIT, from = 0): Scrollback {
 	const parts: string[] = [];
 	const dropped = createModeTracker();
 	let length = 0;
-	let seq = 0;
+	let seq = from;
 	return {
 		append(data) {
 			seq += 1;
@@ -543,14 +550,39 @@ export function agentEndedNote(name: string, ended: Pick<EndedAgent, "exitCode" 
 	return `${reset}\r\n\x1b[2m${name} ${how}. This is now a shell in ${path}.\x1b[0m\r\n`;
 }
 
-/** The question before quitting while sessions run. */
-export function describeQuitRequest(live: number): { title: string; text: string } {
-	return {
-		title: "Quit Timber?",
-		text: live === 1
-			? "A session is still running. Quitting stops it and everything running in it. It opens again when Timber does, and an agent goes back to its conversation."
-			: `${live} sessions are still running. Quitting stops them and everything running in them. They open again when Timber does, and agents go back to their conversations.`,
-	};
+/** Whether sessions can be kept running when the app quits (see `Engine.keptSessionsPlan`). */
+export interface KeptSessionsPlan {
+	available: boolean;
+	/** Why not, when it is not available. */
+	reason: string | null;
+	/** How many sessions the session host of this version holds. */
+	kept: number;
+	/** How many sessions a session host of another version holds. */
+	foreign: number;
+}
+
+export type StopKeptResult = { outcome: "stopped"; count: number } | { outcome: "failed"; message: string };
+
+/** What a quit question is about: the sessions that would end, and the kept ones that would keep running. */
+export interface QuitRequest {
+	live: number;
+	kept: number;
+}
+
+/** What happens to the kept sessions when Timber quits: they run on in the background. Empty when there are none. */
+export function describeKeptRunning(kept: number): string {
+	if (kept <= 0) return "";
+	return kept === 1
+		? "1 other session keeps running in the background. Stop all and quit ends it too."
+		: `${kept} other sessions keep running in the background. Stop all and quit ends them too.`;
+}
+
+/** The question before quitting while sessions run. `kept` sessions run on in the background unless the person stops all. */
+export function describeQuitRequest(live: number, kept = 0): { title: string; text: string } {
+	const text = live === 1
+		? "A session is still running. Quitting stops it and everything running in it. It opens again when Timber does, and an agent goes back to its conversation."
+		: `${live} sessions are still running. Quitting stops them and everything running in them. They open again when Timber does, and agents go back to their conversations.`;
+	return { title: "Quit Timber?", text: kept > 0 ? `${text} ${describeKeptRunning(kept)}` : text };
 }
 
 /** The longest text a paste into a session may be, in characters. */
@@ -660,8 +692,9 @@ export interface PasteModeScanner {
 	reset(): void;
 }
 
-export function createPasteModeScanner(): PasteModeScanner {
-	let on = false;
+/** `initial` is whether the program already turned bracketed paste on, as the session host knows for a session it kept. */
+export function createPasteModeScanner(initial = false): PasteModeScanner {
+	let on = initial;
 	let pending = "";
 	const SEQUENCE = /\x1b(?:\[\?([0-9;]*)([hl])|c)/g;
 	return {

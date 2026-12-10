@@ -225,3 +225,20 @@ describe("restarting on Windows", () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+describe("keeping sessions never waits for a restart", () => {
+	test("it applies to the sessions started after it is turned on, so it is not marked", () => {
+		expect("restart" in PREFERENCE_PARTS.keepSessions).toBe(false);
+		const atStart = defaultPreferences();
+		expect(restartNeededFor(atStart, { ...atStart, keepSessions: true })).toEqual([]);
+		expect(restartNeededFor({ ...atStart, keepSessions: true }, atStart)).toEqual([]);
+	});
+});
+
+describe("how an installed copy starts again, for the host's click on a notice", () => {
+	test("a copy run from source cannot, so a click then does nothing", async () => {
+		const restarter = createRestarter({ quit: async () => true, execPath: "/home/a/src/timber-app/node_modules/.bin/bun", platform: "linux" });
+		expect(await restarter.launch()).toBeNull();
+		expect(await createRestarter({ quit: async () => true, platform: "darwin" }).launch()).toBeNull();
+	});
+});
