@@ -33,8 +33,10 @@ export interface SearchFilesRow {
 	column: number;
 	/** The line, its leading spaces left out, with "..." where a long line was cut. */
 	text: string;
-	/** Indexes into `[...text]`, the characters of the query's matches, for highlighting. */
+	/** Indexes into `[...text]`, the characters of the query's matches. */
 	positions: readonly number[];
+	/** The text in pieces, the matches marked, for drawing. */
+	runs: readonly MarkedRun[];
 }
 
 export interface SearchFilesModel {
@@ -61,13 +63,31 @@ export function matchPositions(text: string, query: string): number[] {
 	return positions;
 }
 
+/** A piece of a line, marked as a match or not. */
+export interface MarkedRun {
+	text: string;
+	marked: boolean;
+}
+
+/** A text split where marks start and end, so a row draws a node per piece rather than per character. */
+export function markedRuns(text: string, positions: readonly number[]): MarkedRun[] {
+	const marked = new Set(positions);
+	const runs: MarkedRun[] = [];
+	for (const [index, char] of [...text].entries()) {
+		const last = runs.at(-1);
+		if (last !== undefined && last.marked === marked.has(index)) last.text += char;
+		else runs.push({ text: char, marked: marked.has(index) });
+	}
+	return runs;
+}
+
 /** A matching line as a row: its leading spaces left out, a cut marked with "...", and the query's matches found in it. */
 export function searchFilesRow(match: TextMatch, query: string, index: number): SearchFilesRow {
 	const trimmed = match.cutBefore ? match.text : match.text.trimStart();
 	const text = `${match.cutBefore ? "..." : ""}${trimmed}${match.cutAfter ? "..." : ""}`;
 	const shift = match.cutBefore ? 3 : 0;
 	const inner = matchPositions(trimmed, query).map(position => position + shift);
-	return { key: `${index}:${match.path}:${match.line}`, path: match.path, line: match.line, column: match.column, text, positions: inner };
+	return { key: `${index}:${match.path}:${match.line}`, path: match.path, line: match.line, column: match.column, text, positions: inner, runs: markedRuns(text, inner) };
 }
 
 /** The line under the list when a limit cut the answer short. */

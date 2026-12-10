@@ -185,6 +185,20 @@ describe.skipIf(windows)("searching a worktree's files in a real repository", ()
 		expect(performance.now() - started).toBeLessThan(3000);
 	});
 
+	test("the last listing is enough when it lists the worktree, and the repository is read again only when it does not", async () => {
+		let fresh = 0;
+		const read = async () => {
+			fresh++;
+			return listedRepository();
+		};
+		const known = createWorktreeTextSearch({ findRepository: { known: async () => listedRepository(), fresh: read } });
+		expect((await known.search({ repository: primary, worktree: linked, query: "hello" })).outcome).toBe("found");
+		expect(fresh).toBe(0);
+		const unknown = createWorktreeTextSearch({ findRepository: { known: async () => null, fresh: read } });
+		expect((await unknown.search({ repository: primary, worktree: linked, query: "hello" })).outcome).toBe("found");
+		expect(fresh).toBe(1);
+	});
+
 	test("refuses a worktree Timber does not list, a blank query, and says why when Git cannot run", async () => {
 		expect((await search("hello", join(root, "elsewhere"))).outcome).toBe("not-listed");
 		expect((await search("  ")).outcome).toBe("failed");

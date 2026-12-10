@@ -2,7 +2,7 @@ import { messageOf } from "../shared/error-message";
 import {
 	MAX_TEXT_MATCHES, TEXT_SEARCH_MILLISECONDS, type TextSearchCut, type WorktreeTextSearchRequest, type WorktreeTextSearchResult, grepArguments, parseGrepOutput, recordsIn, textQueryProblem,
 } from "../shared/worktree-text-search";
-import { type FindRepository, findListedWorktree } from "./listed-worktree";
+import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type ReadGitRun, readGit } from "./read-git";
 
 const NOT_SEARCHED = "The files were not searched.";
@@ -10,8 +10,14 @@ const NOT_SEARCHED = "The files were not searched.";
 const SEARCH_BYTES = 8 * 1024 * 1024;
 
 export interface WorktreeTextSearchDependencies {
-	/** The repository in the app's list, read again (see ./listed-worktree.ts). */
-	findRepository: FindRepository;
+	/**
+	 * The repository in the app's list (see ./listed-worktree.ts). With
+	 * `known` and `fresh`, the last listing is enough when it lists the
+	 * worktree, as a launch decides, so a search after each pause in typing
+	 * does not wait for `timber ls`, which takes most of a second on a large
+	 * repository.
+	 */
+	findRepository: FindRepository | LaunchFinders;
 	/** The Git executable. Tests may pass another. */
 	git?: string;
 	/** Tests may pass shorter limits. */

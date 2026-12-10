@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { NO_WORKTREE_SELECTED, paletteEntries } from "../src/mainview/palette";
 import {
-	type SearchFilesAnswer, describeSearchFilesRow, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, takesSearchFilesKey,
+	type SearchFilesAnswer, describeSearchFilesRow, markedRuns, matchPositions, searchFilesCutNote, searchFilesModel, searchFilesRow, takesSearchFilesKey,
 } from "../src/mainview/search-files-format";
 import { terminalLeavesToApp } from "../src/mainview/terminal-app-keys";
 import { createAppStore } from "../src/mainview/store/store";
@@ -45,6 +45,15 @@ describe("marking a matching line", () => {
 
 	test("counts characters, not code units, as the marked text draws them", () => {
 		expect(matchPositions("😀 find", "find")).toEqual([2, 3, 4, 5]);
+	});
+
+	test("splits a line into marked and plain pieces, so a row draws a node per piece", () => {
+		expect(markedRuns("say hello hello", matchPositions("say hello hello", "hello"))).toEqual([
+			{ text: "say ", marked: false }, { text: "hello", marked: true }, { text: " ", marked: false }, { text: "hello", marked: true },
+		]);
+		expect(markedRuns("abc", [])).toEqual([{ text: "abc", marked: false }]);
+		expect(markedRuns("", [])).toEqual([]);
+		expect(searchFilesRow(match("aa"), "a", 0).runs).toEqual([{ text: "aa", marked: true }]);
 	});
 
 	test("a row leaves out the line's leading spaces, and shows a cut with ... and the marks after it", () => {

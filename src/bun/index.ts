@@ -487,7 +487,9 @@ const worktreeFolders = createWorktreeFolders({
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
 // The text of every file of a worktree, for the search in files box, from `git grep`, one search at a time (see ./worktree-text-search.ts).
-const worktreeTextSearch = createWorktreeTextSearch({ findRepository: path => repositories.findRecent(path) });
+const worktreeTextSearch = createWorktreeTextSearch({
+	findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+});
 // Personal chops come from the saved preferences only; the repository's are read from its main checkout's file on every request.
 // A chop's text comes from that read only, never from the window; a repository chop runs once its text is approved (see ./chops.ts).
 const chopApprovals = createSavedChopApprovals(settings);
