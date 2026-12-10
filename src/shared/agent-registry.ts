@@ -75,7 +75,7 @@ export interface AgentSignInStatus {
 	/** The arguments after its executable, never the ones typed in Settings. */
 	arguments: readonly string[];
 	/** The kind of answer, which needs code of its own to read. */
-	answer: "claude-json" | "codex-text" | "cursor-json";
+	answer: "claude-json" | "codex-text" | "cursor-json" | "antigravity-text";
 	/** Environment variables that hold a key the agent works with but this command does not count. */
 	keysNotCounted: readonly string[];
 	/** The version and system this was run with, and when. */
@@ -595,6 +595,64 @@ const ROWS = [
 				caveat: "Gemini CLI runs hooks only in a folder it trusts, so a session in a new worktree reports nothing until you trust that folder, or one above it, in Gemini CLI.",
 			},
 		},
+	},
+	{
+		// Its own product and plan, apart from Gemini CLI, though it keeps its files in `~/.gemini/antigravity-cli`.
+		id: "antigravity",
+		name: "Antigravity CLI",
+		label: "Antigravity",
+		executables: ["agy"],
+		sharedExecutables: [],
+		default: false,
+		command: "agy",
+		// Timber runs no arena of it natively.
+		arenaTool: null,
+		mark: {
+			// Cut close around the shape, as the kit draws it in 0 0 180 180.
+			viewBox: "20 20 140 140",
+			paths: [
+				{ d: "M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" },
+			],
+			// Antigravity's one-color mark, dark or light: here the theme's text color.
+			fill: "currentColor",
+			// A trademark of its maker, shown only to say which agent a session runs.
+			source: "Antigravity's mark, antigravity-icon__one-color.svg in the brand kit at https://antigravity.google/press/ (from https://antigravity.google/assets/image/brand/antigravity-icon__one-color.svg), taken on 2026-12-10.",
+		},
+		/*
+		 * `agy --conversation <id>` goes back to a conversation and
+		 * `--continue` to the last one, from Antigravity CLI 1.5.28's own
+		 * `--help`, but no flag sets the id of a new one, and where it keeps
+		 * them (`~/.gemini/antigravity-cli/conversations`) was not read. Not
+		 * run, so it starts as typed for now.
+		 */
+		resume: null,
+		/*
+		 * Exit code 0 with a line "Signed in as <email> (...)." on standard
+		 * output; 1 with "Error: not signed in; run 'agy login' to sign in" on
+		 * standard error, after any warnings. It keeps its login in the system
+		 * keyring, so an empty home folder alone still says signed in. A
+		 * settings file it cannot read changes neither answer. It asks Google
+		 * to refresh its token: offline it ends with 1 and "Error: could not
+		 * verify saved credentials", which is not known. It does not work with
+		 * `GEMINI_API_KEY` or `GOOGLE_API_KEY` (`-p` with only the first set
+		 * still asks to sign in), so no key is listed.
+		 */
+		signIn: {
+			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
+			login: null,
+		},
+		// It has a print mode (`-p`), but it was not run with its tools switched off.
+		generate: null,
+		// `agy usage --json` shows its quota; reading it is left to the plan limits issue.
+		usage: null,
+		// No read-only mode was run by hand with a write refused.
+		answer: null,
+		/*
+		 * Not run in a session: its binary carries a terminal library's OSC
+		 * 7501 support, but whether Antigravity CLI 1.5.28 reports through it,
+		 * and as which app, is not known. It gets no status hook.
+		 */
+		status: { source: "none", app: null },
 	},
 	{
 		id: "grok",

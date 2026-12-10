@@ -34,7 +34,7 @@ const settle = async () => {
 
 describe("what a status command's answer says", () => {
 	const answer = (exitCode: number | null, out: string, err = ""): SignInAnswer => ({ exitCode, out: { text: out, truncated: false }, err: { text: err, truncated: false } });
-	const read = (id: "claude" | "codex" | "cursor", given: SignInAnswer, environment: Record<string, string | undefined> = {}) => readSignIn(agentById(id).signIn.status!, given, environment);
+	const read = (id: "claude" | "codex" | "cursor" | "antigravity", given: SignInAnswer, environment: Record<string, string | undefined> = {}) => readSignIn(agentById(id).signIn.status!, given, environment);
 
 	test("Claude Code's: the exit code and loggedIn must agree", () => {
 		expect(read("claude", answer(0, `{\n  "loggedIn": true,\n  "email": "sam@example.com"\n}\n`))).toEqual({ state: "signed-in" });
@@ -64,13 +64,23 @@ describe("what a status command's answer says", () => {
 		}
 	});
 
+	test("Antigravity CLI's: the line on its own stream and the exit code must agree, after any warnings", () => {
+		const signedOut = "W1210 11:04:09.709109       1 composite_token_storage.go:699] Failed to load stored token from keyring, falling back to file\nError: not signed in; run 'agy login' to sign in\n";
+		expect(read("antigravity", answer(0, "Signed in as sam@example.com (Google OAuth).\n"))).toEqual({ state: "signed-in" });
+		expect(read("antigravity", answer(1, "", signedOut))).toEqual({ state: "signed-out" });
+		expect(read("antigravity", answer(1, "", "Error: not signed in; run 'agy login' to sign in"))).toEqual({ state: "signed-out" });
+		for (const given of [answer(1, "Signed in as sam@example.com (Google OAuth).\n"), answer(0, "", signedOut), answer(0, "", "Signed in as sam@example.com"), answer(1, "Error: not signed in"), answer(1, "", "Error: keyring locked"), answer(1, "", "Error: could not verify saved credentials: Post \"https://oauth2.googleapis.com/token\": dial tcp: connect: network is unreachable\n"), answer(0, ""), answer(null, "", signedOut), answer(2, "", signedOut)]) {
+			expect(read("antigravity", given)).toEqual(UNREADABLE);
+		}
+	});
+
 	test("an answer that was cut is not read", () => {
 		expect(read("claude", { ...answer(0, `{"loggedIn":true}`), out: { text: `{"loggedIn":true}`, truncated: true } })).toEqual(UNREADABLE);
 		expect(read("codex", { ...answer(1, ""), err: { text: "Not logged in", truncated: true } })).toEqual(UNREADABLE);
 	});
 
 	test("the registry gives a command only with the version it was run with, and none to the others", () => {
-		expect(AGENTS.filter(agent => agent.signIn.status).map(agent => agent.id)).toEqual(["claude", "codex", "cursor"]);
+		expect(AGENTS.filter(agent => agent.signIn.status).map(agent => agent.id)).toEqual(["claude", "codex", "cursor", "antigravity"]);
 		for (const agent of AGENTS) if (agent.signIn.status) expect(agent.signIn.status.checked).toMatch(/\d.* on Linux on \d{4}-\d{2}-\d{2}$/);
 	});
 });

@@ -13,6 +13,7 @@ describe("the agent registry", () => {
 		expect(idOf("codex")).toBe("codex");
 		expect(idOf("cursor-agent")).toBe("cursor");
 		expect(idOf("gemini")).toBe("gemini");
+		expect(idOf("agy")).toBe("antigravity");
 		expect(idOf("grok")).toBe("grok");
 		expect(idOf("opencode")).toBe("opencode");
 		expect(idOf("copilot")).toBe("copilot");
@@ -21,7 +22,7 @@ describe("the agent registry", () => {
 		expect(idOf("pi")).toBe("pi");
 		expect(idOf("C:\\Tools\\pi.exe")).toBe("pi");
 		expect(idOf("/usr/bin/PI")).toBeNull();
-		for (const other of ["pipx", "ampx", "pine", "qwen-code", "ampere"]) expect(idOf(other)).toBeNull();
+		for (const other of ["pipx", "ampx", "pine", "qwen-code", "ampere", "antigravity", "agy-wrapper"]) expect(idOf(other)).toBeNull();
 	});
 
 	test("finds every agent by each of its executables, as a full path and as a Windows .exe", () => {
@@ -90,7 +91,7 @@ describe("the agent registry", () => {
 
 	test("each agent Timber runs in an arena names its Timber tool, once, and that tool starts the agent's own executable", () => {
 		expect(AGENTS.map(agent => [agent.id, agent.arenaTool])).toEqual([
-			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["gemini", "gemini"], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
+			["claude", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["gemini", "gemini"], ["antigravity", null], ["grok", "grok"], ["opencode", "opencode"], ["copilot", "copilot"], ["qwen", "qwen"], ["amp", "amp"], ["pi", "pi"],
 		]);
 		const tools = AGENTS.flatMap(agent => agent.arenaTool === null ? [] : [agent.arenaTool]);
 		expect(new Set(tools).size).toBe(tools.length);
@@ -107,6 +108,7 @@ describe("the agent registry", () => {
 			["codex", "Codex", "Codex", "codex", ["codex"], [], true],
 			["cursor", "Cursor CLI", "Cursor", "cursor-agent", ["cursor-agent"], ["agent"], false],
 			["gemini", "Gemini CLI", "Gemini", "gemini", ["gemini"], [], false],
+			["antigravity", "Antigravity CLI", "Antigravity", "agy", ["agy"], [], false],
 			["grok", "Grok Build", "Grok", "grok", ["grok"], [], false],
 			["opencode", "OpenCode", "OpenCode", "opencode", ["opencode"], [], false],
 			["copilot", "GitHub Copilot CLI", "Copilot", "copilot", ["copilot"], [], false],
@@ -119,7 +121,7 @@ describe("the agent registry", () => {
 	test("both preset lists are its rows, and the list before anything was saved is the default ones", () => {
 		expect(AGENT_PRESETS).toEqual(AGENTS.map(agent => ({ name: agent.name, command: agent.command })));
 		expect(TIMBER_AGENT_PRESETS).toEqual(AGENTS.map(agent => ({ label: agent.label, command: agent.command, args: [] })));
-		expect(TIMBER_AGENT_PRESETS.map(preset => preset.label)).toEqual(["Claude", "Codex", "Cursor", "Gemini", "Grok", "OpenCode", "Copilot", "Qwen Code", "Amp", "Pi"]);
+		expect(TIMBER_AGENT_PRESETS.map(preset => preset.label)).toEqual(["Claude", "Codex", "Cursor", "Gemini", "Antigravity", "Grok", "OpenCode", "Copilot", "Qwen Code", "Amp", "Pi"]);
 		expect(DEFAULT_AGENTS).toEqual([{ name: "Claude Code", command: "claude" }, { name: "Codex", command: "codex" }]);
 	});
 
@@ -191,6 +193,25 @@ describe("the agent registry", () => {
 		expect(agentById("amp").signIn).toEqual({ status: null, login: ["login"] });
 	});
 
+	test("Antigravity CLI is its own row, apart from Gemini CLI: its mark in one color, a sign-in check, and nothing else known yet", () => {
+		const antigravity = agentById("antigravity");
+		expect(agentByExecutable("/home/me/.local/bin/agy")).toBe(antigravity);
+		expect(agentByExecutable("gemini")).not.toBe(antigravity);
+		expect(antigravity.mark.fill).toBe("currentColor");
+		expect(antigravity.mark.source).toContain("https://antigravity.google/press/");
+		expect(antigravity.mark.source).toMatch(/taken on 2026-12-10\.$/);
+		expect(antigravity.signIn).toEqual({
+			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
+			login: null,
+		});
+		expect([antigravity.resume, antigravity.generate, antigravity.usage, antigravity.answer, antigravity.arenaTool]).toEqual([null, null, null, null, null]);
+		expect(antigravity.status).toEqual({ source: "none", app: null });
+		const session = (shell: string) => ({ kind: "agent" as const, shell, status: null });
+		expect(agentBrand(session("/home/me/.local/bin/agy"))).toBe("antigravity");
+		expect(agentProgram("agy")).toBe("antigravity");
+		expect(resumableAgent("agy", [])).toBeNull();
+	});
+
 	test("only Claude Code answers from Slack, read-only as checked by hand, with the system, version, and date", () => {
 		expect(AGENTS.filter(agent => agent.answer !== null).map(agent => agent.id)).toEqual(["claude"]);
 		const { arguments: claude, checked } = agentById("claude").answer!;
@@ -200,6 +221,6 @@ describe("the agent registry", () => {
 		for (const word of ["-p", "--restricted", "--strict-mcp-config", "--no-session-persistence"]) expect(claude).toContain(word);
 		for (const tool of ["Bash", "Edit", "Write", "WebFetch"]) expect(claude.join(" ")).not.toContain(tool);
 		// Codex's shell reads any file, Slack's tokens included, and Cursor's runs commands in ask mode: neither answers.
-		for (const id of ["codex", "cursor", "grok", "pi", "gemini", "opencode", "copilot", "qwen", "amp"] as const) expect(agentById(id).answer).toBeNull();
+		for (const id of ["codex", "cursor", "grok", "pi", "gemini", "opencode", "copilot", "qwen", "amp", "antigravity"] as const) expect(agentById(id).answer).toBeNull();
 	});
 });

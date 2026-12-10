@@ -73,6 +73,11 @@ const READERS: Record<AgentSignInStatus["answer"], (answer: SignInAnswer) => boo
 		if (answer.status === "authenticated" && answer.isAuthenticated === true) return true;
 		return answer.status === "unauthenticated" && answer.isAuthenticated === false ? false : null;
 	},
+	// Antigravity CLI may log warnings on standard error before its line.
+	"antigravity-text": ({ exitCode, out, err }) => {
+		if (exitCode === 0 && out.text.split("\n").some(line => /^Signed in as /.test(line.trim()))) return true;
+		return exitCode === 1 && err.text.split("\n").some(line => /^Error: not signed in\b/.test(line.trim())) ? false : null;
+	},
 };
 
 /**
