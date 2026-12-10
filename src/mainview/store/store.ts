@@ -616,6 +616,12 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * it saved.
 	 */
 	saveFile(worktreeId: string, options?: { overwrite?: boolean }): Promise<boolean>;
+	/**
+	 * Tick or untick task `task` (counted from 0) of the open Markdown file,
+	 * shown as `done` now, and save the file at once, with Save's checks. Not
+	 * while it saves or holds unsaved edits. Answers whether it saved.
+	 */
+	toggleTask(worktreeId: string, task: number, done: boolean): Promise<boolean>;
 	/** Drop the draft of the open file, and show the file as it is on disk. */
 	discardEdits(worktreeId: string): void;
 	/**
@@ -6795,6 +6801,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		editFile,
 		changeDraft: (worktreeId, text) => fileViewer.changeDraft(worktreeId, text),
 		saveFile: (worktreeId, options) => fileViewer.save(worktreeId, options),
+		toggleTask: (worktreeId, task, done) => fileViewer.toggleTask(worktreeId, task, done),
 		discardEdits: worktreeId => fileViewer.discardEdits(worktreeId),
 		fileEditMemory: (worktreeId, path) => fileViewer.editMemory(worktreeId, path),
 		answerUnsavedFile,

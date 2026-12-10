@@ -7197,7 +7197,13 @@ edited and saved in a small editor.
   never follow one itself. `markdownLink` decides what a click does: a web
   page (as `webLink` accepts) goes to `openLink`, a relative path inside the
   worktree goes to `openFile`, a `#` link scrolls to the heading, and
-  anything else is not followed.
+  anything else is not followed. `taskBoxes` lists the task boxes in the
+  order they show, and `toggleTask(text, n)` flips the mark of task `n`.
+  The lexer gives no places in the text, so it does not guess one from a
+  pattern: it flips a `[ ]`, `[x]`, or `[X]` inside the top-level part that
+  holds the task, lexes again, and takes it when only task `n` changed. At
+  most a few places are tried, and only that one character changes, so line
+  endings stay as they were.
 - **Trying it.** In `bun run dev:web` every worktree has `docs/plan.md`,
   `report.txt`, `src/long.ts` (10,000 lines, for typing in a long file),
   `logo.png` and `badge.svg` (an SVG with a script and a picture from
@@ -7237,6 +7243,15 @@ and `follow` last.
   dropped by `readOutdated` as well, since the view is `saving`). A save that wrote nothing forgets the stamp, so
   the next check reads again. A save that worked asks the store to reload
   the repository while it is listed.
+- **Ticking a task.** `toggleTask(worktree, task, done)` saves the file with
+  one task flipped through the same core as `save` (`saveText`), without
+  making a draft first, so the title line does not turn to Save and
+  Unsaved for a moment. It refuses while saving, over unsaved edits, for a
+  file outside the worktree or not Markdown, and when the task no longer
+  shows as `done` (the file was read again since the box was drawn). When
+  nothing was written, the ticked text stays as the draft, so the save
+  problem's "Save over it" writes it; a draft that held nothing unsaved
+  becomes the ticked text too.
 - **The disk check.** `follow` checks the shown file at once when another
   one shows, and stops checking while none shows; the store says whether
   the window shows (`watching`). The next check waits on the store's

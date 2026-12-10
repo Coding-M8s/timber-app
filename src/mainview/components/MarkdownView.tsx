@@ -1,12 +1,18 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 import type { Token, Tokens } from "marked";
-import { type MarkdownLink, decodeEntities, headingIds, markdownLink, markdownTokens, plainText } from "../markdown-format";
+import { type MarkdownLink, decodeEntities, headingIds, markdownLink, markdownTokens, plainText, taskBoxes } from "../markdown-format";
 
 interface Actions {
 	/** A web address, for the person's browser. */
 	onOpenLink(url: string): void;
 	/** A file of the same worktree, relative to it. Left out for text that is not a file, such as an issue's: then a path is not followed. */
 	onOpenFile?: ((path: string) => void) | undefined;
+	/**
+	 * Tick or untick task `task` (counted from 0, in the order the tasks
+	 * show), which shows as `done` now. Left out when the text cannot be
+	 * changed from here: then every task's box is disabled.
+	 */
+	onToggleTask?: ((task: number, done: boolean) => void) | undefined;
 }
 
 export interface Context extends Actions {
@@ -14,6 +20,8 @@ export interface Context extends Actions {
 	path: string;
 	nextHeadingId: (text: string) => string;
 	scrollTo: (id: string) => void;
+	/** Each task's box, and which task it is. */
+	tasks: ReadonlyMap<Tokens.Checkbox, number>;
 }
 
 /**
@@ -24,11 +32,13 @@ export interface Context extends Actions {
  * tab, or scrolls to a heading; any other link is shown and not followed.
  * Images are not loaded; their description shows in their place. Without
  * `onOpenFile`, as for an issue's text from a tracker, a path is shown and
- * not followed either.
+ * not followed either. With `onToggleTask`, a task's box can be clicked to
+ * tick or untick it.
  */
-export function MarkdownView({ text, path, onOpenLink, onOpenFile }: { text: string; path: string } & Actions) {
+export function MarkdownView({ text, path, onOpenLink, onOpenFile, onToggleTask }: { text: string; path: string } & Actions) {
 	const root = useRef<HTMLDivElement>(null);
 	const tokens = useMemo(() => markdownTokens(text), [text]);
+	const tasks = useMemo(() => new Map(taskBoxes(tokens).map((box, index) => [box, index])), [tokens]);
 	const scrollTo = (id: string) => {
 		const target = root.current?.querySelector(`[id="${CSS.escape(id)}"]`);
 		if (target instanceof HTMLElement) {
@@ -36,11 +46,12 @@ export function MarkdownView({ text, path, onOpenLink, onOpenFile }: { text: str
 			target.focus({ preventScroll: true });
 		}
 	};
-	const context: Context = { path, onOpenLink, onOpenFile, nextHeadingId: headingIds(), scrollTo };
+	const context: Context = { path, onOpenLink, onOpenFile, onToggleTask, nextHeadingId: headingIds(), scrollTo, tasks };
 	return <div ref={root} className="markdown-body">{blocks(tokens, context)}</div>;
 }
 
-function blocks(tokens: readonly Token[], context: Context): ReactNode[] {
+/** The React elements of some block parts, read in `context`. */
+export function blocks(tokens: readonly Token[], context: Context): ReactNode[] {
 	return tokens.map((token, index) => block(token, index, context));
 }
 
@@ -64,7 +75,7 @@ function block(token: Token, key: number, context: Context): ReactNode {
 		case "list":
 			return list(token as Tokens.List, key, context);
 		case "checkbox":
-			return checkbox(token as Tokens.Checkbox, key);
+			return checkbox(token as Tokens.Checkbox, key, context);
 		case "table":
 			return table(token as Tokens.Table, key, context);
 		case "html":
@@ -119,8 +130,24 @@ function otherBlock(token: Token, key: number, context: Context): ReactNode {
 		: <p key={key}>{String(token.raw ?? "")}</p>;
 }
 
-function checkbox(token: Tokens.Checkbox, key: number): ReactNode {
-	return <input key={key} type="checkbox" className="markdown-checkbox" checked={token.checked} disabled readOnly aria-label={token.checked ? "Done" : "Not done"} />;
+/** A task's box: clicked, it ticks or unticks the task, when the text can be changed from here; disabled otherwise. */
+function checkbox(token: Tokens.Checkbox, key: number, context: Context): ReactNode {
+	const task = context.tasks.get(token);
+	const toggle = context.onToggleTask;
+	if (toggle === undefined || task === undefined) {
+		return <input key={key} type="checkbox" className="markdown-checkbox" checked={token.checked} disabled readOnly aria-label={token.checked ? "Done" : "Not done"} />;
+	}
+	return (
+		<input
+			key={key}
+			type="checkbox"
+			className="markdown-checkbox"
+			checked={token.checked}
+			aria-label={token.checked ? "Mark not done" : "Mark done"}
+			title={token.checked ? "Mark not done" : "Mark done"}
+			onChange={() => toggle(task, token.checked)}
+		/>
+	);
 }
 
 function inline(tokens: readonly Token[] | undefined, context: Context): ReactNode[] {
@@ -143,7 +170,7 @@ function inline(tokens: readonly Token[] | undefined, context: Context): ReactNo
 			case "br":
 				return <br key={key} />;
 			case "checkbox":
-				return checkbox(token as Tokens.Checkbox, key);
+				return checkbox(token as Tokens.Checkbox, key, context);
 			case "link": {
 				const link = token as Tokens.Link;
 				return <MarkdownAnchor key={key} target={linkOf(link.href, context)} href={link.href} context={context}>{inline(link.tokens, context)}</MarkdownAnchor>;

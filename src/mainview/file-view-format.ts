@@ -212,6 +212,15 @@ export function openFileMode(path: string, goTo: FilePlace | null): FileMode {
 	return goTo !== null && isMarkdownPath(path) ? "source" : initialFileMode(path);
 }
 
+/**
+ * Whether a task of the rendered file can be ticked, which saves it at once:
+ * a Markdown file of the worktree that can be edited here, while it is not
+ * saving and holds no unsaved edits.
+ */
+export function canTickTasks(view: Pick<FileView, "path" | "result" | "outside" | "saving" | "draft">): boolean {
+	return isMarkdownPath(view.path) && !view.saving && canEditFile(view) && !hasUnsavedEdits(view);
+}
+
 /** Whether the file holds edits that are not saved: a draft that differs from the file as read, or any draft once the file is no longer text. */
 export function hasUnsavedEdits(view: Pick<FileView, "draft" | "result">): boolean {
 	if (view.draft === null) return false;

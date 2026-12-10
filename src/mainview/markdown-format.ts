@@ -1,4 +1,4 @@
-import { type Token, Lexer } from "marked";
+import { type Token, type Tokens, Lexer } from "marked";
 import { webLink } from "../shared/terminal";
 import { isCompletePath, normalCompletePath, worktreeRelativePath } from "../shared/worktree-files";
 
@@ -14,6 +14,98 @@ import { isCompletePath, normalCompletePath, worktreeRelativePath } from "../sha
 /** The parts of a Markdown text, as GitHub reads it: tables, task lists, struck text, and bare web addresses included. */
 export function markdownTokens(text: string): Token[] {
 	return Lexer.lex(text, { gfm: true, breaks: false });
+}
+
+/** The parts a part holds: its own parts, a list's items, and a table's cells. */
+function innerTokens(token: Token): readonly Token[] {
+	if (token.type === "list") return (token as Tokens.List).items;
+	if (token.type === "table") {
+		const table = token as Tokens.Table;
+		return [...table.header, ...table.rows.flat()].flatMap(cell => cell.tokens);
+	}
+	return "tokens" in token && Array.isArray(token.tokens) ? token.tokens : [];
+}
+
+/** The check boxes of the tasks in some parts, in the order they show: a task's own box before those of the tasks under it. */
+export function taskBoxes(tokens: readonly Token[]): Tokens.Checkbox[] {
+	return tokens.flatMap(token => token.type === "checkbox" ? [token as Tokens.Checkbox] : taskBoxes(innerTokens(token)));
+}
+
+/** Whether each task of a Markdown text is done, in order. */
+export function taskStates(text: string): boolean[] {
+	return taskBoxes(markdownTokens(text)).map(box => box.checked);
+}
+
+/** What could be a task's mark: `[ ]`, `[x]`, or `[X]`. Which ones are, the reader says. */
+const TASK_MARK = /\[[ xX]\]/g;
+
+/** What comes before a task's mark on its line: indentation, quote marks, and list markers, nothing else. */
+const TASK_LEAD = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+[ \t>]*)*$/;
+
+/**
+ * The top-level part of the text that holds task `n`: where it starts and
+ * ends in `text` (with plain new lines), and which task of the part it is.
+ * The whole text when the parts do not add up to it.
+ */
+function taskBlock(text: string, tokens: readonly Token[], n: number): { start: number; end: number; local: number } {
+	let offset = 0;
+	let before = 0;
+	for (const token of tokens) {
+		const end = offset + token.raw.length;
+		const boxes = taskBoxes([token]).length;
+		if (n < before + boxes && text.slice(offset, end) === token.raw) return { start: offset, end, local: n - before };
+		offset = end;
+		before += boxes;
+	}
+	return { start: 0, end: text.length, local: n };
+}
+
+/** The text with the mark at `index` flipped: `[ ]` to `[x]`, and `[x]` or `[X]` to `[ ]`. */
+function flippedAt(text: string, index: number): string {
+	return `${text.slice(0, index + 1)}${text[index + 1] === " " ? "x" : " "}${text.slice(index + 2)}`;
+}
+
+/** Whether the task states `after` are `before` with only task `n` flipped. */
+function onlyFlipped(before: readonly boolean[], after: readonly boolean[], n: number): boolean {
+	return after.length === before.length && after.every((done, index) => done === (index === n ? !before[index] : before[index]));
+}
+
+/**
+ * Where task `local`'s mark is in `block`, a top-level part of a text, or
+ * -1. Only marks led on their line by indentation, quote marks, and list
+ * markers can be one, and every task before it has its own mark before it.
+ */
+function taskMarkIn(block: string, local: number): number {
+	const states = taskStates(block);
+	const marks = [...block.matchAll(TASK_MARK)].map(match => match.index).filter(index => TASK_LEAD.test(block.slice(block.lastIndexOf("\n", index - 1) + 1, index)));
+	return marks.slice(local).find(index => onlyFlipped(states, taskStates(flippedAt(block, index)), local)) ?? -1;
+}
+
+/**
+ * The text with task `n` (counted from 0, in the order the tasks show)
+ * ticked or unticked, or null when there is no such task, or when `done`
+ * is given and the task is not that. Only the character between the task's
+ * brackets changes; every other byte, line endings included, stays as it
+ * was.
+ *
+ * The reader, not a pattern, says which `[ ]` is the task's: a place that
+ * could be its mark is flipped, and taken when the top-level part of the
+ * text that holds the task then reads as the same tasks with only this one
+ * flipped. A `[ ]` in a code block or in a sentence is never taken, and only
+ * that part is read again, so a long file is not read many times over.
+ */
+export function toggleTask(text: string, n: number, done?: boolean): string | null {
+	// The reader reads every line ending as a new line, so the places it counts are those of this text.
+	const plain = text.replace(/\r\n?/g, "\n");
+	const tokens = markdownTokens(plain);
+	const state = taskBoxes(tokens)[n]?.checked;
+	if (state === undefined || (done !== undefined && done !== state)) return null;
+	const block = taskBlock(plain, tokens, n);
+	const at = taskMarkIn(plain.slice(block.start, block.end), block.local);
+	if (at < 0) return null;
+	// Line endings take no part in a mark, so the mark is the same one of the original text.
+	const which = [...plain.slice(0, block.start + at).matchAll(TASK_MARK)].length;
+	return flippedAt(text, [...text.matchAll(TASK_MARK)][which]!.index);
 }
 
 /** Where a link in a Markdown file leads, and so what a click on it does. */
