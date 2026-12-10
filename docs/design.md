@@ -2215,6 +2215,16 @@ logins. The app never reads a tracker login and never signs in.
   shows only when it has files. A new file is never listed under Unstaged,
   so it is not lost among edited ones, and a screen reader hears its row
   as "Untracked" once, not with the group's name again.
+- Each file in the Changes list, in every group, shows the same icon
+  before its name as the Files view does (see Files): matched by the
+  file's own name, not its folder, so a renamed file takes its new name's
+  icon and a deleted file still has one; anything else gets the plain file
+  icon, never a blank. It follows the light or dark theme, loads from the
+  app's own files only when its row shows, and screen readers skip it, so
+  the row's label is as before. A long name ends in an ellipsis once its
+  folder has given way, and the counts and letter stay at the row's end.
+  The diff tab's title, the File tab, and the phone's Changes list have
+  no icon.
 - With Uncommitted, each file can be staged or unstaged from the list. A
   file of Unstaged or Untracked has Stage, a file of Staged has Unstage,
   and a file of Merge conflicts has "Mark resolved", since that is what

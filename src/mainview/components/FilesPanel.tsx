@@ -1,7 +1,8 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { FILE_PATHS_TYPE, worktreeFilePath } from "../terminal-drop";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
-import { fileIconUrl, iconFor } from "../file-icons";
+import { iconFor } from "../file-icons";
+import { FileIcon } from "./FileIcon";
 import { type FolderListing, type TreeRow, type WorktreeTree, keptFocus, treeKeyAction, treeRows } from "../file-tree";
 import { MARKS_INCOMPLETE_NOTE } from "../file-marks";
 import { KindLetter } from "./KindLetter";
@@ -45,15 +46,6 @@ function Chevron({ open }: { open: boolean }) {
 			<path d={open ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} />
 		</svg>
 	);
-}
-
-/**
- * A row's icon, from ../file-icons.ts. It is decorative: the name beside it
- * says what the row is. The box keeps its size while the SVG loads, and the
- * row, not the image, is what a drag picks up.
- */
-function RowIcon({ icon }: { icon: string }) {
-	return <img className="files-tree-icon" src={fileIconUrl(icon)} alt="" aria-hidden="true" width={16} height={16} loading="lazy" decoding="async" draggable={false} />;
 }
 
 /** What the panel's pieces read and do. */
@@ -176,7 +168,7 @@ function entryRow(parts: FilesParts, row: Extract<TreeRow, { kind: "entry" }>) {
 			}}
 		>
 			<span className="files-tree-mark" aria-hidden="true">{row.expanded === null ? null : <Chevron open={row.expanded} />}</span>
-			<RowIcon icon={iconFor(entry.name, row.expanded === null ? "file" : "folder", row.expanded === true, appearance)} />
+			<FileIcon className="files-tree-icon" icon={iconFor(entry.name, row.expanded === null ? "file" : "folder", row.expanded === true, appearance)} />
 			<span className="files-tree-name">{entry.name}</span>
 			{entry.kind === "link" && <span className="files-tree-tag" aria-hidden="true">link</span>}
 			{mark?.kind === "file" && <KindLetter file={{ kind: mark.change }} />}

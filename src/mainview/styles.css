@@ -6103,9 +6103,18 @@ pre:focus-visible {
 	outline-offset: -2px;
 }
 
-.change-file-name {
+/* The file's icon, as in the Files panel: a fixed box, centered on the row, so the name keeps its baseline and the row never moves while it loads. */
+.change-file-icon {
 	flex: none;
-	max-width: 100%;
+	align-self: center;
+	width: 16px;
+	height: 16px;
+}
+
+/* Shrinks only once the folder has: a long name ends in an ellipsis, and the counts and letter stay in the row. */
+.change-file-name {
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -6185,7 +6194,7 @@ pre:focus-visible {
 }
 
 .change-file-folder {
-	flex: 1 1 auto;
+	flex: 1 1000 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;

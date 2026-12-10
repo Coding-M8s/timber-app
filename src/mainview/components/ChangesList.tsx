@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
@@ -23,6 +23,9 @@ import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
 import { SidePanelTitle, hideSidePanel, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
+import { iconFor } from "../file-icons";
+import { currentAppearance, onAppearanceChange } from "../theme-apply";
+import { FileIcon } from "./FileIcon";
 
 export const FOLDER_MISSING_CHANGES = "The worktree's folder is missing, so there are no changes to read.";
 
@@ -100,6 +103,8 @@ interface FileListState {
 	tabStop: FileChange | null;
 	setFocused: (key: string | null) => void;
 	writable: boolean;
+	/** Which drawings the file icons take, as in the Files panel. */
+	appearance: ReturnType<typeof currentAppearance>;
 }
 
 interface FileListParts extends FileListState {
@@ -147,7 +152,7 @@ function onRowKey({ actions }: FileListParts, row: ChangeRow, file: FileChange, 
 }
 
 function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
-	const { store, buttons, setFocused } = parts;
+	const { store, buttons, setFocused, appearance } = parts;
 	const { key } = row;
 	return (
 		<button
@@ -166,6 +171,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange) {
 			onClick={() => void store.selectChangedFile(file)}
 			onKeyDown={event => onRowKey(parts, row, file, event)}
 		>
+			<FileIcon className="change-file-icon" icon={iconFor(row.name, "file", false, appearance)} />
 			<span className="change-file-name">{row.name}</span>
 			{row.folder !== "" && <span className="change-file-folder">{row.folder}</span>}
 			{row.viewed && <ViewedMark />}
@@ -284,7 +290,8 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * The list of changed files, grouped as `git status` groups them, through
  * the filter. Choosing one opens its diff in the diff tab, which marks it
  * here. One file is a tab stop; the arrows move the keyboard to the others
- * without opening them. A file marked Viewed is dimmed and checked.
+ * without opening them. A file marked Viewed is dimmed and checked. Each
+ * file shows the icon the Files panel shows for its name.
  *
  * With Uncommitted, each file has Stage, Unstage, or Mark resolved, shown on
  * hover and keyboard focus, and Space on the file does the same; each group
@@ -306,6 +313,7 @@ function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
 	// The file the keyboard was on, else the open one, else the first, takes the tab stop.
 	const tabStop = focusedFile ?? (view.selected === null ? undefined : order.find(file => sameFileChange(file, view.selected!))) ?? order[0] ?? null;
 	const writable = view.compared === "uncommitted";
+	const appearance = useSyncExternalStore(onAppearanceChange, currentAppearance, currentAppearance);
 
 	// A list that just mounted did not hold the keyboard, so it takes no write's file.
 	useEffect(() => {
@@ -320,7 +328,7 @@ function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
 		buttons.current.get(fileKey(next))?.focus();
 	});
 
-	const listState: FileListState = { store, state, view, buttons, order, tabStop, setFocused, writable };
+	const listState: FileListState = { store, state, view, buttons, order, tabStop, setFocused, writable, appearance };
 	const parts: FileListParts = { ...listState, actions: fileListActions(listState) };
 	return (
 		<div className={`change-groups${dimmed}`} onKeyDown={parts.actions.onKey}>
