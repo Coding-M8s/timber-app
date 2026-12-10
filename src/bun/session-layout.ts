@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { type AgentSetting, agentCommand, conversationsOf, expandConfigFolder, rowAgent } from "../shared/agent";
 import { AGENTS, type AgentId, type ConversationStore, agentById } from "../shared/agent-registry";
 import type { Attention } from "../shared/attention";
-import { type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
+import { type RestoreTag, type SavedCarry, type SavedSessions, type SavedTyped, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag, parseSavedSessions, savedSessionOf, serializeSavedSessions } from "../shared/saved-sessions";
 import { type OwnCommandReading as Reading, SLEEP_REFUSALS, type SleepOutcome, readsAsTyped, workflowSleepRefusal } from "../shared/sleep";
 import type { OpenTerminalResult } from "../shared/terminal";
 import { startsAsTyped } from "../shared/agent-resume";
@@ -125,6 +125,16 @@ export interface SessionLayoutDependencies {
 /** The variables a typed agent's environment is read for: where each agent of the registry keeps its conversations. */
 export const FOLDER_VARIABLES: ReadonlySet<string> = new Set(["HOME", "XDG_CONFIG_HOME", ...AGENTS.flatMap(agent => agent.resume === null ? [] : [agent.resume.conversations.folderVariable])]);
 
+/** A saved session a session the host kept is: the chip it takes the place of, and what the file knew of it that the host does not. */
+export interface AdoptedSession {
+	restored: RestoreTag;
+	/** The agent's name in Settings, for an agent. */
+	agent: string | null;
+	conversation: string | null;
+	/** Only when the person renamed the chip. */
+	name: string | null;
+}
+
 export interface SessionLayout {
 	/** Read the file. Never throws. A damaged file is moved to sessions.json.damaged. A newer one is left alone, and nothing is saved in this run. */
 	load(): Promise<void>;
@@ -136,6 +146,14 @@ export interface SessionLayout {
 	 * terminal with a typed agent, and for a tag that cannot be read.
 	 */
 	typedAt(tag: unknown): SavedTyped | null;
+	/**
+	 * A session the session host kept (issue 171) takes the place of a saved
+	 * one, once: the one saved with its id (`SavedSession.kept`), else, for an
+	 * agent, the one in the same worktree with the same conversation, as after
+	 * a crash left no ids. The saved session is then settled, so it is not
+	 * started again, and the session carries its tag. Null when none matches.
+	 */
+	adopted(session: { id: string; worktree: string; kind: "terminal" | "agent"; conversation: string | null }): AdoptedSession | null;
 	/** What came of opening a saved session again (`OpenTerminalRequest.restore`); a thrown error is "failed". */
 	restored(tag: unknown, outcome: OpenTerminalResult["outcome"]): void;
 	/** The window found these saved worktrees gone. */
@@ -648,6 +666,17 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 			if (session?.kind !== "terminal" || session.typed === undefined) return null;
 			typedTaken.add(key);
 			return session.typed;
+		},
+		adopted({ id, worktree, kind, conversation }) {
+			const entries = carry.pending().get(worktree) ?? [];
+			const byId = entries.find(entry => entry.session.kept === id);
+			const byConversation = conversation === null ? undefined : entries.find(entry => entry.session.kept === undefined && entry.session.kind === "agent" && kind === "agent" && entry.session.conversation === conversation);
+			const hit = byId ?? byConversation;
+			if (hit === undefined) return null;
+			const tag = { worktree, index: hit.index };
+			carry.settle(tag);
+			const saved = hit.session;
+			return { restored: tag, agent: saved.kind === "agent" ? saved.agent : null, conversation: saved.kind === "agent" ? saved.conversation ?? null : null, name: saved.name ?? null };
 		},
 		restored(tag, outcome) {
 			if (!isRestoreTag(tag)) return;

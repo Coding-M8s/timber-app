@@ -16,7 +16,7 @@
   // Downloaded or built files, which exist only after a fetch or a build
   // (dist/ and build/ are ignored by fallow already). On a clean checkout
   // fallow notes that these excluded nothing; that is expected.
-  "ignorePatterns": ["vendor/**", "dist-phone/**", "artifacts/**"],
+  "ignorePatterns": ["vendor/**", "dist-phone/**", "dist-host/**", "artifacts/**"],
   // An export used in its own file is live code; only its export keyword is
   // more than it needs. An export that nothing uses at all, in its file or
   // elsewhere, is still reported.

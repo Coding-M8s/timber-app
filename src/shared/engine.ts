@@ -61,7 +61,7 @@ import type { RestoreTag, SavedSessions } from "./saved-sessions";
 import type { SessionsSlept, SleepOutcome, SleepRequest } from "./sleep";
 import type { StatusHookRequest, StatusHookResult, StatusHookView } from "./status-hooks";
 import type { AgentSkillAction, AgentSkillResult, AgentSkillView } from "./agent-skill";
-import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalChange, TerminalOutput, TerminalSession, TerminalReading } from "./terminal";
+import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteResult, QuitRequest, StopKeptResult, TerminalChange, TerminalOutput, TerminalSession, TerminalReading } from "./terminal";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
@@ -1658,15 +1658,32 @@ export interface Engine {
 	/**
 	 * Hear when the app was asked to quit, or its window to close, while
 	 * terminals run. Nothing quits until `confirmQuit`. The listener gets how
-	 * many run. With no listener, nobody can be asked, and the app quits.
-	 * Returns a function that stops listening.
+	 * many sessions would end (`live`) and how many kept sessions would keep
+	 * running in the background (`kept`, issue 171). The app asks only while
+	 * some would end, or a file has unsaved edits; sessions that are all kept
+	 * quit without a question. With no listener, nobody can be asked, and the
+	 * app quits. Returns a function that stops listening.
 	 */
-	onQuitRequested(listener: (live: number) => void): () => void;
+	onQuitRequested(listener: (request: QuitRequest) => void): () => void;
 	/**
 	 * The person agreed to quit: the open sessions are saved, so they open
-	 * again on the next launch, then ended, and the app quits.
+	 * again on the next launch, then the ones the app runs are ended, and the
+	 * app quits. Kept sessions keep running unless `stopKept` is set, which
+	 * ends them too.
 	 */
-	confirmQuit(): Promise<void>;
+	confirmQuit(options?: { stopKept?: boolean }): Promise<void>;
+	/**
+	 * Whether sessions can be kept running when the app quits here, and why
+	 * not when they cannot, and how many sessions a session host of another
+	 * version holds, which this version cannot attach to and Settings can stop.
+	 */
+	keptSessionsPlan(): Promise<KeptSessionsPlan>;
+	/**
+	 * End every session the session host holds, and the host, whatever
+	 * version it is. Counts them. Failed with a reason when the host did not
+	 * end them in time.
+	 */
+	stopKeptSessions(): Promise<StopKeptResult>;
 	/** Put text on the system clipboard, for copying from a terminal. */
 	writeClipboard(text: string): Promise<void>;
 	/** The text on the system clipboard, for pasting into a terminal. Null when there is none. */

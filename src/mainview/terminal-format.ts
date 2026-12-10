@@ -11,9 +11,20 @@ export function describeEndingTerminals(live: number): string | null {
 	return live === 1 ? "1 terminal is running and will be ended." : `${live} terminals are running and will be ended.`;
 }
 
-/** How many terminal and agent sessions still run, which end when the app quits. */
+/** How many terminal and agent sessions the app itself runs, which end when it quits. Kept sessions are counted by `keptTerminalCount`. */
 export function liveTerminalCount(sessions: readonly TerminalSession[]): number {
-	return sessions.filter(session => session.state.kind === "running").length;
+	return sessions.filter(session => session.state.kind === "running" && session.kept !== true).length;
+}
+
+/** How many kept terminal and agent sessions run in the session host, which go on when the app quits or restarts. */
+export function keptTerminalCount(sessions: readonly TerminalSession[]): number {
+	return sessions.filter(session => session.state.kind === "running" && session.kept === true).length;
+}
+
+/** A line for the kept sessions that go on when the app restarts or quits, or null when there are none. */
+export function describeKeepingTerminals(kept: number): string | null {
+	if (kept <= 0) return null;
+	return kept === 1 ? "1 session keeps running in the background." : `${kept} sessions keep running in the background.`;
 }
 
 type Keys = ChordKeys;

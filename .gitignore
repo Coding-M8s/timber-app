@@ -2,6 +2,7 @@
 node_modules/
 dist/
 dist-phone/
+dist-host/
 build/
 artifacts/
 # The pinned Timber release, downloaded by scripts/fetch-timber.ts

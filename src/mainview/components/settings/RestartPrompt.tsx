@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { RESTART_CONFIRM, RESTART_OFFER, RESTARTING, type RestartStep, restartStepAfterPlan, restartStepOf } from "../../restart-format";
 import { useAppState, useStore } from "../../store/react";
-import { describeEndingTerminals, liveTerminalCount } from "../../terminal-format";
+import { describeEndingTerminals, describeKeepingTerminals, keptTerminalCount, liveTerminalCount } from "../../terminal-format";
 import { describeUnsavedFiles, unsavedFilePaths } from "../../file-view-format";
 import { SettingsSavingContext } from "./settings-saving";
 
@@ -9,6 +9,8 @@ export interface RestartPromptViewProps {
 	step: RestartStep;
 	/** How many terminals run, which end with the app. */
 	liveTerminals: number;
+	/** How many kept sessions keep running through the restart. */
+	keptTerminals?: number;
 	/** The files with unsaved edits, which a restart drops. */
 	unsavedFiles?: readonly string[];
 	onRestart: () => void;
@@ -23,12 +25,12 @@ export interface RestartPromptViewProps {
  * preference the app reads only when it starts. Restart now asks first while
  * terminals run, with focus on Cancel, the button that changes nothing.
  */
-export function RestartPromptView({ step, liveTerminals, unsavedFiles = [], onRestart, onLater, onConfirm, onCancel }: RestartPromptViewProps) {
+export function RestartPromptView({ step, liveTerminals, keptTerminals = 0, unsavedFiles = [], onRestart, onLater, onConfirm, onCancel }: RestartPromptViewProps) {
 	if (step.kind === "later") return null;
 	if (step.kind === "restarting") return <p className="restart-prompt-text" role="status">{RESTARTING}</p>;
 	if (step.kind === "unavailable") return <p className="restart-prompt-text" role="note">{step.reason}</p>;
 	if (step.kind === "confirm") {
-		const ending = [describeEndingTerminals(liveTerminals), describeUnsavedFiles(unsavedFiles)].filter(line => line !== null).join(" ");
+		const ending = [describeEndingTerminals(liveTerminals), describeKeepingTerminals(keptTerminals), describeUnsavedFiles(unsavedFiles)].filter(line => line !== null).join(" ");
 		return (
 			<div className="restart-prompt" role="group" aria-label="Restart">
 				<p className="restart-prompt-text">{RESTART_CONFIRM}{ending === "" ? "" : ` ${ending}`}</p>
@@ -72,6 +74,7 @@ export function RestartPrompt() {
 	// Whether the restart request waits for its answer, which never comes when the app goes.
 	const [asking, setAsking] = useState(false);
 	const liveTerminals = liveTerminalCount(terminals);
+	const keptTerminals = keptTerminalCount(terminals);
 	const unsavedFiles = unsavedFilePaths(files);
 
 	// Keep the dialog open while a question to the main process waits, so its answer is never lost.
@@ -103,6 +106,7 @@ export function RestartPrompt() {
 		<RestartPromptView
 			step={step}
 			liveTerminals={liveTerminals}
+			keptTerminals={keptTerminals}
 			unsavedFiles={unsavedFiles}
 			onRestart={() => void onRestart()}
 			onLater={() => setStep({ kind: "later" })}

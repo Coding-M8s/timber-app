@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
-import { TerminalSectionView, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
+import { type KeepSessionsView, TerminalSectionView, type TerminalSectionViewProps } from "../src/mainview/components/settings/TerminalSection";
+import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, backgroundCount, describeBackgroundSessions, describeStopResult } from "../src/mainview/kept-sessions-format";
 import { estimateTerminalSize } from "../src/mainview/terminal-look";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
@@ -306,5 +307,51 @@ describe("Settings, Terminal", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain(">Terminal</button>");
 		expect(markup).toContain(TERMINAL_SECTION_DESCRIPTION.replace("'", "&#x27;"));
+	});
+});
+
+describe("Settings, Terminal, when Timber quits", () => {
+	const saved = defaultTerminalAppearance();
+	const keep = (more: Partial<KeepSessionsView> = {}): KeepSessionsView => ({ checked: false, unavailable: null, background: 0, stopped: null, stopping: false, onChange: () => {}, onStop: () => {}, ...more });
+	const view = (props: Partial<TerminalSectionViewProps>) => renderToStaticMarkup(
+		<TerminalSectionView draft={terminalDraftOf(saved)} saved={saved} naming="plain" savedNaming="plain" save={{ state: "idle" }} fontInstalled onEdit={() => {}} onNaming={() => {}} onSave={() => {}} {...props} />,
+	);
+
+	test("shows the group only where the engine can keep sessions, after New sessions", () => {
+		expect(view({})).not.toContain("When Timber quits");
+		const html = view({ keep: keep() });
+		expect(html.indexOf(">New sessions</h4>")).toBeLessThan(html.indexOf(">When Timber quits</h4>"));
+		expect(html).toContain(KEEP_SESSIONS_LABEL);
+		expect(html).toContain(KEEP_SESSIONS_HINT);
+		expect(html).not.toContain("Stop all");
+	});
+
+	test("says how many sessions run in the background, with Stop all, whenever there are some", () => {
+		const html = view({ keep: keep({ checked: true, background: 2, stopped: "Stopped 2 sessions." }) });
+		expect(html).toContain("2 sessions running in the background");
+		expect(html).toContain(">Stop all</button>");
+		expect(html).toContain("Stopped 2 sessions.");
+		expect(view({ keep: keep({ background: 1 }) })).toContain("1 session running in the background");
+	});
+
+	test("where sessions cannot be kept, the reason replaces the hint and the switch is off", () => {
+		const html = view({ keep: keep({ unavailable: "Built for Linux on x64 only so far." }) });
+		expect(html).toContain("Built for Linux on x64 only so far.");
+		expect(html).not.toContain(KEEP_SESSIONS_HINT);
+		expect(html).toMatch(/<input type="checkbox"[^>]*disabled=""/);
+	});
+
+	test("the switch alone makes the section savable", () => {
+		expect(view({ keep: keep() })).toContain('aria-disabled="true">Save');
+		expect(view({ keep: keep(), keepChanged: true })).toContain('aria-disabled="false">Save');
+	});
+
+	test("the words", () => {
+		expect(describeBackgroundSessions(0)).toBeNull();
+		expect(describeStopResult({ outcome: "stopped", count: 1 })).toBe("Stopped 1 session.");
+		expect(describeStopResult({ outcome: "stopped", count: 3 })).toBe("Stopped 3 sessions.");
+		expect(describeStopResult({ outcome: "failed", message: "Too slow." })).toBe("Could not stop them: Too slow.");
+		expect(backgroundCount(2, { available: true, reason: null, kept: 2, foreign: 3 })).toBe(5);
+		expect(backgroundCount(2, null)).toBe(2);
 	});
 });

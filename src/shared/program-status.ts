@@ -456,8 +456,15 @@ function applyEvent(records: RecordMap, event: StatusEvent): boolean {
 	return keepReport(records, path, rest as ProgramStatus);
 }
 
-export function createStatusRecords(): StatusRecords {
+/**
+ * `seed` fills the records with what a session already reported, such as one
+ * kept by the session host while the app was away: the root, then the
+ * children in the order given.
+ */
+export function createStatusRecords(seed?: { root: ProgramStatus | null; children: readonly ChildStatus[] }): StatusRecords {
 	const records: RecordMap = new Map();
+	if (seed?.root) records.set("", { ...seed.root });
+	for (const { id, ...child } of seed?.children ?? []) records.set(id, child);
 	return {
 		apply: event => applyEvent(records, event),
 		exited: () => endTransient(records),

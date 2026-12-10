@@ -40,6 +40,8 @@ describe("the Settings search", () => {
 			"section: Executable (Timber)",
 			"section: Machine (Timber)",
 			"section: Repository (Timber)",
+			"setting: When Timber quits (Appearance › Terminal)",
+			"setting: Keep sessions running when Timber quits (Appearance › Terminal › When Timber quits)",
 			"setting: Timber's editor (Workflow › Editor)",
 			"setting: Which Timber (Timber › Executable)",
 		]);
@@ -199,5 +201,12 @@ describe("what the search can find", () => {
 				expect(items.slice(0, index).some(before => before.group === undefined && before.label === item.group)).toBe(true);
 			}
 		}
+	});
+});
+
+describe("the Settings search finds the kept sessions switch", () => {
+	test("by its words, in the Terminal section", () => {
+		expect(rows("keep sessions")).toEqual(["setting: Keep sessions running when Timber quits (Appearance › Terminal › When Timber quits)"]);
+		expect(rows("quits")).toContain("setting: When Timber quits (Appearance › Terminal)");
 	});
 });

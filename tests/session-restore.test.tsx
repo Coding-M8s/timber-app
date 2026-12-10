@@ -10,6 +10,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import type { Attention } from "../src/shared/attention";
 import type { Repository } from "../src/shared/model";
+import type { OpenTerminalRequest, TerminalSession } from "../src/shared/terminal";
 import { type SavedSessions, parseSavedSessions, serializeSavedSessions } from "../src/shared/saved-sessions";
 
 const settle = async (rounds = 8) => {
@@ -753,5 +754,82 @@ describe("sessions after a restart", () => {
 		store.showSession(one!.id);
 		await settle();
 		expect(told.at(-1)).toMatchObject({ selected: { repository: TIMBER, worktree: FEATURE, id: featureId }, session: one!.id });
+	});
+});
+
+describe("sessions the host kept", () => {
+	test("the session that took a saved chip's place is that chip, and nothing starts a second time", async () => {
+		const id = "6f1c2a3e-1111-4222-8333-444455556666";
+		const adopted: TerminalSession = {
+			id, kind: "terminal", name: "Terminal", repository: TIMBER, worktree: featureId, path: FEATURE, shell: "/bin/sh", command: "/bin/sh",
+			state: { kind: "running" }, status: null, children: [], kept: true, restored: { worktree: featureId, index: 0 },
+		};
+		const saved: SavedSessions = { selected: featureId, worktrees: { [featureId]: { shown: 0, sessions: [{ kind: "terminal", kept: id }] } } };
+		const mock = createMockEngine();
+		const opened: string[] = [];
+		const engine = {
+			...mock,
+			listTerminals: async () => [adopted],
+			takeSavedSessions: async () => saved,
+			openTerminal: async (request: OpenTerminalRequest) => {
+				opened.push(request.worktree);
+				return mock.openTerminal(request);
+			},
+		};
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		store.select(featureId);
+		await settle();
+		store.showSession(id);
+		await settle();
+		const shown = chips(store, featureId);
+		expect(shown).toEqual([["terminal", "Terminal", "running"]]);
+		expect(sleeping(store, featureId)).toEqual([]);
+		expect(opened).toEqual([]);
+		expect(store.getState().terminals.map(session => session.kept)).toEqual([true]);
+	});
+
+	test("three kept sessions in one worktree come back in their saved order, with the saved chip shown, and none starts again", async () => {
+		const ids = ["6f1c2a3e-1111-4222-8333-000000000001", "6f1c2a3e-1111-4222-8333-000000000002", "6f1c2a3e-1111-4222-8333-000000000003"];
+		const CONVERSATION = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
+		const record = (index: number, kind: "terminal" | "agent", name: string): TerminalSession => ({
+			id: ids[index]!, kind, name, repository: TIMBER, worktree: featureId, path: FEATURE, shell: "/bin/sh", command: "/bin/sh",
+			state: { kind: "running" }, status: null, children: [], kept: true, restored: { worktree: featureId, index },
+		});
+		const adopted = [record(0, "terminal", "Terminal"), record(1, "agent", "Claude Code"), record(2, "agent", "Codex")];
+		const saved: SavedSessions = {
+			selected: featureId,
+			worktrees: {
+				[featureId]: {
+					shown: 1,
+					sessions: [
+						{ kind: "terminal", kept: ids[0]! },
+						{ kind: "agent", agent: "Claude Code", conversation: CONVERSATION, kept: ids[1]! },
+						{ kind: "agent", agent: "Codex", kept: ids[2]! },
+					],
+				},
+			},
+		};
+		const mock = createMockEngine();
+		const opened: OpenTerminalRequest[] = [];
+		const engine = {
+			...mock,
+			// The host hands its sessions over in its own order, not the saved one.
+			listTerminals: async () => [adopted[2]!, adopted[0]!, adopted[1]!],
+			takeSavedSessions: async () => saved,
+			openTerminal: async (request: OpenTerminalRequest) => {
+				opened.push(request);
+				return mock.openTerminal(request);
+			},
+		};
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		expect(store.getState().selection).toMatchObject({ worktree: featureId });
+		expect(chips(store, featureId)).toEqual([["terminal", "Terminal", "running"], ["agent", "Claude Code", "running"], ["agent", "Codex", "running"]]);
+		expect(shownSession(store.getState(), featureId)?.id).toBe(ids[1]);
+		expect(sleeping(store, featureId)).toEqual([]);
+		expect(opened).toEqual([]);
 	});
 });

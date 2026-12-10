@@ -60,6 +60,9 @@ export default {
 			"dist/assets": "views/mainview/assets",
 			// The phone page, which the phone bridge serves when Let phones connect is on (see docs/phone.md).
 			"dist-phone": "views/phone",
+			// The session host that keeps sessions running after the app quits, beside the main process's bundle, where
+			// hostScriptPath (src/bun/kept-sessions.ts) looks. `bun run build:host` makes it.
+			"dist-host/session-host.js": "bun/session-host.js",
 			// The licenses of the bundled fonts, the logo, and the recorded sounds travel with every build.
 			licenses: "licenses",
 			// The recorded sounds that come with the app, beside the main process's bun folder, where
@@ -69,7 +72,7 @@ export default {
 			...timber,
 		},
 		// Vite output changes on every interface build. Hot reload handles the view.
-		watchIgnore: ["dist/**", "dist-phone/**"],
+		watchIgnore: ["dist/**", "dist-phone/**", "dist-host/**"],
 		// Made from the logo by `bun run icons`.
 		mac: { bundleCEF: false, icons: "icons/icon.iconset" },
 		linux: { bundleCEF: false, icon: "icons/icon.png" },

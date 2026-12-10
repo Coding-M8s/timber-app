@@ -7,8 +7,9 @@ import { createDoneSession } from "../src/mainview/store/done-session";
 import { shownSession } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import type { Draw } from "../src/mainview/terminal-feed";
-import { describeDoneSessionsWarning, describeOrphanTerminal } from "../src/mainview/terminal-format";
-import type { TerminalSession } from "../src/shared/terminal";
+import { describeDoneSessionsWarning, describeKeepingTerminals, describeOrphanTerminal, keptTerminalCount, liveTerminalCount } from "../src/mainview/terminal-format";
+import { describeQuitQuestion } from "../src/mainview/file-view-format";
+import { type TerminalSession, describeQuitRequest } from "../src/shared/terminal";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -232,7 +233,7 @@ describe("terminals in the store", () => {
 	test("quitting while a terminal runs asks first, and Keep running keeps everything", async () => {
 		const { store, engine, session } = await withTerminal();
 		expect(engine.requestQuit()).toBe(false);
-		expect(store.getState().quitRequest).toBe(1);
+		expect(store.getState().quitRequest).toEqual({ live: 1, kept: 0 });
 		const markup = render(store);
 		expect(markup).toContain("Quit Timber?");
 		expect(markup).toContain("A session is still running. Quitting stops it and everything running in it. It opens again when Timber does, and an agent goes back to its conversation.");
@@ -297,5 +298,68 @@ describe("the Workspace tab", () => {
 		expect(markup).not.toContain("session-hint");
 		expect(markup).toContain('aria-label="Close Terminal and end its processes"');
 		expect(markup).toContain('class="terminal-screen"');
+	});
+});
+
+describe("quitting while sessions are kept", () => {
+	/** A store whose preferences keep sessions, with one kept terminal and one the app runs. */
+	async function withKept(own: boolean) {
+		const started = await startedStore();
+		await started.store.savePreferences({ keepSessions: true });
+		await started.store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 90, rows: 30 });
+		if (own) {
+			await started.store.savePreferences({ keepSessions: false });
+			await started.store.openTerminal({ repository: TIMBER, worktree: FEATURE, cols: 90, rows: 30 });
+		}
+		await settle();
+		return started;
+	}
+
+	test("with only kept sessions running, quitting asks nothing and they keep running", async () => {
+		const { store, engine } = await withKept(false);
+		expect(store.getState().terminals.map(session => session.kept)).toEqual([true]);
+		expect(engine.requestQuit()).toBe(true);
+		expect(store.getState().quitRequest).toBeNull();
+		expect(engine.quitConfirmed()).toBe(true);
+	});
+
+	test("with a session the app runs too, the question says how many keep running, and Quit leaves them", async () => {
+		const { store, engine } = await withKept(true);
+		expect(engine.requestQuit()).toBe(false);
+		expect(store.getState().quitRequest).toEqual({ live: 1, kept: 1 });
+		const markup = render(store);
+		expect(markup).toContain("1 other session keeps running in the background. Stop all and quit ends it too.");
+		expect(markup).toContain(">Stop all and quit</button>");
+		await store.confirmQuit();
+		await settle();
+		expect(store.getState().terminals.map(session => session.kept)).toEqual([true]);
+	});
+
+	test("Stop all and quit ends the kept sessions too", async () => {
+		const { store, engine } = await withKept(true);
+		engine.requestQuit();
+		await store.confirmQuit(true);
+		await settle();
+		expect(store.getState().terminals).toEqual([]);
+		expect(engine.quitConfirmed()).toBe(true);
+	});
+
+	test("Stop all in Settings ends them and counts them", async () => {
+		const { store } = await withKept(false);
+		expect(await store.keptSessionsPlan()).toEqual({ available: true, reason: null, kept: 1, foreign: 0 });
+		expect(await store.stopKeptSessions()).toEqual({ outcome: "stopped", count: 1 });
+		await settle();
+		expect(store.getState().terminals).toEqual([]);
+	});
+
+	test("a restart or a quit counts only the sessions that end, and the words say how many keep running", () => {
+		expect(liveTerminalCount([{ kept: true, state: { kind: "running" } }, { state: { kind: "running" } }] as TerminalSession[])).toBe(1);
+		expect(keptTerminalCount([{ kept: true, state: { kind: "running" } }, { state: { kind: "running" } }] as TerminalSession[])).toBe(1);
+		expect(describeKeepingTerminals(0)).toBeNull();
+		expect(describeKeepingTerminals(1)).toBe("1 session keeps running in the background.");
+		expect(describeKeepingTerminals(3)).toBe("3 sessions keep running in the background.");
+		expect(describeQuitRequest(2, 0)).toEqual(describeQuitRequest(2));
+		expect(describeQuitQuestion(0, [], 2)).toEqual({ title: "Quit Timber?", text: "2 other sessions keep running in the background. Stop all and quit ends them too.", stay: "Keep editing" });
+		expect(describeQuitQuestion(0, ["a.md"], 1).text).toBe("a.md has unsaved edits, which will be lost. 1 other session keeps running in the background. Stop all and quit ends it too.");
 	});
 });

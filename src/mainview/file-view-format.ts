@@ -1,6 +1,6 @@
 import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep } from "./store/state";
 import type { Worktree } from "../shared/model";
-import { describeQuitRequest } from "../shared/terminal";
+import { describeKeptRunning, describeQuitRequest } from "../shared/terminal";
 import { type ImageType, MAX_IMAGE_BYTES, imageAddress } from "../shared/image-files";
 import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResult, type WorktreeFileWriteResult, editableText, isCompletePath, isMarkdownPath, lineEndingProblem, worktreeRelativePath } from "../shared/worktree-files";
 
@@ -283,9 +283,13 @@ export function afterSave(view: FileView, answer: WorktreeFileWriteResult): File
  * The question before quitting: about the sessions that still run, as the
  * main process counted them, and the files with unsaved edits in the window.
  */
-export function describeQuitQuestion(live: number, unsavedPaths: readonly string[]): { title: string; text: string; stay: string } {
+export function describeQuitQuestion(live: number, unsavedPaths: readonly string[], kept = 0): { title: string; text: string; stay: string } {
 	const unsaved = describeUnsavedFiles(unsavedPaths);
-	if (live <= 0) return { title: "Quit Timber?", text: unsaved ?? "Nothing is running.", stay: "Keep editing" };
-	const sessions = describeQuitRequest(live);
+	const keeps = describeKeptRunning(kept);
+	if (live <= 0) {
+		const text = [unsaved, keeps === "" ? null : keeps].filter(part => part !== null).join(" ");
+		return { title: "Quit Timber?", text: text === "" ? "Nothing is running." : text, stay: "Keep editing" };
+	}
+	const sessions = describeQuitRequest(live, kept);
 	return { title: sessions.title, text: unsaved === null ? sessions.text : `${sessions.text} ${unsaved}`, stay: "Keep running" };
 }

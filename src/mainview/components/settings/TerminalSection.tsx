@@ -1,13 +1,30 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DEFAULT_TERMINAL_FONT, TERMINAL_CURSORS, type TerminalAppearance } from "../../../shared/terminal-appearance";
-import { useAppState } from "../../store/react";
-import { SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
+import { useAppState, useStore } from "../../store/react";
+import { type KeptSessionsPlan, SESSION_NAMINGS, type SessionNaming } from "../../../shared/terminal";
+import { KEEP_SESSIONS_HINT, KEEP_SESSIONS_LABEL, QUIT_GROUP_TEXT, QUIT_GROUP_TITLE, backgroundCount, describeBackgroundSessions, describeStopResult } from "../../kept-sessions-format";
+import { keptTerminalCount } from "../../terminal-format";
 import {
 	NEW_SESSIONS_TEXT, SESSION_NAMING_HINTS, SESSION_NAMING_LABELS, TERMINAL_APPEARANCE_TEXT, TERMINAL_CURSOR_HINTS, TERMINAL_CURSOR_LABELS, TERMINAL_FONT_HINT,
 	TERMINAL_SECTION_DESCRIPTION, TERMINAL_SIZE_HINT, type TerminalDraft, missingFontNote, terminalDraftModel, terminalDraftOf,
 } from "../../terminal-appearance-format";
 import { terminalFontInstalled } from "../../terminal-look";
 import { FieldNote, type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
+
+/** The group "When Timber quits", as drawn from its data. */
+export interface KeepSessionsView {
+	/** Whether the switch is on, as chosen. */
+	checked: boolean;
+	/** Why sessions cannot be kept here, or null where they can. */
+	unavailable: string | null;
+	/** How many sessions run in the background. */
+	background: number;
+	/** What the last Stop all said, or null. */
+	stopped: string | null;
+	stopping: boolean;
+	onChange: (checked: boolean) => void;
+	onStop: () => void;
+}
 
 export interface TerminalSectionViewProps {
 	draft: TerminalDraft;
@@ -21,10 +38,19 @@ export interface TerminalSectionViewProps {
 	onEdit: (change: Partial<TerminalDraft>) => void;
 	onNaming: (naming: SessionNaming) => void;
 	onSave: () => void;
+	/** Whether the choice to keep sessions differs from what is saved. */
+	keepChanged?: boolean;
+	/** The group "When Timber quits". Left out, the section shows none. */
+	keep?: KeepSessionsView;
+}
+
+/** Whether there is something to save, and the appearance can be: a changed font or size, naming, or choice to keep sessions. */
+function canSaveSection(model: ReturnType<typeof terminalDraftModel>, namingChanged: boolean, keepChanged: boolean): boolean {
+	return model.appearance !== null && (model.canSave || namingChanged || keepChanged);
 }
 
 /** The Terminal section as drawn from its data, so it can be tested without a window. */
-export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave }: TerminalSectionViewProps) {
+export function TerminalSectionView({ draft, saved, naming, savedNaming, save, fontInstalled, onEdit, onNaming, onSave, keepChanged = false, keep }: TerminalSectionViewProps) {
 	const fontId = useId();
 	const fontNoteId = useId();
 	const sizeId = useId();
@@ -36,7 +62,7 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 			title="Terminal"
 			description={TERMINAL_SECTION_DESCRIPTION}
 			save={save}
-			canSave={model.appearance !== null && (model.canSave || naming !== savedNaming)}
+			canSave={canSaveSection(model, naming !== savedNaming, keepChanged)}
 			onSave={onSave}
 		>
 			<SettingsGroup title="Appearance" description={TERMINAL_APPEARANCE_TEXT}>
@@ -72,40 +98,79 @@ export function TerminalSectionView({ draft, saved, naming, savedNaming, save, f
 						/>
 						<FieldNote id={sizeNoteId} error={model.sizeError} hint={TERMINAL_SIZE_HINT} alert />
 					</div>
-					{/* In a row of its own: a fieldset's top border would be drawn through its legend. */}
-					<div>
-						<fieldset className="settings-choice">
-							<legend className="field-label">Cursor</legend>
-							{TERMINAL_CURSORS.map(option => (
-								<label key={option} className="check">
-									<input type="radio" name="terminal-cursor" value={option} checked={draft.cursor === option} onChange={() => onEdit({ cursor: option })} />
-									<span className="check-text">
-										{TERMINAL_CURSOR_LABELS[option]}
-										<span className="check-hint">{TERMINAL_CURSOR_HINTS[option]}</span>
-									</span>
-								</label>
-							))}
-						</fieldset>
-					</div>
+					<CursorChoice cursor={draft.cursor} onEdit={onEdit} />
 				</SettingsRows>
 			</SettingsGroup>
-			<SettingsGroup title="New sessions" description={NEW_SESSIONS_TEXT}>
-				<SettingsRows>
-					<fieldset className="settings-choice">
-						<legend className="field-label">Name new sessions after</legend>
-						{SESSION_NAMINGS.map(option => (
-							<label key={option} className="check">
-								<input type="radio" name="session-naming" value={option} checked={naming === option} onChange={() => onNaming(option)} />
-								<span className="check-text">
-									{SESSION_NAMING_LABELS[option]}
-									<span className="check-hint">{SESSION_NAMING_HINTS[option]}</span>
-								</span>
-							</label>
-						))}
-					</fieldset>
-				</SettingsRows>
-			</SettingsGroup>
+			<NewSessionsGroup naming={naming} onNaming={onNaming} />
+			{keep && <KeepSessionsGroup keep={keep} />}
 		</SettingsSection>
+	);
+}
+
+function CursorChoice({ cursor, onEdit }: { cursor: TerminalDraft["cursor"]; onEdit: (edit: Partial<TerminalDraft>) => void }) {
+	return (
+		// In a row of its own: a fieldset's top border would be drawn through its legend.
+		<div>
+			<fieldset className="settings-choice">
+				<legend className="field-label">Cursor</legend>
+				{TERMINAL_CURSORS.map(option => (
+					<label key={option} className="check">
+						<input type="radio" name="terminal-cursor" value={option} checked={cursor === option} onChange={() => onEdit({ cursor: option })} />
+						<span className="check-text">
+							{TERMINAL_CURSOR_LABELS[option]}
+							<span className="check-hint">{TERMINAL_CURSOR_HINTS[option]}</span>
+						</span>
+					</label>
+				))}
+			</fieldset>
+		</div>
+	);
+}
+
+function NewSessionsGroup({ naming, onNaming }: { naming: SessionNaming; onNaming: (naming: SessionNaming) => void }) {
+	return (
+		<SettingsGroup title="New sessions" description={NEW_SESSIONS_TEXT}>
+			<SettingsRows>
+				<fieldset className="settings-choice">
+					<legend className="field-label">Name new sessions after</legend>
+					{SESSION_NAMINGS.map(option => (
+						<label key={option} className="check">
+							<input type="radio" name="session-naming" value={option} checked={naming === option} onChange={() => onNaming(option)} />
+							<span className="check-text">
+								{SESSION_NAMING_LABELS[option]}
+								<span className="check-hint">{SESSION_NAMING_HINTS[option]}</span>
+							</span>
+						</label>
+					))}
+				</fieldset>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
+function KeepSessionsGroup({ keep }: { keep: KeepSessionsView }) {
+	const background = describeBackgroundSessions(keep.background);
+	return (
+		<SettingsGroup title={QUIT_GROUP_TITLE} description={QUIT_GROUP_TEXT}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={keep.checked} disabled={keep.unavailable !== null} onChange={event => keep.onChange(event.target.checked)} />
+					<span className="check-text">
+						{KEEP_SESSIONS_LABEL}
+						<span className="check-hint">{keep.unavailable ?? KEEP_SESSIONS_HINT}</span>
+					</span>
+				</label>
+				{background !== null && (
+					<div className="field">
+						<p className="field-label">{background}</p>
+						<div className="button-row">
+							<button type="button" className="button quiet" disabled={keep.stopping} onClick={keep.onStop}>Stop all</button>
+						</div>
+					</div>
+				)}
+				{keep.stopped !== null && <p className="field-hint" role="status">{keep.stopped}</p>}
+			</SettingsRows>
+		</SettingsGroup>
 	);
 }
 
@@ -118,6 +183,30 @@ export function TerminalSection() {
 	// Null follows what is saved, so the choice only ever differs from it by what the person did.
 	const [editedNaming, setEditedNaming] = useState<SessionNaming | null>(null);
 	const naming = editedNaming ?? savedNaming;
+	const { terminals } = useAppState();
+	const store = useStore();
+	const savedKeep = preferences.keepSessions;
+	const [editedKeep, setEditedKeep] = useState<boolean | null>(null);
+	const keepOn = editedKeep ?? savedKeep;
+	const [plan, setPlan] = useState<KeptSessionsPlan | null>(null);
+	const [stopped, setStopped] = useState<string | null>(null);
+	const [stopping, setStopping] = useState(false);
+	useEffect(() => {
+		let current = true;
+		void store.keptSessionsPlan().then(next => current && setPlan(next));
+		return () => {
+			current = false;
+		};
+	}, [store, terminals]);
+	const stopAll = async () => {
+		setStopping(true);
+		try {
+			setStopped(describeStopResult(await store.stopKeptSessions()));
+			setPlan(await store.keptSessionsPlan());
+		} finally {
+			setStopping(false);
+		}
+	};
 
 	const onEdit = (edit: Partial<TerminalDraft>) => change({ ...draft, ...edit });
 	const onNaming = (next: SessionNaming) => {
@@ -125,9 +214,12 @@ export function TerminalSection() {
 		reset();
 	};
 	const onSave = async () => {
-		const { appearance, canSave } = terminalDraftModel(draft, saved);
-		if (appearance === null || (!canSave && naming === savedNaming)) return;
-		await commit({ terminal: appearance, sessionNames: naming }, () => setEditedNaming(null));
+		const model = terminalDraftModel(draft, saved);
+		if (!canSaveSection(model, naming !== savedNaming, keepOn !== savedKeep)) return;
+		await commit({ terminal: model.appearance!, sessionNames: naming, keepSessions: keepOn }, () => {
+			setEditedNaming(null);
+			setEditedKeep(null);
+		});
 	};
 
 	return (
@@ -141,6 +233,19 @@ export function TerminalSection() {
 			onEdit={onEdit}
 			onNaming={onNaming}
 			onSave={() => void onSave()}
+			keepChanged={keepOn !== savedKeep}
+			keep={{
+				checked: keepOn,
+				unavailable: plan !== null && !plan.available ? plan.reason : null,
+				background: backgroundCount(keptTerminalCount(terminals), plan),
+				stopped,
+				stopping,
+				onChange: next => {
+					setEditedKeep(next);
+					reset();
+				},
+				onStop: () => void stopAll(),
+			}}
 		/>
 	);
 }

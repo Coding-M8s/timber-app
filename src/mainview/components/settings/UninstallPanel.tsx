@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { UninstallPlan } from "../../../shared/uninstall";
 import { useAppState, useStore } from "../../store/react";
-import { describeEndingTerminals, liveTerminalCount } from "../../terminal-format";
+import { describeEndingTerminals, keptTerminalCount, liveTerminalCount } from "../../terminal-format";
 import { describeUnsavedFiles, unsavedFilePaths } from "../../file-view-format";
 import {
 	UNINSTALL_CHECKING,
@@ -162,7 +162,7 @@ export function UninstallPanel() {
 			cancelled={cancelled}
 			forgetSettings={forgetSettings}
 			run={run}
-			liveTerminals={liveTerminalCount(terminals)}
+			liveTerminals={liveTerminalCount(terminals) + keptTerminalCount(terminals)}
 			unsavedFiles={unsavedFilePaths(files)}
 			onStart={() => setConfirming(true)}
 			onCancel={() => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type LiveSession, type SavedSessions, SAVED_MISS_LIMIT, SAVED_SESSIONS_PER_WORKTREE, SAVED_WORKTREE_LIMIT, buildSavedSessions, createSavedCarry, isConversationId, isRestoreTag,
-	parseSavedSessions, pickShown, readTyped, serializeSavedSessions,
+	parseSavedSessions, pickShown, readTyped, savedSessionOf, serializeSavedSessions,
 } from "../src/shared/saved-sessions";
 
 const claude = { kind: "agent", agent: "Claude Code", conversation: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" } as const;
@@ -245,5 +245,29 @@ describe("what is written stays within what is read", () => {
 		expect(built.worktrees.w!.shown).toBe(0);
 		expect(Object.keys(built.worktrees)).toHaveLength(SAVED_WORKTREE_LIMIT);
 		expect(Object.keys(built.worktrees)[0]).toBe("w");
+	});
+});
+
+describe("sessions kept in the session host", () => {
+	const KEPT = "6f1c2a3e-1111-4222-8333-444455556666";
+	const live = (more: Partial<LiveSession> = {}): LiveSession => ({ id: "s1", worktree: "w1", kind: "terminal", agent: null, conversation: null, name: null, ...more });
+
+	test("a kept session is saved with its id there, and read back the same", () => {
+		const saved = buildSavedSessions([live({ kept: KEPT }), live({ id: "s2", kind: "agent", agent: "Claude Code", conversation: KEPT, kept: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" })], {}, null);
+		expect(saved.worktrees.w1!.sessions).toEqual([{ kind: "terminal", kept: KEPT }, { kind: "agent", agent: "Claude Code", conversation: KEPT, kept: "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11" }]);
+		expect(parseSavedSessions(serializeSavedSessions(saved))).toEqual({ ok: true, saved });
+	});
+
+	test("a session the app runs, or one put to sleep, is saved with none", () => {
+		expect(buildSavedSessions([live({ kept: null })], {}, null).worktrees.w1!.sessions).toEqual([{ kind: "terminal" }]);
+		expect(savedSessionOf(live({ kept: KEPT }))).toEqual({ kind: "terminal" });
+	});
+
+	test("only a UUID, and never beside asleep, is read as the id", () => {
+		const read = (session: object) => (parseSavedSessions(JSON.stringify({ version: 1, worktrees: { w: { shown: 0, sessions: [session] } } })) as { ok: true; saved: SavedSessions }).saved.worktrees.w!.sessions[0];
+		expect(read({ kind: "terminal", kept: KEPT })).toEqual({ kind: "terminal", kept: KEPT });
+		expect(read({ kind: "terminal", kept: "../../etc" })).toEqual({ kind: "terminal" });
+		expect(read({ kind: "terminal", kept: 7 })).toEqual({ kind: "terminal" });
+		expect(read({ kind: "terminal", kept: KEPT, asleep: true })).toEqual({ kind: "terminal", asleep: true });
 	});
 });

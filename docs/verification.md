@@ -14566,3 +14566,243 @@ On 2026-12-11, on Linux x64 with Bun 1.4.5:
 - Not run: the desktop app, macOS, Windows, and the full suite (CI runs
   it). Where the keyboard lands on Alt+1 to 9 and Ctrl+Tab over a file or
   diff tab is not covered by a test.
+
+## Keep sessions running after the app quits (issue 171)
+
+Run on 2026-12-06 on Linux x64 (Fedora, Bun from `~/.bun/bin/bun`), with real
+processes: a real session host, started from the built `dist-host/session-host.js`
+by Bun, and the repository's own `createHostClient` and `createTerminalSessions`
+(the real adopt path). The "app" was a script run as a separate Bun process each
+time (throwaway, kept outside the repository), with the socket in a short
+private folder under `/tmp`, never the real `$XDG_RUNTIME_DIR` channel folder.
+The installed app was not touched.
+
+- **Build.** `bun run build:host`: `Bundled 30 modules`, `session-host.js
+  158.89 KB`. `grep -c electrobun dist-host/session-host.js` prints `0`.
+- **Survives the app, reattaches, no gap.** "App run 1" opened a kept shell
+  through `createTerminalSessions` (`keepSessions` true, `session.kept` true)
+  and typed `for i in $(seq 1 120); do echo $i; sleep 1; done`, then
+  `process.exit(0)` without stopping the host. `pgrep -af session-host.js`
+  still showed the host. About 15 s later "app run 2", a new process,
+  printed `attached sessions 1`, `adopted true kept true` (same session id,
+  through `adopt`), a replay ending `11,12,...,20`, and after reading 5 s
+  more `16,17,...,25 gaps 0`: the count continued with no missing number.
+  (The replay's first line was 2, not 1, because the first line shares its
+  text with the typed command; the buffer is not cut.)
+- **Notice while away.** A kept shell, with the app's alert settings pushed to
+  the host (the defaults: notifications on for Needs you, Done, Error, and
+  crashed, no sounds), ran `printf '\033]7501;state=working\033\\'; sleep 5;
+  printf '\033]7501;state=blocked:kind=question\033\\'; sleep 60`. The app
+  process exited with the shell still running. `timeout 25 dbus-monitor
+  "interface='org.freedesktop.Notifications'"` recorded exactly one
+  `member=Notify` call: summary `Terminal needs you`, body `In work: Needs
+  you: question`, actions `default`/`Show`. A real notification popped on
+  the desktop. No sound command ran, because the default sounds are none and
+  no sound was chosen; with a sound chosen it was not run.
+- **Stop paths.** `bun dist-host/session-host.js --stop-all --socket
+  <path>` printed `Stopped 1 kept session.`, exit 0, and afterwards no
+  `session-host.js` process of that socket and no loop was left. A client
+  `stopAll()` with five sessions returned `{"outcome":"stopped","count":5}`
+  and the host was gone a second later.
+- **Setting off.** `createTerminalSessions` with `keepSessions` false and a
+  real client: opening a session left `kept` undefined and `keptCount()` 0,
+  `pgrep -f session-host.js --socket <path>` found nothing while it was open
+  and after closing it, and the socket file did not exist.
+- **Memory.** Host resident memory (`ps -o rss=`): 38,240 KB with no session,
+  42,068 KB with five idle shells, 40,548 KB with one session printing a
+  line a second.
+- **Cleanup.** Every host started was stopped by its own socket path, and the
+  temporary folder was removed.
+
+Not run:
+
+- The installed app's window: the Settings toggle, the Quit dialog and its
+  three buttons, relaunching and seeing the sessions come back as chips with
+  their output, and a click on a notice starting the app. These were not
+  driven; only the code under them was run, as above and in the tests.
+- The installed app's own `app/bin/bun` running the bundled `session-host.js`,
+  and the host surviving `Utils.quit()` for 30 minutes (trials 1 and 2 of
+  [the decision record](decision-kept-sessions.md#before-the-build)).
+- Logging out while sessions are kept (trial 4).
+- Sound while the app is away, with a sound chosen.
+- macOS and Windows: not built.
+
+### Quitting and opening again, and updating, in tests (2026-12-10)
+
+Machine: Fedora 44, kernel 7.3.3, x86_64, Wayland, `XDG_RUNTIME_DIR=/run/user/1000`,
+`Linger=no`, Bun 1.4.5. Linux x64 only; no other platform was run. The host
+here is the real session host core run in the test process, with the real
+client, terminal sessions, and session layout, as tests/terminals-kept.test.ts
+starts them; not a separate host process and not the installed app.
+
+- **Plain quit and reopen.** Run 1 opens a shell, a Claude Code agent (stand-in
+  `claude`, conversation id from the app), and a Codex agent (stand-in `codex`,
+  resumed into a known conversation), all kept, with Claude Code shown; saves
+  the layout, then `killAll`. Run 2 is a new client and terminal sessions:
+  `attach`, `adopt` through `sessionLayout.adopted`, `take`, then opens each
+  saved chip with its restore tag as the window does. Same three ids, in the
+  saved order, restore tags 0, 1, 2, agent names and conversation ids kept,
+  shown chip 1, selected worktree kept, no start sent to the host, the host
+  still holds 3, each agent's command line printed once, typing reaches each
+  session, and the next save writes the same ids and shown chip. Passed.
+- **Update.** The same with run 2's client speaking `PROTOCOL_VERSION + 1`
+  over the same host, as a newer app does. Passed. The install folder swap
+  (`app` to `app.previous`, deleted, fresh install) is not part of this test.
+- **A host that answers late.** A saved Claude Code chip with a `kept` id
+  whose host hands its session over only while that chip opens (during
+  `ensure`) failed first: a second agent started on the same conversation.
+  Fixed in src/bun/terminals.ts by asking `keptHolding` again in `open` after
+  the last wait, and in `spawnKept` after its own connect, which a second test
+  covers (the first connect fails for another reason, the next hands the
+  session over). Both pass.
+- **Volume.** 30 kept shells, each host buffer full (489,740 to 506,567 of
+  524,288 characters: a full buffer drops whole parts), attached and adopted
+  in 55 to 67 ms over six runs, all through the 500 ms attach
+  (`ATTACH_MILLISECONDS`), against 500 + 5000 ms with the late window. The host
+  shares the test's event loop, so a separate host process may be slower.
+- **Window.** Three kept sessions in one worktree, handed over in another
+  order, with saved `shown: 1`: chips in saved order, the middle one shown,
+  nothing opened again (tests/session-restore.test.tsx).
+- **Takeover quit.** `createTakeoverQuit` (src/bun/quit-guard.ts), used by
+  index.ts: quits after the delay with nothing in the app, not with a session
+  of its own or unsaved files, and reads those when the timer fires.
+
+Commands and results:
+
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: Dead Code, no issues found.
+- `bun test --timeout=30000 tests/quit-guard.test.ts tests/terminals-kept.test.ts tests/session-layout.test.ts tests/terminals.test.ts tests/session-restore.test.tsx`:
+  334 pass, 0 fail, 5 files.
+- `grep -n` for U+2014 on every changed file: nothing.
+
+Not run: the installed app's window through a real quit, reopen, and update;
+a host that never answers within 500 + 5000 ms.
+
+Final review fixes (2026-12-10):
+
+- **Concurrent first opens.** A test with real `createTerminalSessions`, a
+  real client, and a real host process (`spawnHostProcess`) on a temp socket
+  failed first: of 3 and of 5 opens at once, all but one failed with "The
+  session host went away.", and after one kept session and Stop all, 3 opens
+  at once did the same. Fixed in src/bun/kept-sessions.ts: one connect and
+  one host start shared by every caller (`connectShared`, `ensure`), a
+  connect waits for a Stop all under way, and `lost` counts only on the
+  connection that is the app's link. Now all open kept, one host start (two
+  across Stop all), no `onLost`, no `onHostTaken`. Passed 5 runs in a row.
+- **Hello, then attach.** A host's hello takes nothing; the app sends
+  `attach` only to a host of a version it uses. Tests: a hello alone leaves
+  the attached app without `lost` and sends no replay; an app older than the
+  host is not attached by `attach`; a host too old for the app gets no
+  `attach`; `stopHostAt` from outside reads as `died`, not `taken`.
+- **Tolerant readers.** Settings, records, and carries with unknown fields
+  are read (and records and carries given back whole in the next hello);
+  alert fields of another kind read as off; an unreadable carry leaves the
+  record taken and the kept carry as it was; a hello with an unreadable
+  carry is still read.
+- **Adopted after a crash.** No saved match drops the host's old restore
+  tag; `attempt`, `workflow`, and the naming base come back from the carry,
+  with defaults for a carry without them.
+- **Settings, Terminal groups.** tests/settings-terminal-browser.test.ts
+  expects Appearance, New sessions, When Timber quits; the hairline check of
+  the first group is unchanged and passes.
+
+Commands and results:
+
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: exit 0, Dead Code no issues found.
+- `bunx --no-install fallow audit --base origin/main`: exit 0 (warn only:
+  `startSession` and `readSession` complexity, inherited from this branch).
+- `bun test --timeout=30000` on 272 files: every test file the branch adds
+  or changes, tests/terminals.test.ts, tests/mock-terminals.test.ts,
+  tests/settings-terminal-browser.test.ts, and every test that imports a
+  module the branch changes or names its groups or `keepSessions`:
+  5195 pass, 0 fail, 5210 tests.
+- `grep` for U+2014 on every changed and untracked file: nothing.
+
+Overnight run (2026-12-10, Fedora 44, kernel 7.3.3, x86_64):
+
+- **Setup.** The branch's `bun run build` (stable Linux x64), its bundle
+  unpacked, and a host started from the bundled `bin/bun` with the bundled
+  `bun/session-host.js`, detached, cwd home. A driver with the real
+  `createHostClient` and `createTerminalSessions` (`keepSessions` on) opened
+  10 kept sessions: 3 shells printing every 0.2 s, every 1 s, and 3 KB every
+  2 s; 2 counters every 60 s and every 300 s; 2 idle shells; and 3 idle
+  agents at their prompt (2 `claude --model haiku`, 1 `codex`). The driver
+  then exited, as an app quit does.
+- **Memory and CPU.** `ps` on the host every 5 minutes, 80 samples over 8.5 h
+  (one 2 h gap while the machine slept). Host RSS 37,632 KB at start, between
+  42,176 and 47,912 KB from the first hour on, 47,824 KB at the end; 48 s of
+  CPU time in all; 57 file descriptors and 6 threads the whole run. The host
+  and its sessions together stayed between 671 and 772 MB, almost all of it
+  the 3 agents.
+- **Reattach after 8.59 h.** A new client attached and adopted all 10 in
+  24 ms; every session `running` and `kept`; counters without a gap (the
+  0.2 s shell at 118,297 lines, `tick-2` at 81 of 81); the fast shell's
+  output still arriving after the reattach; the client process 52,380 KB.
+  Result: pass.
+- **Cleanup.** `stopHostAt` stopped the host and its 10 sessions; the temp
+  folder was removed.
+
+The real app window (2026-12-10, Fedora 44, Wayland with XWayland):
+
+- **Setup.** `bun run start` (the dev channel, so its own host socket) with
+  `XDG_CONFIG_HOME` on a scratch folder that lists one scratch repository
+  with an uncommitted file, so the installed app and its settings were not
+  touched. The window was driven by a temporary hook in src/bun/index.ts that
+  ran JavaScript in the window, and for a quit called the same
+  `quitGuard.mayQuit()` a click on the window's close button calls; the hook
+  was removed after and is not in the commit.
+- **The switch.** Settings, Terminal, When Timber quits showed "Keep sessions
+  running when Timber quits", off, with its hint; turned on and saved, the
+  settings file held `keepSessions: true`.
+- **Kept.** Open terminal (a loop printing every second) and Start Claude Code
+  each opened kept (`keptCount()` 2); both ran under the host started from the
+  dev build's own `bin/bun`, in a process session of its own.
+- **The app killed, then rebuilt.** `kill -9` on the app's processes: the
+  host, the shell, and `claude` ran on. `bun run start` again rebuilt the app
+  in place, over the folder the host runs from, and the new window showed
+  both chips (Terminal, Claude Code) attached to the same host; typing in the
+  Terminal chip ran in the same shell (its `$$` unchanged).
+- **A plain quit and opening again.** With only kept sessions, the quit asked
+  nothing, as designed; the host, the shell, and `claude` ran on. Opening
+  again brought back both chips, with the same chip shown, and typing reached
+  the same shell.
+- **Settings while kept.** "2 sessions running in the background" with Stop
+  all.
+- **Setting off, then the Quit dialog.** Turned off and saved
+  (`keepSessions: false`); a new terminal ran in the app, not under the host
+  (live 3, kept 2). The quit showed "Quit Timber?" with "A session is still
+  running. ... 2 other sessions keep running in the background. Stop all and
+  quit ends them too." and the buttons Keep running, Stop all and quit, Quit.
+  Keep running closed the dialog and the app stayed. Stop all and quit ended
+  the shell, `claude`, and the host, removed its socket, and the app quit.
+
+Not run in the window: update.sh and the chop on the installed app, the
+in-app updater, a second window taking the sessions, a click on a notice
+while Timber is closed, and logging out.
+
+### A catch-up the app dropped (2026-12-11)
+
+CI's Linux jobs found it: `tests/terminals-kept.test.ts`, "thirty kept
+sessions with full buffers", passed in about 1 s on some runs and never
+finished on others. The test now says which sessions stalled and what
+each side holds, and that showed the host kept a session's whole output
+while the app had only the first part of it.
+
+The cause was in the app's client (`src/bun/kept-sessions.ts`). After the
+app falls behind, the host sends what it kept of a session in one
+`replay` part. The client took the first `replay` of any session for one
+the hello promised, also for a session started after the hello, which is
+promised none. So that session's first catch-up was dropped, and it stayed
+as the app last saw it until it printed again. Now only the sessions the
+hello lists have a replay taken for the greeting.
+
+- `tests/kept-sessions.test.ts`, "a session started after the hello has no
+  replay promised", fails on the old code and passes on the new: a host
+  made for the test sends an output, a catch-up, and an output, and the
+  app's session gets all three in order.
+- The thirty-session test, 12 runs in each of 4 loops held to two CPU
+  cores, 3 rounds (144 runs): 0 stalled with the fix. Without it, the same
+  load stalled 4 of 48 runs.
+- Not run: the installed app. The loss needs a session that prints faster
+  than the app reads, which was only made to happen in tests.

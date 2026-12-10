@@ -5,21 +5,40 @@ import { useDialogDismiss } from "./dialog-dismiss";
 
 /**
  * Asked when the app is about to quit, or its window to close, while
- * terminals run or files hold unsaved edits. Nothing quits until Quit is pressed. Focus starts on the
+ * sessions the app runs end, or files hold unsaved edits (kept sessions alone never ask). With kept
+ * sessions, they keep running unless "Stop all and quit" is pressed. Nothing quits until Quit is pressed. Focus starts on the
  * button that keeps the app open, and Escape keeps it open too.
  */
 export function QuitDialog() {
 	const store = useStore();
 	const { quitRequest, files } = useAppState();
 	if (quitRequest === null) return null;
-	return <QuitQuestion live={quitRequest} unsaved={unsavedFilePaths(files)} onQuit={() => void store.confirmQuit()} onStay={() => store.cancelQuit()} />;
+	return (
+		<QuitQuestion
+			live={quitRequest.live}
+			kept={quitRequest.kept}
+			unsaved={unsavedFilePaths(files)}
+			onQuit={() => void store.confirmQuit()}
+			onStopAndQuit={() => void store.confirmQuit(true)}
+			onStay={() => store.cancelQuit()}
+		/>
+	);
 }
 
-function QuitQuestion({ live, unsaved, onQuit, onStay }: { live: number; unsaved: readonly string[]; onQuit: () => void; onStay: () => void }) {
+interface QuitQuestionProps {
+	live: number;
+	kept: number;
+	unsaved: readonly string[];
+	onQuit: () => void;
+	onStopAndQuit: () => void;
+	onStay: () => void;
+}
+
+function QuitQuestion({ live, kept, unsaved, onQuit, onStopAndQuit, onStay }: QuitQuestionProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const textId = useId();
-	const { title, text, stay } = describeQuitQuestion(live, unsaved);
+	const { title, text, stay } = describeQuitQuestion(live, unsaved, kept);
 
 	useEffect(() => {
 		const element = dialog.current;
@@ -45,6 +64,7 @@ function QuitQuestion({ live, unsaved, onQuit, onStay }: { live: number; unsaved
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" autoFocus onClick={onStay}>{stay}</button>
+						{kept > 0 && <button type="button" className="button danger" onClick={onStopAndQuit}>Stop all and quit</button>}
 						<button type="button" className="button danger" onClick={onQuit}>Quit</button>
 					</div>
 				</footer>
