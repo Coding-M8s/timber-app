@@ -6111,7 +6111,7 @@ pre:focus-visible {
 	height: 16px;
 }
 
-/* Shrinks only once the folder has: a long name ends in an ellipsis, and the counts and letter stay in the row. */
+/* Shrinks only when it alone does not fit, since the folder takes only what is left: a long name ends in an ellipsis, and the counts and letter stay in the row. */
 .change-file-name {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -6194,7 +6194,7 @@ pre:focus-visible {
 }
 
 .change-file-folder {
-	flex: 1 1000 auto;
+	flex: 1 1 0;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;

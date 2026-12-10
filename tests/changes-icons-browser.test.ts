@@ -99,8 +99,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		expect(box.letter.right).toBeLessThanOrEqual(box.button.right);
 		expect(box.counts.right).toBeLessThanOrEqual(box.letter.left);
 		// Under a long folder the folder gives way first, and a short name shows whole.
-		expect(await page.evaluate<boolean>(`(() => { const name = ${BUTTON(DEEP)}.querySelector(".change-file-name"); return name.scrollWidth <= name.clientWidth; })()`)).toBe(true);
-		// A row with an icon is no taller than a row of text: a short name's row matches it.
+		// Measured to the fraction of a pixel, since a name box a hair narrower than its text already draws an ellipsis.
+		const deep = await page.evaluate<{ box: number; text: number }>(`(() => {
+			const name = ${BUTTON(DEEP)}.querySelector(".change-file-name");
+			const range = document.createRange();
+			range.selectNodeContents(name);
+			return { box: name.getBoundingClientRect().width, text: range.getBoundingClientRect().width };
+		})()`);
+		expect(deep.box).toBeGreaterThanOrEqual(deep.text);
+		// The icon does not make any row taller: every row, long name or short, is the same height.
 		const heights = await page.evaluate<number[]>(`[...document.querySelectorAll(".change-file")].map(button => Math.round(button.getBoundingClientRect().height))`);
 		expect(new Set(heights).size).toBe(1);
 	}, 30_000);
