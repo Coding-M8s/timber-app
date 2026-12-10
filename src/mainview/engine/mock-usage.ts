@@ -21,7 +21,13 @@ export interface MockUsageControls {
 
 const HOUR = 60 * 60_000;
 
-/** Sample readings, with reset times from now: Claude Code with a model's own limit, Codex near its 5-hour limit and with a model's own limits, Cursor's month with its parts and on-demand spend. */
+/**
+ * Sample readings, with reset times from now: Claude Code with a model's own
+ * limit, Codex near its 5-hour limit and with a model's own limits, Cursor's
+ * month with its parts and on-demand spend, and Antigravity's Gemini windows
+ * with its Claude and GPT group, one window of which is not yet used and so
+ * has no reset time.
+ */
 function sampleReading(agent: AgentId, now: number): UsageReading | null {
 	const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
 	if (agent === "claude") return { state: "read", windows: [
@@ -42,6 +48,12 @@ function sampleReading(agent: AgentId, now: number): UsageReading | null {
 		{ label: "Auto", percentUsed: 21, resetsAt: at(12 * 24), model: null },
 		{ label: "API", percentUsed: 58, resetsAt: at(12 * 24), model: null },
 		{ label: "On-demand", percentUsed: 10, resetsAt: at(12 * 24), model: null },
+	] };
+	if (agent === "antigravity") return { state: "read", windows: [
+		{ label: "5-hour", percentUsed: 35, resetsAt: at(3.5), model: null },
+		{ label: "Weekly", percentUsed: 12, resetsAt: at(6 * 24 + 4), model: null },
+		{ label: "5-hour", percentUsed: 0, resetsAt: null, model: "Claude and GPT models" },
+		{ label: "Weekly", percentUsed: 8, resetsAt: at(4 * 24 + 20), model: "Claude and GPT models" },
 	] };
 	return null;
 }

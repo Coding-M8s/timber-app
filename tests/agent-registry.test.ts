@@ -204,7 +204,8 @@ describe("the agent registry", () => {
 			status: { arguments: ["login", "--status"], answer: "antigravity-text", keysNotCounted: [], checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" },
 			login: null,
 		});
-		expect([antigravity.resume, antigravity.generate, antigravity.usage, antigravity.answer, antigravity.arenaTool]).toEqual([null, null, null, null, null]);
+		expect(antigravity.usage).toEqual({ source: "client", arguments: ["usage", "--json"], protocol: "agy-usage", checked: "Antigravity CLI 1.5.28 on Linux on 2026-12-10" });
+		expect([antigravity.resume, antigravity.generate, antigravity.answer, antigravity.arenaTool]).toEqual([null, null, null, null]);
 		expect(antigravity.status).toEqual({ source: "none", app: null });
 		const session = (shell: string) => ({ kind: "agent" as const, shell, status: null });
 		expect(agentBrand(session("/home/me/.local/bin/agy"))).toBe("antigravity");

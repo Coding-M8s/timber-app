@@ -177,7 +177,10 @@ interface Account {
  *   is asked with that folder in its place. Run
  *   as an executable plus arguments, without a shell or a terminal, in a new
  *   empty folder only this user can open, and killed with all it started
- *   once it answered or its time is up.
+ *   once it answered or its time is up. A client whose protocol says when it
+ *   answered (Claude Code, Codex) is stopped then; one that ends on its own
+ *   (Antigravity CLI) gets no input and is waited for, and an exit code
+ *   other than 0 reads unavailable.
  * - An agent read with a key (Cursor) runs nothing and gets no status
  *   command: with no key saved it reads "no-key" without a request, and with
  *   one the main process makes the two requests of ../shared/cursor-usage.ts
@@ -217,14 +220,16 @@ export function createUsageReader(dependencies: UsageReaderDependencies): UsageR
 			if (off()) return UNAVAILABLE;
 			try {
 				const ran = await runOnce({
-					command: [row.path, ...recipe.arguments], cwd: folder, env, input: protocol.input, stopWhen: protocol.answered,
+					command: [row.path, ...recipe.arguments], cwd: folder, env, input: protocol.input, ...(protocol.answered === undefined ? {} : { stopWhen: protocol.answered }),
 					outputBytes: OUTPUT_BYTES, errorBytes: ERROR_BYTES, timeoutMilliseconds, platform,
 					onStart: kill => {
 						own = kill;
 						account.kill = kill;
 					},
 				});
-				return !ran.started || ran.late ? UNAVAILABLE : protocol.read(ran.out.text);
+				if (!ran.started || ran.late) return UNAVAILABLE;
+				// A client that runs until it ends answered nothing to read when it failed.
+				return protocol.answered === undefined && ran.exitCode !== 0 ? UNAVAILABLE : protocol.read(ran.out.text);
 			} finally {
 				// A question stopped by a change of key may already have a successor: its kill stays.
 				if (account.kill === own) account.kill = null;

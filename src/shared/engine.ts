@@ -513,8 +513,8 @@ export interface Engine {
 	/**
 	 * The plan limits of each agent saved in Settings, Agents whose limits can
 	 * be read (./agent-usage.ts), one for each account, for rows whose limits
-	 * are on and that were found. Claude Code and Codex: their own executable,
-	 * named as the agent's own, is asked, at most once in 5 minutes, and a row
+	 * are on and that were found. Claude Code, Codex, and Antigravity CLI:
+	 * their own executable, named as the agent's own, is asked, at most once in 5 minutes, and a row
 	 * signed out is not asked; the app reads no credential file and calls no
 	 * usage service for them. Cursor: the main process asks Cursor itself
 	 * with the API key saved by `setAgentUsageKey` (./cursor-usage.ts), also

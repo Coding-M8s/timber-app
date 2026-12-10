@@ -8,7 +8,10 @@ import { join, relative } from "node:path";
  * (src/bun/agent-usage.ts), and for Cursor, whose client prints no usage
  * without its interactive screen, Cursor is asked with a key the person
  * pastes in Settings, never with anything of Cursor's own
- * (src/shared/cursor-usage.ts). The names below are kept here and in the
+ * (src/shared/cursor-usage.ts). Antigravity CLI is asked with its own
+ * `agy usage --json` (issue 740), never with its token file or Google's
+ * backend, which an older third-party client read and called directly.
+ * The names below are kept here and in the
  * docs only, so this test can look for them in src, which holds the main
  * process and the code it shares.
  */
@@ -26,6 +29,11 @@ const FORBIDDEN: readonly { what: string; pattern: RegExp }[] = [
 	{ what: "the Cursor editor's stored sign-in", pattern: /cursorAuth\//i },
 	{ what: "Cursor's session cookie", pattern: /WorkosCursorSessionToken/i },
 	{ what: "an OAuth access token", pattern: /\baccessToken\b|\baccess_token\b|\boauthToken\b/ },
+	{ what: "Antigravity CLI's token file", pattern: /acp_token\.json/i },
+	{ what: "Gemini CLI's OAuth credentials file", pattern: /oauth_creds\.json/i },
+	{ what: "Google's Code Assist backend", pattern: /cloudcode-pa\.googleapis\.com/i },
+	{ what: "Google's quota summary method", pattern: /retrieveUserQuotaSummary/i },
+	{ what: "Google's model quota method", pattern: /fetchAvailableModels/i },
 ];
 
 /*
@@ -69,6 +77,6 @@ test("only the Cursor reader names Cursor's host, so the key and its token go no
 });
 
 test("each pattern finds what it is for", () => {
-	const samples = ["~/.claude/.credentials.json", "security find-generic-password -s 'Claude Code-credentials'", "~/.codex/auth.json", "https://api.anthropic.com/api/oauth/usage", "https://chatgpt.com/backend-api/wham/usage", "https://cursor.com/api/usage", "~/.config/Cursor/User/globalStorage/state.vscdb", "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'", "Cookie: WorkosCursorSessionToken=", "const accessToken = token"];
+	const samples = ["~/.claude/.credentials.json", "security find-generic-password -s 'Claude Code-credentials'", "~/.codex/auth.json", "https://api.anthropic.com/api/oauth/usage", "https://chatgpt.com/backend-api/wham/usage", "https://cursor.com/api/usage", "~/.config/Cursor/User/globalStorage/state.vscdb", "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'", "Cookie: WorkosCursorSessionToken=", "const accessToken = token", "~/.gemini/antigravity-cli/acp_token.json", "~/.gemini/oauth_creds.json", "https://cloudcode-pa.googleapis.com/v1internal", "v1internal:retrieveUserQuotaSummary", "v1internal:fetchAvailableModels"];
 	for (const { what, pattern } of FORBIDDEN) expect(samples.some(sample => pattern.test(sample)), what).toBe(true);
 });

@@ -101,6 +101,8 @@ describe("two accounts of one agent", () => {
 		expect(usageSetting({ name: "Claude Personal", command: "claude-personal", agent: "claude", configFolder: " ~/.claude-personal " }, claude, false)).toEqual({ name: "Claude Personal", command: "claude", configFolder: "~/.claude-personal" });
 		expect(usageSetting({ name: "Claude wrapped", command: "claude-work", agent: "claude" }, claude, false)).toBeNull();
 		expect(usageSetting({ name: "Gemini CLI", command: "gemini" }, agentById("gemini"), true)).toBeNull();
+		// Antigravity CLI has no config folder variable: a wrapper of it is never asked, folder or not.
+		expect(usageSetting({ name: "Antigravity work", command: "agy-work", agent: "antigravity", configFolder: "~/.agy-work" }, agentById("antigravity"), false)).toBeNull();
 	});
 
 	test("the button names each account of an agent with two, by what is left of its row's name", () => {
@@ -499,5 +501,29 @@ describe("Cursor's plan limits, with a key the person gives (issue 556)", () => 
 		const claudeOnly = (agents: string[]) => renderToStaticMarkup(<AgentsSectionView drafts={agentDraftsOf([CLAUDE])} saved={[CLAUDE]} locations={located} save={{ state: "idle" }} onAdd={noop} onEdit={noop} onRemove={noop} onSave={noop} usageKeys={{ keys: { agents: agents as never, problem: null }, onSet: async () => null }} />);
 		expect(claudeOnly([])).not.toContain("API key for plan limits");
 		expect(claudeOnly(["cursor"])).toContain("Remove key");
+	});
+});
+
+describe("Antigravity's plan limits, through agy usage --json (issue 740)", () => {
+	const AGY: AgentSetting = { name: "Antigravity", command: "agy" };
+
+	test("the mock engine serves a sample Antigravity reading: Gemini's windows in the button, the Claude and GPT group apart", async () => {
+		const engine = createMockEngine();
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		await store.savePreferences({ agents: [AGY] });
+		await settle();
+		const antigravity = store.getState().agentUsage?.find(usage => usage.agent === "antigravity");
+		expect(antigravity?.reading.state === "read" && antigravity.reading.windows.map(window => [window.label, window.model, window.resetsAt === null])).toEqual([
+			["5-hour", null, false],
+			["Weekly", null, false],
+			["5-hour", "Claude and GPT models", true],
+			["Weekly", "Claude and GPT models", false],
+		]);
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(markup).toContain('aria-label="Plan limits. Antigravity: 35% of the 5-hour limit used"');
+		const panel = renderToStaticMarkup(<PlanLimitsPanel usage={store.getState().agentUsage!} now={0} reading={false} onRefresh={() => {}} resets={{}} onUseReset={() => {}} />);
+		expect(panel).toContain("Claude and GPT models only");
 	});
 });
