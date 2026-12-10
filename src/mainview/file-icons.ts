@@ -2,7 +2,7 @@ import { fileExtensions, fileNames, folderNames, light } from "material-icon-the
 import type { Appearance } from "../shared/theme";
 
 /*
- * The icon before each name in the Files panel, from Material Icon Theme
+ * The icon before each name in the Files panel and the Changes list, from Material Icon Theme
  * (the `material-icon-theme` package, MIT, notice in
  * licenses/material-icon-theme.txt). The lookup is pure, so it is tested
  * without a window. The icons themselves are the package's SVG files, which

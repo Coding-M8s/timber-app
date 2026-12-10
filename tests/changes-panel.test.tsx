@@ -91,6 +91,48 @@ describe("the side panel's Changes view", () => {
 		expect(markup).toMatch(new RegExp(`id="${CHANGES_BUTTON_ID}" class="[^"]+" aria-pressed="true"`));
 	});
 
+	test("each file shows its icon before its name, by its own (new) name, in every group, and the row's label is unchanged", async () => {
+		const { engine, store } = await startedStore();
+		const change = (area: FileChange["area"], kind: FileChange["kind"], path: string, previousPath: string | null = null): FileChange => ({ ...file(path), area, kind, previousPath });
+		engine.setFileChanges(FEATURE.path, [
+			mock(change("conflicted", "modified", "package.json")),
+			mock(change("staged", "renamed", "docs/notes.md", "docs/notes.txt")),
+			mock(change("unstaged", "deleted", "src/old.test.ts")),
+			mock(change("untracked", "untracked", "scratch/data.unknownext")),
+			mock(change("unstaged", "modified", "Dockerfile")),
+		]);
+		store.toggleSidePanel("changes");
+		await store.readChanges(TIMBER, FEATURE.id);
+		const markup = render(store);
+		const icon = (name: string) => `<img class="change-file-icon" src="/assets/material-icons/${name}.svg" alt="" aria-hidden="true" width="16" height="16" loading="lazy" decoding="async" draggable="false"/>`;
+		expect(markup).toContain(`${icon("nodejs")}<span class="change-file-name">package.json</span>`);
+		expect(markup).toContain(`${icon("markdown")}<span class="change-file-name">notes.md</span>`);
+		expect(markup).toContain(`${icon("test-ts")}<span class="change-file-name">old.test.ts</span>`);
+		expect(markup).toContain(`${icon("file")}<span class="change-file-name">data.unknownext</span>`);
+		expect(markup).toContain(`${icon("docker")}<span class="change-file-name">Dockerfile</span>`);
+		// One icon in every file's button, first, and the label says nothing of it.
+		const buttons = markup.match(/<button[^>]*class="change-file[ "][^>]*>.*?<\/button>/g) ?? [];
+		expect(buttons).toHaveLength(5);
+		for (const button of buttons) {
+			expect(button.match(/<img /g)).toHaveLength(1);
+			expect(button).toMatch(/^<button[^>]*><img class="change-file-icon"/);
+		}
+		expect(markup).toContain('aria-label="docs/notes.md, Renamed from docs/notes.txt, Staged, 2 lines added, 1 removed"');
+	});
+
+	test("comparing with the base, each file in Changed shows its icon too", async () => {
+		const { engine, store } = await startedStore();
+		const base = sampleRepositories[0]!.worktrees.find(worktree => worktree.base?.kind === "assigned" || worktree.base?.kind === "commit")!;
+		engine.setFileChanges(base.path, [mock({ ...file("src/report.ts"), area: "base" })]);
+		store.select(base.id);
+		store.showSidePanel("changes");
+		await store.readChanges(TIMBER, base.id);
+		await store.compareChanges("base");
+		const markup = render(store);
+		expect(markup).toContain(">Changed<");
+		expect(markup).toContain('<img class="change-file-icon" src="/assets/material-icons/typescript.svg" alt="" aria-hidden="true" width="16" height="16" loading="lazy" decoding="async" draggable="false"/><span class="change-file-name">report.ts</span>');
+	});
+
 	test("with no worktree selected, it says so", async () => {
 		const store = createAppStore(createMockEngine([]), () => () => {});
 		store.start();
