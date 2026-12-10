@@ -115,6 +115,8 @@ export interface MockWorktreeFiles {
 	list(worktree: string, folder: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFolderResult;
 	/** Every file of the pretend disk, as the main process lists them for quick open (see src/bun/worktree-file-list.ts). */
 	files(worktree: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFilesResult;
+	/** The text of every file Git would search for the search in files box: not ignored, and text, by path. */
+	texts(worktree: string, changes: readonly MockFileChange[]): { path: string; text: string }[];
 }
 
 /** The files set or removed in each worktree, by worktree and then path; `null` is a file removed. */
@@ -240,6 +242,16 @@ function listFiles(set: SetFiles, worktree: string, changes: readonly MockFileCh
 	return { outcome: "listed", ...listedFiles(files.filter(path => !mockIgnored(path)), ignored ? files.filter(mockIgnored) : [], false) };
 }
 
+/** The files `git grep` searches: the ones not ignored that are text, as its `-I` skips binary files. */
+function listTexts(set: SetFiles, worktree: string, changes: readonly MockFileChange[]): { path: string; text: string }[] {
+	const listed = listFiles(set, worktree, changes, false);
+	if (listed.outcome !== "listed") return [];
+	return listed.files.flatMap(({ path }) => {
+		const read = readFile(set, worktree, path, changes);
+		return read.outcome === "read" && read.content.kind === "text" ? [{ path, text: read.content.text }] : [];
+	});
+}
+
 /** The pretend disk of the file viewer, with the same refusals as the main process (see src/bun/worktree-files.ts). */
 export function createMockWorktreeFiles(): MockWorktreeFiles {
 	const set: SetFiles = new Map();
@@ -249,6 +261,7 @@ export function createMockWorktreeFiles(): MockWorktreeFiles {
 		write: (request, worktree, changes) => writeFile(set, request, worktree, changes),
 		list: (worktree, folder, changes, ignored) => listFolder(set, worktree, folder, changes, ignored),
 		files: (worktree, changes, ignored) => listFiles(set, worktree, changes, ignored),
+		texts: (worktree, changes) => listTexts(set, worktree, changes),
 		set: (worktree, path, file) => setFile(set, worktree, path, file),
 	};
 }

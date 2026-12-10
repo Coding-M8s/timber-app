@@ -1,0 +1,213 @@
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { textQueryProblem } from "../../shared/worktree-text-search";
+import type { PointerAt } from "../palette";
+import { isMac } from "../platform";
+import {
+	SEARCH_FILES_LABEL, SEARCH_FILES_PAUSE_MILLISECONDS, SEARCH_FILES_PLACEHOLDER, type SearchFilesAnswer, type SearchFilesModel, type SearchFilesRow,
+	describeSearchFilesRow, searchFilesKeys, searchFilesModel, takesSearchFilesKey,
+} from "../search-files-format";
+import { useStore } from "../store/react";
+import type { AppStore } from "../store/store";
+import { useDialogDismiss } from "./dialog-dismiss";
+import { quickOpenStep } from "./quick-open-parts";
+import { FooterKeys, Marked, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
+
+/**
+ * The latest answer for the query as typed. Each change of the query stops
+ * the search still running at once, and starts a new one after a pause in
+ * typing. Only the newest search's answer is kept: an older one that comes
+ * late is dropped, so it never replaces newer results. Closing the box stops
+ * the search still running.
+ */
+function useSearch(store: AppStore, worktree: string, query: string): { answer: SearchFilesAnswer | null; searching: boolean } {
+	const [answer, setAnswer] = useState<SearchFilesAnswer | null>(null);
+	const [searching, setSearching] = useState(false);
+	const latest = useRef(0);
+	const running = useRef(false);
+	useEffect(() => {
+		const mine = ++latest.current;
+		if (running.current) {
+			store.stopWorktreeTextSearch();
+			running.current = false;
+		}
+		if (textQueryProblem(query) !== null) {
+			setAnswer(null);
+			setSearching(false);
+			return;
+		}
+		setSearching(true);
+		const timer = setTimeout(() => {
+			running.current = true;
+			void store.searchWorktreeText(worktree, query).then(result => {
+				if (mine !== latest.current) return;
+				running.current = false;
+				// Stopped by something other than this box: the rows stay as they were.
+				if (result.outcome !== "stopped") setAnswer({ query, result });
+				setSearching(false);
+			});
+		}, SEARCH_FILES_PAUSE_MILLISECONDS);
+		return () => clearTimeout(timer);
+	}, [store, worktree, query]);
+	useEffect(() => () => {
+		latest.current++;
+		if (running.current) store.stopWorktreeTextSearch();
+	}, [store]);
+	return { answer, searching };
+}
+
+/** What the box's pieces read and change, from `useSearchFiles`. */
+interface SearchFilesParts {
+	store: AppStore;
+	worktree: string;
+	name: string | null;
+	model: SearchFilesModel;
+	query: string;
+	current: number;
+	highlighted: SearchFilesRow | undefined;
+	id: string;
+	dialog: RefObject<HTMLDialogElement | null>;
+	input: RefObject<HTMLInputElement | null>;
+	pointer: RefObject<PointerAt | null>;
+	setQuery: (query: string) => void;
+	setActive: (index: number) => void;
+	rowId: (index: number) => string;
+}
+
+/** The box's state, and the focus and scrolling that follow it. */
+function useSearchFiles(worktree: string): SearchFilesParts {
+	const store = useStore();
+	const name = useWorktreeName(worktree);
+	const dialog = useRef<HTMLDialogElement>(null);
+	const input = useRef<HTMLInputElement>(null);
+	const pointer = useRef<PointerAt | null>(null);
+	const [query, setQuery] = useState("");
+	const [active, setActive] = useState(0);
+	const { answer, searching } = useSearch(store, worktree, query);
+	const id = useId();
+	const label = name ?? "the worktree";
+	const model = useMemo(() => searchFilesModel(query, answer, searching, label), [query, answer, searching, label]);
+	const current = Math.min(active, model.rows.length - 1);
+	const rowId = (index: number) => `${id}-row-${index}`;
+	useModalSearch(dialog, input);
+	useWorktreeBoxUpkeep(store, name, current, rowId);
+	// New rows start from the first.
+	useEffect(() => setActive(0), [answer]);
+	const highlighted = current >= 0 ? model.rows[current] : undefined;
+	return { store, worktree, name, model, query, current, highlighted, id, dialog, input, pointer, setQuery, setActive, rowId };
+}
+
+/** Close the box, then open the file at the matched line, as quick open does, so unsaved edits ask first. */
+function choose({ store, worktree }: SearchFilesParts, row: SearchFilesRow | undefined) {
+	if (row === undefined) return;
+	store.closeDialog();
+	store.openFile(worktree, row.path, { line: row.line, column: row.column });
+}
+
+/** The search box, and the worktree whose files it searches. */
+function searchBox(parts: SearchFilesParts) {
+	const { model, query, current, highlighted, id, input, name, setQuery, setActive, rowId } = parts;
+	return (
+		<div className="palette-search">
+			<input
+				ref={input}
+				className="palette-input"
+				type="text"
+				role="combobox"
+				aria-expanded="true"
+				aria-controls={`${id}-list`}
+				aria-activedescendant={highlighted !== undefined ? rowId(current) : undefined}
+				aria-describedby={`${id}-hint`}
+				aria-autocomplete="list"
+				aria-label={SEARCH_FILES_LABEL}
+				placeholder={SEARCH_FILES_PLACEHOLDER}
+				autoComplete="off"
+				spellCheck={false}
+				value={query}
+				onChange={event => setQuery(event.target.value)}
+				onKeyDown={event => {
+					const step = quickOpenStep(event.nativeEvent, query, model.rows.length, current);
+					if (step === null) return;
+					event.preventDefault();
+					if (step.kind === "open") choose(parts, highlighted);
+					else setActive(step.index);
+				}}
+			/>
+			{name !== null && <span className="quick-open-where">in {name}</span>}
+		</div>
+	);
+}
+
+/** One matching line: the line with the query marked, then the file and line number, dimmed. */
+function matchRow(parts: SearchFilesParts, row: SearchFilesRow, index: number) {
+	const { current, pointer, setActive, rowId } = parts;
+	const active = index === current;
+	return (
+		<li
+			key={row.key}
+			id={rowId(index)}
+			role="option"
+			aria-selected={active}
+			className={active ? "palette-row search-files-row active" : "palette-row search-files-row"}
+			onMouseMove={event => onRowPointer(pointer, event, () => setActive(index))}
+			onClick={() => choose(parts, row)}
+		>
+			<span className="search-files-text"><Marked text={row.text} positions={row.positions} /></span>
+			<span className="search-files-place">{row.path}:{row.line}</span>
+		</li>
+	);
+}
+
+/**
+ * Search in files: one box over the text of every file of the worktree
+ * selected when it opened (`SearchFilesShortcut`). Typing searches, after a
+ * pause, with `git grep` in the main process; each change stops the search
+ * still running. Each row is a matching line, the query marked, with its
+ * file and line. Enter, or a click, opens the file in the File tab at the
+ * line through the store's `openFile`, after the box closes, so a file with
+ * unsaved edits asks first.
+ */
+export function SearchFilesDialog({ worktree }: { worktree: string }) {
+	const parts = useSearchFiles(worktree);
+	const { store, dialog, model, highlighted, id } = parts;
+	const dismiss = useDialogDismiss(() => store.closeDialog());
+	return (
+		<dialog
+			ref={dialog}
+			className="dialog palette search-files"
+			aria-label={SEARCH_FILES_LABEL}
+			{...dismiss}
+		>
+			{searchBox(parts)}
+			<ul className="palette-list search-files-list" id={`${id}-list`} role="listbox" aria-label="Matching lines">
+				{model.rows.map((row, index) => matchRow(parts, row, index))}
+				{model.empty !== null && <li className="palette-empty" role="presentation">{model.empty}</li>}
+			</ul>
+			<div className="palette-footer">
+				<span className="palette-hint" id={`${id}-hint`}>{model.note ?? describeSearchFilesRow(highlighted)}</span>
+				<FooterKeys keys={searchFilesKeys()} className="quick-open-keys" />
+			</div>
+		</dialog>
+	);
+}
+
+/**
+ * Opens search in files from the keyboard, and closes it again. It draws
+ * nothing. It listens on the window in the capture phase, so it hears the
+ * keys of a focused terminal too. The key is taken only while the box can
+ * open or is open (`takesSearchFilesKey`); otherwise it goes on as if the
+ * app had no such key.
+ */
+export function SearchFilesShortcut() {
+	const store = useStore();
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!takesSearchFilesKey(event, store.getState(), isMac())) return;
+			event.preventDefault();
+			// A held chord opens or closes it once.
+			if (!event.repeat) store.toggleSearchFiles();
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [store]);
+	return null;
+}

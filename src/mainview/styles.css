@@ -7564,6 +7564,36 @@ pre:focus-visible {
 	color: var(--text-2);
 }
 
+/* Search in files: a matching line, the query marked, then its file and line, dimmed. The list is positioned, so nothing in it is placed against the page (docs/decision-window-never-scrolls.md). */
+.search-files-list {
+	position: relative;
+}
+
+.search-files-row {
+	align-items: baseline;
+	gap: 12px;
+}
+
+.search-files-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+.search-files-place {
+	flex: 0 1 auto;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
 .run-chop-edit {
 	display: flex;
 	flex-direction: column;

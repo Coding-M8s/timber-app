@@ -25,6 +25,7 @@ import type { DiscardRequest, DiscardResult } from "./discard-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
+import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { WorktreeHandoff } from "./handoff";
 import type { Layout } from "./layout";
 import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
@@ -1356,6 +1357,18 @@ export interface Engine {
 	 * locks. Safe to call again.
 	 */
 	listWorktreeFiles(request: WorktreeFilesRequest): Promise<WorktreeFilesResult>;
+	/**
+	 * The lines of a worktree's files that hold a text, for the search in
+	 * files box: literal text, case ignored unless it has a capital letter,
+	 * binary files and files Git ignores skipped. At most
+	 * `MAX_TEXT_MATCHES` lines within `TEXT_SEARCH_MILLISECONDS`, with
+	 * which limit cut the answer short. One search runs at a time: a new
+	 * one stops the one before, which answers `stopped`. Writes nothing; Git
+	 * runs only as `git grep`, without optional locks. Safe to call again.
+	 */
+	searchWorktreeText(request: WorktreeTextSearchRequest): Promise<WorktreeTextSearchResult>;
+	/** Stop the search in files still running, if any; it answers `stopped`. Nothing comes back. */
+	stopWorktreeTextSearch(): void;
 	/**
 	 * The folders of a worktree the file explorer shows, whenever they
 	 * change; null when it shows none. The machine watches each of them,

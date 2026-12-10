@@ -2,6 +2,7 @@ import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
 import { OPEN_REVIEW_LINK_LABEL } from "./review-link-format";
 import { type Fuzzy, fuzzy } from "./fuzzy";
 import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
+import { SEARCH_FILES_KEYWORDS, SEARCH_FILES_LABEL } from "./search-files-format";
 import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, GROUP_CLEAN_UP_TITLE, cleanUpRepositories, cleanUpUnavailableReason, describeGroupCleanUpLabel, mergedCandidates } from "./clean-up-format";
@@ -270,6 +271,7 @@ function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	entries.push(actionEntry(inWorktree("rebase", null), "rebase", "Rebase", "", none, idle));
 	entries.push(actionEntry(inWorktree("editor", null), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]));
 	entries.push(actionEntry(inWorktree("files", null), "quick-open", QUICK_OPEN_PALETTE_LABEL, "", none, idle, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)));
+	entries.push(actionEntry(inWorktree("files", null), "search-files", SEARCH_FILES_LABEL, "", none, idle, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac)));
 	entries.push(actionEntry(inWorktree("tag", null), "set-tag", SET_TAG_LABEL, "", none, idle, SET_TAG_KEYWORDS));
 	entries.push(actionEntry(inWorktree("done", null), "done", "Done", "", none, idle, ["remove", "finish", "delete"]));
 	if (filesPanelShown(state)) entries.push(actionEntry(inWorktree("collapse", null), "collapse-folders", COLLAPSE_FOLDERS_LABEL, "", none, idle, COLLAPSE_KEYWORDS));
@@ -402,6 +404,8 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 	const entries = [
 		actionEntry(inWorktree("files", repository), "quick-open", QUICK_OPEN_PALETTE_LABEL, `Opens quick open, to find a file of ${name} by name and open it in the File tab.`, quickOpenBlockedReason(state),
 			{ kind: "dialog", request: { kind: "quick-open", worktree: worktree.id } }, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)),
+		actionEntry(inWorktree("files", repository), "search-files", SEARCH_FILES_LABEL, `Opens search in files, to find text in the files of ${name} and open the file at that line.`, quickOpenBlockedReason(state),
+			{ kind: "dialog", request: { kind: "search-files", worktree: worktree.id } }, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac)),
 		actionEntry(inWorktree("editor", repository), "editor", OPEN_IN_EDITOR, editorHint(editor, name), editorBlockedReason(editor),
 			{ kind: "editor", repository: repository.path, worktree: worktree.path }, ["code"]),
 		actionEntry(inWorktree("tag", repository), "set-tag", SET_TAG_LABEL, `Chooses the tag of ${name}. It is ${tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path)).name} now.`, null,

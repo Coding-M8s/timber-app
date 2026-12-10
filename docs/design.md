@@ -513,10 +513,35 @@ change them here first when they change.
   missing, the key goes on to the program. A settings file with Ctrl+P
   saved for another shortcut gives that shortcut its default back, as for
   Ctrl+N and Ctrl+T. The desktop window has not been checked yet.
+- Ctrl+Shift+F (Cmd+Shift+F on macOS) opens search in files (issue 734), a
+  box on the palette's frame, as quick open is, over the text of every
+  file of the selected worktree, named at its right ("in feature-x"), from
+  any focus, also from a terminal and the text editor. Pressed again, or
+  Escape, it closes. "Search in files" in the command palette opens it
+  too, and with no worktree selected says to select one first; with none
+  selected, the key goes on to the program, as Ctrl+P does. Typing
+  searches once it pauses for a moment, and each keystroke stops the search
+  still running. The text is literal, not a pattern, and case is ignored
+  unless it has a capital letter. Binary files and files Git ignores are
+  skipped; untracked files Git does not ignore are searched. Each row is
+  one matching line: the line, its leading spaces left out and every match
+  marked, in the monospaced font, then the file's path and line number,
+  dimmed ("docs/plan.md:6"). A very long line shows the part around its
+  first match, with "..." where it was cut. While a newer search runs, the
+  last rows stay and the line under the list says "Searching...". Enter or
+  a click opens the file in the File tab with the caret on the match; with
+  unsaved edits in the open file, the person is asked first. At most 500
+  lines show; past that the line under the list says "Only the first 500
+  matches are shown.", and a search still running after 10 seconds stops
+  and says only the matches found by then are shown. No replace, no
+  search across several worktrees, and no filters by folder or file type:
+  people open the worktree in their own editor for that. The list scrolls
+  inside the box. The desktop window has not been checked yet.
 - Settings, Shortcuts, under Workflow after Chops, lists the app's
   shortcuts with their keys as set, in groups (issue 596): General (open
   the command palette (Ctrl+Shift+P), quick open a file in the selected
-  worktree (Ctrl+P), Settings (Ctrl+,), the next session that needs you
+  worktree (Ctrl+P), search the text of every file in the selected
+  worktree (Ctrl+Shift+F), Settings (Ctrl+,), the next session that needs you
   (Ctrl+Shift+J), the next working agent (Ctrl+Shift+M), and the session
   chips from a terminal (Ctrl+Shift+S)), Panels (show or hide the files
   (Ctrl+Shift+E) and the changes (Ctrl+Shift+G)), New (New worktree for
@@ -3313,7 +3338,7 @@ logins. The app never reads a tracker login and never signs in.
   chop sits above the cards, as the rules ask. Its description, each
   group's line, and each hint are one or two sentences.
   Settings, Shortcuts (issue 596) has five groups, in this order:
-  "General" (open the command palette, quick open, Settings, the next
+  "General" (open the command palette, quick open, search in files, Settings, the next
   session that needs you, the next working agent, and the session chips),
   "Panels" (the files and the changes), "New" (New worktree, a new
   terminal session, a new agent session), "Chops" (the chops panel and

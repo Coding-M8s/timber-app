@@ -89,6 +89,7 @@ import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import type { ChopList } from "../../shared/chops";
 import type { WorktreeFolderChange, WorktreeFolderWatch } from "../../shared/worktree-folders";
+import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
@@ -696,6 +697,17 @@ export interface MockEngine extends Engine, TerminalControls, TimberConfigContro
 	readWorktreeFileNow(worktree: string, path: string): string | null;
 	/** The folders the window last asked to be watched (`watchWorktreeFolders`). */
 	watchedWorktreeFolders(): WorktreeFolderWatch | null;
+	/**
+	 * Hold back the answer to each later search in files for this query,
+	 * until `releaseTextSearch`. The answer is read when the search starts,
+	 * and comes even after a newer search stopped it, as an answer already
+	 * on its way from the main process would: the window must drop it.
+	 */
+	holdTextSearch(query: string): void;
+	/** Let the answers held for this query come, and stop holding them. */
+	releaseTextSearch(query: string): void;
+	/** The searches in files asked for, oldest first, by query, and how many times the window stopped one (`stopWorktreeTextSearch`). */
+	textSearches(): { queries: string[]; stops: number };
 	/**
 	 * Say that an entry of a folder of a worktree changed, as the main
 	 * process does once its events settle, when the window watches that
@@ -1345,6 +1357,18 @@ export function createMockEngine(
 		return result;
 	};
 	const worktreeFiles = createMockWorktreeFiles();
+	// The search in files: answers held back by query, the queries asked, and the stops (see `holdTextSearch`).
+	const heldTextSearches = new Map<string, PromiseWithResolvers<void>>();
+	const textSearchQueries: string[] = [];
+	let textSearchStops = 0;
+	/** A search in files over the pretend disk, answered as the main process answers (see src/bun/worktree-text-search.ts). */
+	const searchTextNow = (request: WorktreeTextSearchRequest): WorktreeTextSearchResult => {
+		const problem = textQueryProblem(request.query);
+		if (problem !== null) return { outcome: "failed", message: `${problem} The files were not searched.` };
+		const listed = listedForChanges(request.repository, request.worktree);
+		if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not searched.").replace("so no changes were read", "so the files were not searched") };
+		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query) };
+	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
 	const folderListeners = new Set<(change: WorktreeFolderChange) => void>();
 	/** As the main process: only a folder the window watches is heard. */
@@ -2053,6 +2077,25 @@ export function createMockEngine(
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not listed.").replace("so no changes were read", "so the files were not listed") };
 			return worktreeFiles.files(listed.worktree.path, filesOf(listed.worktree), request.ignored);
 		},
+		async searchWorktreeText(request) {
+			textSearchQueries.push(request.query);
+			const answer = searchTextNow(request);
+			const hold = heldTextSearches.get(request.query);
+			if (hold === undefined) return answer;
+			await hold.promise;
+			return answer;
+		},
+		stopWorktreeTextSearch() {
+			textSearchStops++;
+		},
+		holdTextSearch(query) {
+			if (!heldTextSearches.has(query)) heldTextSearches.set(query, Promise.withResolvers<void>());
+		},
+		releaseTextSearch(query) {
+			heldTextSearches.get(query)?.resolve();
+			heldTextSearches.delete(query);
+		},
+		textSearches: () => ({ queries: [...textSearchQueries], stops: textSearchStops }),
 		watchWorktreeFolders(folders) {
 			watchedFolders = folders === null ? null : structuredClone(folders);
 		},
