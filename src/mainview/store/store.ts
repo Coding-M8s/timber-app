@@ -2728,7 +2728,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	async function changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult> {
 		const ticket = ++lastSkillLook;
-		const command = agentSkillCommand(action);
+		const command = agentSkillCommand(action, state.agentSkill?.kind === "status" ? state.agentSkill.status.configFolders : []);
 		let result: AgentSkillResult;
 		try {
 			result = await engine.changeAgentSkill(action);

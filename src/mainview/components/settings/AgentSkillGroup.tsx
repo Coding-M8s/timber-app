@@ -22,8 +22,9 @@ export interface AgentSkillGroupProps {
 
 /**
  * "Agent skill" in Settings, Agents (issue 687): each target's state as
- * `timber skills status --json` says it, and Install, Update, or Remove,
- * each with the command it runs shown above it. Timber writes the files.
+ * `timber skills status --json` says it, one line per Claude Code Config
+ * folder (issue 776), and Install, Update, or Remove, each with the
+ * commands it runs shown above it. Timber writes the files.
  */
 export function AgentSkillGroup({ view, onRun, initialResult = null }: AgentSkillGroupProps) {
 	const { reportSaving } = useContext(SettingsSavingContext);
@@ -54,7 +55,7 @@ export function AgentSkillGroup({ view, onRun, initialResult = null }: AgentSkil
 				{model.lines.length > 0 && (
 					<ul className="agent-skill-targets" aria-label="Agent skill folders">
 						{model.lines.map(line => (
-							<li key={line.id}>
+							<li key={line.path}>
 								<p className={line.tone === "warning" ? "field-error" : "field-hint"}><span className="agent-status-label">{line.label}</span> {line.text}</p>
 								<p className="field-hint"><code>{line.path}</code></p>
 							</li>
@@ -65,7 +66,7 @@ export function AgentSkillGroup({ view, onRun, initialResult = null }: AgentSkil
 					const commandId = `${idPrefix}-${action}`;
 					return (
 						<div key={action} className="agent-skill-action">
-							<pre id={commandId} className="dialog-command" aria-label={`Command ${label} runs`}>{command}</pre>
+							<pre id={commandId} className="dialog-command" aria-label={command.includes("\n") ? `Commands ${label} runs` : `Command ${label} runs`}>{command}</pre>
 							<button type="button" className="button quiet" aria-describedby={commandId} disabled={running !== null} onClick={() => void run(action)}>
 								{running === action ? `${label === "Remove" ? "Removing" : label === "Update" ? "Updating" : "Installing"}…` : label}
 							</button>

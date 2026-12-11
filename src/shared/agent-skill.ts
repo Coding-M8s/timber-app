@@ -5,8 +5,11 @@
  * docs/cli-contract.md, "Agent skills"); the app only shows what
  * `timber skills status --json` says and runs install and remove. Pure.
  */
+import { type AgentSetting, agentCommand, expandConfigFolder, rowAgent } from "./agent";
+import { isFullPath } from "./agent-lookup";
+import { agentWordsOf } from "./env-command";
 import type { TimberFailure } from "./model";
-import { describeTimberCommand } from "./timber-result";
+import { describeTimberCommand, shownWord } from "./timber-result";
 
 /** How a target's stub stands, as Timber reports it. */
 export type AgentSkillState = "missing" | "current" | "outdated" | "modified";
@@ -24,6 +27,12 @@ export interface AgentSkillTarget {
 	/** Always true for the shared folder; else whether the agent's home folder exists, so that install writes it. */
 	detected: boolean;
 	state: AgentSkillState;
+	/**
+	 * The Claude Code Config folder this target was read with, as
+	 * `CLAUDE_CONFIG_DIR` (issue 776). The app's own mark, never Timber's;
+	 * left out for targets read with the app's own environment.
+	 */
+	configFolder?: string;
 }
 
 /** What `timber skills status --global --json` says, as far as the app uses it. */
@@ -31,6 +40,12 @@ export interface AgentSkillStatus {
 	/** The Timber that answered, such as "0.5.0". */
 	timberVersion: string;
 	targets: AgentSkillTarget[];
+	/**
+	 * The Config folders of Claude Code rows that Timber also runs for, with
+	 * `CLAUDE_CONFIG_DIR` set to each, in order (`claudeSkillFolders`). Empty
+	 * when every row uses the app's own folder: then Timber runs once.
+	 */
+	configFolders: string[];
 }
 
 /** What Settings, Agents shows of the skill. */
@@ -64,9 +79,65 @@ export function agentSkillArguments(action: AgentSkillAction): string[] {
 	return ["skills", action, "--global"];
 }
 
-/** The command an action runs, as it is shown before it runs. */
-export function agentSkillCommand(action: AgentSkillAction): string {
-	return describeTimberCommand(agentSkillArguments(action));
+/** The variable Timber reads for Claude Code's folder, as Claude Code does. */
+export const CLAUDE_FOLDER_VARIABLE = "CLAUDE_CONFIG_DIR";
+
+/** One run's command as shown: Timber's words, after `CLAUDE_CONFIG_DIR=<folder>` for a Config folder. */
+export function describeSkillRun(args: readonly string[], folder: string | null): string {
+	const command = describeTimberCommand(args);
+	return folder === null ? command : `${CLAUDE_FOLDER_VARIABLE}=${shownWord(folder)} ${command}`;
+}
+
+/** The commands an action runs, one line per run, as they are shown before they run: the app's own environment first, then each Config folder. */
+export function agentSkillCommand(action: AgentSkillAction, folders: readonly string[] = []): string {
+	const args = agentSkillArguments(action);
+	return [null, ...folders].map(folder => describeSkillRun(args, folder)).join("\n");
+}
+
+/** A folder without trailing separators, so `/a/` and `/a` are one folder, as Timber reads them. */
+function withoutTrailingSeparator(folder: string): string {
+	const trimmed = folder.replace(/[/\\]+$/, "");
+	return trimmed === "" ? folder : trimmed;
+}
+
+/**
+ * The Claude Code folder a saved row's sessions use, when it is not left to
+ * the environment: the folder its own `env CLAUDE_CONFIG_DIR=...` sets,
+ * which wins as it does when the agent runs, else its Config folder. Null
+ * for a row that is not Claude Code, or one that leaves the folder alone.
+ */
+function rowClaudeFolder(setting: AgentSetting, home: string): string | null {
+	const command = agentCommand(setting);
+	if (!command.ok) return null;
+	// A command that starts with `env` is the agent it runs (issue 659).
+	const words = agentWordsOf(command.executable, command.arguments, program => rowAgent(setting, program) !== null);
+	if (rowAgent(setting, words.executable)?.id !== "claude") return null;
+	if (words.env !== null && Object.hasOwn(words.env.variables, CLAUDE_FOLDER_VARIABLE)) {
+		// Claude Code, and Timber, read only a full path there.
+		const typed = words.env.variables[CLAUDE_FOLDER_VARIABLE]!.trim();
+		return isFullPath(typed) ? typed : null;
+	}
+	return expandConfigFolder(setting.configFolder, home);
+}
+
+/**
+ * The distinct Claude Code folders of saved rows, other than the one the
+ * app's own environment gives (`defaultFolder`), in row order (issue 776).
+ * Timber's skill runs once for each with `CLAUDE_CONFIG_DIR` set to it, so
+ * rows sharing a folder make one run, and none makes no extra run.
+ */
+export function claudeSkillFolders(agents: readonly AgentSetting[], home: string, defaultFolder: string): string[] {
+	const seen = new Set([withoutTrailingSeparator(defaultFolder)]);
+	const folders: string[] = [];
+	for (const setting of agents) {
+		const found = rowClaudeFolder(setting, home);
+		if (found === null) continue;
+		const folder = withoutTrailingSeparator(found);
+		if (seen.has(folder)) continue;
+		seen.add(folder);
+		folders.push(folder);
+	}
+	return folders;
 }
 
 /** What a Timber without `skills` prints on standard error (0.3.0 prints `Error: unknown command 'skills'`). Only that shape counts, in either case. */
@@ -102,7 +173,7 @@ export function readAgentSkillStatus(stdout: string): Reading {
 	if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !isText(parsed.timberVersion) || !Array.isArray(parsed.targets)) return refused;
 	const targets = parsed.targets.map(readTarget);
 	if (targets.some(target => target === null)) return refused;
-	return { ok: true, value: { timberVersion: parsed.timberVersion, targets: targets as AgentSkillTarget[] } };
+	return { ok: true, value: { timberVersion: parsed.timberVersion, targets: targets as AgentSkillTarget[], configFolders: [] } };
 }
 
 /** The lines Timber printed for each target, without blank ones. */

@@ -1681,7 +1681,7 @@ export function createMockEngine(
 			return result;
 		},
 		...statusHooks,
-		...createMockAgentSkill(),
+		...createMockAgentSkill(() => preferences.agents),
 		...signIns,
 		...usage,
 		...createMockPhone(),

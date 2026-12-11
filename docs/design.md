@@ -3531,15 +3531,20 @@ logins. The app never reads a tracker login and never signs in.
   agents" shows under the cards. A group with nothing to show is left out.
   "Agent skill" says "A short skill that tells coding agents to make and
   open worktrees with Timber, so the app sees them. Timber writes it to
-  each agent's skills folder in your home folder." It lists each folder
-  from `timber skills status --global --json`: the label ("Shared folder",
-  or the agents that read it, such as "Claude Code") in `--text-2`, then
-  "Installed.", "Not installed.", "Not installed. <agent> was not found, so
-  Install skips it.", or, in the error color, "From an older Timber. Update
+  each agent's skills folder in your home folder, and to the Config folder
+  of each Claude Code agent in the list." It lists each folder from
+  `timber skills status --global --json`, run once more per Claude Code
+  Config folder (issue 776): the label ("Shared folder", or the agents
+  that read it, such as "Claude Code", and "Claude Code (<folder>)" for a
+  row's Config folder) in `--text-2`, then "Installed.", "Not installed.",
+  "Not installed. <agent> was not found, so Install skips it.", "Not
+  installed. The folder <folder> does not exist, so Install skips it.", or, in the error color, "From an older Timber. Update
   replaces it." or "Changed by hand, or not written by Timber, so Timber
   leaves it alone."; the shared folder adds "Read by <agents>."; the path
-  is under it, in code. Then each button with the command it runs above it
-  (`timber skills install --global` or `timber skills remove --global`):
+  is under it, in code. Then each button with the commands it runs above it
+  (`timber skills install --global` or `timber skills remove --global`, and
+  one more line, `CLAUDE_CONFIG_DIR=<folder> timber skills ...`, per
+  Config folder; named "Commands <label> runs" when there is more than one):
   Update when a stub is from an older Timber, else Install when a found
   agent's is missing, and Remove when a stub Timber wrote is there (an
   edited one Timber leaves alone). While one runs its
@@ -3552,7 +3557,7 @@ logins. The app never reads a tracker login and never signs in.
   none ready, hides the group and says nothing; the Timber section says
   what is wrong. A status that cannot be read shows "Could not read the
   agent skill" with the command, and no buttons. The group is read again
-  each time the section shows.
+  each time the section shows, and when the saved agent rows change.
   Settings, Layout has five groups, in this order: "Window" (Sidebar side,
   then Side panel side, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each

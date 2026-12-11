@@ -132,12 +132,15 @@ timber skills install --global
 timber skills remove --global
 ```
 
-each shown before it runs. Install also updates a skill from an older
+each shown before it runs. Claude Code reads its skills from
+`CLAUDE_CONFIG_DIR`, so for each Claude Code agent row with its own Config
+folder (or a command such as `env CLAUDE_CONFIG_DIR=/path claude`), the
+group shows that folder's stub on a line of its own, and Install and Remove
+run once more for it, shown as `CLAUDE_CONFIG_DIR=<folder> timber skills
+install --global`. Rows that share a folder make one run. Install also updates a skill from an older
 Timber; neither replaces one you edited, so Remove is offered only for
 stubs Timber wrote. Timber writes the files, never the app. With an older
-Timber the group is not shown. Claude Code's folder follows the app's own
-`CLAUDE_CONFIG_DIR`: an agent row with its own Config folder reads its
-skills from there, where Install does not write.
+Timber the group is not shown.
 
 ## Run setup again
 

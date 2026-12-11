@@ -574,16 +574,19 @@ export interface Engine {
 	removeStatusHook(request: StatusHookRequest): Promise<StatusHookResult>;
 	/**
 	 * Timber's agent skill, as `timber skills status --global --json` says it
-	 * now, in the home folder (see ./agent-skill.ts). `unsupported` while no
-	 * Timber is ready or the Timber has no `skills`. Changes nothing.
+	 * now, in the home folder, run once more with `CLAUDE_CONFIG_DIR` set to
+	 * each saved Claude Code row's Config folder (`claudeSkillFolders` in
+	 * ./agent-skill.ts). `unsupported` while no Timber is ready or the
+	 * Timber has no `skills`. Changes nothing.
 	 */
 	agentSkill(): Promise<AgentSkillView>;
 	/**
 	 * Run `timber skills install --global` (Install and Update) or
-	 * `timber skills remove --global` with the Timber the app found, and read
-	 * the skill again after, however it went. Timber writes the files; the
-	 * app never does. The command is `agentSkillCommand`, so the interface
-	 * shows it first.
+	 * `timber skills remove --global` with the Timber the app found, once per
+	 * folder as the status is read, and read the skill again after, however
+	 * it went. Timber writes the files; the app never does. The commands are
+	 * `agentSkillCommand` with the status's `configFolders`, so the interface
+	 * shows them first.
 	 */
 	changeAgentSkill(action: AgentSkillAction): Promise<AgentSkillResult>;
 	/**
