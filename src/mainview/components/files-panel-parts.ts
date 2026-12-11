@@ -45,6 +45,20 @@ export function treeRowPlace(row: Pick<TreeRow, "id" | "level">, current: string
 	return { tabIndex: row.id === current ? 0 : -1, indent: { paddingInlineStart: `${treeIndent(row.level)}px` } };
 }
 
+/**
+ * The folder the New file box opens in: the selected folder, or the folder
+ * of the selected file or link. Selected is the row last clicked or moved
+ * to by key; when none shows, the file whose tab shows, whose row is
+ * marked current; else the worktree's own folder ("").
+ */
+export function newFileFolder(rows: readonly TreeRow[], chosen: string | null, openPath: string | null): string {
+	const row = rows.find(candidate => candidate.id === chosen);
+	if (row?.kind === "entry" && row.entry.kind === "folder") return row.entry.path;
+	const file = row?.kind === "entry" ? row.entry.path : openPath;
+	const slash = file?.lastIndexOf("/") ?? -1;
+	return slash === -1 ? "" : file!.slice(0, slash);
+}
+
 /** Whether a key comes with Alt, Ctrl, or Cmd, which the tree leaves to others. */
 export function hasTreeModifier(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
 	return event.altKey || event.ctrlKey || event.metaKey;

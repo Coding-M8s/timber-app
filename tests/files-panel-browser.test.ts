@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { MIN_CHOPS_WIDTH } from "../src/shared/layout";
-import { COLLAPSE_FOLDERS_LABEL } from "../src/mainview/files-panel-format";
+import { COLLAPSE_FOLDERS_LABEL, NEW_FILE_LABEL } from "../src/mainview/files-panel-format";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
@@ -68,8 +68,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`window.timberTestEngine.botCalls().some(call => call.method === "listBots" && call.repository === "/work/timber")`, "the bots were listed");
 		await page.press("E", "ctrlShift");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("docs"))}) !== null`, "the tree was read");
-		// Tab goes through Collapse all folders, Close, and the filter, then reaches the tree's one tab stop: its first row.
-		for (const expected of [COLLAPSE_FOLDERS_LABEL, "Hide the files panel", "Filter files", ".timber"]) {
+		// Tab goes through Collapse all folders, New file, Close, and the filter, then reaches the tree's one tab stop: its first row.
+		for (const expected of [COLLAPSE_FOLDERS_LABEL, NEW_FILE_LABEL, "Hide the files panel", "Filter files", ".timber"]) {
 			await page.press("Tab");
 			expect(await page.evaluate<string>(ACTIVE)).toBe(expected);
 		}
@@ -221,8 +221,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 		await page.until(`${NESTED_ROWS} === 0`, "every folder closed");
 		expect(await page.evaluate<boolean>(COLLAPSE_OFF)).toBe(true);
 		expect(await page.evaluate<string[]>(TAB_STOPS)).toEqual(["node_modules"]);
-		// From Collapse all folders in the header, past Close and the filter.
-		for (let step = 0; step < 3; step += 1) await page.press("Tab");
+		// From Collapse all folders in the header, past New file, Close, and the filter.
+		for (let step = 0; step < 4; step += 1) await page.press("Tab");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("node_modules");
 		await page.press("ArrowRight");
 		await page.until(`document.querySelector(${JSON.stringify(ROW("node_modules/left-pad"))}) !== null`, "the folder opened again");
@@ -284,7 +284,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the file 
 				const box = element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom }; };
 				return { head: box(head), children: [...head.children].map(box), buttons: [...head.querySelectorAll("button")].map(button => button.textContent.trim() || button.getAttribute("aria-label")) };
 			})()`);
-			expect(parts.buttons).toEqual([COLLAPSE_FOLDERS_LABEL, "Hide the files panel"]);
+			expect(parts.buttons).toEqual([COLLAPSE_FOLDERS_LABEL, NEW_FILE_LABEL, "Hide the files panel"]);
 			for (const [index, child] of parts.children.entries()) {
 				expect(child.left).toBeGreaterThanOrEqual(parts.head.left);
 				expect(child.right).toBeLessThanOrEqual(parts.head.right);

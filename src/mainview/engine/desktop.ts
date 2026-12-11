@@ -266,6 +266,7 @@ export function createDesktopEngine(): Engine {
 		readFileStamp: request => rpc.request.readFileStamp(request, { maxRequestTime: 60_000 }),
 		readImageFile: request => rpc.request.readImageFile(request, { maxRequestTime: 60_000 }),
 		writeWorktreeFile: request => rpc.request.writeWorktreeFile(request, { maxRequestTime: 60_000 }),
+		createWorktreeFile: request => rpc.request.createWorktreeFile(request, { maxRequestTime: 60_000 }),
 		listWorktreeFolder: request => rpc.request.listWorktreeFolder(request, { maxRequestTime: 60_000 }),
 		listWorktreeFiles: request => rpc.request.listWorktreeFiles(request, { maxRequestTime: 60_000 }),
 		// Past the main process's own time limit for a search (TEXT_SEARCH_MILLISECONDS) and the reading of the list before it.

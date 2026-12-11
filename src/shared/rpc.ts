@@ -21,6 +21,7 @@ import type { CommitRequest } from "./commit-staged";
 import type { GenerateTextRequest } from "./generate-text";
 import type { DiscardRequest } from "./discard-files";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileWriteRequest } from "./worktree-files";
+import type { WorktreeFileCreateRequest } from "./new-file";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest } from "./worktree-file-list";
 import type { WorktreeTextSearchRequest } from "./worktree-text-search";
@@ -250,6 +251,7 @@ export type AppRPC = {
 			readFileStamp: { params: WorktreeFileRequest | OutsideFileRequest; response: Answer<"readFileStamp"> };
 			readImageFile: { params: WorktreeFileRequest | OutsideFileRequest; response: Answer<"readImageFile"> };
 			writeWorktreeFile: { params: WorktreeFileWriteRequest; response: Answer<"writeWorktreeFile"> };
+			createWorktreeFile: { params: WorktreeFileCreateRequest; response: Answer<"createWorktreeFile"> };
 			listWorktreeFolder: { params: WorktreeFolderRequest; response: Answer<"listWorktreeFolder"> };
 			listWorktreeFiles: { params: WorktreeFilesRequest; response: Answer<"listWorktreeFiles"> };
 			searchWorktreeText: { params: WorktreeTextSearchRequest; response: Answer<"searchWorktreeText"> };

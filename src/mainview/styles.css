@@ -1314,6 +1314,46 @@ pre:focus-visible {
 	white-space: normal;
 }
 
+/* The New file box: a row with a name field, and why a name was refused under it. */
+.files-tree-new {
+	flex-direction: column;
+	align-items: stretch;
+	cursor: default;
+}
+
+.files-tree-new:hover {
+	background: none;
+}
+
+.files-tree-new-line {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 24px;
+}
+
+.files-tree-new-name {
+	flex: 1;
+	min-width: 0;
+	padding: 1px 4px;
+	font: inherit;
+	color: var(--text);
+	background: var(--bg-raised);
+	border: 1px solid var(--focus);
+	border-radius: 3px;
+	outline: none;
+}
+
+.files-tree-new-name[aria-invalid="true"] {
+	border-color: var(--error);
+}
+
+.files-tree-new-problem {
+	margin: 2px 0 4px 34px;
+	color: var(--error);
+	white-space: normal;
+}
+
 .files-tree-mark {
 	flex: none;
 	width: 12px;

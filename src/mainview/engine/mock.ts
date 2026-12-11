@@ -53,7 +53,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, modifiedSample } from "./mock-file-changes";
+import { type MockFileChange, answerMockCommit, answerMockDiscard, answerMockIndexWrite, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, emptyUntracked, modifiedSample } from "./mock-file-changes";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
 import { type MockSampleAgent, type SampleTerminals, startSampleAgents } from "./mock-sample-agents";
@@ -1399,6 +1399,19 @@ export function createMockEngine(
 		const onDiskAlready = files.some(({ change }) => change.path === path && (change.area === "unstaged" || change.area === "untracked" || change.area === "conflicted"));
 		if (!onDiskAlready) fileChangeLists.set(worktreePath, [...files, modifiedSample(path)]);
 	};
+	/** A new file, as Git would list it next: untracked in the row's counts and in the Changes list. */
+	const markUntracked = (repositoryPath: string, worktreePath: string, path: string) => {
+		const before = current.find(repository => repository.path === repositoryPath)?.worktrees.find(worktree => worktree.path === worktreePath);
+		if (!before || before.changes.kind !== "known") return;
+		// Read before the counts change, so the list made up from them does not hold the file already.
+		const files = filesOf(before);
+		current = current.map(repository => repository.path !== repositoryPath ? repository : {
+			...repository,
+			worktrees: repository.worktrees.map(worktree => worktree.path !== worktreePath || worktree.changes.kind !== "known" ? worktree
+				: { ...worktree, changes: { ...worktree.changes, untracked: [...worktree.changes.untracked, path] } }),
+		});
+		fileChangeLists.set(worktreePath, [...files, emptyUntracked(path)]);
+	};
 	let writeDelay = 0;
 	const chopFiles = createMockChops();
 	/** As the main process: a repository in the list, its main checkout's file. The mock's main checkouts are always there. */
@@ -2072,6 +2085,13 @@ export function createMockEngine(
 			const answer = worktreeFiles.write(request, listed.worktree.path, files);
 			const rewritten = before.outcome === "read" && before.content.kind === "text" && before.content.text === request.text;
 			if (answer.outcome === "saved" && !rewritten && !mockIgnored(request.path)) markModified(request.repository, listed.worktree.path, request.path);
+			return answer;
+		},
+		async createWorktreeFile(request) {
+			const listed = listedForChanges(request.repository, request.worktree);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "Nothing was made.").replace("so no changes were read", "so nothing was made") };
+			const answer = worktreeFiles.create(listed.worktree.path, request.path, filesOf(listed.worktree));
+			if (answer.outcome === "created" && !mockIgnored(request.path)) markUntracked(request.repository, listed.worktree.path, request.path);
 			return answer;
 		},
 		async listWorktreeFolder(request) {

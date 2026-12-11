@@ -22,6 +22,7 @@ import type { IndexWriteRequest, IndexWriteResult } from "./index-writes";
 import type { CommitRequest, CommitResult } from "./commit-staged";
 import type { GenerateTextRequest, GenerateTextResult } from "./generate-text";
 import type { DiscardRequest, DiscardResult } from "./discard-files";
+import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "./new-file";
 import type { OutsideFileRequest, WorktreeFileRequest, WorktreeFileResult, WorktreeFileWriteRequest, WorktreeFileWriteResult } from "./worktree-files";
 import type { WorktreeFolderChange, WorktreeFolderRequest, WorktreeFolderResult, WorktreeFolderWatch } from "./worktree-folders";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
@@ -1368,6 +1369,16 @@ export interface Engine {
 	 * text now, nothing is written and the answer is "changed". Runs no Git.
 	 */
 	writeWorktreeFile(request: WorktreeFileWriteRequest): Promise<WorktreeFileWriteResult>;
+	/**
+	 * Make one new, empty file in a worktree, from the Files panel's New file
+	 * box, with any folders missing on the way, under the same rules as
+	 * `writeWorktreeFile`: only inside a listed worktree, never through a link
+	 * that leads out, and never in `.git`. The name must pass
+	 * `newFilePathProblem` (./new-file.ts). It never writes over anything: when
+	 * a file, folder, or link of that name is there, nothing is made and the
+	 * answer is "exists". Every refusal leaves the disk as it was. Runs no Git.
+	 */
+	createWorktreeFile(request: WorktreeFileCreateRequest): Promise<WorktreeFileCreateResult>;
 	/**
 	 * The entries of one folder of a worktree of a repository in the list,
 	 * for the file explorer: folders first, `.git` left out, each marked when

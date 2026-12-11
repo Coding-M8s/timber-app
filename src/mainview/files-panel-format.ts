@@ -13,6 +13,8 @@ export const FILES_CLOSE_LABEL = "Hide the files panel";
 export const FILES_IGNORED_LABEL = "Show ignored files";
 export const FILES_FILTER_LABEL = "Filter files";
 export const COLLAPSE_FOLDERS_LABEL = "Collapse all folders";
+export const NEW_FILE_LABEL = "New file";
+export const NEW_FILE_NAME_LABEL = "Name of the new file";
 export const NO_FOLDER_OPEN = "No folder is open.";
 export const FILES_NOT_READ = "The files are not read yet.";
 
@@ -49,13 +51,33 @@ export function describeFilesPanelEmpty(selected: { name: string; pathExists: bo
  * when that fails, as its folders still show.
  */
 export function collapseUnavailable(state: AppState): string | null {
+	const read = readTree(state);
+	return typeof read === "string" ? read : hasOpenFolder(treeRows(read)) ? null : NO_FOLDER_OPEN;
+}
+
+/** The selected worktree's tree once its own folder was read, or why there is none: no worktree, its folder missing, or not read (yet). */
+function readTree(state: AppState): WorktreeTree | string {
 	const selected = selectedWorktree(state);
-	const empty = describeFilesPanelEmpty(selected ? { name: worktreeLabel(selected.worktree), pathExists: selected.worktree.pathExists } : null);
-	if (selected === null || empty !== null) return empty;
-	const tree = state.fileTree.trees[selected.worktree.id];
+	if (selected === null) return describeFilesPanelEmpty(null)!;
+	const empty = describeFilesPanelEmpty({ name: worktreeLabel(selected.worktree), pathExists: selected.worktree.pathExists });
+	return empty ?? treeOnceRead(state.fileTree.trees[selected.worktree.id]);
+}
+
+/** A tree once its own folder was read, or why it was not (yet). */
+function treeOnceRead(tree: WorktreeTree | undefined): WorktreeTree | string {
 	const root = tree?.listings[""];
 	if (!tree || !root || root.entries === null) return root?.failure ?? FILES_NOT_READ;
-	return hasOpenFolder(treeRows(tree)) ? null : NO_FOLDER_OPEN;
+	return tree;
+}
+
+/**
+ * Why no new file can be made in the selected worktree now, or null when
+ * one can: a worktree is selected, its folder is there, and its own folder
+ * was read, as the name box opens in the tree.
+ */
+export function newFileUnavailable(state: AppState): string | null {
+	const read = readTree(state);
+	return typeof read === "string" ? read : null;
 }
 
 /** A row of the files that match the filter: a folder on the way to one, or a file whose name matches. */

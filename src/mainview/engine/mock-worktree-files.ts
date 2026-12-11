@@ -3,6 +3,7 @@ import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProbl
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
 import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, changedOnDisk, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
+import { NOT_CREATED, type WorktreeFileCreateResult, newFilePathProblem } from "../../shared/new-file";
 
 /**
  * A file on the pretend disk: its text, bytes that are not text, or a folder.
@@ -109,6 +110,8 @@ export interface MockWorktreeFiles {
 	set(worktree: string, path: string, file: MockWorktreeFile | null): void;
 	/** Save text over a file that is there, as the main process does, refusing as it does. */
 	write(request: Pick<WorktreeFileWriteRequest, "path" | "text" | "expected">, worktree: string, changes: readonly MockFileChange[]): WorktreeFileWriteResult;
+	/** Make a new, empty file and the folders missing on the way, refusing as the main process does (see src/bun/create-worktree-file.ts). */
+	create(worktree: string, path: string, changes: readonly MockFileChange[]): WorktreeFileCreateResult;
 	/** A file outside every worktree by its complete path, as the main process reads one (`readFileOutside`), or as a picture with `image`. */
 	readOutside(path: string, image?: boolean): WorktreeFileResult;
 	/** One folder of the pretend disk, as the main process lists one (see src/bun/worktree-folders.ts). */
@@ -233,6 +236,27 @@ function listFolder(set: SetFiles, worktree: string, folder: string, changes: re
 	return { outcome: "listed", folder, ...listedEntries(folderEntries(folder, present, folders), ignored) };
 }
 
+function createFile(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[]): WorktreeFileCreateResult {
+	const problem = newFilePathProblem(path);
+	if (problem !== null) return { outcome: "invalid", path, message: `${problem} ${NOT_CREATED}` };
+	const parts = path.split("/");
+	for (let length = 1; length < parts.length; length++) {
+		const refused = folderRefusal(fileOf(set, worktree, parts.slice(0, length).join("/"), changes), path, parts.slice(0, length).join("/"));
+		if (refused !== null) return refused;
+	}
+	const there = fileOf(set, worktree, path, changes) !== null || presentPaths(set, worktree, changes).some(other => other.startsWith(`${path}/`));
+	if (there) return { outcome: "exists", path, message: `${path} is there already. ${NOT_CREATED}` };
+	setFile(set, worktree, path, "");
+	return { outcome: "created", path };
+}
+
+/** Why nothing may go in the folder `shown` on the way to a new file, as it is a link or a file, or null when it is a folder or missing. */
+function folderRefusal(file: MockWorktreeFile | null, path: string, shown: string): WorktreeFileCreateResult | null {
+	if (file === null || (typeof file !== "string" && file.kind === "folder")) return null;
+	if (typeof file !== "string" && file.kind === "link") return { outcome: "outside", path, message: `${shown} leads outside this worktree, to ${file.target}. ${NOT_CREATED}` };
+	return { outcome: "not-a-file", path, message: `${shown} is a file, so nothing can go in it. ${NOT_CREATED}` };
+}
+
 /** Every file there, folders left out, the ignored ones after the others when asked. */
 function listFiles(set: SetFiles, worktree: string, changes: readonly MockFileChange[], ignored: boolean): WorktreeFilesResult {
 	const files = presentPaths(set, worktree, changes).filter(path => {
@@ -259,6 +283,7 @@ export function createMockWorktreeFiles(): MockWorktreeFiles {
 		read: (worktree, path, changes, image) => readFile(set, worktree, path, changes, image),
 		readOutside,
 		write: (request, worktree, changes) => writeFile(set, request, worktree, changes),
+		create: (worktree, path, changes) => createFile(set, worktree, path, changes),
 		list: (worktree, folder, changes, ignored) => listFolder(set, worktree, folder, changes, ignored),
 		files: (worktree, changes, ignored) => listFiles(set, worktree, changes, ignored),
 		texts: (worktree, changes) => listTexts(set, worktree, changes),

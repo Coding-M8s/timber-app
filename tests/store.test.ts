@@ -251,6 +251,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readFileStamp: async () => "missing",
 		readImageFile: async request => ({ outcome: "missing", path: request.path, message: `${request.path} is not there.` }),
 		writeWorktreeFile: async request => ({ outcome: "missing", path: request.path, message: `${request.path} is not in this worktree.` }),
+		createWorktreeFile: async request => ({ outcome: "created", path: request.path }),
 		listWorktreeFolder: async request => ({ outcome: "listed", folder: request.folder, entries: [], more: 0 }),
 		listWorktreeFiles: async () => ({ outcome: "listed", files: [], complete: true }),
 		searchWorktreeText: async () => ({ outcome: "found", matches: [], cut: null }),

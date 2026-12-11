@@ -5,6 +5,8 @@ import { relativePathProblem } from "../shared/file-changes";
 import { messageOf } from "../shared/error-message";
 import { MAX_IMAGE_BYTES } from "../shared/image-files";
 import { type FileContent, MAX_FILE_BYTES, type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, NOT_SAVED, changedOnDisk, readAnswer, textToSaveProblem } from "../shared/worktree-files";
+import type { WorktreeFileCreateRequest, WorktreeFileCreateResult } from "../shared/new-file";
+import { createWorktreeFile } from "./create-worktree-file";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 
 const NOT_READ = "The file was not read.";
@@ -20,6 +22,8 @@ export interface WorktreeFiles {
 	/** A file anywhere on disk, by its complete path, read-only (see `readFileOutside` in src/shared/engine.ts). */
 	readOutside(request: OutsideFileRequest): Promise<WorktreeFileResult>;
 	write(request: WorktreeFileWriteRequest): Promise<WorktreeFileWriteResult>;
+	/** A new, empty file, with the folders missing on the way (see `createWorktreeFile` in src/shared/engine.ts). */
+	create(request: WorktreeFileCreateRequest): Promise<WorktreeFileCreateResult>;
 	/** The picture a read found the file to be, read whole (see `readImageFile` in src/shared/engine.ts). */
 	readImage(request: WorktreeFileRequest | OutsideFileRequest): Promise<WorktreeFileResult>;
 	/** What the file is on disk now, as a short text that changes with it (see `readFileStamp` in src/shared/engine.ts). */
@@ -246,6 +250,8 @@ async function stampFile(request: WorktreeFileRequest | OutsideFileRequest): Pro
  *   file, no temporary file beside it, and its mode and links stay as they
  *   are. It never creates a file, and it writes nothing when the file holds
  *   something other than the text the window edited.
+ * - `create` is the only way a file is made: a new, empty one that was not
+ *   there, never over anything (see ./create-worktree-file.ts).
  * - Git is not run.
  */
 export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): WorktreeFiles {
@@ -258,6 +264,8 @@ export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): Wo
 		},
 
 		stamp: stampFile,
+
+		create: request => createWorktreeFile(findRepository, request),
 
 		async readImage(request) {
 			const asked = request as Partial<WorktreeFileRequest> | null;

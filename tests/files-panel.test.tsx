@@ -4,7 +4,7 @@ import { App } from "../src/mainview/App";
 import { keyboardToFileTree } from "../src/mainview/components/FilesPanel";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { treeRows } from "../src/mainview/file-tree";
-import { COLLAPSE_FOLDERS_LABEL, FILES_NOT_READ, NO_FOLDER_OPEN, collapseUnavailable, takesFilesPanelKey } from "../src/mainview/files-panel-format";
+import { COLLAPSE_FOLDERS_LABEL, FILES_NOT_READ, NEW_FILE_LABEL, NO_FOLDER_OPEN, collapseUnavailable, newFileUnavailable, takesFilesPanelKey } from "../src/mainview/files-panel-format";
 import { NO_WORKTREE_SELECTED, paletteEntries, paletteScope, paletteView } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { chopsPanelShown, filesPanelShown, sidePanelView } from "../src/mainview/store/state";
@@ -476,5 +476,68 @@ describe("the file explorer's folders", () => {
 		store.setFolderOpen(PRIMARY.id, "docs", true);
 		await settle();
 		expect(engine.readWorktreeFileNow(PRIMARY.path, "README.md")).toBe(before);
+	});
+});
+
+describe("New file in the file explorer (issue 755)", () => {
+	test("is in the header after Collapse, before Close, named, and dimmed with the reason until the worktree's files are read", async () => {
+		const { store } = await startedStore();
+		store.toggleSidePanel("files");
+		// Shown, before its first folder is read.
+		expect(newFileUnavailable(store.getState())).toBe(FILES_NOT_READ);
+		await settle();
+		expect(newFileUnavailable(store.getState())).toBeNull();
+		const markup = render(store);
+		const order = ["files-panel-collapse", "files-panel-new-file", 'class="side-panel-divider"', "chops-panel-close"].map(part => markup.indexOf(part));
+		expect(order.every(at => at >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
+		expect(markup).toMatch(new RegExp(`files-panel-new-file" aria-label="${NEW_FILE_LABEL}" title="${NEW_FILE_LABEL}" aria-disabled="false"`));
+		store.select(MISSING.id);
+		expect(render(store)).toMatch(/files-panel-new-file" aria-label="New file" title="New file\. The folder of [^"]+ is missing\." aria-disabled="true"/);
+	});
+
+	test("makes the file, opens and reads the folders on its way, selects nothing else, and opens it in a kept file tab ready for typing", async () => {
+		const { engine, store } = await startedStore();
+		store.toggleSidePanel("files");
+		await settle();
+		expect(await store.createFile(PRIMARY.id, "notes/today.md")).toBeNull();
+		await settle();
+		expect(store.getState().fileTree.trees[PRIMARY.id]!.expanded).toContain("notes");
+		expect(rowsOf(store)).toContain("notes/today.md");
+		const state = store.getState();
+		expect(state.tab).toBe("workspace");
+		// Markdown too opens to type in, with the caret at its start, in a tab of its own rather than a preview.
+		const opened = state.files[state.shownDocs[PRIMARY.id]!];
+		expect(opened).toMatchObject({ path: "notes/today.md", mode: "edit", preview: false, goTo: { line: 1, column: 1 } });
+		expect(opened!.result).toEqual({ outcome: "read", path: "notes/today.md", content: { kind: "text", text: "", lines: 0 } });
+		// Marked as new, as Git would list it.
+		expect(state.fileTree.trees[PRIMARY.id]!.marks?.files["notes/today.md"]).toBe("untracked");
+		expect((await engine.readWorktreeFile({ repository: sampleRepositories[0]!.path, worktree: PRIMARY.path, path: "notes/today.md" })).outcome).toBe("read");
+	});
+
+	test("with unsaved edits in another tab, it opens the new file beside them without asking, and the edits stay", async () => {
+		const { store } = await startedStore();
+		store.toggleSidePanel("files");
+		await settle();
+		store.openFile(PRIMARY.id, "report.txt");
+		await settle();
+		const edited = store.getState().shownDocs[PRIMARY.id]!;
+		store.changeDraft(edited, "mine\n");
+		expect(await store.createFile(PRIMARY.id, "notes.md")).toBeNull();
+		await settle();
+		const state = store.getState();
+		expect(state.dialog).toBeNull();
+		expect(state.shownDocs[PRIMARY.id]).not.toBe(edited);
+		expect(state.files[state.shownDocs[PRIMARY.id]!]).toMatchObject({ path: "notes.md", mode: "edit", goTo: { line: 1, column: 1 } });
+		expect(state.files[edited]).toMatchObject({ path: "report.txt", draft: "mine\n" });
+	});
+
+	test("answers why a name is refused, and opens nothing", async () => {
+		const { store } = await startedStore();
+		store.toggleSidePanel("files");
+		await settle();
+		expect(await store.createFile(PRIMARY.id, "README.md")).toBe("README.md is there already. Nothing was made.");
+		expect(await store.createFile(PRIMARY.id, "a|b.md")).toBe("a|b.md has |, which Windows does not allow in a name. Nothing was made.");
+		expect(store.getState().files).toEqual({});
 	});
 });
