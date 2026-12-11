@@ -458,6 +458,6 @@ describe("the chops panel as drawn, with runs", () => {
 		const panel = render(store).split('id="chops-panel"')[1]!;
 		expect(panel).toMatch(new RegExp(`aria-label="Run Test" aria-disabled="true" aria-describedby="[^"]+-text-0 [^"]+-footer" title="${NO_WORKTREE_SELECTED}"`));
 		expect(panel).not.toMatch(/chops-panel-run"[^>]* disabled=""/);
-		expect(panel).toContain(`class="chops-panel-footer">${NO_WORKTREE_SELECTED}</p>`);
+		expect(panel).toContain(`class="chops-panel-footer" title="${NO_WORKTREE_SELECTED}">${NO_WORKTREE_SELECTED}</p>`);
 	});
 });

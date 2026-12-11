@@ -12,7 +12,7 @@ import {
 } from "../chops-panel-steps";
 import {
 	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_FILTER_LABEL, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_TABS,
-	MOVE_CHOP_HINT, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
+	MOVE_CHOP_HINT, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
 	favoriteChopHint, favoriteChopLabel, moveChopLabel, takesChopsPanelKey,
 } from "../chops-panel-format";
 import { MOVE_REPOSITORY_SHORTCUTS, dragsNow, moveStep } from "../repository-drag";
@@ -25,6 +25,7 @@ import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-for
 import { ChopFormView, DeleteChopView, FileChopView } from "./ChopEditor";
 import { estimateTerminalSize } from "./TerminalPanel";
 import { WorktreeMenu } from "./WorktreeMenu";
+import { PanelEmpty, PanelError, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
 
@@ -884,6 +885,23 @@ function rowRun(p: Panel, row: ChopsPanelRow, index: number) {
 	);
 }
 
+/** A chop's text in two lines, with "Show all" when it is longer (issue 757). */
+function ChopText({ id, name, text }: { id: string; name: string; text: string }) {
+	const [whole, setWhole] = useState(false);
+	const long = chopTextIsLong(text);
+	return (
+		<>
+			{/* Focusable, so a long text that scrolls can be read by keyboard before it runs. */}
+			<pre id={id} className={long && !whole ? "chops-panel-text clamped" : "chops-panel-text"} data-chop-text={name} tabIndex={0}>{text}</pre>
+			{long && (
+				<button type="button" className="text-button chops-panel-show-all" aria-expanded={whole} aria-controls={id} onClick={() => setWhole(value => !value)}>
+					{whole ? "Show less" : "Show all"}
+				</button>
+			)}
+		</>
+	);
+}
+
 /** A row as listed, when it is not the chop open in the panel. */
 function rowView(p: Panel, row: ChopsPanelRow, index: number) {
 	return (
@@ -895,8 +913,7 @@ function rowView(p: Panel, row: ChopsPanelRow, index: number) {
 				{rowActions(p, row, index)}
 				{rowRun(p, row, index)}
 			</div>
-			{/* Focusable, so a long text that scrolls can be read by keyboard before it runs. */}
-			<pre id={textId(p, index)} className="chops-panel-text" data-chop-text={row.chop.name} tabIndex={0}>{row.chop.text}</pre>
+			<ChopText id={textId(p, index)} name={row.chop.name} text={row.chop.text} />
 		</>
 	);
 }
@@ -1053,8 +1070,13 @@ function rowLists(p: Panel) {
 	);
 }
 
-function emptyNote({ model }: Panel) {
-	return model.empty !== null && <p className="dialog-note" role={model.reading ? "status" : undefined}>{model.empty}</p>;
+/** The panel's state when it lists no chop: reading, none to list yet, or no worktree to list them for (issue 757). */
+function emptyNote(p: Panel) {
+	const { model } = p;
+	if (model.empty === null) return null;
+	if (model.reading) return <PanelLoading label={model.empty} rows={6} />;
+	if (model.repository === null) return <PanelEmpty icon="chops" title="No worktree selected" text={model.empty} />;
+	return <PanelEmpty icon="chops" title="No chops yet" text={model.empty} action={emptyNewButton(p)} />;
 }
 
 /** Whether the empty panel offers a button to make the first chop. */
@@ -1064,7 +1086,7 @@ export function offersEmptyNew({ model, newBlocked, editing }: Pick<Panel, "mode
 
 function emptyNewButton(p: Panel) {
 	return offersEmptyNew(p) && (
-		<button type="button" className="button quiet chops-panel-empty-new" data-side-panel-focus="state" onClick={() => openNew(p)}>{CHOPS_NEW_LABEL}</button>
+		<button type="button" className="button small chops-panel-empty-new" data-side-panel-focus="state" onClick={() => openNew(p)}>{CHOPS_NEW_LABEL}</button>
 	);
 }
 
@@ -1072,9 +1094,10 @@ function panelBody(p: Panel) {
 	return (
 		<>
 			{p.editorOnTop && editor(p)}
-			{p.model.failure !== null && <p className="dialog-note">{p.model.failure}</p>}
+			{p.model.failure !== null && (
+				<PanelError title="Could not read the chops" detail={p.model.failure} onRetry={() => p.model.repository !== null && readListedAgain(p.store, p.model.repository)} />
+			)}
 			{emptyNote(p)}
-			{emptyNewButton(p)}
 			{p.listed && rowLists(p)}
 		</>
 	);
@@ -1112,7 +1135,7 @@ function panelView(p: Panel) {
 			closeLabel={CHOPS_CLOSE_LABEL}
 			actions={newChopButton(p)}
 			toolbar={p.listed && panelTools(p)}
-			footer={p.listed && <p id={footerId(p)} className="chops-panel-footer">{p.model.footer}</p>}
+			footer={p.listed && <p id={footerId(p)} className="chops-panel-footer" title={p.model.footer}>{p.model.footer}</p>}
 			extra={
 				<>
 					<p className="visually-hidden" role="status" aria-live="polite">{saidText(p.said)}</p>

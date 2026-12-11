@@ -12782,3 +12782,26 @@ pre:focus-visible {
 .changes-panel .side-panel-footer .review-body[hidden] {
 	display: none;
 }
+
+/* A chop's text shows two lines until "Show all" (issue 757); the whole text is still read by a screen reader. */
+.chops-panel-text.clamped {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
+	max-height: none;
+}
+
+.chops-panel-show-all {
+	align-self: flex-start;
+	margin-top: 2px;
+	font-size: 12px;
+}
+
+/* The footer is one line, cut with an ellipsis; its whole text is in its tooltip. */
+.chops-panel-footer {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

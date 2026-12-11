@@ -323,7 +323,7 @@ export function chopRowMenuItems(source: ChopSource, editBlocked: string | null)
 	const off = editBlocked !== null;
 	return [
 		{ id: "edit", label: "Edit", disabled: off, note: editBlocked, description: off ? null : "Change it here. Settings shows the same chops." },
-		{ id: "delete", label: "Delete", disabled: off, note: null, description: editBlocked ?? "Asks first." },
+		{ id: "delete", label: "Delete…", disabled: off, note: null, description: editBlocked ?? "Asks first." },
 	];
 }
 
@@ -408,4 +408,10 @@ export function chopsDragScroll(y: number, top: number, bottom: number): number 
 	if (y < top + edge) return -speed(top + edge - y);
 	if (y > bottom - edge) return speed(y - (bottom - edge));
 	return 0;
+}
+
+/** Whether a chop's text is longer than the two lines a row shows, so the row offers "Show all": more than two lines, or a line too long for them. */
+export function chopTextIsLong(text: string): boolean {
+	const lines = text.split("\n");
+	return lines.length > 2 || lines.some(line => line.length > 60);
 }
