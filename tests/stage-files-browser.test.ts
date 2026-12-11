@@ -122,7 +122,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 		await page.until(`${FOCUSED} === "Staged src/total.ts"`, "the keyboard went to the first file staged");
 	}, 30_000);
 
-	test("at the panel's narrowest the bar keeps Stage all and Refresh inside it, the count giving way", async () => {
+	test("at the panel's narrowest the bar keeps Stage all inside it, the count giving way, and Refresh stays in the header", async () => {
 		await page.evaluate(`${STORE}.resizeChopsPanel(0)`);
 		await page.until(`document.querySelector(".changes-panel").getBoundingClientRect().width <= 260`, "the panel went to its narrowest");
 		const fits = await page.evaluate<boolean>(`(() => {
@@ -132,7 +132,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 				const own = button.getBoundingClientRect();
 				return own.left >= box.left && own.right <= box.right && own.top >= box.top && own.bottom <= box.bottom;
 			});
-			return inside && bar.querySelectorAll(".text-button").length === 2 && bar.scrollWidth <= bar.clientWidth;
+			const refresh = document.querySelector(".changes-panel .side-panel-refresh");
+			return inside && bar.querySelectorAll(".text-button").length === 1 && bar.scrollWidth <= bar.clientWidth && refresh !== null && !bar.contains(refresh);
 		})()`);
 		expect(fits).toBe(true);
 	}, 30_000);
