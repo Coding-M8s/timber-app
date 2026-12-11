@@ -4322,7 +4322,17 @@ Each repository's board lists issues that Timber reads with its own logins.
   per-issue actions; `IssueParts.tsx` holds the label chip (`labelColor`,
   a hash of the lowercased name into the five theme tag colors) and the
   initials (`initialsOf`), with nothing of the board, for later use in an
-  issue's details. `issueStatusShown` colors a Project Status by its option's
+  issue's details. `LabelChips` shows the first `CARD_LABEL_LIMIT` (3) of
+  a card's labels or `ROW_LABEL_LIMIT` (4) of a row's, both beside
+  `shownLabels`, and a "+N more" button (`moreLabelsName`) for the rest,
+  issue 765. Whether the rest is shown is that component's own state,
+  so each card and row has its own and nothing is saved. The rest goes
+  in a `.label-chips-rest` box with the button last, so the button is one
+  element open and closed and keeps the keyboard; in a List row that box
+  takes the cell's width (`width: 0; min-width: 100%`) and wraps below the
+  first labels, which keep one line (`min-width: max-content`), so opening
+  one row neither widens the Labels column nor squeezes it below the first
+  labels; it gives up at most the button's width. `issueStatusShown` colors a Project Status by its option's
   category once the options are read, else by the issue's open or
   closed. The sprint bar counts closed issues of those listed
   (`sprintProgress`), by their option's category when laid out by a

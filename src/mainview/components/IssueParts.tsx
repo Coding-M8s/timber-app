@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { initialsOf, labelColor, shownLabels } from "../issue-view-format";
+import { type CSSProperties, useState } from "react";
+import { initialsOf, labelColor, moreLabelsName, shownLabels } from "../issue-view-format";
 import type { IssueMilestoneField } from "../../shared/issue-milestone";
 import { MILESTONE_TEXT, describeIssueMilestone } from "../milestone-format";
 import { priorityMark } from "../issue-fields-format";
@@ -21,15 +21,41 @@ export function LabelChip({ name }: { name: string }) {
 	);
 }
 
-/** An issue's labels in the tracker's order, the first `limit` of them with "+N" for the rest, whose tooltip names them. Nothing when there are none or they are unknown. */
+/**
+ * An issue's labels in the tracker's order, the first `limit` of them with
+ * a "+N more" button for the rest (issue 765), whose tooltip names them.
+ * Pressed, it shows the rest in place, wrapped onto lines of their own, and
+ * reads "Show less", which hides them again. It stays the same button, so
+ * the keyboard stays on it both ways. Whether they are shown is kept only
+ * while the card or row is drawn. Nothing when there are no labels or they
+ * are unknown.
+ */
 export function LabelChips({ labels, limit }: { labels: readonly string[] | null; limit?: number }) {
+	const [opened, setOpened] = useState(false);
 	const { shown, more } = shownLabels(labels, limit ?? Number.POSITIVE_INFINITY);
+	// Labels that fall to the cap close it, so ones added later start hidden again.
+	if (opened && more === 0) setOpened(false);
 	if (shown.length === 0) return null;
 	const rest = (labels ?? []).slice(shown.length);
+	const open = opened && more > 0;
 	return (
-		<span className="label-chips" aria-label={`Labels: ${(labels ?? []).join(", ")}`}>
-			{shown.map(name => <LabelChip key={name} name={name} />)}
-			{more > 0 && <span className="label-chip label-chip-more" title={rest.join(", ")}>+{more}</span>}
+		<span className={open ? "label-chips open" : "label-chips"} aria-label={`Labels: ${(labels ?? []).join(", ")}`}>
+			{shown.map((name, index) => <LabelChip key={`${index}:${name}`} name={name} />)}
+			{more > 0 && (
+				<span className={open ? "label-chips-rest open" : "label-chips-rest"}>
+					{open && rest.map((name, index) => <LabelChip key={`${shown.length + index}:${name}`} name={name} />)}
+					<button
+						type="button"
+						className="label-chip label-chip-more"
+						aria-expanded={open}
+						aria-label={open ? undefined : moreLabelsName(more)}
+						title={open ? undefined : rest.join(", ")}
+						onClick={() => setOpened(!open)}
+					>
+						{open ? "Show less" : `+${more} more`}
+					</button>
+				</span>
+			)}
 		</span>
 	);
 }
