@@ -1,4 +1,5 @@
 import { type AgentSkillAction, type AgentSkillResult, type AgentSkillView, agentSkillCommand } from "../../shared/agent-skill";
+import { createReviewComments } from "./review-comments";
 import { RESOLVE_ALREADY_RUNNING } from "../rebase-format";
 import { type AgentSetting, sameAgentSettings, samePlanLimits } from "../../shared/agent";
 import type { AgentId } from "../../shared/agent-registry";
@@ -864,6 +865,10 @@ export interface AppStore extends Pick<Engine, "setPhoneNotify" | "testPhoneNoti
 	 * not kept, or null. Nothing is sent: notes wait in `reviews`.
 	 */
 	addReviewNote(worktreeId: string, note: Omit<ReviewNote, "id" | "outdated">): string | null;
+	/** The Base comparison opened for a worktree: read its pull request's review comments unless they are kept for its branch. */
+	openReviewComments(repositoryPath: string, worktreeId: string): Promise<void>;
+	/** Read a worktree's review comments again, as Refresh does, with the Timber command it shows. */
+	refreshReviewComments(repositoryPath: string, worktreeId: string): Promise<void>;
 	/** Change what a kept note says. Answers why it was not changed, or null. */
 	editReviewNote(worktreeId: string, id: string, text: string): string | null;
 	deleteReviewNote(worktreeId: string, id: string): void;
@@ -2779,6 +2784,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openDialog: request => openDialog(request),
 		showToast: (text, problem) => showToast(text, problem),
 	});
+	const reviewComments = createReviewComments({ engine, state: () => state, update: patch => update(patch), worktreeOf, unheard });
 	const changesView = createChangesView({
 		engine,
 		state: () => state,
@@ -7012,6 +7018,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		takeKeyboard: changesView.takeKeyboard,
 		compareChanges,
 		chooseDiffLayout,
+		...reviewComments,
 		addReviewNote(worktreeId, note) {
 			const text = normalizeNoteText(note.text);
 			const problem = noteProblem(text);

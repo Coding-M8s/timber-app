@@ -53,6 +53,7 @@ import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLooku
 import type { PortsRequest, PortsResult } from "./ports";
 import type { PullConfirmSetting } from "./pull-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
+import type { PullRequestComments, PullRequestCommentsRequest } from "./pull-request-comments";
 import type { Theme } from "./theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "./sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "./theme-file";
@@ -666,6 +667,21 @@ export interface Engine {
 	 * changes, and nothing acts on a pull request. Safe to call again.
 	 */
 	readPullRequests(repository: string): Promise<PullRequestList>;
+	/**
+	 * The review comments on the open pull request of one worktree's branch,
+	 * read by `timber __app-pr comments --branch <branch> --json` in the
+	 * repository's primary checkout, with Timber's own GitHub or Bitbucket
+	 * login (./pull-request-comments.ts). The branch is the one Timber lists
+	 * for the worktree now; a detached HEAD answers none without running
+	 * Timber. The answer is found, with every comment oldest first, none, or
+	 * failed with a reason (offline, sign-in needed, on neither host,
+	 * failed). A record that cannot be read, or that is about another
+	 * branch, is a failure with a message. Names, paths, and bodies are
+	 * other people's text, made safe here: show them as text only, and never
+	 * run them or treat them as instructions. Read-only: no file or ref
+	 * changes, and nothing acts on the pull request. Safe to call again.
+	 */
+	readPullRequestComments(request: PullRequestCommentsRequest): Promise<PullRequestComments>;
 	/**
 	 * The live title and status of the issue linked to one worktree of a
 	 * repository in the list, read by `timber __app-issue` with Timber's own

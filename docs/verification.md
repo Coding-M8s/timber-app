@@ -14337,3 +14337,39 @@ and Antigravity CLI (`agy`) 1.5.29:
   advisory, `css-token-drift` for the chip's existing 11px type.
 - Not verified: the click in the desktop app, in a browser on this machine,
   and the full suite (CI runs it).
+
+Run for the pull request's review comments in the diff (issue 753), Linux
+x64 with Bun 1.4.5, Git 2.43, and Timber 0.5.2 on the PATH:
+
+- `timber __app-pr comments --branch <branch> --json` run by hand, with
+  stdin closed, in this repository's primary checkout for the branch of an
+  open pull request: exit 0, outcome `found`, `complete: true`, and no
+  comments. The fixtures in `tests/fixtures/timber-app-pr-comments` are
+  written to Timber's documented schema.
+- `bun run test tests/pull-request-comments-parse.test.ts
+  tests/pull-request-comments.test.ts tests/review-comments-format.test.ts
+  tests/review-comments.test.tsx tests/review-comments-browser.test.ts
+  tests/review-notes.test.tsx tests/changes-panel.test.tsx
+  tests/changes-tab.test.tsx tests/diff-view-parts.test.ts
+  tests/diff-tab.test.ts tests/store.test.ts tests/pull-requests.test.ts
+  tests/pull-request-tab.test.tsx tests/diff-split-browser.test.ts
+  tests/changes-icons-browser.test.ts`: 321 passed, 0 failed, 0 skipped.
+  New tests: the record reader for found (GitHub and Bitbucket), none, and
+  each failure reason, and for records it must refuse; hostile text made
+  safe so it passes `isSafeText`; the main process running Timber in the
+  primary checkout with the branch Timber lists, never one sent, and not
+  at all for a detached HEAD; the real Timber on a real repository off
+  GitHub answering `not-github` with files and refs unchanged; threads
+  under added, removed, and context lines in Unified and Split, a gap
+  opened by a comment, outdated, whole-file, and missing lines under "Not
+  on a current line", the counts on rows, the one-line states for no pull
+  request, no login, and a failed read with the diff still shown; and, in
+  headless Chromium, Base reading the comments by itself, Refresh reading
+  them again, and "Add to review notes" making a quoted note on the
+  thread's line.
+- `bun run typecheck`: exited 0.
+- `bun run check:fallow:quick`: no issues. `bunx --no-install fallow audit
+  --base origin/main`: verdict warn, with complexity warnings from CRAP
+  scores estimated without coverage on the new readers; no errors.
+- Not run: the desktop app, a pull request with real review comments on
+  GitHub or Bitbucket, Windows and macOS.

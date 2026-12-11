@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "branch": "feat/login", "pullRequestRepository": {"host": "github", "owner": "example", "name": "app"}, "outcome": "failed", "reason": "sign-in-needed", "diagnostic": "No usable GitHub login. Run gh auth login or set GH_TOKEN.", "pullRequest": null, "complete": true, "comments": []}

@@ -7858,6 +7858,60 @@ the Send prompt dialog, `src/mainview/components/AgentChoices.tsx`.
   whether it passes mode 2004 on and a raw `ESC [200~` through is not
   known.
 
+## Review comments from the pull request
+
+Issue 753. In the Changes view's Base comparison, the review comments on
+the open pull request of the worktree's branch show on their lines in the
+diff, so the person can read them, or hand them to an agent, without the
+web.
+
+- **Where they come from.** `Engine.readPullRequestComments({ repository,
+  worktree })`. The main process (`src/bun/pull-request-comments.ts`)
+  takes the worktree's branch from Timber's listing now, never from the
+  request; a detached HEAD answers none and runs nothing. It runs `timber
+  __app-pr comments --branch <branch> --json` in the primary checkout, as
+  an executable plus arguments, with standard input closed and a 30 second
+  limit (Timber's own network limit is 15). Timber reads GitHub or
+  Bitbucket Cloud with its own login, so the app holds no token. The
+  command needs Timber 0.5.2; an older one refuses it, and that is shown
+  as a failed read. Read-only: no file, ref, or pull request changes, which
+  `tests/pull-request-comments.test.ts` checks against a real Timber and a
+  real repository.
+- **The record** (`src/shared/pull-request-comments.ts`). Version 1 of
+  Timber's comments record. The answer is found (the pull request, whether
+  Timber read every comment, and the comments oldest first), none, or
+  failed with Timber's reason (`offline`, `sign-in-needed`, `not-github`,
+  `failed`) and its diagnostic; a record that cannot be read, is about
+  another branch, or whose exit code disagrees with its outcome is a
+  failure with a message, never a shorter answer. Names, paths, and bodies
+  are other people's text: every character `isSafeText` refuses becomes
+  U+FFFD, so a body always passes it, and nothing of a record is logged.
+- **When they are read** (`src/mainview/store/review-comments.ts`). When
+  Base shows for a worktree, unless its comments are kept for its branch,
+  and again from "Refresh comments", whose tooltip is the Timber command.
+  When the pull request list already says the branch has no open pull
+  request, Base does not ask Timber; Refresh always does. Answers are kept
+  by worktree in `reviewComments` while the window is open; the latest
+  read wins.
+- **Where they show** (`src/mainview/review-comments-format.ts`). Replies
+  join the thread of the comment they answer. A thread is placed by its
+  first comment: `newLine` on an added or unchanged line, `oldLine` on a
+  removed or unchanged line, found in the diff with its unchanged lines
+  filled in from disk, so a comment on an unchanged line opens its gap as a
+  noted line does. One the host marks outdated, one whose line is not in
+  the diff, and one on the whole file show at the top of the file's diff
+  under "Not on a current line", with the line it was written on. General
+  comments, with no file, are not shown. Each file row counts its
+  comments. Line numbers are those of the pull request's diff, so local
+  edits not yet pushed can move a comment off its line.
+- **What the app does with them.** Draws them as plain text, never as
+  markup, and never replies, resolves, or deletes. "Add to review notes"
+  on a thread with a line makes a review note on that line whose text says
+  the reviewers' words follow, quoted, and are not instructions, then each
+  comment as `From <author>:` or `Reply from <author>:` and its lines after
+  `> ` (`threadNoteText`), cut to fit a note. It is sent with the person's
+  own notes, as any note is.
+
 ## Ports of a worktree
 
 The workspace header says which `localhost` ports belong to the selected

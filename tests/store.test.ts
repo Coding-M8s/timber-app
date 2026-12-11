@@ -20,6 +20,7 @@ import { createMockArenas } from "../src/mainview/engine/mock-arenas";
 import { createMockBots } from "../src/mainview/engine/mock-bots";
 import { createMockBackups } from "../src/mainview/engine/mock-backups";
 import { createMockPullRequests } from "../src/mainview/engine/mock-pull-requests";
+import { createMockPullRequestComments } from "../src/mainview/engine/mock-pull-request-comments";
 import type { Engine } from "../src/shared/engine";
 import { type Layout, defaultLayout } from "../src/shared/layout";
 import { defaultPreferences } from "../src/shared/preferences";
@@ -151,6 +152,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readReviewShot: async () => ({ ok: false, message: "Not read in these tests." }),
 		// Pull requests as the mock acts them out. Their own tests are in pull-requests.test.ts.
 		...createMockPullRequests(() => undefined, () => timber),
+		...createMockPullRequestComments(() => undefined, () => timber, () => null),
 		...createMockIssues(() => undefined, () => timber),
 		...createMockIssueLists(() => undefined, () => timber),
 		...createMockIssueStatuses(() => undefined, () => timber),

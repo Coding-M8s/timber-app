@@ -31,6 +31,7 @@ import type { RestoreTag } from "./saved-sessions";
 import type { SyncActionRequest } from "./sync-actions";
 import type { SetBaseRequest } from "./timber-base";
 import type { CreatePullRequestRequest, HeadSubjectRequest } from "./timber-pr";
+import type { PullRequestCommentsRequest } from "./pull-request-comments";
 import type { IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenWorktreeRequest, ShowInFileManagerRequest } from "./model";
 import type { Preferences } from "./preferences";
 import type { IconChoice, IconTarget } from "./sidebar-icons";
@@ -152,6 +153,8 @@ export type AppRPC = {
 			readIssueTrackers: { params: { repository: string }; response: Answer<"readIssueTrackers"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readPullRequests: { params: { repository: string }; response: Answer<"readPullRequests"> };
+			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
+			readPullRequestComments: { params: PullRequestCommentsRequest; response: Answer<"readPullRequestComments"> };
 			readIssue: { params: IssueRequest; response: Answer<"readIssue"> };
 			/** The main process stops Timber after thirty seconds, so the caller allows longer. */
 			readReviewers: { params: ReviewersRequest; response: Answer<"readReviewers"> };

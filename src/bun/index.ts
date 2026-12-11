@@ -59,6 +59,7 @@ import { createReviewArtifacts } from "./review-artifacts";
 import { createReviewerReader } from "./reviewers";
 import { createReviews } from "./reviews";
 import { createPullRequestReader } from "./pull-requests";
+import { createPullRequestCommentsReader } from "./pull-request-comments";
 import { createRepositoryList } from "./repository-list";
 import { createRepositoryReader } from "./repository-reader";
 import { readReviewRemote } from "./review-rounds";
@@ -524,6 +525,7 @@ const workflows = createWorkflowReader({ timber: () => timber.current(), isListe
 const issueTrackers = createIssueTrackerReader({ readSettings: request => timberSettings.read(request) });
 // Runs Timber's pull request read, with Timber's own GitHub login. Nothing it prints is logged (see ./pull-requests.ts).
 const pullRequests = createPullRequestReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+const pullRequestComments = createPullRequestCommentsReader({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path) });
 const issues = createIssueReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviews = createReviews({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -985,6 +987,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listWorkflows: ({ repository }) => workflows.list(repository),
 			readIssueTrackers: ({ repository }) => issueTrackers.read(repository),
 			readPullRequests: ({ repository }) => pullRequests.read(repository),
+			// Read-only: comments are other people's text, so the answer is never logged (see ./pull-request-comments.ts).
+			readPullRequestComments: request => pullRequestComments.read(request),
 			readIssue: request => issues.read(request),
 			// Read-only: Timber lists who can review with its own login and changes nothing (see ./reviewers.ts).
 			readReviewers: request => reviewers.read(request),
