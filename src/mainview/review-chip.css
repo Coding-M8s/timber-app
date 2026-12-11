@@ -2,8 +2,9 @@
  * A review round the person has not seen (issue 731): a magnifier and
  * "review 3" in a thin outline, in the text color, right after what the
  * worktree is for on a sidebar row. Its words say it, so it is never told by
- * color alone. Not a button: a click on it selects the row, as anywhere on
- * the line. The desktop (src/mainview/stylesheets.ts) and the phone page
+ * color alone. Not a button, but on the desktop a click on it shows the
+ * worktree's Review tab (issue 745), as a click on an agent's mark shows its
+ * session; on the phone it selects the row, as anywhere on the line. The desktop (src/mainview/stylesheets.ts) and the phone page
  * (src/phone/main.tsx) both load this file.
  */
 .row-new-review {
@@ -24,4 +25,14 @@
 .row-new-review .activity-glyph {
 	flex: none;
 	display: block;
+}
+
+/* The desktop's chip that shows the Review tab: the chip lays out as before, under a pointer that says it does something. */
+.row-review-pick {
+	display: contents;
+	cursor: pointer;
+}
+
+.row-review-pick:hover .row-new-review {
+	background: color-mix(in srgb, currentColor 14%, transparent);
 }

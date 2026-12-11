@@ -1933,6 +1933,14 @@ the remote's configured refspecs and may also fetch tags and write
   as one read just before a sync brought a newer round, marks nothing and
   keeps the entry. A round marked again after it was seen is told again. Right after this ships, every branch with a review shows it
   once, as nothing was seen yet.
+  A click on the chip (issue 745) is `AppStore.showReview`: it selects the
+  worktree, then `reveal` in `review-tabs.ts` shows the Review tab at the
+  latest round at once when the review was read, else once a read or sync
+  of it brings a round. Whichever answer is current settles it, since the
+  Workspace's own look at the newly selected worktree may take the place of
+  the click's read; a failed read, or a review with no round, shows
+  nothing. The usual catch-up follows, and the tab showing marks the round
+  seen as above.
 - **Reporting.** A fetch that moved a remote-tracking ref, or a mark, reports
   its repository through the refresh policy, so the window reloads it as for
   any other change, and a hidden window catches up when it returns. The

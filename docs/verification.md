@@ -14299,3 +14299,36 @@ and Antigravity CLI (`agy`) 1.5.29:
   origin/main`: passed.
 - Not run: the real `agy` in an attempt session, which would spend the
   plan's quota; the desktop app; Windows and macOS.
+
+## Click a row's new review chip to open its Review tab (issue 745)
+
+- `tests/review-mark-store.test.tsx`, over the mock engine: `showReview`
+  on a worktree not selected, whose review was never read, selects it and
+  shows its Review tab at round 2, the latest, which is told seen, the
+  chip goes, and a new store on the same engine (a restart) shows no chip;
+  the tab still shows when the Workspace's own look at the review answers
+  after the click's read is over (this test fails when the click's want is
+  cleared as its own read returns); on the selected worktree it switches
+  from the Workspace tab at once and puts the issues board away; it shows
+  the latest round, not an older one picked before; and a worktree whose
+  review has no round shows nothing.
+- `tests/worktree-row.test.tsx`: with `onShowReview` the chip is wrapped
+  as it was drawn, in `row-review-pick`, with no tabindex, role, or button,
+  and the row's description is unchanged; its click stops propagation,
+  so the line's own click (select the row) does not run, and then shows the
+  review; without `onShowReview` nothing wraps it.
+- `tests/review-chip-click-browser.test.ts`: a real click on the chip
+  selects the worktree, shows the Review tab at round 2, and the chip goes;
+  a click at the far end of the same line only selects the row. Skipped
+  here, as no browser is installed on this machine; CI runs it.
+- `bun run test` on worktree-row, worktree-row-parts, review-mark-store,
+  review-tabs, review-link-store, review-tab-view, reviews-seen,
+  repository-groups-sidebar, repository-section-parts, phone-rows,
+  row-progress, store, review-chip-click-browser, review-tab-browser, and
+  sidebar-row-width-browser: 247 pass, 36 skip (browser tests, no browser
+  installed), 0 fail.
+- `bun run typecheck` and `bun run check:fallow:quick`: pass. `bunx
+  --no-install fallow audit --base origin/main`: no introduced issues; one
+  advisory, `css-token-drift` for the chip's existing 11px type.
+- Not verified: the click in the desktop app, in a browser on this machine,
+  and the full suite (CI runs it).

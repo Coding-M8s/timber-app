@@ -63,6 +63,13 @@ export interface ReviewTabs {
 	 * review has once both ended, or null when there is none.
 	 */
 	open(repository: string, worktreeId: string, path: string, branch: string, round: number): Promise<number[] | null>;
+	/**
+	 * Show a worktree's Review tab at its latest round, for a click on its row's
+	 * new-round chip (issue 745): at once when its review was read, else as
+	 * soon as the current read or sync of it brings a round. Nothing shows when
+	 * it brings none, or fails.
+	 */
+	reveal(repository: string, worktreeId: string, path: string, branch: string): Promise<void>;
 }
 
 const emptyTab = (repository: string, path: string, branch: string): ReviewTab => ({ repository, path, branch, record: null, problem: null, syncing: false, syncFailure: null, syncedAt: null, round: null, pending: {} });
@@ -88,6 +95,12 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	const wanted = new Map<string, { round: number; tabShown: boolean }>();
 	/** The latest listed round each worktree's tab was brought up to, by `catchUp`. */
 	const caughtUp = new Map<string, number>();
+	/**
+	 * Worktrees whose Review tab shows once a round is read, by `reveal`. The
+	 * current answer settles it, whoever asked: a read the selection started
+	 * may take the place of reveal's own.
+	 */
+	const revealing = new Set<string>();
 
 	const tab = (worktreeId: string): ReviewTab | undefined => state().reviewTabs[worktreeId];
 	const change = (worktreeId: string, patch: Partial<ReviewTab>) => {
@@ -110,6 +123,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		const round = current.round !== null && record.rounds.includes(current.round.round) && current.round.round !== record.round ? current.round : null;
 		change(worktreeId, { record, problem: null, round, ...patch });
 		showWanted(worktreeId, record);
+		if (revealing.delete(worktreeId) && record.round !== null) deps.showTab?.(worktreeId);
 	};
 
 	/** A review link waits for this worktree: once its review has a round, the tab shows, at the round asked for when there is one. */
@@ -149,9 +163,10 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		if (!current || state().reviewUnsupported) return;
 		const { answer, current: latest } = await ask(worktreeId, () => engine.readReview({ repository: current.repository, worktree: current.path }), "the review");
 		if (!latest) return;
-		if (answer.ok) show(worktreeId, answer.record);
+		if (answer.ok) return show(worktreeId, answer.record);
+		revealing.delete(worktreeId);
 		// A branch Timber refuses, such as a detached HEAD or one with no remote, simply has no review: no tab, no toast.
-		else change(worktreeId, { problem: failed(answer), ...(answer.reason === "refused" ? { record: null } : {}) });
+		change(worktreeId, { problem: failed(answer), ...(answer.reason === "refused" ? { record: null } : {}) });
 	}
 
 	function sync(worktreeId: string, quiet = false): Promise<void> {
@@ -347,6 +362,19 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			}
 			const record = tab(worktreeId)?.record;
 			return record && record.round !== null ? [...record.rounds] : null;
+		},
+		async reveal(repository, worktreeId, path, branch) {
+			if (state().reviewUnsupported) return;
+			tabFor(repository, worktreeId, path, branch);
+			const current = tab(worktreeId);
+			if (current?.record?.round != null) {
+				// The latest round, not an older one picked before.
+				if (current.round !== null) change(worktreeId, { round: null });
+				deps.showTab?.(worktreeId);
+				return;
+			}
+			revealing.add(worktreeId);
+			await read(worktreeId);
 		},
 	};
 }
