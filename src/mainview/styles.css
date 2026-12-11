@@ -11235,7 +11235,12 @@ pre:focus-visible {
 	background: var(--line);
 }
 
+/*
+ * A table wider than its pane scrolls sideways in its own box (issue 744);
+ * positioned, as every scrolling panel is (docs/decision-window-never-scrolls.md).
+ */
 .markdown-table {
+	position: relative;
 	overflow-x: auto;
 }
 
@@ -11244,11 +11249,14 @@ pre:focus-visible {
 	font-size: 13px;
 }
 
+/* Cells wrap only between words, so columns are never squeezed letter by letter. */
 .markdown-body th,
 .markdown-body td {
-	padding: 5px 10px;
+	padding: 6px 13px;
 	border: 1px solid var(--line);
 	text-align: left;
+	overflow-wrap: normal;
+	word-break: normal;
 }
 
 .markdown-body th {
